@@ -2,6 +2,7 @@ using System.Globalization;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.MyFitnessPal.Mappers;
 using Nocturne.Connectors.MyFitnessPal.Models;
 using Nocturne.Core.Constants;
@@ -192,12 +193,12 @@ public class MyFitnessPalFoodEntryMapperTests
         noSet.ConsumedNutrientSet = null;
         var zero = Entry("zero");
         zero.ConsumedNutrientSet!.Carbs = 0;
-        var withoutCarbs = new List<string>();
+        var withoutCarbs = new List<FeedRecord>();
 
         var imports = Mapper().Map([noValue, noSet, zero, Entry()], Clock, from, to, withoutCarbs: withoutCarbs);
 
         imports.Select(i => (i.ExternalEntryId, i.Carbs)).Should().Equal(("zero", 0m), ("entry-1", 30m));
-        withoutCarbs.Should().Equal("no-value", "no-set");
+        withoutCarbs.Select(r => r.Key).Should().Equal("entry:no-value", "entry:no-set");
     }
 
     [Fact]
@@ -206,7 +207,7 @@ public class MyFitnessPalFoodEntryMapperTests
         var from = new DateTimeOffset(2026, 7, 21, 0, 0, 0, TimeSpan.Zero);
         var entry = Entry();
         entry.ConsumedNutrientSet = null;
-        var withoutCarbs = new List<string>();
+        var withoutCarbs = new List<FeedRecord>();
 
         Mapper().Map([entry], Clock, from, from.AddDays(1), withoutCarbs: withoutCarbs).Should().BeEmpty();
 

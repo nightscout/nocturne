@@ -574,6 +574,39 @@ public partial class CareLinkConnectorServiceTests
         store.Stored.Values.OfType<Bolus>().Should().HaveCount(type == SyncDataType.Boluses ? 1 : 0);
     }
 
+    /// <summary>The second payload is from another pump offset, which moves the time a marker is stored at.</summary>
+    [Theory]
+    [InlineData("\"id\": 1,")]
+    [InlineData("")]
+    public async Task SyncDataAsync_ABolusLeftOutStandsUntilASyncReadsItsAmount(string id)
+    {
+        string Payload(string amount, string deviceTime) => $$"""
+            {
+              "currentServerTime": 1767261600000,
+              "sMedicalDeviceTime": "{{deviceTime}}",
+              "lastSG": {},
+              "markers": [{ "type": "INSULIN", "dateTime": "2026-01-01T09:30:00", {{id}} "bolusType": "NORMAL", "programmedFastAmount": 2.5{{amount}} }]
+            }
+            """;
+        var store = new StoringConnectorPublisher();
+        Task<SyncResult> SyncAsync(string payload)
+        {
+            var fixture = new ServiceFixture(new CareLinkFakeHandler { MonitorDataJson = payload }, store: store);
+            return fixture.Service.SyncDataAsync(
+                new SyncRequest { DataTypes = [SyncDataType.Boluses] }, fixture.Config, CancellationToken.None);
+        }
+
+        await SyncAsync(Payload("", "2026-01-01T10:00:00"));
+
+        var standing = store.Unread.Standing.Values.Should().ContainSingle().Subject;
+        standing.Kind.Should().Be(UnreadRecordKind.Insulin);
+        standing.At.Should().Be(new DateTime(2026, 1, 1, 9, 30, 0, DateTimeKind.Utc));
+
+        await SyncAsync(Payload(", \"deliveredFastAmount\": 0", "2026-01-01T10:05:00"));
+
+        store.Unread.Standing.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task SyncDataAsync_SecondSyncOfTheSamePayload_StoresNoNewRowOfAnyType()
     {
@@ -980,6 +1013,7 @@ public partial class CareLinkConnectorServiceTests
         public IDevicePublisher Device => _device.Object;
         public IMetadataPublisher Metadata { get; } = Mock.Of<IMetadataPublisher>();
         public IConnectorStateStore State => Store;
+        public IUnreadRecordKeeper Unread { get; } = new InMemoryUnreadRecordKeeper();
         public int SkippedDeleted => 0;
         public int Refused => 0;
         public int HeldByAnotherSource => 0;

@@ -2131,6 +2131,7 @@ public partial class TandemE2eSyncTests
 
         public bool IsAvailable => true;
         public IConnectorStateStore State { get; init; } = new InMemoryConnectorStateStore();
+        public IUnreadRecordKeeper Unread { get; } = new InMemoryUnreadRecordKeeper();
         public IGlucosePublisher Glucose => this;
         public ITreatmentPublisher Treatments => this;
         public IDevicePublisher Device => this;

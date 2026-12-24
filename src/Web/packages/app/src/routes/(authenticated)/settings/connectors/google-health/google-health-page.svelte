@@ -293,7 +293,10 @@
     <UnreadRecordsNote
       connectorId={CONNECTOR_ID}
       {unread}
-      canDismiss={canSetUpConnectors(page.data.effectivePermissions, page.data.refusedAsDemoSubject)}
+      canDismiss={canSetUpConnectors(
+        page.data.effectivePermissions,
+        page.data.refusedAsDemoSubject
+      )}
     />
   {/if}
 

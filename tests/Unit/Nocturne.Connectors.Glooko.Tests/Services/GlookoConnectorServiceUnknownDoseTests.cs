@@ -5,6 +5,7 @@ using Nocturne.Connectors.Glooko.Services;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Logging;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Services;
@@ -46,6 +47,26 @@ public class GlookoConnectorServiceUnknownDoseTests
         result.DosesUnreadable.Should().Be(1);
         Stored<Bolus>().Should().Be(0);
         _store.Stored.Values.OfType<CarbIntake>().Should().Contain(carb => carb.Carbs == 30);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_bolus_left_out_stands_until_a_sync_reads_its_dose(bool useV3Api)
+    {
+        await SyncAsync(UnknownDoses(), useV3Api, types: [SyncDataType.Boluses]);
+
+        var standing = _store.Unread.Standing.Values.Should().ContainSingle().Subject;
+        standing.Kind.Should().Be(UnreadRecordKind.Insulin);
+        standing.At.Should().NotBeNull();
+
+        await SyncAsync(UnknownDoses(), useV3Api, types: [SyncDataType.CarbIntake]);
+        _store.Unread.Standing.Should().ContainSingle("a sync without boluses reads none");
+
+        await SyncAsync(
+            new GlookoEndpointHandler(withBolusAndGlucose: true, v3BolusAmounts: "\"programmedUnits\":2.5,\"deliveredUnits\":1.25"),
+            useV3Api, types: [SyncDataType.Boluses]);
+        _store.Unread.Standing.Should().BeEmpty();
     }
 
     [Theory]

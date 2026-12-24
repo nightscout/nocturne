@@ -76,6 +76,7 @@ public class ConnectorHealthWriteBackPauseTests
             dataSources.Object,
             connectorConfig.Object,
             [pauses],
+            NoUnreadRecords.Instance,
             tenant.Object,
             NullLogger<ConnectorHealthService>.Instance,
             TimeProvider.System);

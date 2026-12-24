@@ -29,6 +29,7 @@ public class MyFitnessPalReimportTests
 
     private readonly List<ConnectorFoodEntryImport> _imported = [];
     private readonly Mock<IMetadataPublisher> _store = new();
+    private readonly InMemoryUnreadRecordKeeper _unread = new();
     private readonly Dictionary<string, string> _stored = [];
     private readonly Dictionary<string, DateTimeOffset> _storedAt = [];
     private readonly InMemoryConnectorStateStore _state = new();
@@ -59,6 +60,7 @@ public class MyFitnessPalReimportTests
         publisher.Setup(p => p.IsAvailable).Returns(available);
         publisher.Setup(p => p.Metadata).Returns(_store.Object);
         publisher.Setup(p => p.State).Returns(_state);
+        publisher.Setup(p => p.Unread).Returns(_unread);
         return new(new FakeTimeProvider(Now), [], publisher.Object, source);
     }
 
@@ -198,6 +200,18 @@ public class MyFitnessPalReimportTests
         result.Success.Should().BeTrue();
         result.ItemsUnreadable.Should().Be(1);
         _imported.Select(e => e.ExternalEntryId).Should().Equal("stored");
+    }
+
+    [Fact]
+    public async Task An_entry_with_no_carbs_value_stands_until_a_sync_reads_one_or_the_source_deletes_it()
+    {
+        await ScheduledAsync(MyFitnessPalDiary.Of(
+            [Entry("fixed") with { Carbs = false }, Entry("deleted") with { Carbs = false }, Entry("same") with { Carbs = false }]));
+        _unread.Standing.Keys.Should().BeEquivalentTo("entry:fixed", "entry:deleted", "entry:same");
+
+        await ScheduledAsync(MyFitnessPalDiary.Of(
+            [Entry("fixed"), Entry("deleted", deleted: true), Entry("same") with { Carbs = false }]));
+        _unread.Standing.Keys.Should().Equal("entry:same");
     }
 
     [Fact]

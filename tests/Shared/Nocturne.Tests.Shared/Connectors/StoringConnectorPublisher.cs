@@ -50,6 +50,10 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public IDevicePublisher Device => this;
     public IMetadataPublisher Metadata => this;
     public IConnectorStateStore State { get; } = state ?? new InMemoryConnectorStateStore();
+
+    public InMemoryUnreadRecordKeeper Unread { get; } = new();
+
+    IUnreadRecordKeeper IConnectorPublisher.Unread => Unread;
     public int SkippedDeleted => 0;
 
     /// <summary>

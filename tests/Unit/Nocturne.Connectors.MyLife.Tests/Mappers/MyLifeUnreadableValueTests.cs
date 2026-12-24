@@ -43,7 +43,7 @@ public class MyLifeUnreadableValueTests
 
         Stored(records).Should().Equal((1, 30));
         records.Boluses.Should().BeEmpty();
-        records.BolusesWithoutAmount.Should().Be(1);
+        records.BolusEvents.Count(b => b.IsUnread).Should().Be(1);
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public class MyLifeUnreadableValueTests
         Stored(records).Should().Equal((0, 30));
         records.Boluses.Should().BeEmpty();
         records.BolusCalculations.Should().ContainSingle().Which.CarbInput.Should().Be(30);
-        records.BolusesWithoutAmount.Should().Be(1);
+        records.BolusEvents.Count(b => b.IsUnread).Should().Be(1);
     }
 
     [Fact]
@@ -72,7 +72,7 @@ public class MyLifeUnreadableValueTests
 
         Stored(records).Should().Equal((0, 30));
         records.Boluses.Should().BeEmpty();
-        records.BolusesWithoutAmount.Should().Be(0);
+        records.BolusEvents.Count(b => b.IsUnread).Should().Be(0);
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public class MyLifeUnreadableValueTests
         var deleted = Bolus(0, "{}");
         deleted.Deleted = true;
 
-        Records(deleted).BolusesWithoutAmount.Should().Be(0);
+        Records(deleted).BolusEvents.Count(b => b.IsUnread).Should().Be(0);
     }
 
     [Fact]

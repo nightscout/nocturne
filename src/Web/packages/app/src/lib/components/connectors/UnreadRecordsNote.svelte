@@ -51,9 +51,7 @@
       <ConnectionTime label="Newest dose left out" at={unread.newestDoseAt} />
     </p>
   {/if}
-  <p class="text-sm text-muted-foreground">
-    This note goes away when a later sync reads the data.
-  </p>
+  <p class="text-sm text-muted-foreground">This note goes away when a later sync reads the data.</p>
   {#if canDismiss}
     <Button variant="outline" size="sm" onclick={dismiss} disabled={dismissing}>Dismiss</Button>
   {/if}

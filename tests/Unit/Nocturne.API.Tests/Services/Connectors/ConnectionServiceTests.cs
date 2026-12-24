@@ -338,6 +338,7 @@ public class ConnectionServiceTests
         var health = new ConnectorHealthService(
             new ConfigurationBuilder().Build(), _dataSources.Object, configurations.Object,
             [],
+            NoUnreadRecords.Instance,
             Mock.Of<ITenantAccessor>(),
             NullLogger<ConnectorHealthService>.Instance, new FakeTimeProvider(Now));
 

@@ -229,7 +229,7 @@ public class TandemMapperTests
         var result = MapBolus(Ev(64, 1, """{"bolusId": 7, "bolusType": 3, "carbAmount": 45, "bg": 151, "iob": 1.5}"""));
 
         result.Boluses.Should().BeEmpty();
-        result.WithoutAmount.Should().BeEmpty();
+        result.Completed.Should().BeEmpty();
         result.CarbIntakes.Should().BeEmpty();
         result.BolusCalculations.Should().BeEmpty();
     }

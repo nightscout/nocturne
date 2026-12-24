@@ -18,6 +18,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Logging;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.MyLife.Tests.Services;
@@ -322,6 +323,66 @@ public class MyLifeConnectorServiceSyncWindowTests
     private static readonly SyncDataType[] MealTypes = [SyncDataType.Boluses, SyncDataType.CarbIntake];
 
     [Theory]
+    [InlineData("{\"AmountOfBolus\":2.5}", false)]
+    [InlineData("{\"AmountOfBolus\":0}", false)]
+    [InlineData("{}", true)]
+    public async Task SyncDataAsync_ABolusLeftOutStandsUntilItIsReadOrDeleted(string info, bool deleted)
+    {
+        var at = new DateTime(2026, 3, 15, 9, 0, 0, DateTimeKind.Utc);
+        var store = new StoringConnectorPublisher();
+        Task<SyncResult> SyncAsync(MyLifeEvent bolus) => new Fixture(GlucoseWatermark, TreatmentWatermark, null, store, bolus)
+            .RunAsync(new SyncRequest { From = TreatmentWatermark, DataTypes = [SyncDataType.Boluses] });
+
+        await SyncAsync(EventAt(MyLifeEventType.BolusNormal, at, info: "{\"AmountOfBolus\":\"1.234,5\"}"));
+
+        var standing = store.Unread.Standing.Values.Should().ContainSingle().Subject;
+        (standing.Kind, standing.At).Should().Be((UnreadRecordKind.Insulin, at));
+
+        var later = EventAt(MyLifeEventType.BolusNormal, at, info: info);
+        later.Deleted = deleted;
+        await SyncAsync(later);
+
+        store.Unread.Standing.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_ABasalProgramLeftOutStandsUntilTheNewestSettingsAreReadWhole()
+    {
+        var store = new StoringConnectorPublisher();
+        Task<SyncResult> SyncAsync(int day, string active, string? rate, params SyncDataType[] types)
+        {
+            var fixture = new Fixture(GlucoseWatermark, TreatmentWatermark, null, store);
+            fixture.Readouts.Add(new MyLifePumpSettingsReadout
+            {
+                Id = $"readout-{day}",
+                DeviceSerialNumber = "pump-1",
+                ActiveBasalProgramName = active,
+                UploadDateTime = new DateTimeOffset(TreatmentWatermark.AddDays(day)).ToUnixTimeMilliseconds() * 10_000,
+                BasalPrograms = [new MyLifeBasalProgram { BasalProgramName = "Day", BasalProgramEntries = [new() { BasalRateUnitsPerHour = rate }] }],
+            });
+            return fixture.RunAsync(new SyncRequest { From = TreatmentWatermark, DataTypes = [.. types] });
+        }
+
+        await SyncAsync(1, "Other", "x", SyncDataType.Profiles);
+        var first = store.Unread.Standing.Values.Should().ContainSingle().Subject;
+        (first.Name, first.IsActive).Should().Be(("Day", false));
+
+        await SyncAsync(2, "Other", "x", SyncDataType.Profiles);
+        store.Unread.Standing.Keys.Should().Equal([first.Key], "a readout that repeats a program is no new record");
+
+        await SyncAsync(3, "Day", "x", SyncDataType.Profiles);
+        var active = store.Unread.Standing.Values.Should().ContainSingle().Subject;
+        active.IsActive.Should().BeTrue();
+        active.Key.Should().NotBe(first.Key, "a program a person knows of is told of again once the pump runs it");
+
+        await SyncAsync(4, "Day", "0.8", SyncDataType.Boluses);
+        store.Unread.Standing.Should().ContainSingle("a run without the profiles reads no program");
+
+        await SyncAsync(4, "Day", "0.8", SyncDataType.Profiles);
+        store.Unread.Standing.Should().BeEmpty();
+    }
+
+    [Theory]
     [InlineData(true, 1)]
     [InlineData(false, 0)]
     public async Task SyncDataAsync_CountsABolusWithNoReadableAmount_WhenItStoresBoluses(bool boluses, int expected)
@@ -546,7 +607,7 @@ public class MyLifeConnectorServiceSyncWindowTests
 
         var result = await fixture.RunAsync(new SyncRequest { From = TreatmentWatermark, DataTypes = [SyncDataType.Profiles] });
 
-        result.UnreadableBasalPrograms.Should().Equal(new UnreadableBasalProgram("Day", true));
+        result.UnreadableBasalPrograms.Should().Equal(new UnreadableBasalProgram("Day", true, true));
         published.Should().ContainSingle().Which.Store["Day"].Basal!.Select(entry => entry.Value).Should().Equal(0.8);
     }
 

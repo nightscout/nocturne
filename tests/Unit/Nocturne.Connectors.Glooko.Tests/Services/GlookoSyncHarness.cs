@@ -150,6 +150,8 @@ internal sealed class InterceptingPublisher(
 
     public IConnectorStateStore State { get; } = state ?? inner?.State ?? new InMemoryConnectorStateStore();
 
+    public IUnreadRecordKeeper Unread { get; } = inner?.Unread ?? new InMemoryUnreadRecordKeeper();
+
     public int SkippedDeleted => inner?.SkippedDeleted ?? 0;
 
     public int Refused => inner?.Refused ?? 0;

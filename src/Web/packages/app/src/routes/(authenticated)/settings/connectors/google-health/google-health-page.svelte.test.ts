@@ -7,6 +7,7 @@ import {
   GoogleHealthFound,
   GoogleHealthSyncPhase,
   GoogleHealthTypeState,
+  type ConnectorStatusDto,
   type GoogleHealthDataTypeStatus,
   type GoogleHealthStatus,
 } from "#lib/api/index.js";
@@ -18,6 +19,11 @@ vi.mock(
   "#lib/api/generated/googleHealths.generated.remote.js",
   () => import("#lib/test-stubs/google-health.js")
 );
+vi.mock("#lib/api/generated/connectorStatus.generated.remote.js", () => ({
+  getStatus: () => ({ current: connectorStatuses.value }),
+  dismissUnread: vi.fn(),
+}));
+const connectorStatuses = vi.hoisted(() => ({ value: [] as ConnectorStatusDto[] }));
 
 function type(
   dataType: string,
@@ -89,6 +95,18 @@ describe("Google Health connector page", () => {
     vi.resetAllMocks();
     googleHealthMocks.status.mockResolvedValue(status());
     googleHealthMocks.preview.mockResolvedValue(connected());
+    connectorStatuses.value = [];
+  });
+
+  it("shows what a sync could not read, of this connector alone", async () => {
+    connectorStatuses.value = [
+      { id: "glooko", unread: { doses: 1 } },
+      { id: "googlehealth", unread: { records: 2 } },
+    ] as ConnectorStatusDto[];
+    await render(GoogleHealthPage);
+
+    await expect.element(page.getByText(/^2 records were not added/)).toBeVisible();
+    expect(page.getByText(/dose was not added/).elements()).toHaveLength(0);
   });
 
   it("deletes imported data after the typed word, and says in the dialog why it could not", async () => {

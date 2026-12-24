@@ -39,7 +39,7 @@ public abstract partial class BaseConnectorService<TConfig>
     /// </remarks>
     private async Task KeepUnreadAsync()
     {
-        if (UnreadKeeper is not { } keeper || (Unread.LeftOut.Count == 0 && Unread.Read.Count == 0))
+        if ((Unread.LeftOut.Count == 0 && Unread.Read.Count == 0) || UnreadKeeper is not { } keeper)
             return;
 
         try

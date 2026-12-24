@@ -39,7 +39,7 @@ public class GlookoFoodWithoutCarbsTests
                 (GlookoV4TreatmentMapper.V3FoodEntryExternalId("zero", "meal-1", "Tea"), 0m),
                 (GlookoV4TreatmentMapper.V3FoodEntryExternalId("known", "meal-1", "Toast"), 30m));
         _mapper.MapV3HistoryMealsToCarbIntakes(histories).Should().ContainSingle().Which.Carbs.Should().Be(50);
-        GlookoV4TreatmentMapper.FoodsWithoutCarbs(histories).Should().Be(2);
+        _mapper.FoodRecords(histories).Count(f => f.IsUnread).Should().Be(2);
     }
 
     [Fact]
@@ -94,7 +94,7 @@ public class GlookoFoodWithoutCarbsTests
         };
 
         _mapper.MapV3HistoryMealsToConnectorEntries(histories).Should().BeEmpty();
-        GlookoV4TreatmentMapper.FoodsWithoutCarbs(histories).Should().Be(0);
+        _mapper.FoodRecords(histories).Count(f => f.IsUnread).Should().Be(0);
     }
 
     [Fact]
@@ -111,6 +111,6 @@ public class GlookoFoodWithoutCarbsTests
 
         _mapper.MapFoodsToConnectorEntries(batch).Should().ContainSingle().Which.Entry.Carbs.Should().Be(30m);
         _mapper.MapBatchData(batch).carbs.Should().ContainSingle().Which.Carbs.Should().Be(30);
-        GlookoV4TreatmentMapper.FoodsWithoutCarbs(batch).Should().Be(2);
+        _mapper.FoodRecords(batch).Count(f => f.IsUnread).Should().Be(2);
     }
 }

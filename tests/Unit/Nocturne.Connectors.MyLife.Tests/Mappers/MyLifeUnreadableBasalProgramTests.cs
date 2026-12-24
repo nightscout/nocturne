@@ -3,6 +3,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.MyLife.Mappers;
 using Nocturne.Connectors.MyLife.Models;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Xunit;
 
@@ -44,8 +45,9 @@ public class MyLifeUnreadableBasalProgramTests
     private static (Profile Last, List<UnreadableBasalProgram> Unreadable) Map(
         IReadOnlyList<MyLifePumpSettingsReadout> readouts, params BasalSchedule[] stored)
     {
-        var unreadable = new List<UnreadableBasalProgram>();
-        return (MyLifePumpSettingsMapper.MapToProfiles(readouts, stored, unreadable)[^1], unreadable);
+        var unreadable = new List<UnreadRecord>();
+        var last = MyLifePumpSettingsMapper.MapToProfiles(readouts, stored, unreadable)[^1];
+        return (last, [.. unreadable.Select(r => new UnreadableBasalProgram(r.Name!, r.KeepsEarlierVersion, r.IsActive))]);
     }
 
     private static IEnumerable<double>? Rates(Profile profile, string name) =>
@@ -67,7 +69,7 @@ public class MyLifeUnreadableBasalProgramTests
         last.DefaultProfile.Should().Be("Day");
         Rates(last, "Day").Should().Equal(0.8, 0.9);
         Rates(last, "Sick").Should().Equal(1.6);
-        unreadable.Should().Equal(new UnreadableBasalProgram("Day", true));
+        unreadable.Should().Equal(new UnreadableBasalProgram("Day", true, true));
     }
 
     [Fact]
@@ -78,7 +80,7 @@ public class MyLifeUnreadableBasalProgramTests
         [
             Readout(3, "Day", Program("Day", "0.3")), broken, Readout(0, "Day", Program("Day", "0.1")), Readout(1, "Day", Program("Day", "0.2")),
         ];
-        var unreadable = new List<UnreadableBasalProgram>();
+        var unreadable = new List<UnreadRecord>();
 
         var profile = MyLifePumpSettingsMapper.MapToProfiles(readouts, [], unreadable).Single(p => p.Id == broken.Id);
 
@@ -100,13 +102,13 @@ public class MyLifeUnreadableBasalProgramTests
         var (last, unreadable) = Map([Readout(1, "Day", Program("Day", "x"))], Stored(0, "Day", 0.8, -0.5));
 
         Rates(last, "Day").Should().BeEmpty();
-        unreadable.Should().Equal(new UnreadableBasalProgram("Day", false));
+        unreadable.Should().Equal(new UnreadableBasalProgram("Day", false, true));
     }
 
     [Fact]
     public void TheNewestReadoutIsFoundByItsTimeAndNotByItsPlace() =>
         Map([Readout(1, "Day", Program("Day", "x")), Readout(0, "Day", Program("Day", "0.8"))])
-            .Unreadable.Should().Equal(new UnreadableBasalProgram("Day", true));
+            .Unreadable.Should().Equal(new UnreadableBasalProgram("Day", true, true));
 
     [Fact]
     public void AVersionStoredUnderTheSameReadoutStaysInUse() =>
@@ -126,7 +128,7 @@ public class MyLifeUnreadableBasalProgramTests
             [Readout(1, "Day", Program("Day", rates))], Stored(1, "Day", once), Stored(0, "Day", 0.8));
 
         Rates(last, "Day").Should().Equal(0.8);
-        unreadable.Should().Equal(new UnreadableBasalProgram("Day", true));
+        unreadable.Should().Equal(new UnreadableBasalProgram("Day", true, true));
     }
 
     [Theory]
@@ -143,7 +145,7 @@ public class MyLifeUnreadableBasalProgramTests
             [Readout(0, "Day", Program("Day", "0.8")), Readout(1, "Day", Program("Day")), Readout(2, "Day", Program("Day", "x"))]);
 
         Rates(last, "Day").Should().Equal(0.8);
-        unreadable.Should().Equal(new UnreadableBasalProgram("Day", true));
+        unreadable.Should().Equal(new UnreadableBasalProgram("Day", true, true));
     }
 
     [Fact]
@@ -168,7 +170,7 @@ public class MyLifeUnreadableBasalProgramTests
 
         last.DefaultProfile.Should().Be("Day");
         Rates(last, "Day").Should().BeEmpty();
-        unreadable.Should().Equal(new UnreadableBasalProgram("Day", false));
+        unreadable.Should().Equal(new UnreadableBasalProgram("Day", false, true));
     }
 
     [Fact]
@@ -178,7 +180,7 @@ public class MyLifeUnreadableBasalProgramTests
 
         last.Store.Keys.Should().Equal("Day");
         last.DefaultProfile.Should().Be("Day");
-        unreadable.Should().Equal(new UnreadableBasalProgram("Sick", false));
+        unreadable.Should().Equal(new UnreadableBasalProgram("Sick", false, false));
     }
 
     [Fact]
