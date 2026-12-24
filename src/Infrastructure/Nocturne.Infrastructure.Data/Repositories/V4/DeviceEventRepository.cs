@@ -49,6 +49,9 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         _reactor = reactor;
     }
 
+    /// <remarks>The span of a suspension is found by the legacy id its event was stored under, so an event keeps that one.</remarks>
+    protected override bool NewestDocumentCounts => false;
+
     /// <inheritdoc />
     /// <remarks>
     /// Device events are the one V4 type carrying a domain reaction: a site or sensor change advances

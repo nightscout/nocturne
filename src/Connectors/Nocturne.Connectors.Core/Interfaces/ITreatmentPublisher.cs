@@ -27,6 +27,21 @@ public interface ITreatmentPublisher
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Publishes the carbs of meals that a source gives twice, by the rule of <see cref="MealCarbs"/> over what is stored.
+    /// </summary>
+    /// <param name="records">The carbs of the boluses and of the entries that may be written.</param>
+    /// <param name="entries">Every entry of these meals.</param>
+    /// <param name="source">The source whose rows are compared.</param>
+    /// <param name="origin">How the write is announced.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>Whether the store took the write.</returns>
+    Task<bool> PublishMealCarbsAsync(
+        IEnumerable<CarbIntake> records,
+        IReadOnlyList<MealEntry> entries,
+        string source,
+        WriteOrigin origin, CancellationToken cancellationToken = default);
+
     Task<bool> PublishBGChecksAsync(
         IEnumerable<BGCheck> records,
         string source,
@@ -266,6 +281,14 @@ public interface ITreatmentPublisher
     /// as a system sweep, so the source can publish them again should they reappear.
     /// </summary>
     Task<int> DeleteTreatmentsAsync(
+        string source,
+        IReadOnlySet<string> legacyIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// As <see cref="DeleteTreatmentsAsync"/>, for the boluses and their calculations alone: carbs under the same ids stay.
+    /// </summary>
+    Task<int> DeleteBolusesAsync(
         string source,
         IReadOnlySet<string> legacyIds,
         CancellationToken cancellationToken = default);

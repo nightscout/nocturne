@@ -121,13 +121,17 @@ public class NightscoutMealCarbsTests
     }
 
     [Theory]
-    [InlineData("15.0.8", ObjectIdKey)]
-    [InlineData("15.0.6", ObjectIdKey)]
-    [InlineData("15.0.8", UuidKey)]
-    public async Task Carbs_that_moved_further_than_the_read_by_time_reaches_are_found_by_id(string version, string key)
+    [InlineData("15.0.8", ObjectIdKey, true)]
+    [InlineData("15.0.6", ObjectIdKey, true)]
+    [InlineData("15.0.8", UuidKey, true)]
+    [InlineData("15.0.8", ObjectIdKey, false)]
+    [InlineData("15.0.6", ObjectIdKey, false)]
+    [InlineData("15.0.6", UuidKey, false)]
+    public async Task Carbs_that_moved_further_than_the_read_by_time_reaches_are_found_by_id(
+        string version, string key, bool asObjectId)
     {
         var harness = new Harness(version) { CarbsKey = key };
-        harness.Upstream.Add(MongoObjectId.Coerce(key)!, MealAt.AddDays(-5), Carbs);
+        harness.Upstream.Add(MongoObjectId.Coerce(key)!, MealAt.AddDays(-5), Carbs, asObjectId);
 
         await harness.SyncAsync();
 
@@ -135,7 +139,7 @@ public class NightscoutMealCarbsTests
     }
 
     [Theory]
-    [InlineData(null, 3)]
+    [InlineData(null, 4)]
     [InlineData(HttpStatusCode.BadGateway, 1)]
     public async Task Carbs_the_read_by_time_does_not_have_are_gone_even_when_the_finds_by_id_fail(
         HttpStatusCode? idReads, int finds)
@@ -180,7 +184,7 @@ public class NightscoutMealCarbsTests
     /// </summary>
     [Theory]
     [InlineData(10.0, 3, 2)]
-    [InlineData(2.5, 12, 1)]
+    [InlineData(2.5, 12, 2)]
     public async Task All_finds_by_id_of_a_sync_share_thirty_seconds(double secondsEach, int finds, int mealsNotSearchedFor)
     {
         var harness = new Harness { OtherMeals = 4 };

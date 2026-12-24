@@ -1073,7 +1073,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// with the history clamp lifted. The unique legacy-id index spans the tenant, so a row the clamp hides
     /// holds its id against an insert as any other row does, and the insert would fail with 23505.
     /// </summary>
-    private static Task<RecreationBlocks<string>> BlockingLegacyIdsAsync(
+    protected static Task<RecreationBlocks<string>> BlockingLegacyIdsAsync(
         NocturneDbContext ctx, IEnumerable<TEntity> incoming, CancellationToken ct) =>
         ctx.WriteWithHistoryClampLiftedAsync(token => ctx.GetBlockingLegacyIdsAsync(incoming, token), ct);
 

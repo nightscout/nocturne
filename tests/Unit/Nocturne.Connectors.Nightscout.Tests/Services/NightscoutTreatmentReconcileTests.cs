@@ -867,10 +867,13 @@ public class NightscoutTreatmentReconcileTests
             var byClientId = System.Text.RegularExpressions.Regex.Matches(url, @"&find\[id\]\[\$in\]\[\d+\]=([^&]+)");
             var byIdentifier = System.Text.RegularExpressions.Regex.Matches(url, @"&find\[identifier\]\[\$in\]\[\d+\]=([^&]+)");
             var byIdIn = System.Text.RegularExpressions.Regex.Matches(url, @"&find\[_id\]\[\$in\]\[\d+\]=([^&]+)");
-            if (lookup.Success || byIdIn.Count > 0 || byClientId.Count > 0 || byIdentifier.Count > 0)
+            var byStringId = System.Text.RegularExpressions.Regex.Match(url, @"&find\[_id\]\[\$regex\]=\^\((.+)\)\$$");
+            if (lookup.Success || byStringId.Success || byIdIn.Count > 0 || byClientId.Count > 0 || byIdentifier.Count > 0)
             {
                 var (field, ids) = lookup.Success
                     ? (lookup.Groups[1].Value, new[] { lookup.Groups[2].Value })
+                    : byStringId.Success
+                        ? ("_id", byStringId.Groups[1].Value.Split('|'))
                     : byIdIn.Count > 0
                         ? ("_id", byIdIn.Select(m => m.Groups[1].Value).ToArray())
                     : byClientId.Count > 0
