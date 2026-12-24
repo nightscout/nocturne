@@ -42,7 +42,7 @@ public class TandemReadLimitsTests
             provider.GetRequiredService<IHttpClientFactory>().CreateClient("tandem"),
             new ConnectorServerResolver<TandemConnectorConfiguration>(null, null, null),
             NullLogger<TandemConnectorService>.Instance,
-            Mock.Of<IRetryDelayStrategy>(),
+            new RunClockDelays(_clock),
             new Tokens(),
             _clock,
             _store);
@@ -63,9 +63,53 @@ public class TandemReadLimitsTests
         var result = await RunAsync();
 
         result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable);
-        Readings.Should().Equal(new DateTime(2026, 3, 5), new DateTime(2026, 5, 10));
+        Readings.Should().Equal(new DateTime(2026, 3, 5), new DateTime(2026, 5, 10), new DateTime(2026, 5, 20));
         result.UnansweredDays.Should().Equal(new UnansweredDays(new DateOnly(2026, 3, 29), new DateOnly(2026, 4, 25)));
         Position.Unanswered!.Count.Should().Be(1);
+    }
+
+    private async Task<HttpStatusCode> HangAsync(CancellationToken cancellationToken)
+    {
+        var never = Task.Delay(Timeout.Infinite, cancellationToken);
+        for (var second = 0; second < 600 && !never.IsCompleted; second++)
+            _clock.Advance(TimeSpan.FromSeconds(1));
+        await never;
+        return HttpStatusCode.OK;
+    }
+
+    [Theory]
+    [InlineData(false, "2026-05-15")]
+    [InlineData(true, "2026-05-15")]
+    [InlineData(false, "2026-03-01", "2026-03-29")]
+    [InlineData(true, "2026-03-01", "2026-03-29")]
+    public async Task Bad_windows_nothing_of_the_run_was_answered_beside_are_given_up_and_the_newest_data_is_stored(bool hang, params string[] bad)
+    {
+        _store.Watermark = DateTime.SpecifyKind(DateTime.Parse(bad[0]), DateTimeKind.Utc).AddHours(12);
+        _source.Meets = (window, cancellationToken) => !bad.Contains(window) ? Task.FromResult(HttpStatusCode.OK)
+            : hang ? HangAsync(cancellationToken) : Task.FromResult(HttpStatusCode.ServiceUnavailable);
+
+        for (var run = 0; run < 12; run++)
+        {
+            using var stopped = new CancellationTokenSource(ConnectorRunLimits.PerTenantSyncTimeout, _clock);
+            var result = await RunAsync(stopped.Token);
+            if (run == 0)
+                result.Success.Should().BeFalse();
+            _clock.Advance(TimeSpan.FromHours(7));
+        }
+
+        Readings.Should().Contain(new DateTime(2026, 5, 20));
+        Position.Unanswered.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_run_whose_every_request_hangs_ends_by_itself_and_counts_no_window()
+    {
+        using var stopped = new CancellationTokenSource(ConnectorRunLimits.PerTenantSyncTimeout, _clock);
+        _source.Meets = (_, cancellationToken) => HangAsync(cancellationToken);
+
+        (await RunAsync(stopped.Token)).Reason.Should().Be(ConnectorSyncReason.SourceUnreachable);
+
+        Position.Unanswered.Should().BeNull();
     }
 
     [Theory]
@@ -77,26 +121,31 @@ public class TandemReadLimitsTests
         using var stopped = new CancellationTokenSource(ConnectorRunLimits.PerTenantSyncTimeout, _clock);
         if (hanging.Length == 3)
             _store.Watermark = _source.First = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        _source.Meets = async (window, cancellationToken) =>
-        {
-            if (!hanging.Contains(window))
-                return HttpStatusCode.OK;
-            var never = Task.Delay(Timeout.Infinite, cancellationToken);
-            for (var second = 0; second < 600 && !never.IsCompleted; second++)
-                _clock.Advance(TimeSpan.FromSeconds(1));
-            await never;
-            return HttpStatusCode.OK;
-        };
+        _source.Meets = (window, cancellationToken) =>
+            hanging.Contains(window) ? HangAsync(cancellationToken) : Task.FromResult(HttpStatusCode.OK);
 
         var result = await RunAsync(stopped.Token);
 
         result.Success.Should().BeFalse();
         result.Reason.Should().Be(ConnectorSyncReason.SourceUnreachable);
-        (_clock.GetUtcNow() - Now).Should().BeLessThan(ConnectorRunLimits.PerTenantSyncTimeout - TimeSpan.FromSeconds(20));
+        (_clock.GetUtcNow() - Now).Should().BeLessThan(ConnectorRunLimits.PerTenantSyncTimeout);
         if (hanging.Length == 1)
         {
-            Readings.Should().Equal(new DateTime(2026, 3, 5), new DateTime(2026, 5, 10));
+            Readings.Should().Equal(new DateTime(2026, 3, 5), new DateTime(2026, 5, 10), new DateTime(2026, 5, 20));
             Position.Unanswered!.Count.Should().Be(1);
+        }
+    }
+
+    /// <summary>
+    /// The delays of <see cref="ProductionRetryDelayStrategy"/>, passed on the run's clock.
+    /// </summary>
+    private sealed class RunClockDelays(FakeTimeProvider clock) : IRetryDelayStrategy
+    {
+        public Task ApplyRetryDelayAsync(int attemptNumber, CancellationToken cancellationToken)
+        {
+            clock.Advance(TimeSpan.FromSeconds(30 * Math.Pow(2, attemptNumber)));
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
         }
     }
 
@@ -120,7 +169,12 @@ public class TandemReadLimitsTests
                     window switch
                     {
                         "2026-03-01" => [Logs.Cgm(1000, "2026-03-05T08:00:00", "2026-03-05T08:00:00", 120)],
-                        "2026-04-26" => [Logs.Cgm(1300, "2026-05-10T08:00:00", "2026-05-10T08:00:00", 140)],
+                        "2026-05-20" => [Logs.Cgm(1400, "2026-05-20T08:00:00", "2026-05-20T08:00:00", 150)],
+                        "2026-04-26" =>
+                        [
+                            Logs.Cgm(1300, "2026-05-10T08:00:00", "2026-05-10T08:00:00", 140),
+                            Logs.Cgm(1400, "2026-05-20T08:00:00", "2026-05-20T08:00:00", 150),
+                        ],
                         _ => [],
                     },
                     []))

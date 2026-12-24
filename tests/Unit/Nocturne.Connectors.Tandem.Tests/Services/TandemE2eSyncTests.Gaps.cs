@@ -380,6 +380,18 @@ public partial class TandemE2eSyncTests
         fixture.State.Vendor.Should().NotContainKey(PositionKey);
     }
 
+    [Fact]
+    public async Task A_window_whose_rate_limit_passes_is_read_in_the_same_run()
+    {
+        var asked = 0;
+        var fixture = OverThreeWindows(ThreeWindowLog, request =>
+            request.Contains(MiddleWindow) && asked++ == 0 ? new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new StringContent("") } : null);
+
+        (await fixture.RunAsync()).Success.Should().BeTrue();
+
+        fixture.Publisher.SensorGlucoses.Should().HaveCount(3);
+    }
+
     [Theory]
     [InlineData("""{"pumps": []}""", "11111111", ConnectorSyncReason.TandemNoPump)]
     [InlineData("""{"pumps": []}""", "2222222", ConnectorSyncReason.TandemNoPump)]

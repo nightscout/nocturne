@@ -253,10 +253,11 @@ public partial class TandemConnectorService
         // straddle a window boundary, so the connector must not map each window in isolation, like
         // tconnectsync, which processes the whole requested range in one pass. The pump's clock
         // changes are read over the same set.
-        (_pumpLogAnswered, _pumpLogFaulted) = (false, false);
+        (_pumpLogAnswered, _pumpLogFaulted, _newestDayAnswered) = (false, false, null);
         var windows = Chunk(fetchFrom, fetchTo).ToList();
         var fetched = await FetchEventsAsync(
-            region, pumperId, device.AssignmentId, windows, eventIdsFilter, config, session, cancellationToken);
+            region, pumperId, device.AssignmentId, windows, eventIdsFilter, config, session, cancellationToken,
+            newestDay: window is null ? fetchTo.Date : null);
         var (allEvents, clockChanges, answered) = (fetched.Events, fetched.ClockChanges, fetched.Answered);
         var heldBoluses = window is null
             ? await ReadHeldBolusesAsync(
@@ -264,10 +265,6 @@ public partial class TandemConnectorService
             : null;
         if (heldBoluses is { Answered: false })
             fetched = fetched.After(heldBoluses);
-        var newestDay = window is null
-            ? await NewestDayAnsweredAsync(fetched, fetchTo.Date, () => FetchWindowAsync(
-                region, pumperId, device.AssignmentId, fetchTo.Date, fetchTo.Date, eventIdsFilter, session, cancellationToken))
-            : null;
         if (fetched.Gap is { } gap && window is null)
             _logger.LogWarning(
                 "[{Source}] The pump-logs window starting {Gap:yyyy-MM-dd} of device {Device} was not answered; the position stays before it and the next sync reads it again unless it gives the window up",
@@ -288,7 +285,7 @@ public partial class TandemConnectorService
         if (allEvents.Count == 0 && fetched.Untimed.Count == 0)
         {
             RecordFault(result, await RememberReadAsync(
-                device, position, fetched, allEvents, clock, null, window is null, result.Success, fetchFrom, end, newestDay, now, cancellationToken), unanswered);
+                device, position, fetched, allEvents, clock, null, window is null, result.Success, fetchFrom, end, now, cancellationToken), unanswered);
             return [unanswered];
         }
 
@@ -320,7 +317,7 @@ public partial class TandemConnectorService
             activeTypes, window, result, config, cancellationToken);
 
         RecordFault(result, await RememberReadAsync(
-            device, position, fetched, allEvents, clock, running, window is null, result.Success, fetchFrom, end, newestDay, now, cancellationToken), unanswered);
+            device, position, fetched, allEvents, clock, running, window is null, result.Success, fetchFrom, end, now, cancellationToken), unanswered);
 
         if (result.Success && follows is not null)
             await ReadOpenExercisesAgainAsync(
@@ -513,7 +510,7 @@ public partial class TandemConnectorService
         TandemConstants.RegionUrls region, string pumperId, string deviceAssignmentId,
         IEnumerable<(DateTime Start, DateTime End)> windows, int[]? eventIdsFilter,
         TandemConnectorConfiguration config, TokenSession session, CancellationToken cancellationToken,
-        Action<TandemWindowRead>? windowRead = null, bool filterOnClient = false)
+        Action<TandemWindowRead>? windowRead = null, bool filterOnClient = false, DateTime? newestDay = null)
     {
         HashSet<int>? decoded = filterOnClient && eventIdsFilter is not null
             ? [.. eventIdsFilter, .. TandemPumpClock.ClockChangeIds]
@@ -528,7 +525,7 @@ public partial class TandemConnectorService
         var gaps = new List<TandemUnansweredWindow>();
         var asked = windows.ToList();
         var answers = await AskAsync(
-            asked, config,
+            asked, newestDay, config,
             window => FetchWindowAsync(
                 region, pumperId, deviceAssignmentId, window.Start, window.End, eventIdsFilter, session, cancellationToken),
             (window, answer) => windowRead?.Invoke(new TandemWindowRead(
@@ -697,7 +694,7 @@ public partial class TandemConnectorService
     /// published and makes the window one the read gives up (<see cref="TandemFailedSyncs.GivesUpAt"/>) goes on
     /// past it: its position moves on, and the next sync starts on the day after it
     /// (<see cref="TandemPosition.NotBefore"/>), or, when the window reached the end of the run, on
-    /// <paramref name="newestDay"/> or at <paramref name="end"/>, since what the pump logs after the run is still to be
+    /// <see cref="_newestDayAnswered"/> or at <paramref name="end"/>, since what the pump logs after the run is still to be
     /// read. A run that is not open-ended never moves a position
     /// held before an unanswered window, which is left to the open-ended read. With no position it stores the hold of one that met a
     /// fault, or the records it stored after that window would start the next sync past it.
@@ -706,7 +703,7 @@ public partial class TandemConnectorService
     private async Task<FetchedEvents> RememberReadAsync(
         TandemBffPump device, TandemPosition? position, FetchedEvents fetched, IEnumerable<TandemPumpEvent> events,
         TandemPumpClock clock, IReadOnlyList<TandemRunningExercise>? running, bool openEnded, bool published,
-        DateTime fetchFrom, DateTime end, DateTime? newestDay, DateTime now, CancellationToken cancellationToken)
+        DateTime fetchFrom, DateTime end, DateTime now, CancellationToken cancellationToken)
     {
         var read = fetched;
         var failed = openEnded ? null : position?.Unanswered;
@@ -719,7 +716,7 @@ public partial class TandemConnectorService
                 _logger.LogWarning(
                     "[{Source}] Gave up reading the pump-logs window {From:yyyy-MM-dd} to {Through:yyyy-MM-dd} of device {Device} after {Syncs} failed syncs in a row; the next sync starts after it",
                     ConnectorSource, gap.From, gap.Through, device.AssignmentId, failed.Count);
-                notBefore = TimeBounds.Earlier(gap.Through.AddDays(1), newestDay ?? end);
+                notBefore = TimeBounds.Earlier(gap.Through.AddDays(1), _newestDayAnswered ?? end);
                 read = fetched.PastGap();
                 failed = read.Gap is { } following ? Counted(null, following) : null;
             }
@@ -943,16 +940,22 @@ public partial class TandemConnectorService
 
     /// <summary>
     /// The longest one window may take in a scheduled run, which is stopped after
-    /// <see cref="ConnectorRunLimits.PerTenantSyncTimeout"/> and then stores nothing. Two that hang, one after the other
-    /// started within the <see cref="BaseConnectorService{TConfig}.BackfillBudget"/>, leave time to store what was read.
+    /// <see cref="ConnectorRunLimits.PerTenantSyncTimeout"/> and then stores nothing. Two that hang and a hanging
+    /// newest day, or two that hang, one after the other started within the <see cref="BaseConnectorService{TConfig}.BackfillBudget"/>, leave time to store what was read.
     /// </summary>
-    private static readonly TimeSpan ScheduledWindowLimit = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan ScheduledWindowLimit = TimeSpan.FromSeconds(50);
 
     /// <summary>Whether the pump log answered any window of this run, which tells a bad window from a source that is out.</summary>
     private bool _pumpLogAnswered;
 
     /// <summary>Whether a window of this run met a fault of the source.</summary>
     private bool _pumpLogFaulted;
+
+    /// <summary>
+    /// The newest day of an open-ended run, when no window of its first round was answered and the pump log answered for
+    /// that day alone. Then the source is not out, and the windows are bad.
+    /// </summary>
+    private DateTime? _newestDayAnswered;
 
     /// <summary>What asking for one window gave.</summary>
     /// <param name="Response">The answer, or <c>null</c>.</param>
@@ -976,9 +979,15 @@ public partial class TandemConnectorService
     /// fault nothing more is asked for once a scheduled run has spent its
     /// <see cref="BaseConnectorService{TConfig}.BackfillBudget"/>. A source that limits the rate says nothing about a
     /// window, so when it still does in the last round the run ends, and no window is counted.
+    /// <para>
+    /// An ordinary run asks for one window, and a first one can meet two bad windows in a row, so a run with a
+    /// <paramref name="newestDay"/> asks for that day alone when nothing answered its first round. Without it a bad window
+    /// and an outage look the same, and the bad one would hold back everything after it for good. It is asked before the
+    /// delay between rounds, which can spend the time of a scheduled run.
+    /// </para>
     /// </remarks>
     private async Task<IReadOnlyList<WindowAnswer>> AskAsync(
-        IReadOnlyList<(DateTime Start, DateTime End)> windows, TandemConnectorConfiguration config,
+        IReadOnlyList<(DateTime Start, DateTime End)> windows, DateTime? newestDay, TandemConnectorConfiguration config,
         Func<(DateTime Start, DateTime End), Task<WindowAnswer>> ask, Action<(DateTime Start, DateTime End), WindowAnswer> told,
         CancellationToken cancellationToken)
     {
@@ -996,7 +1005,7 @@ public partial class TandemConnectorService
                     continue;
                 }
 
-                if (faults >= FaultsThatStopARound || (_pumpLogFaulted && BackfillBudgetSpent))
+                if ((faults >= FaultsThatStopARound && _newestDayAnswered is null) || (_pumpLogFaulted && BackfillBudgetSpent))
                     break;
 
                 var answer = await ask(windows[i]);
@@ -1010,15 +1019,17 @@ public partial class TandemConnectorService
 
             if (Array.TrueForAll(answers, answer => answer is { Settled: true }))
                 break;
+            if (round == 0 && limited is null && !_pumpLogAnswered && newestDay is { } day && windows[0].Start < day
+                && (await ask((day, day))).Response is not null)
+                _newestDayAnswered = day;
             if (round + 1 >= config.MaxRetryAttempts || BackfillBudgetSpent)
-            {
-                if (limited is not null)
-                    ExceptionDispatchInfo.Throw(limited);
                 break;
-            }
 
             await RetryDelayStrategy.ApplyRetryDelayAsync(round, cancellationToken);
         }
+
+        if (Array.Find(answers, answer => answer is { Limited: not null }) is { Limited: { } refusal })
+            ExceptionDispatchInfo.Throw(refusal);
 
         var last = answers.LastOrDefault(answer => answer?.Fault is not null)?.Fault;
         for (var i = 0; i < answers.Length; i++)
@@ -1074,19 +1085,6 @@ public partial class TandemConnectorService
 
         static bool IsFault(ConnectorSyncReason reason) =>
             reason is ConnectorSyncReason.SourceUnavailable or ConnectorSyncReason.SourceUnreachable;
-    }
-
-    /// <summary>
-    /// The newest day of an open-ended read none of whose windows was answered, when the pump log answers for that day
-    /// alone, or <c>null</c>. Then the source is not out: the window is bad, and it counts as such. An ordinary run asks
-    /// for one window, so without this a bad day would hold back everything after it.
-    /// </summary>
-    private async Task<DateTime?> NewestDayAnsweredAsync(
-        FetchedEvents fetched, DateTime day, Func<Task<WindowAnswer>> ask)
-    {
-        if (_pumpLogAnswered || fetched.Gap is not { Fault: not null, Asked: true } gap || gap.From >= day || BackfillBudgetSpent)
-            return null;
-        return (await ask()).Response is null ? null : day;
     }
 
     /// <summary>
