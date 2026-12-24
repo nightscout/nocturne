@@ -869,6 +869,25 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     }
 
     /// <summary>
+    ///     Publishes a batch through its record type's route without the per-type bookkeeping of
+    ///     <see cref="PublishRecordTypeAsync{T}"/>: no count, no progress message. Every route dispatch
+    ///     goes through <see cref="DispatchAsync{T, TOut}"/>.
+    /// </summary>
+    protected async Task<bool> PublishByRouteAsync<T>(
+        IEnumerable<T> records,
+        TConfig config,
+        CancellationToken cancellationToken,
+        WriteOrigin? origin = null,
+        Func<IConnectorPublisher, IEnumerable<T>, string, WriteOrigin, CancellationToken, Task<bool>>? publish = null) where T : class
+    {
+        var route = PublishRoutes.For<T>();
+        return await DispatchAsync(route, records, config, false,
+            (publisher, resolved) => (publish ?? PublishOf(route))(publisher, records, ConnectorSource, resolved, cancellationToken),
+            origin,
+            publish is null ? RedateFor(route, records, cancellationToken) : null);
+    }
+
+    /// <summary>
     ///     Publishes a batch of glucose readings that can reach far back. The ones older than
     ///     <see cref="LiveGlucoseSpan"/> are written as a backfill, so months of them are neither broadcast nor
     ///     written back to Nightscout one by one.
@@ -899,25 +918,6 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
     /// <summary>How far back a reading is still published live, so alerts and followers see it.</summary>
     private static readonly TimeSpan LiveGlucoseSpan = TimeSpan.FromHours(24);
-
-    /// <summary>
-    ///     Publishes a batch through its record type's route without the per-type bookkeeping of
-    ///     <see cref="PublishRecordTypeAsync{T}"/>: no count, no progress message. Every route dispatch
-    ///     goes through <see cref="DispatchAsync{T, TOut}"/>.
-    /// </summary>
-    protected async Task<bool> PublishByRouteAsync<T>(
-        IEnumerable<T> records,
-        TConfig config,
-        CancellationToken cancellationToken,
-        WriteOrigin? origin = null,
-        Func<IConnectorPublisher, IEnumerable<T>, string, WriteOrigin, CancellationToken, Task<bool>>? publish = null) where T : class
-    {
-        var route = PublishRoutes.For<T>();
-        return await DispatchAsync(route, records, config, false,
-            (publisher, resolved) => (publish ?? PublishOf(route))(publisher, records, ConnectorSource, resolved, cancellationToken),
-            origin,
-            publish is null ? RedateFor(route, records, cancellationToken) : null);
-    }
 
     /// <summary>
     ///     Publishes through a route that hands back its publisher's result, for a caller that needs
