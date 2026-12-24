@@ -391,6 +391,17 @@ pub fn update_tray(app: &AppHandle, current: Option<&CurrentBg>) {
     render_icon(app, current, false);
 }
 
+/// Writes the tooltip of the last reading again, as its age and its arrow change without a new read.
+pub fn refresh_tooltip(app: &AppHandle) {
+    let last = match tray_state().lock() {
+        Ok(state) => state.last_reading.clone(),
+        Err(_) => return,
+    };
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        let _ = tray.set_tooltip(Some(tooltip_text(last.as_ref())));
+    }
+}
+
 /// Renders the tile for `current` (`--` when `None`) and sets it as the tray icon. When `attention`
 /// is set, the tile uses the attention fill (the flash "on" frame) instead of the glucose-status
 /// color, keeping the value legible. A render failure leaves the existing icon.
