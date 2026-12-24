@@ -1,8 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -209,13 +207,11 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     {
         var n = Interlocked.Increment(ref _clientAddressCount);
         var address = new IPAddress([10, (byte)(n >> 16), (byte)(n >> 8), (byte)n]).ToString();
-        var signature = Convert.ToHexStringLower(
-            HMACSHA256.HashData(Encoding.UTF8.GetBytes(InstanceKey), Encoding.UTF8.GetBytes(address)));
 
         client.DefaultRequestHeaders.Remove(ServiceNames.Headers.ClientIp);
         client.DefaultRequestHeaders.Remove(ServiceNames.Headers.ClientIpSignature);
         client.DefaultRequestHeaders.Add(ServiceNames.Headers.ClientIp, address);
-        client.DefaultRequestHeaders.Add(ServiceNames.Headers.ClientIpSignature, signature);
+        client.DefaultRequestHeaders.Add(ServiceNames.Headers.ClientIpSignature, ClientAddressSignature.Of(address, InstanceKey));
     }
 
     /// <summary>How many ports <see cref="InitializeAsync"/> tries before it gives up.</summary>
