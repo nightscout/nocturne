@@ -191,4 +191,100 @@ public class DeviceStatusPredictionServiceTests
 
         entries.VerifyNoOtherCalls();
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheForecast_IsTheNewestOfTheHalfHourBeforeTheAskedTime(bool replay)
+    {
+        var asked = replay ? Now.AddDays(-3) : Now;
+        var repository = new Mock<IApsSnapshotRepository>(MockBehavior.Strict);
+        repository
+            .Setup(r => r.GetAsync(asked.AddMinutes(-30), replay ? asked : null, null, null, 1, 0, true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { Snapshot(AidAlgorithm.Loop, 1, 2, null, null) });
+        var service = new DeviceStatusPredictionService(
+            repository.Object, Mock.Of<IEntryService>(), new FakeTimeProvider(new DateTimeOffset(Now)), NullLogger<DeviceStatusPredictionService>.Instance);
+
+        var response = await service.GetPredictionsAsync(asOf: replay ? new DateTimeOffset(asked) : null);
+
+        response.Predictions.Default.Should().Equal(100, 105, 110);
+    }
+
+    [Fact]
+    public async Task ALoopForecast_RunsFromTheGlucoseItStartsAt_ToItsLastValue()
+    {
+        var snapshot = Snapshot(AidAlgorithm.Loop, 1, 2, bg: 90, eventualBg: 200);
+        snapshot.PredictedStartTimestamp = Now.AddMinutes(-4);
+
+        var response = await ServiceFor(snapshot).GetPredictionsAsync();
+
+        (response.CurrentBg, response.EventualBg).Should().Be((100, 110));
+        response.Timestamp.Should().Be(new DateTimeOffset(Now.AddMinutes(-4)));
+        response.IntervalMinutes.Should().Be(5);
+    }
+
+    [Fact]
+    public async Task AnOrefForecast_StartsWhenItWasWorkedOut()
+    {
+        var snapshot = Snapshot(AidAlgorithm.AndroidAps, 1, 2, 100, 110);
+        snapshot.PredictedStartTimestamp = Now.AddMinutes(-4);
+
+        (await ServiceFor(snapshot).GetPredictionsAsync()).Timestamp.Should().Be(new DateTimeOffset(Now.AddMinutes(-4)));
+    }
+
+    [Theory]
+    [InlineData(AidAlgorithm.OpenAps)]
+    [InlineData(AidAlgorithm.Loop)]
+    public async Task AForecastWithNoStartOfItsOwn_StartsAtItsSnapshot(AidAlgorithm algorithm)
+    {
+        var snapshot = Snapshot(algorithm, 1, 2, 100, 110);
+        snapshot.Timestamp = Now.AddMinutes(-7);
+
+        (await ServiceFor(snapshot).GetPredictionsAsync()).Timestamp.Should().Be(new DateTimeOffset(Now.AddMinutes(-7)));
+    }
+
+    [Fact]
+    public async Task EachOrefCurve_IsServedUnderItsOwnName()
+    {
+        var snapshot = Snapshot(AidAlgorithm.AndroidAps, 1, 2, 100, 110);
+        (snapshot.PredictedIobJson, snapshot.PredictedZtJson, snapshot.PredictedCobJson, snapshot.PredictedUamJson) = ("[1]", "[2]", "[3]", "[4]");
+
+        var curves = (await ServiceFor(snapshot).GetPredictionsAsync()).Predictions;
+
+        curves.Default.Should().Equal(100, 105, 110);
+        (curves.IobOnly!.Single(), curves.ZeroTemp!.Single(), curves.Cob!.Single(), curves.Uam!.Single()).Should().Be((1, 2, 3, 4));
+    }
+
+    /// <summary>Trio sends no default curve.</summary>
+    [Theory]
+    [InlineData("[1]", "[2]", "[3]", "[4]", 1)]
+    [InlineData(null, "[2]", "[3]", "[4]", 3)]
+    [InlineData(null, "[2]", null, "[4]", 2)]
+    [InlineData(null, null, null, "[4]", 4)]
+    [InlineData(null, null, null, null, null)]
+    public async Task WithNoDefaultCurve_TheMainOneIsTheIobThenTheCobThenTheZeroTempThenTheUamCurve(
+        string? iob, string? zeroTemp, string? cob, string? uam, int? expected)
+    {
+        var snapshot = Snapshot(AidAlgorithm.Trio, 1, 2, 100, 110);
+        snapshot.PredictedDefaultJson = null;
+        (snapshot.PredictedIobJson, snapshot.PredictedZtJson, snapshot.PredictedCobJson, snapshot.PredictedUamJson) = (iob, zeroTemp, cob, uam);
+        var service = ServiceFor(snapshot);
+
+        if (expected is { } value)
+            (await service.GetPredictionsAsync()).Predictions.Default.Should().Equal(value);
+        else
+            await Assert.ThrowsAsync<NoForecastToGiveException>(() => service.GetPredictionsAsync());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("[]")]
+    [InlineData("{")]
+    public async Task ALoopSnapshotWithNoReadableCurve_IsNoForecastToGive(string? json)
+    {
+        var snapshot = Snapshot(AidAlgorithm.Loop, 1, 2, 100, 110);
+        snapshot.PredictedDefaultJson = json;
+
+        await Assert.ThrowsAsync<NoForecastToGiveException>(() => ServiceFor(snapshot).GetPredictionsAsync());
+    }
 }
