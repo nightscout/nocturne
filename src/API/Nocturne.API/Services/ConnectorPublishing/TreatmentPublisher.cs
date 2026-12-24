@@ -176,15 +176,27 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Each row is sent before the next is deleted: a retry does not find a deleted row, so one deleted before a failure
+    /// would keep its document in Nightscout.
+    /// </remarks>
     public async Task<int> DeleteUnchangedBolusesAsync(
         IReadOnlyList<Bolus> rows, string source, CancellationToken cancellationToken = default)
     {
-        IReadOnlyList<Bolus> deleted;
-        using (PushSystemAudit())
-            deleted = await _repositories.Boluses.DeleteUnchangedAsync(source, rows, WriteOrigin.Live, cancellationToken);
-        if (deleted.Count > 0)
-            await _treatmentService.SendChangedByConnectorAsync([], deleted);
-        return deleted.Count;
+        var deleted = 0;
+        foreach (var row in rows)
+        {
+            using (PushSystemAudit())
+            {
+                if (!await _repositories.Boluses.DeleteUnchangedAsync(source, row, WriteOrigin.Live, cancellationToken))
+                    continue;
+            }
+
+            deleted++;
+            await _treatmentService.SendChangedByConnectorAsync([], [row]);
+        }
+
+        return deleted;
     }
 
     public Task<bool> PublishCarbIntakesAsync(

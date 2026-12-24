@@ -100,22 +100,22 @@ public class MutationAuditLogEntity : ITenantScoped, IAuditLogRow
         string action,
         string? changesJson,
         DateTime createdAt) => new()
-        {
-            Id = Guid.CreateVersion7(),
-            TenantId = tenantId,
-            EntityType = entityType,
-            EntityId = entityId,
-            Action = action,
-            ChangesJson = changesJson,
-            ActorSubjectId = auditContext?.SubjectId,
-            ActorName = Fit(auditContext?.SubjectName, ActorNameLength),
-            AuthType = Fit(auditContext?.AuthType, AuthTypeLength),
-            IpAddress = Fit(auditContext?.IpAddress, IpAddressLength),
-            TokenId = auditContext?.TokenId,
-            TraceId = Fit(auditContext?.TraceId, TraceIdLength),
-            Endpoint = Fit(auditContext?.Endpoint, EndpointLength),
-            CreatedAt = createdAt
-        };
+    {
+        Id = Guid.CreateVersion7(),
+        TenantId = tenantId,
+        EntityType = entityType,
+        EntityId = entityId,
+        Action = action,
+        ChangesJson = changesJson,
+        ActorSubjectId = auditContext?.SubjectId,
+        ActorName = Fit(auditContext?.SubjectName, ActorNameLength),
+        AuthType = Fit(auditContext?.AuthType, AuthTypeLength),
+        IpAddress = Fit(auditContext?.IpAddress, IpAddressLength),
+        TokenId = auditContext?.TokenId,
+        TraceId = Fit(auditContext?.TraceId, TraceIdLength),
+        Endpoint = Fit(auditContext?.Endpoint, EndpointLength),
+        CreatedAt = createdAt
+    };
 
     private static string? Fit(string? text, int length) => text is null ? null : ColumnText.Fit(text, length);
 }

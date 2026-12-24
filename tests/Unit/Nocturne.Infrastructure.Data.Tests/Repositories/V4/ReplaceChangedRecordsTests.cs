@@ -392,9 +392,9 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
     public async Task A_removed_bolus_stays_in_the_database_and_is_stored_again_when_its_source_sends_it_again()
     {
         await StoreAsync(Bolus(OldKey, 4), Bolus("glooko_other", 9));
-        var read = await _boluses.GetLiveBySyncIdentifierAsync(Source, [OldKey]);
+        var read = (await _boluses.GetLiveBySyncIdentifierAsync(Source, [OldKey])).Single();
 
-        (await _boluses.DeleteUnchangedAsync(Source, read, WriteOrigin.Backfill)).Should().Equal(read);
+        (await _boluses.DeleteUnchangedAsync(Source, read, WriteOrigin.Backfill)).Should().BeTrue();
 
         (await ShownAsync()).Should().Equal(9);
         (await RowsAsync()).Should().HaveCount(2);
@@ -411,7 +411,7 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
         var read = (await _boluses.GetLiveBySyncIdentifierAsync(Source, [OldKey])).Single();
         read.Insulin = readAs;
 
-        (await _boluses.DeleteUnchangedAsync(source, [read], WriteOrigin.Backfill)).Should().BeEmpty();
+        (await _boluses.DeleteUnchangedAsync(source, read, WriteOrigin.Backfill)).Should().BeFalse();
 
         (await ShownAsync()).Should().Equal(4);
     }

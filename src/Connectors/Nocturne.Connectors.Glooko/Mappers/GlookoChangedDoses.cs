@@ -43,7 +43,7 @@ public sealed record GlookoDoseChanges(
 /// holds. A row at that time whose id does not follow, as after a person changed its amount, could be any of the
 /// boluses, so it stops the match for all of them. In every doubtful case both rows stay: a dose shown twice can be
 /// seen and deleted, and a dose that disappeared cannot be seen. So a stored bolus is given up for one of 0 only when
-/// that is also the one bolus the answer holds at its time, whatever the carbs.
+/// that is also the one bolus the answer holds at its time, whatever the carbs, and never when a person set its amount.
 /// </para>
 /// <para>
 /// The id of a carbs row holds the amount of its bolus. The row takes the id of the answer also when its bolus row
@@ -90,6 +90,8 @@ public static class GlookoChangedDoses
         IReadOnlyList<Bolus> storedBoluses, IReadOnlyList<CarbIntake> storedCarbs)
     {
         var changes = new GlookoDoseChanges([], [], []);
+        // Of the whole answer: a bolus with no amount can have the id of one of 0.
+        var sentAt = answer.CountBy(dose => dose.RawTime).ToDictionary();
 
         var sent = answer.Select(dose => dose.Ids.Bolus).ToHashSet(StringComparer.Ordinal);
         var sentCarbs = answer.Select(dose => dose.Ids.Carbs).ToHashSet(StringComparer.Ordinal);
@@ -133,7 +135,8 @@ public static class GlookoChangedDoses
                         continue;
                     if (writesBoluses && bolusOf.TryGetValue(changed.Ids.Bolus, out var bolus))
                         changes.Boluses.Add(new ChangedRecord<Bolus>([KeyOf(stored)!], stored.Insulin, bolus));
-                    else if (writesBoluses && changed.DeliveredNothing && doses.Count == 1)
+                    else if (writesBoluses && changed.DeliveredNothing && sentAt[changed.RawTime] == 1
+                        && !((IPersonEditable)stored).HoldsEdit(nameof(Bolus.Insulin)))
                         changes.NotDelivered.Add(stored);
                 }
 

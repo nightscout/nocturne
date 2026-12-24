@@ -138,8 +138,8 @@ public class GlookoChangedDoseSyncTests
     }
 
     /// <summary>
-    /// A clear 0 takes the dose out of the totals. A missing amount, a second bolus at that time, an answer that proves
-    /// nothing and a run that does not sync boluses take nothing out.
+    /// A clear 0 takes the dose out of the totals. A missing amount, a second bolus at that time, also one with no amount,
+    /// an amount that a person set, an answer that proves nothing and a run that does not sync boluses take nothing out.
     /// </summary>
     [Theory]
     [InlineData(false, "clear", false)]
@@ -148,6 +148,12 @@ public class GlookoChangedDoseSyncTests
     [InlineData(true, "missing", true)]
     [InlineData(false, "beside another", true)]
     [InlineData(true, "beside another", true)]
+    [InlineData(false, "before a missing one", true)]
+    [InlineData(true, "before a missing one", true)]
+    [InlineData(false, "after a missing one", true)]
+    [InlineData(true, "after a missing one", true)]
+    [InlineData(false, "set by a person", true)]
+    [InlineData(true, "set by a person", true)]
     [InlineData(false, "unproven", true)]
     [InlineData(true, "unproven", true)]
     [InlineData(false, "carbs only", true)]
@@ -157,6 +163,8 @@ public class GlookoChangedDoseSyncTests
         await SyncAsync(useV3Api, 4);
         var carbs = StoredCarbs;
         var series = useV3Api ? "\"deliveredBolus\":[" : "\"normalBoluses\":[";
+        if (answer == "set by a person")
+            _store.Stored.Values.OfType<Bolus>().Single().EditedFields = [nameof(Bolus.Insulin)];
 
         var result = await SyncAsync(
             useV3Api, answer == "missing" ? null : 0,
@@ -164,7 +172,9 @@ public class GlookoChangedDoseSyncTests
             edit: body => answer switch
             {
                 "unproven" => body.Replace(series, series + "null,"),
-                "beside another" => WithASecondBolus(body, series),
+                "beside another" => WithASecondBolus(body, series, 1, moreCarbs: 1),
+                "before a missing one" => WithASecondBolus(body, series, null),
+                "after a missing one" => WithASecondBolus(body, series, null, first: true),
                 _ => body,
             });
 
@@ -177,8 +187,8 @@ public class GlookoChangedDoseSyncTests
         StoredDoses.Count(units => units == 4).Should().Be(1);
     }
 
-    /// <summary>The answer with its one bolus twice, the second with one more gram of carbs and 1 U.</summary>
-    private static string WithASecondBolus(string body, string series)
+    /// <summary>The answer with a second bolus at the time of its one bolus. It has no amount in any field when <paramref name="units"/> is null.</summary>
+    private static string WithASecondBolus(string body, string series, double? units, double moreCarbs = 0, bool first = false)
     {
         var start = body.IndexOf(series, StringComparison.Ordinal);
         if (start < 0)
@@ -190,9 +200,15 @@ public class GlookoChangedDoseSyncTests
         var bolus = System.Text.Json.Nodes.JsonNode.Parse(body[start..end])!.AsObject();
         var amounts = bolus["data"]?.AsObject() ?? bolus;
         foreach (var name in new[] { "deliveredUnits", "insulinDelivered" }.Where(amounts.ContainsKey))
-            amounts[name] = 1;
-        amounts["carbsInput"] = amounts["carbsInput"]!.GetValue<double>() + 1;
-        return body.Insert(end, "," + bolus.ToJsonString());
+            amounts[name] = units;
+        if (units is null)
+        {
+            amounts.Remove("programmedUnits");
+            bolus.Remove("y");
+        }
+
+        amounts["carbsInput"] = amounts["carbsInput"]!.GetValue<double>() + moreCarbs;
+        return first ? body.Insert(start, bolus.ToJsonString() + ",") : body.Insert(end, "," + bolus.ToJsonString());
     }
 
     [Theory]

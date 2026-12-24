@@ -91,21 +91,14 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<Bolus>> DeleteUnchangedAsync(
-        string dataSource, IReadOnlyList<Bolus> rows, WriteOrigin origin, CancellationToken ct = default)
+    public async Task<bool> DeleteUnchangedAsync(
+        string dataSource, Bolus row, WriteOrigin origin, CancellationToken ct = default)
     {
-        var deleted = new List<Bolus>();
-        foreach (var row in rows)
-        {
-            await using var ctx = await ContextFactory.CreateAsync(ct);
-            var (id, insulin) = (row.Id, row.Insulin);
-            if (await AuditedSoftDeleteAndBroadcastAsync(
-                    ctx, ctx.Boluses.Where(e => e.Id == id && e.DataSource == dataSource && e.Insulin == insulin),
-                    $"data_source={dataSource};id={id}", DuplicateDelete.PromoteSurvivor, origin, ct) > 0)
-                deleted.Add(row);
-        }
-
-        return deleted;
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var (id, insulin) = (row.Id, row.Insulin);
+        return await AuditedSoftDeleteAndBroadcastAsync(
+            ctx, ctx.Boluses.Where(e => e.Id == id && e.DataSource == dataSource && e.Insulin == insulin),
+            $"data_source={dataSource};id={id}", DuplicateDelete.PromoteSurvivor, origin, ct) > 0;
     }
 
     /// <summary>

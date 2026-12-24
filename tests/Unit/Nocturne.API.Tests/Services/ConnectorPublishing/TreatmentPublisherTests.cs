@@ -1821,9 +1821,9 @@ public class TreatmentPublisherTests
         var asSystem = false;
         Bolus[] rows = [new Bolus { Id = Guid.CreateVersion7(), Insulin = 4 }];
         _mockBolusRepository
-            .Setup(r => r.DeleteUnchangedAsync("glooko-connector", rows, WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .Setup(r => r.DeleteUnchangedAsync("glooko-connector", rows[0], WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .Callback(() => asSystem = actor.IsSystem)
-            .ReturnsAsync(stillHeld ? rows : []);
+            .ReturnsAsync(stillHeld);
 
         (await CreatePublisher(actor).DeleteUnchangedBolusesAsync(rows, "glooko-connector")).Should().Be(stillHeld ? 1 : 0);
 
@@ -1831,6 +1831,26 @@ public class TreatmentPublisherTests
         _mockTreatmentService.Verify(s => s.SendChangedByConnectorAsync(
             It.Is<IReadOnlyCollection<IV4Record>>(records => records.Count == 0),
             It.Is<IReadOnlyCollection<IV4Record>>(records => records.Single() == rows[0])), Times.Exactly(stillHeld ? 1 : 0));
+    }
+
+    /// <summary>The next sync does not find the first row again, so its document has to go now.</summary>
+    [Fact]
+    public async Task DeleteUnchangedBolusesAsync_WhenTheStoreFailsPartWay_HasTakenTheDeletedOnesOutOfNightscout()
+    {
+        Bolus[] rows = [new Bolus { Id = Guid.CreateVersion7() }, new Bolus { Id = Guid.CreateVersion7() }];
+        _mockBolusRepository
+            .Setup(r => r.DeleteUnchangedAsync("glooko-connector", rows[0], WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _mockBolusRepository
+            .Setup(r => r.DeleteUnchangedAsync("glooko-connector", rows[1], WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
+
+        var delete = () => _publisher.DeleteUnchangedBolusesAsync(rows, "glooko-connector");
+
+        await delete.Should().ThrowAsync<TimeoutException>();
+        _mockTreatmentService.Verify(s => s.SendChangedByConnectorAsync(
+            It.IsAny<IReadOnlyCollection<IV4Record>>(),
+            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Single() == rows[0])), Times.Once);
     }
 
     /// <summary>A person can start the sync, and the source's new amount must not be kept as that person's edit.</summary>
