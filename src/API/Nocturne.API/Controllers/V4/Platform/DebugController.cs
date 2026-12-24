@@ -210,10 +210,10 @@ public class DebugController : ControllerBase
                         JsonSerializer.Deserialize<List<Entry>>(jsonElement.GetRawText())
                         ?? new List<Entry>();
                 }
-                catch (JsonException ex)
+                catch (JsonException)
                 {
                     return Task.FromResult<ActionResult<object>>(
-                        this.BadRequestProblem($"Invalid JSON format for entry array: {ex.Message}")
+                        this.BadRequestProblem("A field of one of the entries has a value of the wrong type.")
                     );
                 }
             }
@@ -229,10 +229,10 @@ public class DebugController : ControllerBase
                             ? new List<Entry> { singleEntry }
                             : new List<Entry>();
                 }
-                catch (JsonException ex)
+                catch (JsonException)
                 {
                     return Task.FromResult<ActionResult<object>>(
-                        this.BadRequestProblem($"Invalid JSON format for entry: {ex.Message}")
+                        this.BadRequestProblem("The entry must be an object, and each of its fields a value of the right type.")
                     );
                 }
             }

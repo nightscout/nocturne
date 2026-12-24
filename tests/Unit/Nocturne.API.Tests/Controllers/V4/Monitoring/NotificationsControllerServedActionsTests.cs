@@ -172,7 +172,8 @@ public class NotificationsControllerServedActionsTests
     [InlineData("integration_test")]
     [InlineData("MealMatchingSuggestedMatch")]
     [InlineData("Meal_Matching.Suggested_Match")]
-    public async Task ACreateOfATypeThatIsNotAWireNameIsRefusedWithoutCreatingAnything(string type)
+    [InlineData("membership.requested")]
+    public async Task ACreateOfATypeThatIsNotAWireNameOrNamesAPersonIsRefusedWithoutCreatingAnything(string type)
     {
         var controller = CreateController(new HashSet<string> { Scope.AlertsReadWrite });
 
@@ -188,5 +189,23 @@ public class NotificationsControllerServedActionsTests
                 It.IsAny<string?>(), It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
                 It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task AFailureOfTheServiceThatIsNoRefusalReachesTheErrorHandler()
+    {
+        _harness.Service
+            .Setup(s => s.CreateNotificationAsync(
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
+                It.IsAny<NotificationUrgency?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<string?>(), It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ArgumentException("a defect"));
+        var controller = CreateController(new HashSet<string> { Scope.AlertsReadWrite });
+
+        var act = () => controller.CreateNotification(
+            new CreateNotificationRequest { Type = "alerts.firing", Title = "t" }, CancellationToken.None);
+
+        await act.Should().ThrowAsync<ArgumentException>();
     }
 }

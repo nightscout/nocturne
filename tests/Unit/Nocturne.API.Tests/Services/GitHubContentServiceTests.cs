@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
+using Moq.Protected;
 using Nocturne.API.Services;
 using Nocturne.Core.Models.Content;
 using Nocturne.Core.Models.Translations;
@@ -30,6 +31,35 @@ public class GitHubContentServiceTests
             new GitHubPrClient(httpClientFactory, NullLogger<GitHubPrClient>.Instance),
             httpClientFactory, options, NullLogger<GitHubContentService>.Instance)
             .AcceptsRelay.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("""{"detail":"The content is identical to the published version.","status":400}""", "The content is identical to the published version.")]
+    [InlineData("not problem details", "The contribution was rejected by the relay.")]
+    public async Task RelayAsync_Forwards_The_Relays_Own_Rejection_Reason(string body, string reason)
+    {
+        using var response = new HttpResponseMessage(System.Net.HttpStatusCode.BadRequest) { Content = new StringContent(body) };
+        var handler = new Mock<HttpMessageHandler>();
+        handler.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync(response);
+        using var http = new HttpClient(handler.Object);
+        var factory = Mock.Of<IHttpClientFactory>(f => f.CreateClient(It.IsAny<string>()) == http);
+        var service = new GitHubContentService(
+            new GitHubPrClient(factory, NullLogger<GitHubPrClient>.Instance),
+            factory, Options.Create(new GitHubContributionOptions()), NullLogger<GitHubContentService>.Instance);
+
+        var act = () => service.RelayAsync(
+            new ContentContributionRequest
+            {
+                Path = "src/Web/packages/portal/src/content/blog/post.svx",
+                Content = "text",
+                Title = "title",
+                Contributor = new ContributionContributorDto { Name = "Jane Doe" },
+            },
+            CancellationToken.None);
+
+        (await act.Should().ThrowAsync<ContributionRejectedException>()).WithMessage(reason);
     }
 
     [Theory]

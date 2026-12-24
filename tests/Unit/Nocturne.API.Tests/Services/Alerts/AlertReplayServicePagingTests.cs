@@ -410,43 +410,6 @@ public class AlertReplayServicePagingTests
             .Should().ThrowAsync<ReplayWindowTooLargeException>();
     }
 
-    [NativeFact]
-    public async Task Controller_MapsAnOverWideWindowToBadRequest()
-    {
-        var replayService = new Mock<IAlertReplayService>();
-        replayService
-            .Setup(s => s.ReplayAsync(It.IsAny<DateOnly?>(), It.IsAny<string?>(),
-                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new ReplayWindowTooLargeException(TimeSpan.FromDays(90), TimeSpan.FromDays(7)));
-        var controller = new AlertReplayController(replayService.Object);
-
-        var response = await controller.Replay(
-            new AlertReplayRequest(null, null, _dayStart, _dayStart.AddDays(90)), CancellationToken.None);
-
-        var problem = response.Result.Should().BeOfType<ObjectResult>().Which;
-        problem.StatusCode.Should().Be(400);
-        problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().NotBeNullOrWhiteSpace();
-    }
-
-    [Fact]
-    public async Task Controller_MapsTheStepLimitToAProblemNamingTheRule()
-    {
-        var replayService = new Mock<IAlertReplayService>();
-        var ruleId = Guid.NewGuid();
-        replayService
-            .Setup(s => s.ReplayAsync(It.IsAny<DateOnly?>(), It.IsAny<string?>(),
-                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new ReplayStepLimitException(ruleId, "Night low", new InvalidOperationException()));
-        var controller = new AlertReplayController(replayService.Object);
-
-        var response = await controller.Replay(
-            new AlertReplayRequest(null, null, _dayStart, _dayStart.AddDays(1)), CancellationToken.None);
-
-        var problem = response.Result.Should().BeOfType<ObjectResult>().Which;
-        problem.StatusCode.Should().Be(400);
-        problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Contain("\"Night low\"");
-    }
-
     private static AlertRuleSnapshot Rule(Guid id, AlertConditionType type, string json) =>
         new(id, Guid.NewGuid(), type.ToString(), type, json, AlertRuleSeverity.Warning, "{}", 0,
             AutoResolveEnabled: false, AutoResolveParams: null);

@@ -553,7 +553,7 @@ public sealed class GoogleHealthService(
         }
         catch (GoogleHealthException ex) when (ex.RequiresReconnect)
         {
-            await sessions.ClearAsync(removeAccount: false, subject, revoke: ex.Message == "client_changed", ct);
+            await sessions.ClearAsync(removeAccount: false, subject, revoke: ex.Code == "client_changed", ct);
             await RecordFailureAsync(ex, ct);
             throw;
         }
@@ -570,9 +570,9 @@ public sealed class GoogleHealthService(
             {
                 return new GoogleHealthInventoryItem(type, await google.CountAsync(accessToken, type, from, to, ct), null);
             }
-            catch (GoogleHealthException ex) when (ex.Message != "access_token_rejected")
+            catch (GoogleHealthException ex) when (ex.Code != "access_token_rejected")
             {
-                return new GoogleHealthInventoryItem(type, 0, ex.Message);
+                return new GoogleHealthInventoryItem(type, 0, ex.Code);
             }
         }));
 
@@ -637,11 +637,11 @@ public sealed class GoogleHealthService(
 
     private async Task RecordFailureAsync(GoogleHealthException error, CancellationToken ct)
     {
-        var reason = GoogleHealthErrorCode.ReasonOf(error.Message) ?? ConnectorSyncReason.Failed;
+        var reason = GoogleHealthErrorCode.ReasonOf(error.Code) ?? ConnectorSyncReason.Failed;
         string[] types = error.DataType is null ? [] : [error.DataType];
         await connectorConfigurations.UpdateHealthStateAsync(
             GoogleHealthConnectorService.ConnectorName,
-            lastErrorMessage: GoogleHealthErrorCode.Detail(error.Message, types),
+            lastErrorMessage: GoogleHealthErrorCode.Detail(error.Code, types),
             lastErrorReason: reason,
             lastErrorAt: time.GetUtcNow().UtcDateTime,
             isHealthy: false,
@@ -692,7 +692,7 @@ public sealed class GoogleHealthService(
 
     private void LogFailure(Exception ex, GoogleHealthException error) => logger.LogError(ex,
         "Google Health request failed for tenant {TenantId} with code {Code} at stage {Stage} for data type {DataType}; provider status {ProviderStatus}, provider reason {ProviderReason}",
-        TenantId, error.Message, error.Stage, error.DataType,
+        TenantId, error.Code, error.Stage, error.DataType,
         error.ProviderStatus, error.ProviderReason);
 
     private static DateTimeOffset? AsOffset(DateTime? value) => value is null

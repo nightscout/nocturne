@@ -740,19 +740,11 @@ public class ConfigurationController : ControllerBase
                 return ValidationRefusal(validationErrors);
         }
 
-        try
-        {
-            var result = await verifier.VerifyAsync(
-                request.Configuration,
-                request.Secrets ?? new Dictionary<string, string>(),
-                request.StoredSecrets ?? [],
-                ct);
-            return Ok(result);
-        }
-        catch (InvalidVerificationRequestException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
+        return Ok(await verifier.VerifyAsync(
+            request.Configuration,
+            request.Secrets ?? new Dictionary<string, string>(),
+            request.StoredSecrets ?? [],
+            ct));
     }
 
     /// <summary>

@@ -72,30 +72,13 @@ public class V4ErrorBodyGuardTests
         ($"{Folder}/Analytics/CustomReportsController.cs", "new ValidationProblemDetails(ErrorsByPath(errors)) { Status = StatusCodes.Status409Conflict", "a 409, not a 400"),
     ];
 
-    private const string NotConverted = "not yet converted";
-
     /// <summary>
     /// The sites that put an exception's message into a response or a log line, by the file, the start of
-    /// the line with its whitespace collapsed and how many lines of that file start so. The statistics,
-    /// prediction, setup, sign-in, access, device and secret controllers are not here, and none may be added.
+    /// the line with its whitespace collapsed and how many lines of that file start so. No text here reaches a
+    /// production response, and no entry whose text does may be added.
     /// </summary>
     private static readonly (string Path, string Line, int Count, string Reason)[] ExceptionTextSites =
     [
-        ($"{Folder}/Connectors/ConfigurationController.cs", "return this.BadRequestProblem(ex.Message);", 1, NotConverted),
-        ($"{Folder}/Health/GoogleHealth/GoogleHealthController.cs", "if (ex.Message == \"rate_limited\"", 1, NotConverted),
-        ($"{Folder}/Health/GoogleHealth/GoogleHealthController.cs", "statusCode: ex.Message switch", 1, NotConverted),
-        ($"{Folder}/Health/GoogleHealth/GoogleHealthController.cs", "}, detail: ex.Message);", 1, NotConverted),
-        ($"{Folder}/Health/PatientRecordController.cs", "return this.BadRequestProblem(ex.Message);", 2, NotConverted),
-        ($"{Folder}/Monitoring/AlertReplayController.cs", "return this.BadRequestProblem(ex.Message);", 2, NotConverted),
-        ($"{Folder}/Monitoring/AlertReplayController.cs", "private ObjectResult StepLimit(ReplayStepLimitException ex) => this.BadRequestProblem(ex.Message);", 1, NotConverted),
-        ($"{Folder}/Monitoring/NotificationsController.cs", "return this.BadRequestProblem(ex.Message);", 1, NotConverted),
-        ($"{Folder}/Platform/ContentContributionsController.cs", "return this.BadRequestProblem(ex.Message);", 1, NotConverted),
-        ($"{Folder}/Platform/DebugController.cs", "this.BadRequestProblem($\"Invalid JSON format for entry array: {ex.Message}\")", 1, NotConverted),
-        ($"{Folder}/Platform/DebugController.cs", "this.BadRequestProblem($\"Invalid JSON format for entry: {ex.Message}\")", 1, NotConverted),
-        ($"{Folder}/Platform/TranslationsController.cs", "return this.BadRequestProblem(ex.Message);", 3, NotConverted),
-        ($"{Folder}/Profiles/UISettingsController.cs", "return this.BadRequestProblem($\"Invalid {section} patch: {ex.Message}\");", 1, NotConverted),
-        ($"{Folder}/TenantAdmin/DeduplicationController.cs", "return Problem(detail: ex.Message, statusCode: 403", 1, NotConverted),
-        ($"{Folder}/Treatments/FoodsController.cs", "this.BadRequestProblem(ex.Message);", 1, NotConverted),
         ($"{Folder}/DevOnly/DevAdminController.cs", "message = ex.Message,", 1, "dev-only, not served in production"),
         ("src/API/Nocturne.API/Services/Auth/OidcAuthService.cs", ": CallbackParseResult.Fail(\"token_exchange_failed\", ex.Message);", 1, "the failed sign-in audit row; the redirect carries only the code"),
         ("src/API/Nocturne.API/Services/Auth/OidcAuthService.cs", "return CallbackParseResult.Fail(\"invalid_id_token\", ex.Message);", 1, "the failed sign-in audit row; the redirect carries only the code"),
@@ -191,16 +174,8 @@ public class V4ErrorBodyGuardTests
     /// The folders whose refusals the scan reads: every <c>new</c> of a <see cref="RefusalTypes"/> type or a type
     /// derived from one. A refusal thrown from outside them is not seen.
     /// </summary>
-    private static readonly string[] RefusalServices =
-    [
-        "src/API/Nocturne.API/Services/SetupHub",
-        "src/API/Nocturne.API/Services/Identity",
-        "src/API/Nocturne.API/Services/ClientDevices",
-        "src/API/Nocturne.API/Services/Auth",
-        "src/API/Nocturne.API/Services/Chat",
-    ];
-
-    private const string CoreRefusals = "src/Core/Nocturne.Core.Models/Authorization";
+    private static readonly string[] RefusalRoots =
+        ["src/API/Nocturne.API", "src/Core", "src/Infrastructure/Nocturne.Infrastructure.Data", "src/Connectors"];
 
     private static readonly string[] RefusalTypes =
         ["Nocturne.Core.Models.InputRefusedException", "Nocturne.Core.Models.ConflictRefusedException"];
@@ -252,13 +227,11 @@ public class V4ErrorBodyGuardTests
 
     private static Scan RefusalsReadingAnException()
     {
-        var core = RepoCompilation.Under("src/Core");
-        return Merge(RepoCompilation.Api.SyntaxTrees
-            .Where(tree => Under(tree, RefusalServices))
-            .Select(tree => RefusalsReading(RepoCompilation.Api, tree))
-            .Concat(core.SyntaxTrees
-                .Where(tree => Under(tree, [CoreRefusals]))
-                .Select(tree => RefusalsReading(core, tree))));
+        var src = RepoCompilation.Under("src");
+        return Merge(src.SyntaxTrees
+            .Where(tree => Under(tree, RefusalRoots))
+            .AsParallel().AsOrdered()
+            .Select(tree => RefusalsReading(src, tree)));
     }
 
     private static bool Under(SyntaxTree tree, IEnumerable<string> folders) =>
