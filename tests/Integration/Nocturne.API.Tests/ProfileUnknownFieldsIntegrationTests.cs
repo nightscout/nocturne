@@ -1,7 +1,10 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Services.Legacy.Socket;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Models;
 using Xunit;
@@ -92,14 +95,26 @@ public class ProfileUnknownFieldsIntegrationTests : ApiIntegrationTestBase
         await ServesItAsync();
     }
 
-    [Fact]
-    public async Task AProfileSentAgainWithoutACreatedAt_IsUnchanged_AndServesTheTimeItCame()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AProfileSentAgainWithoutACreatedAt_IsUnchanged_AndServesTheTimeItCame(bool bySocket)
     {
         var client = CreateAuthenticatedClient();
         const string id = "5f8d0c1e8a7b4c3d9e5f7208";
         async Task<(string CreatedAt, long Modified)> UploadAsync()
         {
-            (await client.PostAsync("/api/v1/profile", Json(Profile(id)))).StatusCode.Should().Be(HttpStatusCode.OK);
+            if (bySocket)
+            {
+                var answer = await WithTenantScopeAsync(services => services.GetRequiredService<LegacySocketWriteService>().HandleAsync(
+                    LegacySocketEvent.DbAdd,
+                    JsonDocument.Parse($$"""{"collection":"profile","data":{{Profile(id)}}}""").RootElement,
+                    authorized: true, new LegacySocketPermissions(Read: true, Write: true, WriteTreatment: true), CancellationToken.None));
+                answer.AsArray().Should().ContainSingle().Which!["created_at"].Should().NotBeNull("upstream answers the document with its time");
+            }
+            else
+                (await client.PostAsync("/api/v1/profile", Json(Profile(id)))).StatusCode.Should().Be(HttpStatusCode.OK);
+
             var served = JsonNode.Parse(await client.GetStringAsync($"/api/v3/profile/{id}"))!["result"]!;
             return (served["created_at"]!.GetValue<string>(), served["srvModified"]!.GetValue<long>());
         }

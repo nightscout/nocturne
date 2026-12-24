@@ -7,8 +7,9 @@ namespace Nocturne.Core.Models;
 /// projected entry returns them as uploaded.
 /// </summary>
 /// <remarks>
-/// NIGHTSCOUT-COMPAT: Nightscout serves every field of an entry. The <c>isBackfill</c>, <c>receivedTime</c> and
-/// <c>condition</c> that Loop sends are dropped: no client reads them, and they would be stored with every reading.
+/// NIGHTSCOUT-COMPAT: Nightscout serves every field of an entry. The <c>isBackfill</c>, <c>receivedTime</c>,
+/// <c>condition</c> and <c>isCalibration</c> of false that Loop sends are dropped: no client reads them, and they
+/// would be stored with every reading.
 /// </remarks>
 public static class EntryUploadedFields
 {

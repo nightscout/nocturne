@@ -94,16 +94,46 @@ public class NoteDoseIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
     }
 
     [Fact]
-    public async Task AnAmountOnANoteIsNoInsulin()
+    public async Task ADoseOnANoteIsInsulinAndCarbsOnBoard_AndSentAgainItIsUnchanged()
     {
-        var document = Document("Note", null, null);
+        await SetPrimaryBolusInsulinAsync();
+        await UploadAsync(HttpMethod.Post, Document("Note", 1, 10));
+
+        var properties = JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v2/properties/iob,cob"))!;
+        properties["iob"]!["iob"]!.GetValue<double>().Should().BeInRange(0.7, 1);
+        properties["cob"]!["cob"]!.GetValue<double>().Should().BeInRange(1, 10);
+
+        var first = (await OnlyAsync("/api/v3/treatments"))["srvModified"]!.GetValue<long>();
+        await UploadAsync(HttpMethod.Post, Document("Note", 1, 10));
+        (await OnlyAsync("/api/v3/treatments"))["srvModified"]!.GetValue<long>().Should().Be(first);
+    }
+
+    [Fact]
+    public async Task AHistoryPageHoldsANoteWithItsDoseOnce()
+    {
+        await UploadAsync(HttpMethod.Post, Document("Announcement", 1, 10));
+        await SettleHistoryAsync();
+
+        var page = JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v3/treatments/history/0"))!["result"]!.AsArray();
+
+        ShouldBe(
+            page.Where(t => t!["isValid"]?.GetValue<bool>() != false).Should().ContainSingle(page.ToJsonString()).Subject!,
+            "Announcement", 1, 10);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(10.0)]
+    public async Task AnAmountOnANoteIsNoInsulin(double? carbs)
+    {
+        var document = Document("Note", null, carbs);
         document["amount"] = 0.5;
 
         await UploadAsync(HttpMethod.Post, document);
 
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         db.Boluses.Should().BeEmpty();
-        ShouldBe(await OnlyAsync("/api/v1/treatments"), "Note", null, null);
+        ShouldBe(await OnlyAsync("/api/v1/treatments"), "Note", null, carbs);
     }
 
     [Theory]

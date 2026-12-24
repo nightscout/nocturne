@@ -231,12 +231,15 @@ public sealed class LegacySocketWriteService(
         return false;
     }
 
-    /// <summary>Upstream's <c>prepareDbAddDocument</c>: a treatment's event type, and every document's time.</summary>
+    /// <summary>
+    /// Upstream's <c>prepareDbAddDocument</c>: a treatment's event type, and every document's time, which a profile
+    /// gets from its collection, marked as the server's (<see cref="Profile.FillCreatedAt"/>).
+    /// </summary>
     private void ApplyDefaults(string collection, JsonObject document)
     {
         if (collection == LegacySocketConditions.Treatments && !document.ContainsKey("eventType"))
             document["eventType"] = "<none>";
-        if (!document.ContainsKey("created_at"))
+        if (collection != LegacySocketConditions.Profile && !document.ContainsKey("created_at"))
             document["created_at"] = IsoTimestamp.Format(timeProvider.GetUtcNow().UtcDateTime);
     }
 
@@ -256,6 +259,8 @@ public sealed class LegacySocketWriteService(
             if (stored.TryGetPropertyValue(field, out var value))
                 echo[field] = value?.DeepClone();
         }
+        if (!echo.ContainsKey("created_at") && stored.TryGetPropertyValue("created_at", out var filled))
+            echo["created_at"] = filled?.DeepClone();
         return echo;
     }
 

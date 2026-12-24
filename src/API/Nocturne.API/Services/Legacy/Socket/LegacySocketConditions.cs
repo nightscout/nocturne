@@ -48,10 +48,12 @@ public static class LegacySocketConditions
 {
     public const string Treatments = "treatments";
 
+    public const string Profile = "profile";
+
     /// <summary>The collections a classic socket may write, as upstream's <c>supportedCollections</c> names them.</summary>
     public static readonly IReadOnlySet<string> Collections = new HashSet<string>(StringComparer.Ordinal)
     {
-        Treatments, "entries", "devicestatus", "profile", "food", "activity",
+        Treatments, "entries", "devicestatus", Profile, "food", "activity",
     };
 
     private static readonly IReadOnlyDictionary<string, string[]> DedupFields = new Dictionary<string, string[]>

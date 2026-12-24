@@ -165,6 +165,7 @@ public class V3UpsertIntegrationTests(ApiIntegrationTestFixture fixture, ITestOu
     [InlineData("entries")]
     [InlineData("treatments")]
     [InlineData("devicestatus")]
+    [InlineData("profile")]
     public async Task A_put_of_a_document_that_is_not_there_needs_a_date(string collection)
     {
         var id = MongoObjectId.NewObjectId();

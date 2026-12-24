@@ -348,7 +348,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var sanitizedEventTypeForLog = LogText.Sanitize(treatment.EventType);
         // An unread dose counts as one that is there, so no other part changes kind because of it.
         var unread = treatment.UnreadDoses;
-        var hasInsulin = treatment.Insulin is > 0 || unread.HasFlag(UnreadDoses.Insulin);
+        var isNote = TreatmentTypes.Is(eventType, TreatmentTypes.Note) || TreatmentTypes.Is(eventType, TreatmentTypes.Announcement);
+        var hasInsulin = (treatment.Insulin is > 0 && !(isNote && treatment.InsulinIsAmount)) || unread.HasFlag(UnreadDoses.Insulin);
         var hasFatOrProtein = treatment.Fat is > 0 || treatment.Protein is > 0;
         var hasNutrition = treatment.Carbs is > 0 || hasFatOrProtein || unread.HasFlag(UnreadDoses.Carbs);
         // A bolus read from Nightscout takes its insulin from `insulin` alone, so a dose with no insulin field and
@@ -519,7 +520,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         void WriteDosesOfNote()
         {
-            Write<V4Models.Bolus>(hasInsulin && !treatment.InsulinIsAmount);
+            Write<V4Models.Bolus>(hasInsulin);
             Write<V4Models.CarbIntake>(hasNutrition);
         }
     }

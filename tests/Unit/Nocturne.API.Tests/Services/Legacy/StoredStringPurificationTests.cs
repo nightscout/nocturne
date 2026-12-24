@@ -425,7 +425,8 @@ public class StoredStringPurificationTests(ITestOutputHelper output)
             ProfileProjectionDoubles.Empty(), writer.Object, Processing,
             NullLogger<V3.ProfileController>.Instance, Mock.Of<ICollectionLastModifiedReader>());
 
-        await WithContext(controller).UpdateProfile("p1", new Profile { Id = "p1", EnteredBy = Script, Store = new() { ["Default"] = new ProfileData { Timezone = Script } } });
+        WithContext(controller).Request.Body = new MemoryStream("""{"date":1700000000000}"""u8.ToArray());
+        await controller.UpdateProfile("p1", new Profile { Id = "p1", EnteredBy = Script, Store = new() { ["Default"] = new ProfileData { Timezone = Script } } });
 
         saved.Should().ContainSingle().Which.Store["Default"].Timezone.Should().Be("x");
         saved[0].EnteredBy.Should().Be("x");
