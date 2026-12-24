@@ -114,7 +114,8 @@ const EXTENSION_SCHEME = /^(?:[a-z-]*-extension|webkit-masked-url):?$/i;
 
 /**
  * Whose script broke the policy: the app's own origin (`self`), a browser extension or another
- * site. Empty when the browser names no source.
+ * site. Empty when the browser names no source. A browser can name the page itself (`self`) for an
+ * inline script that an extension added.
  */
 function sourceKind(value: unknown, documentOrigin: string | null): string {
   const source = safeUri(value, documentOrigin);
