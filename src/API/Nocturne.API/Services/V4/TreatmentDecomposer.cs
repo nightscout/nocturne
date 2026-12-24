@@ -555,7 +555,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             sentUnder: MongoObjectId.Coerce);
         foreach (var (treatment, planned) in plans.Where(p => p.Value.ChangedSplitHalf))
             Logger.LogWarning(
-                "Kept treatment {LegacyId} as it is: upstream changed one half of the preBolus meal write-back split, which Nocturne stores as one record",
+                "Kept treatment {LegacyId} as it is: upstream changed one half of a meal write-back sent apart, which Nocturne stores as one record",
                 LogText.Sanitize(planned.Id));
         return plans;
     }
@@ -2424,9 +2424,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var carbsKey = LegacyIdCase.Stored(carbs.LegacyId)!;
             return sentCarbs.Contains(carbs.LegacyId) || byLegacyId.ContainsKey(carbsKey)
                 || echoed.Contains(carbsKey) || leftOut.Value.ServesCarbs(carbsKey)
+                || await StayedHereAsync(carbs, meal)
                 || await ServedRecords.StillServedAsync(
                     new StoredMealCarbs(carbsKey, carbs.Id, carbs.Timestamp, carbs.Carbs > 0, meal), ct);
         }
+
+        // A pump connector's half of a meal is not sent with the other, so a document without carbs never held it.
+        async Task<bool> StayedHereAsync(V4Models.CarbIntake carbs, Treatment meal) =>
+            ReadFromNightscout && !(meal.Carbs > 0) && V4TreatmentChanges.IsOfAConnector(carbs.DataSource)
+            && !(await _keys.GetSentRowsAsync([carbs.Id], ct)).Contains(carbs.Id);
 
         foreach (var (meal, carbs) in models.AbsentMealCarbs.ToList())
         {
@@ -2790,8 +2796,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <para>
     /// An upload takes the carbs keyed apart from an invalidated meal that go with it
     /// (<see cref="MealCarbsOwnership.GoWithTheirBolus"/>). A pull takes only those its source held:
-    /// carbs with a legacy id, of the pulling source, that do not <paramref name="outliveMeal"/>. Write-back sends a
-    /// meal as one document whatever the sources of its records, so an upstream edit of a sent meal
+    /// carbs with a legacy id, of the pulling source, that do not <paramref name="outliveMeal"/>. Write-back may have
+    /// sent the carbs with the meal whatever their source, so an upstream edit of a sent meal
     /// (<see cref="UpstreamEditOf"/>) takes carbs of any source that do not, and carbs with no legacy id when the
     /// document holds carbs.
     /// </para>
@@ -5600,7 +5606,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 || (r.Model == typeof(V4Models.TempBasal) && LeavesTempBasalUnread(treatment)
                     && r.Fingerprint != StoredFingerprint.KeptForUnread))
             .ToList();
-        return others.Count > 0 ? others.All(r => r.Fingerprint == fingerprint) : c.ProducesNothing;
+        return others.Count > 0 ? others.All(r => KeptFieldsFingerprint.Names(r.Fingerprint, fingerprint)) : c.ProducesNothing;
     }
 
     /// <inheritdoc />
@@ -5663,7 +5669,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// classifies as a profile switch also hashes its percentage, timeshift and embedded profile, and one
     /// that carries a <c>location</c> or <c>arrow</c> hashes both, and one with <see cref="Treatment.UnreadDoses"/>
     /// hashes which, so a treatment without them keeps the fingerprint its rows were stamped with, and an unread
-    /// dose is told from a removed one.
+    /// dose is told from a removed one. The fields it only keeps are a part of their own
+    /// (<see cref="KeptFieldsFingerprint"/>).
     /// </summary>
     internal static string UpstreamFingerprint(Treatment t)
     {
@@ -5681,7 +5688,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (t.UnreadDoses != UnreadDoses.None)
             fields = [.. fields, $"unread {t.UnreadDoses}"];
 
-        return Fingerprint(fields);
+        return KeptFieldsFingerprint.Append(Fingerprint(fields), t);
     }
 
     /// <inheritdoc />

@@ -213,17 +213,32 @@ public class NightscoutWriteBackSinkTests
         Breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeTrue();
     }
 
+    /// <summary>A document Nightscout will not take is no reason to hold back the next one, of any collection.</summary>
+    [Fact]
+    public async Task ADocumentRefusedWith400_IsNoFailureOfTheUpstream()
+    {
+        var handler = new RecordingHttpMessageHandler(HttpStatusCode.BadRequest);
+        var sut = CreateSink(handler);
+
+        for (var i = 0; i < 5; i++)
+        {
+            await sut.OnCreatedAsync(Entries(1));
+            await sut.OnUpdatedAsync(Entries(1)[0]);
+        }
+
+        handler.RequestCount.Should().BeGreaterThanOrEqualTo(10);
+        Breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeFalse();
+    }
+
     /// <summary>
-    /// Pins current behaviour: a 4xx counts toward the breaker exactly like a 5xx.
+    /// Pins current behaviour: another 4xx counts toward the breaker exactly like a 5xx.
     /// An endpoint the legacy instance does not implement (404) therefore trips the shared breaker
     /// and suspends write-back for every collection, not just the failing one.
     /// </summary>
-    [Theory]
-    [InlineData(HttpStatusCode.BadRequest)]
-    [InlineData(HttpStatusCode.NotFound)]
-    public async Task OnCreatedAsync_ClientErrorsAlsoTripTheBreaker(HttpStatusCode status)
+    [Fact]
+    public async Task OnCreatedAsync_ANotFoundAlsoTripsTheBreaker()
     {
-        var handler = new RecordingHttpMessageHandler(status);
+        var handler = new RecordingHttpMessageHandler(HttpStatusCode.NotFound);
         var sut = CreateSink(handler);
 
         for (var i = 0; i < 5; i++)
