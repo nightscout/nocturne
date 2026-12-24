@@ -203,9 +203,9 @@ function serverWrittenReason(err: unknown): string | undefined {
  *   server wrote it, the one condition both halves share; see {@link CLIENT_WRITTEN_REASONS}.
  * - `fault`, the answer once the text of a failure that is not a refusal is suppressed. Same
  *   reasoning as `missing`, on the other axis: a writer's fallback names the action, which is what
- *   failed, so it wins; a permission sentence would tell someone who holds the permission that
- *   they lack it because the database hiccupped, so a caller passing one answers with {@link
- *   genericSubmitError} instead.
+ *   failed, so it wins; a permission sentence would tell someone who holds the permission that they
+ *   lack it because the database hiccupped, so a caller passing one answers with
+ *   {@link genericSubmitError} instead.
  *
  * `missing` and `fault` are therefore the two axes the fallback sentence rather than the operation
  * decides, and the two {@link PERMISSION_GATED_MUTATION} sets.
