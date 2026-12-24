@@ -110,7 +110,7 @@ public static class UploadedRest
         Read(IsBasalInsulin, treatment.IsBasalInsulin);
         Read(BolusCalculatorResult, treatment.BolusCalculatorResult);
         // The BG check of the treatment serves them, and a second record with them would be a second fingerstick.
-        if (!string.Equals(treatment.EventType, TreatmentTypes.BgCheck, StringComparison.OrdinalIgnoreCase))
+        if (!TreatmentTypes.Is(treatment.EventType, TreatmentTypes.BgCheck))
         {
             Read(Glucose, treatment.Glucose);
             Read(GlucoseType, treatment.GlucoseType);

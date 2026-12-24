@@ -32,7 +32,7 @@ public static class OfflineMarkers
 
     /// <summary>Whether <paramref name="treatment"/> is an <c>OpenAPS Offline</c>, its event type read in any case.</summary>
     public static bool Is(Treatment treatment) =>
-        string.Equals(treatment.EventType?.Trim(), TreatmentTypes.OpenApsOffline, StringComparison.OrdinalIgnoreCase);
+        TreatmentTypes.Is(treatment.EventType, TreatmentTypes.OpenApsOffline);
 
     /// <summary>Whether the loop runs from <paramref name="treatment"/> on, or stops for its length.</summary>
     public static LoopSuspensionState StateOf(Treatment treatment) =>

@@ -638,9 +638,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     private static bool IsAlgorithmBolus(Treatment treatment) =>
         treatment.Automatic == true
         || (treatment.IsBasalInsulin == true && treatment.Insulin > 0)
-        || (string.Equals(treatment.EventType, TreatmentTypes.CorrectionBolus, StringComparison.OrdinalIgnoreCase) && IsAapsUpload(treatment))
-        || string.Equals(treatment.EventType, TreatmentTypes.Smb, StringComparison.OrdinalIgnoreCase)
-        || string.Equals(treatment.EventType, TreatmentTypes.AutomaticBolus, StringComparison.OrdinalIgnoreCase)
+        || (TreatmentTypes.Is(treatment.EventType, TreatmentTypes.CorrectionBolus) && IsAapsUpload(treatment))
+        || TreatmentTypes.Is(treatment.EventType, TreatmentTypes.Smb)
+        || TreatmentTypes.Is(treatment.EventType, TreatmentTypes.AutomaticBolus)
         || string.Equals(treatment.BolusType, TreatmentTypes.Smb, StringComparison.OrdinalIgnoreCase)
         || KeptField.Bool(KeptField.Nullable(treatment.AdditionalProperties), IsSmbKey) == true;
 
@@ -683,7 +683,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         Category = StateSpanCategory.Override,
         State = OverrideState.Custom.ToString(),
         StartTimestamp = treatment.Mills.ToUtcDateTime(),
-        EndTimestamp = treatment.LengthInMilliseconds > 0 ? SentDuration.EndOf(treatment) : null,
+        EndTimestamp = treatment.LengthInMilliseconds > 0 || SentDuration.IsNegative(treatment) ? SentDuration.EndOf(treatment) : null,
         Source = treatment.DataSource,
         OriginalId = treatment.Id,
         Metadata = BuildOverrideMetadata(treatment)
@@ -718,7 +718,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     private static StateSpan BuildTemporaryTargetSpan(Treatment treatment)
     {
         var isCancelled = treatment.LengthInMilliseconds == 0
-            || string.Equals(treatment.EventType, TreatmentTypes.TemporaryTargetCancel, StringComparison.OrdinalIgnoreCase);
+            || TreatmentTypes.Is(treatment.EventType, TreatmentTypes.TemporaryTargetCancel);
 
         return new StateSpan
         {
@@ -1379,7 +1379,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     private static bool IsProfileSwitch(Treatment treatment) =>
-        string.Equals(treatment.EventType?.Trim(), TreatmentTypes.ProfileSwitch, StringComparison.OrdinalIgnoreCase)
+        TreatmentTypes.Is(treatment.EventType, TreatmentTypes.ProfileSwitch)
         || EffectiveProfileSwitch.Is(treatment);
 
     /// <summary>

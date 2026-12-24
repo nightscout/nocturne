@@ -224,6 +224,9 @@ public static class TreatmentTypes
 
     /// <summary>Whether <paramref name="eventType"/> is one of <see cref="TempBasalEventTypes"/>, ignoring case and surrounding spaces.</summary>
     public static bool IsTempBasal(string? eventType) =>
-        eventType is not null
-        && TempBasalEventTypes.Any(t => string.Equals(eventType.Trim(), t, StringComparison.OrdinalIgnoreCase));
+        TempBasalEventTypes.Any(type => Is(eventType, type));
+
+    /// <summary>Whether an uploaded <paramref name="eventType"/> names <paramref name="type"/>, ignoring case and surrounding spaces.</summary>
+    public static bool Is(string? eventType, string type) =>
+        string.Equals(eventType?.Trim(), type, StringComparison.OrdinalIgnoreCase);
 }

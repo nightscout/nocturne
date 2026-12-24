@@ -241,7 +241,7 @@ public class Treatment : ProcessableDocumentBase
 
     /// <summary>Trio uploads overrides as Exercise treatments with the preset name in notes.</summary>
     public bool IsTrioExercise() =>
-        string.Equals(EventType?.Trim(), TreatmentTypes.Exercise, StringComparison.OrdinalIgnoreCase)
+        TreatmentTypes.Is(EventType, TreatmentTypes.Exercise)
         && string.Equals(EnteredBy, "Trio", StringComparison.OrdinalIgnoreCase);
 
     private static bool TryParseIsoMills(string? iso, out long mills)

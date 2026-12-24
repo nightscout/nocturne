@@ -2341,7 +2341,9 @@ public class TreatmentDecomposerTests : IDisposable
 
     [Theory]
     [InlineData("SMB")]
+    [InlineData("SMB ")]
     [InlineData("Automatic Bolus")]
+    [InlineData(" automatic bolus ")]
     public async Task DecomposeAsync_AlgorithmBolusEventTypes_ProducesAlgorithmBolus(string eventType)
     {
         var treatment = new Treatment
@@ -3635,6 +3637,51 @@ public class TreatmentDecomposerTests : IDisposable
                 It.IsAny<WriteOrigin>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Theory]
+    [InlineData("Temporary Target", -5.0, null)]
+    [InlineData("Temporary Target", null, -300_000L)]
+    [InlineData("Temporary Target Cancel ", 30.0, null)]
+    public async Task DecomposeAsync_TemporaryTargetThatNeverRuns_IsCancelled(string eventType, double? minutes, long? milliseconds)
+    {
+        (await DecomposedSpanAsync(eventType, minutes, milliseconds)).State.Should().Be("Cancelled");
+    }
+
+    [Theory]
+    [InlineData(-5.0, null, 0)]
+    [InlineData(null, -300_000L, 0)]
+    [InlineData(5.0, -1L, 5)]
+    [InlineData(-5.0, 300_000L, 5)]
+    [InlineData(0.0, null, null)]
+    [InlineData(null, null, null)]
+    public async Task DecomposeAsync_TemporaryOverride_EndsByItsLengthAndRunsOnWithNone(double? minutes, long? milliseconds, int? endsAfter)
+    {
+        var span = await DecomposedSpanAsync("Temporary Override", minutes, milliseconds);
+
+        span.EndTimestamp.Should().Be(endsAfter is { } length ? span.StartTimestamp.AddMinutes(length) : null);
+    }
+
+    private async Task<StateSpan> DecomposedSpanAsync(string eventType, double? minutes, long? milliseconds)
+    {
+        StateSpan? written = null;
+        _stateSpanServiceMock
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((StateSpan span, WriteOrigin _, CancellationToken _) => written = span)
+            .ReturnsAsync((StateSpan span, WriteOrigin _, CancellationToken _) => span);
+
+        await _decomposer.DecomposeOneAsync(
+            new Treatment
+            {
+                Id = "sent-length",
+                EventType = eventType,
+                Mills = 1700000000000,
+                Duration = minutes,
+                DurationInMilliseconds = milliseconds,
+            },
+            WriteOrigin.Live);
+
+        return written!;
     }
 
     #endregion
