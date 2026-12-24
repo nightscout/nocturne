@@ -683,9 +683,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         Category = StateSpanCategory.Override,
         State = OverrideState.Custom.ToString(),
         StartTimestamp = treatment.Mills.ToUtcDateTime(),
-        EndTimestamp = treatment.LengthInMilliseconds is > 0 and var length
-            ? (treatment.Mills + length).ToUtcDateTime()
-            : null,
+        EndTimestamp = treatment.LengthInMilliseconds > 0 ? SentDuration.EndOf(treatment) : null,
         Source = treatment.DataSource,
         OriginalId = treatment.Id,
         Metadata = BuildOverrideMetadata(treatment)
@@ -698,7 +696,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         StartTimestamp = treatment.Mills.ToUtcDateTime(),
         // With no duration it ends where it starts: an open span would run, in every later window, as
         // exercise that never stopped.
-        EndTimestamp = (treatment.Mills + treatment.LengthInMilliseconds).ToUtcDateTime(),
+        EndTimestamp = SentDuration.EndOf(treatment),
         Source = treatment.DataSource,
         OriginalId = treatment.Id,
         Metadata = BuildExerciseMetadata(treatment)
@@ -719,8 +717,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     private static StateSpan BuildTemporaryTargetSpan(Treatment treatment)
     {
-        var length = treatment.LengthInMilliseconds;
-        var isCancelled = length == 0
+        var isCancelled = treatment.LengthInMilliseconds == 0
             || string.Equals(treatment.EventType, TreatmentTypes.TemporaryTargetCancel, StringComparison.OrdinalIgnoreCase);
 
         return new StateSpan
@@ -730,7 +727,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 ? TemporaryTargetState.Cancelled.ToString()
                 : TemporaryTargetState.Active.ToString(),
             StartTimestamp = treatment.Mills.ToUtcDateTime(),
-            EndTimestamp = isCancelled ? null : (treatment.Mills + length).ToUtcDateTime(),
+            EndTimestamp = isCancelled ? null : SentDuration.EndOf(treatment),
             Source = treatment.DataSource,
             OriginalId = treatment.Id,
             Metadata = BuildTemporaryTargetMetadata(treatment)

@@ -1631,7 +1631,8 @@ public class StateSpanRepository : IStateSpanRepository
         && JsonNode.Parse(json)?[StateSpanMetadataExtensions.UploadedDurationKey] is JsonValue duration
         && duration.TryGetValue<double>(out var minutes)
         && minutes > 0
-            ? RecordTime.AtMillisecond(span.StartTimestamp.AddMilliseconds((long)(minutes * 60 * 1000)))
+        && SentDuration.EndOf(span.StartTimestamp.ToMills(), minutes) is { } end
+            ? end
             : null;
 
     /// <summary>The ones of <paramref name="times"/> that a stored device status is dated at.</summary>

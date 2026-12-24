@@ -461,6 +461,7 @@ internal class EntryService : IEntryService
         entry.Id = originalId;
         if (EntryTypePatch.KeepsStoredType(patchData))
             entry.Type = originalType;
+        EntryTypePatch.SettleCalibration(entry, originalType, patchData.TryGetProperty("isCalibration", out _));
     }
 
     private static void CarrySgvAndMgdl(Entry patched, JsonElement patchData)

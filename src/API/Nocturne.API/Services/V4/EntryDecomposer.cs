@@ -734,6 +734,24 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             return 0;
         }
 
+        // xDrip4iOS names the readings it thins out by their exact dates.
+        if (findQuery.GetListedDates("type") is { } dates)
+        {
+            var latest = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
+            DateTime[] instants = [.. dates.Where(mills => mills <= latest).Select(mills => mills.ToUtcDateTime())];
+            if (instants.Length == 0)
+                return 0;
+
+            var listed = 0L;
+            if (typeFilter is null or "sgv")
+                listed += await _sensorGlucoseRepository.DeleteAtInstantsAsync(instants, origin, ct);
+            if (typeFilter is null or "mbg")
+                listed += await _meterGlucoseRepository.DeleteAtInstantsAsync(instants, origin, ct);
+            if (typeFilter is null or "cal")
+                listed += await _calibrationRepository.DeleteAtInstantsAsync(instants, origin, ct);
+            return listed;
+        }
+
         // Any other field filter cannot be honored by a by-time sweep, so refuse rather than wipe
         // non-matching records.
         if (findQuery.HasFieldFiltersExcept("type"))

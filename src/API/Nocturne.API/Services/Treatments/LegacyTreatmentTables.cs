@@ -1682,7 +1682,7 @@ internal static class LegacyTreatmentTables
     /// </remarks>
     private static long? UploadedMilliseconds(IDictionary<string, object>? metadata) =>
         (long?)metadata.TryReadDecimal(UploadedLength.ExactKey) is not { } exact ? null
-        : UploadedDuration(metadata) is { } minutes && Math.Abs(exact / 60_000.0 - minutes) >= 1 ? (long)(minutes * 60_000)
+        : UploadedDuration(metadata) is { } minutes && UploadedLength.Disagree(exact, minutes) ? (long)(minutes * 60_000)
         : exact;
 
     private static double? DurationMinutes(StateSpanEntity span) =>

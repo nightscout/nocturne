@@ -24,6 +24,9 @@ namespace Nocturne.Core.Models;
 /// only when one is sent, and <see cref="Treatment.UnreadDoses"/> only when there is one, so the fingerprints rows
 /// keep of treatments without them still match.
 /// A treatment's has a second part for the fields it only keeps (<see cref="KeptFieldsFingerprint"/>).
+/// The <c>isCalibration</c> and <c>sensorMgdlAtPairing</c> of an entry are sent and not read, so an upstream edit of
+/// them alone is taken for an echo. Reading them would take a pulled document that holds one for edited where the row
+/// keeps the fingerprint of that document from before they were read.
 /// </remarks>
 public static class WriteBackFingerprint
 {

@@ -364,6 +364,31 @@ public sealed class FindQuery
     }
 
     /// <summary>
+    /// The milliseconds a find names one by one with <c>$in</c> on <c>date</c>, inside its time bounds and possibly
+    /// none, or <c>null</c> when it names none that way or holds a condition beyond those lists, its time bounds and
+    /// an equality on <paramref name="exceptField"/>.
+    /// </summary>
+    public IReadOnlyList<long>? GetListedDates(string exceptField)
+    {
+        var lists = EnumerateAndReachable(_root).Where(c => c.Op == "$in" && c.Path == "date").ToList();
+        var excepted = GetPushableEquality(exceptField) is null ? null : exceptField;
+        if (lists.Count == 0
+            || CountResidual(_root, andReachable: true, excepted, StringComparison.OrdinalIgnoreCase, _boundFields) != lists.Count)
+        {
+            return null;
+        }
+
+        return lists
+            .Select(list => Operands(list)
+                .Select(value => long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var mills) ? mills : (long?)null)
+                .OfType<long>())
+            .Aggregate((one, other) => one.Intersect(other))
+            .Where(mills => !(mills < FromMills) && !(mills > ToMills))
+            .Distinct()
+            .ToList();
+    }
+
+    /// <summary>
     /// Returns the value of a top-level (AND-reachable) <c>$eq</c> condition on
     /// <paramref name="field"/>, or <c>null</c> when the query doesn't constrain the field to a
     /// single equality.

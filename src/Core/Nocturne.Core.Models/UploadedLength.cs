@@ -12,12 +12,20 @@ public static class UploadedLength
     public static Dictionary<string, object?>? Keep(Dictionary<string, object?>? record, Treatment treatment)
     {
         var minutes = StateSpanMetadataExtensions.UploadedDurationOf(treatment);
-        // Only an edit that did not know the milliseconds leaves the two a minute or more apart
-        if (minutes is { } sent && treatment.DurationInMilliseconds is > 0 and var exact && Math.Abs(exact / 60_000.0 - sent) >= 1)
+        if (minutes is { } sent && treatment.DurationInMilliseconds is > 0 and var exact && Disagree(exact, sent))
             minutes = Math.Round(exact / 60_000.0);
         record = KeptField.Add(record, StateSpanMetadataExtensions.UploadedDurationKey, minutes);
         return KeptField.Add(record, ExactKey, treatment.DurationInMilliseconds);
     }
+
+    /// <summary>
+    /// Whether the two say different lengths, a minute or more apart, which only an edit that did not know the
+    /// milliseconds leaves. Two that both end past every date agree: AAPS cuts each at a limit of its own
+    /// (<see cref="SentDuration.EndOf(Treatment)"/>).
+    /// </summary>
+    public static bool Disagree(long exact, double minutes) =>
+        Math.Abs(exact / 60_000.0 - minutes) >= 1
+        && (SentDuration.EndOf(0, minutes) is not null || SentDuration.EndOf(0, exact / 60_000.0) is not null);
 
     public static long? ExactOf(IReadOnlyDictionary<string, object?>? record) => KeptField.Long(record, ExactKey);
 
