@@ -140,8 +140,13 @@
 
       <div class="flex flex-wrap gap-2 text-xs">
         <Badge variant="secondary">Attributed {breakdown.attributedCarbs}g</Badge>
-        <Badge variant="outline">Unspecified {breakdown.unspecifiedCarbs}g</Badge>
+        {#if (breakdown.excessCarbs ?? 0) === 0}
+          <Badge variant="outline">Unspecified {breakdown.unspecifiedCarbs}g</Badge>
+        {/if}
       </div>
+      {#if (breakdown.excessCarbs ?? 0) > 0}
+        <p class="text-sm">The foods are {breakdown.excessCarbs}g more than the entry.</p>
+      {/if}
 
       {#if !breakdown.foods || breakdown.foods.length === 0}
         <Button

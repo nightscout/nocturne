@@ -276,6 +276,13 @@ public static class ProfileUploaderFields
     /// <summary>The <c>created_at</c> the document was uploaded with, or null when it carried none.</summary>
     public static string? CreatedAtOf(IReadOnlyDictionary<string, object?>? record) => KeptField.String(record, CreatedAtKey);
 
+    /// <summary><paramref name="record"/> without the times <see cref="Keep"/> kept of the document, or null when it holds nothing else.</summary>
+    public static Dictionary<string, object?>? WithoutDates(IReadOnlyDictionary<string, object?>? record)
+    {
+        var rest = record?.Where(field => field.Key is not (DateKey or CreatedAtKey)).ToDictionary(StringComparer.Ordinal);
+        return rest is { Count: > 0 } ? rest : null;
+    }
+
     /// <summary>Whether <paramref name="key"/> is one no uploaded field may be served under.</summary>
     public static bool IsReserved(string key) => ReservedKeys.Contains(key);
 

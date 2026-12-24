@@ -64,6 +64,61 @@ public class ProfileV1WriteIntegrationTests : ApiIntegrationTestBase
             .ToArray();
     }
 
+    /// <summary>As <c>oref0-upload-profile.js</c> sends it: with no id, the numbers as text, and the time of the run.</summary>
+    private static string Oref0Profile(DateTimeOffset at, string basal = "0.85", string units = "mg/dl", string enteredBy = "openaps://rig") => $$"""
+        {"defaultProfile":"OpenAPS Autosync","startDate":"{{at:yyyy-MM-ddTHH:mm:ssZ}}","mills":"{{at.ToUnixTimeMilliseconds()}}","enteredBy":"{{enteredBy}}","units":"{{units}}",
+         "store":{"OpenAPS Autosync":{"dia":"6","delay":"20","carbs_hr":"20","timezone":"UTC","units":"{{units}}",
+          "basal":[{"time":"00:00","timeAsSeconds":"0","value":"{{basal}}"},{"time":"06:30","timeAsSeconds":"23400","value":"1.1"}],
+          "carbratio":[{"time":"00:00","timeAsSeconds":"0","value":"9.5"}],"sens":[{"time":"00:00","timeAsSeconds":"0","value":"{{(units == "mmol" ? "2.7" : "49")}}"}],
+          "target_low":[{"time":"00:00","timeAsSeconds":"0","value":"{{(units == "mmol" ? "5.6" : "100")}}"}],"target_high":[{"time":"00:00","timeAsSeconds":"0","value":"{{(units == "mmol" ? "5.6" : "100")}}"}]}}}
+        """;
+
+    private static async Task<string> UploadAsync(HttpClient client, string document)
+    {
+        var response = await client.PostAsync("/api/v1/profile", new StringContent(document, System.Text.Encoding.UTF8, "application/json"));
+        var body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        return JsonDocument.Parse(body).RootElement.EnumerateArray().Single().GetProperty("_id").GetString()!;
+    }
+
+    private static async Task<int> CountAsync(HttpClient client) =>
+        (await client.GetFromJsonAsync<JsonElement[]>("/api/v1/profile?count=100"))!.Length;
+
+    [Theory]
+    [InlineData("mg/dl")]
+    [InlineData("mmol")]
+    public async Task AProfileWithNoIdThatEqualsTheNewest_IsAnsweredWithIt_AndStoresNothing(string units)
+    {
+        var client = CreateAuthenticatedClient();
+        var at = DateTimeOffset.UtcNow.AddDays(-3);
+        var first = await UploadAsync(client, Oref0Profile(at, units: units));
+
+        (await UploadAsync(client, Oref0Profile(at.AddDays(1), units: units))).Should().Be(first);
+        (await UploadAsync(client, $"[{Oref0Profile(at.AddDays(2), units: units)}]")).Should().Be(first);
+
+        (await CountAsync(client)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AProfileWithNoIdThatDiffersFromTheNewest_IsStored()
+    {
+        var client = CreateAuthenticatedClient();
+        var at = DateTimeOffset.UtcNow.AddDays(-5);
+        var ids = new List<string>
+        {
+            await UploadAsync(client, Oref0Profile(at)),
+            await UploadAsync(client, Oref0Profile(at.AddDays(1), basal: "0.9")),
+            // Equal to an older one, but not to the newest, which it is to replace
+            await UploadAsync(client, Oref0Profile(at.AddDays(2))),
+            await UploadAsync(client, Oref0Profile(at.AddDays(3), enteredBy: "another")),
+            // It would be in force before the newest is
+            await UploadAsync(client, Oref0Profile(at.AddDays(-1), enteredBy: "another")),
+        };
+
+        ids.Should().OnlyHaveUniqueItems();
+        (await CountAsync(client)).Should().Be(5);
+    }
+
     [Fact]
     public async Task Put_ReplacesTheStoredDocument()
     {

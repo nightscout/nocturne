@@ -306,6 +306,18 @@ internal class TreatmentReadService : ITreatmentStore
                 deleted.IsValid = false;
                 stored?.Add(new StoredTreatment.Deleted(deleted));
             }
+
+            foreach (var (index, replaced) in decomposition.HeldFoodLogs.OrderBy(h => h.Key))
+            {
+                treatments[index].IsValid = false;
+                if (replaced is { } row)
+                {
+                    stored?.Add(new StoredTreatment.Deleted(new Treatment
+                    {
+                        Id = row.ToString(), EventType = TreatmentTypes.CarbCorrection, Mills = treatments[index].Mills, IsValid = false,
+                    }));
+                }
+            }
         }
 
         TreatmentBatchFailedException Stopped(Exception ex, TreatmentDecomposition committed)

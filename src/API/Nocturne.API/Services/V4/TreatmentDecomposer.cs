@@ -1094,7 +1094,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             SyncIdentifier = treatment.SyncIdentifier,
             InsulinType = treatment.InsulinType,
             Unabsorbed = treatment.Unabsorbed,
-            InsulinContext = ExtractAapsIcfg(treatment),
+            InsulinContext = AapsInsulin.Read(treatment),
             DeviceId = null, // Resolved by caller via IDeviceService
             PumpRecordId = treatment.PumpId?.ToString(),
         };
@@ -1340,56 +1340,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// </summary>
     private static string? UploadedDevice(Treatment treatment) =>
         treatment.EnteredBy ?? UploadedAppFields.DeviceOf(treatment);
-
-    /// <summary>
-    /// Extracts AAPS v4 insulin configuration from the <c>icfg</c> JSON field in
-    /// <see cref="Treatment.AdditionalProperties"/> and converts it into a
-    /// <see cref="V4Models.TreatmentInsulinContext"/>.
-    /// </summary>
-    /// <returns>
-    /// A populated <see cref="V4Models.TreatmentInsulinContext"/> when the treatment carries a
-    /// valid <c>icfg</c> object with positive <c>insulinEndTime</c> and <c>insulinPeakTime</c>;
-    /// <c>null</c> otherwise.
-    /// </returns>
-    internal static V4Models.TreatmentInsulinContext? ExtractAapsIcfg(Treatment treatment)
-    {
-        if (treatment.AdditionalProperties is null
-            || !treatment.AdditionalProperties.TryGetValue("icfg", out var icfgRaw))
-            return null;
-
-        try
-        {
-            if (icfgRaw is not JsonElement icfgElement || icfgElement.ValueKind != JsonValueKind.Object)
-                return null;
-
-            var label = icfgElement.TryGetProperty("insulinLabel", out var lp) ? lp.GetString() ?? "" : "";
-            var endTimeMs = icfgElement.TryGetProperty("insulinEndTime", out var ep) ? ep.GetInt64() : 0L;
-            var peakTimeMs = icfgElement.TryGetProperty("insulinPeakTime", out var pp) ? pp.GetInt64() : 0L;
-            double? concentrationRatio = icfgElement.TryGetProperty("concentration", out var cp) && cp.ValueKind == JsonValueKind.Number
-                ? cp.GetDouble()
-                : null;
-
-            if (endTimeMs <= 0 || peakTimeMs <= 0)
-                return null;
-
-            return new V4Models.TreatmentInsulinContext
-            {
-                PatientInsulinId = Guid.Empty,
-                InsulinName = label,
-                Dia = ScaledRounding.Round(endTimeMs / 3_600_000.0, 1),
-                Peak = (int)(peakTimeMs / 60_000),
-                Concentration = concentrationRatio is { } ratio ? (int)Math.Round(ratio * 100) : null,
-            };
-        }
-        catch (InvalidOperationException)
-        {
-            return null;
-        }
-        catch (FormatException)
-        {
-            return null;
-        }
-    }
 
     private static bool IsProfileSwitch(Treatment treatment) =>
         TreatmentTypes.Is(treatment.EventType, TreatmentTypes.ProfileSwitch)
@@ -2116,7 +2066,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     private static void AddInsulinContext(Dictionary<string, object> metadata, Treatment treatment)
     {
-        var icfg = ExtractAapsIcfg(treatment);
+        var icfg = AapsInsulin.Read(treatment);
         if (icfg is not null)
         {
             metadata["insulinName"] = icfg.InsulinName;
@@ -2538,11 +2488,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             LinkCalculations(models, calculations);
             var boluses = await UpsertTableAsync(_repositories.Boluses, models.Boluses, result, takenOver, TreatmentOf, origin, ct);
             result.UnchangedRecords.AddRange(boluses.SelectMany(b => leftCarbs.GetValueOrDefault(b.LegacyId ?? "")?.Shown ?? []).DistinctBy(c => c.Id));
-            await HoldEditedFoodLogsAsync(models.CarbIntakes, stored.Of<V4Models.CarbIntake>(), result, TreatmentOf, origin, ct);
+            await HoldEditedFoodLogsAsync(models, stored.Of<V4Models.CarbIntake>(), result, TreatmentOf, origin, ct);
+            var followed = await FollowFoodLabelsAsync(models, stored, ct);
             var carbs = await UpsertTableAsync(_repositories.CarbIntakes, models.CarbIntakes, result, takenOver, TreatmentOf, origin, ct);
             await UpsertTableAsync(_repositories.BGChecks, models.BGChecks, result, takenOver, TreatmentOf, origin, ct);
             await UpsertTableAsync(_repositories.Notes, models.Notes, result, takenOver, TreatmentOf, origin, ct);
             await WriteFoodLinesAsync(carbs, models.FoodLines, result, TreatmentOf, ct);
+            await ReplaceFoodLinesAsync(followed, carbs, result, TreatmentOf, ct);
             await DropAcceptedAsync(t => !WritesAfterFirstDrop(t));
 
             await SettleTempBasalsAsync(models.TempBasals, ct);
@@ -4547,6 +4499,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             }
             if (edit)
                 KeepStoredDelivery(bolus, treatment, StoredUnder(stored.Of<V4Models.Bolus>(), id));
+            bolus.InsulinContext = AapsInsulin.KeepUnlessChanged(
+                bolus.InsulinContext, StoredUnder(stored.Of<V4Models.Bolus>(), id)?.InsulinContext);
             Attributed(bolus, stored.Of<V4Models.Bolus>(), (m, d) => m.DeviceId = d);
             TakeStoredOrAddedKey(bolus);
         }
@@ -4644,6 +4598,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var activation = c.Writes<V4Models.ProfileActivation>()
             ? Added(Attributed(Mapped(() => BuildProfileActivation(treatment, correlationId)), stored.Of<V4Models.ProfileActivation>(), (m, d) => m.DeviceId = d))
             : null;
+        if (activation?.Snapshot is { } snapshot)
+        {
+            snapshot.Insulin = AapsInsulin.KeepUnlessChanged(
+                snapshot.Insulin, StoredUnder(stored.Of<V4Models.ProfileActivation>(), id)?.Snapshot?.Insulin);
+        }
         var span = BuildSpan(treatment, c);
         if (span is not null)
         {
@@ -4839,8 +4798,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// </summary>
     /// <remarks>
     /// These rows are also the user-editable food-breakdown surface (<see cref="ITreatmentFoodService"/>,
-    /// <c>/carbs/{id}/foods</c>), so a carb intake that updated a stored row keeps whatever lines it has,
-    /// including none if the user deleted the seeded one. One upserted in place on its sync key reports
+    /// <c>/carbs/{id}/foods</c>), so a carb intake that updated a stored row is left to
+    /// <see cref="FollowFoodLabelsAsync"/>. One upserted in place on its sync key reports
     /// as inserted, so the existence check is what keeps the write idempotent there; no unique index
     /// can, since a carb intake legitimately holds many lines. A line the store refuses
     /// (<see cref="StoreRefusal"/>) rejects its treatment, as <see cref="UpsertTableAsync{TRecord}"/>
@@ -4861,14 +4820,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var lined = (await _treatmentFoodService.GetByCarbIntakeIdsAsync([.. created.Select(c => c.Carbs.Id)], ct))
             .Select(l => l.CarbIntakeId)
             .ToHashSet();
-        List<TreatmentFood> lines = [.. created.Where(c => !lined.Contains(c.Carbs.Id)).Select(c => new TreatmentFood
-        {
-            CarbIntakeId = c.Carbs.Id,
-            Portions = 0m,
-            Carbs = c.Treatment!.Carbs!.Value.ToDecimal(),
-            TimeOffsetMinutes = 0,
-            Note = c.Treatment.FoodType,
-        })];
+        List<TreatmentFood> lines =
+            [.. created.Where(c => !lined.Contains(c.Carbs.Id)).Select(c => UploadedFoodLabel.LineOf(c.Carbs, c.Treatment!.FoodType!))];
         if (lines.Count == 0)
             return;
 
@@ -4880,6 +4833,77 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             if (treatmentOf(created.First(c => c.Carbs.Id == line.CarbIntakeId).Carbs) is { } index)
                 result.Reject(index, refusal);
         }
+    }
+
+    /// <summary>
+    /// Settles, before they are written, what an edit of each stored carb intake does to the one line its upload made:
+    /// while that line is as it was made it follows the label and grams, and goes when the label goes. A label sent
+    /// first by an edit makes a line. Lines a person added, changed or removed stay that way.
+    /// </summary>
+    /// <remarks>
+    /// The label a line was made from is kept on the carb intake (<see cref="UploadedFoodLabel"/>), which tells a line a
+    /// person removed from one never made. A carb intake stored before it was kept has none, so there the removed line
+    /// is made again by the next edit that sends a label.
+    /// </remarks>
+    /// <returns>The records whose stored row's lines change, with the label of the line to have in place, or null for none.</returns>
+    private async Task<List<FollowedLabel>> FollowFoodLabelsAsync(BatchModels models, StoredRows stored, CancellationToken ct)
+    {
+        var followed = new List<FollowedLabel>();
+        var edits = new List<(V4Models.CarbIntake Carbs, string? Label, V4Models.CarbIntake Stored)>();
+        foreach (var carbs in models.CarbIntakes)
+        {
+            var sent = carbs.CorrelationId is { } group ? models.FoodLines.GetValueOrDefault(group) : null;
+            var label = sent is { Carbs: > 0 } ? UploadedFoodLabel.Read(sent.FoodType) : null;
+            if (StoredUnder(stored.Of<V4Models.CarbIntake>(), carbs.LegacyId) is { } row)
+                edits.Add((carbs, label, row));
+            else
+                UploadedFoodLabel.Keep(carbs, label);
+        }
+
+        if (edits.Count == 0)
+            return followed;
+
+        var lines = (await _treatmentFoodService.GetByCarbIntakeIdsAsync([.. edits.Select(e => e.Stored.Id)], ct))
+            .ToLookup(l => l.CarbIntakeId);
+        foreach (var (carbs, label, row) in edits)
+        {
+            var made = UploadedFoodLabel.Of(row);
+            TreatmentFood[] held = [.. lines[row.Id]];
+            // The history clamp may hide the lines, so none read is not none held.
+            var follows = held.Length == 0
+                ? made is null && label is not null && !stored.Clamped
+                : held is [var only] && UploadedFoodLabel.IsAsMade(only, row);
+            UploadedFoodLabel.Keep(carbs, follows ? label : made);
+            if (follows && (held is not [var line] || line.Note != label || line.Carbs != carbs.Carbs.ToDecimal()))
+                followed.Add(new(carbs, row.Id, label));
+        }
+
+        return followed;
+    }
+
+    private sealed record FollowedLabel(V4Models.CarbIntake Written, Guid RowId, string? Label);
+
+    /// <summary>Gives the row of each of <paramref name="followed"/> that was written its line, in place of the one it has.</summary>
+    private async Task ReplaceFoodLinesAsync(
+        IReadOnlyList<FollowedLabel> followed, BulkWrite<V4Models.CarbIntake> written,
+        TreatmentDecomposition result, Func<V4Models.IV4Record, int?> treatmentOf, CancellationToken ct)
+    {
+        var rows = written.Concat(written.Unchanged).DistinctBy(c => c.Id).ToDictionary(c => c.Id);
+        var replaced = followed.Where(f => rows.ContainsKey(f.RowId) && !OfRejected(f.Written, treatmentOf, result)).ToList();
+        if (replaced.Count == 0)
+            return;
+
+        await StoreRefusal.WriteEachRefusedAloneAsync(
+            replaced,
+            batch => _treatmentFoodService.ReplaceForCarbIntakesAsync(
+                [.. batch.Select(f => f.RowId)],
+                [.. batch.Where(f => f.Label is not null).Select(f => UploadedFoodLabel.LineOf(rows[f.RowId], f.Label!))],
+                ct),
+            (label, refusal) =>
+            {
+                if (treatmentOf(label.Written) is { } index)
+                    result.Reject(index, refusal);
+            });
     }
 
     /// <summary>
@@ -4914,19 +4938,61 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     /// <summary>
     /// Hold edits to a served food log via <see cref="FoodLogCarbHolds"/>. Legacy writes
-    /// retain the connector key and any omitted fat or protein values.
+    /// retain the connector key and any omitted fat or protein values. A write by the id a held food log was served
+    /// under edits the held one, or stores nothing when a person deleted that: stored as carbs of its own, the meal
+    /// would count twice.
     /// </summary>
     private async Task HoldEditedFoodLogsAsync(
-        List<V4Models.CarbIntake> carbs, IEnumerable<V4Models.CarbIntake> storedRows, TreatmentDecomposition result,
+        BatchModels models, IEnumerable<V4Models.CarbIntake> storedRows, TreatmentDecomposition result,
         Func<V4Models.IV4Record, int?> treatmentOf, WriteOrigin origin, CancellationToken ct)
     {
-        foreach (var record in carbs.ToList())
+        var carbs = models.CarbIntakes;
+        var accepted = carbs.Where(record => !OfRejected(record, treatmentOf, result))
+            .Select(record => (Record: record, Stored: StoredUnder(storedRows, record.LegacyId)))
+            .ToList();
+        var unstored = accepted.Where(a => a.Stored is null).Select(a => a.Record.LegacyId).OfType<string>()
+            .Where(id => Guid.TryParse(id, out _) || MongoObjectId.IsGuidPrefixShaped(id)).ToList();
+        var replaced = unstored.Count == 0
+            ? new Dictionary<string, ReplacedFoodLog>()
+            : await _repositories.CarbIntakes.GetReplacedFoodLogsAsync(unstored, ct);
+
+        foreach (var (record, stored) in accepted)
         {
-            if (!OfRejected(record, treatmentOf, result)
-                && StoredUnder(storedRows, record.LegacyId) is { } served
-                && await HoldEditedFoodLogAsync(served, record, result, treatmentOf, origin, ct))
+            if (stored is not null)
+            {
+                if (!await HoldEditedFoodLogAsync(stored, record, result, treatmentOf, origin, ct))
+                    continue;
                 carbs.Remove(record);
+                Hold(record, stored.Id);
+            }
+            else if (record.LegacyId is { } id && replaced.TryGetValue(id, out var log))
+            {
+                carbs.Remove(record);
+                if (log.Held is { } held)
+                    await EditHeldFoodLogAsync(held, record, result, origin, ct);
+                Hold(record, null);
+            }
         }
+
+        void Hold(V4Models.CarbIntake record, Guid? servedId)
+        {
+            if (treatmentOf(record) is { } index && !result.Rejected.ContainsKey(index)
+                && models.Classified.Any(t => t.Index == index && t.Classification.Tables.All(table => table == typeof(V4Models.CarbIntake))))
+                result.Hold(index, servedId);
+        }
+    }
+
+    private async Task EditHeldFoodLogAsync(
+        V4Models.CarbIntake held, V4Models.CarbIntake record, TreatmentDecomposition result, WriteOrigin origin, CancellationToken ct)
+    {
+        await KeepOmittedNutritionAsync(held, record, ct);
+        if (!FoodLogCarbHolds.EditsTheEntry(held, record))
+            return;
+
+        (held.Timestamp, held.UtcOffset, held.Carbs) = (record.Timestamp, record.UtcOffset, record.Carbs);
+        (held.CarbTime, held.AbsorptionTime, held.FatGrams, held.ProteinGrams) =
+            (record.CarbTime, record.AbsorptionTime, record.FatGrams, record.ProteinGrams);
+        result.UpdatedRecords.Add(await _repositories.CarbIntakes.UpdateAsync(held.Id, held, origin, ct));
     }
 
     /// <summary>
@@ -4938,13 +5004,27 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         V4Models.CarbIntake served, V4Models.CarbIntake record, TreatmentDecomposition result,
         Func<V4Models.IV4Record, int?> treatmentOf, WriteOrigin origin, CancellationToken ct)
     {
-        static bool Echoes(double? incoming, double? projected) =>
-            projected is { } grams && (incoming == grams || incoming == Math.Round(grams));
-
         if (!FoodLogCarbHolds.IsServed(served))
             return false;
 
         record.SyncIdentifier = served.SyncIdentifier;
+        await KeepOmittedNutritionAsync(served, record, ct);
+        if (!FoodLogCarbHolds.EditsTheEntry(served, record))
+            return false;
+
+        if (await _foodLogHolds.HoldAsync(served, record, origin, ct) is { } held)
+            result.UpdatedRecords.Add(held);
+        else if (treatmentOf(record) is { } index)
+            result.Reject(index, RecreationBlockedException.ForSyncKey(nameof(V4Models.CarbIntake), served.DataSource!, served.SyncIdentifier!));
+        return true;
+    }
+
+    /// <summary>Gives <paramref name="record"/> the fat and protein of the food log <paramref name="served"/> that its client left out or sent back rounded.</summary>
+    private async Task KeepOmittedNutritionAsync(V4Models.CarbIntake served, V4Models.CarbIntake record, CancellationToken ct)
+    {
+        static bool Echoes(double? incoming, double? projected) =>
+            projected is { } grams && (incoming == grams || incoming == Math.Round(grams));
+
         record.FatGrams ??= served.FatGrams;
         record.ProteinGrams ??= served.ProteinGrams;
         if (record.FatGrams != served.FatGrams || record.ProteinGrams != served.ProteinGrams)
@@ -4956,14 +5036,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             if (Echoes(record.ProteinGrams, LegacyTreatmentTables.DeriveTotalProtein(lines) ?? served.ProteinGrams))
                 record.ProteinGrams = served.ProteinGrams;
         }
-        if (!FoodLogCarbHolds.EditsTheEntry(served, record))
-            return false;
-
-        if (await _foodLogHolds.HoldAsync(served, record, origin, ct) is { } held)
-            result.UpdatedRecords.Add(held);
-        else if (treatmentOf(record) is { } index)
-            result.Reject(index, RecreationBlockedException.ForSyncKey(nameof(V4Models.CarbIntake), served.DataSource!, served.SyncIdentifier!));
-        return true;
     }
 
     /// <summary>Whether <paramref name="record"/> belongs to a treatment the batch has rejected.</summary>

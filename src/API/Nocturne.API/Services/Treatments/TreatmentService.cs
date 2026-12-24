@@ -806,13 +806,22 @@ internal class TreatmentService : ITreatmentService
         string id, JsonElement patchData, CancellationToken cancellationToken = default)
     {
         Treatment? merged = null;
+        Treatment? held = null;
         var began = BeginAnnouncedWrite();
         var existing = await RefusingAsync(() => merged, () => _store.EditAsync(id, async (stored, ct) =>
         {
+            var before = stored.ShallowCopy();
             ApplyJsonPatch(stored, patchData, _processing);
             merged = stored;
-            (await _decomposer.EditBatchAsync([stored], WriteOrigin.Live, ct: ct)).ThrowIfRejected(0);
-            return new TreatmentEdit(stored);
+            var written = await _decomposer.EditBatchAsync([stored], WriteOrigin.Live, ct: ct);
+            written.ThrowIfRejected(0);
+            if (written.HeldFoodLogs.Count == 0)
+                return new TreatmentEdit(stored);
+
+            // Reads serve the food log no more, and no client is to be told what it holds now.
+            before.IsValid = false;
+            held = before;
+            return new TreatmentEdit(before);
         }, cancellationToken));
         if (existing is null) return null;
 
@@ -820,7 +829,7 @@ internal class TreatmentService : ITreatmentService
         // identifier than the create returned; AAPS stores the identifier from every response and
         // every pushed record, so the response and the event carry the record as reads serve it.
         // The upsert key is a stored legacy id, so it resolves exactly, with no hash scan.
-        var served = await _store.GetByIdAsync(existing.Id ?? id, cancellationToken);
+        var served = held ?? await _store.GetByIdAsync(existing.Id ?? id, cancellationToken);
         if (served is null)
         {
             _logger.LogWarning("Patched treatment {Id} did not read back under its upsert key", id);

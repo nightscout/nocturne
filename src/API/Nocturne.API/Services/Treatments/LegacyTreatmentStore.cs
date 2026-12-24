@@ -990,7 +990,10 @@ internal sealed class LegacyTreatmentStore(
     /// client ids <paramref name="served"/> holds that it omits (<see cref="TreatmentClientId.KeepStored"/>).
     /// An <see cref="TreatmentWriteMode.Edit"/> claims no stored part; an upload's replace claims as any upload.
     /// </summary>
-    /// <returns>The deleted treatment, or <see langword="null"/> when the write stored the edit.</returns>
+    /// <returns>
+    /// The treatment as served before, marked deleted, when reads serve it no more: it was deleted, or the edit took a
+    /// food log out of what they serve. <see langword="null"/> when they serve the edit.
+    /// </returns>
     private async Task<Treatment?> WriteUnderKeyAsync(
         Treatment treatment, string key, Treatment served, TreatmentWriteMode mode, CancellationToken ct)
     {
@@ -1003,7 +1006,11 @@ internal sealed class LegacyTreatmentStore(
             ? await _decomposer.EditBatchAsync([treatment], WriteOrigin.Live, ct: ct)
             : await _decomposer.DecomposeBatchAsync([treatment], WriteOrigin.Live, ct);
         written.ThrowIfRejected(0);
-        return null;
+        if (written.HeldFoodLogs.Count == 0)
+            return null;
+
+        served.IsValid = false;
+        return served;
     }
 
     /// <summary>

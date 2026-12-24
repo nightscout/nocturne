@@ -15,7 +15,7 @@ namespace Nocturne.Core.Models;
 /// each treatment served from them has the fields once and deleting one record loses none.
 /// <para>
 /// A field that says again what a column holds is not kept, or an edit of the column would leave it saying the
-/// old value: <c>sysTime</c> (the time), <c>icfg</c> (the insulin's action), and those Nocturne adds to a temp basal itself. One that spells out the dose in a form no column has
+/// old value: <c>sysTime</c> (the time), <c>icfg</c> (the insulin, <see cref="AapsInsulin"/>), and those Nocturne adds to a temp basal itself. One that spells out the dose in a form no column has
 /// (<see cref="RestatesDose"/>) is kept with the dose it was sent with, and served only while the record still
 /// has that dose. An <c>isSMB</c> of true is served only while the bolus is still automatic, which it makes it.
 /// <c>programmed</c> has a column and restates nothing: it is what the pump was asked for, whatever it delivered.
@@ -56,7 +56,7 @@ public static class UploadedRest
         TreatmentClientId.Field, TreatmentClientId.NsClientIdField, TreatmentClientId.UuidField,
         UploadedAppFields.AppKey, UploadedAppFields.DeviceKey,
         TempBasalOriginProvenance.OriginField, TempBasalOriginProvenance.EvidenceField, "scheduledRate",
-        "_id", "identifier", "sysTime", "icfg",
+        "_id", "identifier", "sysTime", AapsInsulin.Field,
     };
 
     private static readonly HashSet<string> DoseInAnotherForm = new(StringComparer.Ordinal)

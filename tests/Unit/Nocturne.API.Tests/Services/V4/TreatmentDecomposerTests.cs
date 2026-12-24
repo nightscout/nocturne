@@ -3874,10 +3874,10 @@ public class TreatmentDecomposerTests : IDisposable
 
     #endregion
 
-    #region ExtractAapsIcfg
+    #region ReadAapsInsulin
 
     [Fact]
-    public void ExtractAapsIcfg_ValidIcfg_ReturnsContext()
+    public void ReadAapsInsulin_ValidIcfg_ReturnsContext()
     {
         // Arrange — Lyumjev U200 with 8.8h DIA, 45min peak
         var icfgJson = JsonSerializer.SerializeToElement(new
@@ -3899,7 +3899,7 @@ public class TreatmentDecomposerTests : IDisposable
         };
 
         // Act
-        var ctx = TreatmentDecomposer.ExtractAapsIcfg(treatment);
+        var ctx = AapsInsulin.Read(treatment);
 
         // Assert
         ctx.Should().NotBeNull();
@@ -3912,7 +3912,7 @@ public class TreatmentDecomposerTests : IDisposable
     }
 
     [Fact]
-    public void ExtractAapsIcfg_NoAdditionalProperties_ReturnsNull()
+    public void ReadAapsInsulin_NoAdditionalProperties_ReturnsNull()
     {
         var treatment = new Treatment
         {
@@ -3921,11 +3921,11 @@ public class TreatmentDecomposerTests : IDisposable
             AdditionalProperties = null
         };
 
-        TreatmentDecomposer.ExtractAapsIcfg(treatment).Should().BeNull();
+        AapsInsulin.Read(treatment).Should().BeNull();
     }
 
     [Fact]
-    public void ExtractAapsIcfg_MalformedIcfg_ReturnsNull()
+    public void ReadAapsInsulin_MalformedIcfg_ReturnsNull()
     {
         // icfg is a string instead of an object
         var icfgElement = JsonSerializer.SerializeToElement("not-json");
@@ -3940,11 +3940,11 @@ public class TreatmentDecomposerTests : IDisposable
             }
         };
 
-        TreatmentDecomposer.ExtractAapsIcfg(treatment).Should().BeNull();
+        AapsInsulin.Read(treatment).Should().BeNull();
     }
 
     [Fact]
-    public void ExtractAapsIcfg_NoConcentration_LeavesItUnset()
+    public void ReadAapsInsulin_NoConcentration_LeavesItUnset()
     {
         var icfgJson = JsonSerializer.SerializeToElement(new
         {
@@ -3960,11 +3960,11 @@ public class TreatmentDecomposerTests : IDisposable
             AdditionalProperties = new Dictionary<string, object> { ["icfg"] = icfgJson }
         };
 
-        TreatmentDecomposer.ExtractAapsIcfg(treatment)!.Concentration.Should().BeNull();
+        AapsInsulin.Read(treatment)!.Concentration.Should().BeNull();
     }
 
     [Fact]
-    public void ExtractAapsIcfg_NullConcentration_KeepsTheCurveAndLeavesItUnset()
+    public void ReadAapsInsulin_NullConcentration_KeepsTheCurveAndLeavesItUnset()
     {
         var icfgJson = JsonSerializer.Deserialize<JsonElement>(
             """{"insulinLabel":"NovoRapid","insulinEndTime":12600000,"insulinPeakTime":3300000,"concentration":null}""");
@@ -3976,14 +3976,14 @@ public class TreatmentDecomposerTests : IDisposable
             AdditionalProperties = new Dictionary<string, object> { ["icfg"] = icfgJson }
         };
 
-        var ctx = TreatmentDecomposer.ExtractAapsIcfg(treatment);
+        var ctx = AapsInsulin.Read(treatment);
 
         ctx.Should().NotBeNull();
         (ctx!.Dia, ctx.Peak, ctx.Concentration).Should().Be((3.5, 55, (int?)null));
     }
 
     [Fact]
-    public void ExtractAapsIcfg_U40Concentration_ConvertsCorrectly()
+    public void ReadAapsInsulin_U40Concentration_ConvertsCorrectly()
     {
         var icfgJson = JsonSerializer.SerializeToElement(new
         {
@@ -4003,7 +4003,7 @@ public class TreatmentDecomposerTests : IDisposable
             }
         };
 
-        var ctx = TreatmentDecomposer.ExtractAapsIcfg(treatment);
+        var ctx = AapsInsulin.Read(treatment);
 
         ctx.Should().NotBeNull();
         ctx!.Concentration.Should().Be(40);

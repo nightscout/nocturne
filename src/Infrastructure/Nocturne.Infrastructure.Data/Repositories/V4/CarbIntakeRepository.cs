@@ -312,6 +312,52 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
         return written[0];
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, ReplacedFoodLog>> GetReplacedFoodLogsAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    {
+        var ranges = new List<(string Id, Guid Low, Guid High)>();
+        foreach (var id in ids.Distinct(StringComparer.Ordinal))
+        {
+            if (Guid.TryParse(id, out var row))
+                ranges.Add((id, row, row));
+            else if (MongoObjectId.IsGuidPrefixShaped(id) && MongoObjectId.TryGetGuidPrefixRange(id, out var low, out var high))
+                ranges.Add((id, low, high));
+        }
+
+        var found = new Dictionary<string, ReplacedFoodLog>(StringComparer.Ordinal);
+        if (ranges.Count == 0)
+            return found;
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var logs = ctx.CarbIntakes.IncludingDeleted().AsNoTracking()
+            .Where(e => e.SyncIdentifier != null && e.SyncIdentifier.StartsWith(FoodLogCarbs.SyncIdentifierPrefix));
+        var replaced = await logs
+            .Where(e => e.DeletedAt != null && e.SyncIdentifier!.EndsWith(FoodLogCarbs.LiveSuffix))
+            .Select(e => new { e.Id, e.DataSource, Key = e.SyncIdentifier! })
+            .ToListAsync(ct);
+        var named = ranges
+            .Select(r => (r.Id, Log: replaced.FirstOrDefault(e => e.Id.CompareTo(r.Low) >= 0 && e.Id.CompareTo(r.High) <= 0)))
+            .Where(n => n.Log is not null)
+            .ToList();
+        if (named.Count == 0)
+            return found;
+
+        var keys = named.Select(n => HeldKeyOf(n.Log!.Key)).Distinct().ToList();
+        var held = (await logs.Where(e => keys.Contains(e.SyncIdentifier!)).ToListAsync(ct))
+            .ToLookup(e => (e.DataSource, e.SyncIdentifier!));
+        foreach (var (id, log) in named)
+        {
+            var copies = held[(log!.DataSource, HeldKeyOf(log.Key))].ToList();
+            if (copies.Count > 0)
+                found[id] = new ReplacedFoodLog(copies.Find(e => e.DeletedAt is null) is { } live ? CarbIntakeMapper.ToDomainModel(live) : null);
+        }
+
+        return found;
+
+        static string HeldKeyOf(string key) => key[..^FoodLogCarbs.LiveSuffix.Length] + FoodLogCarbs.HeldSuffix;
+    }
+
     /// <summary>The retirement of a served food log's row, with what hangs on it handed to the held row.</summary>
     private sealed class FoodLogRetirement(RecordRetirement row, Guid servedId, CarbIntake held) : RecordRetirement
     {

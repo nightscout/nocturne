@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Services.V4;
 using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
@@ -188,9 +189,9 @@ public class ProfileController : ControllerBase
     /// it no longer carries are deleted.
     /// </summary>
     /// <remarks>
-    /// NIGHTSCOUT-COMPAT: Nightscout serves the numbers of a profile as they were uploaded, and Nocturne as numbers,
-    /// which LoopFollow needs. oref0 uploads them as text and compares what it reads with that, so a rig stores the
-    /// same profile again on each upload.
+    /// NIGHTSCOUT-COMPAT: Nightscout stores each document. Here one sent alone with no id that states what the newest
+    /// stored one holds, but for its dates, stores nothing and is answered with that one. oref0 uploads its profile each
+    /// night unless the one it reads has its numbers as the text it sent, which are served as numbers here for LoopFollow.
     /// </remarks>
     /// <param name="body">Profile(s) to create or update (single object or array)</param>
     /// <param name="cancellationToken">Cancellation token</param>
@@ -233,6 +234,11 @@ public class ProfileController : ControllerBase
                 _documentProcessingService.SanitizeNamed(created, ["created_at"]);
                 StampCreatedAt(created);
             }
+
+            if (profiles is [{ IsValid: not false } only] && string.IsNullOrEmpty(only.Id)
+                && (await _projectionService.GetStoredProfilesAsync(count: 1, ct: cancellationToken)).FirstOrDefault() is { Id: { } newestId } newest
+                && ProfileDecomposer.Restates(only, newest))
+                return Ok(new[] { await _projectionService.GetProfileByIdAsync(newestId, cancellationToken) ?? newest });
 
             var createdProfiles = await _writeService.CreateProfilesAsync(
                 profiles,

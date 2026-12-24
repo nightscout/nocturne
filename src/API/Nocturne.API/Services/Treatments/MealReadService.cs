@@ -105,7 +105,8 @@ public sealed class MealReadService : IMealReadService
             ConnectorEntries = carbIntakes.SelectMany(c => entriesByCarbIntake[c.Id]).OrderBy(e => e.ConsumedAt).ToArray(),
             TotalCarbs = totalCarbs,
             AttributedCarbs = attributedCarbs,
-            UnspecifiedCarbs = totalCarbs - attributedCarbs,
+            UnspecifiedCarbs = Math.Max(0, totalCarbs - attributedCarbs),
+            ExcessCarbs = Math.Max(0, attributedCarbs - totalCarbs),
             TotalInsulin = boluses.Sum(b => b.Insulin),
             IsAttributed = foods.Length > 0,
         };

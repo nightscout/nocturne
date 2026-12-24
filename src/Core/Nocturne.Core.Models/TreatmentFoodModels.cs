@@ -37,6 +37,10 @@ public class TreatmentFood
     [JsonPropertyName("note")]
     public string? Note { get; set; }
 
+    /// <summary>Whether the line is as it was inserted.</summary>
+    [JsonIgnore]
+    public bool IsUnedited { get; set; }
+
     /// <summary>Denormalized food name from the <see cref="Food"/> record.</summary>
     [JsonPropertyName("foodName")]
     public string? FoodName { get; set; }
@@ -138,6 +142,10 @@ public class TreatmentFoodBreakdown
     /// <summary>Carbs not yet attributed to specific foods (grams).</summary>
     [JsonPropertyName("unspecifiedCarbs")]
     public decimal UnspecifiedCarbs { get; set; }
+
+    /// <summary>How many more grams the foods have than the carb intake, as after an edit of its carbs; 0 when they fit.</summary>
+    [JsonPropertyName("excessCarbs")]
+    public decimal ExcessCarbs { get; set; }
 }
 
 /// <summary>The catalog food a food attribution line points at: its id and the carbs in one portion.</summary>

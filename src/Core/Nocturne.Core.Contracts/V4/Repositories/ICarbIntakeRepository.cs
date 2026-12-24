@@ -174,7 +174,18 @@ public interface ICarbIntakeRepository
     /// </summary>
     /// <returns>The held intake, or null with nothing written when the served one is not live any more: deleted, or held by another edit.</returns>
     Task<CarbIntake?> HoldFoodLogAsync(Guid servedId, CarbIntake held, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// For each of <paramref name="ids"/>, as clients send them, that names the served intake of a food log
+    /// <see cref="HoldFoodLogAsync"/> replaced: the intake that is held in its place now.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, ReplacedFoodLog>> GetReplacedFoodLogsAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default);
 }
+
+/// <summary>A served food log intake that a held one replaced.</summary>
+/// <param name="Held">The held intake, or null when a person deleted it.</param>
+public sealed record ReplacedFoodLog(CarbIntake? Held);
 
 /// <summary>
 /// A stored carb intake, whether the caller's history clamp hides it, and the grant that wrote it, which is null for a

@@ -1,9 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Models;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
@@ -40,7 +43,6 @@ public class FoodLogCarbsRestoreIntegrationTests(ApiIntegrationTestFixture fixtu
         (await LiveAsync()).Should().Equal((held, 45d));
     }
 
-    /// <summary>What a v1 PUT answers for an entry it takes out of what v1 serves is not pinned here.</summary>
     [Theory]
     [InlineData("v4")]
     [InlineData("v1")]
@@ -71,6 +73,65 @@ public class FoodLogCarbsRestoreIntegrationTests(ApiIntegrationTestFixture fixtu
         live.Id.Should().NotBe(_served);
         (await KeyOfAsync(live.Id)).Should().Be(FoodLogCarbs.Held(_log));
     }
+
+    /// <summary>A loop doses from what these clients are told, and the held carbs are not for it.</summary>
+    [Theory]
+    [InlineData("v1 PUT")]
+    [InlineData("v1 POST")]
+    [InlineData("v3 PUT")]
+    [InlineData("v3 PATCH")]
+    public async Task An_edit_of_a_served_entry_by_a_legacy_client_is_a_delete_to_it_and_a_later_one_changes_the_held_copy(string first)
+    {
+        await StoreServedAsync();
+        var served = JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v1/treatments?count=10"))!.AsArray()
+            .Should().ContainSingle().Subject!;
+        var log = Fixture.Services.GetRequiredService<BroadcastLog>();
+        log.Clear();
+
+        var answer = await SendAsync(first, served, 50);
+
+        if (first == "v1 PUT")
+            (answer!["isValid"]!.GetValue<bool>(), answer["_id"]!.GetValue<string>()).Should().Be((false, served["_id"]!.GetValue<string>()));
+        var held = (await LiveAsync()).Should().ContainSingle().Subject;
+        held.Carbs.Should().Be(50);
+        NoneCarries(log, 50);
+        log.DeletedTreatments.Select(MongoObjectId.Coerce).Should().Contain(served["_id"]!.GetValue<string>());
+
+        foreach (var (again, carbs) in new[] { ("v1 PUT", 50d), ("v1 POST", 50d), ("v1 PUT", 55d), ("v1 POST", 57d) })
+        {
+            log.Clear();
+            var later = await SendAsync(again, served, carbs);
+            (later is JsonArray list ? list.Single() : later)!["isValid"]!.GetValue<bool>().Should().BeFalse();
+            (await LiveAsync()).Should().Equal((held.Id, carbs));
+            NoneCarries(log, carbs);
+        }
+
+        (await AuthenticatedClient.GetStringAsync("/api/v1/treatments?count=10")).Should().Be("[]");
+        (await AuthenticatedClient.DeleteAsync($"{Carbs}/{held.Id}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await SendAsync("v1 PUT", served, 60);
+        (await LiveAsync()).Should().BeEmpty("the person deleted the meal");
+    }
+
+    private async Task<JsonNode?> SendAsync(string how, JsonNode served, double carbs)
+    {
+        var document = served.DeepClone();
+        document["carbs"] = carbs;
+        var id = served["_id"]!.GetValue<string>();
+        using var response = how switch
+        {
+            "v1 PUT" => await AuthenticatedClient.PutAsJsonAsync("/api/v1/treatments", document),
+            "v1 POST" => await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", document),
+            "v3 PUT" => await AuthenticatedClient.PutAsJsonAsync($"/api/v3/treatments/{id}", document),
+            _ => await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/treatments/{id}", new { carbs }),
+        };
+        var body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        return JsonNode.Parse(body);
+    }
+
+    /// <remarks>The record changes the store publishes, which go to no legacy client, start with their type.</remarks>
+    private static void NoneCarries(BroadcastLog log, double carbs) =>
+        log.Sent.Where(sent => !sent.StartsWith("{\"Type\":", StringComparison.Ordinal)).Should().NotContain(told => Regex.IsMatch(told, $"\"carbs\":\\s*{carbs}\\b", RegexOptions.IgnoreCase));
 
     [Fact]
     public async Task An_edit_hands_the_food_lines_to_the_held_copy()

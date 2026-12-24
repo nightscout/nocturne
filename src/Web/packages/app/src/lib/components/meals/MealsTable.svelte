@@ -365,7 +365,11 @@
                         <!-- Quick stats -->
                         <div class="flex flex-wrap gap-4 text-sm text-muted-foreground">
                           <span>Attributed: {meal.attributedCarbs ?? 0}g</span>
-                          <span>Unspecified: {meal.unspecifiedCarbs ?? 0}g</span>
+                          {#if (meal.excessCarbs ?? 0) > 0}
+                            <span>The foods are {meal.excessCarbs}g more than the entry.</span>
+                          {:else}
+                            <span>Unspecified: {meal.unspecifiedCarbs ?? 0}g</span>
+                          {/if}
                         </div>
                       </div>
                     </Table.Cell>
