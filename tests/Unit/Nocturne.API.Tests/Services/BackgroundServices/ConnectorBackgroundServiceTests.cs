@@ -878,6 +878,7 @@ public class ConnectorBackgroundServiceTests
     [Theory]
     [InlineData(ConnectorSyncReason.SignInCredentialsRefused, false)]
     [InlineData(ConnectorSyncReason.SignInWrongServer, false)]
+    [InlineData(ConnectorSyncReason.GlookoTwoFactorRequired, false)]
     [InlineData(ConnectorSyncReason.SignInSecretRefused, true)]
     public async Task ARefusedCredential_IsSentOnceOverManyScheduledRuns(ConnectorSyncReason refusal, bool withoutTokenProvider)
     {

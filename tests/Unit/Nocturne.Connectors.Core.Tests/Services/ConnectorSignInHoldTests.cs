@@ -40,6 +40,7 @@ public class ConnectorSignInHoldTests
     [InlineData(ConnectorSyncReason.SignInCredentialsRefused)]
     [InlineData(ConnectorSyncReason.SignInSecretRefused)]
     [InlineData(ConnectorSyncReason.SignInWrongServer)]
+    [InlineData(ConnectorSyncReason.GlookoTwoFactorRequired)]
     public async Task ARefusal_HoldsForGood_AlsoInAnotherProcess(ConnectorSyncReason reason)
     {
         var stored = new StoredSignInHolds(_clock);
@@ -61,6 +62,7 @@ public class ConnectorSignInHoldTests
             ConnectorSyncReason.SignInSecretRefused,
             ConnectorSyncReason.SignInWrongServer,
             ConnectorSyncReason.SignInAccountLocked,
+            ConnectorSyncReason.GlookoTwoFactorRequired,
         ];
 
         foreach (var reason in Enum.GetValues<ConnectorSyncReason>().Except(refusals).Cast<ConnectorSyncReason?>().Append(null))

@@ -42,9 +42,18 @@ describe("connector sync reasons", () => {
     [ConnectorSyncReason.SignInSecretRefused, "will not connect again until you act"],
     [ConnectorSyncReason.SignInWrongServer, "will not sign in again until you act"],
     [ConnectorSyncReason.SignInAccountLocked, "then waits for you"],
+    [ConnectorSyncReason.GlookoTwoFactorRequired, "will not sign in again until you act"],
   ])("says that Nocturne waits for the person after %s", (reason, words) => {
     expect(syncReasonText(reason)).toContain(words);
     expect(syncReasonText(reason)).not.toMatch(/will try again|next sync/i);
+  });
+
+  it("names two-factor sign-in, the way to connect, and what that costs", () => {
+    const text = syncReasonText(ConnectorSyncReason.GlookoTwoFactorRequired);
+    expect(text).toContain("cannot sign in to such an account");
+    expect(text).toContain("turn off two-factor sign-in in Glooko");
+    expect(text).toContain("save the connector settings");
+    expect(text).toContain("less protected");
   });
 
   it("names both settings that select a server", () => {

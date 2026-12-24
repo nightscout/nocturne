@@ -242,8 +242,17 @@ public class GlookoAuthTokenProvider(
                     break;
                 }
 
-        // Parse user data from sign-in response (V2 only — V3 sign-in returns { success, two_fa_required })
         var responseJson = await GlookoHttpHelper.ReadResponseAsync(response, cancellationToken);
+
+        // Asked before the cookie is used: Glooko sets one here too, but it only serves to send the code.
+        if (AsksForSecondFactor(responseJson))
+        {
+            _logger.LogError("Glooko asks for a two-factor code, which the connector cannot give");
+            RecordLoginAnswer(ConnectorSyncReason.GlookoTwoFactorRequired);
+            return (null, null, false);
+        }
+
+        // Parse user data from sign-in response (V2 only: V3 sign-in returns { success, two_fa_required })
         GlookoUserData? userData = null;
         if (!config.UseV3Api)
         {
@@ -317,6 +326,22 @@ public class GlookoAuthTokenProvider(
             metadata["UserData"] = JsonSerializer.Serialize(userData);
 
         return (sessionCookie, metadata, false);
+    }
+
+    /// <summary>Whether a sign-in answer is <c>{ "two_fa_required": true }</c>.</summary>
+    private static bool AsksForSecondFactor(string signInAnswer)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(signInAnswer);
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                   && document.RootElement.TryGetProperty("two_fa_required", out var required)
+                   && required.ValueKind == JsonValueKind.True;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     /// <summary>

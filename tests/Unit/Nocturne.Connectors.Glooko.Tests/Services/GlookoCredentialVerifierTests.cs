@@ -253,6 +253,18 @@ public class GlookoCredentialVerifierTests
     }
 
     [Fact]
+    public async Task VerifyAsync_GlookoAsksForATwoFactorCode_SaysSo()
+    {
+        var verifier = BuildVerifier(new ScriptedHandler(
+            _ => SignInSuccess("""{"success":true,"two_fa_required":true}""")));
+
+        var result = await verifier.VerifyAsync(BuildConfigurationJson(), BuildSecrets(), [], CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.GlookoTwoFactorRequired);
+    }
+
+    [Fact]
     public async Task VerifyAsync_ARefusalDoesNotLeakIntoTheNextVerificationOfTheSameProvider()
     {
         var answers = new Queue<Func<HttpResponseMessage>>(

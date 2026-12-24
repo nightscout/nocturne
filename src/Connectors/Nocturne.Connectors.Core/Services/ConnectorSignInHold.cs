@@ -64,13 +64,15 @@ public sealed class ConnectorSignInHold(
     /// <summary>
     ///     Whether <paramref name="reason"/> says that the source judged the sign-in and refused it, so that
     ///     sending it again only adds to the vendor's count. A source that could not be asked does not, nor
-    ///     does one that accepted the credentials and wants the person to act on its own site first.
+    ///     does one that accepted the credentials and wants the person to act on its own site first. A source
+    ///     that asks for a two-factor code does count: each sign-in can send the person another code.
     /// </summary>
     public static bool Refuses(ConnectorSyncReason? reason) => reason
         is ConnectorSyncReason.SignInCredentialsRefused
         or ConnectorSyncReason.SignInSecretRefused
         or ConnectorSyncReason.SignInWrongServer
-        or ConnectorSyncReason.SignInAccountLocked;
+        or ConnectorSyncReason.SignInAccountLocked
+        or ConnectorSyncReason.GlookoTwoFactorRequired;
 
     /// <summary>
     ///     The hold stored for the credentials in <paramref name="config"/>, or null when none is. One whose

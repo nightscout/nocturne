@@ -47,6 +47,51 @@ public class GlookoSignInFailureTests
         result.Reason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
     }
 
+    /// <summary>
+    ///     Glooko sets a session cookie together with the question for the code, so neither the cookie nor
+    ///     its absence says that the account is signed in.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sync_WhenGlookoAsksForATwoFactorCode_SaysSoAndSendsNothingMore(bool withCookie)
+    {
+        var requests = new List<string>();
+
+        var result = await SyncAgainst(request =>
+        {
+            requests.Add(request.RequestUri!.AbsolutePath);
+            return SignInAnswer("{\"success\":true,\"two_fa_required\":true}", withCookie);
+        });
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.GlookoTwoFactorRequired);
+        requests.Should().Equal(GlookoConstants.V3SignInPath);
+    }
+
+    [Theory]
+    [InlineData("{\"success\":false,\"two_fa_required\":false}")]
+    [InlineData("{\"success\":false,\"two_fa_required\":null}")]
+    [InlineData("{\"success\":false}")]
+    [InlineData("[]")]
+    [InlineData("<html></html>")]
+    public async Task Sync_WhenGlookoGivesNoSessionAndAsksForNoCode_DoesNotNameTwoFactor(string body)
+    {
+        var result = await SyncAgainst(_ => SignInAnswer(body, withCookie: false));
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+    }
+
+    private static HttpResponseMessage SignInAnswer(string body, bool withCookie)
+    {
+        var response = Answer(HttpStatusCode.OK, body);
+        if (withCookie)
+            response.Headers.TryAddWithoutValidation(
+                "Set-Cookie", $"{GlookoConstants.SessionCookieName}=session-abc; Path=/; HttpOnly");
+        return response;
+    }
+
     private static async Task<SyncResult> SyncAgainst(Func<HttpRequestMessage, HttpResponseMessage> answer)
     {
         using var authClient = new HttpClient(new FakeHttpHandler(answer));
