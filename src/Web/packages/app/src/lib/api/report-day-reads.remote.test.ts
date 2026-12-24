@@ -12,6 +12,7 @@ const hoisted = vi.hoisted(() => ({
   siteChangeImpact: vi.fn(),
   sensorGlucose: vi.fn(),
   sensorIntegrity: vi.fn(),
+  sensorIntegrityTrace: vi.fn(),
 }));
 
 vi.mock("$app/server", () => ({
@@ -43,6 +44,7 @@ function patientIn(timezone: string | null) {
   hoisted.siteChangeImpact.mockReset().mockResolvedValue({});
   hoisted.sensorGlucose.mockReset().mockResolvedValue({ data: [] });
   hoisted.sensorIntegrity.mockReset().mockResolvedValue({});
+  hoisted.sensorIntegrityTrace.mockReset().mockResolvedValue([]);
   hoisted.locals = {
     apiClient: {
       patientTimezone: { getPatientTimezone: async () => ({ timezone }) },
@@ -56,7 +58,7 @@ function patientIn(timezone: string | null) {
         getSiteChangeImpact: hoisted.siteChangeImpact,
       },
       sensorGlucose: { getAll: hoisted.sensorGlucose },
-      sensorIntegrity: { analyze: hoisted.sensorIntegrity },
+      sensorIntegrity: { analyze: hoisted.sensorIntegrity, getTrace: hoisted.sensorIntegrityTrace },
       battery: {
         getBatteryStatistics: hoisted.battery,
         getChargeCycles: hoisted.battery,
@@ -223,14 +225,17 @@ describe("report reads of picked days", () => {
   });
 
   describe("the sensor integrity report", () => {
-    it("sends the page only the time and value of each reading", async () => {
-      hoisted.sensorGlucose.mockResolvedValue({
-        data: [{ id: "a", mills: 1, mgdl: 100, device: "cgm", additionalProperties: {} }],
-      });
+    it("draws the readings the analysis read, over the same days", async () => {
+      const trace = [{ mills: 1, mgdl: 100, startsRun: true }];
+      hoisted.sensorIntegrityTrace.mockResolvedValue(trace);
 
       const { entries } = await getDataQualityReport(FORTNIGHT);
 
-      expect(entries).toEqual([{ mills: 1, mgdl: 100 }]);
+      expect(entries).toEqual(trace);
+      expect(hoisted.sensorIntegrityTrace.mock.calls[0].slice(0, 2)).toEqual(
+        hoisted.sensorIntegrity.mock.calls[0].slice(0, 2)
+      );
+      expect(hoisted.sensorGlucose).not.toHaveBeenCalled();
     });
   });
 

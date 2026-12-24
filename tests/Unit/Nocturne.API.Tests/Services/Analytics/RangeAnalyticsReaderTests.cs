@@ -27,6 +27,7 @@ public class RangeAnalyticsReaderTests
     private readonly Mock<ITempBasalRepository> _tempBasals = new();
     private readonly Mock<IBasalInjectionRepository> _injections = new();
     private readonly Mock<IStateSpanRepository> _stateSpans = MockStateSpans.Empty();
+    private readonly Mock<IPumpSnapshotRepository> _pumpSnapshots = new();
     private readonly Mock<ITherapySettingsResolver> _therapy = new();
     private readonly Mock<IBasalSegmentService> _schedule = MockBasalSegments.None();
     private readonly Mock<ITargetRangeResolver> _targetRanges = new();
@@ -50,6 +51,7 @@ public class RangeAnalyticsReaderTests
             _tempBasals.Object,
             _injections.Object,
             _stateSpans.Object,
+            _pumpSnapshots.Object,
             _schedule.Object,
             statistics,
             new CategoryReadContext(),
