@@ -109,6 +109,7 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("state_spans", "sys_updated_at", "timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP"),
         ("sensor_glucose", "outside_sensor_range", "character varying(16)"),
         ("temp_basals", "reported_percent", "double precision"),
+        ("temp_basals", "extended_bolus_rate", "double precision"),
     ];
 
     /// <summary>
