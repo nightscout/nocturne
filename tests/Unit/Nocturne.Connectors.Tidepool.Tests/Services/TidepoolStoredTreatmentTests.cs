@@ -26,8 +26,9 @@ public class TidepoolStoredTreatmentTests
 
     private readonly StoringConnectorPublisher _store = new();
     private readonly List<string> _queries = [];
-    private DateTime? _from;
-    private DateTime? _to;
+    private string? _refused;
+    private DateTime _from = new(2026, 2, 28, 0, 0, 0, DateTimeKind.Utc);
+    private DateTime _to = new(2026, 3, 2, 0, 0, 0, DateTimeKind.Utc);
 
     private static string Bolus(string amounts) => $$"""{ "id": "b1", "type": "bolus", "time": "{{Noon}}", {{amounts}} }""";
 
@@ -39,7 +40,7 @@ public class TidepoolStoredTreatmentTests
 
     private async Task SyncAsync(string[] boluses, string[] carbs, params SyncDataType[] types)
     {
-        var handler = new Handler(_queries, $"[{string.Join(',', boluses)}]", $"[{string.Join(',', carbs)}]");
+        var handler = new Handler(_queries, $"[{string.Join(',', boluses)}]", $"[{string.Join(',', carbs)}]", _refused);
         var resolver = new ConnectorServerResolver<TidepoolConnectorConfiguration>(null, null, "api.tidepool.example");
         var service = new TidepoolConnectorService(
             new HttpClient(handler), resolver, NullLogger<TidepoolConnectorService>.Instance, Mock.Of<IRetryDelayStrategy>(),
@@ -51,7 +52,7 @@ public class TidepoolStoredTreatmentTests
         var result = await service.SyncDataAsync(
             new SyncRequest { From = _from, To = _to, DataTypes = types.Length > 0 ? [.. types] : [SyncDataType.Boluses, SyncDataType.CarbIntake] },
             new TidepoolConnectorConfiguration { Username = "user@example.com", Password = "secret" }, CancellationToken.None);
-        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
+        result.Success.Should().Be(_refused is null, string.Join("; ", result.Errors));
     }
 
     private IEnumerable<Bolus> Boluses => _store.Stored.Values.OfType<Bolus>();
@@ -180,15 +181,12 @@ public class TidepoolStoredTreatmentTests
     [Fact]
     public async Task AFoodRepeatsTheNearestWizard()
     {
+        var food = Food(30, "2026-03-01T12:01:30Z");
+        await SyncAsync([], [food]);
         await SyncAsync(
-            [],
-            [
-                Wizard("\"carbInput\": 20"),
-                Wizard("\"carbInput\": 30", "2026-03-01T12:02:00Z", "w2"),
-                Food(30, "2026-03-01T12:01:30Z"),
-            ]);
+            [], [Wizard("\"carbInput\": 20"), Wizard("\"carbInput\": 30", "2026-03-01T12:02:00Z", "w2"), food]);
 
-        Carbs.Should().Equal(("tidepool_w1", 20), ("tidepool_w2", 30));
+        Carbs.Should().Equal(("tidepool_f1", 30), ("tidepool_w1", 20));
     }
 
     [Fact]
@@ -237,7 +235,18 @@ public class TidepoolStoredTreatmentTests
         _store.Stored.Values.OfType<CarbIntake>().Should().ContainSingle().Which.CorrelationId.Should().BeNull();
     }
 
-    private sealed class Handler(List<string> queries, string boluses, string carbs) : HttpMessageHandler
+    [Fact]
+    public async Task WhenTheReadPastAnEndFails_NoCarbsAreStored_AndTheRunFails()
+    {
+        _from = new DateTime(2026, 3, 1, 11, 59, 0, DateTimeKind.Utc);
+        _refused = "startDate=2026-03-01T11:55";
+        await SyncAsync([Bolus("\"normal\": 5")], [Wizard("\"carbInput\": 45")]);
+
+        Carbs.Should().BeEmpty();
+        Boluses.Should().ContainSingle();
+    }
+
+    private sealed class Handler(List<string> queries, string boluses, string carbs, string? refused) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -251,6 +260,8 @@ public class TidepoolStoredTreatmentTests
             var query = Uri.UnescapeDataString(request.RequestUri.Query);
             lock (queries)
                 queries.Add(query);
+            if (refused is not null && query.Contains(refused, StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
             return Task.FromResult(Json(Within(query, query.Contains("type=bolus", StringComparison.Ordinal) ? boluses : carbs)));
         }
 

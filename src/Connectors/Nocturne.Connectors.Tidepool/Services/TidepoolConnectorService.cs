@@ -229,12 +229,13 @@ public class TidepoolConnectorService
         var (boluses, bolusRefusal, bolusFailure) = await bolusTask;
         var (foods, foodRefusal, foodFailure) = await foodTask;
 
+        var read = foods;
         if (foods is not null)
-        {
             (foods, foodRefusal, foodFailure) = await WithMealsAtTheEdgesAsync(sync, foods, foodFrom, to, cancellationToken);
-        }
 
-        var treatments = InRange(_v4TreatmentMapper.MapTreatments(boluses, foods), foodFrom, to);
+        var treatments = _v4TreatmentMapper.MapTreatments(boluses, foods);
+        if (foods != read)
+            treatments = OfMealsIn(treatments, _v4TreatmentMapper.MapTreatments(null, read));
         var mappedBoluses = activeTypes.Contains(SyncDataType.Boluses)
             ? await WithoutUnstoredZerosAsync(
                 treatments.Boluses, bolus => bolus.Insulin,
@@ -300,12 +301,10 @@ public class TidepoolConnectorService
 
     private const string CarbTypes = $"{TidepoolConstants.DataTypes.Food},{TidepoolConstants.DataTypes.Wizard}";
 
-    /// <summary>The carbs of the range, and those outside it that are one meal with one in it.</summary>
-    private static TidepoolTreatments InRange(TidepoolTreatments treatments, DateTime? from, DateTime? to)
+    /// <summary>The carbs of <paramref name="read"/>, and the others that are one meal with one of them.</summary>
+    private static TidepoolTreatments OfMealsIn(TidepoolTreatments treatments, TidepoolTreatments read)
     {
-        var inside = treatments.CarbIntakes
-            .Where(carbs => !(carbs.Timestamp < from?.ToUniversalTime()) && !(carbs.Timestamp > to?.ToUniversalTime()))
-            .Select(carbs => carbs.LegacyId!).ToHashSet(StringComparer.Ordinal);
+        var inside = read.CarbIntakes.Select(carbs => carbs.LegacyId!).ToHashSet(StringComparer.Ordinal);
         var meals = treatments.MealEntries.GroupBy(entry => entry.Boluses[0].LegacyId)
             .Where(meal => inside.Contains(meal.Key) || meal.Any(entry => inside.Contains(entry.LegacyId)))
             .ToList();
