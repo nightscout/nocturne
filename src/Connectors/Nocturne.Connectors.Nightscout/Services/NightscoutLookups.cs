@@ -10,7 +10,7 @@ namespace Nocturne.Connectors.Nightscout.Services;
 ///     resolved afresh for every sync.
 /// </summary>
 /// <remarks>
-///     Each source is pruned only by its own reads, under its own clock, so connectors whose clocks
+///     Each source is pruned only by its own syncs, under its own clock, so connectors whose clocks
 ///     disagree never remove each other's entries.
 /// </remarks>
 public sealed class NightscoutLookups

@@ -121,28 +121,38 @@ public partial class NightscoutConnectorServiceBase<TConfig>
 
         var id = record.LegacyId;
         var objectId = MongoObjectId.IsObjectIdAnyCase(id) ? id : MongoObjectId.Coerce(id)!;
-        string[] finds =
+        // The lists of one field decide together: a document without the record in one does not show that the next has none.
+        string[][] finds =
         [
-            FindAny("_id", [objectId]),
-            FindStringIds(LegacyIdCase.UpstreamForms(id).Append(objectId)),
-            FindAny("id", LegacyIdCase.UpstreamForms(id)),
-            .. LegacyIdCase.UpstreamForms(id).Append(objectId)
+            [FindAny("_id", [objectId])],
+            [FindStringIds(LegacyIdCase.UpstreamForms(id).Append(objectId))],
+            [FindAny("id", LegacyIdCase.UpstreamForms(id))],
+            [.. LegacyIdCase.UpstreamForms(id).Append(objectId)
                 .Concat(record.OtherIds.SelectMany(other => LegacyIdCase.UpstreamForms(other).Append(MongoObjectId.Coerce(other)!)))
                 .Distinct(StringComparer.Ordinal)
                 .Chunk(ValuesPerList)
-                .Select(values => FindAny("identifier", values)),
+                .Select(values => FindAny("identifier", values))],
         ];
         try
         {
             return await FindWithinAsync(allowance, async limited =>
             {
-                foreach (var find in finds)
+                foreach (var lists in finds)
                 {
-                    var served = await FetchDocumentsAsync<Treatment>(
-                        BuildCreatedAtUrl("treatments", DateTime.UnixEpoch, null, CopiesPerId) + find,
-                        "FindStoredRecord", limited, maxAttempts: 1);
-                    if (HoldingOf(served, record) is not Holding.None and var holding)
-                        return holding is Holding.Held;
+                    var holding = Holding.None;
+                    foreach (var find in lists)
+                    {
+                        holding = Stronger(holding, HoldingOf(
+                            await FetchDocumentsAsync<Treatment>(
+                                BuildCreatedAtUrl("treatments", DateTime.UnixEpoch, null, CopiesPerId) + find,
+                                "FindStoredRecord", limited, maxAttempts: 1),
+                            record));
+                        if (holding is Holding.Held)
+                            return true;
+                    }
+
+                    if (holding is not Holding.None)
+                        return false;
                 }
 
                 return false;

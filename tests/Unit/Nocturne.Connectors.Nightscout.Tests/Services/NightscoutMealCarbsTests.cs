@@ -94,7 +94,10 @@ public class NightscoutMealCarbsTests
         harness.Answers.Should().Equal(true);
     }
 
-    /// <summary>A meal of many boluses has more ids than one list may hold.</summary>
+    /// <summary>
+    /// A meal of many boluses has more ids than one list may hold. The bolus the first list finds holds no carbs, which
+    /// does not show that no other document has them.
+    /// </summary>
     [Fact]
     public async Task Carbs_that_can_be_in_many_documents_are_found_by_the_last_of_their_ids()
     {
@@ -104,6 +107,12 @@ public class NightscoutMealCarbsTests
         {
             Carbs(d);
             d["identifier"] = sentAs[^1];
+        });
+        harness.Upstream.Add("65f1a2b3c4d5e6f7a8b9c0ef", MealAt.AddDays(-5).AddMinutes(1), d =>
+        {
+            d["eventType"] = "Correction Bolus";
+            d["insulin"] = 1;
+            d["identifier"] = sentAs[0];
         });
 
         await harness.SyncAsync();
