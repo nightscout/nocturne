@@ -51,6 +51,13 @@ public interface ITreatmentService
     );
 
     /// <summary>
+    /// The treatment a write by <paramref name="id"/> changes, or null. It is what <see cref="GetTreatmentByIdAsync"/>
+    /// serves, but for an id only the carbs of a meal have: their app knows them by it alone, so it names the carbs
+    /// without the bolus that was given with them.
+    /// </summary>
+    Task<Treatment?> GetTreatmentToEditAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Whether <paramref name="id"/> names a treatment the user deleted, so a save under it must not
     /// bring the treatment back
     /// </summary>

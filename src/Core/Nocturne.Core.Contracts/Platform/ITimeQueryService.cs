@@ -17,6 +17,8 @@ public interface ITimeQueryService
     /// <param name="storage">Storage type ("entries", "treatments", "devicestatus")</param>
     /// <param name="fieldName">Field to match patterns against (default "dateString")</param>
     /// <param name="find">The request query string. Its <c>find[...]</c> keys are ANDed with the pattern; every other key is ignored.</param>
+    /// <param name="sortField">The field the page is cut by.</param>
+    /// <param name="oldestFirst">Whether the least value of that field comes first, instead of the greatest.</param>
     /// <returns>Entries matching the time patterns</returns>
     /// <exception cref="ArgumentException">Thrown when the storage type is not supported.</exception>
     Task<IEnumerable<Entry>> ExecuteTimeQueryAsync(
@@ -25,6 +27,8 @@ public interface ITimeQueryService
         string storage = "entries",
         string fieldName = "dateString",
         string? find = null,
+        ReadSortField sortField = ReadSortField.Time,
+        bool oldestFirst = false,
         CancellationToken cancellationToken = default
     );
 
@@ -38,6 +42,8 @@ public interface ITimeQueryService
     /// <param name="prefix">Pattern prefix</param>
     /// <param name="regex">Pattern regex</param>
     /// <param name="find">The request query string. Its <c>find[...]</c> keys are ANDed with the pattern; every other key is ignored.</param>
+    /// <param name="sortField">The field the page is cut by.</param>
+    /// <param name="oldestFirst">Whether the least value of that field comes first, instead of the greatest.</param>
     /// <returns>Entries matching the slice criteria</returns>
     /// <exception cref="ArgumentException">Thrown when the storage type is not supported.</exception>
     Task<IEnumerable<Entry>> ExecuteSliceQueryAsync(
@@ -47,6 +53,8 @@ public interface ITimeQueryService
         string? prefix,
         string? regex,
         string? find = null,
+        ReadSortField sortField = ReadSortField.Time,
+        bool oldestFirst = false,
         CancellationToken cancellationToken = default
     );
 
