@@ -47,8 +47,10 @@ internal static class StoredCopies
             if (held.Exists(e => e.DeletedAt is null))
                 continue;
 
-            // A person who deletes the row under the key while the copy is live takes one of two doses away, not both.
-            var arrived = live.Count > 0 ? live.Min(e => e.SysCreatedAt) : DateTime.MaxValue;
+            // A person who deletes the row under the key while the copy is live takes one of two doses away, not both,
+            // and one who corrects the copy after the delete keeps it.
+            var kept = live.Exists(e => e is IPersonEditedEntity { EditedFields.Length: > 0 });
+            var arrived = kept ? DateTime.MinValue : live.Count > 0 ? live.Min(e => e.SysCreatedAt) : DateTime.MaxValue;
             if (held.Exists(e => e.DeletedAt < arrived) || (erased.TryGetValue(copy.Key, out var erasedAt) && erasedAt < arrived))
                 continue;
 

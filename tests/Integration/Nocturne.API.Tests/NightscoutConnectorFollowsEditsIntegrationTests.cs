@@ -413,11 +413,6 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         return id;
     }
 
-    /// <summary>
-    /// The store turns a hash back only near the times of the batch it writes. In the first sync after the move of 40
-    /// hours forward the crawl writes the document alone, under its own <c>_id</c>. In the second one the batch covers
-    /// the old time too, and the hash resolves to the key.
-    /// </summary>
     [Theory]
     [InlineData(-40)]
     [InlineData(40)]
@@ -435,7 +430,6 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         }
     }
 
-    /// <summary>The crawl does not know the document as the meal whose bolus the user deleted, so it stores all of it again.</summary>
     [Fact]
     public async Task A_bolus_the_user_deleted_under_a_hashed_key_stays_deleted_when_the_crawl_reads_its_moved_meal()
     {
@@ -456,9 +450,8 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
     }
 
     /// <summary>
-    /// The crawl finds the bolus by its <c>syncIdentifier</c> and moves it under the key, and stores the added carbs
-    /// under the document's <c>_id</c>, where they stay the only ones. The bolus calculation, which has no such column,
-    /// keeps its old time under the key, so the same sync looks the document up.
+    /// The bolus can be found by its <c>syncIdentifier</c> as well as by its key, the bolus calculation and the carbs only
+    /// by the key.
     /// </summary>
     [Fact]
     public async Task Carbs_added_in_the_move_of_a_bolus_with_a_sync_identifier_are_stored_once()
@@ -506,18 +499,19 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
     private async Task PublishMealAsync(string id, DateTimeOffset at, string source = NightscoutSource)
     {
         await using var scope = OpenScope();
-        var meal = new Treatment
-        {
-            Id = id,
-            EventType = "Meal Bolus",
-            Insulin = 2,
-            Carbs = 30,
-            CreatedAt = at.ToString("O"),
-            DataSource = source,
-        };
         (await scope.ServiceProvider.GetRequiredService<IConnectorPublisher>().Treatments
-            .PublishTreatmentsAsync([meal], source, WriteOrigin.Live)).Should().BeTrue();
+            .PublishTreatmentsAsync([MealOf(id, at, source)], source, WriteOrigin.Live)).Should().BeTrue();
     }
+
+    private static Treatment MealOf(string id, DateTimeOffset at, string source) => new()
+    {
+        Id = id,
+        EventType = "Meal Bolus",
+        Insulin = 2,
+        Carbs = 30,
+        CreatedAt = at.ToString("O"),
+        DataSource = source,
+    };
 
     /// <summary>Reads the last hours again as a sync with dates does, which does not reach the old time.</summary>
     private async Task ReadLastHoursAsync() =>
@@ -560,7 +554,7 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         await using (var scope = OpenScope())
         {
             await scope.ServiceProvider.GetRequiredService<IDecomposedTreatmentKeys>().RecordSentAsync(
-                [new WriteBackSentRecord(HashedKey, null, ["the document as it was sent"])]);
+                [new WriteBackSentRecord(HashedKey, null, [WriteBackFingerprint.Of(MealOf(HashedKey, _started, "manual"))])]);
         }
 
         await ReadLastHoursAsync();
@@ -634,6 +628,20 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
             await ReadLastHoursAsync();
             await TheMealAsync(id, at);
         }
+    }
+
+    [Fact]
+    public async Task Carbs_a_person_corrected_after_they_deleted_the_old_ones_stay()
+    {
+        var (id, at) = await StoreMealMovedByThreeDaysAsync();
+        (await AuthenticatedClient.DeleteAsync($"/api/v4/nutrition/carbs/{(await DosesAsync(HashedKey)).Carbs.Single().Id}"))
+            .IsSuccessStatusCode.Should().BeTrue();
+        await PublishMealAsync(id, at);
+        await CorrectCarbsAsync(id, 45);
+
+        await ReadLastHoursAsync();
+
+        await TheMealAsync(id, at, carbs: 45);
     }
 
     [Fact]

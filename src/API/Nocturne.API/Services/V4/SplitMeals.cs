@@ -86,13 +86,13 @@ internal sealed record SplitMeals(IReadOnlySet<string> Waiting, IReadOnlyList<Sp
         if (halves.Count == 0)
             return [];
 
-        var from = halves.Min(h => h.Treatment.Mills).ToUtcDateTime() - PreBolusSplit.LongestOffset;
-        var to = halves.Max(h => h.Treatment.Mills).ToUtcDateTime() + PreBolusSplit.LongestOffset;
+        var earliest = halves.Min(h => h.Treatment.Mills).ToUtcDateTime() - PreBolusSplit.LongestOffset;
+        var latest = halves.Max(h => h.Treatment.Mills).ToUtcDateTime() + PreBolusSplit.LongestOffset;
         var boluses = await (
             from bolus in db.Boluses.AsNoTracking()
             join carbs in db.CarbIntakes.AsNoTracking()
                 on new { bolus.LegacyId, bolus.DataSource } equals new { carbs.LegacyId, carbs.DataSource }
-            where bolus.Timestamp >= from && bolus.Timestamp <= to && bolus.LegacyId != null && bolus.AdditionalPropertiesJson != null
+            where bolus.Timestamp >= earliest && bolus.Timestamp <= latest && bolus.LegacyId != null && bolus.AdditionalPropertiesJson != null
             select bolus)
             .ToListAsync(ct);
         var meals = boluses.Select(BolusMapper.ToDomainModel)
