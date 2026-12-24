@@ -93,7 +93,12 @@ public class TandemReadLimitsTests
             using var stopped = new CancellationTokenSource(ConnectorRunLimits.PerTenantSyncTimeout, _clock);
             var result = await RunAsync(stopped.Token);
             if (run == 0)
+            {
                 result.Success.Should().BeFalse();
+                if (!hang && bad.Length == 2)
+                    Readings.Should().Contain(new DateTime(2026, 5, 20), "a source that is not out is asked for every window");
+            }
+
             _clock.Advance(TimeSpan.FromHours(7));
         }
 
