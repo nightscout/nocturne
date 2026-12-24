@@ -92,10 +92,10 @@ public class TwiistDoseAndMealMapperTests
         var ids = mapper.StoredIds(meals);
 
         mapper.MapMeals(meals, new Dictionary<string, CarbIntake>
-            {
-                [ids[0]] = new() { Carbs = 15 },
-                [ids[1]] = new() { Carbs = 30, EditedFields = [nameof(CarbIntake.Carbs)] },
-            })
+        {
+            [ids[0]] = new() { Carbs = 15 },
+            [ids[1]] = new() { Carbs = 30, EditedFields = [nameof(CarbIntake.Carbs)] },
+        })
             .Select(meal => (meal.LegacyId, meal.Carbs)).Should().BeEquivalentTo([(ids[0], 25.0), (ids[1], 45.0)]);
     }
 
