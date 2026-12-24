@@ -1,8 +1,10 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.ChartData;
+using Nocturne.API.Services.DeviceStatuses;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -1318,6 +1320,45 @@ public class ChartDataServiceTests
             ChartDataService.LastPumpSyncMills([], Pump(Now - Minute, null)).Should().Be(Now - Minute);
         }
 
+        private static PumpSnapshot Decomposed(string pump) =>
+            new()
+            {
+                Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Now).UtcDateTime,
+                Clock = Iso(Now),
+                AdditionalProperties = JsonSerializer.Deserialize<Dictionary<string, object?>>(JsonSerializer.Serialize(
+                    UploadedExtras.OfPump(JsonSerializer.Deserialize<PumpStatus>(pump)!))),
+            };
+
+        /// <summary>AAPS sends the time of the upload as the pump clock.</summary>
+        [Theory]
+        [InlineData(-40, -40)]
+        [InlineData(5, 0)]
+        public void AStatusFromAaps_DatesFromTheContactItSends_AndNeverAfterItsUpload(int sentMinutes, int expectedMinutes)
+        {
+            var status = Decomposed($$"""
+                {
+                  "status": { "status": "normal", "timestamp": "{{Iso(Now + sentMinutes * Minute)}}" },
+                  "extended": { "Version": "3.3.0", "ActiveProfile": "Default" }
+                }
+                """);
+
+            ChartDataService.PumpContactMills(status).Should().Be(Now + expectedMinutes * Minute);
+        }
+
+        [Theory]
+        [InlineData("""{ "status": { "status": "normal", "timestamp": "not a time" }, "extended": { "Version": "3.3.0" } }""")]
+        [InlineData("""{ "status": { "status": "normal", "timestamp": 5 }, "extended": { "Version": "3.3.0" } }""")]
+        [InlineData("""{ "status": { "status": "normal" }, "extended": { "Version": "3.3.0" } }""")]
+        [InlineData("""{ "status": { "status": "normal", "timestamp": "2023-11-14T12:00:00Z" } }""")]
+        [InlineData("{}")]
+        public void AStatusWithNoContactFromAaps_DatesFromItsPumpClock(string pump)
+        {
+            var status = Decomposed(pump);
+            status.Clock = Iso(Now - 3 * Minute);
+
+            ChartDataService.PumpContactMills(status).Should().Be(Now - 3 * Minute);
+        }
+
         [Fact]
         public void APumpThatStoppedReportingDatesFromItsLastClock()
         {
@@ -1527,7 +1568,7 @@ public class ChartDataServiceTests
 
             var series = await Service(repository.Object, TimeProvider.System).GetBasalSeriesAsync(Start, End);
 
-            requestedFrom.Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(Start - 32 * 60 * Minute).UtcDateTime);
+            requestedFrom.Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(Start - 48 * 60 * Minute).UtcDateTime);
             series.Select(p => (p.Timestamp, p.Rate)).Should().Equal((Start, 0.4), (Start + 10 * Minute, null));
         }
 
@@ -1750,7 +1791,7 @@ public class ChartDataServiceTests
 
             var spans = await service.GetBasalDeliverySpansAsync(Start, End);
 
-            requestedFrom.Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(Start - 32 * 60 * Minute).UtcDateTime);
+            requestedFrom.Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(Start - 48 * 60 * Minute).UtcDateTime);
             spans.Select(s => (s.Origin, s.Rate)).Should().Equal(
                 (BasalDeliveryOrigin.Manual, 0.4),
                 (BasalDeliveryOrigin.Suspended, 0.0),

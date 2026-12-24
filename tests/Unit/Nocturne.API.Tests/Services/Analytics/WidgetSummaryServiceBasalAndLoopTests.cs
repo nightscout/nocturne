@@ -356,16 +356,16 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     }
 
     /// <summary>
-    /// The source with more records in the 32 hours read ranks first. A shorter or a longer window ranks the mirror first.
+    /// The source with more records in the 48 hours read ranks first. A shorter or a longer window ranks the mirror first.
     /// </summary>
     [Fact]
     public async Task AClock_RanksTwoSources_OverTheWindowTheSummaryReads()
     {
         foreach (var (device, start, end, rate) in new[]
                  {
-                     ("pump", 25, 20, 0.7), ("pump", 30 * 60, -29 * 60, 0.6), ("pump", 31 * 60, -30 * 60, 0.6),
+                     ("pump", 25, 20, 0.7), ("pump", 46 * 60, -45 * 60, 0.6), ("pump", 47 * 60, -46 * 60, 0.6),
                      ("mirror", 30, 20, 2.1), ("mirror", 50, -30, 2.1),
-                     ("mirror", 33 * 60, -32 * 60, 2.1), ("mirror", 34 * 60, -33 * 60, 2.1),
+                     ("mirror", 49 * 60, -48 * 60, 2.1), ("mirror", 50 * 60, -49 * 60, 2.1),
                  })
         {
             var temp = Temp(start, end, rate);
