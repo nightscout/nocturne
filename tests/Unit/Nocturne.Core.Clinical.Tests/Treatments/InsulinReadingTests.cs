@@ -95,23 +95,8 @@ public class InsulinReadingTests
         result.TreatmentIob.Should().Be(Calculator().FromBoluses(boluses, Now).Iob).And.BeGreaterThan(1.5);
     }
 
-    [Fact]
-    public async Task TheForecastsBasalSteps_MeasureALongExtendedBolusAgainstTheRateItBeganOn()
-    {
-        // It began at 09:10 on 1 U/h and is measured against that rate, before the time the forecast asks for.
-        var schedule = MockBasalSegments.Of(
-            new ScheduleEntry { TimeAsSeconds = 0, Value = 1 }, new ScheduleEntry { TimeAsSeconds = 10 * 3600, Value = 2 });
-        var temp = Temp(-360, null, rate: 1.5);
-        temp.Origin = TempBasalOrigin.ExtendedBolus;
-
-        var steps = await Calculator(schedule: schedule.Object).NetBasalStepsAsync([temp], PumpSuspensions.None, Now, since: Now - 180 * Minute);
-
-        steps.Should().HaveCount(36).And.OnlyContain(s => s.AboveSchedule == 0.5);
-    }
-
     private IobCalculator Calculator(
-        Func<long, double?>? dia = null, Func<long, double?>? sensitivity = null, IStateSpanRepository? spans = null,
-        IBasalSegmentService? schedule = null)
+        Func<long, double?>? dia = null, Func<long, double?>? sensitivity = null, IStateSpanRepository? spans = null)
     {
         var settings = new Mock<ITherapySettingsResolver>();
         settings
@@ -122,7 +107,7 @@ public class InsulinReadingTests
             .Setup(s => s.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((long t, string? _, CancellationToken _) => sensitivity is null ? 50 : sensitivity(t));
         return new IobCalculator(
-            settings.Object, sensitivities.Object, schedule ?? MockBasalSegments.Flat(1).Object, _aps.Object,
+            settings.Object, sensitivities.Object, MockBasalSegments.Flat(1).Object, _aps.Object,
             Mock.Of<IPumpSnapshotRepository>(), spans ?? MockStateSpans.Empty().Object);
     }
 

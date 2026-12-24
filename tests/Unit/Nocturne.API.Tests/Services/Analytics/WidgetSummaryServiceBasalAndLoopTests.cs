@@ -932,6 +932,14 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     }
 
     [Fact]
+    public async Task ADevicesCob_HoldsAsLongAsTheDeviceRuleSays()
+    {
+        _cob = new CobResult { Cob = 12, ReportedByDevice = true, DeviceHoldsUntil = NowMills + 2 * Minute };
+
+        (await SummaryAsync()).CobDetail!.HoldsUntilMills.Should().Be(NowMills + 2 * Minute);
+    }
+
+    [Fact]
     public async Task AFigureThatIsUnknown_HasNoSource()
     {
         _iob = new IobResult();

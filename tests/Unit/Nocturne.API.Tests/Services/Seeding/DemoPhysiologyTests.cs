@@ -62,16 +62,17 @@ public class DemoPhysiologyTests
     }
 
     [Fact]
-    public void Simulator_CarbsCarryOverMidnight_AndThoseAlreadyAbsorbedCountAsNone()
+    public void Simulator_CarbsCarryOverToTheNextDay_AndThoseAlreadyAbsorbedCountAsNone()
     {
         var evening = new OrefPhysiologySimulator(NullLogger<OrefPhysiologySimulator>.Instance, Profile);
-        evening.AddCarbs(Start, 60, 3);
+        var eaten = Start.AddHours(11);
+        evening.AddCarbs(eaten, 60, 3);
         var night = new OrefPhysiologySimulator(NullLogger<OrefPhysiologySimulator>.Instance, Profile);
 
         night.CarryOverFrom(evening);
 
-        night.CalculateCob(Start.AddHours(2)).Should().BeApproximately(20, 1e-9);
-        night.CalculateCob(Start.AddHours(4)).Should().Be(0);
+        night.CalculateCob(eaten.AddHours(2)).Should().BeApproximately(20, 1e-9);
+        night.CalculateCob(eaten.AddHours(4)).Should().Be(0);
     }
 
     /// <summary>

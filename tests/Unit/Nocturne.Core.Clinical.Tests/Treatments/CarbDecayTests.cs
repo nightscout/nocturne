@@ -128,10 +128,12 @@ public class CarbDecayTests
     {
         List<Bolus> boluses = [BolusOf(60, 12)];
         var allDay = await CobAsync(Snapshot([(0, 50)], [(0, 10)]), [Carbs(30, 40)], boluses);
-        var sinceTwo = await CobAsync(Snapshot([(0, 50)], [(0, 40), (ThreePm - 3600, 10)]), [Carbs(30, 40)], boluses);
+        // Eaten at 14:40. The ratio is another one earlier in the day and at the reading.
+        var fromTwoToThree = await CobAsync(
+            Snapshot([(0, 50)], [(0, 40), (ThreePm - 3600, 10), (ThreePm, 20)]), [Carbs(30, 40)], boluses);
 
-        Assert.Equal(allDay.DecayedBy, sinceTwo.DecayedBy);
-        Assert.Equal(allDay.Cob, sinceTwo.Cob);
+        Assert.Equal(allDay.DecayedBy, fromTwoToThree.DecayedBy);
+        Assert.Equal(allDay.Cob, fromTwoToThree.Cob);
     }
 
     [Fact]

@@ -403,9 +403,9 @@ public partial class RetrospectiveControllerTests
 
         var result = await CreateController(Mock.Of<IIobCobSeriesReader>(), pointReader: reader.Object).GetRetrospectiveData(at);
 
-        result.Result.Should().BeOfType<OkObjectResult>();
-        reader.Verify(r => r.ReadTotalAsync(at, false, It.IsAny<CancellationToken>()), Times.Once);
-        reader.VerifyNoOtherCalls();
+        var data = (RetrospectiveDataResponse)((OkObjectResult)result.Result!).Value!;
+        data.Iob!.Total.Should().Be(1.5);
+        data.Cob!.Total.Should().Be(20);
     }
 
     [Fact]

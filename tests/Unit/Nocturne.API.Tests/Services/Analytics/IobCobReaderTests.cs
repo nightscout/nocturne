@@ -833,7 +833,7 @@ public class IobCobReaderTests
     [Fact]
     public async Task PumpSuspensionThatEndedBeforeTheInsulinWindow_HasNoIob()
     {
-        MockStateSpans.Hold(_stateSpans, MockStateSpans.Suspension(NowMills - 28 * 3_600_000L, NowMills - 26 * 3_600_000L));
+        MockStateSpans.Hold(_stateSpans, MockStateSpans.Suspension(NowMills - 28 * Hour, NowMills - 26 * Hour));
 
         var current = await Live(NewReader());
 
