@@ -126,7 +126,8 @@ public class ShareLinkController : ControllerBase
     /// <param name="linkCreatedAt">
     /// The <see cref="ShareLinkDto.LinkCreatedAt"/> of the link the caller means to replace. While a link made at
     /// another time is on, the change is refused (409, <c>share_link_replaced</c>), so a link the caller has not read
-    /// keeps working. Without it, whichever link is on is replaced.
+    /// keeps working. Naming a link means
+    /// <paramref name="replace"/> true unless that is false. Without it, whichever link is on is replaced.
     /// </param>
     /// <param name="ct">Cancellation token.</param>
     [HttpPost("rotate")]
@@ -283,7 +284,9 @@ public class ShareLinkController : ControllerBase
     private ObjectResult? IntentRefusal(ShareLinkDto link, bool? replace, DateTime? linkCreatedAt)
     {
         if (!link.Enabled)
-            return replace == true ? LinkOffRefusal(link, "Public access is off, so there is no link to replace.") : null;
+            return replace ?? linkCreatedAt is not null
+                ? LinkOffRefusal(link, "Public access is off, so there is no link to replace.")
+                : null;
 
         // A link read with its URL is the one this request made (IShareLinkService.RotateAsync).
         if (link.Url is not null)

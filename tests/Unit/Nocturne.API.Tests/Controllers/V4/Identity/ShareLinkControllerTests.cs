@@ -235,6 +235,22 @@ public sealed class ShareLinkControllerTests
         _service.VerifyNoOtherCalls();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(null)]
+    public async Task A_caller_who_names_a_link_does_not_turn_one_on(bool? replace)
+    {
+        ServiceAnswersEveryWrite();
+        LinkIs(new ShareLinkDto { Enabled = false });
+
+        var result = (await BuildController(Scope.SharingManage, Scope.GlucoseRead)
+            .RotateShareLink(replace, LinkMade, CancellationToken.None)).Result;
+
+        ShouldSayTheLinkIsOff(result);
+        _service.Verify(s => s.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Once);
+        _service.VerifyNoOtherCalls();
+    }
+
     private static readonly DateTime LinkMade = new DateTime(2026, 11, 20, 9, 30, 15, 123, DateTimeKind.Utc).AddTicks(4560);
 
     /// <summary>A browser holds a time to the millisecond, and the server stores it to the microsecond.</summary>

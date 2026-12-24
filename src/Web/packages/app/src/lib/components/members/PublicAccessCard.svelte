@@ -69,7 +69,11 @@
   const fullHistory = $derived(pendingFullHistory ?? share?.fullHistory ?? false);
 
   let busy = $state(false);
-  let confirmingRotate = $state(false);
+  /**
+   * The link the person is asked to replace, as `linkCreatedAt`, so that a later link closes the
+   * question.
+   */
+  let confirmingFor = $state<{ linkCreatedAt: string | undefined } | null>(null);
   const copy = createCopyFeedback();
   let errorMessage = $state<string | null>(null);
   let scopeWritesInFlight = $state(0);
@@ -80,9 +84,19 @@
    * What the last reveal or new link gave. The read that loads this card deliberately does not
    * carry the URL; it travels only when asked for, and each reveal is audited.
    */
-  let held = $state<{ url: string | null; canReveal: boolean; createdAt: number } | null>(null);
+  let held = $state<{ url: string | null; canReveal: boolean; linkCreatedAt?: string } | null>(
+    null
+  );
   /** `held`, until the card reads that a later link took its place. */
-  const revealed = $derived(held && linkTime(share) > held.createdAt ? null : held);
+  const revealed = $derived(held && linkTime(share) > linkTime(held) ? null : held);
+  /**
+   * The `linkCreatedAt` of the link on the card. One this card made can be later than the last
+   * read.
+   */
+  const shownLinkCreatedAt = $derived((revealed ?? share)?.linkCreatedAt ?? undefined);
+  const confirmingRotate = $derived(
+    confirmingFor !== null && confirmingFor.linkCreatedAt === shownLinkCreatedAt
+  );
   const revealedUrl = $derived(revealed?.url ?? null);
   let revealing = $state(false);
   /** Whether the URL is on screen, as opposed to merely fetched. Copying does not show it. */
@@ -184,17 +198,36 @@
   async function regenerate() {
     busy = true;
     errorMessage = null;
-    confirmingRotate = false;
+    confirmingFor = null;
+    const meant = shownLinkCreatedAt;
     try {
-      await mint({ replace: true, linkCreatedAt: shownLinkCreatedAt() });
+      await mint({ replace: true, linkCreatedAt: meant });
     } catch (err) {
       await showRefusal(err, "Could not regenerate the link. Try again.", {
         share_link_off: "Public access is off, so there is no link to replace.",
-        share_link_replaced:
-          "The link was replaced elsewhere, so nothing was changed. To replace the link that is on now, select Regenerate again.",
+        share_link_replaced: "The link was replaced elsewhere, so nothing was changed.",
       });
+      if (errorCode(err) === "share_link_replaced") explainReplaced(meant);
+      // The answer can be lost after the link was made, and trying again must name that link.
+      else if (errorCode(err) !== "share_link_off") await shareQuery?.refresh().catch(() => {});
     } finally {
       busy = false;
+    }
+  }
+
+  /**
+   * Completes the refusal of a link that was replaced elsewhere with what the read after it
+   * brought.
+   */
+  function explainReplaced(meant: string | undefined) {
+    if (share?.enabled === false) {
+      errorMessage = "Public access is off, so there is no link to replace.";
+    } else if (shownLinkCreatedAt === meant) {
+      errorMessage =
+        "The link was replaced elsewhere, so nothing was changed. The new link could not be loaded. Reload the page.";
+    } else if (!locked && !handOutLocked) {
+      errorMessage =
+        "The link was replaced elsewhere, so nothing was changed. To replace the link that is on now, select Regenerate again.";
     }
   }
 
@@ -205,17 +238,8 @@
   }
 
   /** When a link was made, or NaN, which equals and precedes nothing, when that is not known. */
-  function linkTime(link: ShareLink | null): number {
+  function linkTime(link: { linkCreatedAt?: string } | null): number {
     return new Date(link?.linkCreatedAt ?? NaN).getTime();
-  }
-
-  /**
-   * When the link on the card was made. A link this card made itself can be later than the last
-   * read.
-   */
-  function shownLinkCreatedAt(): string | undefined {
-    const time = revealed?.createdAt ?? linkTime(share);
-    return Number.isNaN(time) ? undefined : new Date(time).toISOString();
   }
 
   /**
@@ -223,9 +247,8 @@
    * answers with no URL, so the URL of the same link, held since it was made, stays.
    */
   function hold(link: ShareLink) {
-    const createdAt = linkTime(link);
-    const url = link.url ?? (held?.createdAt === createdAt ? held.url : null);
-    held = { url, canReveal: link.canReveal ?? url != null, createdAt };
+    const url = link.url ?? (held && linkTime(held) === linkTime(link) ? held.url : null);
+    held = { url, canReveal: link.canReveal ?? url != null, linkCreatedAt: link.linkCreatedAt };
   }
 
   /**
@@ -295,7 +318,7 @@
   async function readAgain() {
     held = null;
     plainVisible = false;
-    confirmingRotate = false;
+    confirmingFor = null;
     pendingFullHistory = null;
     await shareQuery?.refresh().catch(() => {});
   }
@@ -490,7 +513,7 @@
                 class="shrink-0"
                 disabled={busy || revealing || locked || handOutLocked}
                 aria-describedby={handOutDescribedBy}
-                onclick={() => (confirmingRotate = true)}
+                onclick={() => (confirmingFor = { linkCreatedAt: shownLinkCreatedAt })}
               >
                 <RefreshCw class="mr-1.5 h-4 w-4" />
                 Regenerate
@@ -506,7 +529,7 @@
                 Regenerating invalidates the current link immediately.
               </span>
               <div class="flex shrink-0 gap-2">
-                <Button variant="ghost" size="sm" onclick={() => (confirmingRotate = false)}>
+                <Button variant="ghost" size="sm" onclick={() => (confirmingFor = null)}>
                   Cancel
                 </Button>
                 <Button
