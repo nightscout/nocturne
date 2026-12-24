@@ -267,10 +267,10 @@ function startHeartbeat(): void {
  * flight until then, which is what `drainDeliveries` waits for when the web app stops.
  */
 export function handleBotDispatch(event: ChatAlertDispatch, api: BotApiClient): Promise<void> {
-  return trackDelivery(event.deliveryId, api, async () => {
+  return trackDelivery(event.deliveryId, api, async (onTaken) => {
     try {
       const bot = await getBot();
-      await new AlertDeliveryHandler(bot, api).deliver(event);
+      await new AlertDeliveryHandler(bot, api).deliver(event, onTaken);
     } catch (err) {
       console.error(`[bot] alert delivery ${event.deliveryId} failed before it was sent:`, err);
       try {

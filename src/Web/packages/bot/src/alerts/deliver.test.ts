@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 import type { Chat } from "chat";
 import { WhatsAppApiError } from "@chat-adapter/whatsapp";
 import { NocturneWhatsAppAdapter } from "../adapters/nocturne-whatsapp.js";
@@ -399,11 +399,16 @@ describe("AlertDeliveryHandler outcome reporting", () => {
     const apiBits = createApi();
     apiBits.markFailed.mockRejectedValue(new Error("api unreachable"));
 
-    await expect(
-      new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(
+    vi.useFakeTimers();
+    try {
+      const delivered = new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(
         createEvent("slack_channel", "C01234ABCDE"),
-      ),
-    ).resolves.toBeUndefined();
+      );
+      await vi.runAllTimersAsync();
+      await expect(delivered).resolves.toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -476,6 +481,75 @@ describe("AlertDeliveryHandler severity accent", () => {
       });
       expect(apiBits.markFailed).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe("AlertDeliveryHandler when the API does not answer", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it.each([
+    ["slack_channel", "C1"],
+    ["discord_dm", "42"],
+    ["whatsapp_dm", "61400000000"],
+  ])("never reports a card that %s took as failed, and reports it delivered once the API is back", async (type, to) => {
+    const bits = createBot();
+    const apiBits = createApi();
+    apiBits.markDelivered.mockRejectedValueOnce(new Error("API restarting"));
+
+    const delivered = new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(createEvent(type, to));
+    await vi.runAllTimersAsync();
+    await delivered;
+
+    expect(bits.post).toHaveBeenCalledOnce();
+    expect(apiBits.markFailed).not.toHaveBeenCalled();
+    expect(apiBits.markDelivered).toHaveBeenCalledTimes(2);
+    expect(apiBits.markDelivered).toHaveBeenLastCalledWith("delivery-1", { platformMessageId: "platform-message-1" });
+  });
+
+  it("does not report it as failed when the API never comes back, and does not reject", async () => {
+    const bits = createBot();
+    const apiBits = createApi();
+    apiBits.markDelivered.mockRejectedValue(new Error("API down"));
+
+    const delivered = new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(createEvent("slack_channel", "C1"));
+    await vi.runAllTimersAsync();
+    await delivered;
+
+    expect(bits.post).toHaveBeenCalledOnce();
+    expect(apiBits.markFailed).not.toHaveBeenCalled();
+  });
+
+  it("reports a send that failed again, with its own error", async () => {
+    const bits = createBot();
+    const apiBits = createApi();
+    bits.post.mockRejectedValueOnce(new Error("channel_not_found"));
+    apiBits.markFailed.mockRejectedValueOnce(new Error("API restarting"));
+
+    const delivered = new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(createEvent("slack_channel", "C1"));
+    await vi.runAllTimersAsync();
+    await delivered;
+
+    expect(apiBits.markFailed).toHaveBeenCalledTimes(2);
+    expect(apiBits.markFailed).toHaveBeenLastCalledWith("delivery-1", expect.objectContaining({ error: "channel_not_found" }));
+    expect(apiBits.markDelivered).not.toHaveBeenCalled();
+  });
+
+  it("says the platform took the card before it reports it, and only when it did", async () => {
+    const bits = createBot();
+    const apiBits = createApi();
+    const onTaken = vi.fn();
+    apiBits.markDelivered.mockImplementation(async () => {
+      expect(onTaken).toHaveBeenCalledOnce();
+    });
+    const handler = new AlertDeliveryHandler(bits.bot, apiBits.api);
+
+    await handler.deliver(createEvent("slack_channel", "C1"), onTaken);
+    expect(apiBits.markDelivered).toHaveBeenCalledOnce();
+    bits.post.mockRejectedValueOnce(new Error("channel_not_found"));
+    await handler.deliver(createEvent("slack_channel", "C1"), onTaken);
+
+    expect(onTaken).toHaveBeenCalledOnce();
   });
 });
 
@@ -739,6 +813,7 @@ describe("AlertDeliveryHandler on WhatsApp with an alert template", () => {
 
     expect(sendTemplate).toHaveBeenCalledOnce();
     expect(apiBits.markFailed).not.toHaveBeenCalled();
+    expect(apiBits.markDelivered).toHaveBeenCalledTimes(2);
   });
 
   it("sends nothing when the status webhook claimed the template first, and forgets the card", async () => {

@@ -48,6 +48,20 @@ describe("the deliveries a stop waits for", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("does not record a message the platform took as failed while its report is under way", async () => {
+    const { api, markFailed } = client();
+    void trackDelivery("taken", api, (onTaken) => {
+      onTaken();
+      return pending().promise;
+    });
+
+    const draining = drainDeliveries(5_000);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await draining;
+
+    expect(markFailed).not.toHaveBeenCalled();
+  });
+
   it("records a delivery still in flight at the wait as failed with the stop's error, and only that one", async () => {
     const { api, markFailed } = client();
     const stuck = pending();

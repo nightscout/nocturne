@@ -1,5 +1,6 @@
 import { WhatsAppAdapter } from "@chat-adapter/whatsapp";
 import type { WebhookOptions } from "chat";
+import { isRefusal } from "../lib/alert-report.js";
 import { errorMessage, fitFailureError } from "../lib/error-message.js";
 import { getScopedApiFactory } from "../lib/request-context.js";
 import { parseAlertPayload } from "../alerts/parse-dispatch.js";
@@ -73,14 +74,6 @@ function statusUpdates(body: string): StatusUpdate[] {
         ? [{ id, status: state, errors: list(field(status, "errors")).map(statusError) }]
         : [];
     });
-}
-
-/** API answers a retry cannot change. An auth refusal can pass with a deploy, so it is retried. */
-const REFUSALS = new Set([400, 404, 409, 410, 422]);
-
-function isRefusal(error: unknown): boolean {
-  const status = field(error, "status");
-  return typeof status === "number" && REFUSALS.has(status);
 }
 
 /**
