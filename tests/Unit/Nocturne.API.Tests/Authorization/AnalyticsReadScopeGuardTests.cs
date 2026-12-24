@@ -1444,7 +1444,7 @@ public partial class AnalyticsReadScopeGuardTests
 
         return new MultiPeriodStatistics
         {
-            LastDay = Period(1), Last3Days = Period(3), LastWeek = Period(7), LastMonth = Period(30), Last90Days = Period(90),
+            LastDay = Period(1), Last3Days = Period(3), LastWeek = Period(7), Last14Days = Period(14), LastMonth = Period(30), Last90Days = Period(90),
         };
     }
 
