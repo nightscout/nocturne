@@ -411,6 +411,22 @@ public class ServiceDefaultsLoggingTests
     }
 
     [Fact]
+    public void Production_WithoutOtlp_AcceptsAFormatterThatReturnsNull()
+    {
+        var output = CaptureConsole(
+            Environments.Production,
+            logger =>
+            {
+                logger.Log(LogLevel.Error, 0, "state", null, (_, _) => null!);
+                logger.Log(LogLevel.Error, 0, "state", Thrown("GET /secret/hunter2 failed", "plain"), (_, _) => null!);
+            },
+            redactSecrets: true
+        );
+
+        output.Should().Contain("GET /secret/{redacted} failed").And.NotContain("hunter2");
+    }
+
+    [Fact]
     public void Production_WithoutOtlp_KeepsNoRawTextInTheStateTheJsonFormatterWrites()
     {
         var output = CaptureConsole(

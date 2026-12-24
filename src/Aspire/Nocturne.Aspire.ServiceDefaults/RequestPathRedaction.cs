@@ -88,7 +88,7 @@ public static partial class RequestPathRedactionExtensions
     {
         var decodedPath = text.StartsWith('/') || text.StartsWith('?');
         var query = decodedPath ? text.IndexOf('?') : 0;
-        return query < 0 || !text.AsSpan(query).ContainsAny(' ', '\n', '\r');
+        return query < 0 || !text.AsSpan(query).ContainsAny(" \t\r\n");
     }
 
     private static string RedactWhole(this IRequestPathRedactor redactor, string value)
@@ -434,12 +434,15 @@ internal sealed class RequestPathRedactingLoggerProvider(ILoggerProvider inner, 
                 RequestPathRedactingLogProcessor.TryRedact(redactor, attributes, out redacted);
             }
 
-            var original = formatter(state, exception);
-            var message = RequestPathRedactingLogProcessor.RedactMessage(redactor, original, attributes, redacted);
+            // A formatter can return null despite its signature, and the console logger accepts that.
+            string? original = formatter(state, exception);
+            var message = original is null
+                ? null
+                : RequestPathRedactingLogProcessor.RedactMessage(redactor, original, attributes, redacted);
             var redactedException = RedactedException.From(redactor, exception);
             if (redacted is null && redactedException is null && message == original)
             {
-                inner.Log(logLevel, eventId, state, exception, (_, _) => original);
+                inner.Log(logLevel, eventId, state, exception, (_, _) => original!);
                 return;
             }
 
@@ -448,7 +451,7 @@ internal sealed class RequestPathRedactingLoggerProvider(ILoggerProvider inner, 
                 eventId,
                 new RedactedValues(redacted ?? [.. attributes ?? []], message),
                 redactedException ?? exception,
-                (_, _) => message
+                (_, _) => message!
             );
         }
     }
