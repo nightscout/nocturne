@@ -162,6 +162,37 @@ public partial class CredentialPathRedactionTests
     }
 
     [Fact]
+    public void ExceptionLoggedAsAnAttribute_KeepsItsReasonInnerExceptionAndFrames()
+    {
+        foreach (var (sink, factory) in Sinks)
+        {
+            var guid = Guid.NewGuid().ToString("N");
+            var logger = factory.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Nocturne.Tests.ExceptionAttribute");
+            Exception thrown;
+            try
+            {
+                throw new InvalidOperationException(
+                    $"GET https://h.example/api?token=noc_{guid} failed: No such host", new IOException("inner reason"));
+            }
+            catch (InvalidOperationException exception)
+            {
+                thrown = exception;
+            }
+
+            logger.LogError("Attribute probe {Error}", thrown);
+            logger.LogError("Message probe {Error}", thrown.Message);
+
+            var whole = factory.Logs.Single(l => l.Message.StartsWith("Attribute probe"));
+            whole.Message.Should().Contain("GET https://h.example/api?token={token} failed: No such host", "the {0} sink stays readable", sink)
+                .And.Contain("System.IO.IOException: inner reason")
+                .And.Contain(nameof(ExceptionLoggedAsAnAttribute_KeepsItsReasonInnerExceptionAndFrames));
+            whole.AllText.Should().NotContain(text => text.Contains(guid), "the {0} sink is redacted", sink);
+            factory.Logs.Single(l => l.Message.StartsWith("Message probe")).Message
+                .Should().Be("Message probe GET https://h.example/api?token={token} failed: No such host");
+        }
+    }
+
+    [Fact]
     public void QueryStringLogAttribute_HasItsCredentialRedacted()
     {
         foreach (var (sink, factory) in Sinks)
@@ -186,6 +217,14 @@ public partial class CredentialPathRedactionTests
     [InlineData("{\"path\":\"/a\",\"next\":\"/api/v4/alert-invites/{0}\"}", "{\"path\":\"/a\",\"next\":\"/api/v4/alert-invites/{token}\"}")]
     [InlineData("No answer from https://nightscout.example:8080/api/v4/alert-invites/{0}: timeout", "No answer from https://nightscout.example:8080/api/v4/alert-invites/{token}: timeout")]
     [InlineData("No answer from https://nightscout.example?secret={0}", "No answer from https://nightscout.example?secret={secret}")]
+    [InlineData("[GET /api/v4/member-invites/{0}/info]", "[GET /api/v4/member-invites/{token}/info]")]
+    [InlineData("{path=/api/v4/member-invites/{0}/info}", "{path=/api/v4/member-invites/{token}/info}")]
+    [InlineData("No /api/v4/member-invites/{0}/info!", "No /api/v4/member-invites/{token}/info!")]
+    [InlineData("At https://h.example/api/v4/member-invites/{0}/info#top failed", "At https://h.example/api/v4/member-invites/{token}/info#top failed")]
+    [InlineData("{\\\"/api/v4/member-invites/{0}/info\\\"}", "{\\\"/api/v4/member-invites/{token}/info\\\"}")]
+    [InlineData("Tried /a,/api/v4/alert-invites/{0}, gave up", "Tried /a,/api/v4/alert-invites/{token}, gave up")]
+    [InlineData("Bad ?secret=pass'!{0} sent", "Bad ?secret={secret} sent")]
+    [InlineData("Bad ?find=''&secret=a\"-{0}' sent", "Bad ?find=''&secret={secret}' sent")]
     [InlineData("Unknown query ?access_token={0}\nsecond line", "Unknown query ?access_token={access_token}\nsecond line")]
     public void ExceptionText_HasItsCredentialsRedacted(string format, string expected)
     {

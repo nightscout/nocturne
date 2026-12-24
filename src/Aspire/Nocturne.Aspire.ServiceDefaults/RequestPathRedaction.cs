@@ -23,7 +23,8 @@ public interface IRequestPathRedactor
 {
     /// <summary>
     /// Returns false, leaving <paramref name="redacted"/> null, when <paramref name="path"/> carries
-    /// no credential.
+    /// no credential. A redacted credential is written as <c>{name}</c>, which the scan of a text
+    /// that was already redacted relies on.
     /// </summary>
     bool TryRedact(string path, [NotNullWhen(true)] out string? redacted);
 }
@@ -50,24 +51,44 @@ public static partial class RequestPathRedactionExtensions
         redactor.TryRedact(path, out var redacted) ? redacted : path;
 
     /// <summary>
-    /// Redacts a telemetry value: whole when it is a path, a query string or an absolute URL, as a
-    /// decoded path can hold a space, and then as <see cref="TryRedactText"/> does.
+    /// Redacts a telemetry value. One that is a path, a query string or an absolute URL is also
+    /// redacted whole, as a decoded path can hold a space. Null when it holds no credential.
     /// </summary>
-    internal static bool TryRedactValue(
-        this IRequestPathRedactor redactor,
-        string value,
-        [NotNullWhen(true)] out string? redacted
-    )
+    internal static object? RedactedValue(this IRequestPathRedactor redactor, object? value)
     {
-        var whole = redactor.RedactWhole(value);
-        redacted = redactor.TryRedactText(whole, out var text) ? text : whole;
-        if (redacted != value)
+        switch (value)
         {
-            return true;
+            case string text:
+                return redactor.RedactedText(IsOneTarget(text) ? redactor.RedactWhole(text) : text, text);
+            case Uri or Microsoft.AspNetCore.Http.PathString or Microsoft.AspNetCore.Http.QueryString:
+                var target = value.ToString() ?? "";
+                return redactor.RedactedText(redactor.RedactWhole(target), target);
+            case Exception:
+                var shown = value.ToString() ?? "";
+                return redactor.RedactedText(shown, shown);
+            case IReadOnlyCollection<string> items:
+                var redacted = items.Select(item => redactor.RedactedValue(item) as string ?? item).ToArray();
+                return redacted.SequenceEqual(items) ? null : redacted;
+            default:
+                return null;
         }
+    }
 
-        redacted = null;
-        return false;
+    private static string? RedactedText(this IRequestPathRedactor redactor, string text, string original)
+    {
+        var redacted = redactor.TryRedactText(text, out var scanned) ? scanned : text;
+        return redacted == original ? null : redacted;
+    }
+
+    /// <summary>
+    /// Whether the text can be one path, query string or URL. Only a decoded path can hold a space, so
+    /// a space elsewhere means prose, whose words after the target must stay.
+    /// </summary>
+    private static bool IsOneTarget(string text)
+    {
+        var decodedPath = text.StartsWith('/') || text.StartsWith('?');
+        var query = decodedPath ? text.IndexOf('?') : 0;
+        return query < 0 || !text.AsSpan(query).ContainsAny(' ', '\n', '\r');
     }
 
     private static string RedactWhole(this IRequestPathRedactor redactor, string value)
@@ -122,11 +143,17 @@ public static partial class RequestPathRedactionExtensions
     }
 
     /// <summary>
-    /// A path or query string up to the next space or closing quote, after the authority when it is
-    /// part of a URL. A quote inside a query (<c>?find='x'&amp;token=...</c>) does not end it.
+    /// A path, a query string or both, after the authority when it is part of a URL. The path ends at
+    /// the first character that no route or token holds. The query goes on to a space or a closing
+    /// quote; a quote inside a value (<c>?find='x'&amp;token=...</c>) does not close it.
     /// </summary>
-    [GeneratedRegex("""(?:://[^\s/?#"'`<>]*)?(?<target>[/?](?:[^\s"'`<>]|["'`](?=[\w&%=]))*)""")]
+    [GeneratedRegex($"(?:://[^\\s/?#\"'`<>]*)?(?<target>{PathPattern}(?:{QueryPattern})?|{QueryPattern})")]
     private static partial Regex QuotedTarget();
+
+    private const string PathPattern = """/(?:[\w\-.~%+=@$&*/]|\{\w+\})*""";
+
+    private const string QueryPattern =
+        """\?(?:[^\s"'`<>]|["'`](?![.,;:(){}[\]\\]*(?:\s|\z)|[.,;:(){}[\]\\]+["'`]))*""";
 
     /// <summary>
     /// The text a log formatter renders for an attribute that can hold a path, else null.
@@ -159,7 +186,7 @@ internal sealed class RequestPathRedactingActivityProcessor(IRequestPathRedactor
         List<(string Key, string Raw, string Redacted)>? redactedTags = null;
         foreach (var (key, value) in data.TagObjects)
         {
-            if (value is string raw && redactor.TryRedactValue(raw, out var redacted))
+            if (value is string raw && redactor.RedactedValue(raw) is string redacted)
             {
                 (redactedTags ??= []).Add((key, raw, redacted));
             }
@@ -261,7 +288,7 @@ internal sealed class RedactedException : Exception
 }
 
 /// <summary>
-/// Redacts credential paths in a record's attributes, formatted message and exception. Registered
+/// Redacts credential paths in a record's attributes, body, formatted message and exception. Registered
 /// ahead of the exporters so they only ever see the redacted record.
 /// </summary>
 internal sealed class RequestPathRedactingLogProcessor(IRequestPathRedactor? redactor) : BaseProcessor<LogRecord>
@@ -279,17 +306,17 @@ internal sealed class RequestPathRedactingLogProcessor(IRequestPathRedactor? red
             TryRedact(redactor, attributes, out redacted);
         }
 
-        var exception = RedactedException.From(redactor, data.Exception);
-        if (redacted is null && exception is null)
-        {
-            return;
-        }
-
         if (data.FormattedMessage is { } message)
         {
             data.FormattedMessage = RedactMessage(redactor, message, data.Attributes, redacted);
         }
 
+        if (data.Body is { } body && redactor.TryRedactText(body, out var redactedBody))
+        {
+            data.Body = redactedBody;
+        }
+
+        var exception = RedactedException.From(redactor, data.Exception);
         if (exception is not null)
         {
             // The OTLP exporter names the CLR type of LogRecord.Exception, which would be the
@@ -301,7 +328,10 @@ internal sealed class RequestPathRedactingLogProcessor(IRequestPathRedactor? red
             data.Exception = null;
         }
 
-        data.Attributes = redacted;
+        if (redacted is not null)
+        {
+            data.Attributes = redacted;
+        }
     }
 
     /// <summary>
@@ -347,8 +377,7 @@ internal sealed class RequestPathRedactingLogProcessor(IRequestPathRedactor? red
         redacted = null;
         for (var i = 0; i < values.Count; i++)
         {
-            if (RequestPathRedactionExtensions.RedactableText(values[i].Value) is { } value
-                && redactor.TryRedactValue(value, out var redactedValue))
+            if (redactor.RedactedValue(values[i].Value) is { } redactedValue)
             {
                 redacted ??= [.. values];
                 redacted[i] = new(values[i].Key, redactedValue);
@@ -405,31 +434,20 @@ internal sealed class RequestPathRedactingLoggerProvider(ILoggerProvider inner, 
                 RequestPathRedactingLogProcessor.TryRedact(redactor, attributes, out redacted);
             }
 
+            var original = formatter(state, exception);
+            var message = RequestPathRedactingLogProcessor.RedactMessage(redactor, original, attributes, redacted);
             var redactedException = RedactedException.From(redactor, exception);
-            if (redacted is null && redactedException is null)
+            if (redacted is null && redactedException is null && message == original)
             {
-                inner.Log(logLevel, eventId, state, exception, formatter);
-                return;
-            }
-
-            var message = RequestPathRedactingLogProcessor.RedactMessage(
-                redactor,
-                formatter(state, exception),
-                attributes,
-                redacted
-            );
-            var shownException = redactedException ?? exception;
-            if (redacted is null)
-            {
-                inner.Log(logLevel, eventId, state, shownException, (_, _) => message);
+                inner.Log(logLevel, eventId, state, exception, (_, _) => original);
                 return;
             }
 
             inner.Log<IReadOnlyList<KeyValuePair<string, object?>>>(
                 logLevel,
                 eventId,
-                new RedactedValues(redacted, message),
-                shownException,
+                new RedactedValues(redacted ?? [.. attributes ?? []], message),
+                redactedException ?? exception,
                 (_, _) => message
             );
         }
