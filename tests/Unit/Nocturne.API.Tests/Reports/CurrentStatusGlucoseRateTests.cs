@@ -121,10 +121,20 @@ public class CurrentStatusGlucoseRateTests
         row![CurrentStatusDataset.GlucoseRate].Should().Be(2.5);
     }
 
-    internal static async Task<ReportDatasetOutput> RunAsync(SensorGlucose? latest, SensorGlucose? previous, bool useMmol = false)
+    [Fact]
+    public async Task While_the_primary_cgm_sends_the_row_is_of_its_reading()
+    {
+        var output = await RunAsync(Reading(0, 215, trendRate: 1), previous: null, primary: Reading(6, 66, trendRate: -2));
+
+        output.Rows.Single()[CurrentStatusDataset.GlucoseRate].Should().Be(-2);
+    }
+
+    internal static async Task<ReportDatasetOutput> RunAsync(
+        SensorGlucose? latest, SensorGlucose? previous, bool useMmol = false, SensorGlucose? primary = null)
     {
         var canonical = new Mock<ICanonicalGlucoseService>();
         canonical.Setup(c => c.GetLatestTrustedAsync(It.IsAny<CancellationToken>())).ReturnsAsync(latest);
+        canonical.Setup(c => c.GetPrimaryAsync(Now.UtcDateTime, It.IsAny<CancellationToken>())).ReturnsAsync(primary);
         canonical.Setup(c => c.GetStreamPredecessorAsync(It.IsAny<SensorGlucose>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(previous);
         var services = new ServiceCollection()
