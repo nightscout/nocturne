@@ -954,6 +954,7 @@ public partial class TandemConnectorService
             return (response, response is null && IsFault(RequestFailure) ? RequestFailure : null);
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken)
+            && !ConnectorFaults.IsFinalRefusal(ex)
             && ConnectorFaults.ReasonOf(ex) is not ConnectorSyncReason.RateLimited)
         {
             return (null, ConnectorFaults.ReasonOf(ex) ?? ConnectorSyncReason.SourceUnreachable);
