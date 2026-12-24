@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
@@ -275,7 +276,7 @@ public class NightscoutPagerBoundaryTests
 
     private sealed class Harness(Source source)
     {
-        private readonly NightscoutLookups _lookups = new();
+        private readonly RecordLookups _lookups = new();
 
         public List<string> Published { get; } = [];
 

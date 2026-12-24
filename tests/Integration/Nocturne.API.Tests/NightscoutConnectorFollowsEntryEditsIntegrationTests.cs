@@ -10,6 +10,7 @@ using Moq;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -38,7 +39,7 @@ public class NightscoutConnectorFollowsEntryEditsIntegrationTests(ApiIntegration
 
     private readonly FakeNightscoutEntries _upstream = new();
     private readonly InMemoryConnectorStateStore _state = new();
-    private readonly NightscoutLookups _lookups = new();
+    private readonly RecordLookups _lookups = new();
     private readonly DateTimeOffset _old = DateTimeOffset.UtcNow.AddDays(-2).AddMinutes(-Random.Shared.Next(0, 600));
     private readonly NightscoutConnectorConfiguration _config = new()
     {

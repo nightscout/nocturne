@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Gluroo.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -15,7 +16,7 @@ public class GlurooConnectorService : NightscoutConnectorServiceBase<GlurooConne
         ILogger<GlurooConnectorService> logger,
         IRetryDelayStrategy retryDelayStrategy,
         IConnectorRegistration<GlurooConnectorConfiguration> registration,
-        NightscoutLookups lookups,
+        RecordLookups lookups,
         ITenantAccessor tenant,
         TimeProvider timeProvider,
         IConnectorPublisher? publisher = null

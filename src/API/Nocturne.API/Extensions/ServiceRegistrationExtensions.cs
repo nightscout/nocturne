@@ -1445,6 +1445,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ITreatmentPublisher, TreatmentPublisher>();
         services.AddScoped<IDevicePublisher, DevicePublisher>();
         services.AddScoped<IMetadataPublisher, MetadataPublisher>();
+        services.AddScoped<ICopiedRecords, CopiedRecords>();
         services.AddScoped<IConnectorPublisher, InProcessConnectorPublisher>();
         services.AddConnectors(
             configuration,

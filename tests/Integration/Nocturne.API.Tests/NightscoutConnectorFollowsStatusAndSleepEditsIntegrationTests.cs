@@ -8,6 +8,7 @@ using Moq;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
@@ -38,7 +39,7 @@ public class NightscoutConnectorFollowsStatusAndSleepEditsIntegrationTests(ApiIn
     private const string Source = "nightscout-connector";
 
     private readonly InMemoryConnectorStateStore _state = new();
-    private readonly NightscoutLookups _lookups = new();
+    private readonly RecordLookups _lookups = new();
     private readonly DateTimeOffset _at = DateTimeOffset.FromUnixTimeMilliseconds(
         DateTimeOffset.UtcNow.AddHours(-5).AddMinutes(-Random.Shared.Next(0, 120)).ToUnixTimeMilliseconds());
     private readonly string _device = $"loop://{Guid.NewGuid():N}";

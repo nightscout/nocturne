@@ -8,6 +8,9 @@ public interface IConnectorPublisher
     IDevicePublisher Device { get; }
     IMetadataPublisher Metadata { get; }
 
+    /// <summary>What the publishing connector copied from another store.</summary>
+    ICopiedRecords Copied { get; }
+
     /// <summary>The state the publishing connector keeps between runs.</summary>
     IConnectorStateStore State { get; }
 

@@ -904,7 +904,7 @@ public class NightscoutBackfillReconcileTests
     {
         private const string Url = "https://nightscout.example.com";
 
-        private readonly NightscoutLookups _lookups = new();
+        private readonly RecordLookups _lookups = new();
         private int _activityReads;
 
         public string[] Entries { get; init; } = [];

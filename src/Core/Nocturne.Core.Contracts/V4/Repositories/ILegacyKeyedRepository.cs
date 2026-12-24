@@ -386,4 +386,16 @@ public interface ILegacyKeyedRepository<TRecord>
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteFromSourceAsync(
         string source, IReadOnlyCollection<string> legacyIds, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// The live records of <paramref name="source"/> stored under a legacy id and timed at or before
+    /// <paramref name="notAfter"/>, or all of them when it is null, newest first and at most <paramref name="limit"/>.
+    /// </summary>
+    Task<IReadOnlyList<CopiedRecord>> GetNewestCopiedAsync(
+        string source, DateTime? notAfter, int limit, CancellationToken ct = default);
+
+    /// <summary>As <see cref="DeleteFromSourceAsync"/>, but a record a person edited stays.</summary>
+    /// <returns>Number of records deleted.</returns>
+    Task<int> DeleteUneditedFromSourceAsync(
+        string source, IReadOnlyCollection<string> legacyIds, WriteOrigin origin, CancellationToken ct = default);
 }

@@ -1120,7 +1120,7 @@ public class NightscoutIdentifierCopiesTests
                 NullLogger<NightscoutConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
                 registration.Object,
-                new NightscoutLookups(),
+                new RecordLookups(),
                 SettableTenantAccessor.Resolved(),
                 new FakeTimeProvider(Clock),
                 publisher.Object);

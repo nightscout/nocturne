@@ -510,7 +510,7 @@ public class NightscoutMealCarbsTests
                 Log,
                 Delays.Object,
                 registration.Object,
-                new NightscoutLookups(),
+                new RecordLookups(),
                 SettableTenantAccessor.Resolved(),
                 Clock,
                 publisher.Object);

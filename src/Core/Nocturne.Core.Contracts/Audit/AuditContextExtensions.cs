@@ -40,7 +40,11 @@ public static class AuditContextExtensions
     public static bool IsPerson(this IAuditContext? auditContext) =>
         auditContext is { IsSystem: false, SubjectId: not null, WriterGrantId: null }
         && Enum.TryParse<AuthType>(auditContext.AuthType, out var authType)
-        && (SessionCredentials.IsSession(authType) || authType == AuthType.PlatformAccess);
+        && IsPersonCredential(authType);
+
+    /// <summary>Whether a person signs in with <paramref name="authType"/>, as <see cref="IsPerson"/> asks.</summary>
+    public static bool IsPersonCredential(AuthType authType) =>
+        SessionCredentials.IsSession(authType) || authType == AuthType.PlatformAccess;
 
     /// <summary>
     /// True for a write a connector or another job of Nocturne's own makes. An uploader's batch, which is

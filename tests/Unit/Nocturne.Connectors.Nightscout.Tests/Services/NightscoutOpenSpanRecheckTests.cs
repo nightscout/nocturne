@@ -7,6 +7,7 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
@@ -1188,7 +1189,7 @@ public class NightscoutOpenSpanRecheckTests
         public FakeNightscoutTreatments Upstream { get; } = new(version) { Now = Now };
         public FakeTimeProvider Clock { get; } = new(Now);
 
-        private readonly NightscoutLookups _lookups = new();
+        private readonly RecordLookups _lookups = new();
         public InMemoryConnectorStateStore State { get; } = NewState();
 
         /// <summary>The spans the store holds as open, oldest first.</summary>

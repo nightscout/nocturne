@@ -6,6 +6,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.NocturneRemote.Configurations;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -18,8 +19,10 @@ namespace Nocturne.Connectors.NocturneRemote.Services;
 ///     Connector service that pulls data from a remote Nocturne V4 instance.
 ///     Uses direct grant bearer token authentication and the V4 paginated API.
 /// </summary>
-public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemoteConnectorConfiguration>
+public partial class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemoteConnectorConfiguration>
 {
+    private readonly RecordLookups _lookups;
+    private readonly ITenantAccessor _tenant;
     private string? _resolvedBaseUrl;
     private Dictionary<string, string>? _authHeaders;
 
@@ -28,11 +31,15 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
         IConnectorServerResolver<NocturneRemoteConnectorConfiguration> serverResolver,
         ILogger<NocturneRemoteConnectorService> logger,
         IRetryDelayStrategy retryDelayStrategy,
+        RecordLookups lookups,
+        ITenantAccessor tenant,
         TimeProvider timeProvider,
         IConnectorPublisher? publisher = null
     )
         : base(httpClient, serverResolver, logger, retryDelayStrategy, timeProvider, publisher)
     {
+        _lookups = lookups;
+        _tenant = tenant;
     }
 
     public override string ServiceName => "Nocturne Remote";
@@ -235,6 +242,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
             return refused;
 
         await SignedInAsync(config, cancellationToken);
+        _lookups.Prune(LookupSource, Clock.GetUtcNow().UtcDateTime);
 
         var result = new SyncResult { Success = true };
 
@@ -255,14 +263,20 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
                     : request.Resume.Point(point.Family)
                 : null);
 
-        Task CrawlV4Async<T>(
+        async Task CrawlV4Async<T>(
             SyncDataType type, string endpoint, DateTime? from)
-            where T : class, IV4Record =>
-            CrawlAsync(type, from, request.To,
+            where T : class, IV4Record
+        {
+            var crawled = await CrawlAsync(type, from, request.To,
                 (pageFrom, pageTo) => FetchPagesAsync<T>(endpoint, pageFrom, pageTo, config, cancellationToken),
                 r => r.Timestamp,
                 page => PublishByRouteAsync(ImportHelper.PrepareForImport(page), config, cancellationToken),
                 config, result, cancellationToken);
+
+            // A first sync has stored nothing the remote could have deleted since.
+            if (crawled.Success && from is not null && request.To is null && !Recorrecting)
+                await FollowDeletesAsync<T>(type, endpoint, config, result, cancellationToken);
+        }
 
         foreach (var type in activeTypes)
         {

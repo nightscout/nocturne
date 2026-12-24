@@ -1538,8 +1538,37 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.DeleteFromSourceAsync" />
-    public async Task<int> DeleteFromSourceAsync(
-        string source, IReadOnlyCollection<string> legacyIds, WriteOrigin origin, CancellationToken ct = default)
+    public Task<int> DeleteFromSourceAsync(
+        string source, IReadOnlyCollection<string> legacyIds, WriteOrigin origin, CancellationToken ct = default) =>
+        DeleteFromSourceAsync(source, legacyIds, (_, rows) => rows, origin, ct);
+
+    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.DeleteUneditedFromSourceAsync" />
+    public Task<int> DeleteUneditedFromSourceAsync(
+        string source, IReadOnlyCollection<string> legacyIds, WriteOrigin origin, CancellationToken ct = default) =>
+        DeleteFromSourceAsync(
+            source, legacyIds, (ctx, rows) => rows.WhereEdited(ctx, edited: false), origin, ct);
+
+    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetNewestCopiedAsync" />
+    public async Task<IReadOnlyList<CopiedRecord>> GetNewestCopiedAsync(
+        string source, DateTime? notAfter, int limit, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var newest = await ctx.Set<TEntity>().AsNoTracking()
+            .InWindow(null, notAfter)
+            .Where(e => e.DataSource == source && e.LegacyId != null)
+            .OrderByDescending(e => e.Timestamp).ThenByDescending(e => e.Id)
+            .Take(limit)
+            .Select(e => new { e.Id, e.LegacyId, e.Timestamp })
+            .ToListAsync(ct);
+        Guid[] ids = [.. newest.Select(e => e.Id)];
+        var edited = (await ctx.Set<TEntity>().Where(e => ids.Contains(e.Id)).WhereEdited(ctx, edited: true)
+            .Select(e => e.Id).ToListAsync(ct)).ToHashSet();
+        return [.. newest.Select(e => new CopiedRecord(e.LegacyId!, e.Timestamp, edited.Contains(e.Id)))];
+    }
+
+    private async Task<int> DeleteFromSourceAsync(
+        string source, IReadOnlyCollection<string> legacyIds,
+        Func<NocturneDbContext, IQueryable<TEntity>, IQueryable<TEntity>> narrow, WriteOrigin origin, CancellationToken ct)
     {
         if (legacyIds.Count == 0)
             return 0;
@@ -1548,7 +1577,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         await using var ctx = await ContextFactory.CreateAsync(ct);
         return await AuditedSoftDeleteAndBroadcastAsync(
             ctx,
-            ctx.Set<TEntity>().FromSource(source, keys),
+            narrow(ctx, ctx.Set<TEntity>().FromSource(source, keys)),
             $"data_source={source};legacy_id={string.Join(",", keys)}",
             DuplicateDelete.PromoteSurvivor, origin, ct);
     }

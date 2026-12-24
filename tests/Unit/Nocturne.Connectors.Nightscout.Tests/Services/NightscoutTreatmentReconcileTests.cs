@@ -6,6 +6,7 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Core.Contracts.V4;
@@ -383,7 +384,7 @@ public class NightscoutTreatmentReconcileTests
     [Fact]
     public async Task Another_source_with_a_later_clock_does_not_forget_this_sources_lookups()
     {
-        var memory = new NightscoutLookups();
+        var memory = new RecordLookups();
         var harness = new Harness
         {
             LookupMemory = memory,
@@ -414,7 +415,7 @@ public class NightscoutTreatmentReconcileTests
     [Fact]
     public async Task Another_tenants_lookup_on_the_same_site_does_not_stand_for_this_tenants()
     {
-        var memory = new NightscoutLookups();
+        var memory = new RecordLookups();
         const string site = "https://shared.ns.example";
         var first = new Harness
         {
@@ -760,7 +761,7 @@ public class NightscoutTreatmentReconcileTests
     private sealed class Harness : HttpMessageHandler
     {
         /// <summary>What the connector remembers of its lookups; give two harnesses one to share it.</summary>
-        public NightscoutLookups LookupMemory { get; init; } = new();
+        public RecordLookups LookupMemory { get; init; } = new();
 
         public ListLogger<NightscoutConnectorService> Log { get; } = new();
 
