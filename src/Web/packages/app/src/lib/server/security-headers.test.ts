@@ -136,7 +136,7 @@ describe("Content-Security-Policy", () => {
       // @ts-expect-error Kit publishes no declarations for its internal CSP module
       "../../../node_modules/@sveltejs/kit/src/runtime/server/page/csp.js"
     );
-    const csp = new Csp({ directives: {}, reportOnly: {}, ...KIT_CSP }, { prerender: false });
+    const csp = new Csp({ reportOnly: {}, ...KIT_CSP }, { prerender: false });
 
     await csp.add_script("hydrate()");
 
