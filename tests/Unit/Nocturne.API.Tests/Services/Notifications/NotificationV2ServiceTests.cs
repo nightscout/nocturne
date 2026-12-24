@@ -125,7 +125,7 @@ public class NotificationV2ServiceTests
     private Task<NotificationV2Response> RaiseAsync(int level, string? group = "default", bool announcement = false, bool clear = false, string title = "Alarm") =>
         _service.ProcessNotificationAsync(new NotificationBase
         {
-            Title = "Alarm",
+            Title = title,
             Level = level,
             Group = group!,
             IsAnnouncement = announcement,
@@ -146,7 +146,7 @@ public class NotificationV2ServiceTests
     {
         NotificationBase[] Sent() => [.. _mockSignalRBroadcastService.Invocations.ToArray()
             .Where(i => i.Method.Name is nameof(ISignalRBroadcastService.BroadcastAlarmAsync) or nameof(ISignalRBroadcastService.BroadcastUrgentAlarmAsync))
-            .Select(i => (NotificationBase)i.Arguments[0])];
+            .Select(i => (NotificationBase)i.Arguments[0]!)];
         for (var i = 0; i < 100 && Sent().Length < count; i++)
             await Task.Delay(20);
         return Sent();

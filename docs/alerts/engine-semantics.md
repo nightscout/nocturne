@@ -1154,6 +1154,8 @@ in §3 plus:
   recorded as delivered with no device connected. A delivery still pending, or one the platform
   later reports as failed, does not count, so a rule may open in the seconds before the platform
   answers. A host that sends no `DeliveredAt` reads `delivered` as false, which holds nothing back.
+  An engine from before `delivered` existed cannot evaluate a rule that names it, so the backend
+  gives Prelude `firing` in its place until the app says that it knows the state (`AlertStateWords`).
 - Timezone resolution order (where applicable): per-rule condition timezone → tenant
   timezone (`TenantTimeZoneId`, IANA id) → UTC.
 - **Which ids resolve** is itself normative, because it decides whether a rule fires at
