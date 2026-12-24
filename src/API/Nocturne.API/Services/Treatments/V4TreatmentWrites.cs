@@ -427,20 +427,33 @@ internal sealed class V4TreatmentWrites(
     }
 
     /// <summary>
-    /// Another app's document of the same dose, as its record is served now, when edits of <paramref name="half"/> went
-    /// to it: it then holds the other half of that meal too.
+    /// Another app's document of the same dose, when edits of <paramref name="half"/> went to it: it then holds the
+    /// other half of that meal too. It is built from the rows of its own, since reads show another copy of the dose when
+    /// a pump reports it as well.
     /// </summary>
     private async Task<Treatment?> PulledCopySentToAsync(Row half, CancellationToken ct)
     {
         if (await sentRecords.GetPulledCopyLegacyIdAsync(half.Id, ct) is not { } pulled)
             return null;
 
-        IEnumerable<IV4Record> copies = half.Model == typeof(Bolus)
-            ? await repositories.Boluses.GetByLegacyIdsAsync([pulled], ct)
-            : await repositories.CarbIntakes.GetByLegacyIdsAsync([pulled], ct);
-        var rows = copies.Select(V4TreatmentChanges.RowOf).OfType<Row>().ToList();
+        var rows = new List<Row>();
+        foreach (var table in LegacyTreatmentTables.ByServedPrecedence)
+            rows.AddRange((await table.Records.GetByLegacyIdsAsync(repositories, [pulled], ct)).Select(V4TreatmentChanges.RowOf).OfType<Row>());
         var sent = await sentRecords.GetSentRowsAsync([.. rows.Select(r => r.Id)], ct);
-        return rows.FirstOrDefault(r => sent.Contains(r.Id)) is { } copy ? (await ServedAsync([copy], ct))[0] : null;
+        if (rows.FirstOrDefault(r => r.Model == half.Model && sent.Contains(r.Id)) is not { } copy)
+            return null;
+
+        // Carbs a person gave that bolus are in its document too, under no legacy id of theirs.
+        if (copy.CorrelationId is { } group && rows.All(r => r.Model != typeof(CarbIntake)))
+        {
+            var added = (await repositories.CarbIntakes.GetByCorrelationIdsAsync([group], ct))
+                .Where(carbs => !DataSources.IsNightscoutConnector(carbs.DataSource)).ToList();
+            var addedSent = await sentRecords.GetSentRowsAsync([.. added.Select(carbs => carbs.Id)], ct);
+            rows.AddRange(added.Where(carbs => addedSent.Contains(carbs.Id)).Select(V4TreatmentChanges.RowOf).OfType<Row>());
+        }
+
+        return LegacyTreatmentTables.AssembleWritten([.. rows.Select(r => r.Record).OfType<IV4Record>()])
+            .FirstOrDefault(document => document.LegacyId == pulled);
     }
 
     /// <summary>

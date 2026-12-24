@@ -232,6 +232,25 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         (await HeldAsync()).Should().Equal((3, 0));
     }
 
+    /// <summary>An edit of the meal went to the other app's document, whose own carbs are others and stay in it.</summary>
+    [Fact]
+    public async Task AMealTakenBack_WhoseEditWentToAnotherAppsMeal_LeavesThatMealItsCarbs()
+    {
+        await UploadAsync("v1 POST", Uploaded(2, carbs: 30));
+        await WriteUpstreamAsync(Treatments, And(Dated(_at.AddSeconds(5)), d =>
+        {
+            d["eventType"] = "Meal Bolus";
+            d["insulin"] = 2;
+            d["carbs"] = 60;
+        }));
+        await SyncAsync();
+        await UploadAsync("v1 PUT", And(Uploaded(2, carbs: 30), d => d["notes"] = "edited"));
+
+        await UploadAsync("v1 POST", Uploaded(2, carbs: 30, isValid: false));
+
+        (await HeldAsync()).Should().BeEquivalentTo([(2d, 0d), (2d, 60d)]);
+    }
+
     /// <summary>Nightscout never got the bolus, so the take-back leaves only the other app's document of it.</summary>
     [Theory]
     [InlineData(null)]
@@ -277,9 +296,10 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
 
     /// <summary>Another app wrote the same dose at Nightscout: its document is neither lost nor given the carbs.</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task CarbsThatStay_BesideABolusAnotherAppsDocumentReports_AreHeldOnce(bool pulledBeforeTheCarbs)
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task CarbsThatStay_BesideABolusAnotherAppsDocumentReports_AreHeldOnce(bool pulledBeforeTheCarbs, bool fromThePumpToo)
     {
         await UploadAsync("v1 POST", Uploaded(2));
         if (!pulledBeforeTheCarbs)
@@ -288,6 +308,8 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         await SyncAsync();
         if (pulledBeforeTheCarbs)
             await AddCarbsAsAnotherPersonAsync(30);
+        if (fromThePumpToo)
+            await ReportFromPumpAsync(2);
         await AssertHeldAsync(4, 30);
 
         await UploadAsync("v1 POST", Uploaded(2, isValid: false));
