@@ -72,6 +72,12 @@ public interface IWriteBackSentRecords : IWriteBackSends
     Task<IReadOnlySet<Guid>> GetConnectorsOwnRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
 
     /// <summary>
+    /// The ids among <paramref name="rowIds"/> of boluses and carbs, live or deleted, whose duplicate group holds another
+    /// record that is live: another source reports the same dose. It answers for copies a caller's history clamp hides too.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> GetRowsWithLiveCopiesAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
+
+    /// <summary>
     /// The legacy id of a live copy the Nightscout connector pulled into the duplicate group of the stored
     /// record <paramref name="recordId"/>, other than the record itself, or null: the id of the document
     /// upstream already holds for the record.

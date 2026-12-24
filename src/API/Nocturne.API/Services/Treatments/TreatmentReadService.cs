@@ -304,7 +304,7 @@ internal class TreatmentReadService : ITreatmentStore
             {
                 var deleted = servedBefore.GetValueOrDefault(index) ?? treatments[index];
                 deleted.IsValid = false;
-                stored?.Add(new StoredTreatment.Deleted(deleted));
+                stored?.Add(new StoredTreatment.Deleted(deleted, treatments[index].Id));
             }
         }
 

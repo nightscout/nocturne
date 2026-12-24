@@ -495,6 +495,18 @@ public static class DuplicateGroupServing
         return null;
     }
 
+    /// <summary>Which of <paramref name="recordIds"/> share a duplicate group with another record that is live.</summary>
+    public static async Task<IReadOnlySet<Guid>> WithLiveCopiesAsync(
+        NocturneDbContext ctx, RecordType recordType, Guid[] recordIds, CancellationToken ct)
+    {
+        var links = await DuplicateGroupPrimaries.GroupLinksAsync(ctx, recordType, recordIds, ct);
+        var live = await DuplicateGroupPrimaries.LiveIdsAsync(ctx, recordType, [.. links.Select(l => l.RecordId).Distinct()], ct);
+        return links.GroupBy(l => l.CanonicalId)
+            .SelectMany(group => group.Select(l => l.RecordId)
+                .Where(id => recordIds.Contains(id) && group.Any(l => l.RecordId != id && live.Contains(l.RecordId))))
+            .ToHashSet();
+    }
+
     /// <summary>
     /// The member of a duplicate group with the <paramref name="live"/> members given that the group is
     /// served under: the earliest stored, so the id it was first served under, and among members stored

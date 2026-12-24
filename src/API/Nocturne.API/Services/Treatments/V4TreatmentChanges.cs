@@ -50,6 +50,12 @@ internal sealed class V4TreatmentChanges(
     /// </summary>
     public IReadOnlySet<Guid>? Touched { get; init; }
 
+    /// <summary>
+    /// Whether an upload took the <see cref="Deleted"/> rows back, which says nothing of a copy another source sent: a
+    /// dose one still reports stays upstream.
+    /// </summary>
+    public bool AreTakenBack { get; init; }
+
     /// <summary>Whether a connector stored the record, other than the Nightscout one, whose records upstream holds itself.</summary>
     public static bool IsOfAConnector(string? dataSource) =>
         DataSources.IsConnector(dataSource) && !DataSources.IsNightscoutConnector(dataSource);
@@ -91,6 +97,18 @@ internal sealed class V4TreatmentChanges(
         foreach (var half in gone)
             meals.Deleted[half.Id] = half;
         return meals.SendApartAsync();
+    }
+
+    /// <summary>
+    /// Sends that an upload took back <paramref name="rows"/>, a bolus and what was deleted with it: the documents
+    /// write-back sent of them go, and carbs that stay get one of their own.
+    /// </summary>
+    public Task SendTakenBackAsync(IReadOnlyCollection<Row> rows)
+    {
+        var takenBack = new V4TreatmentChanges(scopes, tenant, logger) { Touched = new HashSet<Guid>(), AreTakenBack = true };
+        foreach (var row in rows)
+            takenBack.Deleted[row.Id] = row;
+        return takenBack.SendApartAsync();
     }
 
     /// <summary>Sends in a scope that no ambient state of the caller's reaches.</summary>

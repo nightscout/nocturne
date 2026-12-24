@@ -1,0 +1,222 @@
+using System.Text.Json.Nodes;
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
+using Xunit;
+
+namespace Nocturne.API.Tests.Integration;
+
+/// <summary>A bolus an upload with <c>isValid: false</c> takes back, which Nocturne had sent to Nightscout.</summary>
+public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<TNightscout>
+{
+    private readonly string _uploadId = MongoObjectId.NewObjectId();
+
+    private JsonObject Uploaded(double insulin, double? carbs = null, bool? isValid = null) => And(Dated(_at), d =>
+    {
+        d["_id"] = _uploadId;
+        d["identifier"] = _uploadId;
+        d["app"] = OtherApp;
+        d["date"] = _at.ToUnixTimeMilliseconds();
+        d["eventType"] = carbs is null ? "Correction Bolus" : "Meal Bolus";
+        d["insulin"] = insulin;
+        if (carbs is not null)
+            d["carbs"] = carbs;
+        if (isValid is not null)
+            d["isValid"] = isValid;
+    });
+
+    /// <summary>Uploads over v1's POST or PUT, or v3's POST.</summary>
+    private Task UploadAsync(string over, JsonObject document) => over switch
+    {
+        "v1 PUT" => SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/treatments", document),
+        "v3 POST" => SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v3/treatments", Without(document, "_id")),
+        _ => SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(document.DeepClone())),
+    };
+
+    private async Task<Guid> GroupOfTheBolusAsync() => Guid.Parse((string)(await OneV4Async(Boluses))["correlationId"]!);
+
+    private Task ReportFromPumpAsync(double insulin) => WithTenantScopeAsync(services =>
+        services.GetRequiredService<IBolusRepository>().CreateAsync(
+            new Bolus { Timestamp = _at.UtcDateTime.AddSeconds(5), Insulin = insulin, LegacyId = "pump-copy", DataSource = Pump, Device = Pump },
+            WriteOrigin.Live));
+
+    private async Task<List<(double Insulin, double Carbs)>> HeldAsync() => [.. (await TreatmentsUpstreamAsync()).Select(DoseOf)];
+
+    [Theory]
+    [InlineData("v1 POST")]
+    [InlineData("v1 PUT")]
+    [InlineData("v3 POST")]
+    public async Task ABolusTakenBack_LeavesNightscout_AndComesBackWhenItIsSentAgain(string over)
+    {
+        await UploadAsync(over == "v3 POST" ? over : "v1 POST", Uploaded(2));
+        (await HeldAsync()).Should().Equal((2, 0));
+
+        await UploadAsync(over, Uploaded(2, isValid: false));
+
+        (await HeldAsync()).Should().BeEmpty();
+        await AssertPullsBackAsEchoAsync();
+
+        await UploadAsync("v1 POST", Uploaded(2));
+        (await HeldAsync()).Should().Equal((2, 0));
+    }
+
+    [Theory]
+    [InlineData("v1 POST")]
+    [InlineData("v1 PUT")]
+    [InlineData("v3 POST")]
+    public async Task CarbsThatStayWhenTheirBolusIsTakenBack_AreHeldOnce_BeforeAndAfterAnEdit(string over)
+    {
+        await UploadAsync("v1 POST", Uploaded(2));
+        var carbs = await CreateV4Async(Carbs, CarbsOf(30, await GroupOfTheBolusAsync()));
+        (await HeldAsync()).Should().Equal((2, 30));
+
+        await UploadAsync(over, Uploaded(2, isValid: false));
+
+        (await HeldAsync()).Should().Equal((0, 30));
+        await AssertPullsBackAsEchoAsync();
+
+        await V4Async(HttpMethod.Put, $"{Carbs}/{carbs}", CarbsOf(35));
+        (await HeldAsync()).Should().Equal((0, 35));
+        await AssertPullsBackAsEchoAsync();
+    }
+
+    [Theory]
+    [InlineData("v1 POST")]
+    [InlineData("v1 PUT")]
+    public async Task ABolusTakenBackThatAPumpStillReports_StaysInNightscout(string over)
+    {
+        await UploadAsync("v1 POST", And(Uploaded(2), d => d["notes"] = "with a note"));
+        await ReportFromPumpAsync(2);
+        var writes = _upstream.Writes.Count;
+
+        await UploadAsync(over, Uploaded(2, isValid: false));
+
+        (await HeldAsync()).Should().Equal((2, 0));
+        _upstream.Writes.Should().HaveCount(writes);
+        await SyncAsync();
+        (await HeldAsync()).Should().Equal((2, 0));
+        DoseOf(await OneServedAsync()).Should().Be((2, 0));
+    }
+
+    [Fact]
+    public async Task CarbsThatStay_BesideABolusAPumpStillReports_AreHeldOnce_BeforeAndAfterAnEdit()
+    {
+        await UploadAsync("v1 POST", Uploaded(2));
+        var carbs = await CreateV4Async(Carbs, CarbsOf(30, await GroupOfTheBolusAsync()));
+        await ReportFromPumpAsync(2);
+        (await HeldAsync()).Should().Equal((2, 30));
+
+        await UploadAsync("v1 POST", Uploaded(2, isValid: false));
+
+        await AssertHeldAsync(2, 30);
+        await SyncAsync();
+        await AssertHeldAsync(2, 30);
+
+        await V4Async(HttpMethod.Put, $"{Carbs}/{carbs}", CarbsOf(35));
+        await AssertHeldAsync(2, 35);
+        await SyncAsync();
+        await AssertHeldAsync(2, 35);
+        var served = (await StoredAsync(Treatments)).Select(DoseOf).ToList();
+        (served.Sum(d => d.Insulin), served.Sum(d => d.Carbs)).Should().Be((2, 35));
+    }
+
+    [Fact]
+    public async Task AMealTakenBack_WhoseBolusAPumpStillReports_LeavesTheBolusAloneInNightscout()
+    {
+        await UploadAsync("v1 POST", Uploaded(2, carbs: 30));
+        await ReportFromPumpAsync(2);
+        (await HeldAsync()).Should().Equal((2, 30));
+
+        await UploadAsync("v1 POST", Uploaded(2, carbs: 30, isValid: false));
+
+        (await HeldAsync()).Should().Equal((2, 0));
+    }
+
+    [Fact]
+    public async Task AMealTakenBack_LeavesNightscoutWhole()
+    {
+        await UploadAsync("v1 POST", Uploaded(2, carbs: 30));
+
+        await UploadAsync("v1 POST", Uploaded(2, carbs: 30, isValid: false));
+
+        (await HeldAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>The document is the other app's own, which takes it back there itself.</summary>
+    [Fact]
+    public async Task ABolusPulledFromNightscout_ThatAnUploadTakesBack_KeepsItsDocument()
+    {
+        await WriteUpstreamAsync(Treatments, Uploaded(2));
+        await SyncAsync();
+        var pulled = await OneServedAsync();
+        pulled["isValid"] = false;
+
+        await UploadAsync("v1 POST", pulled);
+
+        (await StoredAsync(Treatments)).Should().BeEmpty();
+        _upstream.Writes.Should().BeEmpty();
+        (await HeldAsync()).Should().Equal((2, 0));
+    }
+
+    /// <summary>The carbs went into the other app's document, which stays without them.</summary>
+    [Fact]
+    public async Task CarbsAddedToABolusPulledFromNightscout_AreHeldOnce_WhenAnUploadTakesTheBolusBack()
+    {
+        await WriteUpstreamAsync(Treatments, Uploaded(2));
+        await SyncAsync();
+        var pulled = await OneServedAsync();
+        var carbs = await CreateV4Async(Carbs, CarbsOf(30, await GroupOfTheBolusAsync()));
+        (await HeldAsync()).Should().Equal((2, 30));
+        pulled["isValid"] = false;
+
+        await UploadAsync("v1 POST", pulled);
+
+        (await HeldAsync()).Should().BeEquivalentTo([(2d, 0d), (0d, 30d)]);
+        await V4Async(HttpMethod.Put, $"{Carbs}/{carbs}", CarbsOf(35));
+        (await HeldAsync()).Should().BeEquivalentTo([(2d, 0d), (0d, 35d)]);
+    }
+
+    [Fact]
+    public async Task ABolusTakenBackInNightscout_SendsNothingWhenItIsPulled()
+    {
+        await UploadAsync("v1 POST", Uploaded(2));
+        await CreateV4Async(Carbs, CarbsOf(30, await GroupOfTheBolusAsync()));
+        var held = And(await TreatmentUpstreamAsync(), d => d["isValid"] = false);
+        var writes = _upstream.Writes.Count;
+
+        await PullAsync(Treatments, [held]);
+
+        (await StoredAsync(Treatments)).Where(d => DoseOf(d).Insulin > 0).Should().BeEmpty();
+        _upstream.Writes.Should().HaveCount(writes);
+    }
+
+    [Fact]
+    public async Task ABolusWrittenThroughV4_ThatAnUploadTakesBack_LeavesNightscout()
+    {
+        await CreateV4Async(Boluses, BolusOf(2));
+        var served = await OneServedAsync();
+        (await HeldAsync()).Should().Equal((2, 0));
+        served["isValid"] = false;
+
+        await UploadAsync("v1 POST", served);
+
+        (await StoredAsync(Treatments)).Should().BeEmpty();
+        (await HeldAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>The replacement is of the time and type of what it replaces, as an app that corrects a dose sends it.</summary>
+    [Fact]
+    public async Task ABolusTakenBack_InTheUploadThatReplacesIt_LeavesTheReplacement()
+    {
+        await UploadAsync("v1 POST", Uploaded(2));
+
+        await SendAsync(
+            AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments",
+            new JsonArray(Uploaded(2, isValid: false), And(Uploaded(3), d => d["_id"] = MongoObjectId.NewObjectId())));
+
+        (await HeldAsync()).Should().Equal((3, 0));
+    }
+}

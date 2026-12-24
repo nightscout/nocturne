@@ -87,7 +87,9 @@ internal sealed class V4TreatmentWrites(
             .Where(id => !changes.Written.ContainsKey(id)).ToHashSet();
         var whole = Parts(rows, await ServedAsync(rows, ct));
         var (parts, unsure) = await ApartAsync(to, WithoutConnectorsHalves(whole, changes, connectors), changes, ct);
-        var outgoing = await ToWriteAsync(OnePerKey(parts), changes, ct);
+        var outgoing = await ToWriteAsync(OnePerKey(parts), rows, changes, ct);
+        if (changes.AreTakenBack)
+            await KeepReportedAsync(outgoing, rows, changes, ct);
         foreach (var document in outgoing)
         {
             // A calculation with a key of its own may have another app's document there. Kept as sent, it would have a
@@ -108,7 +110,7 @@ internal sealed class V4TreatmentWrites(
         foreach (var update in outgoing.Except(created))
             await to.AbsorbAsync(update.Treatment, update.Absorbs, ct);
 
-        foreach (var row in absorbedByNone)
+        foreach (var row in absorbedByNone.DistinctBy(r => r.Key))
         {
             await to.DeleteUpstreamAsync(
                 new Treatment { LegacyId = row.Key, RecordId = row.Id, Mills = row.Mills, DataSource = row.DataSource }, [row.Key], ct);
@@ -332,7 +334,8 @@ internal sealed class V4TreatmentWrites(
     /// read with the ones it wrote. A connector's meal a person added a bolus to is such a one, also once that bolus is
     /// deleted or moved: only a half left with no other to join is written for it.
     /// </summary>
-    private async Task<List<Outgoing>> ToWriteAsync(List<Outgoing> outgoing, V4TreatmentChanges changes, CancellationToken ct)
+    private async Task<List<Outgoing>> ToWriteAsync(
+        List<Outgoing> outgoing, IReadOnlyList<Row> rows, V4TreatmentChanges changes, CancellationToken ct)
     {
         var sent = await sentRecords.GetSentRowsAsync([.. outgoing.SelectMany(o => o.Rows).Select(r => r.Id).Distinct()], ct);
         var sentDeleted = await sentRecords.GetSentDeletedRowsAsync([.. changes.Deleted.Keys], ct);
@@ -348,7 +351,7 @@ internal sealed class V4TreatmentWrites(
         }
 
         // The groups a row left whose document carried the other half of their meal.
-        var stored = outgoing.SelectMany(o => o.Rows).DistinctBy(r => r.Id).ToDictionary(r => r.Id);
+        var stored = rows.ToDictionary(r => r.Id);
         var left = changes.Deleted.Values.Where(r => sentDeleted.Contains(r.Id) && r.CorrelationId is not null)
             .Select(r => (Group: r.CorrelationId!.Value, Row: r))
             .Concat(changes.LeftGroups.Keys.Where(l => sent.Contains(l.Record)).Select(l => (l.Group, Row: stored[l.Record])))
@@ -371,6 +374,41 @@ internal sealed class V4TreatmentWrites(
             && LegacyTreatmentTables.MealHalf(
                 stored.Values.Where(r => r.Id != row.Id && r.Model == row.Model && r.CorrelationId == group)
                     .Select(r => r.Record).OfType<IV4Record>().Append(half)) == half;
+    }
+
+    /// <summary>
+    /// Leaves upstream each half an upload took back that stays there: one a copy of another source still reports, and
+    /// one of a document another client created. Where write-back had put the other half of the meal into its
+    /// document, <paramref name="outgoing"/> gets that document without it, ahead of the one the other half gets.
+    /// </summary>
+    private async Task KeepReportedAsync(
+        List<Outgoing> outgoing, IReadOnlyList<Row> rows, V4TreatmentChanges changes, CancellationToken ct)
+    {
+        List<Row> deleted = [.. changes.Deleted.Values];
+        var takenBack = deleted.Where(IsHalf).ToList();
+        Guid[] ids = [.. takenBack.Select(r => r.Id)];
+        var reported = await sentRecords.GetRowsWithLiveCopiesAsync(ids, ct);
+        var kept = takenBack.Where(r => reported.Contains(r.Id) || DataSources.IsNightscoutConnector(r.DataSource)).ToList();
+        if (kept.Count == 0)
+            return;
+
+        foreach (var row in deleted.Where(r => kept.Any(half => half.Key == r.Key)))
+            changes.Deleted.TryRemove(row.Id, out _);
+
+        var sent = (await sentRecords.GetSentDeletedRowsAsync(ids, ct))
+            .Union(await sentRecords.GetSentRowsAsync([.. rows.Where(IsHalf).Select(r => r.Id)], ct)).ToHashSet();
+        var taken = rows.Where(IsHalf).Concat(takenBack.Except(kept)).Where(r => sent.Contains(r.Id)).ToList();
+        foreach (var half in kept.Where(r => sent.Contains(r.Id) && outgoing.All(o => o.Key != r.Key)))
+        {
+            if (taken.FirstOrDefault(r => r.Model != half.Model && IsLeftOf(half, r)) is not { } other)
+                continue;
+
+            var whole = new Part(
+                LegacyTreatmentTables.AssembleWritten([(IV4Record)half.Record, (IV4Record)other.Record])[0], [half, other]);
+            outgoing.Insert(0, new Outgoing(half.Key, HalfOf(whole, half, deleted.Where(r => IsLeftOf(half, r))), [half], []));
+        }
+
+        static bool IsHalf(Row row) => row.Model == typeof(Bolus) || row.Model == typeof(CarbIntake);
     }
 
     /// <summary>
@@ -397,10 +435,11 @@ internal sealed class V4TreatmentWrites(
         }
 
         return absorbedByNone;
-
-        static bool IsLeftOf(Row deleted, Row other) =>
-            other.Key == deleted.Key || (deleted.CorrelationId is { } group && other.CorrelationId == group);
     }
+
+    /// <summary>Whether <paramref name="other"/> shares a meal or a legacy id with <paramref name="deleted"/>.</summary>
+    private static bool IsLeftOf(Row deleted, Row other) =>
+        other.Key == deleted.Key || (deleted.CorrelationId is { } group && other.CorrelationId == group);
 
     /// <summary>
     /// The rows written, and the live rows that share a treatment or a document with one written or deleted: the bolus,

@@ -220,9 +220,10 @@ internal abstract record StoredTreatment(Treatment Created)
 
     /// <summary>
     /// A live treatment the create deleted, being sent under its id with <c>isValid: false</c>;
-    /// <paramref name="Created"/> is it as reads served it before.
+    /// <paramref name="Created"/> is it as reads served it before, and <paramref name="Key"/> the legacy id its records
+    /// were deleted by.
     /// </summary>
-    internal sealed record Deleted(Treatment Created) : StoredTreatment(Created);
+    internal sealed record Deleted(Treatment Created, string? Key) : StoredTreatment(Created);
 }
 
 /// <param name="Served">

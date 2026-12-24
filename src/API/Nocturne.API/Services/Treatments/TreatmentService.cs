@@ -415,12 +415,14 @@ internal class TreatmentService : ITreatmentService
     private async Task AnnounceCreatedAsync(IReadOnlyList<StoredTreatment> stored, long began, LinkedCopies? linked = null)
     {
         List<Treatment> deleted = [.. stored.OfType<StoredTreatment.Deleted>().Select(d => d.Created)];
+        var takenBack = stored.OfType<StoredTreatment.Deleted>().Select(d => LegacyIdCase.Stored(d.Key)).OfType<string>().ToHashSet(StringComparer.Ordinal);
         stored = [.. stored.Where(s => s is not StoredTreatment.Deleted)];
         if (stored.Count == 0)
         {
             await AnnounceServedAsync(ToldChanges.None, deleted, linked, began);
             foreach (var treatment in deleted)
                 await _events.OnDeletedAsync(treatment, CancellationToken.None);
+            await SendTakenBackAsync(linked, row => row.LegacyId is { } id && takenBack.Contains(id));
             return;
         }
 
@@ -462,6 +464,8 @@ internal class TreatmentService : ITreatmentService
 
         foreach (var treatment in deleted)
             await _events.OnDeletedAsync(treatment, CancellationToken.None);
+        // Before the creates: up to 15.0.6 Nightscout refuses a dose at the time and of the type of one it holds.
+        await SendTakenBackAsync(linked, row => row.LegacyId is { } id && takenBack.Contains(id));
 
         var doseTookCarbs = stored.Any(s => s.Records.Any(r => r is Core.Models.V4.Bolus && s.InsertedRows.Contains(r.Id))
             && s.Records.Any(r => r is Core.Models.V4.CarbIntake && !s.InsertedRows.Contains(r.Id)));
@@ -487,13 +491,36 @@ internal class TreatmentService : ITreatmentService
         Func<Treatment, bool>? byRow = null)
     {
         var apart = new HashSet<Treatment>(ReferenceEqualityComparer.Instance);
-        if (_meals is null || copies is null || NightscoutPull.IsUnderWay || UpstreamFingerprintScope.IsConnectorPublish)
+        if (_meals is null || copies is null || IsFromASource)
             return apart;
 
         apart.UnionWith(written.Where(t => t.RecordId is not null && (t.JoinsRecords || gone is { Count: > 0 } || byRow?.Invoke(t) == true)));
         if (apart.Count > 0)
             await _meals.SendMealsAsync(apart, copies, gone ?? []);
         return apart;
+    }
+
+    /// <summary>Whether a connector writes, whose source knows of what it sent.</summary>
+    private static bool IsFromASource => NightscoutPull.IsUnderWay || UpstreamFingerprintScope.IsConnectorPublish;
+
+    /// <summary>
+    /// Takes back upstream the boluses among the records <paramref name="copies"/> deleted that
+    /// <paramref name="isTakenBack"/> picks, those an upload sent with <c>isValid: false</c>, with what went with them
+    /// (<see cref="V4TreatmentChanges.SendTakenBackAsync"/>).
+    /// </summary>
+    private async Task SendTakenBackAsync(LinkedCopies? copies, Func<V4TreatmentChanges.Row, bool> isTakenBack)
+    {
+        if (_meals is null || copies is null || IsFromASource)
+            return;
+
+        var boluses = copies.DeletedRows.Where(row => row.Model == typeof(Bolus) && isTakenBack(row)).ToList();
+        if (boluses.Count == 0)
+            return;
+
+        var groups = boluses.Select(row => row.CorrelationId).OfType<Guid>().ToHashSet();
+        var keys = boluses.Select(row => row.Key).ToHashSet(StringComparer.Ordinal);
+        await _meals.SendTakenBackAsync(
+            [.. copies.DeletedRows.Where(row => keys.Contains(row.Key) || (row.CorrelationId is { } group && groups.Contains(group)))]);
     }
 
     /// <summary>
@@ -505,7 +532,7 @@ internal class TreatmentService : ITreatmentService
     /// <summary>The halves an edit or a delete took out of the meal it left as <paramref name="written"/>, where they had, or may have had, a document of their own.</summary>
     private static List<V4TreatmentChanges.Row> TakenOutOf(Treatment written, LinkedCopies? copies) =>
     [
-        .. (copies?.DeletedHalves ?? []).Where(half => !copies!.DeletedCopies.Contains(half.Id)
+        .. (copies?.DeletedRows ?? []).Where(half => half.Record is Bolus or CarbIntake && !copies!.DeletedCopies.Contains(half.Id)
             && (half.Key != (written.LegacyId ?? written.RecordId?.ToString())
                 || V4TreatmentChanges.IsOfAConnector(half.DataSource) || V4TreatmentChanges.IsOfAConnector(written.DataSource))),
     ];
@@ -843,6 +870,7 @@ internal class TreatmentService : ITreatmentService
         {
             await AnnounceServedAsync(ToldChanges.None, [written], copies, began);
             await _events.OnDeletedAsync(written, ct);
+            await SendTakenBackAsync(copies, _ => true);
             return;
         }
 

@@ -495,6 +495,19 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlySet<Guid>> GetRowsWithLiveCopiesAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+    {
+        var found = new HashSet<Guid>();
+        if (rowIds.Count == 0)
+            return found;
+
+        await using var db = await contexts.CreateAsync(ct);
+        foreach (var type in (RecordType[])[RecordType.Bolus, RecordType.CarbIntake])
+            found.UnionWith(await DuplicateGroupServing.WithLiveCopiesAsync(db, type, [.. rowIds], ct));
+        return found;
+    }
+
+    /// <inheritdoc />
     public async Task<string?> GetPulledCopyLegacyIdAsync(Guid recordId, CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);
