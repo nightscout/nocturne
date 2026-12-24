@@ -1429,6 +1429,21 @@ describe("hooks: handleError", () => {
     expect(outcome).toMatchObject({ message: "Not Found", errorId: expect.any(String) });
   });
 
+  it("logs the address without the credential of a capability link", async () => {
+    quiet();
+    await handleError({
+      kind: "unknown",
+      error: new Error("boom"),
+      event: {
+        request: new Request("https://abc123.share.nocturne.test/join?token=secret-1"),
+      } as unknown as RequestEvent,
+    });
+
+    expect(console.log).toHaveBeenCalledWith(
+      "Error occurred during request: GET https://{token}.share.nocturne.test/join?token={token}"
+    );
+  });
+
   it("names an unexpected error and carries its message", async () => {
     quiet();
     const outcome = await handleError({ kind: "unknown", error: new Error("boom"), event });

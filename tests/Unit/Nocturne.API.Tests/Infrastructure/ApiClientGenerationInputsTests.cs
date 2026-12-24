@@ -16,13 +16,13 @@ public class ApiClientGenerationInputsTests
 {
     private const string ClientStep = "GenerateClient";
     private const string ZodStep = "GenerateZodSchemas";
-    private const string KnownClientsStep = "GenerateKnownOAuthClients";
+    private const string ConstantsStep = "GenerateApiConstants";
     private const string RemoteStep = "GenerateRemoteFunctions";
     private const string InvalidateStep = "InvalidateApiClientStamps";
 
     private const string ClientStamp = "$(IntermediateOutputPath)api-client.stamp";
     private const string ZodStamp = "$(IntermediateOutputPath)zod-schemas.stamp";
-    private const string KnownClientsStamp = "$(IntermediateOutputPath)known-oauth-clients.stamp";
+    private const string ConstantsStamp = "$(IntermediateOutputPath)api-constants.stamp";
     private const string RemoteStamp = "$(IntermediateOutputPath)remote-functions.list";
 
     private const string Forced = "'$(_GenerateNSwagClientExplicit)' == 'true'";
@@ -61,7 +61,7 @@ public class ApiClientGenerationInputsTests
     [Theory]
     [InlineData(ClientStep, ClientStamp, "$(TargetRefPath)", "nswag.json", "$(_NSwagVersionFile)")]
     [InlineData(ZodStep, ZodStamp, ClientStamp, "@(_ZodGeneratorFile)")]
-    [InlineData(KnownClientsStep, KnownClientsStamp, ClientStamp, "@(_KnownOAuthClientsGeneratorFile)")]
+    [InlineData(ConstantsStep, ConstantsStamp, ClientStamp, "@(_ApiConstantsGeneratorFile)")]
     [InlineData(RemoteStep, RemoteStamp, ClientStamp, "$(_RemoteCodegenConfigFile)", "$(_RemoteCodegenVersionFile)")]
     public void AStepRerunsForWhatItReadsAndHasAStampOfItsOwn(string step, string stamp, params string[] inputs)
     {
@@ -71,7 +71,7 @@ public class ApiClientGenerationInputsTests
 
     [Theory]
     [InlineData("_ZodGeneratorFile", "generate-zod-schemas")]
-    [InlineData("_KnownOAuthClientsGeneratorFile", "generate-known-oauth-clients")]
+    [InlineData("_ApiConstantsGeneratorFile", "generate-api-constants")]
     public void AGeneratorsInputsAreEveryFileBesideTheScriptItsStepRuns(string item, string script)
     {
         var include = Project.Descendants(item).Single().Attribute("Include")!.Value;
@@ -126,11 +126,11 @@ public class ApiClientGenerationInputsTests
             {
                 (ClientStep, ClientStamp),
                 (ZodStep, ZodStamp),
-                (KnownClientsStep, KnownClientsStamp),
+                (ConstantsStep, ConstantsStamp),
                 (RemoteStep, RemoteStamp),
             });
 
-        foreach (var step in new[] { ClientStep, ZodStep, KnownClientsStep, RemoteStep })
+        foreach (var step in new[] { ClientStep, ZodStep, ConstantsStep, RemoteStep })
         {
             Target(step).Elements().Last().Name.LocalName
                 .Should().BeOneOf(["Touch", "WriteLinesToFile"], "a step that fails must not leave a stamp");
@@ -147,14 +147,14 @@ public class ApiClientGenerationInputsTests
         Target(InvalidateStep).Attribute("AfterTargets")!.Value.Should().Be("PostBuildEvent");
         Target(ClientStep).Attribute("AfterTargets")!.Value.Should().Be(InvalidateStep);
         Target(ZodStep).Attribute("AfterTargets")!.Value.Should().Be(ClientStep);
-        Target(KnownClientsStep).Attribute("AfterTargets")!.Value.Should().Be(ZodStep);
-        Target(RemoteStep).Attribute("AfterTargets")!.Value.Should().Be(KnownClientsStep);
+        Target(ConstantsStep).Attribute("AfterTargets")!.Value.Should().Be(ZodStep);
+        Target(RemoteStep).Attribute("AfterTargets")!.Value.Should().Be(ConstantsStep);
     }
 
     [Theory]
     [InlineData(ClientStamp, "_OpenApiSpecFile", "_ApiClientPackageFile")]
     [InlineData(ZodStamp, "_ZodSchemasFile")]
-    [InlineData(KnownClientsStamp, "_KnownOAuthClientsFile")]
+    [InlineData(ConstantsStamp, "_KnownOAuthClientsFile", "_CredentialRoutesFile")]
     public void AForcedRunOrAMissingOutputInvalidatesTheStampOfTheStepThatWritesIt(string stamp, params string[] outputs)
     {
         InvalidationOf(stamp).Should().Be(
@@ -202,7 +202,8 @@ public class ApiClientGenerationInputsTests
         PropertyPath("_ApiClientPackageFile").Should().Be(NSwagOutput("codeGenerators", "openApiToTypeScriptClient"));
 
         ShouldBeWrittenBy("generateZodSchemas", "_ZodSchemasFile");
-        ShouldBeWrittenBy("generateKnownOAuthClients", "_KnownOAuthClientsFile");
+        ShouldBeWrittenBy("generateApiConstants", "_KnownOAuthClientsFile");
+        ShouldBeWrittenBy("generateApiConstants", "_CredentialRoutesFile");
 
         static void ShouldBeWrittenBy(string generator, string property)
         {
@@ -215,7 +216,7 @@ public class ApiClientGenerationInputsTests
     [Fact]
     public void AWatchRebuildOrAPublishSkipsEveryStepUnlessForced()
     {
-        foreach (var step in new[] { InvalidateStep, ClientStep, ZodStep, KnownClientsStep, RemoteStep })
+        foreach (var step in new[] { InvalidateStep, ClientStep, ZodStep, ConstantsStep, RemoteStep })
         {
             Target(step).Attribute("Condition")!.Value.Should().Be("'$(GenerateNSwagClient)' == 'true'");
         }

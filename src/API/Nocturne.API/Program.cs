@@ -776,7 +776,8 @@ internal class NSwagStartup
         services.AddControllers(options => options.AddNocturneBindingConventions())
             .AddApplicationPart(typeof(Nocturne.API.Program).Assembly);
 
-        services.AddOpenApiDocument(NSwagDocumentConfiguration.Configure);
+        services.AddOpenApiDocument((settings, provider) => NSwagDocumentConfiguration.Configure(
+            settings, provider.GetRequiredService<Microsoft.AspNetCore.Mvc.Infrastructure.IActionDescriptorCollectionProvider>()));
     }
 
     public void Configure(IApplicationBuilder app)

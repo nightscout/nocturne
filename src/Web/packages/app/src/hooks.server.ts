@@ -578,7 +578,8 @@ export const handleError: HandleServerError = async ({ kind, error, event }) => 
 
   const errorId = randomUUID();
   console.error(`Error ID: ${errorId}`, error);
-  console.log(`Error occurred during request: ${event.request.method} ${event.request.url}`);
+  const { method, url } = event.request;
+  console.log(`Error occurred during request: ${method} ${redactCapabilityUrl(url) ?? url}`);
 
   // SvelteKit's own errors (a 404, a 405) carry a message meant for the page.
   if (kind === "framework") return { message: error.message, errorId };
