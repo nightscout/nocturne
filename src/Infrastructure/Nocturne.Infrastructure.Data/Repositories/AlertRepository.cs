@@ -1164,7 +1164,16 @@ public class AlertRepository : IAlertRepository
                 return null;
 
             if (await standing(context, token) is { } current)
-                return current;
+            {
+                if (current is not { Dispatched: false, OpenedOwedAt: null })
+                    return current;
+
+                // Settled without a send, so its send is owed from now: one that stops part-way is then finished.
+                await context.AlertExcursions
+                    .Where(e => e.Id == current.ExcursionId)
+                    .ExecuteUpdateAsync(s => s.SetProperty(e => e.OpenedOwedAt, at), token);
+                return current with { OpenedOwedAt = at };
+            }
 
             var excursion = new AlertExcursionEntity
             {

@@ -20,6 +20,7 @@ using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Alerts;
@@ -998,9 +999,14 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         (await run.StandingAsync()).Should().BeEmpty();
     }
 
-    /// <summary>An earlier version settled a notice that Do Not Disturb silenced, and its row still stands.</summary>
-    [Fact]
-    public async Task A_silenced_notice_that_an_earlier_version_settled_is_sent_once()
+    /// <summary>
+    /// An earlier version settled a notice that Do Not Disturb silenced, and its row still stands. A send that
+    /// stops after its first channel is finished by the next run.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_silenced_notice_that_an_earlier_version_settled_is_sent_once(bool stopsAfterTheFirstChannel)
     {
         var run = await SeedAsync();
         run.Dnd = new HashSet<DndScope> { DndScope.All };
@@ -1011,10 +1017,23 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         await run.CheckAsync(run.Process(), Enabled(run.Rule(Broken)), CancellationToken.None);
         run.VerifySent(Times.Never());
         run.Dnd = new HashSet<DndScope>();
+        if (stopsAfterTheFirstChannel)
+        {
+            run.Delivery
+                .Setup(d => d.DispatchAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
+                    It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()))
+                .Returns(async (Guid instanceId, IReadOnlyList<AlertRuleChannelSnapshot> _, AlertPayload _, CancellationToken ct) =>
+                {
+                    await run.RecordDeliveryAsync(instanceId, ct);
+                    throw new NpgsqlException("The connection was closed");
+                });
+            await run.CheckAsync(run.Process(), Enabled(run.Rule(Broken)), CancellationToken.None);
+            run.ConfigureMocks();
+        }
         await run.CheckAsync(run.Process(), Enabled(run.Rule(Broken)), CancellationToken.None);
         await run.CheckAsync(run.Process(), Enabled(run.Rule(Broken)), CancellationToken.None);
 
-        run.VerifySent(Times.Once());
+        run.VerifySent(Times.Exactly(stopsAfterTheFirstChannel ? 2 : 1));
     }
 
     [Fact]

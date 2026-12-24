@@ -558,4 +558,21 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
 
         VerifySent(delivery, goesOn ? Times.Once() : Times.Never());
     }
+
+    /// <summary>The sweep sends the notice of the cause before it looks at the holds.</summary>
+    [Fact]
+    public async Task A_hold_and_its_cause_that_waited_for_do_not_disturb_send_only_the_cause()
+    {
+        var (tenant, rule) = await SeedAsync(heldFacts: "predictions:absent");
+        var delivery = Delivering(tenant);
+        AlertRuleSnapshot[] rules = [Snapshot(tenant, rule) with { Severity = AlertRuleSeverity.Warning }];
+        await ToldAsync(tenant, rule, "forecast:sensitivity", muted: true);
+        await Process(tenant, rule, delivery, doNotDisturb: true).Notice.CheckAsync(rules, CancellationToken.None);
+        (await Instance(tenant).GetStandingHeldNoticesAsync(rule, CancellationToken.None)).Should().ContainSingle();
+
+        await ToldTheForecastIsOffAsync(tenant, rule);
+        await Process(tenant, rule, delivery).Notice.CheckAsync(rules, CancellationToken.None);
+
+        VerifySent(delivery, Times.Never());
+    }
 }
