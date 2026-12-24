@@ -117,6 +117,160 @@ describe("saving is_active", () => {
   });
 });
 
+describe("RuleBuilderLeafEditor emptied numbers", () => {
+  it.each<[string, ConditionNode, (n: ConditionNode) => number | null | undefined, number]>([
+    [
+      "Value",
+      { type: "threshold", threshold: { operator: "<", value: 70 } },
+      (n) => n.threshold?.value,
+      70,
+    ],
+    [
+      "Minutes",
+      { type: "predicted", predicted: { operator: "<", value: 70, within_minutes: 30 } },
+      (n) => n.predicted?.within_minutes,
+      30,
+    ],
+    [
+      "Clear margin",
+      { type: "threshold", threshold: { operator: "<", value: 70, clear_margin: 5 } },
+      (n) => n.threshold?.clear_margin,
+      5,
+    ],
+    [
+      "Offset",
+      {
+        type: "threshold",
+        threshold: { operator: "<", value_from: { fact: AlertLimitFact.TargetLow, offset: 10 } },
+      },
+      (n) => n.threshold?.value_from?.offset,
+      10,
+    ],
+    [
+      "Value",
+      { type: "rate_of_change", rate_of_change: { operator: "<=", value: -2 } },
+      (n) => n.rate_of_change?.value,
+      -2,
+    ],
+    [
+      "Hours",
+      {
+        type: "tracker_age",
+        tracker_age: { tracker_definition_id: "a", operator: ">=", minutes: 1440 },
+      },
+      (n) => n.tracker_age?.minutes,
+      1440,
+    ],
+  ])("keeps the stored %s and shows it again", async (label, start, stored, expected) => {
+    const node = $state(start);
+    await render(RuleBuilderLeafEditor, { props: { node } });
+    const input = page.getByRole("spinbutton", { name: label, exact: true });
+    const shown = (input.element() as HTMLInputElement).value;
+
+    await input.fill("");
+
+    expect(stored(node)).toBe(expected);
+    await expect.element(input).toHaveAttribute("aria-invalid", "true");
+    (input.element() as HTMLInputElement).blur();
+    await expect.element(input).toHaveValue(Number(shown));
+    expect(stored(node)).toBe(expected);
+  });
+
+  it("leaves the text alone while a person types, and stores each number", async () => {
+    glucoseUnits.current = "mmol";
+    try {
+      const node: ConditionNode = $state({
+        type: "threshold",
+        threshold: { operator: "<", value: 72 },
+      });
+      await render(RuleBuilderLeafEditor, { props: { node } });
+      const input = page.getByRole("spinbutton", { name: "Value" });
+
+      await input.fill("3.04");
+
+      expect(node.threshold?.value).toBe(55);
+      await expect.element(input).toHaveValue(3.04);
+      (input.element() as HTMLInputElement).blur();
+      await expect.element(input).toHaveValue(3.1);
+    } finally {
+      glucoseUnits.current = "mg/dl";
+    }
+  });
+
+  it("clears the optional minutes, which a condition can go without", async () => {
+    const node: ConditionNode = $state({
+      type: "pump_suspended",
+      pump_suspended: { is_active: true, for_minutes: 30 },
+    });
+    await render(RuleBuilderLeafEditor, { props: { node } });
+
+    await page.getByRole("spinbutton", { name: "Minutes, optional" }).fill("");
+
+    expect(node.pump_suspended?.for_minutes).toBeUndefined();
+  });
+});
+
+describe("RuleBuilderLeafEditor limits out of reach", () => {
+  const note = () => page.getByTestId("limit-out-of-reach");
+
+  it("warns while the limit is one that sensors do not report", async () => {
+    const node: ConditionNode = $state({
+      type: "threshold",
+      threshold: { operator: "<", value: 70 },
+    });
+    await render(RuleBuilderLeafEditor, { props: { node } });
+    const input = page.getByRole("spinbutton", { name: "Value" });
+    await expect.element(input).toBeVisible();
+    expect(note().elements()).toHaveLength(0);
+
+    await input.fill("0");
+    await expect
+      .element(note())
+      .toMatchTextContent("Most sensors report glucose from 40 to 400 mg/dL.");
+
+    await input.fill("55");
+    await expect.element(note()).not.toBeInTheDocument();
+  });
+
+  it.each<ConditionNode>([
+    { type: "predicted", predicted: { operator: "<", value: 4, within_minutes: 30 } },
+    { type: "eventual_glucose", eventual_glucose: { operator: "<", value: 4 } },
+    {
+      type: "glucose_extreme",
+      glucose_extreme: {
+        of: AlertWindowExtreme.Min,
+        operator: "<",
+        value: 4,
+        window_minutes: 15,
+      },
+    },
+    {
+      type: "glucose_count",
+      glucose_count: {
+        reading: { operator: "<", value: 4 },
+        count: { operator: ">=", value: 1 },
+        window_minutes: 15,
+      },
+    },
+  ])("warns on $type", async (node) => {
+    await render(RuleBuilderLeafEditor, { props: { node } });
+    await expect.element(note()).toBeVisible();
+  });
+
+  it("does not warn on a limit that comes from the target", async () => {
+    await render(RuleBuilderLeafEditor, {
+      props: {
+        node: {
+          type: "threshold",
+          threshold: { operator: "<", value_from: { fact: AlertLimitFact.TargetLow, offset: -10 } },
+        },
+      },
+    });
+    await expect.element(page.getByRole("spinbutton", { name: "Offset" })).toBeVisible();
+    expect(note().elements()).toHaveLength(0);
+  });
+});
+
 describe("RuleBuilderLeafEditor clear margin", () => {
   it("shows a set margin in the display unit and stores what is typed in mg/dL", async () => {
     glucoseUnits.current = "mmol";
