@@ -763,9 +763,7 @@ public class DeviceStatusDecomposerTests : IDisposable
             {
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 120.0,
-                    EventualBG = 100.0,
-                    Timestamp = "2023-11-14T12:00:00Z"
+                    Bg = 120.0, EventualBG = 100.0, Timestamp = "2023-11-14T12:00:00Z"
                 },
                 Enacted = new OpenApsEnacted
                 {
@@ -799,9 +797,7 @@ public class DeviceStatusDecomposerTests : IDisposable
             {
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 120.0,
-                    EventualBG = 100.0,
-                    Timestamp = "2023-11-14T12:00:00Z"
+                    Bg = 120.0, EventualBG = 100.0, Timestamp = "2023-11-14T12:00:00Z"
                 },
                 Enacted = new OpenApsEnacted
                 {
@@ -838,8 +834,7 @@ public class DeviceStatusDecomposerTests : IDisposable
                 Cob = 45.0,
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 120.0,
-                    EventualBG = 100.0,
+                    Bg = 120.0, EventualBG = 100.0,
                     COB = 30.0, // different value in suggested
                     Timestamp = "2023-11-14T12:00:00Z"
                 }
@@ -868,8 +863,7 @@ public class DeviceStatusDecomposerTests : IDisposable
                 Cob = null, // top-level null
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 120.0,
-                    EventualBG = 100.0,
+                    Bg = 120.0, EventualBG = 100.0,
                     COB = 35.0,
                     Timestamp = "2023-11-14T12:00:00Z"
                 }
@@ -899,8 +893,7 @@ public class DeviceStatusDecomposerTests : IDisposable
                 Iob = new OpenApsIobData { Iob = 1.0 },
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 100.0,
-                    EventualBG = 95.0,
+                    Bg = 100.0, EventualBG = 95.0,
                     Timestamp = "2023-11-14T12:00:00Z"
                     // No PredBGs
                 }
@@ -929,8 +922,7 @@ public class DeviceStatusDecomposerTests : IDisposable
             {
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 100.0,
-                    EventualBG = 95.0,
+                    Bg = 100.0, EventualBG = 95.0,
                     Timestamp = "not-a-timestamp"
                 }
             }
@@ -954,8 +946,7 @@ public class DeviceStatusDecomposerTests : IDisposable
             {
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 100.0,
-                    EventualBG = 95.0,
+                    Bg = 100.0, EventualBG = 95.0,
                     Timestamp = null
                 }
             }
@@ -980,12 +971,8 @@ public class DeviceStatusDecomposerTests : IDisposable
         {
             Suggested = new OpenApsSuggested
             {
-                Bg = 259.0,
-                EventualBG = 210.0,
-                TargetBG = 110.0,
-                COB = 12.0,
-                InsulinReq = 1.2,
-                SensitivityRatio = 1.3,
+                Bg = 259.0, EventualBG = 210.0, TargetBG = 110.0, COB = 12.0,
+                InsulinReq = 1.2, SensitivityRatio = 1.3,
                 Timestamp = suggestedTimestamp,
                 PredBGs = new OpenApsPredBGs
                 {
@@ -998,15 +985,9 @@ public class DeviceStatusDecomposerTests : IDisposable
             Enacted = new OpenApsEnacted
             {
                 Received = true,
-                Rate = 2.4,
-                Duration = 30,
-                Smb = 0.4,
-                Bg = 227.0,
-                EventualBG = 180.0,
-                TargetBG = 100.0,
-                COB = 20.0,
-                InsulinReq = 0.6,
-                SensitivityRatio = 1.1,
+                Rate = 2.4, Duration = 30, Smb = 0.4,
+                Bg = 227.0, EventualBG = 180.0, TargetBG = 100.0, COB = 20.0,
+                InsulinReq = 0.6, SensitivityRatio = 1.1,
                 Timestamp = enactedTimestamp,
                 PredBGs = new OpenApsPredBGs
                 {
@@ -1357,9 +1338,7 @@ public class DeviceStatusDecomposerTests : IDisposable
                 Iob = new OpenApsIobData { Iob = 2.0 },
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 130.0,
-                    EventualBG = 110.0,
-                    Timestamp = "2023-11-14T12:00:00Z"
+                    Bg = 130.0, EventualBG = 110.0, Timestamp = "2023-11-14T12:00:00Z"
                 }
             },
             Loop = new LoopStatus
@@ -1693,9 +1672,7 @@ public class DeviceStatusDecomposerTests : IDisposable
                 Iob = new OpenApsIobData { Iob = 2.0 },
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 120.0,
-                    EventualBG = 100.0,
-                    Timestamp = "2023-11-14T12:00:00Z"
+                    Bg = 120.0, EventualBG = 100.0, Timestamp = "2023-11-14T12:00:00Z"
                 }
             }
         };
@@ -1719,9 +1696,7 @@ public class DeviceStatusDecomposerTests : IDisposable
             {
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 100.0,
-                    EventualBG = 95.0,
-                    Timestamp = "2023-11-14T12:00:00Z"
+                    Bg = 100.0, EventualBG = 95.0, Timestamp = "2023-11-14T12:00:00Z"
                 }
             }
         };
@@ -1752,9 +1727,7 @@ public class DeviceStatusDecomposerTests : IDisposable
                 Iob = new OpenApsIobData { Iob = 2.0 },
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 110.0,
-                    EventualBG = 100.0,
-                    Timestamp = "2023-11-14T12:00:00Z"
+                    Bg = 110.0, EventualBG = 100.0, Timestamp = "2023-11-14T12:00:00Z"
                 }
             },
             Pump = new PumpStatus { Reservoir = 100.0, Battery = new PumpBattery { Percent = 90 } },
@@ -1787,9 +1760,7 @@ public class DeviceStatusDecomposerTests : IDisposable
                 Iob = new OpenApsIobData { Iob = 1.5 },
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 100.0,
-                    EventualBG = 95.0,
-                    Timestamp = "2023-11-14T12:00:00Z"
+                    Bg = 100.0, EventualBG = 95.0, Timestamp = "2023-11-14T12:00:00Z"
                 }
             },
             Pump = new PumpStatus { Reservoir = 80.0 },
@@ -3418,9 +3389,7 @@ public class DeviceStatusDecomposerTests : IDisposable
                 Iob = new OpenApsIobData { Iob = 2.0 },
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 110.0,
-                    EventualBG = 100.0,
-                    Timestamp = "2023-11-14T12:00:00Z"
+                    Bg = 110.0, EventualBG = 100.0, Timestamp = "2023-11-14T12:00:00Z"
                 }
             },
             Pump = new PumpStatus
@@ -3453,9 +3422,7 @@ public class DeviceStatusDecomposerTests : IDisposable
                 Iob = new OpenApsIobData { Iob = 1.5 },
                 Suggested = new OpenApsSuggested
                 {
-                    Bg = 120.0,
-                    EventualBG = 100.0,
-                    Timestamp = "2023-11-14T12:00:00Z"
+                    Bg = 120.0, EventualBG = 100.0, Timestamp = "2023-11-14T12:00:00Z"
                 }
             }
         };
@@ -3742,22 +3709,12 @@ public class DeviceStatusDecomposerTests : IDisposable
     {
         var suggested = new OpenApsSuggested
         {
-            Bg = 120,
-            EventualBG = 95,
-            Reason = "COB: 0, Dev: -3",
-            Timestamp = "2023-11-14T12:00:00Z",
-            PredBGs = Curves(120),
+            Bg = 120, EventualBG = 95, Reason = "COB: 0, Dev: -3", Timestamp = "2023-11-14T12:00:00Z", PredBGs = Curves(120),
         };
         var enacted = new OpenApsEnacted
         {
-            Bg = 120,
-            EventualBG = 95,
-            Reason = "COB: 0, Dev: -3",
-            Timestamp = "2023-11-14T12:00:00Z",
-            PredBGs = Curves(120),
-            Rate = 0.8,
-            Duration = 30,
-            Received = true,
+            Bg = 120, EventualBG = 95, Reason = "COB: 0, Dev: -3", Timestamp = "2023-11-14T12:00:00Z", PredBGs = Curves(120),
+            Rate = 0.8, Duration = 30, Received = true,
         };
         var ds = new DeviceStatus
         {
@@ -3786,12 +3743,7 @@ public class DeviceStatusDecomposerTests : IDisposable
         var suggested = new OpenApsSuggested { Bg = 118, Timestamp = "2023-11-14T12:05:00Z", PredBGs = Curves(118) };
         var enacted = new OpenApsEnacted
         {
-            Bg = 120,
-            Timestamp = "2023-11-14T12:00:00Z",
-            PredBGs = Curves(120),
-            Rate = 0.8,
-            Duration = 30,
-            Received = true,
+            Bg = 120, Timestamp = "2023-11-14T12:00:00Z", PredBGs = Curves(120), Rate = 0.8, Duration = 30, Received = true,
         };
         var ds = new DeviceStatus
         {
@@ -3818,12 +3770,7 @@ public class DeviceStatusDecomposerTests : IDisposable
         var suggested = new OpenApsSuggested { Bg = 91, Timestamp = "2023-11-14T12:00:00Z" };
         var enacted = new OpenApsEnacted
         {
-            Bg = 91,
-            Timestamp = "2023-11-14T12:00:00Z",
-            PredBGs = Curves(91),
-            Rate = 0.6,
-            Duration = 30,
-            Received = true,
+            Bg = 91, Timestamp = "2023-11-14T12:00:00Z", PredBGs = Curves(91), Rate = 0.6, Duration = 30, Received = true,
         };
         var ds = new DeviceStatus
         {
