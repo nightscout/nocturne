@@ -9,6 +9,7 @@ using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
@@ -1236,6 +1237,27 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
 
         _context.ChangeTracker.Clear();
         (await _context.CarbIntakes.AsNoTracking().SingleAsync()).Id.Should().Be(held);
+    }
+
+    /// <summary>The sync that comes after the split sends the carbs under the key the connector stored them under.</summary>
+    [Fact]
+    public async Task Meal_carbs_keyed_apart_that_a_persons_split_of_the_meal_replaces_are_not_stored_again_by_their_connector()
+    {
+        _context.AttributedTo(_audit);
+        await SeedKeyedApartMealAsync("meal-keyed", "meal-keyed-carbs");
+        var splitCarbs = Carbs(PreBolusSplit.CarbsId("meal-keyed"), "loop");
+        splitCarbs.PreBolusMealId = "meal-keyed";
+        await Decomposer().DecomposeBatchAsync([InsulinAlone("meal-keyed"), splitCarbs], WriteOrigin.Live);
+        _context.ChangeTracker.Clear();
+
+        var connector = SystemAuditContext.ForService("connector:loop");
+        _context.AttributedTo(connector);
+        await TreatmentDecomposerDoubles.Stored(_factory, _dedup, connector, stateSpans: _stateSpans.Object)
+            .DecomposeBatchAsync([Carbs("meal-keyed-carbs", "loop")], WriteOrigin.Live);
+
+        _context.ChangeTracker.Clear();
+        (await _context.CarbIntakes.AsNoTracking().Select(c => new { c.LegacyId, c.Carbs }).ToListAsync())
+            .Should().Equal(new { LegacyId = splitCarbs.Id, Carbs = 40.0 });
     }
 
     [Fact]

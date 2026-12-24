@@ -158,6 +158,18 @@ public class NightscoutTreatmentReconcileTests
         harness.State.Vendor.Should().NotContainKey("KeptDoses").And.NotContainKey("KeptDosesLookedUpThrough");
     }
 
+    /// <summary>The row is older than any window reaches, so forgotten it would keep its dose for good.</summary>
+    [Fact]
+    public async Task A_kept_dose_is_remembered_while_its_document_is_recent_however_old_its_row_is()
+    {
+        var harness = WithKeptDoses(1);
+        harness.KnownKeptStoredAt = Now.AddDays(-8);
+
+        await harness.SyncAsync();
+
+        harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([KeptId(1)]);
+    }
+
     /// <summary>The write renames the treatment as the store does, so its kept dose is known only by the id it is stored under.</summary>
     [Fact]
     public async Task The_sync_that_writes_a_document_records_the_dose_it_keeps_and_so_does_the_next()
@@ -503,12 +515,15 @@ public class NightscoutTreatmentReconcileTests
         harness.Deleted.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task A_full_reconcile_runs_once_an_hour_has_passed_and_is_recorded()
+    /// <summary>A future date comes from a server clock that ran ahead, which must not stop the reconciles after it.</summary>
+    [Theory]
+    [InlineData(-61)]
+    [InlineData(30 * 24 * 60)]
+    public async Task A_full_reconcile_runs_and_is_recorded_when_the_last_was_over_an_hour_ago_or_is_dated_in_the_future(int lastMinutesFromNow)
     {
         var harness = new Harness
         {
-            LastFullReconcile = Now.UtcDateTime.AddMinutes(-61),
+            LastFullReconcile = Now.UtcDateTime.AddMinutes(lastMinutesFromNow),
             Upstream = [Trio(MongoIdA, TrioKept, Now.AddMinutes(-30))],
         };
 
@@ -768,8 +783,11 @@ public class NightscoutTreatmentReconcileTests
         /// <summary>Whether a lookup by id with no time bound serves a treatment, whichever id it names.</summary>
         public bool LookupIgnoresFilter { get; init; }
 
-        /// <summary>The ids of the kept doses an earlier sync recorded, stored 30 hours ago.</summary>
+        /// <summary>The ids of the kept doses an earlier sync recorded.</summary>
         public IReadOnlyList<string> KnownKept { get; set; } = [];
+
+        /// <summary>When the rows of <see cref="KnownKept"/> were stored; 30 hours ago when null.</summary>
+        public DateTimeOffset? KnownKeptStoredAt { get; set; }
 
         /// <summary>The ids stored with a kept dose, 30 hours ago.</summary>
         public HashSet<string> KeepsDose { get; init; } = [];
@@ -819,7 +837,7 @@ public class NightscoutTreatmentReconcileTests
                 {
                     Id = id,
                     SourceId = id,
-                    StoredAt = At.UtcDateTime.AddHours(-30),
+                    StoredAt = (KnownKeptStoredAt ?? At.AddHours(-30)).UtcDateTime,
                     DocumentAt = At.UtcDateTime.AddMinutes(-40),
                 }))!;
             }
