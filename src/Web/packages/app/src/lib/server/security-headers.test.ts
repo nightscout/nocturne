@@ -179,6 +179,24 @@ describe("Content-Security-Policy", () => {
   });
 });
 
+describe("CONTENT_SECURITY_POLICY_REPORT_ONLY", () => {
+  it("is on only for the exact value true", async () => {
+    const { variables } = await import("../../env");
+    const parse = variables.CONTENT_SECURITY_POLICY_REPORT_ONLY.schema["~standard"].validate;
+
+    for (const [value, on] of [
+      [undefined, false],
+      ["", false],
+      ["false", false],
+      ["1", false],
+      ["TRUE", false],
+      ["true", true],
+    ] as const) {
+      expect(await parse(value)).toEqual({ value: on });
+    }
+  });
+});
+
 describe("zod under the policy", () => {
   const APP = fileURLToPath(new URL("../../..", import.meta.url));
 
