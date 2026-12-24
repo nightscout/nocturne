@@ -89,6 +89,7 @@ internal sealed partial class LoopAnalysisService
             DeviceReadings.Of(apsPoints, await pumpTask),
             series.FirstTick, series.LastTick, now, series.IntervalMs, ct);
 
+        var visibleFrom = filter.HistoryVisibleFrom?.ToMills();
         var inputs = new DailyProfileInputs
         {
             Zone = zone,
@@ -97,11 +98,11 @@ internal sealed partial class LoopAnalysisService
             Carbs = [.. carbs.Where(c => c.Mills >= from && c.Mills < to).Select(c => new CarbEvent(c.Mills, c.Carbs, c.CorrelationId))],
             IobCob = iobCob,
             IobCobIntervalMs = TickMs,
-            HistoryVisibleFrom = filter.HistoryVisibleFrom is { } edge ? edge.ToMills() : null,
+            HistoryVisibleFrom = visibleFrom,
             LongestDiaMs = IobCobSeries.LongestDiaMs(
                 common.Boluses.Where(b => b.Insulin > 0).Select(b => b.InsulinContext)
                     .Concat(common.TempBasals.Select(t => t.InsulinContext)),
-                delivery.Timeline, series.FirstTick, series.LastTick),
+                delivery.Timeline, Math.Max(series.FirstTick, visibleFrom ?? series.FirstTick), series.LastTick),
             CalculatedIobCobTime = DailyProfileCalculator.CalculableIobCobTime(
                 delivery.Evidence,
                 [.. common.Boluses.Where(b => b.Insulin > 0)

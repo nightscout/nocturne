@@ -52,12 +52,12 @@ public sealed record IobCobSeriesWindow(long FirstTick, long LastTick, long Inte
     public const int MinimumTreatmentLimit = 12_000;
 
     /// <summary>
-    /// The most boluses, and the most carb intakes, a read takes: at least one for each minute read, which is
-    /// what a loop that doses on every reading of a one-minute sensor gives. A read that meets its limit loses
+    /// The most boluses, and the most carb intakes, a read takes: at least two for each minute read, which leaves
+    /// room beside a loop that doses on every reading of a one-minute sensor. A read that meets its limit loses
     /// treatments, and insulin on board is then too low where they are missing.
     /// </summary>
     public int TreatmentLimit =>
-        (int)Math.Clamp((ReadEnd - InsulinReadStart) / LocalSlotBinning.MinuteMs + 1, MinimumTreatmentLimit, int.MaxValue);
+        (int)Math.Clamp(2 * (ReadEnd - InsulinReadStart) / LocalSlotBinning.MinuteMs, MinimumTreatmentLimit, int.MaxValue);
 
     /// <summary>
     /// Where APS and pump snapshots are read from: <see cref="DeviceReportedValues.RecencyThresholdMs"/>

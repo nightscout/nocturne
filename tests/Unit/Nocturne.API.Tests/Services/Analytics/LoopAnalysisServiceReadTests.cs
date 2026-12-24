@@ -45,6 +45,7 @@ public class LoopAnalysisServiceReadTests
     private readonly List<StateSpan> _loopSuspensions = [];
     private readonly List<long> _timelineStarts = [];
     private double _dia = 5.0;
+    private double? _diaBeforeFrom;
     private readonly Mock<ISleepSessionRepository> _sleep = new();
     private readonly Mock<IDeviceEventRepository> _deviceEvents = new();
     private readonly Mock<IStatisticsService> _statistics = new();
@@ -105,9 +106,8 @@ public class LoopAnalysisServiceReadTests
             .Setup(t => t.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .Callback((long from, long _, string? _, CancellationToken _) => _timelineStarts.Add(from))
             .ReturnsAsync(new TherapyTimeline([
-                new TherapySegment(0, long.MaxValue,
-                    new TherapySnapshot(_dia, 30.0,
-                        null, null, 0, null, null)),
+                new TherapySegment(0, From.ToMills(), new TherapySnapshot(_diaBeforeFrom ?? _dia, 30.0, null, null, 0, null, null)),
+                new TherapySegment(From.ToMills(), long.MaxValue, new TherapySnapshot(_dia, 30.0, null, null, 0, null, null)),
             ]));
 
         return new LoopAnalysisService(
@@ -326,26 +326,36 @@ public class LoopAnalysisServiceReadTests
     public async Task DailyProfile_CountsABolusWithALongDia_ForAllOfIt_AndWaitsAsLongForHiddenOnes(double settingsDia, double? ownDia)
     {
         _dia = settingsDia;
-        Bolus Dose(int hour) => new()
-        {
-            Timestamp = From.AddHours(hour),
-            Insulin = 10,
-            InsulinContext = ownDia is { } dia ? new TreatmentInsulinContext { Dia = dia } : null,
-        };
-        async Task<List<int>> HoursWithIob(DateTime? visibleFrom, params int[] doseHours)
-        {
-            _boluses
-                .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
-                    It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
-                    It.IsAny<CancellationToken>()))
-                .ReturnsAsync([.. doseHours.Select(Dose)]);
-            var profile = await Service().GetDailyProfileAsync(
-                new LoopAnalysisFilter { From = From, To = To, Now = To, HistoryVisibleFrom = visibleFrom }, Utc);
-            return [.. profile.Primary.Slots.Where(s => s.MinuteOfDay % 60 == 0 && s.Iob is not null).Select(s => s.MinuteOfDay / 60)];
-        }
 
-        (await HoursWithIob(null, 2)).Should().Equal(Enumerable.Range(2, 10));
-        (await HoursWithIob(From, 2, 9)).Should().Equal(Enumerable.Range(10, 9), "a dose just before the edge acts for 10 hours after it");
+        (await HoursWithIob(From, null, ownDia, 2)).Should().Equal(Enumerable.Range(2, 10));
+        (await HoursWithIob(From, From, ownDia, 2, 9)).Should().Equal(
+            Enumerable.Range(10, 9), "a dose just before the edge acts for 10 hours after it");
+    }
+
+    [Fact]
+    public async Task DailyProfile_ReadFromBeforeTheVisibleEdge_WaitsForTheDiaInForceSinceIt()
+    {
+        _diaBeforeFrom = 20;
+
+        (await HoursWithIob(From.AddDays(-1), From, null, 2, 9)).Should().Equal(Enumerable.Range(8, 9));
+    }
+
+    /// <summary>The hours of the day at which the daily profile has an insulin on board, after a bolus at each of <paramref name="doseHours"/>.</summary>
+    private async Task<List<int>> HoursWithIob(DateTime from, DateTime? visibleFrom, double? ownDia, params int[] doseHours)
+    {
+        _boluses
+            .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. doseHours.Select(hour => new Bolus
+            {
+                Timestamp = From.AddHours(hour),
+                Insulin = 10,
+                InsulinContext = ownDia is { } dia ? new TreatmentInsulinContext { Dia = dia } : null,
+            })]);
+        var profile = await Service().GetDailyProfileAsync(
+            new LoopAnalysisFilter { From = from, To = To, Now = To, HistoryVisibleFrom = visibleFrom }, Utc);
+        return [.. profile.Primary.Slots.Where(s => s.MinuteOfDay % 60 == 0 && s.Iob is not null).Select(s => s.MinuteOfDay / 60)];
     }
 
     [Fact]
