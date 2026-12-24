@@ -252,9 +252,38 @@ describe("POST /api/otel/errors", () => {
         "csp.blocked_uri": "inline",
         "csp.violated_directive": "script-src-elem",
         "csp.effective_directive": "script-src-elem",
+        "csp.page_area": "reports",
         "csp.source_kind": "",
       });
       expect(setStatus).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["https://acme.nocturne.run/", "home"],
+      ["https://acme.nocturne.run/clock/f4ce1d?embed=1", "clock"],
+      ["https://acme.nocturne.run/guest/ABCD", "guest"],
+      ["https://acme.nocturne.run/ABCD", "other"],
+      ["about", ""],
+    ])("names the area of the page %s as %j and nothing else of it", async (uri, area) => {
+      await post(cspRequest({ "document-uri": uri, "blocked-uri": "eval" }));
+
+      expect(attributes()["csp.page_area"]).toBe(area);
+      expect(JSON.stringify(attributes())).not.toMatch(/f4ce1d|ABCD|acme/);
+    });
+
+    it("knows the area of every page", async () => {
+      const pages = Object.keys(import.meta.glob("/src/routes/**/+page*.svelte"))
+        .map((path) => path.replace("/src/routes", "").replace(/\/\([^)]+\)/g, ""))
+        .map((path) => path.split("/")[1])
+        // The wrapped host shows this one, and sends no report.
+        .filter((segment) => !segment.startsWith("+page") && segment !== "wrapped-link");
+      expect(pages.length).toBeGreaterThan(50);
+
+      for (const segment of new Set(pages)) {
+        startSpan.mockClear();
+        await post(cspRequest({ "document-uri": `https://acme.nocturne.run/${segment}/x` }));
+        expect(attributes()["csp.page_area"]).toBe(segment);
+      }
     });
 
     it.each([
