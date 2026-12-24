@@ -1721,6 +1721,10 @@ public class SettingsEvidenceCalculatorTests
 
         Isf(range, SettingsEvidenceBlock.Midday).N.Should().Be(7);
         BasalBlock(range, 20).N.Should().Be(6, "glucose was still climbing, and nothing read it after 20:00");
+
+        var stopped = Corrections();
+        stopped.Reading = t => t <= stopped.At(6, 18);
+        Isf(stopped.Run(), SettingsEvidenceBlock.Midday).N.Should().Be(7, "the last reading ends the last correction's window");
     }
 
     [Fact]

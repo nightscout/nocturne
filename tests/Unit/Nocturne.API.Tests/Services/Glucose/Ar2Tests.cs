@@ -235,4 +235,57 @@ public class Ar2Tests
         // Assert
         Assert.True(result);
     }
+
+    /// <summary>An average loss over 0.05 warns and over 0.1 is urgent.</summary>
+    [Theory]
+    [InlineData(170, 150, "warn", "high")]
+    [InlineData(230, 210, "urgent", "high")]
+    [InlineData(75, 85, "warn", "low")]
+    [InlineData(65, 72, "urgent", "low")]
+    public async Task AForecastFarFromTarget_NamesItsLevelAndItsDirection(double now, double fiveMinutesAgo, string level, string eventName)
+    {
+        var forecast = await ForecastAsync(now, fiveMinutesAgo, new Dictionary<string, object>());
+
+        Assert.Equal((level, eventName), (forecast.Level, forecast.EventName));
+    }
+
+    [Theory]
+    [InlineData(230, 210, "alarmHigh")]
+    [InlineData(65, 72, "alarmLow")]
+    public async Task AnAlarmTurnedOff_NamesNoDirection(double now, double fiveMinutesAgo, string setting)
+    {
+        var forecast = await ForecastAsync(now, fiveMinutesAgo, new Dictionary<string, object> { [setting] = false });
+
+        Assert.Null(forecast.EventName);
+    }
+
+    [Theory]
+    [InlineData(212, null)]
+    [InlineData(211, "high")]
+    public async Task TheDirection_IsReadOffTheValueInTwentyMinutes(int targetTop, string? eventName)
+    {
+        // 170 after 150 gives 186, 198, 206 and 212.
+        var forecast = await ForecastAsync(170, 150, new Dictionary<string, object> { ["bgTargetTop"] = targetTop });
+
+        Assert.Equal(eventName, forecast.EventName);
+    }
+
+    [Fact]
+    public async Task ThePredictedPoints_AreFiveMinutesApart_AfterTheReading()
+    {
+        var forecast = await ForecastAsync(120, 118, new Dictionary<string, object>());
+
+        // Nightscout draws each point two seconds late, so it does not cover a reading.
+        Assert.Equal(Enumerable.Range(1, 6).Select(i => Reading + i * 300_000L + 2000), forecast.Forecast!.Predicted.Select(p => p.Mills));
+    }
+
+    private const long Reading = 1_795_013_482_087;
+
+    private Task<Ar2Properties> ForecastAsync(double now, double fiveMinutesAgo, Dictionary<string, object> settings) =>
+        _ar2Service.CalculateForecastAsync(
+            new DData(),
+            new Dictionary<string, object> { ["mean"] = now, ["mills"] = Reading },
+            new Dictionary<string, object> { ["mean5MinsAgo"] = fiveMinutesAgo },
+            settings,
+            CancellationToken.None);
 }
