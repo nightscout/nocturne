@@ -259,17 +259,7 @@ internal static class ActiveSchedule
             entries,
             adjustment,
             e => ScheduleEntryTime.SecondsOf(e.TimeAsSeconds, e.Time),
-            (e, start) => new TargetRangeEntry
-            {
-                Time = TimeSpan.FromSeconds(start).ToString(),
-                TimeAsSeconds = start,
-                Low = e.Low,
-                High = e.High,
-                VeryLow = e.VeryLow,
-                TightLow = e.TightLow,
-                TightHigh = e.TightHigh,
-                VeryHigh = e.VeryHigh,
-            });
+            (e, start) => e.StartingAt(start));
 
     /// <summary>
     /// The timezone a schedule is read in at <paramref name="mills"/>, by <see cref="ScheduleTimeHelper.TimezoneOf"/>'s

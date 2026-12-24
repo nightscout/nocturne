@@ -49,4 +49,18 @@ public class TargetRangeEntry
     /// Stored inside <c>entries_json</c>; null defaults to <c>250</c>.
     /// </summary>
     public short? VeryHigh { get; set; }
+
+    /// <inheritdoc cref="ScheduleEntry.StartingAt"/>
+    public TargetRangeEntry StartingAt(int seconds) =>
+        new()
+        {
+            Time = ScheduleEntryTime.Written(seconds),
+            TimeAsSeconds = seconds,
+            Low = Low,
+            High = High,
+            VeryLow = VeryLow,
+            TightLow = TightLow,
+            TightHigh = TightHigh,
+            VeryHigh = VeryHigh,
+        };
 }

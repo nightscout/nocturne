@@ -19,4 +19,8 @@ public class ScheduleEntry
     /// Time converted to seconds since midnight for faster lookups
     /// </summary>
     public int? TimeAsSeconds { get; set; }
+
+    /// <summary>A copy of this entry that starts at <paramref name="seconds"/> of the day.</summary>
+    public ScheduleEntry StartingAt(int seconds) =>
+        new() { Time = ScheduleEntryTime.Written(seconds), TimeAsSeconds = seconds, Value = Value };
 }
