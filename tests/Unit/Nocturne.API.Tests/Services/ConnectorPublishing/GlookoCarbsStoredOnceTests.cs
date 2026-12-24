@@ -373,6 +373,16 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_meal_in_the_margin_does_not_keep_the_graph_carbs_of_the_window_out()
+    {
+        _otherSeries = $$$""",{"x":{{{NoonX + 7200}}},"yOrig":15}""";
+
+        (await SyncAsync(Lunch, from: Noon.AddMinutes(20))).CarbsLeftOut.Should().Be(0);
+
+        (await LiveAsync()).Should().ContainSingle().Which.Carbs.Should().Be(15);
+    }
+
+    [Fact]
     public async Task A_meal_whose_bolus_lies_before_the_window_is_not_stored_beside_it()
     {
         WithBolusCarbs(-10, 60);

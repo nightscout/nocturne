@@ -1133,10 +1133,12 @@ public class GlookoConnectorService
         var graphCarbs = GlookoGraphCarbs.Sort(
             graphPoints, [.. historyMeals.Select(meal => meal.Carbs)],
             [.. v3BolusCarbIntakes.Where(carbs => !bolusesOfMeals.Contains(carbs.LegacyId!))], windowFrom, windowTo);
+        var graphStored = historyMeals.All(meal => mealBoluses.InTheMargin.Contains(meal.Carbs.LegacyId!));
         List<CarbIntake> allCarbs =
         [
             .. v3BolusCarbIntakes,
-            .. historyMeals.Count > 0 ? historyMeals.Select(meal => meal.Carbs) : graphCarbs.Alone,
+            .. historyMeals.Select(meal => meal.Carbs),
+            .. graphStored ? graphCarbs.Alone : [],
         ];
         if (v3Histories is not null && activeTypes.Contains(SyncDataType.CarbIntake))
             CountMealsWithoutCarbs(result, GlookoV4TreatmentMapper.MealsWithoutCarbs(v3Histories, v3Data));
@@ -1215,7 +1217,7 @@ public class GlookoConnectorService
 
         // Last, so a store that cannot be read for a count does not hold back what the window holds.
         if (activeTypes.Contains(SyncDataType.CarbIntake))
-            await CountGraphCarbsAsync(result, graphCarbs, aloneStored: historyMeals.Count == 0, cancellationToken);
+            await CountGraphCarbsAsync(result, graphCarbs, aloneStored: graphStored, cancellationToken);
 
         return true;
     }
