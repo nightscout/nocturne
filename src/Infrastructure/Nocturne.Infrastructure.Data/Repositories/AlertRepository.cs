@@ -1245,7 +1245,7 @@ public class AlertRepository : IAlertRepository
                 InstanceId = i.Id,
                 AlertRuleId = i.AlertExcursion!.AlertRuleId,
                 Dispatched = i.AlertExcursion.OpenedOwedAt == null
-                             && (i.SuppressionReason != null || context.AlertDeliveries.Any(d => d.AlertInstanceId == i.Id)),
+                             && context.AlertDeliveries.Any(d => d.AlertInstanceId == i.Id),
                 OpenedOwedAt = i.AlertExcursion.OpenedOwedAt,
                 StartedAt = i.AlertExcursion.StartedAt,
                 HeldSince = i.AlertExcursion.HeldSince,

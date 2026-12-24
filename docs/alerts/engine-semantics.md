@@ -1934,9 +1934,9 @@ overrun: the state got an end, or a later one started. While it stands and owes 
 fact is `state_spans` is not sent the `held` notice, as for the forecast above, nor is one that waits for
 both causes while both notices stand. A hold that closes an open alert is always sent `held_closed`.
 
-An `open_state` notice that a Do Not Disturb scope covers stays owed: each sweep asks the gate again, and
-sends the notice once no scope covers it, if it still stands then. Any other notice about a rule that a
-scope covers is recorded and not sent later.
+A notice about a rule that a Do Not Disturb scope covers stays owed, whatever its kind: each sweep asks the
+gate again, and sends the notice on all its channels once no scope covers it. One that is taken back before
+that is never sent.
 
 **A rule the host cannot read.** A stored rule whose condition type, severity or scope class names
 no member is not evaluated at all, so no evaluation, auto-resolve or hysteresis close (§6.1) moves

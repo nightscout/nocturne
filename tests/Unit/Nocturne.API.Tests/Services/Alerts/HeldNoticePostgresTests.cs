@@ -95,7 +95,8 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
     /// notice's instances as the real close does.
     /// </summary>
     private Sent Process(
-        Guid tenant, Guid rule, Mock<IAlertDeliveryService>? delivery = null, AlertRepository? repository = null)
+        Guid tenant, Guid rule, Mock<IAlertDeliveryService>? delivery = null, AlertRepository? repository = null,
+        bool doNotDisturb = false)
     {
         delivery ??= new Mock<IAlertDeliveryService>();
         var rules = new Mock<IAlertRuleRepository>();
@@ -104,7 +105,11 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
                 ids.ToDictionary(id => id, IReadOnlyList<AlertRuleChannelSnapshot> (_) => []));
         var enricher = new Mock<ISensorContextEnricher>();
         enricher.Setup(e => e.EnrichAsync(It.IsAny<SensorContext>(), It.IsAny<IEnumerable<AlertRuleSnapshot>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SensorContext { LatestValue = null, LatestTimestamp = null, TrendRate = null, LastReadingAt = null });
+            .ReturnsAsync(new SensorContext
+            {
+                LatestValue = null, LatestTimestamp = null, TrendRate = null, LastReadingAt = null,
+                ActiveDndScopes = doNotDisturb ? new HashSet<DndScope> { DndScope.All } : new HashSet<DndScope>(),
+            });
         var resolution = new Mock<IExcursionResolutionHandler>();
         resolution
             .Setup(h => h.HandleClosedAsync(It.IsAny<ExcursionTransition>(), tenant, It.IsAny<CancellationToken>()))
@@ -529,5 +534,28 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
         await Process(tenant, rule).Notice.CheckAsync([Snapshot(tenant, rule)], CancellationToken.None);
 
         (await Instance(tenant).GetStandingHeldNoticesAsync(rule, CancellationToken.None)).Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_held_notice_waits_for_do_not_disturb_to_end_and_is_sent_only_if_the_hold_goes_on(bool goesOn)
+    {
+        var (tenant, rule) = await SeedAsync();
+        var delivery = Delivering(tenant);
+        AlertRuleSnapshot[] rules = [Snapshot(tenant, rule) with { Severity = AlertRuleSeverity.Warning }];
+
+        await Process(tenant, rule, delivery, doNotDisturb: true).Notice.CheckAsync(rules, CancellationToken.None);
+        VerifySent(delivery, Times.Never());
+        if (!goesOn)
+        {
+            await using var db = Context(tenant);
+            await db.AlertTrackerState.ExecuteUpdateAsync(s => s
+                .SetProperty(t => t.HeldSince, (DateTime?)null).SetProperty(t => t.HeldFacts, (string?)null));
+        }
+        await Process(tenant, rule, delivery).Notice.CheckAsync(rules, CancellationToken.None);
+        await Process(tenant, rule, delivery).Notice.CheckAsync(rules, CancellationToken.None);
+
+        VerifySent(delivery, goesOn ? Times.Once() : Times.Never());
     }
 }
