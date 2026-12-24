@@ -70,7 +70,7 @@ public interface ICalibrationRepository : ILegacyKeyedRepository<Calibration>, I
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteByTimeRangeAsync(DateTime? from, DateTime? to, WriteOrigin origin, CancellationToken ct = default);
 
-    /// <summary>Soft-deletes every <see cref="Calibration"/> record whose time is one of <paramref name="instants"/>.</summary>
+    /// <summary>Soft-deletes every <see cref="Calibration"/> record whose time is one of <paramref name="instants"/>, at least one.</summary>
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteAtInstantsAsync(IReadOnlyCollection<DateTime> instants, WriteOrigin origin, CancellationToken ct = default);
 }

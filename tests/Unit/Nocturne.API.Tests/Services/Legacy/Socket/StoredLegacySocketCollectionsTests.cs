@@ -165,6 +165,20 @@ public class StoredLegacySocketCollectionsTests
         saved()!.Type.Should().Be(type);
     }
 
+    [Theory]
+    [InlineData("cal", """{"type":"mbg","mbg":120}""", null)]
+    [InlineData("cal", """{"type":"mbg","isCalibration":true}""", true)]
+    [InlineData("cal", """{"slope":900}""", true)]
+    [InlineData("mbg", """{"type":"mbg","mbg":120}""", true)]
+    public async Task A_cal_set_to_another_type_is_a_calibration_only_when_the_set_says_so(string storedType, string set, bool? expected)
+    {
+        var (collection, saved) = StoredEntry(new Entry { Id = "e1", Mills = 1780000000000, Type = storedType, IsCalibration = true });
+
+        await collection.ChangeAsync("e1", JsonNode.Parse(set)!.AsObject(), [], CancellationToken.None);
+
+        saved()!.IsCalibration.Should().Be(expected);
+    }
+
     [Fact]
     public async Task An_unset_of_a_foods_unit_reads_as_a_food_without_one()
     {

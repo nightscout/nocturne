@@ -96,6 +96,11 @@ public class AppReplayIntegrationTests : ApiIntegrationTestBase
         var read = (await GetAsync(client, "/api/v1/entries?find[type]=mbg")).AsArray().Should().ContainSingle().Subject!;
         read["isCalibration"]!.GetValue<bool>().Should().BeTrue();
         read["sensorMgdlAtPairing"]!.GetValue<double>().Should().Be(111.4);
+
+        reading["isCalibration"] = false;
+        (await client.PostAsJsonAsync("/api/v1/entries", new[] { reading })).StatusCode.Should().Be(HttpStatusCode.OK);
+        read = (await GetAsync(client, "/api/v1/entries?find[type]=mbg")).AsArray().Should().ContainSingle().Subject!;
+        read["isCalibration"]!.GetValue<bool>().Should().BeFalse();
     }
 
     [Fact]

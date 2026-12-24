@@ -75,7 +75,7 @@ public class MeterGlucoseRepository : V4RepositoryBase<MeterGlucose, MeterGlucos
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         return await AuditedSoftDeleteAndBroadcastAsync(
-            ctx, ctx.MeterGlucose.AtInstants(instants), $"timestamp in {instants.Count} instants",
+            ctx, ctx.MeterGlucose.AtInstants(instants), $"timestamp={instants.Count} instants, {instants.Min():O}..{instants.Max():O}",
             DuplicateDelete.PromoteSurvivor, origin, ct);
     }
 

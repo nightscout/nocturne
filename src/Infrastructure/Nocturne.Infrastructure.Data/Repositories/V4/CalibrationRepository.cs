@@ -74,7 +74,7 @@ public class CalibrationRepository : V4RepositoryBase<Calibration, CalibrationEn
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         return await AuditedSoftDeleteAndBroadcastAsync(
-            ctx, ctx.Calibrations.AtInstants(instants), $"timestamp in {instants.Count} instants",
+            ctx, ctx.Calibrations.AtInstants(instants), $"timestamp={instants.Count} instants, {instants.Min():O}..{instants.Max():O}",
             DuplicateDelete.PromoteSurvivor, origin, ct);
     }
 }
