@@ -427,8 +427,10 @@ and its `active_alerts` entry carries `delivered_at`: when it first reached
 somebody outside the app (engine-semantics.md §4). A host that omits the member
 reads `delivered` as false, so it holds no rule back. Additive, so
 `schema_version` stays 1, but an engine from before it reads the state as
-`unknown_value` and cannot evaluate the rule at all: a client with its own
-engine needs this version before its server stores such a rule.
+`unknown_value` and cannot evaluate the rule at all. So the server gives Prelude
+`firing` in its place, until the app sends `Nocturne-Alert-States: delivered`
+on its rule requests to say that its engine has this version and that its
+context carries `delivered_at`.
 
 ### State threading
 

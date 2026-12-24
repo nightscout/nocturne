@@ -1,5 +1,7 @@
 using Nocturne.API.Services.Alerts;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.API.Services.Notifications;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Devices;
@@ -33,6 +35,8 @@ public class NotificationV2ServiceTests
     private readonly Mock<IEngineAlarmRelay> _engineAlarms = new();
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 24, 3, 0, 0, TimeSpan.Zero));
     private readonly LegacyAlarmSnoozeStore _snoozes;
+    private readonly HeldAlarms _heldAlarms;
+    private readonly List<Guid> _tenantsSeen = [];
 
     public NotificationV2ServiceTests()
     {
@@ -40,6 +44,15 @@ public class NotificationV2ServiceTests
         _engineAlarms.Setup(e => e.SoundingAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _mockLogger = new Mock<ILogger<NotificationV2Service>>();
         _mockSignalRBroadcastService = new Mock<ISignalRBroadcastService>();
+        _heldAlarms = new HeldAlarms(
+            _snoozes,
+            new ServiceCollection()
+                .AddScoped<ITenantAccessor>(_ => new SettableTenantAccessor(onSet: t => _tenantsSeen.Add(t.TenantId)))
+                .AddScoped(_ => _mockSignalRBroadcastService.Object)
+                .BuildServiceProvider()
+                .GetRequiredService<IServiceScopeFactory>(),
+            _time,
+            Mock.Of<ILogger<HeldAlarms>>());
         _mockLoopService = new Mock<ILoopService>();
         _mockProfileProjection = new Mock<IProfileProjectionService>();
 
@@ -50,7 +63,7 @@ public class NotificationV2ServiceTests
             _mockLoopService.Object,
             _engineAlarms.Object,
             SettableTenantAccessor.Resolved(Tenant),
-            _snoozes,
+            _heldAlarms,
             _time
         );
     }
@@ -86,7 +99,7 @@ public class NotificationV2ServiceTests
             loopService,
             _engineAlarms.Object,
             SettableTenantAccessor.Resolved(Tenant),
-            _snoozes,
+            _heldAlarms,
             _time
         );
         return (service, apns);
@@ -109,7 +122,7 @@ public class NotificationV2ServiceTests
 
     #region Silenced alarms
 
-    private Task<NotificationV2Response> RaiseAsync(int level, string? group = "default", bool announcement = false, bool clear = false) =>
+    private Task<NotificationV2Response> RaiseAsync(int level, string? group = "default", bool announcement = false, bool clear = false, string title = "Alarm") =>
         _service.ProcessNotificationAsync(new NotificationBase
         {
             Title = "Alarm",
@@ -129,25 +142,70 @@ public class NotificationV2ServiceTests
     private int Alarms() => _mockSignalRBroadcastService.Invocations.Count(i =>
         i.Method.Name is nameof(ISignalRBroadcastService.BroadcastAlarmAsync) or nameof(ISignalRBroadcastService.BroadcastUrgentAlarmAsync));
 
+    private async Task<NotificationBase[]> SentWithinAsync(int count)
+    {
+        NotificationBase[] Sent() => [.. _mockSignalRBroadcastService.Invocations.ToArray()
+            .Where(i => i.Method.Name is nameof(ISignalRBroadcastService.BroadcastAlarmAsync) or nameof(ISignalRBroadcastService.BroadcastUrgentAlarmAsync))
+            .Select(i => (NotificationBase)i.Arguments[0])];
+        for (var i = 0; i < 100 && Sent().Length < count; i++)
+            await Task.Delay(20);
+        return Sent();
+    }
+
     [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    public async Task An_alarm_of_an_acked_level_and_group_is_held_back_until_the_silence_ends(int level)
+    [InlineData(1, nameof(ISignalRBroadcastService.BroadcastAlarmAsync))]
+    [InlineData(2, nameof(ISignalRBroadcastService.BroadcastUrgentAlarmAsync))]
+    public async Task The_newest_alarm_of_an_acked_level_and_group_is_sent_once_when_the_silence_ends(int level, string sentAs)
     {
         await AckAsync(level);
-        _time.Advance(TimeSpan.FromMinutes(30) - TimeSpan.FromSeconds(1));
+        _time.Advance(TimeSpan.FromMinutes(10));
+        await RaiseAsync(level, title: "older");
+        _time.Advance(TimeSpan.FromMinutes(5));
 
-        var held = await RaiseAsync(level);
+        var held = await RaiseAsync(level, title: "newer");
 
         held.Success.Should().BeTrue();
-        held.Message.Should().Contain("silenced");
+        held.Message.Should().Contain("held");
         System.Text.Json.JsonSerializer.Serialize(held.Data).Should().Contain("\"silenced_until\":\"2026-12-24T03:30:00");
+        _time.Advance(TimeSpan.FromMinutes(15) - TimeSpan.FromSeconds(1));
+        await Task.Delay(50);
         _mockSignalRBroadcastService.Invocations.Should().BeEmpty();
 
         _time.Advance(TimeSpan.FromSeconds(1));
-        await RaiseAsync(level);
 
-        Alarms().Should().Be(1);
+        (await SentWithinAsync(1)).Should().ContainSingle().Which.Title.Should().Be("newer");
+        _mockSignalRBroadcastService.Invocations.Single().Method.Name.Should().Be(sentAs);
+        _tenantsSeen.Should().Equal(Tenant);
+    }
+
+    [Theory]
+    [InlineData(0, "default", 0)]
+    [InlineData(1, "default", 1)]
+    [InlineData(2, "default", 0)]
+    [InlineData(0, "pump", 2)]
+    public async Task An_all_clear_drops_what_is_held_of_its_group_at_its_level_and_below(int level, string group, int sent)
+    {
+        await AckAsync(2);
+        await RaiseAsync(1);
+        await RaiseAsync(2);
+
+        await RaiseAsync(level, group, clear: true);
+        _time.Advance(TimeSpan.FromMinutes(30));
+
+        (await SentWithinAsync(Math.Max(sent, 1))).Should().HaveCount(sent);
+    }
+
+    [Fact]
+    public async Task An_alarm_raised_after_the_silence_goes_out_at_once_and_replaces_one_still_held()
+    {
+        _snoozes.TrySnooze(Tenant, 2, "default", 60_000);
+        await RaiseAsync(2, title: "held");
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await SentWithinAsync(1);
+
+        await RaiseAsync(2, title: "new");
+
+        (await SentWithinAsync(2)).Select(n => n.Title).Should().Equal("held", "new");
     }
 
     [Theory]
@@ -317,7 +375,7 @@ public class NotificationV2ServiceTests
             _mockLoopService.Object,
             _engineAlarms.Object,
             SettableTenantAccessor.Resolved(Tenant),
-            _snoozes,
+            _heldAlarms,
             new FakeTimeProvider(now)
         );
 

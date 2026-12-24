@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     /// <summary>
-    /// Has every Critical rule that waits while another alert is <c>firing</c> wait while it is <c>delivered</c>
+    /// Has every rule that Do Not Disturb does not silence, a Critical one or one that alerts during it, and that waits while another alert is <c>firing</c> wait while it is <c>delivered</c>
     /// (docs/alerts/engine-semantics.md §4), so an alert that Do Not Disturb muted no longer holds it back.
     /// </summary>
     /// <remarks>
@@ -24,8 +24,8 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// changes nothing.
     /// </para>
     /// </remarks>
-    [NotOverlapSafe("Rewrites the conditions of stored Critical alert rules to a state an older version cannot read. An older version still serving would skip those rules until it stops.")]
-    public partial class WaitForDeliveryInCriticalRules : Migration
+    [NotOverlapSafe("Rewrites the conditions of stored alert rules that alert during Do Not Disturb to a state an older version cannot read. An older version still serving would skip those rules until it stops.")]
+    public partial class WaitForDeliveryInRulesThroughDnd : Migration
     {
         internal const string RewriteSql = """
             DO $$
@@ -44,7 +44,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     FOR r IN
                         SELECT id, condition_type, condition_params, auto_resolve_params
                         FROM alert_rules
-                        WHERE tenant_id = t.id AND severity = 'critical'
+                        WHERE tenant_id = t.id AND (severity = 'critical' OR allow_through_dnd)
                     LOOP
                         body := r.condition_params;
                         resolve := r.auto_resolve_params;
@@ -94,7 +94,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     END LOOP;
 
                     IF rules > 0 THEN
-                        RAISE NOTICE 'Critical alert rules that now wait for a delivered alert in tenant %: % rows', t.id, rules;
+                        RAISE NOTICE 'Alert rules that now wait for a delivered alert in tenant %: % rows', t.id, rules;
                     END IF;
                 END LOOP;
             END $$;

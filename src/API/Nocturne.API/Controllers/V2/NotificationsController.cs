@@ -126,8 +126,9 @@ public class NotificationsController : ControllerBase
     /// <summary>
     /// Process a generic V2 notification
     /// Provides a generic endpoint for processing various notification types.
-    /// An alarm (level 1 or 2) whose level and group an ack silenced is not sent until the silence ends:
-    /// the answer is 200 with <c>data.silenced_until</c>. Send it again to raise it after that.
+    /// An alarm (level 1 or 2) whose level and group an ack silenced waits until the silence ends:
+    /// the answer is 200 with <c>data.silenced_until</c>, and the newest one of that level and group is sent then,
+    /// unless a <c>clear</c> of the group comes first.
     /// </summary>
     /// <param name="notification">Notification data to process</param>
     /// <param name="cancellationToken">Cancellation token</param>

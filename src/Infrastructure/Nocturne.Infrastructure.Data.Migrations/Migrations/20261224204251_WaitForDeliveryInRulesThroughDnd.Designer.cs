@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261224204251_WaitForDeliveryInCriticalRules")]
-    partial class WaitForDeliveryInCriticalRules
+    [Migration("20261224204251_WaitForDeliveryInRulesThroughDnd")]
+    partial class WaitForDeliveryInRulesThroughDnd
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)

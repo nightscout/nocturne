@@ -30,6 +30,10 @@
      */
     nested?: boolean;
     purpose?: RulePurpose;
+    /** The group stands under an odd number of NOTs. */
+    waits?: boolean;
+    /** Do Not Disturb does not silence the rule. */
+    alertsThroughDnd?: boolean;
   }
 
   let {
@@ -37,6 +41,8 @@
     availableRules = [],
     nested = false,
     purpose = "notify",
+    waits = false,
+    alertsThroughDnd = false,
   }: Props = $props();
 
   // The rule builder always edits at the group level; if a caller hands us a
@@ -100,7 +106,15 @@
           out:sendRow={{ key: child._uid }}
           animate:flip={{ duration: 220 }}
         >
-          <RuleBuilderRow parent={node} index={i} {availableRules} {shiftHeld} {purpose} />
+          <RuleBuilderRow
+            parent={node}
+            index={i}
+            {availableRules}
+            {shiftHeld}
+            {purpose}
+            {waits}
+            {alertsThroughDnd}
+          />
         </div>
       {/each}
     {/if}
@@ -128,7 +142,7 @@
     {/if}
 
     <RuleBuilderAddPicker
-      onAddLeaf={(kind: LeafKind) => addLeaf(node, kind)}
+      onAddLeaf={(kind: LeafKind) => addLeaf(node, kind, purpose === "notify" && waits)}
       onAddGroup={(op) => addGroup(node, op)}
     />
   </div>

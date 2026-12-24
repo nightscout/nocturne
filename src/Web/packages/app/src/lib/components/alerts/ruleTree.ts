@@ -6,9 +6,43 @@ import type { LeafKind } from "./factCatalog";
 // back to the parent. The functions here factor the mutation logic out of the
 // component so they can be unit-tested against plain objects.
 
-export function addLeaf(parent: ConditionNode, kind: LeafKind): void {
+export function addLeaf(parent: ConditionNode, kind: LeafKind, waits = false): void {
   if (!parent.composite) return;
-  parent.composite.conditions.push(defaultPayload(kind));
+  const leaf = defaultPayload(kind);
+  if (waits) suggestAlertStates(leaf, waits);
+  parent.composite.conditions.push(leaf);
+}
+
+/**
+ * Sets the state each condition on another alert starts with, by its use. A rule that waits on the
+ * other alert ("unless") asks whether it was delivered, since a silenced alert is still firing. Any
+ * other use, such as an escalation, asks whether it is firing.
+ *
+ * @param waits Whether the node stands where its truth keeps the rule quiet: under an odd number of
+ *   NOTs.
+ */
+export function suggestAlertStates(node: ConditionNode, waits: boolean): void {
+  if (node.type === "not" && node.not) suggestAlertStates(node.not.child, !waits);
+  else if (node.type === "sustained" && node.sustained)
+    suggestAlertStates(node.sustained.child, waits);
+  else if (node.type === "composite" && node.composite)
+    node.composite.conditions.forEach((child) => suggestAlertStates(child, waits));
+  else if (node.type === "alert_state" && node.alert_state) {
+    const { state } = node.alert_state;
+    if (state === "firing" || state === "delivered")
+      node.alert_state.state = waits ? "delivered" : "firing";
+  }
+}
+
+/** Whether the leaf of a row stands under an odd number of NOTs, counting the group's own. */
+export function rowWaits(c: ConditionNode, groupWaits: boolean): boolean {
+  let waits = groupWaits;
+  let cur: ConditionNode = c;
+  while (cur.type === "not" && cur.not) {
+    waits = !waits;
+    cur = cur.not.child;
+  }
+  return waits;
 }
 
 export function addGroup(parent: ConditionNode, operator: "and" | "or"): void {

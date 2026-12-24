@@ -8,12 +8,12 @@ using Npgsql;
 namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 
 /// <summary>
-/// Runs <c>WaitForDeliveryInCriticalRules</c> on a real PostgreSQL as the migrator over the rules of two tenants,
+/// Runs <c>WaitForDeliveryInRulesThroughDnd</c> on a real PostgreSQL as the migrator over the rules of two tenants,
 /// then runs it again.
 /// </summary>
-public class WaitForDeliveryInCriticalRulesFixture : IAsyncLifetime
+public class WaitForDeliveryInRulesThroughDndFixture : IAsyncLifetime
 {
-    private const string Migration = "20261224204251_WaitForDeliveryInCriticalRules";
+    private const string Migration = "20261224204251_WaitForDeliveryInRulesThroughDnd";
     private const string Previous = "20261224080000_StopMappingDiscrepancyTables";
 
     private static readonly Guid TenantA = Guid.Parse("a1111111-1111-7111-8111-111111116612");
@@ -58,6 +58,7 @@ public class WaitForDeliveryInCriticalRulesFixture : IAsyncLifetime
         new Seed("Escalation", All("and", Low, State("firing", ",\"for_minutes\":15"))),
         new Seed("DoubleNot", Not(Not(State("firing")))),
         new Seed("OtherStates", Not(All("or", State("unacknowledged"), State("acknowledged")))),
+        new Seed("WarningThroughDnd", Not(State("firing")), Not(State("delivered")), Severity: "warning", ThroughDnd: true),
         new Seed("Warning", Not(State("firing")), Severity: "warning"),
         new Seed("Info", Not(State("firing")), Severity: "info"),
         new Seed("Malformed", """{"type":"composite","composite":{"operator":"and","conditions":[null,3,{"type":null},{"type":"not"}]}}"""),
@@ -74,7 +75,7 @@ public class WaitForDeliveryInCriticalRulesFixture : IAsyncLifetime
     /// <param name="Expected">The body after the migration; null when it is not to change.</param>
     /// <param name="ExpectedAutoResolve">As <paramref name="Expected"/>, for <paramref name="AutoResolve"/>.</param>
     private sealed record Seed(
-        string Name, string Tree, string? Expected = null, string Severity = "critical", bool Enabled = true, bool InB = false,
+        string Name, string Tree, string? Expected = null, string Severity = "critical", bool Enabled = true, bool InB = false, bool ThroughDnd = false,
         string? AutoResolve = NotFiring, string? ExpectedAutoResolve = null)
     {
         public Guid Id { get; } = Guid.CreateVersion7();
@@ -141,8 +142,8 @@ public class WaitForDeliveryInCriticalRulesFixture : IAsyncLifetime
             cmd.CommandText = """
                 INSERT INTO alert_rules
                   (id, tenant_id, name, condition_type, condition_params, auto_resolve_enabled, auto_resolve_params,
-                   severity, client_configuration, is_enabled, scope_class, sort_order, created_at, updated_at)
-                VALUES (@id, @tenant, @name, @kind, @body::jsonb, true, @autoResolve::jsonb, @severity, '{}'::jsonb, @enabled,
+                   severity, client_configuration, is_enabled, allow_through_dnd, scope_class, sort_order, created_at, updated_at)
+                VALUES (@id, @tenant, @name, @kind, @body::jsonb, true, @autoResolve::jsonb, @severity, '{}'::jsonb, @enabled, @throughDnd,
                         'low', 0, '2026-10-04', '2026-10-04');
                 """;
             cmd.Parameters.AddWithValue("id", seed.Id);
@@ -152,6 +153,7 @@ public class WaitForDeliveryInCriticalRulesFixture : IAsyncLifetime
             cmd.Parameters.AddWithValue("body", Seed.Body(seed.Tree).ToJsonString());
             cmd.Parameters.AddWithValue("autoResolve", (object?)seed.AutoResolve ?? DBNull.Value);
             cmd.Parameters.AddWithValue("severity", seed.Severity);
+            cmd.Parameters.AddWithValue("throughDnd", seed.ThroughDnd);
             cmd.Parameters.AddWithValue("enabled", seed.Enabled);
             await cmd.ExecuteNonQueryAsync();
         }
@@ -174,15 +176,15 @@ public class WaitForDeliveryInCriticalRulesFixture : IAsyncLifetime
     }
 }
 
-/// <inheritdoc cref="WaitForDeliveryInCriticalRulesFixture"/>
+/// <inheritdoc cref="WaitForDeliveryInRulesThroughDndFixture"/>
 [Trait("Category", "Integration")]
-public class WaitForDeliveryInCriticalRulesTests(WaitForDeliveryInCriticalRulesFixture fixture)
-    : IClassFixture<WaitForDeliveryInCriticalRulesFixture>
+public class WaitForDeliveryInRulesThroughDndTests(WaitForDeliveryInRulesThroughDndFixture fixture)
+    : IClassFixture<WaitForDeliveryInRulesThroughDndFixture>
 {
-    public static TheoryData<string> Rules => [.. WaitForDeliveryInCriticalRulesFixture.Names];
+    public static TheoryData<string> Rules => [.. WaitForDeliveryInRulesThroughDndFixture.Names];
 
     [Theory]
     [MemberData(nameof(Rules))]
-    public void Only_what_a_critical_rule_waits_on_becomes_delivered_and_a_second_run_changes_nothing(string rule) =>
+    public void Only_what_a_rule_that_alerts_through_do_not_disturb_waits_on_becomes_delivered_and_a_second_run_changes_nothing(string rule) =>
         fixture.ShouldHold(rule);
 }

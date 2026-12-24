@@ -9,6 +9,8 @@ import {
   rowLeafKind,
   rowLeafNode,
   eyebrow,
+  rowWaits,
+  suggestAlertStates,
 } from "./ruleTree";
 import { defaultPayload, ensureCompositeRoot, type ConditionNode } from "./types";
 
@@ -147,5 +149,63 @@ describe("eyebrow", () => {
   it("reflects the operator for subsequent rows", () => {
     expect(eyebrow(1, "and")).toBe("AND");
     expect(eyebrow(2, "or")).toBe("OR");
+  });
+});
+
+describe("suggestAlertStates", () => {
+  const alert = (state = "firing"): ConditionNode => ({
+    type: "alert_state",
+    alert_state: { alert_id: "a", state },
+  });
+  const not = (child: ConditionNode): ConditionNode => ({ type: "not", not: { child } });
+
+  it("asks for a delivery where the rule waits, and for firing anywhere else", () => {
+    const waited = alert();
+    const escalation = alert("delivered");
+    const twice = alert("delivered");
+    const nested = alert();
+    suggestAlertStates(
+      {
+        type: "composite",
+        composite: {
+          operator: "and",
+          conditions: [
+            not(waited),
+            escalation,
+            not(not(twice)),
+            not({ type: "sustained", sustained: { minutes: 5, child: nested } }),
+          ],
+        },
+      },
+      false
+    );
+    expect(waited.alert_state?.state).toBe("delivered");
+    expect(escalation.alert_state?.state).toBe("firing");
+    expect(twice.alert_state?.state).toBe("firing");
+    expect(nested.alert_state?.state).toBe("delivered");
+  });
+
+  it("leaves a state about the acknowledgement as it is", () => {
+    const leaf = alert("unacknowledged");
+    suggestAlertStates(not(leaf), false);
+    expect(leaf.alert_state?.state).toBe("unacknowledged");
+  });
+
+  it("starts a condition added to a group that waits with a delivery", () => {
+    const root = newRoot();
+    addLeaf(root, "alert_state", true);
+    addLeaf(root, "alert_state");
+    expect(root.composite!.conditions.map((c) => c.alert_state?.state)).toEqual([
+      undefined,
+      "delivered",
+      "firing",
+    ]);
+  });
+
+  it("counts the NOTs of a row and of its group", () => {
+    expect(rowWaits(alert(), false)).toBe(false);
+    expect(rowWaits(not(alert()), false)).toBe(true);
+    expect(rowWaits(not(alert()), true)).toBe(false);
+    expect(rowWaits(alert(), true)).toBe(true);
   });
 });
