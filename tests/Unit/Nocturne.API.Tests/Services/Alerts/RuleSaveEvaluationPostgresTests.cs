@@ -402,12 +402,13 @@ public class RuleSaveEvaluationPostgresTests(RuleSaveEvaluationPostgresTests.Dat
         var snooze = Update(Below70, name: "Renamed");
         snooze.ClientConfiguration = JsonSerializer.Deserialize<JsonElement>(
             """{"snooze":{"smartSnooze":true,"conditions":[{"schema_version":2,"type":"trend","trend":{"bucket":"rising"}}]}}""");
-        await tenant.Controller().UpdateRule(rule, snooze, CancellationToken.None);
+        var snoozed = await tenant.Controller().UpdateRule(rule, snooze, CancellationToken.None);
         await tenant.SettledAsync();
 
         var response = (AlertRuleResponse)((OkObjectResult)saved.Result!).Value!;
         response.Name.Should().Be("Renamed");
         response.Channels.Should().ContainSingle(c => c.ChannelType == ChannelType.TelegramDm);
+        snoozed.Result.Should().BeOfType<OkObjectResult>();
 
         tenant.Evaluations.Should().Be(0, "what the evaluation reads did not change");
         (await tenant.ExcursionsAsync(rule)).Should().Be(0);

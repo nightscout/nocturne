@@ -395,7 +395,7 @@ public class AlertSweepJobWallClockTests
     [NativeTheory]
     [InlineData(false, StaleTree)]
     [InlineData(true, """{"schema_version": 2, "type": "threshold", "threshold": {"operator": ">", "value": 80}}""")]
-    public async Task A_wall_clock_auto_resolve_tree_puts_the_rule_on_the_sweep_once_enabled(bool enabledBefore, string treeBefore)
+    public async Task A_wall_clock_auto_resolve_tree_puts_the_rule_on_the_sweep(bool enabledBefore, string treeBefore)
     {
         var fixture = new Fixture(AlertConditionType.Threshold, """{"schema_version": 2, "operator": "<", "value": 70}""")
         {

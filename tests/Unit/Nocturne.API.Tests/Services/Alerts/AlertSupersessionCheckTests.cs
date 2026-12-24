@@ -210,7 +210,6 @@ public class AlertSupersessionCheckTests
         _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_released", It.IsAny<object>()), Times.Once);
     }
 
-    /// <summary>The close ran before the send, so without another the alert just sent would stay on the devices.</summary>
     [NativeTheory]
     [InlineData(false, 0)]
     [InlineData(true, 1)]

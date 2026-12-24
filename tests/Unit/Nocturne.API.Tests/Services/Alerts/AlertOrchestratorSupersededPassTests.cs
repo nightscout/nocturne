@@ -309,14 +309,14 @@ public sealed class AlertOrchestratorSupersededPassTests
     /// which a backfilled earlier reading changes.
     /// </summary>
     [Theory]
-    [InlineData(5, 52, -1.0)]
-    [InlineData(5, 65, -1.0)]
-    [InlineData(0, 65, -3.0)]
+    [InlineData(5, 52, -1)]
+    [InlineData(5, 65, -1)]
+    [InlineData(0, 65, -3)]
     public void An_older_reading_read_before_the_newer_was_decided_is_superseded_and_does_not_supersede_it(
-        int minutes, double mgdl, double rate)
+        int minutes, double mgdl, int rate)
     {
         var older = Stamp(Reading(0, 65), _decisions.BeginRead().Sequence, rate: -1);
-        var newer = Stamp(Reading(minutes, mgdl), _decisions.BeginRead().Sequence, (decimal)rate);
+        var newer = Stamp(Reading(minutes, mgdl), _decisions.BeginRead().Sequence, rate);
         _decisions.Decided(First.Id, newer);
 
         _decisions.DecidedByLater(First.Id, older, runsAgain: false).Should().BeTrue();

@@ -73,11 +73,12 @@ public sealed class AlertFactEvaluationSchedulerTests : IDisposable
         {
             var evaluation = new Evaluation(tenantId, moved.Facts, moved.Rules, Clock!.GetUtcNow(), RequestAmbient.Value,
                 moved.GlucoseWithoutReading);
+            var hold = Hold;
             lock (Started) Started.Add(evaluation);
             _started.Writer.TryWrite(evaluation);
             try
             {
-                if (Hold is { } hold)
+                if (hold is not null)
                     await hold.Task.WaitAsync(ct);
                 Interlocked.Increment(ref Finished);
             }
@@ -334,10 +335,9 @@ public sealed class AlertFactEvaluationSchedulerTests : IDisposable
         _time.Advance(AlertFactEvaluationScheduler.MaxWait);
         hold.SetResult();
 
-        var evaluations = await EvaluationsAsync(TenantA);
-        evaluations.Should().HaveCount(readingMeanwhile ? 3 : 2);
-        evaluations[^1].Facts.Should().Contain([ContextFactWrites.Aps, ContextFactWrites.Uploader])
+        (await _evaluator.NextAsync()).Facts.Should().Contain([ContextFactWrites.Aps, ContextFactWrites.Uploader])
             .And.NotContain(ContextFactWrites.Pump);
+        (await EvaluationsAsync(TenantA)).Should().HaveCount(readingMeanwhile ? 3 : 2);
     }
 
     [Fact]

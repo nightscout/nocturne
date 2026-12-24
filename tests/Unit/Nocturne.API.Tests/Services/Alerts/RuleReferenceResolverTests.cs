@@ -216,7 +216,6 @@ public class RuleReferenceResolverTests
             .Should().BeEmpty();
     }
 
-    /// <summary>With <c>not</c> over the deleted rule, a tree still used would close the alert as it opens.</summary>
     [NativeFact]
     public void A_tree_reads_a_deleted_rule_when_any_of_its_leaves_names_one()
     {

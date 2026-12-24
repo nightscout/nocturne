@@ -98,7 +98,7 @@ public class TimerContinuityTests
     /// so 11 minutes have passed.
     /// </summary>
     [NativeFact]
-    public async Task A_snooze_wait_starts_when_its_condition_began_and_not_at_the_evaluation_that_found_it()
+    public async Task A_snooze_wait_can_start_before_the_evaluation_that_found_its_condition()
     {
         const string conditions =
             """[{"schema_version":2,"type":"sustained","sustained":{"minutes":10,"child":{"type":"loop_stale","loop_stale":{"operator":">","minutes":30}}}}]""";
