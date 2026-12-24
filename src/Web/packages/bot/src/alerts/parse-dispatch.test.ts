@@ -30,6 +30,14 @@ describe("parseChatAlertDispatch", () => {
     expect(parsed?.payload.alertType).toBeUndefined();
   });
 
+  it.each([null, undefined, "54"])("reads a glucose value of %j as unknown, never as a number", (glucoseValue) => {
+    expect(parse({ glucoseValue })?.payload.glucoseValue).toBeUndefined();
+  });
+
+  it("reads the trend and its rate", () => {
+    expect(parse({ trend: "SingleDown", trendRate: -2.4 })?.payload).toMatchObject({ trend: "SingleDown", trendRate: -2.4 });
+  });
+
   it("reads what the recipient may change, and who manages the profile", () => {
     const recipient = {
       canSetTherapy: true,

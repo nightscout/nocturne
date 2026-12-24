@@ -1149,6 +1149,123 @@ describe("how long a playback vibrates", () => {
   });
 });
 
+describe("how loud and how long a playback is", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  /** The gain a built-in sound starts at, and the one it rises to with the seconds that takes. */
+  async function gainOf(options: { volume?: number; ascending?: boolean; startVolume?: number }) {
+    const p = await loadPlayer();
+    const set = vi.fn();
+    const rise = vi.fn();
+    class GainContext extends FakeAudioContext {
+      override createGain = () => ({
+        made: 1,
+        gain: { setValueAtTime: set, linearRampToValueAtTime: rise },
+        connect() {},
+        disconnect() {},
+      });
+    }
+    vi.stubGlobal("window", { AudioContext: GainContext });
+    void p.playAlarmSound("beep", { ...WARNING, ascendDurationSeconds: 20, ...options });
+    await p.flush();
+    p.stopAlarmSound();
+    return { start: set.mock.calls[0]?.[0] as number, rise: rise.mock.calls };
+  }
+
+  it("plays a built-in sound in proportion to its volume, and at 80 % when none is given", async () => {
+    const full = await gainOf({ volume: 100 });
+    const half = await gainOf({ volume: 50 });
+    const unset = await gainOf({});
+
+    expect(full.start).toBeGreaterThan(0);
+    expect(half.start).toBeCloseTo(full.start * 0.5);
+    expect(unset.start).toBeCloseTo(full.start * 0.8);
+    expect(full.rise).toEqual([]);
+  });
+
+  it("raises an ascending built-in sound from its start volume to its volume over the time given", async () => {
+    const full = await gainOf({ volume: 100 });
+    const ascending = await gainOf({ volume: 60, ascending: true, startVolume: 10 });
+
+    expect(ascending.start).toBeCloseTo(full.start * 0.1);
+    expect(ascending.rise).toEqual([[expect.closeTo(full.start * 0.6), 20]]);
+  });
+
+  it("raises an ascending custom sound from its start volume to its volume over the time given", async () => {
+    const p = await loadPlayer();
+    void p.playAlarmSound(CUSTOM_ID, {
+      ...WARNING,
+      volume: 60,
+      ascending: true,
+      startVolume: 10,
+      ascendDurationSeconds: 20,
+    });
+    await p.flush();
+    const [audio] = FakeAudio.instances;
+
+    expect(audio.volume).toBeCloseTo(0.1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(audio.volume).toBeCloseTo(0.35, 1);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(audio.volume).toBeCloseTo(0.6);
+    p.stopAlarmSound();
+  });
+
+  it("repeats a sound until it has lasted at least the time asked for", async () => {
+    const p = await loadPlayer();
+    const ended = vi.fn();
+    void p.playAlarmSound("alert", { ...WARNING, minDurationSeconds: 60 }).then(ended);
+
+    await vi.advanceTimersByTimeAsync(59_500);
+    expect(ended).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(ended).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a system notification", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("stays until the person acts on it, and brings the page forward when clicked", async () => {
+    const p = await loadPlayer();
+    const focus = vi.fn();
+    const close = vi.fn();
+    const given = vi.fn();
+    class FakeNotification {
+      static permission = "granted";
+      onclick: (() => void) | null = null;
+      close = close;
+      constructor(title: string, options: NotificationOptions) {
+        given(title, options);
+      }
+    }
+    vi.stubGlobal("Notification", FakeNotification);
+    vi.stubGlobal("window", { Notification: FakeNotification, focus });
+
+    const shown = p.createSystemNotification("Urgent low", "52", "alert-a", false);
+
+    expect(given).toHaveBeenCalledExactlyOnceWith(
+      "Urgent low",
+      expect.objectContaining({
+        body: "52",
+        tag: "alert-a",
+        silent: false,
+        requireInteraction: true,
+      })
+    );
+    shown?.onclick?.(new Event("click") as PointerEvent);
+    expect(focus).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+  });
+});
+
 describe("a sound that cannot be found", () => {
   afterEach(() => {
     vi.unstubAllGlobals();

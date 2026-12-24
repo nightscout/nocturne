@@ -692,6 +692,15 @@ describe("alarm-state", () => {
       expect(mocks.play).not.toHaveBeenCalled();
     });
 
+    it("shows and sounds the alarm when the answer leaves out whether alarms are on", async () => {
+      mocks.read.mockResolvedValue(answer({ fire: undefined, playSound: undefined }));
+
+      await alarmState.trigger(urgentEvent);
+
+      expect(alarmState.getActiveAlarm()?.event).toEqual(urgentEvent);
+      expect(mocks.play).toHaveBeenCalledOnce();
+    });
+
     it("shows and flashes the alarm without its sound when the answer mutes it", async () => {
       mocks.read.mockResolvedValue(
         answer({

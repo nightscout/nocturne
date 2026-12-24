@@ -11,6 +11,8 @@ import { cardButtons, cardTexts } from "../cards/card.test-utils.js";
 import { MissingTherapySetting } from "@nocturne/api-client";
 import { encodeActionValue } from "../lib/action-value.js";
 import { currentAlertAccent } from "../lib/severity.js";
+import { MarkFailedRequestSchema } from "@nocturne/api-client/schemas";
+import { isAlertSend } from "../lib/alert-send.js";
 import { createMemoryState, type MemoryStateAdapter } from "@chat-adapter/state-memory";
 
 vi.mock("../lib/logger.js", () => ({
@@ -350,6 +352,32 @@ describe("AlertDeliveryHandler outcome reporting", () => {
     });
   });
 
+  it("sends the card as an alert, which Nocturne Relay puts ahead of other messages", async () => {
+    const bits = createBot();
+    let sentAsAlert: boolean | undefined;
+    bits.post.mockImplementation(async () => {
+      sentAsAlert = isAlertSend();
+      return { id: "platform-message-1" };
+    });
+
+    await new AlertDeliveryHandler(bits.bot, createApi().api).deliver(createEvent("discord_dm", "123456789012345678"));
+
+    expect(sentAsAlert).toBe(true);
+    expect(isAlertSend()).toBe(false);
+  });
+
+  it("cuts a long reason to what the API accepts, so the failure is still recorded", async () => {
+    const bits = createBot();
+    bits.post.mockRejectedValue(new Error("x".repeat(20_000)));
+    const apiBits = createApi();
+
+    await new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(createEvent("slack_channel", "C01234ABCDE"));
+
+    const report = apiBits.markFailed.mock.calls[0]?.[1];
+    expect(report.error).toMatch(/^x+$/);
+    expect(MarkFailedRequestSchema.safeParse(report).success).toBe(true);
+  });
+
   it("does not call a refusal by the destination the relay's fault", async () => {
     const bits = createBot();
     bits.post.mockRejectedValue(
@@ -515,17 +543,20 @@ describe("AlertDeliveryHandler on WhatsApp", () => {
 
   it("sends the card while the window is open, and remembers the message for a later failed status", async () => {
     await window.recordInbound(THREAD, Date.now() - HOUR);
+    const before = Date.now();
 
     await handler.deliver(createEvent("whatsapp_dm", WA_ID));
 
     expect(bits.post).toHaveBeenCalledOnce();
     expect(apiBits.markDelivered).toHaveBeenCalledOnce();
-    await expect(window.sentAlert("platform-message-1")).resolves.toEqual({
+    const remembered = await window.sentAlert("platform-message-1");
+    expect(remembered).toEqual({
       deliveryId: "delivery-1",
       tenantSlug: "acme",
       threadId: THREAD,
       sentAt: expect.any(Number),
     });
+    expect(remembered?.sentAt).toBeGreaterThanOrEqual(before);
   });
 
   it("sends the card to a user it has never heard from, since only Meta knows that window", async () => {
@@ -611,6 +642,30 @@ describe("AlertDeliveryHandler on WhatsApp", () => {
       platformMessageId: "platform-message-1",
     });
     await expect(window.isClosed(THREAD, Date.now())).resolves.toBe(true);
+  });
+
+  it("reports an early failure for another reason as Meta gave it, on the message it sent", async () => {
+    await window.recordInbound(THREAD, Date.now() - 23 * HOUR);
+    await window.rememberEarlyFailure("platform-message-1", { reason: "Message undeliverable", windowClosed: false });
+
+    await handler.deliver(createEvent("whatsapp_dm", WA_ID));
+
+    expect(apiBits.markDelivered).not.toHaveBeenCalled();
+    expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
+      error: "Message undeliverable",
+      platformMessageId: "platform-message-1",
+    });
+    await expect(window.isClosed(THREAD, Date.now())).resolves.toBe(false);
+  });
+
+  it("reports a card that went out as delivered when the bot's state cannot remember it", async () => {
+    vi.spyOn(state, "set").mockRejectedValue(new Error("connect ECONNREFUSED"));
+
+    await handler.deliver(createEvent("whatsapp_dm", WA_ID));
+
+    expect(bits.post).toHaveBeenCalledOnce();
+    expect(apiBits.markDelivered).toHaveBeenCalledOnce();
+    expect(apiBits.markFailed).not.toHaveBeenCalled();
   });
 
   it("reports any other refusal as Meta gave it", async () => {
@@ -751,6 +806,30 @@ describe("AlertDeliveryHandler on WhatsApp with an alert template", () => {
     expect(apiBits.markDelivered).not.toHaveBeenCalled();
     expect(apiBits.markFailed).not.toHaveBeenCalled();
     await expect(window.sentAlert("platform-message-1")).resolves.toBeNull();
+  });
+
+  it("fails the alert for the window, sending nothing, when it cannot tell whether the template was claimed", async () => {
+    await window.rememberEarlyFailure("platform-message-1", { reason: WINDOW_CLOSED_REASON, windowClosed: true });
+    vi.spyOn(state, "setIfNotExists").mockRejectedValue(new Error("connect ECONNREFUSED"));
+
+    await handler.deliver(createEvent("whatsapp_dm", WA_ID));
+
+    expect(sendTemplate).not.toHaveBeenCalled();
+    expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
+      error: WINDOW_CLOSED_REASON,
+      platformMessageId: "platform-message-1",
+    });
+  });
+
+  it("reports a template that went out as delivered when the bot's state cannot remember it", async () => {
+    await window.recordInbound(THREAD, Date.now() - 25 * HOUR);
+    vi.spyOn(state, "set").mockRejectedValue(new Error("connect ECONNREFUSED"));
+
+    await handler.deliver(createEvent("whatsapp_dm", WA_ID));
+
+    expect(sendTemplate).toHaveBeenCalledOnce();
+    expect(apiBits.markDelivered).toHaveBeenCalledExactlyOnceWith("delivery-1", { platformMessageId: "wamid.template" });
+    expect(apiBits.markFailed).not.toHaveBeenCalled();
   });
 
   it("records the template failed when Meta failed it before it was remembered", async () => {
