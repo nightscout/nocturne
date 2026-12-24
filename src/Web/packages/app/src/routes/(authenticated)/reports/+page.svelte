@@ -23,6 +23,7 @@
   import { satisfiesAllScopes } from "#lib/authorization/scopes.js";
   import TIRStackedChart from "#lib/components/reports/TIRStackedChart.svelte";
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { AmbulatoryGlucoseProfile } from "#lib/components/ambulatory-glucose-profile/index.js";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
@@ -247,6 +248,7 @@
                     </TimeZoneNote>
                   </p>
                 {/if}
+                <SensorRangeNote share={analysis?.timeInRange?.outsideSensorRange} />
                 {#if analysis?.reliability?.meetsReliabilityCriteria === false}
                   <ReliabilityBadge reliability={analysis.reliability} />
                 {/if}

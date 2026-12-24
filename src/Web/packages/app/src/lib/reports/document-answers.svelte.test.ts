@@ -2,13 +2,34 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as appPage } from "$app/state";
-import { remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
+import {
+  openRequests,
+  refreshEveryQuery,
+  router,
+  type OpenRequest,
+} from "#lib/test-stubs/kit-client.js";
 import { ARRIVAL_LIMIT_MS } from "#lib/utils/served-with-document.js";
 import { openingKey, type PageOpening } from "./opening.js";
 import Harness from "./DocumentAnswersHarness.test.svelte";
+// @ts-expect-error -- Kit publishes no path to it
+import { query as kitQuery } from "../../../node_modules/@sveltejs/kit/src/runtime/client/remote-functions/query/index.js";
+
+vi.mock(
+  "../../../node_modules/@sveltejs/kit/src/runtime/client/client.js",
+  async () => (await import("#lib/test-stubs/kit-client.js")).router
+);
+vi.mock(
+  "../../../node_modules/@sveltejs/kit/src/runtime/app/state/client.svelte.js",
+  async () => (await import("#lib/test-stubs/kit-client.js")).state
+);
+vi.mock(
+  "../../../node_modules/@sveltejs/kit/src/runtime/app/paths/client.js",
+  async () => (await import("#lib/test-stubs/kit-client.js")).paths
+);
 
 const ARG = { from: "2026-02-01", to: "2026-02-14" };
-const asked = vi.fn(() => "asked");
+const read = kitQuery("reports/read");
+let requests: OpenRequest[];
 
 const brings = (answer: Promise<unknown>, change: Partial<PageOpening> = {}): PageOpening => ({
   servedAt: Date.now(),
@@ -18,43 +39,126 @@ const brings = (answer: Promise<unknown>, change: Partial<PageOpening> = {}): Pa
 
 async function open(opening: PageOpening | null, arg: object | null = ARG) {
   appPage.data.opening = opening;
-  // One query for one argument, as the framework caches it.
-  const cached = remoteQuery(asked, { refresh: () => {} });
-  return render(Harness, { props: { query: () => cached, arg } });
+  return render(Harness, { props: { query: () => read(), arg } });
+}
+
+/** Opens the page with an answer on its way, and gives what lands it. */
+async function openWaiting() {
+  let arrive!: (value: string | null) => void;
+  const view = await open(brings(new Promise((resolve) => (arrive = resolve))));
+  await settle();
+  await expect.element(shown()).toMatchTextContent("loading");
+  return { view, arrive };
 }
 
 const shown = () => page.getByTestId("shown");
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+/** Expects the page to have asked by itself, and shows that it does with the answer. */
+async function expectAsked() {
+  await vi.waitFor(() => expect(requests).toHaveLength(1));
+  requests[0].answer("asked");
+  await expect.element(shown()).toMatchTextContent("asked");
+}
 
 beforeEach(() => {
-  asked.mockClear();
+  requests = openRequests();
   return () => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
+    router.query_map.clear();
     delete appPage.data.opening;
   };
 });
 
 describe("the answers a document brings", () => {
   it("are loading until they arrive, and then the query's own", async () => {
-    let arrive!: (value: string) => void;
-    await open(brings(new Promise((resolve) => (arrive = resolve))));
+    const { arrive } = await openWaiting();
+
+    arrive("sent");
+
+    await expect.element(shown()).toMatchTextContent("sent");
+    expect(read().current).toBe("sent");
+    expect(requests).toHaveLength(0);
+  });
+
+  it("are read again on a refresh, whether or not they have arrived", async () => {
+    const { arrive } = await openWaiting();
+    await page.getByRole("button", { name: "Refresh" }).click();
+    arrive("sent");
+
+    await expectAsked();
+  });
+
+  it("are dropped when they arrive during a later read", async () => {
+    const { arrive } = await openWaiting();
+
+    refreshEveryQuery();
+    arrive("sent");
+    await settle();
+
+    await expect.element(shown()).toMatchTextContent("loading");
+    await expectAsked();
+  });
+
+  it("are dropped when they arrive after a later read was answered", async () => {
+    const { arrive } = await openWaiting();
+    refreshEveryQuery();
+    await expectAsked();
+
+    arrive("sent");
+    await settle();
+
+    await expect.element(shown()).toMatchTextContent("asked");
+  });
+
+  it("do not hide that a later read failed", async () => {
+    const { arrive } = await openWaiting();
+    refreshEveryQuery();
+    requests[0].fail();
+    await settle();
+
+    arrive("sent");
+    await settle();
+
+    expect(read().error).toMatchObject({ status: 500 });
+    await expect.element(shown()).not.toMatchTextContent("sent");
+  });
+
+  it("are dropped when the query was given a value", async () => {
+    const { arrive } = await openWaiting();
+    read().set("given");
+    // Checked at once: the wait for the answer ends by itself later.
+    await settle();
+    expect(shown().element().textContent).toBe("given");
+
+    arrive("sent");
+    await settle();
+
+    await expect.element(shown()).toMatchTextContent("given");
+  });
+
+  it("are left out when the query has a value already", async () => {
+    read().set("given");
+
+    await open(brings(Promise.resolve("sent")));
+
+    await expect.element(shown()).toMatchTextContent("given");
+    await settle();
+    expect(read().current).toBe("given");
+  });
+
+  it("are waited for by a page that opens before they arrive", async () => {
+    const { view, arrive } = await openWaiting();
+    await view.unmount();
+    await open(null);
+    await settle();
     await expect.element(shown()).toMatchTextContent("loading");
 
     arrive("sent");
 
     await expect.element(shown()).toMatchTextContent("sent");
-    expect(asked).not.toHaveBeenCalled();
-  });
-
-  it("are read again on a refresh, whether or not they have arrived", async () => {
-    let arrive!: (value: string) => void;
-    await open(brings(new Promise((resolve) => (arrive = resolve))));
-    await page.getByRole("button", { name: "Refresh" }).click();
-    await expect.element(shown()).toMatchTextContent("asked");
-
-    arrive("sent");
-    await new Promise((resolve) => setTimeout(resolve, 20));
-
-    await expect.element(shown()).toMatchTextContent("asked");
+    expect(requests).toHaveLength(0);
   });
 
   it("are used by the first page only", async () => {
@@ -62,18 +166,19 @@ describe("the answers a document brings", () => {
     const first = await open(opening);
     await expect.element(shown()).toMatchTextContent("sent");
     await first.unmount();
+    router.query_map.clear();
 
     await open(opening);
 
-    await expect.element(shown()).toMatchTextContent("asked");
+    await expectAsked();
   });
 
   it("are not used for a range the page comes to later", async () => {
     const view = await open(brings(Promise.resolve("sent")), { from: "x" });
-    await expect.element(shown()).toMatchTextContent("asked");
+    await expectAsked();
 
     await view.rerender({ arg: ARG });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await settle();
 
     await expect.element(shown()).toMatchTextContent("asked");
   });
@@ -85,7 +190,7 @@ describe("the answers a document brings", () => {
     vi.setSystemTime(Date.now() + 3_600_000);
     await view.rerender({ arg: ARG });
 
-    await expect.element(shown()).toMatchTextContent("asked");
+    await expectAsked();
   });
 
   it.each<[string, () => PageOpening | null, object?]>([
@@ -96,16 +201,17 @@ describe("the answers a document brings", () => {
   ])("leave the page to ask when %s", async (_, opening, arg) => {
     await open(opening(), arg);
 
-    await expect.element(shown()).toMatchTextContent("asked");
+    await expectAsked();
   });
 
   it("leave the page to ask when the document brings the server's failure", async () => {
-    const failing = remoteQueryError<string>(new Error("down"));
-    vi.spyOn(failing, "refresh");
-    appPage.data.opening = brings(Promise.resolve(null));
-    await render(Harness, { props: { query: () => failing, arg: ARG } });
+    Object.assign(router.query_responses, {
+      "reports/read/": { e: { status: 500, message: "down" } },
+    });
 
-    await vi.waitFor(() => expect(failing.refresh).toHaveBeenCalledOnce());
+    await open(brings(Promise.resolve(null)));
+
+    await expectAsked();
   });
 
   it("leave the page to ask when the document was cut off", async () => {
@@ -114,6 +220,6 @@ describe("the answers a document brings", () => {
     await vi.advanceTimersByTimeAsync(ARRIVAL_LIMIT_MS + 100);
     vi.useRealTimers();
 
-    await expect.element(shown()).toMatchTextContent("asked");
+    await expectAsked();
   });
 });

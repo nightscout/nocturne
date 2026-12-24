@@ -42,6 +42,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     private static readonly long NowMills = Now.ToUnixTimeMilliseconds();
 
     private readonly List<ApsSnapshot> _cycles = [];
+    private readonly List<Entry> _entries = [];
     private readonly List<TempBasal> _temps = [];
     private readonly List<BasalInjection> _doses = [];
     private readonly Mock<ITempBasalRepository> _tempStore = new();
@@ -146,7 +147,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     {
         var time = new FakeTimeProvider(Now);
         var entries = new Mock<IEntryService>();
-        entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(_entries);
         _trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         var reader = new Mock<IIobCobReader>();
         reader
@@ -1005,5 +1006,24 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         summary.Alarm.Should().BeNull();
         summary.AlarmKnown.Should().BeFalse();
         summary.Basal!.Rate.Should().Be(1.4);
+    }
+
+    [Theory]
+    [InlineData("Above", true)]
+    [InlineData(null, false)]
+    public async Task TheForecast_IsMarkedWhenItStartsFromAReadingPastTheSensorsRange(string? side, bool estimate)
+    {
+        var cycle = Cycle(4);
+        cycle.PredictedIobJson = "[401,390]";
+        cycle.EventualBg = 390;
+        _cycles.Add(cycle);
+        _entries.Add(new Entry { Mills = NowMills - 5 * Minute, Mgdl = 401, OutsideSensorRange = side });
+
+        var summary = await SummaryAsync(includePredictions: true);
+
+        summary.Predictions!.Values.Should().Equal(401, 390);
+        summary.Predictions.IsEstimate.Should().Be(estimate);
+        summary.Loop!.EventualBg.Should().Be(390);
+        summary.Loop.EventualBgIsEstimate.Should().Be(estimate);
     }
 }
