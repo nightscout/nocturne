@@ -77,12 +77,13 @@
 
 <Card data-testid="relay-fallback-card">
   <CardHeader>
-    <CardTitle>When Nocturne Relay does not send alerts</CardTitle>
+    <CardTitle>When a chat channel does not send alerts</CardTitle>
   </CardHeader>
   <CardContent class="space-y-3">
     <p class="text-sm text-muted-foreground">
-      If a channel that uses Nocturne Relay cannot send an alert, the alert goes to these channels.
-      The owners of this site also get it in the app.
+      If a chat channel or email cannot send an alert, the alert goes to these channels at once. The
+      owners of this site also get it in the app. If Nocturne Relay stops, these channels get a
+      message about it.
     </p>
     {#if channels.length === 0}
       <p class="text-sm" data-testid="relay-fallback-default">
@@ -101,7 +102,8 @@
           </div>
           {#if type && throughWebApp.has(type)}
             <p class="text-xs text-muted-foreground" data-testid="relay-fallback-web-app">
-              This channel uses the web app of this server. It can stop when Nocturne Relay stops.
+              This channel uses the web app of this server. It can fail together with your other chat
+              channels.
             </p>
           {/if}
           {#if canEdit && type === ChannelType.InApp}

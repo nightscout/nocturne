@@ -262,6 +262,22 @@ describe("AlertBanner", () => {
     await expect.element(page.getByTestId("alert-silent")).toBeVisible();
   });
 
+  it.each([
+    [{}, true],
+    [{ snoozedUntil: new Date(Date.now() + 600_000).toISOString() }, false],
+    [{ silencedAt: new Date().toISOString() }, false],
+  ])("says that Do Not Disturb holds an alert, unless it is quiet for another reason", async (quiet, says) => {
+    pageState.data = { hasAccount: true, effectivePermissions: ["alerts.readwrite"] };
+    activeAlerts = [
+      { ...firing, activeInstances: [{ id: "i" }], heldByDoNotDisturb: true, ...quiet },
+    ];
+
+    await render(AlertBanner);
+
+    await expect.element(page.getByText("Low")).toBeVisible();
+    expect(page.getByText("Held by Do Not Disturb").elements()).toHaveLength(says ? 1 : 0);
+  });
+
   it("drops an alert once the server closes it", async () => {
     pageState.data = { hasAccount: true, effectivePermissions: ["alerts.readwrite"] };
     activeAlerts = [firing];

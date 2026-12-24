@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace Nocturne.Core.Models.Alerts;
 
-/// <summary>A channel of this server that gets an alert a channel on Nocturne Relay could not deliver.</summary>
+/// <summary>A channel of this server that gets an alert a chat channel could not deliver, and the messages of a relay outage.</summary>
 public sealed record RelayFallbackChannel(
     [property: JsonPropertyName("channelType")] ChannelType ChannelType,
     [property: JsonPropertyName("destination")] string Destination)

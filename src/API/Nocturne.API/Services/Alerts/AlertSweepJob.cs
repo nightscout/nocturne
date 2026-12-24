@@ -39,8 +39,10 @@ namespace Nocturne.API.Services.Alerts;
 ///   <item>Evaluate rules with a wall-clock-sensitive condition (<see cref="RuleTrees.ReferencesWallClock"/>), and rules over the target range where it can have moved (<see cref="RuleTrees.FollowsTargetRange"/>).</item>
 ///   <item>Run periodic auto-resolve for excursions whose conditions don't depend on the latest reading.</item>
 ///   <item>Silence and release alerts that supersede one another (<see cref="IAlertSupersessionCheck"/>), send the repeats that are due (<see cref="IAlertRepeatCheck"/>), then the alerts Do Not Disturb no longer mutes (<see cref="IMutedAlertCheck"/>).</item>
-///   <item>Fall back from sends through Nocturne Relay with no status or that failed, and send fallbacks never sent (<see cref="FallBackFromSilentRelaySendsAsync"/>).</item>
+///   <item>Fall back from chat sends with no status or that failed, and send fallbacks never sent (<see cref="FallBackFromSilentSendsAsync"/>).</item>
 ///   <item>Fail chat deliveries still pending past <see cref="ChatBotProvider.ReportBound"/> (<see cref="FailUnreportedChatDeliveriesAsync"/>).</item>
+///   <item>Send again the failed chat deliveries whose next try is due (<see cref="IChatRetryCheck"/>).</item>
+///   <item>Send again the relay notices a fallback channel did not take (<see cref="IRelayNoticeOutbox"/>).</item>
 /// </list>
 /// The wall-clock pass evaluates every such rule of the tenant, so it runs after the cheap,
 /// time-critical passes rather than delaying them. A pass that throws does not stop the passes
@@ -130,8 +132,10 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
                      (CheckSupersessionAsync, "checking superseded alerts"),
                      (CheckRepeatsAsync, "sending due repeats"),
                      (CheckMutedAlertsAsync, "sending alerts Do Not Disturb no longer mutes"),
-                     (FallBackFromSilentRelaySendsAsync, "falling back from relay sends that did not deliver"),
+                     (FallBackFromSilentSendsAsync, "falling back from chat sends that did not deliver"),
                      (FailUnreportedChatDeliveriesAsync, "failing chat deliveries the bot never reported"),
+                     (RetryChatDeliveriesAsync, "sending failed chat deliveries again"),
+                     (SendRelayNoticesAsync, "sending the relay notices that are due"),
                  })
         {
             try
@@ -854,24 +858,24 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     /// How far back the sweep looks for a send through Nocturne Relay that still owes a fallback. An
     /// alert older than this has been sent again by its repeats or escalation, or acted on.
     /// </summary>
-    internal static readonly TimeSpan RelayBackstopWindow = TimeSpan.FromHours(1);
+    internal static readonly TimeSpan FallbackBackstopWindow = TimeSpan.FromHours(1);
 
     /// <summary>How long a fallback delivery may wait unsent before the sweep sends it.</summary>
     internal static readonly TimeSpan UnsentFallbackAfter = TimeSpan.FromSeconds(60);
 
     /// <summary>
-    /// The backstop for a process that stopped between a relay send and its fallback. Falls back from
-    /// each send through Nocturne Relay still pending past <see cref="RelayDeliveryWatch.Bound"/> for
+    /// The backstop for a process that stopped between a chat send and its fallback. Falls back from
+    /// each chat send still pending past <see cref="RelayDeliveryWatch.Bound"/> for
     /// an urgent or a low alert or past <see cref="ChatBotProvider.ReportBound"/> for any other, and
     /// from each that failed owing a fallback, whose alert has not fallen back since. Then sends each
     /// fallback delivery not handed to its channel after <see cref="UnsentFallbackAfter"/>. The timer and the
     /// failure report of the process that sent it have usually done both already.
     /// </summary>
-    private static async Task FallBackFromSilentRelaySendsAsync(Sweep sweep, CancellationToken ct)
+    private static async Task FallBackFromSilentSendsAsync(Sweep sweep, CancellationToken ct)
     {
-        var since = sweep.Now - RelayBackstopWindow;
-        var owing = await sweep.Repository.GetRelaySendsOwingFallbackAsync(
-            sweep.Now - RelayDeliveryWatch.Bound, since, ChatBotProvider.NoReport, ct);
+        var since = sweep.Now - FallbackBackstopWindow;
+        var owing = await sweep.Repository.GetSendsOwingFallbackAsync(
+            ChatBotProvider.SupportedChannelTypes, sweep.Now - RelayDeliveryWatch.Bound, since, ct);
         var unsent = await sweep.Repository.GetUnsentFallbacksAsync(sweep.Now - UnsentFallbackAfter, since, ct);
         if (owing.Count == 0 && unsent.Count == 0)
             return;
@@ -880,30 +884,44 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         var reportBound = sweep.Now - ChatBotProvider.ReportBound;
         foreach (var send in owing)
         {
-            if (!send.Pending)
-                await deliveries.FallBackAsync(
-                    send.DeliveryId,
-                    send.FallbackReason ?? RelayFallbackReasons.Wire(RelayFallbackReason.NoReport),
-                    onlyWhilePending: false,
-                    ct);
-            else if (send.CreatedAt <= reportBound)
-                await RelayDeliveryWatch.FallBackFromSilentAsync(
-                    sweep.Services, send.DeliveryId, RelayFallbackReasons.Wire(RelayFallbackReason.NoReport), ct);
-            else if (RelayDeliveryWatch.IsWatched(send.Severity, send.ScopeClass))
-                await RelayDeliveryWatch.FallBackFromSilentAsync(sweep.Services, send.DeliveryId, RelayDeliveryWatch.NoStatus, ct);
+            var reason = !send.Pending ? send.FallbackReason!
+                : send.CreatedAt <= reportBound ? RelayFallbackReasons.Wire(RelayFallbackReason.NoReport)
+                : RelayDeliveryWatch.IsWatched(send.Severity, send.ScopeClass) ? RelayDeliveryWatch.NoStatus
+                : null;
+            if (reason is not null)
+                await deliveries.FallBackAsync(send.DeliveryId, reason, onlyWhilePending: send.Pending, ct);
         }
 
         foreach (var fallback in unsent)
             await deliveries.DispatchFallbackAsync(fallback, ct);
     }
 
+    /// <summary>
+    /// Fails each chat delivery with no report <see cref="ChatBotProvider.ReportBound"/> after it was handed
+    /// to the bot. A report that comes later still replaces the failure.
+    /// </summary>
     private async Task FailUnreportedChatDeliveriesAsync(Sweep sweep, CancellationToken ct)
     {
-        var failed = await sweep.Repository.FailUnreportedDeliveriesAsync(
-            ChatBotProvider.SupportedChannelTypes, sweep.Now - ChatBotProvider.ReportBound, ChatBotProvider.NoReport, ct);
-        if (failed > 0)
-            logger.LogWarning("Failed {Count} chat deliveries the bot did not report on for tenant {TenantId}", failed, sweep.TenantId);
+        var unreported = await sweep.Repository.GetUnreportedDeliveriesAsync(
+            ChatBotProvider.SupportedChannelTypes, sweep.Now - ChatBotProvider.ReportBound, ct);
+        if (unreported.Count == 0)
+            return;
+
+        var deliveries = sweep.Services.GetRequiredService<IAlertDeliveryService>();
+        foreach (var delivery in unreported)
+            await deliveries.MarkFailedAsync(delivery, ChatBotProvider.NoReport, ChatSendFailure.Unknown, ct);
+        logger.LogWarning("Failed {Count} chat deliveries the bot did not report on for tenant {TenantId}", unreported.Count, sweep.TenantId);
     }
+
+    /// <summary>
+    /// Runs <see cref="IChatRetryCheck"/> after every pass that sends an alert again itself, since such a send
+    /// ends the tries of the one before it.
+    /// </summary>
+    private async Task RetryChatDeliveriesAsync(Sweep sweep, CancellationToken ct) =>
+        await sweep.Services.GetRequiredService<IChatRetryCheck>().CheckAsync(token => CurrentContextAsync(sweep, token), ct);
+
+    private static Task SendRelayNoticesAsync(Sweep sweep, CancellationToken ct) =>
+        sweep.Services.GetRequiredService<IRelayNoticeOutbox>().SendDueAsync(ct);
 
     private async Task CheckClockAnomaliesAsync(Sweep sweep, CancellationToken ct)
     {

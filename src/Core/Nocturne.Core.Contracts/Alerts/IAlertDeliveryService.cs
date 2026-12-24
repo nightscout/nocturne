@@ -111,31 +111,43 @@ public interface IAlertDeliveryService
 
     /// <summary>
     /// Records a failed delivery attempt with the error details. A delivery that is no longer
-    /// <c>pending</c> keeps the state it reached.
+    /// <c>pending</c> keeps the state it reached. A chat delivery is sent again when
+    /// <paramref name="failure"/> and the rule's severity call for it (<see cref="ChatRetry.NextAt"/>), and
+    /// its alert goes to the fallback channels at once (<see cref="FallBackAsync"/>).
     /// </summary>
-    Task MarkFailedAsync(Guid deliveryId, string error, CancellationToken ct);
+    Task MarkFailedAsync(Guid deliveryId, string error, ChatSendFailure failure, CancellationToken ct);
 
     /// <summary>
     /// Records that the platform failed a message it had first accepted, as WhatsApp does in a status
     /// webhook outside the customer service window. That status can land before the sender's own report
     /// of the send, and the failure then stands against the send report for the same message. A failure
-    /// that names no message, such as a dispatch timeout, does not: the send report replaces it.
+    /// that names no message, such as a dispatch timeout, does not: the send report replaces it. A delivery
+    /// that another message of it reached stays delivered.
     /// </summary>
-    Task MarkSentMessageFailedAsync(Guid deliveryId, string platformMessageId, string error, CancellationToken ct);
+    Task MarkSentMessageFailedAsync(
+        Guid deliveryId, string platformMessageId, string error, ChatSendFailure failure, CancellationToken ct);
 
     /// <summary>
     /// Records a failed delivery that Nocturne Relay says it could not send through its own fault (a
     /// transport or relay error, or a send that timed out at the relay), which counts against the
     /// relay as <see cref="MarkFailedAsync"/> does not.
     /// </summary>
-    Task MarkRelayFailedAsync(Guid deliveryId, string error, CancellationToken ct);
+    Task MarkRelayFailedAsync(Guid deliveryId, string error, ChatSendFailure failure, CancellationToken ct);
 
     /// <summary>
-    /// Sends the alert of a delivery through Nocturne Relay to the tenant's fallback channels, with
+    /// Sends a failed chat delivery again once its next try is due, on the same row, with the glucose of
+    /// <paramref name="current"/>. It ends its tries instead when the alert was answered, ended or sent again
+    /// since, or the channel was removed from the rule or muted. Sends it once, however many callers ask.
+    /// </summary>
+    Task RetryAsync(Guid deliveryId, SensorContext current, CancellationToken ct);
+
+    /// <summary>
+    /// Sends the alert of a chat delivery to the tenant's fallback channels, with
     /// <paramref name="reason"/> (a wire name of the API's <c>RelayFallbackReason</c>), once per send
     /// of the alert: not when another of its deliveries fell back since the send began, nor once the
-    /// alert is resolved, acknowledged, snoozed or silenced. A delivery not through the relay, a test,
-    /// or, with <paramref name="onlyWhilePending"/>, one that has a status does nothing.
+    /// alert is resolved, acknowledged, snoozed or silenced. A delivery of another channel type, a test,
+    /// or, with <paramref name="onlyWhilePending"/>, one that has a status does nothing. One through Nocturne
+    /// Relay that falls back while pending counts against the relay: it never answered.
     /// </summary>
     /// <returns>Whether it fell back.</returns>
     Task<bool> FallBackAsync(Guid deliveryId, string reason, bool onlyWhilePending, CancellationToken ct);

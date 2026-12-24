@@ -33,6 +33,22 @@ internal static class AlertPayloads
     };
 
     /// <summary>
+    /// A stored <paramref name="payload"/> with the glucose of <paramref name="current"/>, for a send later
+    /// than the one it was built for: with no value there is none, never the old one. A notice carries none
+    /// and stays as it is.
+    /// </summary>
+    public static AlertPayload WithReading(AlertPayload payload, SensorContext current, DateTime now) =>
+        payload.Kind.IsNotice()
+            ? payload
+            : payload with
+            {
+                GlucoseValue = current.LatestValue,
+                OutsideSensorRange = current.LatestOutsideSensorRange,
+                TrendRate = ShownRate(current),
+                ReadingTimestamp = current.LatestValue is null ? now : current.LatestTimestamp ?? now,
+            };
+
+    /// <summary>
     /// The rate the alert's texts draw an arrow for: none for a flat one beside LOW or HIGH (<see cref="SensorRangeSide"/>).
     /// </summary>
     private static decimal? ShownRate(SensorContext context) =>

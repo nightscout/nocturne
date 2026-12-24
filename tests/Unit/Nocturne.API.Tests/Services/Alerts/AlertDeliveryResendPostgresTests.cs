@@ -695,7 +695,7 @@ public sealed class AlertDeliveryResendPostgresTests(AlertDeliveryResendPostgres
 
         var row = await RowAsync(seeded, pending);
         (row.Status, row.LastError).Should().Be(("pending", null));
-        await service.MarkFailedAsync(pending, "Cannot send to this channel", CancellationToken.None);
+        await service.MarkFailedAsync(pending, "Cannot send to this channel", ChatSendFailure.Refused, CancellationToken.None);
         (await RowAsync(seeded, pending)).LastError.Should().Be("Cannot send to this channel");
     }
 }

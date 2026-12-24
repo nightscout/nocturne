@@ -135,7 +135,8 @@ public interface IAlertRepository
     /// it, and the excursion's repeat clock moves to <paramref name="renotifyFrom"/>, the engine's,
     /// when it has one (docs/alerts/engine-semantics.md §6.5.7). Without a
     /// <paramref name="renotifyAt"/>, <paramref name="mutedBy"/> is the Do Not Disturb reason that stopped the
-    /// send, marked in the same write on an instance never sent, as <see cref="MarkInstanceSuppressedAsync"/> does.
+    /// send, marked in the same write (<see cref="MarkInstanceSuppressedAsync"/>) with the
+    /// <paramref name="level"/> and cause the send would have had, so that it goes out once Do Not Disturb ends.
     /// </summary>
     Task<QuietEnd> EndLapsedSnoozeAsync(
         Guid instanceId, DateTime lapsedUntil, DateTime? silencedAt, DateTime? renotifyAt, int level,
@@ -240,15 +241,17 @@ public interface IAlertRepository
     Task<bool> StartRepeatClockAsync(RepeatCandidate read, DateTime renotifyFrom, CancellationToken ct);
 
     /// <summary>
-    /// The open alerts that Do Not Disturb kept from being sent (<see cref="MarkInstanceSuppressedAsync"/>)
+    /// The open alerts with a send, the first or a later one, that Do Not Disturb holds back (<see cref="MarkInstanceSuppressedAsync"/>)
     /// and nobody has answered: active, unacknowledged, unsnoozed, not silent, a test fire aside, with an
     /// opening that owes no work.
     /// </summary>
     Task<IReadOnlyList<MutedAlert>> GetMutedAlertsAsync(CancellationToken ct);
 
     /// <summary>
-    /// Clears the mark that <paramref name="alert"/> was kept from being sent and holds its opening owed,
-    /// taken up at <paramref name="at"/>, for the caller to dispatch. The repeat clock, when the excursion
+    /// Clears the mark that a send of <paramref name="alert"/> is held back and holds its opening owed,
+    /// taken up at <paramref name="at"/>, for the caller to dispatch. For an alert sent before, the write
+    /// also records <paramref name="at"/> as the start of its latest send, so the dispatch sends it again to
+    /// every channel, at the level and with the cause that the end of its quiet stored. The repeat clock, when the excursion
     /// has one, moves to <paramref name="at"/>, since it runs from the last notification
     /// (docs/alerts/engine-semantics.md §6.5.7). Only while the alert is still one
     /// <see cref="GetMutedAlertsAsync"/> returns; false otherwise, with nothing written, so of two runs
@@ -294,23 +297,28 @@ public interface IAlertRepository
     Task ExpirePendingDeliveriesAsync(IReadOnlyList<Guid> instanceIds, CancellationToken ct);
 
     /// <summary>
-    /// Fails, in one statement, every delivery of the given channel types still <c>pending</c> that
-    /// was created before <paramref name="createdBefore"/>, recording <paramref name="error"/>.
-    /// A later <see cref="IAlertDeliveryService.MarkDeliveredAsync"/> still replaces the failure.
+    /// The deliveries of the given channel types still <c>pending</c> that were last handed to their channel
+    /// before <paramref name="handedOverBefore"/>, oldest first.
     /// </summary>
-    /// <returns>How many deliveries were failed.</returns>
-    Task<int> FailUnreportedDeliveriesAsync(
-        IReadOnlyCollection<ChannelType> channelTypes, DateTime createdBefore, string error, CancellationToken ct);
+    Task<IReadOnlyList<Guid>> GetUnreportedDeliveriesAsync(
+        IReadOnlyCollection<ChannelType> channelTypes, DateTime handedOverBefore, CancellationToken ct);
 
     /// <summary>
-    /// The sends through Nocturne Relay since <paramref name="since"/>, not tests and not fallbacks,
-    /// whose alert is open and not acknowledged and has no fallback since the send: those still
-    /// <c>pending</c> that were created at or before <paramref name="pendingBefore"/>, and those that
-    /// failed owing a fallback (a <c>fallback_reason</c>, or <paramref name="unreportedError"/>, which
-    /// the expiry of unreported chat deliveries writes), with the severity and scope class of their rule.
+    /// The failed chat deliveries whose next try is due (<see cref="ChatRetry.NextAt"/>), with what decides
+    /// whether Do Not Disturb covers their rule. One whose glucose is in the recovery period of its alert
+    /// waits. One whose alert is answered or over is among them, for
+    /// <see cref="IAlertDeliveryService.RetryAsync"/> to end its tries.
     /// </summary>
-    Task<IReadOnlyList<RelaySendOwingFallback>> GetRelaySendsOwingFallbackAsync(
-        DateTime pendingBefore, DateTime since, string unreportedError, CancellationToken ct);
+    Task<IReadOnlyList<DueChatRetry>> GetDueChatRetriesAsync(DateTime now, CancellationToken ct);
+
+    /// <summary>
+    /// The sends of the given chat channel types since <paramref name="since"/>, not tests and not
+    /// fallbacks, whose alert is open and not acknowledged and has no fallback since the send: those still
+    /// <c>pending</c> that were created at or before <paramref name="pendingBefore"/>, and those that
+    /// failed owing a fallback (a <c>fallback_reason</c>), with the severity and scope class of their rule.
+    /// </summary>
+    Task<IReadOnlyList<SendOwingFallback>> GetSendsOwingFallbackAsync(
+        IReadOnlyCollection<ChannelType> channelTypes, DateTime pendingBefore, DateTime since, CancellationToken ct);
 
     /// <summary>
     /// The fallback deliveries created between <paramref name="since"/> and
@@ -350,7 +358,7 @@ public interface IAlertRepository
     Task<TenantAlertContext?> GetTenantAlertContextAsync(Guid tenantId, CancellationToken ct);
 
     /// <summary>
-    /// Marks an alert instance as suppressed at fire time without dispatching deliveries.
+    /// Marks an alert instance whose current send, the opening or a re-notification, Do Not Disturb holds back.
     /// Writes <paramref name="reason"/> to <c>alert_instances.suppression_reason</c>, which keeps the
     /// instance out of every alarm that sounds. The reasons are the Do Not Disturb scopes
     /// (<c>DndSuppressionGate.SuppressionReason</c>).
@@ -360,10 +368,10 @@ public interface IAlertRepository
     /// longer covers it (<see cref="OweMutedOpeningAsync"/>) and each write that records a re-notification
     /// (<see cref="RecordRepeatAsync"/>, <see cref="EndLapsedSnoozeAsync"/> and
     /// <see cref="EndSilenceAsync"/> with a <c>renotifyAt</c>) clear it. A re-notification Do Not
-    /// Disturb covers is not recorded, so it leaves the mark, and marks an instance never sent. The one after a long gap is recorded before
+    /// Disturb covers is not recorded, so it leaves the mark, or sets it. The one after a long gap is recorded before
     /// Do Not Disturb is read, and marks the instance again when it is covered.
     /// <para>
-    /// Does nothing to an instance with a delivery row: its dispatch may have reached a channel, and
+    /// Does nothing to an instance with a delivery row of its latest send: that may have reached a channel, and
     /// a late run of its opening (the sweep finishing an opening or a snooze's re-notification that
     /// died) that meets a scope begun since must not record it as silenced, nor drop it from the alarm.
     /// </para>
@@ -509,12 +517,16 @@ public record OwedTransition(
     DateTime TakenUpAt,
     DateTime? EndedAt);
 
+/// <summary>A failed chat delivery due to be sent again (<see cref="IAlertRepository.GetDueChatRetriesAsync"/>).</summary>
+public sealed record DueChatRetry(
+    Guid DeliveryId, AlertRuleSeverity Severity, bool AllowThroughDnd, RuleScopeClass ScopeClass);
+
 /// <summary>
-/// A send through Nocturne Relay with no status yet, or failed, whose alert has not fallen back
-/// (<see cref="IAlertRepository.GetRelaySendsOwingFallbackAsync"/>). <paramref name="FallbackReason"/>
-/// is the reason written with its failure; null while it is pending or when the expiry failed it.
+/// A chat send with no status yet, or failed, whose alert has not fallen back
+/// (<see cref="IAlertRepository.GetSendsOwingFallbackAsync"/>). <paramref name="FallbackReason"/>
+/// is the reason written with its failure; null while it is pending.
 /// </summary>
-public sealed record RelaySendOwingFallback(
+public sealed record SendOwingFallback(
     Guid DeliveryId,
     DateTime CreatedAt,
     bool Pending,

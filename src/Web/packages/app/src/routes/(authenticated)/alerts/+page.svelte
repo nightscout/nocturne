@@ -74,9 +74,14 @@
   const weekQuery = getAlertHistory({ page: 1, pageSize: 1, from: weekStart.toISOString() });
   const dndQuery = getTenantAlertSettings();
   const channelStatusQuery = getChannelStatuses();
-  const anyRelayed = $derived(
-    (channelStatusQuery.current?.channels ?? []).some((c) => c.viaRelay === true)
-  );
+  const usesFallback = $derived.by(() => {
+    const used = new Set(
+      (rulesQuery.current ?? []).flatMap((r) => (r.channels ?? []).map((c) => c.channelType))
+    );
+    return (channelStatusQuery.current?.channels ?? []).some(
+      (c) => c.viaRelay || (c.fallsBack && used.has(c.channelType))
+    );
+  });
   startQueries(rulesQuery, activeAlertsQuery, weekQuery, dndQuery);
   refreshOnReturn(() => void dndQuery.refresh());
 
@@ -369,6 +374,10 @@
                 </Badge>
               {:else if a.silencedAt}
                 <Badge variant="outline" class="shrink-0" data-testid="alert-silent">Silent</Badge>
+              {:else if a.heldByDoNotDisturb}
+                <Badge variant="outline" class="shrink-0" data-testid="alert-held-by-dnd">
+                  Held by Do Not Disturb
+                </Badge>
               {/if}
             </div>
           {/each}
@@ -425,7 +434,7 @@
       </CardContent>
     </Card>
 
-    {#if anyRelayed}
+    {#if usesFallback}
       <RelayFallbackCard canEdit={canManageAlerts} />
     {/if}
 

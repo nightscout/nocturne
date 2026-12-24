@@ -909,6 +909,109 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         (await tenant.InstancesAsync(excursion)).Single().SuppressionReason.Should().Be("dnd:all");
     }
 
+    /// <summary>An alert that was sent, and whose snooze or silence then ended under Do Not Disturb.</summary>
+    private async Task<(Tenant Tenant, Guid Excursion)> HeldAgainAsync(string quiet)
+    {
+        var tenant = await SeedAsync(AlertRuleSeverity.Warning);
+        var process = tenant.Process();
+        var excursion = await tenant.OpenAsync();
+        await tenant.HandleOpenedAsync(process, excursion);
+        tenant.Sends.Should().Be(1);
+        tenant.Time.SetUtcNow(Opened.AddMinutes(10));
+        if (quiet == "snooze")
+        {
+            var instance = (await tenant.InstancesAsync(excursion)).Single().Id;
+            await tenant.LapseSnoozeAsync(instance);
+            tenant.Dnd = new HashSet<DndScope> { DndScope.All };
+            await ResumeAsync(process, instance);
+        }
+        else
+        {
+            var higher = await tenant.HigherRuleAsync();
+            await tenant.CheckSupersessionAsync(process);
+            tenant.Dnd = new HashSet<DndScope> { DndScope.All };
+            await tenant.EndAsync(higher);
+            await tenant.CheckSupersessionAsync(process);
+        }
+        return (tenant, excursion);
+    }
+
+    [Theory]
+    [InlineData("snooze", AlertRenotifyCause.SnoozeLapse)]
+    [InlineData("silence", AlertRenotifyCause.Release)]
+    public async Task An_alert_whose_quiet_ends_under_Do_Not_Disturb_is_quiet_until_it_ends_and_then_sent_again_once(
+        string quiet, AlertRenotifyCause cause)
+    {
+        var (tenant, excursion) = await HeldAgainAsync(quiet);
+
+        tenant.ReadAt(DndEnded.AddMinutes(-5), 50);
+        await tenant.SweepAsync(tenant.Process(), tenant.Time.GetUtcNow());
+        tenant.Sends.Should().Be(1);
+        (await tenant.AlarmingAsync()).Should().BeNull("Do Not Disturb holds the alert back");
+        (await tenant.SoundsOnAClockAsync(excursion)).Should().BeFalse();
+
+        tenant.Dnd = new HashSet<DndScope>();
+        tenant.ReadAt(DndEnded, 48);
+        await tenant.SweepAsync(tenant.Process(), tenant.Time.GetUtcNow());
+        await tenant.SweepAsync(tenant.Process(), tenant.Time.GetUtcNow().AddSeconds(30));
+
+        tenant.Sends.Should().Be(2);
+        (tenant.Payloads.Last().GlucoseValue, tenant.Payloads.Last().Cause).Should().Be((48, cause));
+        (await tenant.AlarmingAsync()).Should().NotBeNull();
+        (await tenant.OwedAsync(excursion)).Should().Be((null, null));
+    }
+
+    [Theory]
+    [InlineData("recovered")]
+    [InlineData("acknowledged")]
+    [InlineData("snoozed")]
+    public async Task An_alert_held_back_a_second_time_is_not_sent_when_it_recovered_or_somebody_answered(string state)
+    {
+        var (tenant, excursion) = await HeldAgainAsync("snooze");
+        tenant.Dnd = new HashSet<DndScope>();
+        tenant.ReadAt(DndEnded, state == "recovered" ? 70 : 50);
+        await tenant.EditAsync(excursion, e =>
+        {
+            if (state == "acknowledged") e.AcknowledgedAt = DndEnded;
+            if (state == "snoozed") e.Instances.Single().SnoozedUntil = DndEnded.AddMinutes(10);
+        });
+
+        await tenant.CheckMutedAsync(tenant.Process());
+
+        tenant.Sends.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task An_alert_held_back_a_second_time_whose_run_dies_before_its_send_is_sent_by_the_sweep()
+    {
+        var (tenant, excursion) = await HeldAgainAsync("snooze");
+        tenant.Dnd = new HashSet<DndScope>();
+        tenant.ReadAt(DndEnded, 50);
+        var instance = (await tenant.InstancesAsync(excursion)).Single();
+        (await tenant.Repository().OweMutedOpeningAsync(
+            new MutedAlert(excursion, tenant.Rule.Id, instance.Id), DndEnded, CancellationToken.None)).Should().BeTrue();
+        tenant.Sends.Should().Be(1);
+
+        await tenant.SweepAsync(tenant.Process(), new DateTimeOffset(DndEnded + AlertSweepJob.OwedTransitionLease + TimeSpan.FromSeconds(1)));
+
+        tenant.Sends.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task An_alert_sent_before_Do_Not_Disturb_that_nobody_snoozed_still_sounds_under_it()
+    {
+        var tenant = await SeedAsync(AlertRuleSeverity.Warning);
+        var excursion = await tenant.OpenAsync();
+        await tenant.HandleOpenedAsync(tenant.Process(), excursion);
+        tenant.Dnd = new HashSet<DndScope> { DndScope.All };
+        tenant.ReadAt(Opened.AddMinutes(5), 50);
+
+        await tenant.SweepAsync(tenant.Process(), tenant.Time.GetUtcNow());
+
+        (await tenant.AlarmingAsync()).Should().NotBeNull();
+        (await tenant.InstancesAsync(excursion)).Single().SuppressionReason.Should().BeNull();
+    }
+
     [Fact]
     public async Task A_muted_alert_without_a_recent_reading_is_sent_with_the_next_reading_that_shows_it_holds()
     {
@@ -2408,7 +2511,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task A_release_Do_Not_Disturb_covers_mutes_only_an_alert_that_was_never_sent(bool openedSilent)
+    public async Task A_release_Do_Not_Disturb_covers_mutes_the_alert_sent_before_or_not(bool openedSilent)
     {
         var tenant = await SeedAsync(AlertRuleSeverity.Warning);
         var higher = await tenant.HigherRuleAsync();
@@ -2424,7 +2527,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         (await tenant.SilencedAtAsync(excursion)).Should().BeNull();
         tenant.Sends.Should().Be(openedSilent ? 0 : 1);
         (await tenant.Repository().GetSupersessionAsync(CancellationToken.None)).Muted
-            .Should().BeEquivalentTo(openedSilent ? [tenant.Rule.Id] : Array.Empty<Guid>());
+            .Should().Equal(tenant.Rule.Id);
     }
 
     [Fact]

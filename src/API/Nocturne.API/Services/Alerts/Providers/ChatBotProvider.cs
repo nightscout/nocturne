@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Nocturne.API.Authorization;
@@ -110,7 +111,39 @@ internal sealed class ChatBotProvider(
     /// Thrown when the web app does not accept the dispatch within <see cref="AlertDeliveryClient.Timeout"/>. The
     /// caller's own cancellation is not a timeout and propagates as cancellation.
     /// </exception>
-    public async Task SendAsync(Guid deliveryId, ChannelType channelType, string destination, AlertPayload payload, ChatAlertRecipient recipient, CancellationToken ct)
+    public Task SendAsync(Guid deliveryId, ChannelType channelType, string destination, AlertPayload payload, ChatAlertRecipient recipient, CancellationToken ct) =>
+        PostAsync("dispatch", deliveryId, channelType, tenantSlug => new ChatAlertDispatch
+        {
+            DeliveryId = deliveryId,
+            ChannelType = channelType,
+            Destination = destination,
+            Payload = payload,
+            Recipient = recipient,
+            TenantSlug = tenantSlug,
+        }, ct);
+
+    /// <summary>
+    /// Sends a relay notice, with the site's <paramref name="timeZone"/> for its time. It goes to a route of
+    /// its own, which a web app from before it answers 404 and so never shows as an alert. The bot reports
+    /// <paramref name="deliveryId"/> as it reports an alert's.
+    /// </summary>
+    /// <inheritdoc cref="SendAsync"/>
+    public Task SendNoticeAsync(
+        Guid deliveryId, ChannelType channelType, string destination, RelayNoticeMessage notice, string? timeZone, CancellationToken ct) =>
+        PostAsync("notice", deliveryId, channelType, tenantSlug => new ChatRelayNoticeDispatch
+        {
+            DeliveryId = deliveryId,
+            ChannelType = channelType,
+            Destination = destination,
+            Kind = notice.Kind,
+            Site = notice.Site,
+            Since = notice.Since,
+            TimeZone = timeZone,
+            TenantSlug = tenantSlug,
+        }, ct);
+
+    private async Task PostAsync<TBody>(
+        string route, Guid deliveryId, ChannelType channelType, Func<string, TBody> body, CancellationToken ct)
     {
         // Internal address only — see the remarks on this type for why the public
         // base URL is not an acceptable substitute.
@@ -140,19 +173,11 @@ internal sealed class ChatBotProvider(
         try
         {
             var client = httpClientFactory.CreateClient(HttpClientName);
-            var dispatchUrl = $"{webUrl.TrimEnd('/')}/api/v4/bot/dispatch";
+            var dispatchUrl = $"{webUrl.TrimEnd('/')}/api/v4/bot/{route}";
 
             using var request = new HttpRequestMessage(HttpMethod.Post, dispatchUrl)
             {
-                Content = JsonContent.Create(new ChatAlertDispatch
-                {
-                    DeliveryId = deliveryId,
-                    ChannelType = channelType,
-                    Destination = destination,
-                    Payload = payload,
-                    Recipient = recipient,
-                    TenantSlug = tenantSlug,
-                }, options: DispatchJsonOptions),
+                Content = JsonContent.Create(body(tenantSlug), options: DispatchJsonOptions),
             };
 
             request.Headers.Add(ServiceNames.Headers.InstanceKey, instanceKeyDigest);
@@ -167,8 +192,8 @@ internal sealed class ChatBotProvider(
             }
 
             logger.LogDebug(
-                "Chat bot alert dispatched for delivery {DeliveryId} via {ChannelType}",
-                deliveryId, channelType);
+                "Chat bot {Route} accepted for delivery {DeliveryId} via {ChannelType}",
+                route, deliveryId, channelType);
         }
         catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
         {
@@ -177,6 +202,25 @@ internal sealed class ChatBotProvider(
                 ex);
         }
     }
+
+    /// <summary>
+    /// What a failure of <see cref="SendAsync"/> says about the message. The route sends only after its 202,
+    /// so an answer of its own means that nothing was sent; one from in front of it, or none, can follow a
+    /// dispatch it took. A request the route could not read, or a server that is not configured, stays so.
+    /// </summary>
+    internal static ChatSendFailure FailureOf(Exception failure) => failure switch
+    {
+        InvalidOperationException => ChatSendFailure.Refused,
+        HttpRequestException { StatusCode: HttpStatusCode.BadRequest } => ChatSendFailure.Refused,
+        HttpRequestException { StatusCode: HttpStatusCode.BadGateway or HttpStatusCode.GatewayTimeout } => ChatSendFailure.Unknown,
+        HttpRequestException { StatusCode: not null } => ChatSendFailure.NotSent,
+        HttpRequestException
+        {
+            HttpRequestError: HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError
+                or HttpRequestError.SecureConnectionError
+        } => ChatSendFailure.NotSent,
+        _ => ChatSendFailure.Unknown,
+    };
 
     /// <summary>
     /// The status, with the reason the route gave in its <c>{ "error": "..." }</c> body when it gave one.

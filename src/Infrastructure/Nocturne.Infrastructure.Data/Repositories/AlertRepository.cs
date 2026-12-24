@@ -349,8 +349,9 @@ public class AlertRepository : IAlertRepository
                 return (QuietEnd.Lost, null);
             if (at is null)
             {
-                await MarkNeverSentAsync(
-                    context, context.AlertInstances.OfCondition(includeTest: true).Where(i => i.Id == instanceId), mutedBy, token);
+                await HoldAsync(
+                    context.AlertInstances.OfCondition(includeTest: true).Where(i => i.Id == instanceId),
+                    mutedBy, level, AlertRenotifyCauses.SnoozeLapse, token);
                 return (QuietEnd.Ended, null);
             }
 
@@ -662,7 +663,10 @@ public class AlertRepository : IAlertRepository
                 if (await excursion.Where(AwaitsItsSend)
                         .ExecuteUpdateAsync(s => s.SetProperty(e => e.EndedAt, e => e.EndedAt), token) == 0
                     || await MutedInstances(context).Where(i => i.Id == alert.InstanceId)
-                        .ExecuteUpdateAsync(s => s.SetProperty(i => i.SuppressionReason, (string?)null), token) == 0)
+                        .ExecuteUpdateAsync(s => s
+                            .SetProperty(i => i.SuppressionReason, (string?)null)
+                            .SetProperty(i => i.RenotifiedAt, i =>
+                                context.AlertDeliveries.Any(d => d.AlertInstanceId == i.Id) ? owedAt : i.RenotifiedAt), token) == 0)
                     return false;
 
                 await excursion.ExecuteUpdateAsync(s => s
@@ -757,10 +761,9 @@ public class AlertRepository : IAlertRepository
             await context.SaveChangesAsync(token);
             if (at is null)
             {
-                await MarkNeverSentAsync(
-                    context,
+                await HoldAsync(
                     context.AlertInstances.OfCondition().Where(i => i.AlertExcursionId == excursionId && i.ResolvedAt == null),
-                    mutedBy, token);
+                    mutedBy, level, AlertRenotifyCauses.Release, token);
                 return QuietEnd.Ended;
             }
 
@@ -850,39 +853,57 @@ public class AlertRepository : IAlertRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<int> FailUnreportedDeliveriesAsync(
-        IReadOnlyCollection<ChannelType> channelTypes, DateTime createdBefore, string error, CancellationToken ct)
-    {
-        await using var context = await _contexts.CreateAsync(ct);
-
-        return await context.AlertDeliveries
-            .Where(d => d.Status == "pending"
-                        && d.CreatedAt < createdBefore
-                        && channelTypes.Contains(d.ChannelType))
-            .ExecuteUpdateAsync(s => s
-                .SetProperty(d => d.Status, "failed")
-                .SetProperty(d => d.RetryCount, d => d.RetryCount + 1)
-                .SetProperty(d => d.LastError, error), ct);
-    }
-
-    /// <inheritdoc/>
-    public virtual async Task<IReadOnlyList<RelaySendOwingFallback>> GetRelaySendsOwingFallbackAsync(
-        DateTime pendingBefore, DateTime since, string unreportedError, CancellationToken ct)
+    public virtual async Task<IReadOnlyList<Guid>> GetUnreportedDeliveriesAsync(
+        IReadOnlyCollection<ChannelType> channelTypes, DateTime handedOverBefore, CancellationToken ct)
     {
         await using var context = await _contexts.CreateAsync(ct);
 
         return await context.AlertDeliveries
             .AsNoTracking()
-            .Where(d => d.ViaRelay && !d.IsTest && d.FallbackForDeliveryId == null && d.CreatedAt >= since
+            .Where(d => d.Status == "pending"
+                        && (d.DispatchedAt ?? d.CreatedAt) < handedOverBefore
+                        && channelTypes.Contains(d.ChannelType))
+            .OrderBy(d => d.CreatedAt)
+            .Select(d => d.Id)
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<DueChatRetry>> GetDueChatRetriesAsync(DateTime now, CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+
+        return await context.AlertDeliveries
+            .AsNoTracking()
+            .Where(d => d.RetryAt != null && d.RetryAt <= now && d.Status == "failed"
+                        && d.AlertInstance!.AlertExcursion!.HysteresisStartedAt == null)
+            .OrderBy(d => d.RetryAt)
+            .Select(d => new DueChatRetry(
+                d.Id,
+                d.AlertInstance!.AlertExcursion!.AlertRule!.Severity,
+                d.AlertInstance!.AlertExcursion!.AlertRule!.AllowThroughDnd,
+                d.AlertInstance!.AlertExcursion!.AlertRule!.ScopeClass))
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<SendOwingFallback>> GetSendsOwingFallbackAsync(
+        IReadOnlyCollection<ChannelType> channelTypes, DateTime pendingBefore, DateTime since, CancellationToken ct)
+    {
+        await using var context = await _contexts.CreateAsync(ct);
+
+        return await context.AlertDeliveries
+            .AsNoTracking()
+            .Where(d => channelTypes.Contains(d.ChannelType) && !d.IsTest && d.FallbackForDeliveryId == null && d.CreatedAt >= since
                         && ((d.Status == "pending" && d.CreatedAt <= pendingBefore)
-                            || (d.Status == "failed" && (d.FallbackReason != null || d.LastError == unreportedError)))
+                            || (d.Status == "failed" && d.FallbackReason != null))
                         && d.AlertInstance!.ResolvedAt == null
                         && d.AlertInstance!.AlertExcursion!.AcknowledgedAt == null
                         && !context.AlertDeliveries.Any(f => f.AlertInstanceId == d.AlertInstanceId
                                                              && f.FallbackForDeliveryId != null
                                                              && f.CreatedAt >= d.CreatedAt))
             .OrderBy(d => d.CreatedAt)
-            .Select(d => new RelaySendOwingFallback(
+            .Select(d => new SendOwingFallback(
                 d.Id,
                 d.CreatedAt,
                 d.Status == "pending",
@@ -1057,7 +1078,9 @@ public class AlertRepository : IAlertRepository
         // the original. First writer wins.
         if (instance.SuppressionReason is not null) return;
 
-        if (await context.AlertDeliveries.AnyAsync(d => d.AlertInstanceId == instanceId, ct)) return;
+        if (await context.AlertDeliveries.AnyAsync(
+                d => d.AlertInstanceId == instanceId
+                     && (instance.RenotifiedAt == null || d.CreatedAt >= instance.RenotifiedAt), ct)) return;
 
         instance.SuppressionReason = reason;
         // Suppression closes the active dispatch path. Keep the row around with
@@ -1066,16 +1089,19 @@ public class AlertRepository : IAlertRepository
     }
 
     /// <summary>
-    /// Marks those of <paramref name="instances"/> that no channel has had with <paramref name="reason"/>,
-    /// under the rule of <see cref="MarkInstanceSuppressedAsync"/>; nothing without one.
+    /// Marks <paramref name="instances"/>, whose quiet just ended, with the Do Not Disturb
+    /// <paramref name="reason"/> that holds their send back, and keeps the level and cause it would have had
+    /// for <see cref="OweMutedOpeningAsync"/>; nothing without a reason.
     /// </summary>
-    private static async Task MarkNeverSentAsync(
-        NocturneDbContext context, IQueryable<AlertInstanceEntity> instances, string? reason, CancellationToken ct)
+    private static async Task HoldAsync(
+        IQueryable<AlertInstanceEntity> instances, string? reason, int level, string cause, CancellationToken ct)
     {
         if (reason is not null)
             await instances
-                .Where(i => i.SuppressionReason == null && !context.AlertDeliveries.Any(d => d.AlertInstanceId == i.Id))
-                .ExecuteUpdateAsync(s => s.SetProperty(i => i.SuppressionReason, reason), ct);
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(i => i.SuppressionReason, i => i.SuppressionReason ?? reason)
+                    .SetProperty(i => i.RenotifyLevel, level)
+                    .SetProperty(i => i.RenotifyCause, cause), ct);
     }
 
     private const int NoticeLockClass = 0x4E55_4E56;

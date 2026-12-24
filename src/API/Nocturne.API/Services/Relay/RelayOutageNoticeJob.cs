@@ -29,7 +29,8 @@ public interface IRelayOutageNotices
 /// </summary>
 /// <remarks>
 /// The message is an in-app notification, which does not go through the relay, to the tenant's
-/// owners, the members its in-app fallback channels name and the members its relay channels alert.
+/// owners, the members its in-app fallback channels name and the members its relay channels alert, and one
+/// message to each other fallback channel (<see cref="IRelayNoticeOutbox"/>).
 /// The outage is recorded on the registration (<see cref="IRelayRegistrationStore.TryBeginOutageAsync"/>),
 /// so of all replicas only the one that records its start, and the one that clears it, sends. A
 /// relay that is not reachable counts as an outage only after <see cref="NoticeAfter"/>, so that a
@@ -156,6 +157,7 @@ public class RelayOutageNoticeJob(
             foreach (var down in (await repository.GetEveryonesActiveBySourceAsync(Source, ct))
                          .Where(n => n.Type == InAppNotificationType.SystemRelayOutage.ToWireString()))
                 await notifications.ArchiveNotificationAsync(down.Id, NotificationArchiveReason.Superseded, down.UserId, ct);
+            await services.GetRequiredService<IRelayNoticeOutbox>().EndedAsync(outage == OutageEvent.Restored, ct);
             if (outage == OutageEvent.Cleared)
                 return;
         }
@@ -204,6 +206,9 @@ public class RelayOutageNoticeJob(
                 metadata: metadata,
                 cancellationToken: ct);
         }
+
+        if (!restored)
+            await services.GetRequiredService<IRelayNoticeOutbox>().StoppedAsync(since, current, ct);
 
         logger.LogInformation(
             "Sent the relay {Event} message to {Count} people of tenant {TenantId}",

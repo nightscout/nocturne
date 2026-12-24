@@ -34,6 +34,7 @@ public sealed class RelayOutageNoticeTests : IAsyncLifetime
     private readonly Mock<IInAppNotificationService> _notifications = new();
     private readonly Mock<IAlertRepository> _alerts = new();
     private readonly Mock<IRelayFallbackChannels> _fallback = new();
+    private readonly Mock<IRelayNoticeOutbox> _outbox = new();
     private readonly List<InAppNotification> _active = [];
     private readonly List<(string UserId, string Title, NotificationUrgency? Urgency, Dictionary<string, object> Metadata)> _sent = [];
     private readonly List<Guid> _archived = [];
@@ -97,6 +98,7 @@ public sealed class RelayOutageNoticeTests : IAsyncLifetime
         services.AddScoped(_ => repository.Object);
         services.AddScoped(_ => _alerts.Object);
         services.AddScoped(_ => _fallback.Object);
+        services.AddScoped(_ => _outbox.Object);
         _provider = services.BuildServiceProvider();
     }
 

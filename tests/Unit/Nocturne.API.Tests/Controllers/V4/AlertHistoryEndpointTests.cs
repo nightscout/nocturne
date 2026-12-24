@@ -563,31 +563,4 @@ public class AlertHistoryEndpointTests
         body.TotalCount.Should().Be(1);
         body.Items.Should().ContainSingle().Which.Id.Should().Be(wanted);
     }
-
-    /// <summary>A bot that polls gets what is still to be sent through its own channel types, oldest first.</summary>
-    [Fact]
-    public async Task GetPendingDeliveries_ReturnsWhatIsStillOwedOnTheAskedChannelTypes_OldestFirst()
-    {
-        var start = DateTime.UtcNow.AddMinutes(-10);
-        AlertDeliveryEntity Delivery(ChannelType type, string status, int minute) => new()
-        {
-            Id = Guid.NewGuid(), TenantId = _tenantId, AlertInstanceId = Guid.NewGuid(), ChannelType = type,
-            Destination = "channel", Payload = "{}", Status = status, CreatedAt = start.AddMinutes(minute),
-        };
-        var late = Delivery(ChannelType.DiscordChannel, "pending", 5);
-        var early = Delivery(ChannelType.DiscordChannel, "pending", 1);
-        var slack = Delivery(ChannelType.SlackChannel, "pending", 3);
-        await using (var db = new NocturneDbContext(_options) { TenantId = _tenantId })
-        {
-            db.AlertDeliveries.AddRange(late, early, slack, Delivery(ChannelType.DiscordChannel, "delivered", 0));
-            await db.SaveChangesAsync();
-        }
-        async Task<IEnumerable<Guid>> PendingAsync(params ChannelType[] types) =>
-            (await CreateController().GetPendingDeliveries(types, CancellationToken.None)).Result
-                .Should().BeOfType<OkObjectResult>().Which.Value
-                .Should().BeAssignableTo<IEnumerable<PendingDeliveryResponse>>().Subject.Select(d => d.Id);
-
-        (await PendingAsync(ChannelType.DiscordChannel)).Should().Equal(early.Id, late.Id);
-        (await PendingAsync()).Should().Equal(early.Id, slack.Id, late.Id);
-    }
 }

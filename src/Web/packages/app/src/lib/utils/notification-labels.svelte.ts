@@ -54,6 +54,7 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.RelayEnding]: "Nocturne Relay stops",
   [NotificationLabel.RelayDown]: "Nocturne Relay does not send alerts",
   [NotificationLabel.RelayRestored]: "Nocturne Relay sends alerts again",
+  [NotificationLabel.FallbackFailed]: "A fallback channel does not work",
   [NotificationLabel.RelayDiscordNotLinked]: "Your Discord alerts do not arrive",
   [NotificationLabel.TeamRenamed]: "A team has a new name",
   [NotificationLabel.TeamStaffJoined]: "A team has new staff",

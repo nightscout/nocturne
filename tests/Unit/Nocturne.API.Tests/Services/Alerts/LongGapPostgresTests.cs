@@ -431,8 +431,10 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
             h => h.CloseAgainIfEndedAsync(excursion, patient.Id, It.IsAny<CancellationToken>()), Times.Exactly(closedAgain));
     }
 
-    [NativeFact]
-    public async Task Do_not_disturb_stops_the_send_keeps_the_alert_suppressed_and_leaves_nothing_owed()
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Do_not_disturb_holds_the_send_back_of_an_alert_sent_before_or_not_and_leaves_nothing_owed(bool sentBefore)
     {
         var patient = await AcknowledgedLowAsync();
         await using (var db = patient.Context())
@@ -447,8 +449,21 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
         };
         warning.Readings.AddRange(patient.Readings);
         warning.Dnd.Add(DndScope.All);
-        await warning.Alerts.MarkInstanceSuppressedAsync(
-            (await warning.ExcursionAsync()).Instances.Single().Id, "dnd:all", CancellationToken.None);
+        var instance = (await warning.ExcursionAsync()).Instances.Single().Id;
+        if (sentBefore)
+        {
+            await using var db = warning.Context();
+            db.AlertDeliveries.Add(new AlertDeliveryEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = warning.Id, AlertInstanceId = instance,
+                ChannelType = ChannelType.InApp, Destination = "member", Status = "delivered", CreatedAt = T0,
+            });
+            await db.SaveChangesAsync();
+        }
+        else
+        {
+            await warning.Alerts.MarkInstanceSuppressedAsync(instance, "dnd:all", CancellationToken.None);
+        }
 
         await warning.ReadAsync(305);
 
