@@ -52,8 +52,7 @@
   }: Props = $props();
 
   /** The start of the day in the browser's zone, which is the zone it is written in. */
-  const startOf = (day: string | Date) =>
-    typeof day === "string" ? new Date(`${day.slice(0, 10)}T00:00:00`) : day;
+  const startOf = (day: string) => new Date(`${day}T00:00:00`);
 </script>
 
 {#if deleted > 0}

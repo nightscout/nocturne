@@ -1952,6 +1952,9 @@ public partial class TandemE2eSyncTests
         string? leavesUnanswered = null)
         : HttpMessageHandler
     {
+        /// <summary>Answers a request in place of the bodies, or throws, or leaves it to them with <c>null</c>.</summary>
+        public Func<string, HttpResponseMessage?>? Answers { get; set; }
+
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -1964,6 +1967,8 @@ public partial class TandemE2eSyncTests
                 request.RequestUri?.GetLeftPart(UriPartial.Authority)));
 
             var path = request.RequestUri?.AbsolutePath ?? string.Empty;
+            if (Answers?.Invoke(pathAndQuery) is { } answer)
+                return Task.FromResult(answer);
             if (timesOutOn is not null && path.Contains(timesOutOn, StringComparison.OrdinalIgnoreCase))
             {
                 cancelsOnTimeout?.Cancel();
@@ -2464,6 +2469,15 @@ public partial class TandemE2eSyncTests
                 publisher ?? Publisher,
                 therapySettings,
                 timezoneTimeline);
+            _handler = handler;
+        }
+
+        private readonly CapturingHandler _handler;
+
+        /// <inheritdoc cref="CapturingHandler.Answers"/>
+        public Func<string, HttpResponseMessage?> Answers
+        {
+            init => _handler.Answers = value;
         }
 
         public void ServePumper(string pumperJson) => _responses["/api/reports/bff/pumper/"] = pumperJson;
