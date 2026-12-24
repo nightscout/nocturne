@@ -2225,6 +2225,8 @@ public partial class TandemE2eSyncTests
             Task.FromResult(Latest(FollowsPublishes && NewestTreatment is { } newest ? newest : latestTreatment, notAfter));
         public Task<DateTime?> GetLatestTreatmentTimestampAsync(SyncDataType type, string source, DateTime notAfter, CancellationToken ct = default) =>
             Task.FromResult(Latest(latestTreatment, notAfter));
+        public Task<DateTime?> GetMovedTreatmentPointAsync(SyncDataType? type, string source, CancellationToken ct = default) =>
+            Task.FromResult<DateTime?>(null);
 
         public Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpanTreatmentsAsync(string source, StoredTreatmentKey? after, int limit, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<StoredTreatmentKey>>([]);

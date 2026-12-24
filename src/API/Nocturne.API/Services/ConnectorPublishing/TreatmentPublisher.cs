@@ -404,6 +404,31 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Not a treatment type."),
         };
 
+    /// <inheritdoc />
+    public async Task<DateTime?> GetMovedTreatmentPointAsync(
+        SyncDataType? type, string source, CancellationToken cancellationToken = default)
+    {
+        IPersonEditedRepository[] repositories = type switch
+        {
+            null => [_repositories.Boluses, _repositories.CarbIntakes, _repositories.BGChecks, _repositories.DeviceEvents],
+            SyncDataType.Boluses => [_repositories.Boluses],
+            SyncDataType.CarbIntake => [_repositories.CarbIntakes],
+            SyncDataType.ManualBG or SyncDataType.BGChecks => [_repositories.BGChecks],
+            SyncDataType.DeviceEvents => [_repositories.DeviceEvents],
+            _ => [],
+        };
+
+        DateTime? earliest = null;
+        foreach (var repository in repositories)
+        {
+            if (await repository.GetMovedResumePointAsync(source, cancellationToken) is { } point
+                && (earliest is null || point < earliest))
+                earliest = point;
+        }
+
+        return earliest;
+    }
+
     /// <summary>
     /// The treatments with their durations taken as Nocturne's own (<see cref="Treatment.DisownDuration"/>):
     /// a connector copies another server's record, so it serves whole, adding no fraction to what AAPS reads.
