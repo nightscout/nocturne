@@ -1131,7 +1131,7 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         {
             var copy = await db.DeviceEvents.AsNoTracking().SingleAsync(e => e.LegacyId == id);
             var site = await db.SitePlacements.SingleAsync(p => p.DeviceEventId == copy.Id);
-            (site.BodySite, site.RawBodySite) = (nameof(BodySite.Abdomen), "Abdomen");
+            (site.BodySite, site.RawBodySite) = (nameof(BodySite.FrontRightUpperAbdomen), "Abdomen");
             await db.SaveChangesAsync();
             db.MutationAuditLog.Add(new MutationAuditLogEntity
             {
@@ -1146,7 +1146,7 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
 
         await using var after = Fixture.CreateDbContext(Fixture.TenantId);
         var kept = await after.DeviceEvents.AsNoTracking().SingleAsync();
-        (await after.SitePlacements.AsNoTracking().SingleAsync(p => p.DeviceEventId == kept.Id)).BodySite.Should().Be(nameof(BodySite.Abdomen));
+        (await after.SitePlacements.AsNoTracking().SingleAsync(p => p.DeviceEventId == kept.Id)).BodySite.Should().Be(nameof(BodySite.FrontRightUpperAbdomen));
     }
 
     /// <summary>Only the carbs of a meal that left its document wait for another one.</summary>

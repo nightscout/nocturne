@@ -12,10 +12,11 @@ namespace Nocturne.API.Services.V4;
 /// <see cref="PreBolusSplit.CarbsAt(string?, double?, long)"/> gives, which names the meal by nothing else.
 /// </summary>
 /// <remarks>
-/// The two documents need not come in one read. The meal therefore keeps the carbs it is stored with until the record of
-/// the carbs document is stored, so that they count once at every moment, and is marked for it
-/// (<see cref="StoredFingerprint.KeptForSplit"/>): only carbs with the mark are given up for a document that comes later. Nightscout drops the carbs of an edited
-/// meal without a document for them, and those stay as well: the pull cannot tell the two apart.
+/// The two documents need not come in one read. The meal therefore keeps the carbs it is stored with until the record
+/// of the carbs document is stored, so that they count once at every moment. They are marked for it
+/// (<see cref="StoredFingerprint.KeptForSplit"/>), and only marked carbs are given up for a document that comes later.
+/// Nightscout drops the carbs of an edited meal without a document for them, and those stay as well: the pull cannot tell
+/// the two apart.
 /// </remarks>
 /// <param name="Waiting">The legacy ids of the meals whose carbs document is not stored and not in the batch.</param>
 /// <param name="Halves">The meals whose carbs document is stored or in the batch.</param>

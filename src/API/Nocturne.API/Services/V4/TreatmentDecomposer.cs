@@ -647,8 +647,21 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             return;
 
         using var system = SystemAuditScope.Push(_auditContext);
-        await using var db = await _contexts.CreateAsync(ct);
-        await StoredCopies.PrepareAsync(db, copies, _corrections, ct);
+        string[] keys = [.. copies.Select(c => c.Key)];
+        var before = (await _repositories.DeviceEvents.GetByLegacyIdsAsync(keys, ct)).Where(V4Models.PumpSuspensionEvents.Reads).ToList();
+        await using (var db = await _contexts.CreateAsync(ct))
+            await StoredCopies.PrepareAsync(db, copies, _corrections, ct);
+        if (before.Count == 0)
+            return;
+
+        // The write that follows leaves a time a person set, and with it the suspension.
+        var corrected = (await _repositories.DeviceEvents.GetByLegacyIdsAsync(keys, ct)).ToDictionary(e => e.Id);
+        List<RemovedPumpEvents.Moved> moved =
+        [
+            .. before.Where(e => corrected.TryGetValue(e.Id, out var now) && now.EventType == e.EventType && now.Timestamp != e.Timestamp)
+                .Select(e => new RemovedPumpEvents.Moved(e, corrected[e.Id].Timestamp)),
+        ];
+        await FoldUncoveredAsync(await _removedPumpEvents.MoveAsync(moved, WriteOrigin.Live, ct), WriteOrigin.Live);
     }
 
     /// <summary>What <see cref="PrepareCopiesAsync"/> took before the writes of this scope, for <see cref="JoinCopiesAsync"/>.</summary>
