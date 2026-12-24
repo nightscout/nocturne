@@ -24,10 +24,45 @@ public static class CareLinkTimezoneResolver
     };
 
     /// <summary>
+    /// The zone without summer time that shares its display name with the zone <see cref="ZoneOfName"/> gives.
+    /// </summary>
+    private static readonly Dictionary<string, string> DisplayNameToIanaWithoutSummerTime = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Australian Central Standard Time"] = "Australia/Darwin",
+        ["Australian Eastern Standard Time"] = "Australia/Brisbane",
+        ["Mountain Standard Time"] = "America/Phoenix",
+    };
+
+    /// <summary>
     /// Returns the IANA zone id for the given CareLink <c>clientTimeZoneName</c>, or null when the
     /// name is blank, unresolved, or resolves to UTC.
     /// </summary>
-    public static string? ResolveIana(string? clientTimeZoneName)
+    /// <param name="clientTimeZoneName">The name as the payload has it.</param>
+    /// <param name="pumpOffsetMs">The pump's measured offset from UTC, or null when there is none.</param>
+    /// <param name="serverTimeMs">When that offset was measured.</param>
+    /// <remarks>
+    /// Where a name covers a zone with summer time and one without, the pump's offset tells them apart while
+    /// summer time is in force. For the rest of the year the two read the same, and the one with summer time,
+    /// where more people live, is returned.
+    /// </remarks>
+    public static string? ResolveIana(string? clientTimeZoneName, double? pumpOffsetMs = null, long serverTimeMs = 0)
+    {
+        if (ZoneOfName(clientTimeZoneName) is not { } zone)
+            return null;
+
+        return pumpOffsetMs is { } offsetMs
+            && DisplayNameToIanaWithoutSummerTime.TryGetValue(clientTimeZoneName!.Trim(), out var withoutSummerTime)
+            && OffsetMs(zone, serverTimeMs) != offsetMs
+            && OffsetMs(withoutSummerTime, serverTimeMs) == offsetMs
+                ? withoutSummerTime
+                : zone;
+    }
+
+    private static double OffsetMs(string zone, long atMs) =>
+        TimeZoneHelper.GetTimeZoneInfoFromId(zone)
+            .GetUtcOffset(DateTimeOffset.FromUnixTimeMilliseconds(atMs)).TotalMilliseconds;
+
+    private static string? ZoneOfName(string? clientTimeZoneName)
     {
         if (string.IsNullOrWhiteSpace(clientTimeZoneName))
             return null;

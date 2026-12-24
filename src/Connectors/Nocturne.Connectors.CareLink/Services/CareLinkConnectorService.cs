@@ -509,7 +509,9 @@ public class CareLinkConnectorService
 
         try
         {
-            var iana = CareLinkTimezoneResolver.ResolveIana(data.ClientTimeZoneName);
+            var pumpOffset = CareLinkPumpOffset.Resolve(data.MedicalDeviceTime, data.CurrentServerTime, tenantZone: null);
+            var iana = CareLinkTimezoneResolver.ResolveIana(
+                data.ClientTimeZoneName, pumpOffset?.Ms, data.CurrentServerTime);
             if (iana is null)
             {
                 if (!string.IsNullOrWhiteSpace(data.ClientTimeZoneName))
