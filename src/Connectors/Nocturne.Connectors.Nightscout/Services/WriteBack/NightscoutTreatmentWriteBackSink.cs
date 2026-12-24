@@ -96,7 +96,7 @@ public class NightscoutTreatmentWriteBackSink(
     {
         // A copy, since the send gives it what its record lacks (UploadedRest.TakeLost) and the caller goes on with the treatment.
         var held = item.ShallowCopy();
-        if (item.RecordId is { } recordId && await sentRecords.GetPulledCopyLegacyIdAsync(recordId, ct) is { } pulled)
+        if (item is { RecordId: { } recordId, StaysUnderItsId: false } && await sentRecords.GetPulledCopyLegacyIdAsync(recordId, ct) is { } pulled)
             held.LegacyId = pulled;
         return held;
     }
@@ -110,39 +110,49 @@ public class NightscoutTreatmentWriteBackSink(
             : null;
 
     /// <remarks>
-    /// In that order, so a failure between the two leaves both documents, and the next edit removes the one left
-    /// behind. The exception is a document of the same time and event type under a string <c>_id</c>, as up to 15.0.6
+    /// In that order, so a failure between the two leaves both documents, and the next edit that absorbs the one left
+    /// behind removes it. The exception is a document of the same time and event type under a string <c>_id</c>, as up to 15.0.6
     /// a POST stores it, which is removed first: there a POST upserts onto it and is refused for the <c>_id</c> it
     /// would change. The identifier of a document cannot be changed
     /// instead, since from 15.0.7 a PUT finds the document to replace by the identifier it carries.
     /// </remarks>
-    public async Task AbsorbAsync(Treatment treatment, IReadOnlyCollection<string> absorbedKeys, CancellationToken ct = default)
+    public async Task<bool> AbsorbAsync(Treatment treatment, IReadOnlyCollection<string> absorbedKeys, CancellationToken ct = default)
     {
         if (NightscoutPull.IsUnderWay || await ResolveIfReadyAsync(ct) is not { } config)
-            return;
+            return false;
 
         treatment = await AsHeldUpstreamAsync(treatment, ct);
         var absorbed = new List<UpstreamCopy>();
+        var splitCarbs = new List<IReadOnlyList<string>>();
         foreach (var key in absorbedKeys)
         {
             if (await FindOwnAsync(config, key, ct) is not { } held)
-                return;
+                return false;
             absorbed.AddRange(held.Where(copy => IsWritten(copy, key)));
+
+            var carbsForms = WriteBackCarbsForms(key);
+            if (await FindAsync(config, IdentifierQuery($"{Endpoint}.json", carbsForms), ct) is not { } split)
+                return false;
+            if (split.Count > 0)
+                splitCarbs.Add(carbsForms);
         }
 
         foreach (var copy in absorbed.Where(IsInItsWay).ToList())
         {
             if (!await RemoveAsync(config, copy, ct))
-                return;
+                return false;
             absorbed.Remove(copy);
         }
 
         if (!await SendUpdatedAsync(config, treatment, ct))
-            return;
+            return false;
 
         await AfterWrittenAsync(config, [treatment], ct);
         foreach (var copy in absorbed)
             await RemoveAsync(config, copy, ct);
+        foreach (var carbsForms in splitCarbs)
+            await RemoveAsync(config, carbsForms, ct);
+        return true;
 
         bool IsInItsWay(UpstreamCopy copy) =>
             copy.IsStringId && Mills(copy.CreatedAt) == treatment.Mills && copy.Read<Treatment>().EventType == treatment.EventType;
@@ -474,8 +484,8 @@ public class NightscoutTreatmentWriteBackSink(
 
     /// <summary>
     /// Notes that <paramref name="edited"/>, or its half <paramref name="item"/>, takes the place of
-    /// <paramref name="copy"/>, with the values of it that both would lose (<see cref="UploadedRest.TakeLost"/>): what is
-    /// kept of the send is what is sent.
+    /// <paramref name="copy"/>, and gives both the values of it they would lose (<see cref="UploadedRest.TakeLost"/>), so
+    /// the fingerprint the rows keep is of the document as it goes.
     /// </summary>
     private Task ReplacesAsync(Treatment edited, Treatment item, UpstreamCopy copy, CancellationToken ct)
     {

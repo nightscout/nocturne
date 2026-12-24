@@ -88,8 +88,7 @@ internal sealed class V4TreatmentWrites(
         var whole = Parts(rows, await ServedAsync(rows, ct));
         var (parts, unsure) = await ApartAsync(to, WithoutConnectorsHalves(whole, changes, connectors), changes, ct);
         var outgoing = await ToWriteAsync(OnePerKey(parts), rows, changes, ct);
-        if (changes.AreTakenBack)
-            await KeepReportedAsync(outgoing, rows, changes, ct);
+        var kept = changes.AreTakenBack ? await KeepReportedAsync(rows, changes, ct) : [];
         foreach (var document in outgoing)
         {
             // A calculation with a key of its own may have another app's document there. Kept as sent, it would have a
@@ -99,7 +98,14 @@ internal sealed class V4TreatmentWrites(
             document.Treatment.IsHalfOfItsId =
                 rows.Any(r => connectors.Contains(r.Id) && r.Key == document.Key && document.Rows.All(carried => carried.Id != r.Id));
         }
-        var absorbedByNone = await AbsorbDeletedAsync(outgoing, unsure, changes, ct);
+        // First, since the carbs still in one that upstream refused would count twice beside a document of their own.
+        foreach (var document in kept)
+        {
+            if (!await to.AbsorbAsync(document.Treatment, [], ct))
+                outgoing.RemoveAll(o => o.Rows.Any(r => IsLeftOf(document.Rows[0], r)));
+        }
+
+        var absorbedByNone = await AbsorbDeletedAsync(outgoing, rows, unsure, changes, ct);
 
         // A v1 or v3 write can store new rows for a treatment upstream holds as another kind, so it looks for the document.
         var created = changes.Touched is not null
@@ -377,38 +383,61 @@ internal sealed class V4TreatmentWrites(
     }
 
     /// <summary>
-    /// Leaves upstream each half an upload took back that stays there: one a copy of another source still reports, and
-    /// one of a document another client created. Where write-back had put the other half of the meal into its
-    /// document, <paramref name="outgoing"/> gets that document without it, ahead of the one the other half gets.
+    /// Takes out of the deleted rows of <paramref name="changes"/> each half an upload took back that stays upstream: one
+    /// a copy of another source still reports, and one of a document another client created.
     /// </summary>
-    private async Task KeepReportedAsync(
-        List<Outgoing> outgoing, IReadOnlyList<Row> rows, V4TreatmentChanges changes, CancellationToken ct)
+    /// <returns>Each such half alone, for the documents write-back had put the other half of its meal into.</returns>
+    private async Task<List<Outgoing>> KeepReportedAsync(IReadOnlyList<Row> rows, V4TreatmentChanges changes, CancellationToken ct)
     {
         List<Row> deleted = [.. changes.Deleted.Values];
         var takenBack = deleted.Where(IsHalf).ToList();
         Guid[] ids = [.. takenBack.Select(r => r.Id)];
         var reported = await sentRecords.GetRowsWithLiveCopiesAsync(ids, ct);
         var kept = takenBack.Where(r => reported.Contains(r.Id) || DataSources.IsNightscoutConnector(r.DataSource)).ToList();
+        var documents = new List<Outgoing>();
         if (kept.Count == 0)
-            return;
+            return documents;
 
         foreach (var row in deleted.Where(r => kept.Any(half => half.Key == r.Key)))
             changes.Deleted.TryRemove(row.Id, out _);
 
         var sent = (await sentRecords.GetSentDeletedRowsAsync(ids, ct))
             .Union(await sentRecords.GetSentRowsAsync([.. rows.Where(IsHalf).Select(r => r.Id)], ct)).ToHashSet();
-        var taken = rows.Where(IsHalf).Concat(takenBack.Except(kept)).Where(r => sent.Contains(r.Id)).ToList();
-        foreach (var half in kept.Where(r => sent.Contains(r.Id) && outgoing.All(o => o.Key != r.Key)))
+        var others = rows.Where(IsHalf).Concat(takenBack.Except(kept)).Where(r => sent.Contains(r.Id)).ToList();
+        foreach (var half in kept.Where(r => sent.Contains(r.Id) && rows.All(live => live.Key != r.Key)))
         {
-            if (taken.FirstOrDefault(r => r.Model != half.Model && IsLeftOf(half, r)) is not { } other)
+            if (others.FirstOrDefault(r => r.Model != half.Model && IsLeftOf(half, r)) is not { } other)
                 continue;
 
             var whole = new Part(
                 LegacyTreatmentTables.AssembleWritten([(IV4Record)half.Record, (IV4Record)other.Record])[0], [half, other]);
-            outgoing.Insert(0, new Outgoing(half.Key, HalfOf(whole, half, deleted.Where(r => IsLeftOf(half, r))), [half], []));
+            var alone = HalfOf(whole, half, deleted.Where(r => IsLeftOf(half, r)));
+            alone.CarriedRows = [half.Id];
+            var own = alone.ShallowCopy();
+            own.StaysUnderItsId = true;
+            documents.Add(new Outgoing(half.Key, own, [half], []));
+            if (await SentToAPulledCopyAsync(half, ct))
+                documents.Add(new Outgoing(half.Key, alone, [half], []));
         }
 
+        return documents;
+
         static bool IsHalf(Row row) => row.Model == typeof(Bolus) || row.Model == typeof(CarbIntake);
+    }
+
+    /// <summary>
+    /// Whether edits of <paramref name="half"/> went to another app's document of the same dose, which then holds the
+    /// other half of its meal too.
+    /// </summary>
+    private async Task<bool> SentToAPulledCopyAsync(Row half, CancellationToken ct)
+    {
+        if (await sentRecords.GetPulledCopyLegacyIdAsync(half.Id, ct) is not { } pulled)
+            return false;
+
+        IEnumerable<IV4Record> copies = half.Model == typeof(Bolus)
+            ? await repositories.Boluses.GetByLegacyIdsAsync([pulled], ct)
+            : await repositories.CarbIntakes.GetByLegacyIdsAsync([pulled], ct);
+        return (await sentRecords.GetSentRowsAsync([.. copies.Select(copy => copy.Id)], ct)).Count > 0;
     }
 
     /// <summary>
@@ -417,11 +446,13 @@ internal sealed class V4TreatmentWrites(
     /// </summary>
     /// <returns>The deleted rows whose documents nothing takes the place of.</returns>
     private async Task<IReadOnlyList<Row>> AbsorbDeletedAsync(
-        List<Outgoing> outgoing, List<Row> unsure, V4TreatmentChanges changes, CancellationToken ct)
+        List<Outgoing> outgoing, IReadOnlyList<Row> rows, List<Row> unsure, V4TreatmentChanges changes, CancellationToken ct)
     {
         var gone = changes.Deleted.Values
             .Where(r => !DataSources.IsNightscoutConnector(r.DataSource) && outgoing.All(o => o.Key != r.Key))
             .Where(r => !unsure.Any(other => IsLeftOf(r, other)))
+            // What was taken back went with all of its id, so a live row of that id was sent again since.
+            .Where(r => !changes.AreTakenBack || rows.All(live => live.Key != r.Key))
             .ToList();
         var sent = await sentRecords.GetSentDeletedRowsAsync([.. gone.Select(r => r.Id)], ct);
         var absorbedByNone = new List<Row>();

@@ -1023,6 +1023,13 @@ public class Treatment : ProcessableDocumentBase
     public bool KeepsUploadedRest { get; set; }
 
     /// <summary>
+    /// Whether it goes to the document of its own legacy id, also when upstream holds another app's document of the same
+    /// dose, which any other edit goes to.
+    /// </summary>
+    [JsonIgnore]
+    public bool StaysUnderItsId { get; set; }
+
+    /// <summary>
     /// Whether the record this is read from does not know its <see cref="Duration"/>: it was stored before Nocturne kept
     /// one of its kind, and no edit gave it one or took one away. It is served 0, which may not be true.
     /// </summary>

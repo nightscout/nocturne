@@ -231,4 +231,58 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
 
         (await HeldAsync()).Should().Equal((3, 0));
     }
+
+    /// <summary>Write-back holds the carbs of a meal with a pre-bolus time in a document of their own.</summary>
+    [Fact]
+    public async Task CarbsThatStay_OfABolusWithAPreBolusTime_AreHeldOnce()
+    {
+        await UploadAsync("v1 POST", And(Uploaded(2), d =>
+        {
+            d["eventType"] = "Meal Bolus";
+            d["preBolus"] = 15;
+        }));
+        await AddCarbsAsAnotherPersonAsync(30);
+        (await HeldAsync()).Should().BeEquivalentTo([(2d, 0d), (0d, 30d)]);
+
+        await UploadAsync("v1 POST", Uploaded(2, isValid: false));
+
+        (await HeldAsync()).Should().Equal((0, 30));
+        await AssertPullsBackAsEchoAsync();
+    }
+
+    /// <summary>Another app wrote the same dose at Nightscout: its document is neither lost nor given the carbs.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CarbsThatStay_BesideABolusAnotherAppsDocumentReports_AreHeldOnce(bool pulledBeforeTheCarbs)
+    {
+        await UploadAsync("v1 POST", Uploaded(2));
+        if (!pulledBeforeTheCarbs)
+            await AddCarbsAsAnotherPersonAsync(30);
+        await WriteUpstreamAsync(Treatments, And(Treatments.Document(_at.AddSeconds(5), 2), d => d["enteredBy"] = "third-app"));
+        await SyncAsync();
+        if (pulledBeforeTheCarbs)
+            await AddCarbsAsAnotherPersonAsync(30);
+        await AssertHeldAsync(4, 30);
+
+        await UploadAsync("v1 POST", Uploaded(2, isValid: false));
+
+        await AssertHeldAsync(4, 30);
+        (await TreatmentsUpstreamAsync()).Should().ContainSingle(d => (string?)d["enteredBy"] == "third-app" && DoseOf(d) == (2, 0));
+    }
+
+    [Fact]
+    public async Task CarbsThatStay_BesideAReportedBolusWhoseRewriteNightscoutRefused_StayInItsDocument()
+    {
+        await UploadAsync("v1 POST", Uploaded(2));
+        await AddCarbsAsAnotherPersonAsync(30);
+        await ReportFromPumpAsync(2);
+        var refused = false;
+        _upstream.Refuses = write => write.Method != "DELETE" && !refused && (refused = true);
+
+        await UploadAsync("v1 POST", Uploaded(2, isValid: false));
+
+        refused.Should().BeTrue();
+        (await HeldAsync()).Should().Equal((2, 30));
+    }
 }

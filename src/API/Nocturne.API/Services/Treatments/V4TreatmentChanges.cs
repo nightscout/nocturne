@@ -101,7 +101,8 @@ internal sealed class V4TreatmentChanges(
 
     /// <summary>
     /// Sends that an upload took back <paramref name="rows"/>, a bolus and what was deleted with it: the documents
-    /// write-back sent of them go, and carbs that stay get one of their own.
+    /// write-back sent of them go, and carbs that stay get one of their own. As <see cref="SendMealsAsync"/>, it is not bounded in time: what the upload
+    /// sends next may take the place of what goes.
     /// </summary>
     public Task SendTakenBackAsync(IReadOnlyCollection<Row> rows)
     {
