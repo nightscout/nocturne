@@ -31,6 +31,7 @@ import { makeRule } from "./flag-rule-fixtures.js";
 import { makePerson, makeReview, makeReviewEntry } from "./people-fixtures.js";
 import { handlers } from "./people-overview-mock.js";
 import { pendingQuery, remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { overlayFocused } from "#lib/test-utils/overlay-focus.js";
 import { RULES_PENDING_REREAD_MS } from "./people-overview.svelte.js";
 
 const BIRCH = "0193b6a0-0000-7000-8000-000000000001";
@@ -281,7 +282,7 @@ const menuItem = (name: string | RegExp) => page.getByRole("menuitem", { name })
 
 async function openFilterMenu() {
   await filterMenu().click();
-  await expect.element(page.getByRole("menu")).toBeVisible();
+  await overlayFocused();
 }
 
 async function chooseView(name: string | RegExp) {

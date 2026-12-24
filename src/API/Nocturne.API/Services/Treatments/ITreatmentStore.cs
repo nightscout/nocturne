@@ -27,6 +27,9 @@ internal interface ITreatmentStore
     /// <inheritdoc cref="ITreatmentService.GetLatestTreatmentOfTypeAsync"/>
     Task<Treatment?> GetLatestOfTypeAsync(string eventType, long fromMills, long toMills, CancellationToken ct = default);
 
+    /// <inheritdoc cref="ITreatmentService.GetTreatmentToEditAsync"/>
+    Task<Treatment?> GetToEditAsync(string id, CancellationToken ct = default);
+
     /// <summary>
     /// The deleted treatment records <paramref name="id"/> names, under any key
     /// <see cref="GetByIdAsync"/> resolves.
@@ -113,6 +116,14 @@ internal interface ITreatmentStore
     Task<TreatmentReadBack> ReadBackAsync(
         IReadOnlyList<StoredTreatment> stored, CancellationToken ct = default);
 
+    /// <summary>
+    /// What upstream is sent of the edited treatment <paramref name="written"/>: itself, unless it is carbs served apart
+    /// from a bolus that holds their legacy id. Upstream holds the two as one document, which the carbs alone would
+    /// replace, so it is sent as the bolus is served, or with those carbs when that has none. Nothing is sent when the
+    /// caller's history clamp hides that bolus.
+    /// </summary>
+    Task<UpstreamDocument> GetUpstreamDocumentAsync(Treatment written, CancellationToken ct = default);
+
     /// <inheritdoc cref="IV4ToLegacyProjectionService.GetServedCopiesAsync"/>
     Task<ServedCopies> ReadServedCopiesAsync(CopyWrite write, CancellationToken ct = default);
 
@@ -189,10 +200,17 @@ internal abstract record StoredTreatment(Treatment Created)
     internal sealed record Served(Treatment Created, Guid RecordId) : StoredTreatment(Created);
 
     /// <summary>
-    /// <see cref="Treatment.Id"/> of <paramref name="Created"/> is the id reads serve the treatment
-    /// under, and it starts at <paramref name="Mills"/>.
+    /// <see cref="Treatment.Id"/> of <paramref name="Created"/> names the treatment, which starts at
+    /// <paramref name="Mills"/>.
     /// </summary>
-    internal sealed record Named(Treatment Created, long Mills) : StoredTreatment(Created);
+    internal sealed record Named(Treatment Created, long Mills) : StoredTreatment(Created)
+    {
+        /// <summary>
+        /// The id a read of <see cref="Mills"/> alone serves the treatment under, or <c>null</c> when that read lacks a
+        /// part of it that has another time.
+        /// </summary>
+        public string? ServedId { get; init; } = Created.Id;
+    }
 
     /// <summary><paramref name="Created"/> keeps the id it was sent with, which a read resolves.</summary>
     internal sealed record Unnamed(Treatment Created) : StoredTreatment(Created);
@@ -217,7 +235,13 @@ internal sealed record TreatmentDeletion(Treatment? Served, IReadOnlyList<string
 {
     /// <summary>A deletion whose upstream copies stay.</summary>
     public TreatmentDeletion(Treatment? served) : this(served, []) { }
+
+    /// <summary>The id of the treatment left of a meal whose carbs alone were deleted, or <c>null</c>.</summary>
+    public string? LeftId { get; init; }
 }
+
+/// <summary>The document to send upstream, or none (<see cref="ITreatmentStore.GetUpstreamDocumentAsync"/>).</summary>
+internal sealed record UpstreamDocument(Treatment? Treatment);
 
 /// <summary>What the write of <see cref="ITreatmentStore.EditAsync"/> answers.</summary>
 /// <param name="Served">The treatment the edit serves, or <c>null</c> when it serves none.</param>

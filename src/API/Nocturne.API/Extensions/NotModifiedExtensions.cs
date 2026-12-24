@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Extensions;
@@ -26,6 +27,30 @@ public static class NotModifiedExtensions
             out var since)
             ? since
             : null;
+
+    /// <summary>
+    /// Stamps <c>Last-Modified</c> from the newest entry, the first of <paramref name="entries"/>, and answers a
+    /// satisfied <c>If-Modified-Since</c> with a 304. An empty result is never a 304, as in Nightscout's
+    /// <c>format_entries</c>.
+    /// </summary>
+    /// <returns>The 304 result, or <see langword="null"/> when the body should be sent.</returns>
+    /// <remarks>
+    /// Compared to the millisecond, as Nightscout 15.0.9 compares it, and not to the second as
+    /// <see cref="NotModifiedSinceWrite"/> does: the stamp is the reading's own time, not a
+    /// write's. A newest reading at a fraction of a second is therefore sent again to a client that echoes the
+    /// <c>Last-Modified</c> it was sent, which names the start of that second.
+    /// </remarks>
+    public static StatusCodeResult? NotModifiedSinceNewest(this ControllerBase controller, Entry[] entries)
+    {
+        var lastModified = entries.Length > 0
+            ? DateTimeOffset.FromUnixTimeMilliseconds(entries[0].Mills)
+            : DateTimeOffset.UtcNow;
+        controller.Response.Headers.LastModified = lastModified.ToString("R", CultureInfo.InvariantCulture);
+
+        return entries.Length > 0 && lastModified <= controller.Request.IfModifiedSince()
+            ? controller.NotModified()
+            : null;
+    }
 
     /// <summary>
     /// Sends <paramref name="lastWrite"/>, the time of the last write to what is served, as <c>Last-Modified</c>, to
