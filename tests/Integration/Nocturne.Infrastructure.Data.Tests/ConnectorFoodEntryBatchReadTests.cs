@@ -136,7 +136,11 @@ public class ConnectorFoodEntryBatchReadTests(ConnectorFoodEntryBatchReadTests.D
         await repository.SetResolutionAsync([ids["dismissed"]], ConnectorFoodEntryStatus.Standalone, null);
         var meal = new CarbIntakeEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = tenant, Timestamp = from.UtcDateTime, Carbs = 48, DataSource = "loop",
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            Timestamp = from.UtcDateTime,
+            Carbs = 48,
+            DataSource = "loop",
         };
         context.CarbIntakes.Add(meal);
         await context.SaveChangesAsync();
