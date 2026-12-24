@@ -75,14 +75,17 @@ describe("Authentication error page", () => {
     await expect.element(page.getByText("INJECTED")).not.toBeInTheDocument();
   });
 
-  it.each(Object.values(AuthErrorCode))("has a title of its own for %s", async (code) => {
-    await visit(code);
+  it.each(Object.values(AuthErrorCode))(
+    "knows the code %s and does not show the general title",
+    async (code) => {
+      await visit(code);
 
-    await expect.element(page.getByText(code, { exact: true })).toBeInTheDocument();
-    await expect
-      .element(page.getByText("Authentication error", { exact: true }))
-      .not.toBeInTheDocument();
-  });
+      await expect.element(page.getByText(code, { exact: true })).toBeInTheDocument();
+      await expect
+        .element(page.getByText("Authentication error", { exact: true }))
+        .not.toBeInTheDocument();
+    }
+  );
 
   it.each([
     ["expired_state", "The time to finish the sign-in ended."],

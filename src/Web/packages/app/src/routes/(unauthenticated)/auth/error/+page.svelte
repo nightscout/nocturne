@@ -106,10 +106,10 @@
   function getSuggestion(code: AuthErrorCode | undefined): string {
     const suggestions: Partial<Record<AuthErrorCode, string>> = {
       [AuthErrorCode.InvalidState]:
-        "The sign-in state did not match. Your session possibly expired. Try linking again.",
+        "The sign-in state did not match. Your session possibly expired. Try again.",
       [AuthErrorCode.ExpiredState]: "You did not finish at the provider in time. Try again.",
       [AuthErrorCode.InvalidIntent]:
-        "Your session expired before the link was completed. Try linking again.",
+        "This request was started for a different action. Start again.",
       [AuthErrorCode.IdentityAlreadyLinked]:
         "This provider account is already linked to another Nocturne user. If this is your account, sign in with that provider directly.",
       [AuthErrorCode.AccessDenied]:
@@ -121,13 +121,17 @@
       [AuthErrorCode.ProviderError]:
         "There was an issue with the authentication provider. Try again later.",
       [AuthErrorCode.InvalidProvider]:
-        "This provider was turned off or removed. Use a different sign-in method, or contact your administrator.",
-      [AuthErrorCode.InvalidIssuer]: "Start again from the sign-in page of this server.",
+        "This provider is not available now. Use a different sign-in method, or contact your administrator.",
+      [AuthErrorCode.InvalidIssuer]:
+        "Start again. If the problem continues, contact your administrator.",
       [AuthErrorCode.TokenExchangeFailed]:
         "Try again. If the problem continues, ask your administrator to check the settings of this provider.",
       [AuthErrorCode.InvalidIdToken]:
         "Try again. If the problem continues, ask your administrator to check the settings of this provider.",
-      [AuthErrorCode.InvalidNonce]: "Start again from the sign-in page of this server.",
+      [AuthErrorCode.InvalidNonce]:
+        "Start again. If the problem continues, contact your administrator.",
+      [AuthErrorCode.LinkFailed]:
+        "Try linking again. If the problem continues, contact your administrator.",
       [AuthErrorCode.RelayConsentDeclined]:
         "You stopped the sign-in on the Nocturne Relay consent page. To sign in through Nocturne Relay, try again and accept. You can also sign in with a passkey.",
       [AuthErrorCode.RelayNotLinked]:

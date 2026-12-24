@@ -6,7 +6,8 @@ namespace Nocturne.Core.Models.Authorization;
 /// <summary>
 /// The codes Nocturne sends the sign-in error page (<c>/auth/error</c>) in its <c>error</c> parameter: the
 /// authorization errors of RFC 6749 section 4.1.2.1, which a provider returns, and Nocturne's own, which a
-/// provider's <c>error</c> never becomes.
+/// provider's <c>error</c> never becomes. Setup's provider sign-in fails with the same codes, which its
+/// callback only logs.
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<AuthErrorCode>))]
 public enum AuthErrorCode
@@ -52,7 +53,7 @@ public enum AuthErrorCode
     [EnumMember(Value = "provider_error"), JsonStringEnumMemberName("provider_error")]
     ProviderError,
 
-    /// <summary>The provider was removed or turned off after the sign-in started, or cannot be used for this flow.</summary>
+    /// <summary>The provider was removed, turned off or, for Nocturne Relay, stopped being offered after the sign-in started, or cannot be used for this flow.</summary>
     [EnumMember(Value = "invalid_provider"), JsonStringEnumMemberName("invalid_provider")]
     InvalidProvider,
 
