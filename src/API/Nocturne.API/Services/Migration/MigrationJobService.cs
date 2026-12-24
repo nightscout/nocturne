@@ -14,6 +14,7 @@ using Nocturne.Core.Models;
 using AuthRole = Nocturne.Core.Models.Authorization.Role;
 using Nocturne.Core.Models.Authorization;
 using DecompositionResult = Nocturne.Core.Models.V4.DecompositionResult;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Events;
@@ -975,6 +976,7 @@ internal class MigrationJob
                 RequestEncrypted = StoredRequest,
                 StartedBySubjectId = Starter?.SubjectId,
                 StarterAccessEndsAt = Starter?.AccessEndsAt,
+                StarterReadAsMember = Starter?.ReadAsMember ?? false,
             };
             db.MigrationRuns.Add(run);
         }
@@ -1029,8 +1031,9 @@ internal class MigrationJob
     /// <remarks>
     /// <para>
     /// <c>Pass</c> and <c>Next</c> are the part of the range and the collection the run reads next,
-    /// and a paged collection's <see cref="PagedPull.Bound"/> is where in it. A step that pages on
-    /// no time, and every MongoDB collection, is read again from its start.
+    /// and a paged collection's <see cref="PagedPull.Bound"/> is where in it. A MongoDB run goes on
+    /// with the first collection it has not finished, from its <see cref="PagedPull.Position"/>. A step
+    /// of an API run that pages on no time is read again from its start.
     /// </para>
     /// <para>
     /// A live run outlives the version that started it, so a position is stored as what it names
@@ -1054,6 +1057,7 @@ internal class MigrationJob
         public MigrationFailureCause? AbandonedAfter { get; init; }
         public DateTime? NewestMigratedData { get; init; }
         public Dictionary<string, PagedPull> Pulls { get; init; } = [];
+        public IReadOnlyCollection<ImportedRow> Rows { get; init; } = [];
         public double Progress { get; init; }
         public string? Operation { get; init; }
         public MigrationPhase Phase { get; init; }
@@ -1077,6 +1081,7 @@ internal class MigrationJob
         AbandonedAfter = _abandonedAfter,
         NewestMigratedData = _newestMigratedData,
         Pulls = new(_pulls),
+        Rows = _rows.Notes,
         Progress = _progressPercentage,
         Operation = _currentOperation,
         Phase = _phase,
@@ -1158,6 +1163,7 @@ internal class MigrationJob
         job._newestMigratedData = saved.NewestMigratedData;
         foreach (var (name, pull) in saved.Pulls)
             job._pulls[name] = pull;
+        job._rows = new ImportedRows(saved.Rows);
         job._progressPercentage = saved.Progress;
         job._currentOperation = saved.Operation;
         job._phase = saved.Phase;
@@ -1606,7 +1612,7 @@ internal class MigrationJob
     private MigrationFailureCause? _abandonedAfter;
 
     /// <summary>
-    /// Whether <paramref name="cause"/> ends the whole run. Only while nothing has been imported:
+    /// Whether <paramref name="cause"/> ends the whole run. A removed starter always does. Any other only while nothing has been imported:
     /// there is no partial success to preserve, and a connection-level cause defeats every
     /// remaining collection anyway. Once records are in, the run keeps them and completes — a
     /// connection-level cause then abandons the collections it has not reached rather than
@@ -1614,6 +1620,9 @@ internal class MigrationJob
     /// </summary>
     private bool IsFatal(MigrationFailureCause cause)
     {
+        if (cause is MigrationFailureCause.StarterRemoved)
+            return true;
+
         if (_collectionProgress.Values.Any(c => c.DocumentsMigrated > 0))
             return false;
 
@@ -2077,7 +2086,7 @@ internal class MigrationJob
     /// Stores one page as what an import read (<see cref="NightscoutImport"/>), less the copies of a record
     /// whose own <c>_id</c> the read has served (<see cref="NightscoutDocumentReader{T}.Applies"/>).
     /// </summary>
-    private static async Task<DecompositionResult> StoreAsync<T>(
+    private async Task<DecompositionResult> StoreAsync<T>(
         Func<T[], CancellationToken, Task<DecompositionResult>> decompose, NightscoutDocumentReader<T> reader,
         T[] page, CancellationToken ct) where T : class
     {
@@ -2085,7 +2094,7 @@ internal class MigrationJob
         if (applying.Length == 0)
             return new DecompositionResult();
 
-        using var import = NightscoutImport.Begin();
+        using var import = NightscoutImport.Begin(_rows);
         return await decompose(applying, ct);
     }
 
@@ -2179,10 +2188,11 @@ internal class MigrationJob
     }
 
     /// <summary>
-    /// What a paged collection has done so far, carried from one <see cref="ImportPass"/> to the next
-    /// and, in <see cref="Checkpoint"/>, from one slice to the next.
+    /// What a paged or MongoDB collection has done so far, carried from one <see cref="ImportPass"/> to the
+    /// next and, in <see cref="Checkpoint"/>, from one slice to the next.
     /// </summary>
-    /// <remarks><c>KnownTotal</c> is the source's count over the whole of <see cref="_window"/>, or 0 with none.</remarks>
+    /// <remarks><c>KnownTotal</c> is the source's count over the whole of <see cref="_window"/>, or 0 with none; of a MongoDB
+    /// collection, the count of all it holds.</remarks>
     internal sealed class PagedPull
     {
         public long KnownTotal { get; init; }
@@ -2201,6 +2211,12 @@ internal class MigrationJob
         /// </summary>
         public DateTime? Bound { get; set; }
 
+        /// <summary>
+        /// The <see cref="MongoIdPosition"/> of the last document of a MongoDB collection that was dealt with, in the
+        /// order of <c>_id</c>; null before the first batch, and in an API run.
+        /// </summary>
+        public string? Position { get; set; }
+
         public HashSet<string> FailedIds { get; init; } = new(StringComparer.Ordinal);
 
         /// <summary>Ids of the records taken with no usable time. Every pass is served them, so they are taken once.</summary>
@@ -2216,6 +2232,8 @@ internal class MigrationJob
     }
 
     private readonly Dictionary<string, PagedPull> _pulls = [];
+
+    private ImportedRows _rows = new();
 
     /// <summary>
     /// The read of each paged collection, which both passes share and the last one drops. A job resumed from its
@@ -2600,16 +2618,19 @@ internal class MigrationJob
             _counted = true;
         }
 
-        // A collection is read whole, so a resumed run reads the one it was in again and leaves the
-        // finished ones alone.
         foreach (var collectionName in collectionsToMigrate.Where(c => _collectionProgress.TryGetValue(c, out var done) && !done.IsComplete))
         {
             if (await PauseAsync(ct))
                 return;
 
-            // Read again, it is tallied again, against a fresh count.
-            if (DocumentsSeen(Progress(collectionName)) > 0)
-                _collectionProgress[collectionName] = await CountedAsync(collectionName);
+            // A version that stored no position leaves counts without one: the collection is read from its
+            // start, and tallied again against a fresh count.
+            if (!_pulls.TryGetValue(collectionName, out var started) || started.Position is null)
+            {
+                if (DocumentsSeen(Progress(collectionName)) > 0)
+                    _collectionProgress[collectionName] = await CountedAsync(collectionName);
+                _pulls[collectionName] = new PagedPull { KnownTotal = Progress(collectionName).TotalDocuments };
+            }
 
             BeginCollection(collectionName, collectionName);
 
@@ -2639,6 +2660,9 @@ internal class MigrationJob
                     break;
             }
 
+            if (_paused)
+                return;
+
             UpdateOverallProgress();
             _advanced = true;
         }
@@ -2656,8 +2680,62 @@ internal class MigrationJob
     private static bool ImportableFromMongo(string collection) =>
         collection is "entries" or "treatments" or "devicestatus" or "profile" or "food" or "activity";
 
+    /// <summary>What one batch of a MongoDB collection came to; <c>Tally</c> is the collection's up to and with it.</summary>
+    private readonly record struct MongoBatch(long Migrated, long Failed, long OutsideWindow, DecompositionTally Tally);
+
     /// <summary>
-    /// Streams a MongoDB collection through the parsing and decomposer of the API path's
+    /// Reads the rest of a MongoDB collection in the order of <c>_id</c>, from its <see cref="PagedPull.Position"/>,
+    /// and gives each batch to <paramref name="store"/> with its number and the tally before it. The slice can end
+    /// after any batch.
+    /// </summary>
+    /// <returns>What the collection came to, or null when the slice ended before its last batch.</returns>
+    private async Task<PagedPull?> ReadMongoCollectionAsync(
+        IMongoCollection<BsonDocument> source,
+        string name,
+        int batchSize,
+        Func<BsonDocument[], int, DecompositionTally, Task<MongoBatch>> store,
+        CancellationToken ct)
+    {
+        var pull = _pulls[name];
+
+        using var cursor = await source.FindAsync<BsonDocument>(
+            MongoIdPosition.After(pull.Position),
+            new FindOptions<BsonDocument> { BatchSize = batchSize, Sort = Builders<BsonDocument>.Sort.Ascending("_id") },
+            ct);
+
+        while (await cursor.MoveNextAsync(ct))
+        {
+            BsonDocument[] documents = [.. cursor.Current];
+            if (documents.Length == 0)
+                continue;
+
+            var batch = await store(documents, pull.PageNumber + 1, pull.Tally);
+
+            // The position and the counts move together, and only past a batch that was not cut short:
+            // the checkpoint a stopped call leaves behind is written after this.
+            ct.ThrowIfCancellationRequested();
+            pull.PageNumber++;
+            pull.Migrated += batch.Migrated;
+            pull.Failed += batch.Failed;
+            pull.OutsideWindow += batch.OutsideWindow;
+            pull.Tally = batch.Tally;
+            pull.Position = MongoIdPosition.Of(documents[^1]);
+
+            // The collection is read whole, so the count holds what the window turns away.
+            UpdateCollectionProgress(name, Math.Max(pull.KnownTotal - pull.OutsideWindow, pull.Seen),
+                pull.Migrated, pull.Failed, false, pull.Tally);
+            UpdateOverallProgress();
+            _advanced = true;
+            if (await PauseAsync(ct))
+                return null;
+        }
+
+        UpdateCollectionProgress(name, pull.Seen, pull.Migrated, pull.Failed, true, pull.Tally);
+        return pull;
+    }
+
+    /// <summary>
+    /// Reads a MongoDB collection through the parsing and decomposer of the API path's
     /// <see cref="MigratePagedCollectionAsync{T}"/>, so a document counts as migrated only when
     /// its decomposition stored it.
     /// </summary>
@@ -2668,13 +2746,7 @@ internal class MigrationJob
     ) where T : ProcessableDocumentBase
     {
         var source = database.GetCollection<BsonDocument>(collection.Name);
-        var totalDocs = Progress(collection.Name).TotalDocuments;
-
-        var totalMigrated = 0L;
-        var totalFailed = 0L;
-        var outsideWindow = 0L;
         var window = _window;
-        var tally = new DecompositionTally();
         var failedIds = new HashSet<string>(StringComparer.Ordinal);
         var dosesNotTakenIds = new HashSet<string>(StringComparer.Ordinal);
         var reader = new NightscoutDocumentReader<T>();
@@ -2682,72 +2754,58 @@ internal class MigrationJob
         using var scope = CreateTenantScope();
         var decompose = collection.Decompose(scope.ServiceProvider, ImportSource);
 
-        using var cursor = await source.FindAsync(
-            FilterDefinition<BsonDocument>.Empty,
-            // Stryker disable once Initializer : only the direct MongoDB import reaches this method; MongoMigrationTests pins it, and the mutate gate runs no integration test
-            new FindOptions<BsonDocument> { BatchSize = collection.PageSize },
-            ct);
+        var pull = await ReadMongoCollectionAsync(source, collection.Name, collection.PageSize, StoreBatchAsync, ct);
+        if (pull is null)
+            return;
 
-        for (var batchNumber = 1; await cursor.MoveNextAsync(ct); batchNumber++)
+        // Stryker disable once String : only the direct MongoDB import reaches this method, and the mutate gate runs no integration test
+        _logger.LogInformation(
+            "Migrated {Count} {Collection} from MongoDB as {Stored} records, skipped {Unsupported} of an unsupported kind, {EmptyDoses} doses with no insulin and no carbs, {Undated} with no time and {Deleted} deleted records",
+            pull.Migrated, collection.Label, pull.Tally.RecordsStored, pull.Tally.DocumentsSkippedUnsupported,
+            pull.Tally.DocumentsSkippedEmptyDose, pull.Tally.DocumentsSkippedUndated, pull.Tally.RecordsSkippedDeleted);
+
+        async Task<MongoBatch> StoreBatchAsync(BsonDocument[] batch, int batchNumber, DecompositionTally tally)
         {
-            var documents = new List<System.Text.Json.JsonElement>(cursor.Current.Count());
-            var index = 0;
-            foreach (var bson in cursor.Current)
+            var failed = 0L;
+            var documents = new List<System.Text.Json.JsonElement>(batch.Length);
+            for (var index = 0; index < batch.Length; index++)
             {
                 try
                 {
-                    documents.Add(ToNightscoutJson(bson));
+                    documents.Add(ToNightscoutJson(batch[index]));
                 }
                 catch (Exception ex) when (ex is OverflowException or ArgumentOutOfRangeException)
                 {
                     _logger.LogWarning(
                         "Skipped {Collection} document {Index} in batch {Batch}: a decimal or date is out of range",
                         collection.Label, index, batchNumber);
-                    totalFailed++;
+                    failed++;
                 }
-                index++;
             }
-            if (documents.Count == 0) continue;
 
             var (parsed, newlyFailed) = ParseDocuments(
                 [.. documents], reader, collection.Label, batchNumber, failedIds, d => collection.Cursor.Within(d, window));
-            totalFailed += newlyFailed;
+            failed += newlyFailed;
             await ServeStoredRecordsAsync(source, parsed, reader, d => collection.Cursor.Within(d, window), ct);
 
-            // The collection is streamed whole, so the count holds what the window turns away.
             var page = parsed.Where(d => collection.Cursor.Within(d, window)).ToArray();
-            outsideWindow += parsed.Length - page.Length;
+            var outsideWindow = parsed.Length - page.Length;
+            if (page.Length == 0)
+                return new MongoBatch(0, failed, outsideWindow, tally);
 
-            if (page.Length > 0)
+            try
             {
-                try
-                {
-                    var before = tally.DocumentsSkipped;
-                    tally = tally.Add(await StoreAsync(decompose, reader, page, ct), collection.OneRecordPerDocument);
-                    totalMigrated += page.Length - (tally.DocumentsSkipped - before);
-                    tally = tally with { DosesNotTaken = tally.DosesNotTaken + CountDosesNotTaken(page, reader, dosesNotTakenIds) };
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    _logger.LogError(ex, "Failed to decompose {Collection} batch", collection.Label);
-                    totalFailed += page.Length;
-                }
+                var stored = tally.Add(await StoreAsync(decompose, reader, page, ct), collection.OneRecordPerDocument);
+                return new MongoBatch(
+                    page.Length - (stored.DocumentsSkipped - tally.DocumentsSkipped), failed, outsideWindow,
+                    stored with { DosesNotTaken = stored.DosesNotTaken + CountDosesNotTaken(page, reader, dosesNotTakenIds) });
             }
-
-            UpdateCollectionProgress(collection.Name,
-                Math.Max(totalDocs - outsideWindow, totalMigrated + totalFailed + tally.DocumentsSkipped),
-                totalMigrated, totalFailed, false, tally);
-            UpdateOverallProgress();
-            await StoreProgressAsync(ct);
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+            {
+                _logger.LogError(ex, "Failed to decompose {Collection} batch", collection.Label);
+                return new MongoBatch(0, failed + page.Length, outsideWindow, tally);
+            }
         }
-
-        UpdateCollectionProgress(collection.Name,
-            totalMigrated + totalFailed + tally.DocumentsSkipped, totalMigrated, totalFailed, true, tally);
-        // Stryker disable once String : only the direct MongoDB import reaches this method, and the mutate gate runs no integration test
-        _logger.LogInformation(
-            "Migrated {Count} {Collection} from MongoDB as {Stored} records, skipped {Unsupported} of an unsupported kind, {EmptyDoses} doses with no insulin and no carbs, {Undated} with no time and {Deleted} deleted records",
-            totalMigrated, collection.Label, tally.RecordsStored, tally.DocumentsSkippedUnsupported,
-            tally.DocumentsSkippedEmptyDose, tally.DocumentsSkippedUndated, tally.RecordsSkippedDeleted);
     }
 
     /// <summary>
@@ -2837,68 +2895,32 @@ internal class MigrationJob
         CancellationToken ct
     )
     {
-        var collection = database.GetCollection<BsonDocument>(collectionName);
-        var totalDocs = Progress(collectionName).TotalDocuments;
+        var pull = await ReadMongoCollectionAsync(
+            database.GetCollection<BsonDocument>(collectionName), collectionName, batchSize: 1000, StoreBatchAsync, ct);
+        if (pull is null)
+            return;
 
-        var totalMigrated = 0L;
-        var totalFailed = 0L;
-        var batchSize = 1000;
+        _logger.LogInformation(
+            "Migrated {Count}/{Total} documents from {Collection}", pull.Migrated, pull.Seen, collectionName);
 
-        var findOptions = new FindOptions<BsonDocument> { BatchSize = batchSize };
-        var cursor = await collection.FindAsync(
-            FilterDefinition<BsonDocument>.Empty,
-            findOptions,
-            ct
-        );
-
-        while (await cursor.MoveNextAsync(ct))
+        async Task<MongoBatch> StoreBatchAsync(BsonDocument[] batch, int batchNumber, DecompositionTally tally)
         {
-            foreach (var doc in cursor.Current)
+            var failed = 0L;
+            foreach (var document in batch)
             {
                 try
                 {
-                    await TransformAndSaveDocumentAsync(collectionName, doc, dbContext, foodService, ct);
-                    totalMigrated++;
+                    await TransformAndSaveDocumentAsync(collectionName, document, dbContext, foodService, ct);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
                 {
-                    totalFailed++;
-                    _logger.LogWarning(
-                        ex,
-                        "Failed to migrate document in {Collection}",
-                        collectionName
-                    );
+                    failed++;
+                    _logger.LogWarning(ex, "Failed to migrate document in {Collection}", collectionName);
                 }
             }
 
-            await dbContext.SaveChangesAsync(ct);
-
-            _collectionProgress[collectionName] = Progress(collectionName) with
-            {
-                // Stryker disable once Linq,Arithmetic : the finished total replaces this in-flight one, and a test sees only the finished one
-                TotalDocuments = Math.Max(totalDocs, totalMigrated + totalFailed),
-                DocumentsMigrated = totalMigrated,
-                DocumentsFailed = totalFailed,
-                IsComplete = false,
-            };
-            UpdateOverallProgress();
-            await StoreProgressAsync(ct);
+            return new MongoBatch(batch.Length - failed, failed, 0, tally);
         }
-
-        _collectionProgress[collectionName] = Progress(collectionName) with
-        {
-            TotalDocuments = totalMigrated + totalFailed,
-            DocumentsMigrated = totalMigrated,
-            DocumentsFailed = totalFailed,
-            IsComplete = true,
-        };
-
-        _logger.LogInformation(
-            "Migrated {Count}/{Total} documents from {Collection}",
-            totalMigrated,
-            totalDocs,
-            collectionName
-        );
     }
 
     private async Task TransformAndSaveDocumentAsync(
@@ -2979,7 +3001,8 @@ internal class MigrationJob
     /// Whether a migrated food is already held: live, or deleted by the user, whose delete a
     /// re-import must not undo (<see cref="SoftDeleteDedupExtensions.WhereBlocksRecreation{TEntity}"/>).
     /// A food is held under its id as the food write path stores it (<see cref="RecordIdKey.Matching{T}"/>),
-    /// or under its name and type.
+    /// or under its name and type. A name or type as long as its column may be the cut of another, so such a food is
+    /// held under its id alone.
     /// </summary>
     internal static async Task<bool> FoodImportBlockedAsync(
         NocturneDbContext dbContext, string? originalId, string name, string type, CancellationToken ct)
@@ -2990,7 +3013,8 @@ internal class MigrationJob
                 && ((await dbContext.HeldKeysAsync<FoodEntity>(RecreationBlockKind.OriginalId, [originalId], ct)).Count > 0
                     || (await dbContext.HeldKeysAsync<FoodEntity>(
                         RecreationBlockKind.Id, [RecordIdKey.ParseIdToGuid(originalId).ToString()], ct)).Count > 0))
-            || await held.AnyAsync(f => f.Name == name && f.Type == type, ct);
+            || (name.Length < ColumnLengths.Food.Name - 1 && type.Length < ColumnLengths.Food.Type - 1
+                && await held.AnyAsync(f => f.Name == name && f.Type == type, ct));
     }
 
     /// <summary>
@@ -3147,6 +3171,11 @@ internal class MigrationJob
                 totalMigrated++;
                 UpdateCollectionProgress(collectionName, subjects.Length, totalMigrated, totalFailed, false);
                 UpdateOverallProgress();
+            }
+            catch (MemberAccessChangedException ex)
+            {
+                throw new MigrationSourceException(
+                    "Whoever started the import is no longer a member.", MigrationFailureCause.StarterRemoved, ex);
             }
             catch (Exception ex)
             {

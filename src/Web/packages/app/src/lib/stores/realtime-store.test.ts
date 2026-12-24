@@ -40,6 +40,12 @@ vi.mock("./alert-notifications.svelte", () => ({
   closeAlertNotification: vi.fn(),
 }));
 
+const clearAlarm = vi.hoisted(() => vi.fn<() => boolean>());
+vi.mock("#lib/stores/alarm-state.svelte.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#lib/stores/alarm-state.svelte.js")>()),
+  clear: clearAlarm,
+}));
+
 import { toast } from "svelte-sonner";
 import {
   READ_LISTS,
@@ -90,6 +96,7 @@ interface StoreInternals {
       connect?: (info: ConnectionInfo) => void;
       disconnect?: (reason: string) => void;
       connect_error?: (error: Error) => void;
+      clear_alarm?: () => void;
       syncProgress?: (event: SyncProgressEvent) => void;
       trackerUpdate?: (event: TrackerUpdateEvent) => void;
       trackerDefinitionUpdate?: (event: TrackerDefinitionUpdateEvent) => void;
@@ -105,9 +112,11 @@ type TestStore = StoreInternals &
     RealtimeStore,
     | "connectionUnavailable"
     | "trackerHistoryRevision"
+    | "trackerActiveRevision"
     | "connectionPresentation"
     | "currentReservoir"
     | "currentLinkBatteryVoltage"
+    | "pumpValuesMills"
     | "chartThresholds"
     | "entries"
     | "boluses"
@@ -137,6 +146,8 @@ type TestStore = StoreInternals &
     | "readFailed"
     | "grantedScopes"
     | "lacksRowsSince"
+    | "readsLiveData"
+    | "awaitsFirstRead"
     | "lastUpdated"
     | "timeSinceReading"
   >;
@@ -272,6 +283,20 @@ describe("RealtimeStore connection presentation", () => {
 
     expect(store.connectionUnavailable).toBe(true);
     expect(toast.warning).toHaveBeenCalledTimes(1);
+    store.destroy();
+  });
+
+  it.each([
+    ["an alarm it showed", true, 1],
+    ["no alarm it showed, since another may still sound", false, 0],
+  ])("answers an all-clear of %s", (_case, held, toasts) => {
+    const store = makeStore();
+    clearAlarm.mockReturnValue(held);
+
+    store.websocketClient.eventHandlers.clear_alarm?.();
+
+    expect(clearAlarm).toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledTimes(toasts);
     store.destroy();
   });
 
@@ -461,6 +486,18 @@ describe("RealtimeStore reservoir freshness", () => {
     expect(api.getCurrentTherapyState).toHaveBeenCalledTimes(1);
     expect(store.currentReservoir).toBe(42);
 
+    store.destroy();
+  });
+
+  it("refreshes the reservoir and its time after a pump snapshot written natively", async () => {
+    api.getCurrentTherapyState.mockResolvedValue({ reservoir: 42, pumpValuesMills: 1_000 });
+    const store = makeStore();
+
+    store.handleCreate({ colName: "care", recordType: "pumpSnapshot", doc: { id: "p1" } });
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(store.currentReservoir).toBe(42);
+    expect(store.pumpValuesMills).toBe(1_000);
     store.destroy();
   });
 
@@ -975,7 +1012,7 @@ describe("RealtimeStore native record broadcasts", () => {
     }
   );
 
-  it("bumps both revisions for a write of the page's own and for a loop snapshot", () => {
+  it("bumps both revisions for a write of the page's own and for a loop or pump snapshot", () => {
     const store = makeStore();
 
     store.noteTreatmentWrite();
@@ -983,6 +1020,9 @@ describe("RealtimeStore native record broadcasts", () => {
 
     store.handleCreate({ colName: "device", recordType: "apsSnapshot", doc: { id: "a1" } });
     expect([store.treatmentRevision, store.statusRevision]).toEqual([2, 2]);
+
+    store.handleCreate({ colName: "device", recordType: "pumpSnapshot", doc: { id: "p1" } });
+    expect([store.treatmentRevision, store.statusRevision]).toEqual([3, 3]);
     store.destroy();
   });
 
@@ -1537,6 +1577,52 @@ describe("RealtimeStore tracker updates", () => {
       store.destroy();
     }
   );
+
+  it("applies a correction to a running instance and leaves the history", () => {
+    const store = makeStore();
+    store.trackerInstances = [trackerInstance("site"), trackerInstance("sensor")];
+
+    const corrected = trackerInstance("site", { definitionId: "left", definitionName: "Left" });
+    emit(store, { action: TrackerRealtimeAction.Update, instance: corrected });
+
+    expect(store.trackerInstances).toEqual([corrected, trackerInstance("sensor")]);
+    expect(store.trackerActiveRevision).toBe(1);
+    expect(store.trackerHistoryRevision).toBe(0);
+
+    store.destroy();
+  });
+
+  it("re-reads only the history when a completed instance is corrected", () => {
+    const store = makeStore();
+    store.trackerInstances = [trackerInstance("sensor")];
+
+    emit(store, {
+      action: TrackerRealtimeAction.Update,
+      instance: trackerInstance("site", { isActive: false, completedAt: "2026-09-21T10:00:00Z" }),
+    });
+
+    expect(store.trackerInstances).toEqual([trackerInstance("sensor")]);
+    expect(store.trackerActiveRevision).toBe(0);
+    expect(store.trackerHistoryRevision).toBe(1);
+
+    store.destroy();
+  });
+
+  it.each([
+    TrackerRealtimeAction.Create,
+    TrackerRealtimeAction.Reopen,
+    TrackerRealtimeAction.Ack,
+    TrackerRealtimeAction.Complete,
+    TrackerRealtimeAction.Delete,
+  ])("bumps the active revision on %s", (action) => {
+    const store = makeStore();
+
+    emit(store, { action, instance: trackerInstance("site") });
+
+    expect(store.trackerActiveRevision).toBe(1);
+
+    store.destroy();
+  });
 });
 
 describe("RealtimeStore tracker definition updates", () => {
@@ -2858,6 +2944,38 @@ describe("RealtimeStore starting reads", () => {
     store.destroy();
   });
 
+  it("waits for each list's first read until it lands, and for none where the store never starts", async () => {
+    const definitions = deferred<unknown[]>();
+    api.getTrackerDefinitions.mockReturnValueOnce(definitions.promise);
+    const { store } = connectingStore();
+    const early = ["glucose", "therapyState"] as const;
+    const late = [
+      "boluses",
+      "carbIntakes",
+      "bgChecks",
+      "notes",
+      "deviceEvents",
+      "trackers",
+      "notifications",
+    ] as const;
+    const awaited = () => [...early, ...late].filter((list) => store.awaitsFirstRead(list));
+
+    expect(awaited()).toEqual([]);
+    store.readsLiveData = () => true;
+    expect(awaited()).toEqual([...early, ...late]);
+
+    const initialized = store.initialize();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(awaited()).toEqual(late);
+    expect(store.awaitsFirstRead("glucose", "boluses")).toBe(true);
+
+    definitions.resolve([]);
+    await vi.advanceTimersByTimeAsync(0);
+    await initialized;
+    expect(awaited()).toEqual([]);
+    store.destroy();
+  });
+
   it("applies the current reading in an earlier task than the rest when everything lands at once", async () => {
     const { store, connect } = connectingStore();
 
@@ -3806,16 +3924,19 @@ describe("RealtimeStore starting reads", () => {
         store.destroy();
       });
 
-      it("holds the reservoir, the link battery and the thresholds it read", async () => {
+      it("holds the reservoir, the link battery, their time and the thresholds it read", async () => {
         api.getCurrentTherapyState.mockResolvedValue({
           reservoir: 42,
           linkBatteryVoltage: 3.1,
+          pumpValuesMills: 1_000,
+          pumpLastReportedMills: 2_000,
           thresholds,
         });
         const store = await start();
 
         expect(store.currentReservoir).toBe(42);
         expect(store.currentLinkBatteryVoltage).toBe(3.1);
+        expect(store.pumpValuesMills).toBe(1_000);
         expect(store.chartThresholds).toEqual(thresholds);
         store.destroy();
       });

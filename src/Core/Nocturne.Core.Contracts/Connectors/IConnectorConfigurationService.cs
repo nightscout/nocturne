@@ -276,17 +276,10 @@ public interface IConnectorConfigurationService
     Task<ConnectorHistoryReach?> GetHistoryReachAsync(string connectorName, CancellationToken ct = default);
 
     /// <summary>
-    /// Whether the connector is enabled and sends records back to its source under the tenant's stored
-    /// configuration bound over the instance's settings. Reads no secret or address and writes no health
-    /// state. A stored document that is not a JSON object reads as disabled. Null when the tenant stores
-    /// none or the connector is unknown.
-    /// </summary>
-    Task<ConnectorWriteBackSettings?> GetWriteBackSettingsAsync(string connectorName, CancellationToken ct = default);
-
-    /// <summary>
     /// The tenant's enabled connectors that read local clock time through its time zone history under
-    /// their stored configuration, each bound over the instance's settings as a run binds it. Reads no
-    /// secret or address. A stored document that is not a JSON object reads as disabled.
+    /// their stored configuration, each bound over the instance's settings as a run binds it. One with none
+    /// of its supported data types turned on reads nothing, so it is left out. Reads no secret or address. A
+    /// stored document that is not a JSON object reads as disabled.
     /// </summary>
     /// <param name="now">Now, which each connector's re-correction start is counted back from.</param>
     /// <param name="ct">Cancels the operation</param>
@@ -302,7 +295,7 @@ public interface IConnectorConfigurationService
     /// <param name="lastSyncAttempt">When the connector last attempted to sync</param>
     /// <param name="lastSuccessfulSync">When the connector last successfully completed a sync</param>
     /// <param name="lastErrorMessage">The detail of the most recent failure, for logs</param>
-    /// <param name="lastErrorReason">Why the most recent failure happened; cleared with an empty <paramref name="lastErrorMessage"/></param>
+    /// <param name="lastErrorReason">Why the most recent failure happened; cleared with an empty <paramref name="lastErrorMessage"/>, and both are cleared by a healthy write that passes neither</param>
     /// <param name="lastErrorAt">When the error occurred</param>
     /// <param name="isHealthy">Current health status</param>
     /// <param name="ct">Cancels the operation</param>

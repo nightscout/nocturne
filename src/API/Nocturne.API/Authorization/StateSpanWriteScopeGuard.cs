@@ -36,8 +36,8 @@ internal static class StateSpanWriteScopeGuard
     /// <item><see cref="StateSpanCategory.DataExclusion"/> marks glucose readings, so it is the
     /// glucose category.</item>
     /// <item><see cref="StateSpanCategory.Override"/>, <see cref="StateSpanCategory.Exercise"/>,
-    /// <see cref="StateSpanCategory.Illness"/>, <see cref="StateSpanCategory.Travel"/> and
-    /// <see cref="StateSpanCategory.TemporaryTarget"/> are the decomposed form of the legacy
+    /// <see cref="StateSpanCategory.Illness"/>, <see cref="StateSpanCategory.Travel"/>,
+    /// <see cref="StateSpanCategory.TemporaryTarget"/> and <see cref="StateSpanCategory.LoopSuspension"/> are the decomposed form of the legacy
     /// treatment events, which V1 <c>ActivityController</c> and V3 <c>TreatmentsController</c>
     /// both gate on the treatments scope. <see cref="StateSpanCategory.Motion"/> is a V1 activity
     /// too.</item>
@@ -55,6 +55,7 @@ internal static class StateSpanWriteScopeGuard
             [StateSpanCategory.Travel] = Scope.TreatmentsReadWrite,
             [StateSpanCategory.TemporaryTarget] = Scope.TreatmentsReadWrite,
             [StateSpanCategory.Motion] = Scope.TreatmentsReadWrite,
+            [StateSpanCategory.LoopSuspension] = Scope.TreatmentsReadWrite,
         };
 
     /// <summary>
@@ -65,6 +66,10 @@ internal static class StateSpanWriteScopeGuard
     /// </summary>
     public static string RequiredWriteScope(StateSpanCategory category) =>
         CategoryWriteScopes.TryGetValue(category, out var scope) ? scope : Scope.FullAccess;
+
+    /// <summary>Every category <paramref name="grantedScopes"/> writes.</summary>
+    public static IReadOnlySet<StateSpanCategory> WritableCategories(IReadOnlySet<string> grantedScopes) =>
+        Enum.GetValues<StateSpanCategory>().Where(c => Scope.Satisfies(grantedScopes, RequiredWriteScope(c))).ToHashSet();
 
     /// <summary>
     /// Returns the first write scope the caller is missing across

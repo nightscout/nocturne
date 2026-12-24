@@ -6,10 +6,12 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Helpers;
+using Nocturne.API.Models;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.Connectors;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Connectors;
@@ -142,7 +144,6 @@ public class ServicesController : ControllerBase
     /// <returns>Data source information if found</returns>
     [HttpGet("data-sources/{id}")]
     [RequireScope(Scope.DevicesRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(DataSourceInfo), 200)]
     [ProducesResponseType(404)]
     [ProducesResponseType(500)]
@@ -168,7 +169,6 @@ public class ServicesController : ControllerBase
     /// <returns>List of available connectors</returns>
     [HttpGet("connectors")]
     [RequireScope(Scope.ConnectorsRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(List<AvailableConnector>), 200)]
     public async Task<ActionResult<List<AvailableConnector>>> GetAvailableConnectors(
         CancellationToken cancellationToken = default)
@@ -235,7 +235,6 @@ public class ServicesController : ControllerBase
     /// </summary>
     /// <returns>API endpoint information</returns>
     [HttpGet("api-info")]
-    [RemoteQuery]
     [ProducesResponseType(typeof(ApiEndpointInfo), 200)]
     public ActionResult<ApiEndpointInfo> GetApiInfo()
     {
@@ -288,10 +287,15 @@ public class ServicesController : ControllerBase
             BaseUrl = baseUrl,
         };
 
-        // Apps that support OAuth device authorization get a deep-link URL for QR code scanning
+        // Apps that support OAuth device authorization get a URL for QR code scanning
         if (appId.Equals("xdrip", StringComparison.OrdinalIgnoreCase))
         {
             response.ConnectUrl = $"xdrip://connect/nocturne?url={Uri.EscapeDataString(baseUrl)}";
+        }
+        else if (appId.Equals(DataSources.Rockit, StringComparison.OrdinalIgnoreCase))
+        {
+            // Rockit reads the code with its own scanner and registers no link that starts a sign-in.
+            response.ConnectUrl = $"{baseUrl}/connect/rockit";
         }
 
         return Ok(response);
@@ -589,7 +593,6 @@ public class ServicesController : ControllerBase
     /// <returns>Complete sync status including timestamps for entries, treatments, and connector state</returns>
     [HttpGet("connectors/{id}/sync-status")]
     [RequireScope(Scope.ConnectorsRead)]
-    [RemoteQuery]
     [ProducesResponseType(typeof(ConnectorSyncStatus), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(404)]
@@ -648,9 +651,8 @@ public class ServicesController : ControllerBase
                 OldestTreatmentTimestamp = oldestTreatmentTimestamp,
                 HasEntries = entryTimestamp.HasValue,
                 HasTreatments = treatmentTimestamp.HasValue,
-                State = connectorStatus?.State ?? "Unknown",
+                Status = connectorStatus?.Status ?? ConnectionStatus.Disabled,
                 StateReason = connectorStatus?.StateReason,
-                IsHealthy = connectorStatus?.IsHealthy ?? false,
                 QueriedAt = DateTime.UtcNow,
             }
         );
@@ -708,8 +710,9 @@ public class UploaderSetupResponse
     public string BaseUrl { get; set; } = string.Empty;
 
     /// <summary>
-    /// Deep-link URL for apps that support OAuth device authorization via QR code
-    /// (e.g. xdrip://connect/nocturne?url=https://your-instance.com).
+    /// URL for apps that support OAuth device authorization via QR code: a deep link
+    /// (e.g. xdrip://connect/nocturne?url=https://your-instance.com), or a page on this instance
+    /// whose address the app's own scanner reads (https://your-instance.com/connect/rockit).
     /// When present, the frontend shows a QR code and inline device-code input.
     /// </summary>
     public string? ConnectUrl { get; set; }
@@ -760,20 +763,13 @@ public class ConnectorSyncStatus
     /// </summary>
     public bool HasTreatments { get; set; }
 
-    /// <summary>
-    /// Current connector state (Idle, Syncing, BackingOff, Error)
-    /// </summary>
-    public string State { get; set; } = "Unknown";
+    /// <inheritdoc cref="ConnectorStatusDto.Status"/>
+    public ConnectionStatus Status { get; set; }
 
     /// <summary>
     /// Why the connector's last sync failed, when it did
     /// </summary>
     public ConnectorSyncReason? StateReason { get; set; }
-
-    /// <summary>
-    /// Whether the connector is healthy
-    /// </summary>
-    public bool IsHealthy { get; set; }
 
     /// <summary>
     /// When this status was queried

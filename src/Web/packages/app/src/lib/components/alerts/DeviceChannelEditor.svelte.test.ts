@@ -53,7 +53,7 @@ describe("DeviceChannelEditor", () => {
     const channel = $state(
       deviceChannel({ destination: "companion", metadata: { capabilities: ["notify"] } })
     );
-    render(DeviceChannelEditor, {
+    await render(DeviceChannelEditor, {
       channel,
       catalog,
       severity: AlertRuleSeverity.Warning,
@@ -69,7 +69,7 @@ describe("DeviceChannelEditor", () => {
 
   it("flags hardware capabilities with a device-allows note", async () => {
     const channel = $state(deviceChannel({ destination: "companion" }));
-    render(DeviceChannelEditor, {
+    await render(DeviceChannelEditor, {
       channel,
       catalog,
       severity: AlertRuleSeverity.Critical,
@@ -81,7 +81,7 @@ describe("DeviceChannelEditor", () => {
 
   it("selecting a kind keeps notify checked and persists it into metadata", async () => {
     const channel = $state(deviceChannel());
-    render(DeviceChannelEditor, {
+    await render(DeviceChannelEditor, {
       channel,
       catalog,
       severity: AlertRuleSeverity.Warning,
@@ -100,7 +100,7 @@ describe("DeviceChannelEditor", () => {
     const channel = $state(
       deviceChannel({ destination: "companion", metadata: { capabilities: ["notify"] } })
     );
-    render(DeviceChannelEditor, {
+    await render(DeviceChannelEditor, {
       channel,
       catalog,
       severity: AlertRuleSeverity.Warning,
@@ -121,7 +121,7 @@ describe("DeviceChannelEditor", () => {
         metadata: { capabilities: ["notify", "tray_flash"] },
       })
     );
-    render(DeviceChannelEditor, {
+    await render(DeviceChannelEditor, {
       channel,
       catalog,
       severity: AlertRuleSeverity.Warning,
@@ -138,7 +138,7 @@ describe("DeviceChannelEditor", () => {
         metadata: { capabilities: ["notify", "tray_flash"] },
       })
     );
-    render(DeviceChannelEditor, {
+    await render(DeviceChannelEditor, {
       channel,
       catalog,
       severity: AlertRuleSeverity.Critical,
@@ -150,7 +150,7 @@ describe("DeviceChannelEditor", () => {
 
   it("renders no kind options when the catalog is not loaded", async () => {
     const channel = $state(deviceChannel());
-    render(DeviceChannelEditor, {
+    await render(DeviceChannelEditor, {
       channel,
       catalog: null,
       severity: AlertRuleSeverity.Warning,
@@ -164,21 +164,21 @@ describe("DeviceChannelEditor", () => {
 
   it("title-cases unknown kinds via the shared label helper", async () => {
     const channel = $state(deviceChannel({ destination: "widget" }));
-    render(DeviceChannelEditor, {
+    await render(DeviceChannelEditor, {
       channel,
       catalog: { kinds: ["widget"], capabilities: [] },
       severity: AlertRuleSeverity.Warning,
       index: 0,
     });
 
-    await expect.element(page.getByTestId("device-kind-trigger")).toHaveTextContent("Widget");
+    await expect.element(page.getByTestId("device-kind-trigger")).toMatchTextContent("Widget");
   });
 
   it("does not warn when only non-hardware capabilities are selected", async () => {
     const channel = $state(
       deviceChannel({ destination: "companion", metadata: { capabilities: ["notify"] } })
     );
-    render(DeviceChannelEditor, {
+    await render(DeviceChannelEditor, {
       channel,
       catalog,
       severity: AlertRuleSeverity.Warning,

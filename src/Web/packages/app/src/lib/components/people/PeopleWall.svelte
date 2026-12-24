@@ -274,9 +274,7 @@
 <svelte:window {onkeydown} onpointerdown={reveal.pointerdown} onpointermove={reveal.pointermove} />
 
 <RevealableOverlay {reveal} data-testid="wall-nav">
-  <Button variant="overlay" size="sm" onclick={leave}>
-    <ArrowLeft class="size-4" />Back
-  </Button>
+  <Button variant="overlay" size="sm" onclick={leave}><ArrowLeft class="size-4" />Back</Button>
 </RevealableOverlay>
 
 <main
@@ -307,7 +305,11 @@
       <div class="flex h-full gap-x-4" data-testid="wall-columns">
         {#each columns as column, index (index)}
           <ul class="flex min-w-0 flex-1 flex-col">
-            {#each column as slot (slot.kind === "person" ? slot.person.tenantId : `heading:${slot.heading.group?.id ?? ""}`)}
+            {#each
+              column as slot (slot.kind === "person"
+                ? slot.person.tenantId
+                : `heading:${slot.heading.group?.id ?? ""}`)
+            }
               {#if slot.kind === "heading"}
                 <WallGroupHeading heading={slot.heading} {step} repeated={slot.repeated} />
               {:else}
@@ -341,8 +343,9 @@
     <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
       <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
         {#if openGroup}
-          <span class="font-semibold" data-testid="wall-group"><GroupName group={openGroup} /></span
-          >
+          <span class="font-semibold" data-testid="wall-group">
+            <GroupName group={openGroup} />
+          </span>
         {/if}
         {#if openView}
           <span class="font-semibold" data-testid="wall-view">{openView.name}</span>
@@ -363,17 +366,14 @@
           {:else if ruleTeams.length === 1}
             Flagged by Nocturne's fixed rules and {ruleTeams[0].name}'s rules.
           {:else}
-            Flagged by Nocturne's fixed rules and the rules of {plural(ruleTeams.length, [
-              "# team",
-              "# teams",
-            ])}: {formatList(ruleTeams.map((team) => team.name ?? ""))}.
+            Flagged by Nocturne's fixed rules and the rules of
+            {plural(ruleTeams.length, ["# team", "# teams"])}:
+            {formatList(ruleTeams.map((team) => team.name ?? ""))}.
           {/if}
         </span>
         <div class="flex flex-wrap items-center gap-3" data-testid="wall-connection">
           {#if loadError && kept}
-            <Badge variant="overlay">
-              Connection lost. Showing readings from {time(kept.at)}.
-            </Badge>
+            <Badge variant="overlay">Connection lost. Showing readings from {time(kept.at)}.</Badge>
           {:else if loadError}
             <span class="text-muted-foreground">The list of people did not load.</span>
             <Button variant="overlay" size="sm" onclick={() => query?.refresh()}>Try again</Button>

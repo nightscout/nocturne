@@ -38,6 +38,16 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "Nocturne could not sign in to the service. This problem is usually temporary. The next sync will try again.",
   [ConnectorSyncReason.FetchFailed]:
     "Nocturne could not fetch data from the service. Try again later.",
+  [ConnectorSyncReason.AccessRefused]:
+    "The service refused to give the data. Nocturne will try again at the next sync. If this message stays, make sure that this account can see the data.",
+  [ConnectorSyncReason.RateLimited]:
+    "The service got too many requests and refused this one. Nocturne will try again at the next sync.",
+  [ConnectorSyncReason.SourceUnreachable]:
+    "The service did not answer. Nocturne will try again at the next sync.",
+  [ConnectorSyncReason.SourceUnavailable]:
+    "The service has a problem and did not give the data. Nocturne will try again at the next sync.",
+  [ConnectorSyncReason.AnswerUnreadable]:
+    "The service sent an answer that Nocturne cannot read. Nocturne will try again at the next sync.",
   [ConnectorSyncReason.PublishFailed]:
     "Nocturne could not save the data it fetched. Try again later.",
   [ConnectorSyncReason.RequestRefused]:
@@ -48,6 +58,10 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
   [ConnectorSyncReason.ConnectorUnavailable]:
     "This connector is not configured, or it is turned off.",
   [ConnectorSyncReason.InvalidRange]: "The date range is not valid. Choose a different range.",
+  [ConnectorSyncReason.ReimportCutShort]:
+    "The last re-import did not reach all the stored data. It corrected only the entries changed most recently.",
+  [ConnectorSyncReason.SyncCutShort]:
+    "The last sync stopped before it read the full date range. Some entries in the range can be missing. Try a later start date. For scheduled syncs, decrease Lookback days in the connector settings.",
   [ConnectorSyncReason.GlookoInsulinHeld]:
     "Insulin from Glooko is not arriving. IOB can be too low. Nocturne tries again at each sync.",
   [ConnectorSyncReason.GlookoTimeZonesUnreadable]:
@@ -56,6 +70,8 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "Glooko did not give the time zone of the account. Set the time zone in the profile settings, then sync again.",
   [ConnectorSyncReason.GlookoGlucoseUnitUnknown]:
     "Glooko did not give the glucose unit of some CGM readings. Nocturne did not store these readings.",
+  [ConnectorSyncReason.GlookoOtherPatient]:
+    "This Glooko account shows the data of another person, so Nocturne stored no data. Use the Glooko account of the person whose data you want.",
   [ConnectorSyncReason.EversenseFollowsNobody]:
     "This account does not follow anyone in Eversense NOW. Nocturne needs an account that follows the person who wears the sensor. That person can send an invitation from their Eversense app. Accept it in Eversense NOW, then sync again.",
   [ConnectorSyncReason.EversenseFollowsSeveral]:

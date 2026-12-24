@@ -222,6 +222,10 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         return DelegatedConfigurationGuard.LockedKeys(baseline, stored.Response.Configuration, stored.HoldsStoredSecret);
     }
 
+    /// <inheritdoc />
+    public bool IsGuardedByTheInstance(string connectorName) =>
+        GuardBaseline(connectorName) is { } baseline && DelegatedConfigurationGuard.Carries(baseline);
+
     /// <summary>
     /// What <see cref="DelegatedConfigurationGuard"/> judges a save against, or null for an unknown
     /// connector. The document is bound over the instance's own settings (<c>CONNECT_{NAME}_*</c>),
@@ -552,6 +556,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             if (ConnectorMetadataService.GetConfigurationTypeByConnectorId(entity.ConnectorName) is not { } configType
                 || ConnectorMetadataService.GetRegistrationByConnectorId(entity.ConnectorName) is not { } registration
                 || BindStored(entity, configType, entity.ConnectorName) is not { Enabled: true } config
+                || !registration.SupportedDataTypes.Any(config.IsDataTypeEnabled)
                 || config.TimelineReadFrom(now) is not { } from)
                 continue;
 
@@ -560,12 +565,6 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
 
         return readers;
     }
-
-    /// <inheritdoc />
-    public async Task<ConnectorWriteBackSettings?> GetWriteBackSettingsAsync(string connectorName, CancellationToken ct = default) =>
-        await StoredConfigurationAsync(connectorName, ct) is { } config
-            ? new ConnectorWriteBackSettings(config.Enabled, DelegatedConfigurationGuard.IsSendingRecords(config))
-            : null;
 
     /// <summary>
     /// The tenant's stored configuration bound over the instance's settings as a run binds it, with no
@@ -607,7 +606,8 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             return null;
 
         var bindingName = configType.GetCustomAttribute<ConnectorRegistrationAttribute>()?.ConnectorName ?? connectorName;
-        _configuration.BindConnectorConfiguration(baseline, bindingName);
+        // The settings it cannot read were logged when the connector was installed at startup.
+        _ = _configuration.BindConnectorConfiguration(baseline, bindingName);
         return baseline;
     }
 
@@ -943,7 +943,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     /// <remarks>
     /// To clear error fields, pass special values:
     /// - Pass string.Empty for lastErrorMessage to clear the error message, and the reason when none is passed
-    /// - A healthy write that passes neither a message nor a reason clears the reason
+    /// - A healthy write that passes neither a message nor a reason clears both
     /// - Pass DateTime.MinValue for lastErrorAt to clear the error timestamp
     /// </remarks>
     public async Task UpdateHealthStateAsync(
@@ -957,16 +957,16 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         CancellationToken ct = default
     )
     {
+        var clearsError = lastErrorReason is null && isHealthy == true && lastErrorMessage is null;
         var config = await _configurations.RecordHealthAsync(
             connectorName,
             new ConnectorHealthUpdate(
                 LastSyncAttempt: lastSyncAttempt,
                 LastSuccessfulSync: lastSuccessfulSync,
                 LastErrorMessage: lastErrorMessage,
-                ClearLastErrorMessage: lastErrorMessage == string.Empty,
+                ClearLastErrorMessage: clearsError || lastErrorMessage == string.Empty,
                 LastErrorReason: lastErrorReason,
-                ClearLastErrorReason: lastErrorReason is null
-                    && (lastErrorMessage == string.Empty || (isHealthy == true && lastErrorMessage is null)),
+                ClearLastErrorReason: clearsError || (lastErrorReason is null && lastErrorMessage == string.Empty),
                 LastErrorAt: lastErrorAt,
                 ClearLastErrorAt: lastErrorAt == DateTime.MinValue,
                 IsHealthy: isHealthy),

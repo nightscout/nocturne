@@ -8,6 +8,7 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.FreeStyle.Configurations;
 using Nocturne.Connectors.FreeStyle.Mappers;
 using Nocturne.Connectors.FreeStyle.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
@@ -41,6 +42,9 @@ public class LibreConnectorService(
     private LibreSensor? _currentSensor;
     private string? _bearerToken;
     private LibreUserConnection? _selectedConnection;
+
+    /// <summary>Why the last connections lookup failed; null when it was answered.</summary>
+    private ConnectorSyncReason? _connectionsFailure;
 
     private Dictionary<string, string>? RequestHeaders
     {
@@ -106,7 +110,7 @@ public class LibreConnectorService(
         if (string.IsNullOrWhiteSpace(_selectedConnection?.PatientId))
         {
             _logger.LogError("Invalid LibreLinkUp patient id");
-            TrackFailedRequest("Invalid patient id");
+            TrackFailedRequest("Invalid patient id", _connectionsFailure);
             return null;
         }
 
@@ -196,6 +200,7 @@ public class LibreConnectorService(
     private async Task LoadConnectionsAsync(
         LibreLinkUpConnectorConfiguration config, CancellationToken cancellationToken)
     {
+        _connectionsFailure = null;
         try
         {
             var response = await GetWithHeadersAsync(
@@ -206,6 +211,7 @@ public class LibreConnectorService(
             if (!response.IsSuccessStatusCode)
             {
                 _logger.LogWarning("Failed to load LibreLinkUp connections: {StatusCode}", response.StatusCode);
+                _connectionsFailure = ConnectorFaults.ReasonOf(response.StatusCode);
                 return;
             }
 
@@ -236,6 +242,7 @@ public class LibreConnectorService(
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
         {
+            _connectionsFailure = ConnectorFaults.ReasonOf(ex);
             if (!TrackIfRefused(ex, "The connections lookup"))
                 _logger.LogError(ex, "Error loading LibreLinkUp connections");
         }
@@ -251,26 +258,21 @@ public class LibreConnectorService(
         var graphResponse = await DeserializeResponseAsync<LibreGraphResponse>(response);
         _currentSensor = graphResponse?.Data?.Connection?.Sensor;
 
-        if (graphResponse?.Data?.GraphData == null || graphResponse.Data.GraphData.Length == 0)
+        var measurements = ConnectorFaults.NonNullRecords(
+            graphResponse?.Data?.GraphData, _logger, ConnectorSource, "LibreLinkUp measurement").ToList();
+
+        if (graphResponse?.Data?.Connection?.GlucoseMeasurement is { } latest)
+        {
+            if (measurements.FirstOrDefault(m => m.FactoryTimestamp == latest.FactoryTimestamp) is not { } existing)
+                measurements.Add(latest);
+            else if (existing.TrendArrow == 0)
+                existing.TrendArrow = latest.TrendArrow;
+        }
+
+        if (measurements.Count == 0)
         {
             _logger.LogDebug("No glucose data returned from LibreLinkUp");
             return [];
-        }
-
-        var measurements = ConnectorFaults.NonNullRecords(
-            graphResponse.Data.GraphData, _logger, ConnectorSource, "LibreLinkUp measurement").ToList();
-        var latestMeasurement = graphResponse.Data.Connection.GlucoseMeasurement;
-
-        var latestTimestamp = latestMeasurement.FactoryTimestamp;
-        if (!measurements.Any(m => m.FactoryTimestamp == latestTimestamp))
-        {
-            measurements.Add(latestMeasurement);
-        }
-        else
-        {
-            var existing = measurements.First(m => m.FactoryTimestamp == latestTimestamp);
-            if (existing.TrendArrow == 0 && latestMeasurement.TrendArrow != 0)
-                existing.TrendArrow = latestMeasurement.TrendArrow;
         }
 
         var glucoseRecords = measurements
@@ -311,12 +313,16 @@ public class LibreConnectorService(
     private class LibreConnectionData
     {
         public required LibreConnection Connection { get; set; }
-        public required LibreGlucoseMeasurement[] GraphData { get; set; }
+
+        /// <summary>The past readings, which a sensor just started has none of.</summary>
+        public LibreGlucoseMeasurement?[]? GraphData { get; set; }
     }
 
     private class LibreConnection
     {
-        public required LibreGlucoseMeasurement GlucoseMeasurement { get; set; }
+        /// <summary>The newest reading, which the graph may not hold yet; null when there is none.</summary>
+        public LibreGlucoseMeasurement? GlucoseMeasurement { get; set; }
+
         public LibreSensor? Sensor { get; set; }
     }
 }

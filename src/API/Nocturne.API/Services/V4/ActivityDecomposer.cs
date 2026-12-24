@@ -86,9 +86,15 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
     /// <inheritdoc />
     public Task RecordAppliedAsync(IReadOnlyList<Activity> upstreamEdits, CancellationToken ct = default)
         => _keys.RecordAppliedAsync(
-            [.. upstreamEdits.Select(a => new WriteBackSentRecord(
-                a.Id, null, [WriteBackFingerprint.Of(a)],
-                RecordAccepted: _upstreamEdits.TryGetValue(a, out var planned) && planned.RecordAccepted))], ct);
+            [.. upstreamEdits.SelectMany(a =>
+            {
+                var applied = new WriteBackSentRecord(
+                    a.Id, null, [WriteBackFingerprint.Of(a)],
+                    RecordAccepted: _upstreamEdits.TryGetValue(a, out var planned) && planned.RecordAccepted);
+                return Guid.TryParse(a.Id, out var rowId)
+                    ? new[] { applied, applied with { LegacyId = null, RecordId = rowId } }
+                    : [applied];
+            })], ct);
 
     private async Task<Dictionary<Activity, PlannedIdentity>> PlanAsync(IReadOnlyList<Activity> activities, CancellationToken ct)
     {
@@ -237,6 +243,7 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
         [
             .. heartRates.Select(h => h.Model.Id),
             .. stepCounts.Select(s => s.Model.Id),
+            .. sleep.Select(s => s.Activity.Id),
             .. stateSpans.Select(s => s.OriginalId),
         ]);
 

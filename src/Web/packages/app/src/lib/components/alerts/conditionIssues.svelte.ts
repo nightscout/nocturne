@@ -45,6 +45,17 @@ const PART_SENTENCES: Record<string, { lead: string; oldFormat: IssueText; fix: 
   },
 };
 
+/**
+ * Sentences for an issue in one of the `PART_SENTENCES` trees where the sentence for the rule's own
+ * conditions says that the rule cannot alert, which is not so for these.
+ */
+const PART_ISSUE_MESSAGES: Record<string, Sentence> = {
+  "not_found:alert_id": {
+    wrong: "An alert-state condition uses a rule that does not exist.",
+    fix: "Choose another rule, or remove the condition.",
+  },
+};
+
 const RENOTIFY_MALFORMED =
   "The repeat settings of this rule are malformed, so they cannot be saved.";
 const RENOTIFY_INTERVAL_RANGE = (options: Options): string =>
@@ -128,6 +139,10 @@ const ISSUE_MESSAGES: Record<string, string | IssueText> = {
   field_missing: {
     wrong: "A condition is missing a setting it needs.",
     fix: "Fill it in and save again.",
+  },
+  "not_found:alert_id": {
+    wrong: "An alert-state condition uses a rule that does not exist, so this rule cannot alert.",
+    fix: "Choose another rule, or remove the condition.",
   },
   "field_missing:alert_id": "An alert-state condition needs a rule chosen.",
   "field_missing:tracker_definition_id": "A tracker condition needs a tracker chosen.",
@@ -297,7 +312,11 @@ function distinct(sentences: string[]): string[] {
 function sentenceFor(issue: RustValidationIssue, options: Options): IssueText | undefined {
   if (issue.scope === "renotify")
     return renotifySentence(issue, options) ?? { wrong: RENOTIFY_MALFORMED };
-  return lookup(ISSUE_MESSAGES, issue, options);
+  const inPart =
+    issue.scope !== undefined && Object.hasOwn(PART_SENTENCES, issue.scope)
+      ? lookup(PART_ISSUE_MESSAGES, issue, options)
+      : undefined;
+  return inPart ?? lookup(ISSUE_MESSAGES, issue, options);
 }
 
 function renotifySentence(issue: RustValidationIssue, options: Options): IssueText | undefined {

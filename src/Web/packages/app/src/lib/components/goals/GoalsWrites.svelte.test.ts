@@ -69,6 +69,13 @@ vi.mock("#lib/api/goal-trajectory.remote.js", async () => {
   return { getGoalTrajectory: () => remoteQuery(() => trajectory.data) };
 });
 
+// With reduced motion the old goal's panel, and its buttons, leave at once: these tests are of the writes, and
+// GoalsPage.svelte.test.ts has the crossfade.
+vi.mock("svelte/motion", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("svelte/motion")>()),
+  prefersReducedMotion: { current: true },
+}));
+
 import GoalsPage from "./GoalsPage.svelte";
 
 const TIR = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -180,7 +187,7 @@ const valueField = () => page.getByRole("spinbutton", { name: "Value" });
 
 async function openEditor(button = "Add goal", title = "Add a goal") {
   const add = page.getByTestId("goal-add");
-  await expect.element(add).toHaveTextContent(button);
+  await expect.element(add).toMatchTextContent(button);
   await add.click();
   const sheet = editor(title);
   await expect.element(sheet).toBeVisible();
@@ -233,7 +240,7 @@ afterEach(() => {
 
 describe("who sees which action", () => {
   it("offers an owner Add goal, the next step and Retire goal", async () => {
-    render(GoalsPage);
+    await render(GoalsPage);
 
     await expect.element(page.getByRole("button", { name: "Add goal", exact: true })).toBeVisible();
     const actions = page.getByTestId("goal-actions");
@@ -244,7 +251,7 @@ describe("who sees which action", () => {
 
   it("offers a reader who proposes Propose goal and the next step, and no Retire goal", async () => {
     goals.data = makeGoals([makeGoal({ id: TIR })], proposer);
-    render(GoalsPage);
+    await render(GoalsPage);
 
     await expect
       .element(page.getByRole("button", { name: "Propose goal", exact: true }))
@@ -261,7 +268,7 @@ describe("who sees which action", () => {
 
   it("offers a reader who cannot write goals no action", async () => {
     goals.data = makeGoals([makeGoal({ id: TIR }), proposal()]);
-    render(GoalsPage);
+    await render(GoalsPage);
 
     await expect.element(page.getByTestId("goal-proposal")).toBeVisible();
     expect(page.getByRole("button", { name: /goal|step|Accept|Decline/ }).elements()).toHaveLength(
@@ -272,7 +279,7 @@ describe("who sees which action", () => {
 
   it("offers no next step and no Retire goal for a proposal, which is no cell of the strip", async () => {
     goals.data = makeGoals([proposal()], owner);
-    render(GoalsPage);
+    await render(GoalsPage);
 
     await expect.element(page.getByTestId("goal-proposal")).toBeVisible();
     expect(page.getByRole("tab").elements()).toHaveLength(0);
@@ -281,7 +288,7 @@ describe("who sees which action", () => {
 
   it("puts the button in the empty card too", async () => {
     goals.data = makeGoals([], proposer);
-    render(GoalsPage);
+    await render(GoalsPage);
 
     await page.getByTestId("goals-empty").getByRole("button", { name: "Propose goal" }).click();
 
@@ -292,7 +299,7 @@ describe("who sees which action", () => {
 describe("the goal editor", () => {
   it("lists the API's presets first, each set with its source, then every fact", async () => {
     goals.data = makeGoals([], owner);
-    render(GoalsPage);
+    await render(GoalsPage);
     const sheet = await openEditor();
 
     const presets = sheet.getByTestId("goal-preset").elements();
@@ -323,7 +330,7 @@ describe("the goal editor", () => {
       presets: [{ ...general, goals: [{ ...general.goals[0], days: 1 }] }],
     };
     goals.data = makeGoals([], owner);
-    render(GoalsPage);
+    await render(GoalsPage);
     const sheet = await openEditor();
 
     const presets = sheet.getByTestId("goal-preset").elements();
@@ -334,7 +341,7 @@ describe("the goal editor", () => {
 
   it("shows a fact the reader cannot check as not available, with the reason", async () => {
     goals.data = makeGoals([], owner);
-    render(GoalsPage);
+    await render(GoalsPage);
     const sheet = await openEditor();
     await openSection(sheet, /^Glucose/);
 
@@ -356,7 +363,7 @@ describe("the goal editor", () => {
       ...listed,
       facts: listed.facts.map((fact, i) => (i === 0 ? { ...fact, goalInForceId: TIR } : fact)),
     };
-    render(GoalsPage);
+    await render(GoalsPage);
     const sheet = await openEditor("Propose goal", "Propose a goal");
     await openSection(sheet, /^Glucose/);
 
@@ -381,29 +388,29 @@ describe("the goal editor", () => {
       period: undefined,
       uncheckable: GoalUncheckableReason.HistoryLimited,
     });
-    render(GoalsPage);
+    await render(GoalsPage);
     const sheet = await openEditor("Propose goal", "Propose a goal");
 
     await expect
       .element(sheet.getByTestId("goal-history-limited"))
-      .toHaveTextContent("Your access includes only the last 24 hours.");
+      .toMatchTextContent("Your access includes only the last 24 hours.");
     await pickPreset(sheet);
 
     await expect
       .element(sheet.getByTestId("goal-preview-note"))
-      .toHaveTextContent("24 hours only.");
+      .toMatchTextContent("24 hours only.");
     expect(sheet.getByTestId("goal-preview-value").elements()).toHaveLength(0);
   });
 
   it("sets an owner's goal from a preset as the API takes it, and closes", async () => {
     goals.data = makeGoals([], owner);
-    render(GoalsPage);
+    await render(GoalsPage);
     const sheet = await openEditor();
 
     await pickPreset(sheet);
     await expect
       .element(sheet.getByTestId("goal-measure"))
-      .toHaveTextContent("Time in consensus range");
+      .toMatchTextContent("Time in consensus range");
     expect(sheet.getByTestId("goal-proposal-note").elements()).toHaveLength(0);
     expect(sheet.getByTestId("goal-step-note").elements()).toHaveLength(0);
     await sheet.getByRole("button", { name: "Set goal" }).click();
@@ -422,13 +429,13 @@ describe("the goal editor", () => {
 
   it("proposes for a reader who is not an owner, and says that an owner must accept", async () => {
     goals.data = makeGoals([], proposer);
-    render(GoalsPage);
+    await render(GoalsPage);
     const sheet = await openEditor("Propose goal", "Propose a goal");
 
     await pickPreset(sheet, 3);
     await expect
       .element(sheet.getByTestId("goal-proposal-note"))
-      .toHaveTextContent("An owner of this site must accept the goal before it is in force.");
+      .toMatchTextContent("An owner of this site must accept the goal before it is in force.");
     await sheet.getByRole("button", { name: "Propose goal" }).click();
 
     await vi.waitFor(() => expect(calls.create).toHaveBeenCalledTimes(1));
@@ -441,7 +448,7 @@ describe("the goal editor", () => {
 
   it("writes a custom goal: at most, a value, the days and a due date", async () => {
     goals.data = makeGoals([], owner);
-    render(GoalsPage);
+    await render(GoalsPage);
     const sheet = await openEditor();
 
     await openSection(sheet, /^Glucose/);
@@ -483,19 +490,19 @@ describe("the goal editor", () => {
       range: undefined,
       value: 162,
     });
-    render(GoalsPage);
+    await render(GoalsPage);
     const sheet = await openEditor();
 
     await openSection(sheet, /^Glucose/);
     await sheet.getByTestId("goal-fact").filter({ hasText: "Mean glucose" }).click();
-    await expect.element(sheet.getByTestId("goal-unit")).toHaveTextContent("mmol/L");
+    await expect.element(sheet.getByTestId("goal-unit")).toMatchTextContent("mmol/L");
     await sheet.getByRole("radio", { name: "At most" }).click();
     await valueField().fill("8.3");
 
-    await expect.element(sheet.getByTestId("goal-preview-value")).toHaveTextContent("9");
+    await expect.element(sheet.getByTestId("goal-preview-value")).toMatchTextContent("9");
     await expect
       .element(sheet.getByTestId("goal-preview-rule"))
-      .toHaveTextContent("At most 8.3 mmol/L");
+      .toMatchTextContent("At most 8.3 mmol/L");
     await sheet.getByRole("button", { name: "Set goal" }).click();
 
     await vi.waitFor(() => expect(calls.create).toHaveBeenCalledTimes(1));
@@ -526,17 +533,17 @@ describe("the goal editor", () => {
       owner
     );
     figure.data = makeFigure({ ...mean, value: 171 });
-    render(GoalsPage);
+    await render(GoalsPage);
 
     await page.getByRole("button", { name: "Set the next step" }).click();
     const sheet = editor("Set the next step");
     await expect.element(valueField()).toHaveValue(8.9);
     await expect
       .element(sheet.getByTestId("goal-preview-rule"))
-      .toHaveTextContent("At most 8.9 mmol/L");
+      .toMatchTextContent("At most 8.9 mmol/L");
     await expect
       .element(sheet.getByTestId("goal-step-note"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "The goal in force (At most 8.9 mmol/L) moves to Past goals. Its record stays."
       );
     await sheet.getByRole("button", { name: "Set the next step" }).click();
@@ -559,7 +566,7 @@ describe("the goal editor", () => {
       owner
     );
     figure.data = makeFigure({ ...sd, value: 44.2 });
-    render(GoalsPage);
+    await render(GoalsPage);
 
     await page.getByRole("button", { name: "Set the next step" }).click();
     const sheet = editor("Set the next step");
@@ -572,7 +579,7 @@ describe("the goal editor", () => {
 
   it("previews the value now beside the goal's pin with a dashed head, and states no judgement", async () => {
     goals.data = makeGoals([], owner);
-    render(GoalsPage);
+    await render(GoalsPage);
     const sheet = await openEditor();
 
     await pickPreset(sheet);
@@ -580,13 +587,13 @@ describe("the goal editor", () => {
     const preview = sheet.getByTestId("goal-preview");
     await expect
       .element(preview)
-      .toHaveTextContent("Time in consensus range, 70–180 mg/dL, last 14 days");
-    await expect.element(preview.getByTestId("goal-preview-value")).toHaveTextContent("54");
-    await expect.element(preview).toHaveTextContent("% now");
+      .toMatchTextContent("Time in consensus range, 70–180 mg/dL, last 14 days");
+    await expect.element(preview.getByTestId("goal-preview-value")).toMatchTextContent("54");
+    await expect.element(preview).toMatchTextContent("% now");
     await expect.element(preview.getByTestId("goal-pin")).toHaveAttribute("data-head", "dashed");
     await expect
       .element(preview.getByTestId("goal-preview-rule"))
-      .toHaveTextContent("At least 70%");
+      .toMatchTextContent("At least 70%");
     expect(preview.element().textContent).not.toMatch(/met|below the goal|above the goal/i);
     expect(calls.figures.at(-1)).toEqual({
       dataset: "glucose_statistics",
@@ -601,14 +608,14 @@ describe("the goal editor", () => {
   it("says in the preview when the data is too little", async () => {
     goals.data = makeGoals([], owner);
     figure.data = makeFigure({ data: GoalFigureData.TooLittleData, coverage: 41 });
-    render(GoalsPage);
+    await render(GoalsPage);
     const sheet = await openEditor();
 
     await pickPreset(sheet);
 
     await expect
       .element(sheet.getByTestId("goal-preview-note"))
-      .toHaveTextContent("Too little data. The sensor data covers 41% of the last 14 days.");
+      .toMatchTextContent("Too little data. The sensor data covers 41% of the last 14 days.");
   });
 
   it("shows the API's error at the field it names, and keeps the sheet open", async () => {
@@ -621,7 +628,7 @@ describe("the goal editor", () => {
         },
       })
     );
-    render(GoalsPage);
+    await render(GoalsPage);
     const sheet = await openEditor();
 
     await pickPreset(sheet);
@@ -642,7 +649,7 @@ describe("the goal editor", () => {
   it("shows a 409 as its own sentence beside the button", async () => {
     goals.data = makeGoals([], proposer);
     calls.create.mockRejectedValue(rejection(409, { code: "goal_active_for_fact" }));
-    render(GoalsPage);
+    await render(GoalsPage);
     const sheet = await openEditor("Propose goal", "Propose a goal");
 
     await pickPreset(sheet);
@@ -650,7 +657,9 @@ describe("the goal editor", () => {
 
     await expect
       .element(sheet.getByTestId("goal-save-error"))
-      .toHaveTextContent("This measure has a goal in force. Propose the next step from that goal.");
+      .toMatchTextContent(
+        "This measure has a goal in force. Propose the next step from that goal."
+      );
   });
 
   it("shows a message for a field the form does not have beside the button", async () => {
@@ -658,7 +667,7 @@ describe("the goal editor", () => {
     calls.create.mockRejectedValue(
       rejection(400, { fields: { tenant: ["The site cannot take this goal."] } })
     );
-    render(GoalsPage);
+    await render(GoalsPage);
     const sheet = await openEditor();
 
     await pickPreset(sheet);
@@ -666,12 +675,12 @@ describe("the goal editor", () => {
 
     await expect
       .element(sheet.getByTestId("goal-save-error"))
-      .toHaveTextContent("The site cannot take this goal.");
+      .toMatchTextContent("The site cannot take this goal.");
   });
 
   it("goes back to the list of facts on Change, and starts again each time it opens", async () => {
     goals.data = makeGoals([], owner);
-    render(GoalsPage);
+    await render(GoalsPage);
     const sheet = await openEditor();
 
     await pickPreset(sheet);
@@ -689,13 +698,13 @@ describe("the goal editor", () => {
 describe("the next step of a goal", () => {
   it("opens the editor on the goal's own fact and terms, and sends the step to the goal it follows", async () => {
     goals.data = makeGoals([makeGoal({ id: TIR, days: 21 })], owner);
-    render(GoalsPage);
+    await render(GoalsPage);
 
     await page.getByRole("button", { name: "Set the next step" }).click();
     const sheet = editor("Set the next step");
     await expect
       .element(sheet.getByTestId("goal-measure"))
-      .toHaveTextContent("Time in consensus range");
+      .toMatchTextContent("Time in consensus range");
     expect(sheet.getByTestId("goal-facts").elements()).toHaveLength(0);
     expect(sheet.getByRole("button", { name: "Change" }).elements()).toHaveLength(0);
     await expect.element(valueField()).toHaveValue(60);
@@ -715,7 +724,7 @@ describe("the next step of a goal", () => {
 
   it("names a goal over one day with day, not days, in the choices and the preview", async () => {
     goals.data = makeGoals([makeGoal({ id: TIR, days: 1 })], owner);
-    render(GoalsPage);
+    await render(GoalsPage);
 
     await page.getByRole("button", { name: "Set the next step" }).click();
     const sheet = editor("Set the next step");
@@ -724,13 +733,13 @@ describe("the next step of a goal", () => {
     await expect
       .element(sheet.getByRole("radio", { name: "14 days", exact: true }))
       .not.toBeChecked();
-    await expect.element(sheet.getByTestId("goal-preview")).toHaveTextContent(/last 1 day\b/);
+    await expect.element(sheet.getByTestId("goal-preview")).toMatchTextContent(/last 1 day\b/);
   });
 
   it("is a proposal for a reader who is not an owner, and shows a 409 where the reader acted", async () => {
     goals.data = makeGoals([makeGoal({ id: TIR })], proposer);
     calls.next.mockRejectedValue(rejection(409, { code: "goal_predecessor_replaced" }));
-    render(GoalsPage);
+    await render(GoalsPage);
 
     await page.getByRole("button", { name: "Propose the next step" }).click();
     const sheet = editor("Propose the next step");
@@ -740,7 +749,7 @@ describe("the next step of a goal", () => {
 
     await expect
       .element(sheet.getByTestId("goal-save-error"))
-      .toHaveTextContent("The goal that this step follows is no longer in force.");
+      .toMatchTextContent("The goal that this step follows is no longer in force.");
   });
 });
 
@@ -755,7 +764,7 @@ describe("the next step of a goal the reader's access does not include", () => {
 
   it("is not offered to a reader who proposes, with the reason beside the button", async () => {
     goals.data = makeGoals([unchecked()], proposer);
-    render(GoalsPage);
+    await render(GoalsPage);
 
     const next = page
       .getByTestId("goal-actions")
@@ -769,7 +778,7 @@ describe("the next step of a goal the reader's access does not include", () => {
 
   it("is not offered to an owner either, who can still retire the goal", async () => {
     goals.data = makeGoals([unchecked()], owner);
-    render(GoalsPage);
+    await render(GoalsPage);
 
     const actions = page.getByTestId("goal-actions");
     await expect.element(actions.getByRole("button", { name: "Set the next step" })).toBeDisabled();
@@ -787,7 +796,7 @@ describe("the next step of a goal the reader's access does not include", () => {
       ],
       proposer
     );
-    render(GoalsPage);
+    await render(GoalsPage);
 
     await expect
       .element(
@@ -804,19 +813,19 @@ describe("an owner on a credential that cannot act as owner", () => {
       ...proposer,
       cannotSet: GoalSetRefusal.OwnerNeedsOwnSession,
     });
-    render(GoalsPage);
+    await render(GoalsPage);
 
     await expect
       .element(page.getByRole("button", { name: "Propose goal", exact: true }))
       .toBeVisible();
     await expect
       .element(page.getByTestId("goal-cannot-set"))
-      .toHaveTextContent("You are an owner of this site. To set goals, sign in to this site.");
+      .toMatchTextContent("You are an owner of this site. To set goals, sign in to this site.");
   });
 
   it("is a note no other reader gets", async () => {
     goals.data = makeGoals([makeGoal({ id: TIR })], proposer);
-    render(GoalsPage);
+    await render(GoalsPage);
 
     await expect
       .element(page.getByRole("button", { name: "Propose goal", exact: true }))
@@ -828,16 +837,16 @@ describe("an owner on a credential that cannot act as owner", () => {
 describe("a proposal", () => {
   it("shows above the strip with who proposed it and when", async () => {
     goals.data = makeGoals([makeGoal({ id: TIR }), proposal()], owner);
-    render(GoalsPage);
+    await render(GoalsPage);
 
     const row = page.getByTestId("goal-proposal");
     await expect
       .element(row)
-      .toHaveTextContent("Dr. Lena Ortiz proposed a goal for Time above range, over 180 mg/dL.");
-    await expect.element(row).toHaveTextContent("At most 30%");
+      .toMatchTextContent("Dr. Lena Ortiz proposed a goal for Time above range, over 180 mg/dL.");
+    await expect.element(row).toMatchTextContent("At most 30%");
     await expect
       .element(row)
-      .toHaveTextContent(`Proposed ${formatMediumDate("2026-11-20T09:00:00Z")}`);
+      .toMatchTextContent(`Proposed ${formatMediumDate("2026-11-20T09:00:00Z")}`);
     const strip = page.getByRole("tablist", { name: "Goals" }).element();
     expect(
       row.element().compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING
@@ -846,12 +855,12 @@ describe("a proposal", () => {
 
   it("lets an owner accept it", async () => {
     goals.data = makeGoals([makeGoal({ id: TIR }), proposal()], owner);
-    render(GoalsPage);
+    await render(GoalsPage);
 
     const row = page.getByTestId("goal-proposal");
     await expect
       .element(row.getByTestId("goal-proposal-status"))
-      .toHaveTextContent("Waiting for your answer");
+      .toMatchTextContent("Waiting for your answer");
     await row.getByRole("button", { name: "Accept" }).click();
 
     await vi.waitFor(() => expect(calls.accept).toHaveBeenCalledWith(TAR));
@@ -864,25 +873,25 @@ describe("a proposal", () => {
 
   it("says that a next step is one, with the terms of the goal it follows", async () => {
     goals.data = makeGoals([makeGoal({ id: TIR }), nextStep()], owner);
-    render(GoalsPage);
+    await render(GoalsPage);
 
     await expect
       .element(page.getByTestId("goal-proposal"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Dr. Lena Ortiz proposed the next step of the goal for Time in consensus range, 70–180 mg/dL (At least 60%). Next step: At least 65%, for the last 14 days."
       );
   });
 
   it("asks an owner before it accepts a next step, and says that the goal in force moves to Past goals", async () => {
     goals.data = makeGoals([makeGoal({ id: TIR }), nextStep()], owner);
-    render(GoalsPage);
+    await render(GoalsPage);
     const row = page.getByTestId("goal-proposal");
 
     await row.getByRole("button", { name: "Accept" }).click();
     const confirm = page.getByRole("alertdialog", { name: "Accept this next step?" });
     await expect
       .element(confirm)
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Time in consensus range, 70–180 mg/dL: At least 65%. The goal in force (At least 60%) moves to Past goals. Its record stays."
       );
     expect(calls.accept).not.toHaveBeenCalled();
@@ -900,7 +909,7 @@ describe("a proposal", () => {
   it("shows a refused accept of a next step at the proposal, after the confirmation", async () => {
     goals.data = makeGoals([makeGoal({ id: TIR }), nextStep()], owner);
     calls.accept.mockRejectedValue(rejection(409, { code: "goal_predecessor_replaced" }));
-    render(GoalsPage);
+    await render(GoalsPage);
     const row = page.getByTestId("goal-proposal");
 
     await row.getByRole("button", { name: "Accept" }).click();
@@ -908,13 +917,13 @@ describe("a proposal", () => {
 
     await expect
       .element(row.getByRole("alert"))
-      .toHaveTextContent("The goal that this step follows is no longer in force.");
+      .toMatchTextContent("The goal that this step follows is no longer in force.");
     await vi.waitFor(() => expect(page.getByRole("alertdialog").elements()).toHaveLength(0));
   });
 
   it("lets an owner decline it", async () => {
     goals.data = makeGoals([makeGoal({ id: TIR }), proposal()], owner);
-    render(GoalsPage);
+    await render(GoalsPage);
 
     await page.getByTestId("goal-proposal").getByRole("button", { name: "Decline" }).click();
 
@@ -939,7 +948,7 @@ describe("a proposal", () => {
       ],
       owner
     );
-    render(GoalsPage);
+    await render(GoalsPage);
 
     const rows = page.getByTestId("goal-proposal");
     await expect.element(rows.first().getByRole("button", { name: "Accept" })).toBeDisabled();
@@ -962,13 +971,13 @@ describe("a proposal", () => {
       [makeGoal({ id: TIR }), proposal({ proposedBy: { subjectId: VIEWER, name: "Sam Reader" } })],
       proposer
     );
-    render(GoalsPage);
+    await render(GoalsPage);
 
     const row = page.getByTestId("goal-proposal");
     await expect
       .element(row.getByTestId("goal-proposal-status"))
-      .toHaveTextContent("Waiting for an owner of this site to answer");
-    await expect.element(row).toHaveTextContent("You proposed a goal for Time above range");
+      .toMatchTextContent("Waiting for an owner of this site to answer");
+    await expect.element(row).toMatchTextContent("You proposed a goal for Time above range");
     expect(row.getByRole("button").elements()).toHaveLength(0);
   });
 
@@ -976,18 +985,18 @@ describe("a proposal", () => {
     goals.data = makeGoals([makeGoal({ id: TIR }), proposal()], owner);
     calls.accept.mockRejectedValue(rejection(409, { code: "goal_active_for_fact" }));
     calls.decline.mockRejectedValue(rejection(409, { code: "goal_wrong_state" }));
-    render(GoalsPage);
+    await render(GoalsPage);
     const row = page.getByTestId("goal-proposal");
 
     await row.getByRole("button", { name: "Accept" }).click();
     await expect
       .element(row.getByRole("alert"))
-      .toHaveTextContent("This measure has a goal in force. Set the next step from that goal.");
+      .toMatchTextContent("This measure has a goal in force. Set the next step from that goal.");
 
     await row.getByRole("button", { name: "Decline" }).click();
     await expect
       .element(row.getByRole("alert"))
-      .toHaveTextContent("The goal changed after this page got it. Try again.");
+      .toMatchTextContent("The goal changed after this page got it. Try again.");
   });
 
   it("shows the proposer a decline in the goal's record, in Past goals", async () => {
@@ -1015,27 +1024,27 @@ describe("a proposal", () => {
       ],
       proposer
     );
-    render(GoalsPage);
+    await render(GoalsPage);
 
     await page.getByRole("button", { name: "Past goals (1)" }).click();
 
     const sheet = page.getByRole("dialog", { name: "Past goals" });
     await sheet.getByText("Record", { exact: true }).click();
     const record = sheet.getByTestId("goal-record");
-    await expect.element(record).toHaveTextContent("Alex Owner declined a goal: At most 30%.");
-    await expect.element(record).toHaveTextContent("You proposed a goal: At most 30%.");
+    await expect.element(record).toMatchTextContent("Alex Owner declined a goal: At most 30%.");
+    await expect.element(record).toMatchTextContent("You proposed a goal: At most 30%.");
   });
 });
 
 describe("retiring a goal", () => {
   it("asks an owner to confirm, then retires the selected goal", async () => {
-    render(GoalsPage);
+    await render(GoalsPage);
 
     await page.getByRole("button", { name: "Retire goal" }).click();
     const confirm = page.getByRole("alertdialog", { name: "Retire this goal?" });
     await expect
       .element(confirm)
-      .toHaveTextContent("The goal moves to Past goals. Its record stays.");
+      .toMatchTextContent("The goal moves to Past goals. Its record stays.");
     expect(calls.retire).not.toHaveBeenCalled();
     await confirm.getByRole("button", { name: "Retire goal" }).click();
 
@@ -1049,7 +1058,7 @@ describe("retiring a goal", () => {
     calls.retire.mockImplementation(
       refreshing(() => makeGoals([makeGoal({ id: TIR }), retired], owner), retired)
     );
-    render(GoalsPage);
+    await render(GoalsPage);
 
     await page.getByRole("tab", { name: /Time above range/ }).click();
     await expect
@@ -1059,7 +1068,7 @@ describe("retiring a goal", () => {
     const confirm = page.getByRole("alertdialog", { name: "Retire this goal?" });
     await expect
       .element(confirm)
-      .toHaveTextContent("Time above range, over 180 mg/dL: At most 25%.");
+      .toMatchTextContent("Time above range, over 180 mg/dL: At most 25%.");
     await confirm.getByRole("button", { name: "Retire goal" }).click();
 
     await vi.waitFor(() => expect(page.getByRole("alertdialog").elements()).toHaveLength(0));
@@ -1077,7 +1086,7 @@ describe("retiring a goal", () => {
   });
 
   it("does not retire on Cancel", async () => {
-    render(GoalsPage);
+    await render(GoalsPage);
 
     await page.getByRole("button", { name: "Retire goal" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
@@ -1088,7 +1097,7 @@ describe("retiring a goal", () => {
 
   it("shows a refusal in the confirmation, and keeps it open", async () => {
     calls.retire.mockRejectedValue(rejection(409, { code: "goal_wrong_state" }));
-    render(GoalsPage);
+    await render(GoalsPage);
 
     await page.getByRole("button", { name: "Retire goal" }).click();
     const confirm = page.getByRole("alertdialog", { name: "Retire this goal?" });
@@ -1096,7 +1105,7 @@ describe("retiring a goal", () => {
 
     await expect
       .element(confirm.getByRole("alert"))
-      .toHaveTextContent("The goal changed after this page got it. Try again.");
+      .toMatchTextContent("The goal changed after this page got it. Try again.");
   });
 });
 
@@ -1114,7 +1123,7 @@ describe("a write whose refresh puts another goal in the panel", () => {
     calls.create.mockImplementation(
       refreshing(() => makeGoals([makeGoal({ id: TIR }), above()], owner), above())
     );
-    render(GoalsPage);
+    await render(GoalsPage);
     const sheet = await openEditor();
 
     await pickPreset(sheet, 2);
@@ -1132,7 +1141,7 @@ describe("a write whose refresh puts another goal in the panel", () => {
     await page.getByTestId("goal-actions").getByRole("button", { name: "Retire goal" }).click();
     await expect
       .element(page.getByRole("alertdialog", { name: "Retire this goal?" }))
-      .toHaveTextContent("Time above range");
+      .toMatchTextContent("Time above range");
   });
 
   it(
@@ -1150,7 +1159,7 @@ describe("a write whose refresh puts another goal in the panel", () => {
       });
       goals.data = makeGoals([makeGoal({ id: TIR })], owner);
       calls.next.mockImplementation(refreshing(() => makeGoals([reached, step], owner), step));
-      render(GoalsPage);
+      await render(GoalsPage);
 
       await page.getByRole("button", { name: "Set the next step" }).click();
       const sheet = editor("Set the next step");
@@ -1187,7 +1196,7 @@ describe("a write whose refresh puts another goal in the panel", () => {
     calls.accept.mockImplementation(
       refreshing(() => makeGoals([makeGoal({ id: TIR }), accepted], owner), accepted)
     );
-    render(GoalsPage);
+    await render(GoalsPage);
 
     await page.getByTestId("goal-proposal").getByRole("button", { name: "Accept" }).click();
 
@@ -1223,7 +1232,7 @@ describe("a write whose refresh puts another goal in the panel", () => {
       });
       goals.data = makeGoals([makeGoal({ id: TIR }), nextStep()], owner);
       calls.accept.mockImplementation(refreshing(() => makeGoals([reached, step], owner), step));
-      render(GoalsPage);
+      await render(GoalsPage);
 
       await page.getByTestId("goal-proposal").getByRole("button", { name: "Accept" }).click();
       await page
@@ -1257,7 +1266,7 @@ describe("a write whose refresh puts another goal in the panel", () => {
     calls.decline.mockImplementation(
       refreshing(() => makeGoals([makeGoal({ id: TIR }), declined], owner), declined)
     );
-    render(GoalsPage);
+    await render(GoalsPage);
 
     await page.getByTestId("goal-proposal").getByRole("button", { name: "Decline" }).click();
 

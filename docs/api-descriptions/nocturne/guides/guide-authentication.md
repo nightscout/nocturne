@@ -50,7 +50,7 @@ All clients are public: there is no client secret. PKCE with `S256` is required.
 | Exchange the code, and refresh | `POST /api/oauth/token` |
 | Start a device grant | `POST /api/oauth/device` |
 
-Each refresh returns a new refresh token. Store it and discard the old one. If an old refresh token is used again later, up to 30 days after it expired, Nocturne revokes the whole grant, and the person must approve the app again.
+Each refresh returns a new refresh token. Store it and discard the old one. If the answer to a refresh does not arrive, send the refresh again with the token you have. After a replacement was used, an old refresh token that is sent again revokes the whole grant, and the person must approve the app again.
 
 The step-by-step guides, with code, are on the documentation site:
 

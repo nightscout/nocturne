@@ -67,6 +67,20 @@ public class RustEnvelopeMapperTests
         wire.GetProperty("on_unknown").GetString().Should().Be(onUnknown);
     }
 
+    /// <summary>
+    /// The engine starts an alert's repeats when it opens one. Given the policy while the alert is open, it
+    /// would restart the interval on an evaluation, and the repeat the sweep owes would come late.
+    /// </summary>
+    [Fact]
+    public void BuildRule_sends_the_repeat_policy_only_while_no_alert_is_open()
+    {
+        var rule = Rule(autoResolveEnabled: false, null);
+        rule.Renotify = new AlertRenotify(15);
+
+        RustEnvelopeMapper.BuildRule(rule, opening: true).Renotify!.IntervalMinutes.Should().Be(15);
+        RustEnvelopeMapper.BuildRule(rule, opening: false).Renotify.Should().BeNull();
+    }
+
     [Theory]
     [InlineData("Automatic")]
     [InlineData("Turbo")]
@@ -148,6 +162,40 @@ public class RustEnvelopeMapperTests
         lower.GetProperty("reservoir_is_lower_bound").GetBoolean().Should().BeTrue();
         lower.TryGetProperty("reservoir_is_upper_bound", out _).Should().BeFalse();
         lower.TryGetProperty("reservoir_floor", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public void BuildContext_sends_a_lone_named_curve_and_a_lone_recent_reading()
+    {
+        var at = new DateTime(2026, 1, 5, 12, 0, 0, DateTimeKind.Utc);
+        var context = BuildContext() with
+        {
+            PredictionCurves = new Dictionary<ForecastCurve, IReadOnlyList<PredictedGlucosePoint>>
+            {
+                [ForecastCurve.Iob] = [new PredictedGlucosePoint(5, 64m)],
+            },
+            GlucoseSeries = [new GlucoseSeriesPoint(at, 55m)],
+        };
+
+        var wire = RustEnvelopeMapper.BuildContext(context);
+
+        var curve = wire.GetProperty("prediction_curves").GetProperty("iob");
+        curve.GetArrayLength().Should().Be(1);
+        curve[0].GetProperty("offset_minutes").GetInt32().Should().Be(5);
+        curve[0].GetProperty("mgdl").GetDecimal().Should().Be(64m);
+        var series = wire.GetProperty("glucose_series");
+        series.GetArrayLength().Should().Be(1);
+        series[0].GetProperty("at").GetDateTime().Should().Be(at);
+        series[0].GetProperty("mgdl").GetDecimal().Should().Be(55m);
+    }
+
+    [Fact]
+    public void BuildContext_sends_an_unknown_temp_basal_only_when_it_is_one()
+    {
+        RustEnvelopeMapper.BuildContext(BuildContext() with { ActiveTempBasalUnknown = true })
+            .GetProperty("active_temp_basal_unknown").GetBoolean().Should().BeTrue();
+        RustEnvelopeMapper.BuildContext(BuildContext())
+            .TryGetProperty("active_temp_basal_unknown", out _).Should().BeFalse();
     }
 
     [Fact]

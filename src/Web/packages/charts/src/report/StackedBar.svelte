@@ -120,17 +120,19 @@
         <Bar
           data={segment}
           radius={vertical ? 4 : 2}
-          rounded={stacked.length === 1
-            ? "all"
-            : i === 0
-              ? vertical
-                ? "bottom"
-                : "left"
-              : i === stacked.length - 1
+          rounded={
+            stacked.length === 1
+              ? "all"
+              : i === 0
                 ? vertical
-                  ? "top"
-                  : "right"
-                : "none"}
+                  ? "bottom"
+                  : "left"
+                : i === stacked.length - 1
+                  ? vertical
+                    ? "top"
+                    : "right"
+                  : "none"
+          }
           fill={segment.color}
           class={segment.pattern ? patternClass(segment.pattern) : undefined}
           data-testid="stacked-bar-segment"
@@ -204,21 +206,25 @@
       {#if row.pattern}
         <TextureSwatch texture={row.pattern} />
       {:else}
-        <span class="inline-block size-2.5 rounded-sm bg-(--swatch)" style:--swatch={row.color}
+        <span
+          class="inline-block size-2.5 rounded-sm bg-(--swatch)"
+          style:--swatch={row.color}
         ></span>
       {/if}
       <span
-        class={!vertical
-          ? emphasised
-            ? "font-semibold text-foreground"
-            : ""
-          : emphasised
-            ? compact
-              ? "text-base font-bold text-foreground"
-              : "text-xl font-bold text-foreground"
-            : compact
-              ? "text-xs"
-              : "text-sm"}
+        class={
+          !vertical
+            ? emphasised
+              ? "font-semibold text-foreground"
+              : ""
+            : emphasised
+              ? compact
+                ? "text-base font-bold text-foreground"
+                : "text-xl font-bold text-foreground"
+              : compact
+                ? "text-xs"
+                : "text-sm"
+        }
       >
         {formatValue(row.value)}
         {row.label}
@@ -236,11 +242,11 @@
         {#if inset.pattern}
           <TextureSwatch texture={inset.pattern} />
         {/if}
-        <span
-          >{inset.keyText
+        <span>
+          {inset.keyText
             ? inset.keyText(inset.value)
-            : `${formatValue(inset.value)} ${inset.label}`}</span
-        >
+            : `${formatValue(inset.value)} ${inset.label}`}
+        </span>
       </li>
     {/if}
   {/each}

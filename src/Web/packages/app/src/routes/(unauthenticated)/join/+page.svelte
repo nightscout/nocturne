@@ -136,7 +136,7 @@
       });
 
       const issuedCodes = result.recoveryCodes ?? [];
-      if (!(await validateSession(result.accessToken, issuedCodes))) {
+      if ((await validateSession(result.accessToken, issuedCodes)) === "refused") {
         passkeyError = signInFailedError();
         return;
       }
@@ -253,9 +253,7 @@
         </div>
         <Card.Title class="text-2xl font-bold">Accept invite</Card.Title>
         {#if viewer?.name}
-          <Card.Description>
-            You are signed in as <strong>{viewer.name}</strong>
-          </Card.Description>
+          <Card.Description>You are signed in as <strong>{viewer.name}</strong></Card.Description>
         {/if}
       </Card.Header>
 

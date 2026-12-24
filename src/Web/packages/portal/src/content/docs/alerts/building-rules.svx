@@ -180,7 +180,9 @@ which tells why:
 
 - `interval`: no one acknowledged the alert in the time between alerts.
 - `snooze_lapse`: a snooze ended.
-- `release`: an alert that replaced it stopped.
+- `release`: an alert that replaced it stopped, or no channel of that alert works.
+- `gap`: someone acknowledged the alert, then there was no data for more than 30
+  minutes, and the condition is still true.
 
 ## Repeat
 
@@ -192,7 +194,8 @@ repeating until the snooze ends. An acknowledgement stops the repeats of that
 alert for all persons, and a new alert starts again at level 0.
 
 Do not disturb holds a repeat until it ends, and the level does not increase
-while nothing is sent. A mute is for one person. It stops the alert only on the
+while nothing is sent. If Do not disturb held back the first alert, the time to the
+next repeat starts when that alert is sent. A mute is for one person. It stops the alert only on the
 channels of that person. The other channels get each repeat, and the level
 increases.
 
@@ -230,6 +233,11 @@ happens if things get worse again, is on
 **Suggest** fills in a starting condition by turning your rule's condition
 around. Treat it as a draft. The exact opposite of your condition closes the
 alert at the same moment it would have closed anyway.
+
+If you change the glucose limit of a rule, look at its closing condition too. When
+both conditions can be true together, the alert can close as soon as it starts. The
+rule editor shows a warning when one glucose limit overlaps the other, and offers
+the suggested condition. You can still save the rule.
 
 ## Smart snooze
 
@@ -417,6 +425,11 @@ curve**. Then select one of these:
   value, the condition uses the lowest of these values.
 - **Highest of**: as **Lowest of**, with the highest value.
 
+AAPS, Trio and OpenAPS send the COB curve only while there are carbs on board, and
+the UAM curve only while they see a rise that nobody entered carbs for. **Lowest
+of** and **Highest of** leave out a curve that the loop does not send, and use the
+other curves that you select.
+
 The loop can send a curve that stops before the others. The IOB, COB and UAM curves
 stop where their values stop changing, so Nocturne continues them at their last
 value. The zero temp curve stops where it starts to increase. Nocturne continues it
@@ -426,19 +439,21 @@ that has the zero temp curve can use a value that is too low. **Highest of** wit
 above and **Lowest of** with above can then miss a high that only the zero temp
 curve shows after it stops. **Highest of** with below can be true when the real zero
 temp values are higher. **Lowest of** and **Highest of** use only
-the times where all of the selected curves have a value. To use the default
+the times where all of the selected curves that the loop sends have a value. To use the default
 forecast again, select **Use the default forecast** in the actions menu.
 
-If your loop does not send a curve that the condition uses, the condition does
-not know if it is true. A rule with **Wait** then waits and shows "Glucose
+If your loop does not send the one curve that the condition uses, or sends none of
+the curves in a list, the condition does not know if it is true. A rule with **Wait** then waits and shows "Glucose
 forecast: missing". It does not count the condition as false.
 
 When a predicted glucose condition starts an alert, the alert tells you what made
 the condition true. It gives the curve, the time ahead and the value, for example
 "COB forecast: 65 mg/dL in 20 minutes". **Eventual glucose** and **Carbs needed** give
-their value. Chat bot messages show it, and a webhook message has it in `MetBy`.
-In-app notifications do not show it. When Nocturne sends an alert again after a
-restart, or after a snooze, the message does not show it.
+their value. Chat bot messages, in-app notifications, the **Alerts** page and
+**Alerts > History** show it, and a webhook message has it in `MetBy`. In-app
+notifications do not show the carbs needed or the limit that a target gives. When Nocturne
+sends an alert again, for example after a snooze, the message shows what started
+the alert, not the forecast at that time.
 
 A forecast is a guess, and it changes with each loop cycle. This section explains
 what each curve is. It does not say which curve is right for you.
@@ -471,7 +486,8 @@ Two examples:
   shows "Glucose below target low".
 
 When the target range in your profile changes at a time of day, Nocturne uses
-the new target from the next reading after that time. A "for at least" time on a
+the new target within 30 seconds, without a new reading. If the newest reading is too
+old, Nocturne uses it from the next reading. A "for at least" time on a
 condition that compares with a target starts when Nocturne checks the reading. It
 does not start at the time of the reading.
 

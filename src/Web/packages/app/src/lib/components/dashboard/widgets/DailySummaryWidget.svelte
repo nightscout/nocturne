@@ -2,7 +2,7 @@
   import WidgetCard from "./WidgetCard.svelte";
   import WidgetStatSkeleton from "./WidgetStatSkeleton.svelte";
   import { tileStatistics } from "../tile-statistics.svelte";
-  import { ReadFailed } from "#lib/components/shared/index.js";
+  import StatisticsReadFailed from "./StatisticsReadFailed.svelte";
   import { GlycemicVariabilityStatus } from "#lib/api/index.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { getUnitLabel, bgText, wholePercent } from "#lib/utils/formatting.js";
@@ -58,7 +58,7 @@
               <span class="text-xs text-muted-foreground ml-1">{unitLabel} avg</span>
             </div>
             <div class="text-right">
-              <span class="text-lg font-semibold text-glucose-in-range">
+              <span class="text-lg font-semibold text-glucose-in-range-text">
                 {wholePercent(day?.analytics?.timeInRange?.percentages?.target ?? 0)}
               </span>
               <span class="text-xs text-muted-foreground ml-1">TIR</span>
@@ -66,12 +66,8 @@
           </div>
 
           <div class="flex justify-between text-xs text-muted-foreground">
-            <span>
-              ↓ {bgText(basic.min ?? 0, units)}
-            </span>
-            <span>
-              ↑ {bgText(basic.max ?? 0, units)}
-            </span>
+            <span>↓ {bgText(basic.min ?? 0, units)}</span>
+            <span>↑ {bgText(basic.max ?? 0, units)}</span>
           </div>
 
           {#if status}
@@ -93,9 +89,9 @@
           <p class="text-xs">No data in the last 24h</p>
         </div>
       {/if}
-    {:catch}
-      <ReadFailed
-        compact
+    {:catch error}
+      <StatisticsReadFailed
+        {error}
         message="Could not load the daily summary. Reload the page to try again."
       />
     {/await}

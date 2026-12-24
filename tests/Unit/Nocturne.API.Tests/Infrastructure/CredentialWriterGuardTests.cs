@@ -1,7 +1,9 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.AspNetCore.Mvc.Routing;
 using Nocturne.API.Attributes;
+using Nocturne.API.Extensions;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Tests.Authorization;
 
@@ -28,10 +30,10 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// refused. A sign-in ceremony mints for the subject it proves, and is not listed. Enrolling or
 /// replacing one of the caller's own sign-in factors (a passkey, an authenticator, recovery codes,
 /// an identity provider link, a recovery email) is a writer, since the factor outlives the session
-/// that enrolled it. The match is
-/// syntactic: a receiver's type is the one its field, property, parameter or local declares, or the
-/// type argument of the <c>GetRequiredService</c> that produced it, so a receiver reached any other
-/// way is not seen. A call is not checked to come before the write it guards.
+/// that enrolled it. Each use is bound, however the receiver is reached or spelt, and a call through an
+/// implementation is a call of the interface's method. A writer another type calls for the action (a
+/// service) is seen only when that service's method is a writer itself. A call is not checked to come before
+/// the write it guards.
 /// </remarks>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
@@ -58,6 +60,7 @@ public class CredentialWriterGuardTests
         "IOAuthTokenService.GenerateAuthorizationCodeAsync",
         "IOAuthTokenRepository.StoreAuthorizationCodeAsync",
         "IOAuthTokenRepository.StoreRefreshTokenAsync",
+        "IOAuthTokenRepository.RedeemRefreshTokenAsync",
         "IOAuthTokenRepository.StoreDeviceCodeAsync",
         "IOAuthTokenRepository.ApproveDeviceCodeAsync",
         "IGuestLinkService.CreateGuestLinkAsync",
@@ -116,6 +119,13 @@ public class CredentialWriterGuardTests
         "ISubjectService.SetEmailForOperatorAsync",
     ];
 
+    /// <summary>The types of <see cref="Writers"/> by method name.</summary>
+    private static readonly ILookup<string, string> WriterTypes =
+        Writers.Select(writer => writer.Split('.')).ToLookup(parts => parts[1], parts => parts[0]);
+
+    /// <summary>The dev-only snapshot import, tenant seed and recovery trigger, which write rows of their own.</summary>
+    private const string DevOnlyWrites = "src/API/Nocturne.API/Controllers/V4/DevOnly/DevAdminController.cs";
+
     /// <summary>
     /// The rows that hold a credential or a delegation, each with the only files that construct one.
     /// A controller action that constructs one is a writer; a file not listed that constructs one
@@ -144,6 +154,7 @@ public class CredentialWriterGuardTests
                 "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/DeviceSubjectFilter.cs",
                 "src/Infrastructure/Nocturne.Infrastructure.Data/Services/MembershipReasons.cs",
                 Repositories + "TenantMembershipRepository.cs",
+                DevOnlyWrites,
             ],
             ["TenantMemberRoleEntity"] =
             [
@@ -151,7 +162,7 @@ public class CredentialWriterGuardTests
                 Repositories + "TenantMembershipRepository.cs",
             ],
             ["TeamTenantAccessEntity"] = [Repositories + "TeamRepository.Access.cs"],
-            ["PasskeyCredentialEntity"] = [Repositories + "PasskeyCredentialRepository.cs"],
+            ["PasskeyCredentialEntity"] = [Repositories + "PasskeyCredentialRepository.cs", DevOnlyWrites],
             ["TotpCredentialEntity"] = [Repositories + "TotpCredentialRepository.cs"],
             ["RecoveryCodeEntity"] = [Repositories + "RecoveryCodeRepository.cs"],
             ["SubjectOidcIdentityEntity"] = [Repositories + "SubjectRepository.cs"],
@@ -168,8 +179,11 @@ public class CredentialWriterGuardTests
             ["OAuthController.DeviceAuthorization"] =
                 "an anonymous client's request mints a pending code that holds nothing until DeviceApprove, which calls the refusal",
             ["CareLinkConnectController.Complete"] = "saves with no saver, so it adopts no Nightscout secret",
+            ["DevAdminController.AddMember"] = DevOnlyGate,
             ["DevAdminController.SeedTenant"] = DevOnlyGate,
             ["DevAdminController.EnterRecoveryMode"] = DevOnlyGate,
+            ["DevAdminController.ImportSnapshot"] = DevOnlyGate,
+            ["DevAdminController.ImportScopedSnapshot"] = DevOnlyGate,
             ["SetupController.OwnerOptions"] = FirstRunGate,
             ["SetupController.OwnerComplete"] = FirstRunGate,
             ["SetupController.OwnerOidc"] = FirstRunGate,
@@ -195,7 +209,7 @@ public class CredentialWriterGuardTests
     private const string RedeemedEnrolment =
         "it enrols the subject the access request, invite or creation link it redeems names, and never reads the caller's credentials, so no session of the caller takes part";
 
-    /// <summary>The calls that read the request's caller, none of which a <see cref="RedeemedEnrolment"/> action makes.</summary>
+    /// <summary>What reads the request's caller, none of which a <see cref="RedeemedEnrolment"/> action makes.</summary>
     private static readonly string[] CallerReads =
         ["GetAuthContext", "GetSubjectId", "GetSubjectIdString", "GetLegacyAuthContext", "ResolveRegistrationSubjectAsync"];
 
@@ -204,7 +218,7 @@ public class CredentialWriterGuardTests
     private const string SetupRoutePrefix = "/api/v4/setup/";
 
     private static readonly IReadOnlyList<MintingAction> Actions =
-        RepoSources.Under(ControllersDirectory).SelectMany(file => ActionsIn(file.Path, file.Tree)).ToList();
+        RepoSources.Under(ControllersDirectory).SelectMany(file => ActionsIn(RepoCompilation.Under("src"), file.Tree)).ToList();
 
     private static IEnumerable<MintingAction> Minting => Actions.Where(a => a.Reached.Count > 0);
 
@@ -229,6 +243,15 @@ public class CredentialWriterGuardTests
             + "caller's subject nor its session matters. Unguarded:\n  "
             + string.Join("\n  ", unguarded));
     }
+
+    [Fact]
+    public void EveryNameTheGuardReadsIsBound() =>
+        Actions.SelectMany(a => a.Unbound).Distinct().Should().BeEmpty("an action whose call does not bind may mint, or may not refuse");
+
+    [Theory]
+    [InlineData("class C { [HttpPost] public object A(Missing m) => m.GenerateAccessToken(); }")]
+    [InlineData("class C { [HttpPost] public object A(Missing m) => m.GetAuthContext(); }")]
+    public void ANameTheGuardCannotBindIsReported(string source) => ActionsIn(source).Single().Unbound.Should().ContainSingle();
 
     [Fact]
     public void EveryRefusedElsewhereEntryStillMintsWithoutTheRefusal()
@@ -305,38 +328,34 @@ public class CredentialWriterGuardTests
             + "whose session has to be live", string.Join(", ", CallerReads));
     }
 
+    /// <summary>The type names in <see cref="Writers"/> say which type is meant only while one type in the source has the name.</summary>
     [Fact]
-    public void EveryWriterIsDeclared()
+    public void EveryWriterIsDeclaredOnce()
     {
-        var declared = RepoSources.Src
-            .SelectMany(file => file.Tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
-            .SelectMany(type => type.Members.OfType<MethodDeclarationSyntax>()
-                .Select(method => $"{type.Identifier.ValueText}.{method.Identifier.ValueText}"))
-            .ToHashSet(StringComparer.Ordinal);
+        var src = RepoCompilation.Under("src");
+        var ambiguous = Writers
+            .Select(writer => (Writer: writer, Parts: writer.Split('.')))
+            .Where(writer => src.GetSymbolsWithName(writer.Parts[0], SymbolFilter.Type).OfType<INamedTypeSymbol>().ToList() is not [var type]
+                || !type.AllInterfaces.Prepend(type).Any(declaring => declaring.GetMembers(writer.Parts[1]).Any(member => member is IMethodSymbol)))
+            .Select(writer => writer.Writer);
 
-        Writers.Where(writer => !declared.Contains(writer)).Should().BeEmpty(
-            "a renamed writer would leave the guard matching nothing");
+        ambiguous.Should().BeEmpty("a renamed writer would leave the guard matching nothing");
     }
 
     [Fact]
     public void EveryCredentialRowIsBuiltByANamedWriter()
     {
-        var built = RepoSources.Src
-            .SelectMany(file => file.Tree.GetRoot().DescendantNodes().OfType<BaseObjectCreationExpressionSyntax>()
-                .Select(creation => CreatedType(creation))
-                .Where(name => name is not null && RowWriters.ContainsKey(name))
-                .Select(name => $"{name} in {file.Path}"))
-            .Distinct()
-            .OrderBy(entry => entry, StringComparer.Ordinal)
-            .ToList();
+        var built = RepoCompilation.ScanSrc((compilation, source) =>
+        {
+            var creations = compilation.Creations(source.Tree);
+            return new(
+                [.. creations.Select(creation => RowName(creation.Type)).OfType<string>().Select(name => $"{name} in {source.Path}").Distinct()],
+                [.. creations.Where(creation => creation.Type is null).Select(creation => $"{source.Path}: {EnclosingMember.Of(creation.Node)}")]);
+        });
 
-        var expected = RowWriters
-            .SelectMany(row => row.Value.Select(path => $"{row.Key} in {path}"))
-            .OrderBy(entry => entry, StringComparer.Ordinal)
-            .ToList();
-
-        built.Should().Equal(
-            expected,
+        built.Unbound.Should().BeEmpty("a creation the scan cannot bind may build a credential's row");
+        built.Members.Should().BeEquivalentTo(
+            RowWriters.SelectMany(row => row.Value.Select(path => $"{row.Key} in {path}")),
             "a row built anywhere else is a writer Writers does not name, and a file listed that no longer "
             + "builds one would silently cover a future writer there");
     }
@@ -377,71 +396,65 @@ public class CredentialWriterGuardTests
             .Should().BeTrue("the tenantless check has to be able to see a path it must refuse");
     }
 
-    [Theory]
-    [InlineData("class C { IDirectGrantService _g; [HttpPost] public async Task A() { await _g.CreateAsync(); } }",
-        "IDirectGrantService.CreateAsync")]
-    [InlineData("class C(IDirectGrantService g) { [HttpPost] public async Task A() { await g.CreateAsync(); } }",
-        "IDirectGrantService.CreateAsync")]
-    [InlineData("class C { IDirectGrantService G { get; } [HttpPost] public async Task A() { await this.G.CreateAsync(); } }",
-        "IDirectGrantService.CreateAsync")]
-    [InlineData("class C { [HttpPost] public async Task A([FromServices] IDirectGrantService g) { await g.CreateAsync(); } }",
-        "IDirectGrantService.CreateAsync")]
-    [InlineData("class C { IDirectGrantService? _g; [HttpPost] public async Task A() { await _g!.CreateAsync(); } }",
-        "IDirectGrantService.CreateAsync")]
-    [InlineData("class C { [HttpPost] public async Task A() { await HttpContext.RequestServices.GetRequiredService<IDirectGrantService>().CreateAsync(); } }",
-        "IDirectGrantService.CreateAsync")]
-    [InlineData("class C { [HttpPost] public async Task A() { var g = HttpContext.RequestServices.GetRequiredService<IDirectGrantService>(); await g.CreateAsync(); } }",
-        "IDirectGrantService.CreateAsync")]
-    [InlineData("class C { IOAuthDeviceCodeService _d; [HttpPost] public async Task A() { var r = _d.CreateDeviceCodeAsync(c, s); } }",
-        "IOAuthDeviceCodeService.CreateDeviceCodeAsync")]
-    [InlineData("class C { IDirectGrantService _g; [HttpPost] public async Task A() { await Mint(); } async Task Mint() { await _g.CreateAsync(); } }",
-        "IDirectGrantService.CreateAsync")]
-    [InlineData("class C { IDirectGrantService _g; [HttpPost] public async Task A() { await this.Mint(); } async Task Mint() { await _g.CreateAsync(); } }",
-        "IDirectGrantService.CreateAsync")]
-    [InlineData("class C { IDirectGrantService _g; [HttpPost] public async Task A() { Func<Task> f = () => _g.CreateAsync(); } }",
-        "IDirectGrantService.CreateAsync")]
-    [InlineData("class C { IJwtService _j; [HttpPost] public IActionResult A() { var t = _j.GenerateAccessToken(s, [], [], scopes: [x], tenantId: id); } }",
-        "IJwtService.GenerateAccessToken")]
-    [InlineData("class C(IJwtService jwtService) { [HttpGet] public IActionResult A() { var g = jwtService.GenerateAccessToken(s, [], [], []); } }",
-        "IJwtService.GenerateAccessToken")]
-    [InlineData("class C { [HttpPost] public async Task A() { var invite = new AlertInviteEntity { Id = id }; } }",
-        "AlertInviteEntity")]
-    [InlineData("class C { [HttpPost] public async Task A() { AlertInviteEntity invite = new() { Id = id }; } }",
-        "AlertInviteEntity")]
-    [InlineData("class C { IPasskeyCredentialRepository _p; [HttpPost] public async Task A() { await _p.CreateAsync(c, ct); } }",
-        "IPasskeyCredentialRepository.CreateAsync")]
-    [InlineData("class C(ISubjectRepository subjects) { [HttpPost] public async Task A() { await subjects.AddOidcIdentityAsync(i, ct); } }",
-        "ISubjectRepository.AddOidcIdentityAsync")]
-    [InlineData("class C { [HttpPost] public async Task A() { var factor = new TotpCredentialEntity { Id = id }; } }",
-        "TotpCredentialEntity")]
-    [InlineData("class C { PasskeyEnrolment _e; [HttpPost] public async Task A() { await _e.CompleteAsync<R>(c, async s => j); } }",
-        "PasskeyEnrolment.CompleteAsync")]
-    [InlineData("class C { IPasskeyCredentialRepository _p; [HttpDelete] public async Task A() { await _p.RemoveAsync(id, s, ct); } }", "")]
-    [InlineData("class C { IDirectGrantService _g; [HttpPost] public async Task A() { await _g.RevokeAsync(); } }", "")]
-    [InlineData("class C { IContextFactory _f; [HttpPost] public async Task A() { await _f.CreateAsync(); } }", "")]
-    [InlineData("class C { IJwtService _j; [HttpPost] public IActionResult A() { var v = _j.ValidateAccessToken(t); } }", "")]
-    [InlineData("class C { IDirectGrantService _g; [HttpPost] public async Task A() { await other.CreateAsync(); } }", "")]
-    [InlineData("class C { IDirectGrantService _g; public async Task A() { await _g.CreateAsync(); } }", "")]
-    [InlineData("class C { IDirectGrantService _g; [HttpPost] public async Task A() { await Elsewhere.Mint(); } }", "")]
-    public void FindsTheWritersAnActionReaches(string source, string expected)
-    {
-        var actions = ActionsIn("C.cs", CSharpSyntaxTree.ParseText(source));
-
-        string.Join(", ", actions.SelectMany(a => a.Reached)).Should().Be(expected);
-    }
+    private const string Usings = """
+        global using Microsoft.AspNetCore.Mvc;
+        global using Nocturne.API.Controllers;
+        global using Nocturne.API.Extensions;
+        global using Nocturne.API.Services.Auth;
+        global using Nocturne.Core.Contracts.Auth;
+        global using Nocturne.Infrastructure.Data.Entities;
+        """;
 
     [Theory]
-    [InlineData("class C { [HttpPost] public async Task A(CancellationToken ct) { if (await HttpContext.IsCallerInactiveAsync(ct)) return; } }", "IsCallerInactiveAsync")]
-    [InlineData("class C { [HttpPost] public async Task A(CancellationToken ct) { if (adopts && await HttpContext.IsCallerInactiveAsync(ct)) return; } }", "IsCallerInactiveAsync")]
-    [InlineData("class C { [HttpPost] public async Task A() { if (await Guard()) return; } Task<bool> Guard() => HttpContext.IsCallerInactiveAsync(default); }", "IsCallerInactiveAsync")]
-    [InlineData("class C { [HttpPost] public async Task A() { if (await IsCallerInactiveAsync(HttpContext, default)) return; } }", "IsCallerInactiveAsync")]
-    [InlineData("class C { [HttpPost] public async Task A() { if (HttpContext.IsCallerInactive()) return; } }", "")]
-    [InlineData("class C { [HttpPost] public async Task A(CancellationToken ct) { if (await HttpContext.IsCallerSubjectInactiveAsync(ct)) return; } }", "IsCallerSubjectInactiveAsync")]
-    [InlineData("class C { [HttpPost] public async Task A() { } Task<bool> Unused() => HttpContext.IsCallerInactiveAsync(default); }", "")]
+    [InlineData("class C { IDirectGrantService _g = null!; [HttpPost] public object A() => _g.CreateAsync(); }", "IDirectGrantService.CreateAsync")]
+    [InlineData("class C(IDirectGrantService g) { [HttpPost] public object A() => g.CreateAsync(); }", "IDirectGrantService.CreateAsync")]
+    [InlineData("class C { IDirectGrantService G { get; } = null!; [HttpPost] public object A() => this.G.CreateAsync(); }", "IDirectGrantService.CreateAsync")]
+    [InlineData("class C { [HttpPost] public object A([FromServices] IDirectGrantService g) => g.CreateAsync(); }", "IDirectGrantService.CreateAsync")]
+    [InlineData("class C { IDirectGrantService? _g = null; [HttpPost] public object? A() => _g?.CreateAsync(); }", "IDirectGrantService.CreateAsync")]
+    [InlineData("class C { IServiceProvider p = null!; [HttpPost] public object A() => p.GetRequiredService<IDirectGrantService>().CreateAsync(); }", "IDirectGrantService.CreateAsync")]
+    [InlineData("class C { IServiceProvider p = null!; [HttpPost] public object A() { var g = p.GetRequiredService<IDirectGrantService>(); return g.CreateAsync(); } }", "IDirectGrantService.CreateAsync")]
+    [InlineData("class Holder { public IDirectGrantService G = null!; } class C { Holder _h = null!; [HttpPost] public object A() => _h.G.CreateAsync(); }", "IDirectGrantService.CreateAsync")]
+    [InlineData("using G = Nocturne.API.Services.Auth.IDirectGrantService;\nclass C { G _g = null!; [HttpPost] public object A() => _g.CreateAsync(); }", "IDirectGrantService.CreateAsync")]
+    [InlineData("using Post = Microsoft.AspNetCore.Mvc.HttpPostAttribute;\nclass C { IDirectGrantService _g = null!; [Post] public object A() => _g.CreateAsync(); }", "IDirectGrantService.CreateAsync")]
+    [InlineData("class C { IOAuthDeviceCodeService _d = null!; [HttpPost] public object A() { var r = _d.CreateDeviceCodeAsync(); return r; } }", "IOAuthDeviceCodeService.CreateDeviceCodeAsync")]
+    [InlineData("class C { IDirectGrantService _g = null!; [HttpPost] public object A() => Mint(); object Mint() => _g.CreateAsync(); }", "IDirectGrantService.CreateAsync")]
+    [InlineData("class C { IDirectGrantService _g = null!; [HttpPost] public object A() => this.Mint(); object Mint() => _g.CreateAsync(); }", "IDirectGrantService.CreateAsync")]
+    [InlineData("class C { IDirectGrantService _g = null!; [HttpPost] public object A() => (Func<object>)Mint; object Mint() => _g.CreateAsync(); }", "IDirectGrantService.CreateAsync")]
+    [InlineData("class Base { protected IDirectGrantService _g = null!; protected object Mint() => _g.CreateAsync(); } class C : Base { [HttpPost] public object A() => Mint(); }", "IDirectGrantService.CreateAsync")]
+    [InlineData("class C { IDirectGrantService _g = null!; [HttpPost] public object A() => (Func<object>)(() => _g.CreateAsync()); }", "IDirectGrantService.CreateAsync")]
+    [InlineData("class C { IJwtService _j = null!; [HttpPost] public object A() => _j.GenerateAccessToken(null!, [], []); }", "IJwtService.GenerateAccessToken")]
+    [InlineData("class C { JwtService _j = null!; [HttpGet] public object A() => _j.GenerateAccessToken(null!, [], []); }", "IJwtService.GenerateAccessToken")]
+    [InlineData("class C { [HttpPost] public object A() => new AlertInviteEntity(); }", "AlertInviteEntity")]
+    [InlineData("class C { [HttpPost] public AlertInviteEntity A() => new(); }", "AlertInviteEntity")]
+    [InlineData("using Row = Nocturne.Infrastructure.Data.Entities.TotpCredentialEntity;\nclass C { [HttpPost] public object A() => new Row(); }", "TotpCredentialEntity")]
+    [InlineData("class C { IPasskeyCredentialRepository _p = null!; [HttpPost] public object A() => _p.CreateAsync(); }", "IPasskeyCredentialRepository.CreateAsync")]
+    [InlineData("class C(ISubjectRepository subjects) { [HttpPost] public object A() => subjects.AddOidcIdentityAsync(); }", "ISubjectRepository.AddOidcIdentityAsync")]
+    [InlineData("class C { PasskeyEnrolment _e = null!; [HttpPost] public object A() => _e.CompleteAsync<int>(); }", "PasskeyEnrolment.CompleteAsync")]
+    [InlineData("class C { IPasskeyCredentialRepository _p = null!; [HttpDelete] public object A() => _p.RemoveAsync(); }", "")]
+    [InlineData("class C { IDirectGrantService _g = null!; [HttpPost] public object A() => _g.RevokeAsync(); }", "")]
+    [InlineData("class Factory { public object CreateAsync() => 1; } class C { Factory _f = null!; [HttpPost] public object A() => _f.CreateAsync(); }", "")]
+    [InlineData("class C { IJwtService _j = null!; [HttpPost] public object A() => _j.ValidateAccessToken(\"t\"); }", "")]
+    [InlineData("class C { IDirectGrantService _g = null!; public object A() => _g.CreateAsync(); }", "")]
+    public void FindsTheWritersAnActionReaches(string source, string expected) =>
+        string.Join(", ", ActionsIn(source).SelectMany(a => a.Reached)).Should().Be(expected);
+
+    [Theory]
+    [InlineData("class C : ControllerBase { [HttpPost] public async Task A(CancellationToken ct) { if (await HttpContext.IsCallerInactiveAsync(ct)) return; } }", "IsCallerInactiveAsync")]
+    [InlineData("class C : ControllerBase { [HttpPost] public async Task A(bool adopts, CancellationToken ct) { if (adopts && await HttpContext.IsCallerInactiveAsync(ct)) return; } }", "IsCallerInactiveAsync")]
+    [InlineData("class C : ControllerBase { [HttpPost] public async Task A() { if (await Guard()) return; } Task<bool> Guard() => HttpContext.IsCallerInactiveAsync(default); }", "IsCallerInactiveAsync")]
+    [InlineData("using static Nocturne.API.Extensions.HttpContextExtensions;\nclass C : ControllerBase { [HttpPost] public async Task A() { if (await HttpContext.IsCallerInactiveAsync(default)) return; } }", "IsCallerInactiveAsync")]
+    [InlineData("class C : ControllerBase { [HttpPost] public async Task A() { if (await IsCallerInactiveAsync()) return; } Task<bool> IsCallerInactiveAsync() => Task.FromResult(false); }", "")]
+    [InlineData("class C : ControllerBase { [HttpPost] public async Task A(CancellationToken ct) { if (await HttpContext.IsCallerSubjectInactiveAsync(ct)) return; } }", "IsCallerSubjectInactiveAsync")]
+    [InlineData("class C : ControllerBase { [HttpPost] public async Task A() { } Task<bool> Unused() => HttpContext.IsCallerInactiveAsync(default); }", "")]
+    [InlineData("class C { [HttpPost] public object A() => nameof(HttpContextExtensions.IsCallerInactiveAsync); }", "")]
     [InlineData("class C { [HttpPost] public async Task A() { var inactive = false; } }", "")]
-    public void FindsTheRefusal(string source, string expected)
+    public void FindsTheRefusal(string source, string expected) =>
+        string.Join(", ", ActionsIn(source).Single().Refusals).Should().Be(expected);
+
+    private static List<MintingAction> ActionsIn(string source)
     {
-        string.Join(", ", ActionsIn("C.cs", CSharpSyntaxTree.ParseText(source)).Single().Refusals).Should().Be(expected);
+        var file = new SourceFile("C.cs", source);
+        return ActionsIn(RepoCompilation.BesideTheApi(file, Usings), file.Tree);
     }
 
     [Theory]
@@ -454,7 +467,7 @@ public class CredentialWriterGuardTests
     public void AnActionNeedsTheRefusalItsRouteCanSee(bool tenantless, string calls, bool unguarded)
     {
         var action = new MintingAction(
-            "C.cs", "N", "C", "A", ["IDirectGrantService.CreateAsync"], calls.Length == 0 ? [] : [calls]);
+            "N", "C", "A", ["IDirectGrantService.CreateAsync"], calls.Length == 0 ? [] : [calls], []);
 
         IsUnguarded(action, tenantless).Should().Be(unguarded);
     }
@@ -486,202 +499,126 @@ public class CredentialWriterGuardTests
                     .Select(verb => $"{verb} {route}")));
     }
 
-    private static List<MintingAction> ActionsIn(string path, SyntaxTree tree)
+    private static List<MintingAction> ActionsIn(CSharpCompilation compilation, SyntaxTree tree)
     {
+        var model = compilation.GetSemanticModel(tree);
         var found = new List<MintingAction>();
 
-        foreach (var type in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+        foreach (var action in tree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>())
         {
-            var methods = type.Members.OfType<MethodDeclarationSyntax>().ToList();
-            var shared = ClassScope(type);
+            if (model.GetDeclaredSymbol(action) is not { DeclaredAccessibility: Accessibility.Public } method
+                || !method.GetAttributes().Any(attribute => attribute.AttributeClass.IsOrDerivesFrom(typeof(HttpMethodAttribute).FullName!)))
+                continue;
 
-            foreach (var action in methods.Where(IsAction))
-            {
-                var reached = Reach(action, methods);
-                found.Add(new MintingAction(
-                    path,
-                    type.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().FirstOrDefault()?.Name.ToString() ?? "",
-                    type.Identifier.ValueText,
-                    action.Identifier.ValueText,
-                    reached.SelectMany(method => WritersIn(method, shared)).Distinct().Order().ToList(),
-                    reached.SelectMany(method => method.DescendantNodes().OfType<InvocationExpressionSyntax>())
-                        .Select(InvokedName)
-                        .OfType<string>()
-                        .Distinct()
-                        .Order()
-                        .ToList()));
-            }
+            var bodies = Reach(compilation, method);
+            var used = bodies.SelectMany(body => Uses(compilation, body)).ToList();
+            found.Add(new MintingAction(
+                method.ContainingNamespace.IsGlobalNamespace ? "" : method.ContainingNamespace.ToDisplayString(),
+                method.ContainingType.Name,
+                method.Name,
+                [.. used.Select(WriterOf).OfType<string>().Distinct().Order(StringComparer.Ordinal)],
+                [.. bodies.SelectMany(body => Calls(compilation, body))
+                    .Where(called => called.Name is not (Refusal or TenantlessRefusal) || called.IsMember(typeof(HttpContextExtensions), called.Name))
+                    .Select(called => called.Name)
+                    .Distinct()
+                    .Order(StringComparer.Ordinal)],
+                [.. bodies.SelectMany(body => Unbound(compilation, body)).Distinct()]));
         }
 
         return found;
     }
 
-    private static bool IsAction(MethodDeclarationSyntax method) =>
-        method.Modifiers.Any(SyntaxKind.PublicKeyword)
-        && method.AttributeLists.SelectMany(list => list.Attributes)
-            .Any(attribute => RightmostName(attribute.Name) is "HttpGet" or "HttpPost" or "HttpPut" or "HttpPatch"
-                or "HttpDelete" or "HttpHead" or "HttpOptions");
-
-    /// <summary>The action and every method of its class it calls by name, however deep.</summary>
-    private static List<MethodDeclarationSyntax> Reach(
-        MethodDeclarationSyntax action, IReadOnlyList<MethodDeclarationSyntax> methods)
+    /// <summary>
+    /// The bodies of the action and of every method and property of its class, or a base class, that it uses,
+    /// however deep.
+    /// </summary>
+    private static List<SyntaxNode> Reach(CSharpCompilation compilation, IMethodSymbol action)
     {
-        var reached = new List<MethodDeclarationSyntax>();
-        var pending = new Queue<MethodDeclarationSyntax>([action]);
+        var reached = new List<SyntaxNode>();
+        var seen = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        var pending = new Queue<ISymbol>([action]);
 
-        while (pending.TryDequeue(out var method))
+        while (pending.TryDequeue(out var member))
         {
-            if (reached.Contains(method))
+            if (!seen.Add(member))
                 continue;
 
-            reached.Add(method);
-
-            foreach (var call in method.DescendantNodes().OfType<InvocationExpressionSyntax>())
+            foreach (var body in member.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax()))
             {
-                if (CalledOnThis(call) is not { } name)
-                    continue;
-
-                foreach (var helper in methods.Where(m => m.Identifier.ValueText == name))
-                    pending.Enqueue(helper);
+                reached.Add(body);
+                foreach (var used in Uses(compilation, body))
+                {
+                    if (used is IMethodSymbol or IPropertySymbol && IsOwn(action.ContainingType, used.ContainingType))
+                        pending.Enqueue(used.OriginalDefinition);
+                }
             }
         }
 
         return reached;
     }
 
-    private static string? CalledOnThis(InvocationExpressionSyntax call) => call.Expression switch
+    private static bool IsOwn(INamedTypeSymbol controller, INamedTypeSymbol? declaring)
     {
-        SimpleNameSyntax name => name.Identifier.ValueText,
-        MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax, Name: var name } => name.Identifier.ValueText,
-        _ => null,
-    };
-
-    private static IEnumerable<string> WritersIn(MethodDeclarationSyntax method, IReadOnlyDictionary<string, string> shared)
-    {
-        var scope = shared.Concat(DeclaredTypes(method)).ToLookup(pair => pair.Key, pair => pair.Value);
-
-        foreach (var node in method.DescendantNodes())
+        for (var type = controller; type is not null; type = type.BaseType)
         {
-            switch (node)
-            {
-                case InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access }
-                    when ReceiverType(access.Expression, scope) is { } receiver
-                        && Writers.Contains($"{receiver}.{access.Name.Identifier.ValueText}"):
-                    yield return $"{receiver}.{access.Name.Identifier.ValueText}";
-                    break;
-
-                case BaseObjectCreationExpressionSyntax creation
-                    when CreatedType(creation) is { } created && RowWriters.ContainsKey(created):
-                    yield return created;
-                    break;
-            }
+            if (SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, declaring?.OriginalDefinition))
+                return true;
         }
+
+        return false;
     }
 
-    private static string? CreatedType(BaseObjectCreationExpressionSyntax creation) => creation switch
+    /// <summary>The members a body names, and the constructors of what it creates.</summary>
+    private static IEnumerable<ISymbol> Uses(CSharpCompilation compilation, SyntaxNode body)
     {
-        ObjectCreationExpressionSyntax { Type: var type } => TypeName(type),
-        ImplicitObjectCreationExpressionSyntax
-            { Parent: EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax declaration } } } =>
-            TypeName(declaration.Type),
-        _ => null,
-    };
-
-    private static string? ReceiverType(ExpressionSyntax receiver, ILookup<string, string> scope) => receiver switch
-    {
-        ParenthesizedExpressionSyntax parenthesized => ReceiverType(parenthesized.Expression, scope),
-        PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression } suppressed =>
-            ReceiverType(suppressed.Operand, scope),
-        IdentifierNameSyntax name => scope[name.Identifier.ValueText].FirstOrDefault(),
-        MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax, Name: var name } =>
-            scope[name.Identifier.ValueText].FirstOrDefault(),
-        InvocationExpressionSyntax call => ResolvedFromServices(call),
-        _ => null,
-    };
-
-    private static string? ResolvedFromServices(InvocationExpressionSyntax call) =>
-        (call.Expression is MemberAccessExpressionSyntax { Name: var member } ? member : call.Expression as SimpleNameSyntax)
-            is GenericNameSyntax { Identifier.ValueText: "GetRequiredService" or "GetService" } generic
-        && generic.TypeArgumentList.Arguments.Count == 1
-            ? TypeName(generic.TypeArgumentList.Arguments[0])
-            : null;
-
-    /// <summary>The types a class declares for its fields, properties and primary-constructor parameters.</summary>
-    private static Dictionary<string, string> ClassScope(TypeDeclarationSyntax type)
-    {
-        var scope = new Dictionary<string, string>(StringComparer.Ordinal);
-
-        foreach (var parameter in type.ParameterList?.Parameters ?? [])
-        {
-            if (parameter.Type is not null)
-                scope[parameter.Identifier.ValueText] = TypeName(parameter.Type);
-        }
-
-        foreach (var member in type.Members.Where(m => m is FieldDeclarationSyntax or PropertyDeclarationSyntax))
-        {
-            foreach (var (name, typeName) in DeclaredTypes(member))
-                scope[name] = typeName;
-        }
-
-        return scope;
+        var model = compilation.GetSemanticModel(body.SyntaxTree);
+        return body.DescendantNodes()
+            .Where(node => node is SimpleNameSyntax or BaseObjectCreationExpressionSyntax)
+            .Select(model.BoundLoosely)
+            .OfType<ISymbol>()
+            .Where(symbol => symbol.ContainingType is not null);
     }
 
-    /// <summary>The names a node declares with an explicit type, or with <c>var</c> from a <c>GetRequiredService</c>.</summary>
-    private static IEnumerable<KeyValuePair<string, string>> DeclaredTypes(SyntaxNode node)
+    /// <summary>The methods a body calls. One it only names, in <c>nameof</c> or as a method group, runs nothing there.</summary>
+    private static IEnumerable<IMethodSymbol> Calls(CSharpCompilation compilation, SyntaxNode body)
     {
-        foreach (var declared in node.DescendantNodesAndSelf())
-        {
-            switch (declared)
-            {
-                case ParameterSyntax { Type: { } type } parameter:
-                    yield return new(parameter.Identifier.ValueText, TypeName(type));
-                    break;
-
-                case PropertyDeclarationSyntax property:
-                    yield return new(property.Identifier.ValueText, TypeName(property.Type));
-                    break;
-
-                case VariableDeclarationSyntax declaration:
-                    foreach (var variable in declaration.Variables)
-                    {
-                        var typeName = declaration.Type.IsVar
-                            ? variable.Initializer?.Value is InvocationExpressionSyntax call ? ResolvedFromServices(call) : null
-                            : TypeName(declaration.Type);
-
-                        if (typeName is not null)
-                            yield return new(variable.Identifier.ValueText, typeName);
-                    }
-
-                    break;
-            }
-        }
+        var model = compilation.GetSemanticModel(body.SyntaxTree);
+        return body.DescendantNodes().OfType<InvocationExpressionSyntax>().Select(model.BoundLoosely).OfType<IMethodSymbol>();
     }
 
-    private static string TypeName(TypeSyntax type) => type switch
+    /// <summary>The names in a body spelt as a writer, a refusal or a read of the caller that the model cannot bind to one method or its overloads.</summary>
+    private static IEnumerable<string> Unbound(CSharpCompilation compilation, SyntaxNode body)
     {
-        NullableTypeSyntax nullable => TypeName(nullable.ElementType),
-        QualifiedNameSyntax qualified => TypeName(qualified.Right),
-        SimpleNameSyntax simple => simple.Identifier.ValueText,
-        _ => type.ToString(),
-    };
+        var model = compilation.GetSemanticModel(body.SyntaxTree);
+        return body.DescendantNodes().OfType<SimpleNameSyntax>()
+            .Where(name => WriterTypes.Contains(name.Identifier.ValueText)
+                || name.Identifier.ValueText is Refusal or TenantlessRefusal or OwnerExistsCheck
+                || CallerReads.Contains(name.Identifier.ValueText))
+            .Where(name => model.BoundLoosely(name) is null)
+            .Select(name => $"{body.SyntaxTree.FilePath}: {EnclosingMember.Of(name)}: {name}");
+    }
 
-    private static string? InvokedName(InvocationExpressionSyntax call) => call.Expression switch
+    /// <summary>The writer or the row a use is: a method of a listed type, or of a type that implements it.</summary>
+    private static string? WriterOf(ISymbol used) => used switch
     {
-        MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
-        SimpleNameSyntax name => name.Identifier.ValueText,
+        IMethodSymbol { MethodKind: MethodKind.Constructor } constructor => RowName(constructor.ContainingType),
+        IMethodSymbol method => WriterTypes[method.Name]
+            .Where(type => method.ContainingType.AllInterfaces.Prepend(method.ContainingType).Any(candidate => candidate.Name == type && IsNocturne(candidate)))
+            .Select(type => $"{type}.{method.Name}")
+            .FirstOrDefault(),
         _ => null,
     };
 
-    private static string? RightmostName(NameSyntax name) => name switch
-    {
-        QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
-        SimpleNameSyntax simple => simple.Identifier.ValueText,
-        _ => null,
-    };
+    private static string? RowName(INamedTypeSymbol? created) =>
+        created is not null && RowWriters.ContainsKey(created.Name) && IsNocturne(created) ? created.Name : null;
+
+    private static bool IsNocturne(INamedTypeSymbol type) =>
+        type.ContainingNamespace.ToDisplayString().StartsWith("Nocturne.", StringComparison.Ordinal);
 
     /// <summary>A controller action, the writers it reaches and whether it calls the refusal.</summary>
     private sealed record MintingAction(
-        string Path, string Namespace, string Type, string Name, IReadOnlyList<string> Reached, IReadOnlyList<string> Invoked)
+        string Namespace, string Type, string Name, IReadOnlyList<string> Reached, IReadOnlyList<string> Invoked,
+        IReadOnlyList<string> Unbound)
     {
         public string Key => $"{Type}.{Name}";
 

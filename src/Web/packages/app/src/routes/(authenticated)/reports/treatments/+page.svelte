@@ -19,7 +19,10 @@
     type EntryRecord,
     ENTRY_CATEGORIES,
   } from "#lib/constants/entry-categories.js";
-  import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
+  import {
+    categoriesNamed,
+    entryCategoryName,
+  } from "#lib/constants/entry-category-labels.svelte.js";
 
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -47,6 +50,7 @@
   } from "#lib/utils/formatting.js";
   import { toast } from "svelte-sonner";
   import { requireDateParamsContext } from "#lib/hooks/date-params.svelte.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
 
   // Import remote function forms and commands
@@ -64,7 +68,8 @@
   // Get shared date params from context (set by reports layout)
   const reportsParams = requireDateParamsContext(7);
 
-  const reportsResource = contextResource(() => getTreatmentsData(reportsParams.dateRangeInput), {
+  const readTreatments = documentAnswers().over("getTreatmentsData", getTreatmentsData);
+  const reportsResource = contextResource(() => readTreatments(reportsParams.dateRangeInput), {
     errorTitle: "Error loading treatments",
     dateParams: reportsParams,
   });
@@ -106,6 +111,9 @@
         dayCount: range.dayCount,
         category: TREATMENT_LOG_CATEGORY[activeCategory],
         search: debouncedSearch.current || undefined,
+        kindsNamed: categoriesNamed(debouncedSearch.current).map(
+          (id) => TREATMENT_LOG_CATEGORY[id]
+        ),
       });
     },
     { errorTitle: "Error loading treatments" }
@@ -175,7 +183,11 @@
   let isLoading = $state(false);
 
   const filteredRows = $derived(
-    filterEntryRecords(allRows, { category: activeCategory, search: searchQuery })
+    filterEntryRecords(allRows, {
+      category: activeCategory,
+      search: searchQuery,
+      named: categoriesNamed(searchQuery),
+    })
   );
 
   // Handlers
@@ -330,9 +342,7 @@
     <div class="space-y-2 print:hidden">
       <div class="flex items-center justify-center gap-2 text-sm text-muted-foreground">
         <Calendar class="h-4 w-4" />
-        <span>
-          {formatNumericDate(dateInfo.from)} – {formatNumericDate(dateInfo.to)}
-        </span>
+        <span>{formatNumericDate(dateInfo.from)} – {formatNumericDate(dateInfo.to)}</span>
         <span class="text-muted-foreground/50">•</span>
         <span>{formatNumber(allRows.length)} records</span>
       </div>
@@ -374,7 +384,8 @@
                 placeholder="Search records..."
                 value={searchQuery}
                 oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-                  setSearch(e.currentTarget.value)}
+                  setSearch(e.currentTarget.value)
+                }
               />
             </div>
           </div>
@@ -411,9 +422,7 @@
         {#if hasActiveFilters}
           <div class="mt-4 flex flex-wrap items-center gap-2 pt-4 border-t text-sm">
             <span class="text-muted-foreground">Showing:</span>
-            <span class="font-medium">
-              {filteredRows.length} of {allRows.length}
-            </span>
+            <span class="font-medium">{filteredRows.length} of {allRows.length}</span>
 
             {#if activeCategory !== "all"}
               <Badge

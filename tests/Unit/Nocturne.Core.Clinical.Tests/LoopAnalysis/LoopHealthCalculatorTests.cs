@@ -1,6 +1,7 @@
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Core.Clinical.Tests.LoopAnalysis;
 
@@ -104,6 +105,7 @@ public class LoopHealthCalculatorTests
     [InlineData("COB: 0, Dev: 25, BGI: -1.5, ISF: 45, CR: 9, minPredBG 128, minGuardBG 118, IOBpredBG 140; Eventual BG 156 >= 100, insulinReq 0.62. adj. req. rate: 3.24 to maxSafeBasal: 2.8, temp 1.2 < 2.8U/hr. ", true, false, null)]
     [InlineData("COB: 0, Dev: 40, BGI: -0.8, ISF: 45, CR: 9, Target: 100; Eventual BG 210 >= 100, IOB 3.21 > max_iob 3; setting current basal of 0.9 as temp. ", false, true, 3.0)]
     [InlineData("COB: 0, Dev: 31, BGI: -1,2, ISF: 2,5, CR: 9, Target: 5,6, minPredBG 7,1; Eventual BG 9,4 >= 5,6, max_iob 3.5, insulinReq 0,8; maxBolus 1,2. adj. req. rate: 3,2 to maxSafeBasal: 2,4, ", true, true, 3.5)]
+    [InlineData("Eventual BG 9,4 >= 5,6, max_iob 3,5, insulinReq 0,8. ", false, true, 3.5)]
     [InlineData("COB: 0, Dev: 31, BGI: -1.2, ISF: 45, CR: 9, Target: 100; Eventual BG 170 >= 100, max_iob 2,  insulinReq 0.5; maxBolus 1; setting 30m low temp of 0.4U/h. ", false, true, 2.0)]
     [InlineData("Autosens/Dynamic Limit: 1.2 (1.05), AF: 1, SMB Ratio: 0.5; Eventual BG 180 >= 100, insulinReq 0.9. Microbolusing 0.4U. adj. req. rate: 3.1 to maxSafeBasal: 2.6, temp 1.2 < 2.6U/hr. ", true, false, null)]
     [InlineData("Autosens/Dynamic Limit: 1.2 (1.05), AF: 1, SMB Ratio: 0.5; Eventual BG 120 >= 100, temp 1.2 >~ req 1.15U/hr. ", false, false, null)]
@@ -541,6 +543,20 @@ public class LoopHealthCalculatorTests
     }
 
     [Fact]
+    public void AnExtendedBolusDeliveredAsATempBasal_IsPumpActivityAndNoZeroTemp()
+    {
+        var from = Day0;
+        var result = Calculate(from, from + 4 * Hour, delivered:
+        [
+            new(from, from + Hour, 2.0, BasalDeliveryOrigin.ExtendedBolus),
+            new(from + Hour, from + 4 * Hour, 1.0, BasalDeliveryOrigin.Inferred),
+        ]);
+
+        result.Activity.Pump!.Percent.Should().Be(25);
+        result.ZeroDelivery!.ManualZeroTemp.Percent.Should().Be(0);
+    }
+
+    [Fact]
     public void AutomaticBoluses_AreCountedPerDayAndSized()
     {
         var from = Day0;
@@ -772,18 +788,9 @@ public class LoopHealthCalculatorTests
     [Fact]
     public void DayDates_AreGregorian_WhateverTheProcessCulture()
     {
-        var culture = System.Globalization.CultureInfo.CurrentCulture;
-        try
-        {
-            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("th-TH");
-
-            Calculate(Day0, Day0 + 24 * Hour, cycles: EveryFiveMinutes(Day0, Day0 + 24 * Hour, t => Cycle(t)))
-                .Days.Select(d => d.Date).Should().Equal("2024-06-10");
-        }
-        finally
-        {
-            System.Globalization.CultureInfo.CurrentCulture = culture;
-        }
+        using var _ = new CultureScope("th-TH");
+        Calculate(Day0, Day0 + 24 * Hour, cycles: EveryFiveMinutes(Day0, Day0 + 24 * Hour, t => Cycle(t)))
+            .Days.Select(d => d.Date).Should().Equal("2024-06-10");
     }
 
     [Fact]

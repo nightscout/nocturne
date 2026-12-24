@@ -75,31 +75,29 @@ internal static class ReportGrid
     public static double Rounded(double value, ReportField field) =>
         ScaledRounding.Round(value, field.Unit switch { "mg/dL" => 0, "mmol/L" or "%" => 1, _ => 4 }, MidpointRounding.AwayFromZero);
 
-    private static double? Number(object? value) => value switch
+    private static double? Fold(ReportField field, IEnumerable<double?> members)
     {
-        double d when double.IsFinite(d) => d,
-        float f when float.IsFinite(f) => f,
-        int i => i,
-        long l => l,
-        decimal m => (double)m,
-        _ => null,
-    };
-
-    private static double? Fold(ReportAggregate aggregate, List<double> values) =>
-        values.Count == 0 ? null : aggregate switch
+        var all = members.ToList();
+        var values = all.OfType<double>().ToList();
+        if (values.Count == 0 || (field.NullEnds && all[^1] is null))
+            return null;
+        return field.Aggregate!.Value switch
         {
             ReportAggregate.Sum => values.Sum(),
             ReportAggregate.Mean => values.Average(),
             ReportAggregate.Max => values.Max(),
             ReportAggregate.Min => values.Min(),
             ReportAggregate.Last => values[^1],
-            _ => throw new ArgumentOutOfRangeException(nameof(aggregate), aggregate, null),
+            var aggregate => throw new ArgumentOutOfRangeException(nameof(field), aggregate, null),
         };
+    }
 
     /// <summary>
     /// The rows folded slot by slot, and by <paramref name="series"/> where given: each of
     /// <paramref name="fields"/> by its aggregate, the series and <paramref name="carried"/> fields from the
-    /// slot's first row. Only slots with a row are given; rows outside the range are left out.
+    /// slot's first row. Only slots with a row are given; rows outside the range are left out. A slot starts a run
+    /// (<see cref="ReportField.StartsRunField"/>) only after a gap of a step or more
+    /// (<see cref="Core.Clinical.Statistics.GlucoseGaps.StartsAcrossBuckets"/>).
     /// </summary>
     public static List<IReadOnlyDictionary<string, object?>> FoldRows(
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows,
@@ -114,12 +112,17 @@ internal static class ReportGrid
         TimeZoneInfo? zone = null)
     {
         var groups = new SortedDictionary<(string Series, long Slot), List<IReadOnlyDictionary<string, object?>>>();
-        foreach (var row in rows.OrderBy(r => Number(r.GetValueOrDefault(xName)) ?? double.MaxValue))
+        var afterShortGap = new HashSet<IReadOnlyDictionary<string, object?>>(ReferenceEqualityComparer.Instance);
+        double? before = null;
+        foreach (var row in rows.OrderBy(r => SourceNumber.Of(r.GetValueOrDefault(xName)) ?? double.MaxValue))
         {
-            if (Number(row.GetValueOrDefault(xName)) is not { } x)
+            if (SourceNumber.Of(row.GetValueOrDefault(xName)) is not { } x)
                 continue;
             if (kind == ReportXKind.Time && (x < fromMills || x >= toMills))
                 continue;
+            if (kind == ReportXKind.Time && x - before < step * 60_000L)
+                afterShortGap.Add(row);
+            before = x;
             var key = (series is null ? string.Empty : row.GetValueOrDefault(series)?.ToString() ?? string.Empty, Slot(kind, x, step, fromMills, zone));
             if (!groups.TryGetValue(key, out var list))
                 groups[key] = list = [];
@@ -131,10 +134,11 @@ internal static class ReportGrid
         {
             var row = new Dictionary<string, object?> { [xName] = slot };
             foreach (var field in fields)
-                row[field.Name] = Fold(field.Aggregate!.Value,
-                    [.. members.Select(m => Number(m.GetValueOrDefault(field.Name))).OfType<double>()]) is { } v ? Rounded(v, field) : null;
+                row[field.Name] = Fold(field, members.Select(m => SourceNumber.Of(m.GetValueOrDefault(field.Name)))) is { } v ? Rounded(v, field) : null;
             foreach (var name in carried.Append(series).OfType<string>())
-                row[name] = members[0].GetValueOrDefault(name);
+                row[name] = name == ReportField.StartsRunField && afterShortGap.Contains(members[0])
+                    ? null
+                    : members[0].GetValueOrDefault(name);
             folded.Add(row);
         }
         return folded;
@@ -155,27 +159,27 @@ internal static class ReportGrid
         long toMills,
         TimeZoneInfo? zone = null)
     {
-        var slots = new SortedDictionary<long, List<double>>();
-        foreach (var row in rows.OrderBy(r => Number(r.GetValueOrDefault(xName)) ?? double.MaxValue))
+        var slots = new SortedDictionary<long, List<double?>>();
+        foreach (var row in rows.OrderBy(r => SourceNumber.Of(r.GetValueOrDefault(xName)) ?? double.MaxValue))
         {
-            if (Number(row.GetValueOrDefault(xName)) is not { } x)
+            if (SourceNumber.Of(row.GetValueOrDefault(xName)) is not { } x)
                 continue;
             if (kind == ReportXKind.Time && (x < fromMills || x >= toMills))
                 continue;
             var slot = Slot(kind, x, step, fromMills, zone);
             if (!slots.TryGetValue(slot, out var list))
                 slots[slot] = list = [];
-            if (Number(row.GetValueOrDefault(field.Name)) is { } v)
-                list.Add(v);
+            list.Add(SourceNumber.Of(row.GetValueOrDefault(field.Name)));
         }
-        return slots.ToDictionary(s => s.Key, s => Fold(field.Aggregate!.Value, s.Value));
+        return slots.ToDictionary(s => s.Key, s => Fold(field, s.Value));
     }
 
     /// <summary>
     /// The slots one or two folded series lie on, in order, and each series' value in each: every slot
     /// of the range on a time axis, every slot of the day on a time-of-day axis, every slot from the
     /// first to the last on an offset axis, and the days either series has on a day axis. A step
-    /// field folded by its last value is carried into the slots after it that have none; an amount
+    /// field folded by its last value is carried into the slots after it that have none, up to a slot
+    /// that ends it (<see cref="ReportField.NullEnds"/>); an amount
     /// folded by its sum is 0 in a slot with none inside the range its dataset read, since no bolus
     /// in a slot is a bolus of 0 there.
     /// </summary>
@@ -218,8 +222,9 @@ internal static class ReportGrid
             double? held = null;
             for (var i = 0; i < keys.Length; i++)
             {
-                var found = s.Values.TryGetValue(keys[i], out var v) && v is not null;
-                if (found)
+                var hasRows = s.Values.TryGetValue(keys[i], out var v);
+                var found = hasRows && v is not null;
+                if (found || (hasRows && s.NullEnds))
                     held = v;
                 var covered = s.Zeros is { } zeros && (kind != ReportXKind.Time || (keys[i] >= TimeSlot(zeros.From, step, zone) && keys[i] < zeros.To));
                 values[i] = found ? v : s.Carry ? held : covered ? 0 : null;
@@ -232,5 +237,6 @@ internal static class ReportGrid
 
 /// <summary>One source folded onto a grid, by slot.</summary>
 /// <param name="Carry">A step field folded by its last value: held into the slots after it that have none.</param>
+/// <param name="NullEnds">As <see cref="ReportField.NullEnds"/>: a slot folded to null stops <paramref name="Carry"/>.</param>
 /// <param name="Zeros">An amount folded by its sum: 0 in an empty slot inside this range, Unix milliseconds, that its dataset read.</param>
-internal sealed record GridSeries(Dictionary<long, double?> Values, bool Carry = false, (long From, long To)? Zeros = null);
+internal sealed record GridSeries(Dictionary<long, double?> Values, bool Carry = false, bool NullEnds = false, (long From, long To)? Zeros = null);

@@ -9,9 +9,9 @@ namespace Nocturne.Core.Contracts.Auth;
 /// token pair. First-party session tokens are on <see cref="IFirstPartyTokenRepository"/>.
 /// </summary>
 /// <remarks>
-/// Every method runs as the scope's reader on its tenant, except <see cref="DeleteExpiredCodesAsync"/>
-/// and <see cref="DeleteExpiredRefreshTokensAsync"/>, which pin the tenant they are given, and
-/// <see cref="RevokeRefreshTokensOfGrantsAsync"/>, which runs only on a caller's unit of work. A <c>Try</c> method is one conditional statement and
+/// Every method runs as the scope's reader on its tenant, except <see cref="DeleteExpiredCodesAsync"/>,
+/// which pins the tenant it is given, and <see cref="RevokeRefreshTokensOfGrantsAsync"/>, which runs
+/// only on a caller's unit of work. A <c>Try</c> method is one conditional statement and
 /// returns whether this caller's statement changed the row; a lookup returns null for a row the
 /// reader cannot see; any other write returning <c>bool</c> says whether it found a row to change.
 /// </remarks>
@@ -42,36 +42,37 @@ public interface IOAuthTokenRepository
     /// <summary>The refresh token with <paramref name="tokenHash"/> and its grant.</summary>
     Task<OAuthRefreshTokenRecord?> FindRefreshTokenAsync(string tokenHash, CancellationToken ct);
 
-    /// <summary>The refresh token with <paramref name="tokenId"/> and its grant.</summary>
-    Task<OAuthRefreshTokenRecord?> GetRefreshTokenAsync(Guid tokenId, CancellationToken ct);
-
     /// <summary>
-    /// Rotates the live token <paramref name="tokenId"/> into its stored successor
-    /// <paramref name="successorId"/>: revokes it and links the successor in one statement, so
-    /// exactly one of several callers refreshing with the same token rotates it, and a reader never
-    /// sees the token revoked without its replacement, which is what tells a rotation from a
-    /// sign-out. Returns <c>false</c> when another caller revoked it first.
+    /// What presenting the refresh token <paramref name="tokenId"/> at <paramref name="now"/> means.
+    /// A read: a refresh may change it before <see cref="RedeemRefreshTokenAsync"/>, which judges again.
     /// </summary>
-    Task<bool> TryRotateRefreshTokenAsync(Guid tokenId, Guid successorId, DateTime now, CancellationToken ct);
+    Task<RefreshTokenStanding> JudgeRefreshTokenAsync(
+        Guid tokenId, RefreshReuseGrace grace, DateTime now, CancellationToken ct);
 
     /// <summary>
-    /// Takes one of a rotated token's <paramref name="maxRedemptions"/> grace redemptions, in one
-    /// statement, so the cap holds across simultaneous presentations. Returns <c>false</c> once the
-    /// cap is reached.
+    /// Judges the refresh token <paramref name="tokenId"/> and, when its standing is redeemable,
+    /// stores <paramref name="successor"/> as its replacement, in one transaction that holds the token
+    /// and its replacements. Any other standing writes nothing.
     /// </summary>
-    Task<bool> TryRedeemRefreshTokenGraceAsync(Guid tokenId, int maxRedemptions, CancellationToken ct);
-
-    /// <summary>Whether <paramref name="tokenId"/> is a token revoked without being rotated.</summary>
-    Task<bool> IsRefreshTokenSignedOutAsync(Guid tokenId, CancellationToken ct);
+    /// <remarks>
+    /// <see cref="RefreshTokenStanding.Live"/> revokes the token and links the successor.
+    /// <see cref="RefreshTokenStanding.Concurrent"/> spends a redemption and leaves the replacements
+    /// live beside the successor. <see cref="RefreshTokenStanding.AnswerLost"/> rotates the token
+    /// again: its unused replacements are retired in favor of the successor and its grace starts over,
+    /// so at most one replacement and its <see cref="RefreshReuseGrace.Redemptions"/> are ever live.
+    /// </remarks>
+    Task<RefreshTokenStanding> RedeemRefreshTokenAsync(
+        Guid tokenId, NewOAuthRefreshToken successor, RefreshReuseGrace grace, DateTime now, CancellationToken ct);
 
     /// <summary>
-    /// Revokes <paramref name="tokenId"/> at <paramref name="now"/> if it is still live. Returns
-    /// <c>false</c> when it was already revoked, by a rotation or a sign-out.
+    /// Signs out <paramref name="tokenId"/> at <paramref name="now"/>. A token already rotated signs
+    /// out its replacements while none of them has been used, since a client that lost the answer to
+    /// its refresh has only the old token to sign out with. Returns <c>false</c> when nothing was live.
     /// </summary>
     Task<bool> RevokeRefreshTokenAsync(Guid tokenId, DateTime now, CancellationToken ct);
 
     /// <summary>
-    /// Stages, at <paramref name="now"/>, the revocation of the unrevoked, unexpired refresh tokens of
+    /// Stages, at <paramref name="now"/>, the revocation of the live refresh tokens of
     /// <paramref name="grantIds"/> on the caller's unit of work, and returns how many. The caller has
     /// staged the grants' own revocation on the same unit, so the two land in one save and no token
     /// outlives its grant or dies before it.
@@ -126,14 +127,4 @@ public interface IOAuthTokenRepository
     /// expired before <paramref name="cutoff"/>.
     /// </summary>
     Task<ExpiredCodeDeletion> DeleteExpiredCodesAsync(Guid tenantId, DateTime cutoff, CancellationToken ct);
-
-    /// <summary>
-    /// Deletes up to <paramref name="batchSize"/> refresh tokens of <paramref name="tenantId"/> that
-    /// expired before <paramref name="cutoff"/>, oldest first, in one transaction, and returns how many.
-    /// </summary>
-    /// <remarks>
-    /// A revoked token stays until it has expired too: presenting a rotated one is reuse, which revokes
-    /// its grant, and only its row can tell. The grant itself stays, whether or not a token of it is left.
-    /// </remarks>
-    Task<int> DeleteExpiredRefreshTokensAsync(Guid tenantId, DateTime cutoff, int batchSize, CancellationToken ct);
 }

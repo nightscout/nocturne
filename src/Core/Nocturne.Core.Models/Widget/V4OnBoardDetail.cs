@@ -37,6 +37,10 @@ public class V4OnBoardDetail
     [JsonPropertyName("basalIob")]
     public double? BasalIob { get; set; }
 
+    /// <summary>As <see cref="IobResult.ExtendedBolusCountedWhole"/>; false for carbs.</summary>
+    [JsonPropertyName("extendedBolusCountedWhole")]
+    public bool ExtendedBolusCountedWhole { get; set; }
+
     /// <summary>
     /// The last instant the figure holds when nothing newer arrives, in milliseconds since Unix epoch by the
     /// server's clock. After it the figure is unknown.

@@ -25,7 +25,9 @@ internal sealed record EventOutcomeInfo(EventOutcome Outcome, string Label, stri
     public string UnitIn(bool useMmol) => IsGlucose ? ReportFacts.GlucoseUnit(useMmol) : Unit;
 
     public string Format(double value, bool useMmol) =>
-        Number(value, IsGlucose ? useMmol ? "0.0" : "0" : "0.##");
+        Number(value, NumberFormat(useMmol));
+
+    public string NumberFormat(bool useMmol) => IsGlucose ? ReportFacts.GlucoseFormat(useMmol) : "0.##";
 
     public static readonly IReadOnlyList<EventOutcomeInfo> All =
     [
@@ -316,14 +318,14 @@ internal sealed class EventOutcomesDataset : EventListDataset<EventOutcomesParam
         if (x is not null)
         {
             var missing = rows.Count(r => r[x.Name] is null);
-            rows = [.. rows.Where(r => r[x.Name] is not null).OrderBy(r => Convert.ToDouble(r[x.Name], CultureInfo.InvariantCulture))];
+            rows = [.. rows.Where(r => r[x.Name] is not null).OrderBy(r => SourceNumber.Of(r[x.Name]))];
             if (missing > 0)
                 lines.Add(MissingNote(x, missing, run.Report.HistoryClamped));
             foreach (var outcome in x.Name == WrappingAxis ? [] : Outcomes)
             {
                 var line = Fit(rows, x.Name, outcome, out var pairs, out var r);
                 foreach (var row in rows)
-                    row[FitField(outcome)] = line is null ? null : ScaledRounding.Round(line.At(Convert.ToDouble(row[x.Name], CultureInfo.InvariantCulture)), 4);
+                    row[FitField(outcome)] = line is not null && SourceNumber.Of(row[x.Name]) is { } at ? ScaledRounding.Round(line.At(at), 4) : null;
                 if (outcome == bound)
                 {
                     fitSentence = FitSentence(outcome, x.ResolveUnit(useMmol), line, r, pairs, useMmol, facts);
@@ -365,13 +367,16 @@ internal sealed class EventOutcomesDataset : EventListDataset<EventOutcomesParam
         return row;
     }
 
-    private static DerivedMath.Line? Fit(
+    internal static DerivedMath.Line? Fit(
         IEnumerable<Dictionary<string, object?>> rows, string x, EventOutcomeInfo outcome, out int pairs, out double? r)
     {
         List<(double X, double Y)> points =
         [
-            .. rows.Where(row => row[x] is not null && row[outcome.Name] is not null)
-                .Select(row => (Convert.ToDouble(row[x], CultureInfo.InvariantCulture), Convert.ToDouble(row[outcome.Name], CultureInfo.InvariantCulture))),
+            .. from row in rows
+               let across = SourceNumber.Of(row[x])
+               let up = SourceNumber.Of(row[outcome.Name])
+               where across is not null && up is not null
+               select (across.Value, up.Value),
         ];
         pairs = points.Count;
         r = DerivedMath.Pearson(points);
@@ -407,8 +412,8 @@ internal sealed class EventOutcomesDataset : EventListDataset<EventOutcomesParam
         if (r is not { } rValue || line is null)
             return $"{words}: a line needs at least {DerivedMath.MinPairs} events that vary; there {(pairs == 1 ? "is" : "are")} {ReportFacts.Plural(pairs, "event")} with both.";
         var slopeUnit = ReportDerivedOps.RatioUnit(unit, x.Unit);
-        facts.Insert(0, new ReportFact("r", ReportDerivedOps.N(rValue, "0.00")));
-        facts.Add(new ReportFact("Slope", ReportDerivedOps.N(line.Slope, "0.###"), slopeUnit));
+        facts.Insert(0, ReportFacts.Figure("r", rValue, format: "0.00"));
+        facts.Add(ReportFacts.Figure("Slope", line.Slope, slopeUnit, "0.###"));
         return $"{words}: r = {ReportDerivedOps.N(rValue, "0.00")} over {ReportFacts.Plural(pairs, "event")}. "
             + $"The least-squares line has a slope of {ReportDerivedOps.WithUnit(line.Slope, slopeUnit, "0.###")} "
             + $"and an intercept of {ReportDerivedOps.WithUnit(line.Intercept, unit)}.";
@@ -498,10 +503,10 @@ internal sealed class EventOutcomeSpreadDataset : EventListDataset<EventOutcomeS
                 sentences.Add($"{label}: no event with a {outcome.Label.ToLowerInvariant()}.");
                 continue;
             }
-            string F(double v) => outcome.Format(v, useMmol);
-            var note = $"middle half {F(spread.P25)} to {F(spread.P75)} {unit}, {ReportFacts.Plural(spread.N, "event")}";
-            facts.Add(new ReportFact(label, F(spread.P50), unit, "median, " + note).Of(EventsField(group)));
-            sentences.Add($"{label}: median {F(spread.P50)} {unit}, {note}.");
+            var format = outcome.NumberFormat(useMmol);
+            ReportText note = $"middle half {new ReportNumber(spread.P25, format)} to {new ReportNumber(spread.P75, format)} {unit}, {ReportFacts.Counted(spread.N, "event")}";
+            facts.Add(ReportFacts.Figure(label, spread.P50, unit, format, $"median, {note}").Of(EventsField(group)));
+            sentences.Add($"{label}: median {outcome.Format(spread.P50, useMmol)} {unit}, {note}.");
         }
         var sentence = $"{outcome.Label} of each event. {string.Join(' ', sentences)}";
         lines.Add(sentence);

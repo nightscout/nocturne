@@ -79,6 +79,36 @@ public class NightscoutMealCarbsTests
     }
 
     [Fact]
+    public async Task Carbs_sent_in_another_document_that_moved_are_found_by_its_identifier()
+    {
+        const string sentAs = "0198c2a4-9999-7c2d-9e55-6a1b2c3d4e5f";
+        var harness = new Harness { OtherIds = [sentAs] };
+        harness.Upstream.Add("65f1a2b3c4d5e6f7a8b9c0ee", MealAt.AddDays(-5), d =>
+        {
+            Carbs(d);
+            d["identifier"] = sentAs;
+        });
+
+        await harness.SyncAsync();
+
+        harness.Answers.Should().Equal(true);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Carbs_sent_in_another_document_are_held_only_under_an_id_the_question_names(bool named)
+    {
+        const string sentAs = "65f1a2b3c4d5e6f7a8b9c0ee";
+        var harness = new Harness { OtherIds = named ? [sentAs] : [] };
+        harness.Upstream.Add(sentAs, MealAt, Carbs);
+
+        await harness.SyncAsync();
+
+        harness.Answers.Should().Equal(named);
+    }
+
+    [Fact]
     public async Task Carbs_with_a_time_of_their_own_are_read_at_that_time()
     {
         var harness = new Harness { CarbsAt = MealAt.AddDays(-3) };
@@ -161,7 +191,7 @@ public class NightscoutMealCarbsTests
         harness.Answers.Should().Equal(new bool?[] { false, false, false, false, false });
         harness.Upstream.IdReads.Should().HaveCount(finds);
         harness.Log.Warnings.Where(w => w.Contains("not searched for", StringComparison.Ordinal))
-            .Should().ContainSingle().Which.Should().Contain($"carbs of {mealsNotSearchedFor} meals");
+            .Should().ContainSingle().Which.Should().Contain($"{mealsNotSearchedFor} stored records");
     }
 
     [Fact]
@@ -310,6 +340,7 @@ public class NightscoutMealCarbsTests
     {
         public FakeNightscoutTreatments Upstream { get; } = new(version);
         public string CarbsKey { get; init; } = ObjectIdKey;
+        public string[] OtherIds { get; init; } = [];
         public DateTime MealTime { get; init; } = MealAt;
         public DateTime CarbsAt { get; init; } = MealAt;
         public DateTime SyncFrom { get; init; } = MealAt.AddDays(-1);
@@ -378,10 +409,10 @@ public class NightscoutMealCarbsTests
                 var before = Upstream.Reads.Count;
                 try
                 {
-                    Answers.Add(await ServedMealCarbs.StillServedAsync(
-                        new StoredMealCarbs(CarbsKey, record, CarbsAt, HasCarbs, meal), ct));
+                    Answers.Add(await ServedRecords.StillServedAsync(
+                        new StoredMealCarbs(CarbsKey, record, CarbsAt, HasCarbs, meal) { OtherIds = OtherIds }, ct));
                 }
-                catch (MealCarbsUnansweredException)
+                catch (RecordUnansweredException)
                 {
                     Answers.Add(null);
                     answered = false;
@@ -415,6 +446,9 @@ public class NightscoutMealCarbsTests
                 .ReturnsAsync(new Dictionary<string, DateTime>());
             treatments
                 .Setup(p => p.GetOpenSpanTreatmentsAsync(It.IsAny<string>(), It.IsAny<StoredTreatmentKey?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
+            treatments
+                .Setup(p => p.GetClosedSpanTreatmentsAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<StoredTreatmentKey?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync([]);
 
             var publisher = new Mock<IConnectorPublisher>();

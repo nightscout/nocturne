@@ -18,6 +18,7 @@
   import ArrowRightLeft from "@lucide/svelte/icons/arrow-right-left";
   import ShieldCheck from "@lucide/svelte/icons/shield-check";
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
+  import ShieldOff from "@lucide/svelte/icons/shield-off";
   import Clock from "@lucide/svelte/icons/clock";
   import BarChart3 from "@lucide/svelte/icons/chart-column";
   import { EmptyState } from "#lib/components/shared/index.js";
@@ -46,7 +47,7 @@
   function blockerText(blocker: DisconnectBlocker): string {
     switch (blocker) {
       case DisconnectBlocker.ConnectorNotConfigured:
-        return "The Nightscout connector is not configured.";
+        return "The Nightscout connector is off or is not set up correctly.";
       case DisconnectBlocker.MigrationNotStarted:
         return "Nocturne has not imported your history yet.";
       case DisconnectBlocker.WriteBackUnhealthy:
@@ -145,7 +146,9 @@
       <CardContent class="space-y-4">
         {#if Object.keys(status.migration?.recordCounts ?? {}).length > 0}
           <dl class="grid grid-cols-2 gap-x-6 gap-y-4 @sm:grid-cols-3">
-            {#each Object.entries(status.migration?.recordCounts ?? {}) as [dataType, count] (dataType)}
+            {#each
+              Object.entries(status.migration?.recordCounts ?? {}) as [dataType, count] (dataType)
+            }
               <div>
                 <dt class="text-sm text-muted-foreground capitalize">{dataType}</dt>
                 <dd class="text-xl font-semibold tabular-nums">{formatNumber(count)}</dd>
@@ -170,16 +173,23 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <CardTitle>Write-back health</CardTitle>
           <Badge
-            variant={status.writeBack?.circuitBreakerOpen
-              ? "destructive"
-              : status.writeBack?.pause != null
-                ? "warning"
-                : "default"}
+            variant={
+              !status.writeBack?.enabled
+                ? "secondary"
+                : status.writeBack.circuitBreakerOpen
+                  ? "destructive"
+                  : status.writeBack.pause != null
+                    ? "warning"
+                    : "default"
+            }
           >
-            {#if status.writeBack?.circuitBreakerOpen}
+            {#if !status.writeBack?.enabled}
+              <ShieldOff class="h-3 w-3" />
+              Off
+            {:else if status.writeBack.circuitBreakerOpen}
               <ShieldAlert class="h-3 w-3" />
               Failing
-            {:else if status.writeBack?.pause != null}
+            {:else if status.writeBack.pause != null}
               <ShieldAlert class="h-3 w-3" />
               Paused
             {:else}
@@ -259,7 +269,10 @@
             {recommendationLabel}
           </Badge>
 
-          {#if status.recommendation?.status === "almost-ready" && status.recommendation?.stabilityDaysRemaining != null}
+          {#if
+            status.recommendation?.status === "almost-ready" &&
+            status.recommendation?.stabilityDaysRemaining != null
+          }
             <span class="text-sm text-muted-foreground">
               {plural(status.recommendation.stabilityDaysRemaining, [
                 "# stability day remaining",

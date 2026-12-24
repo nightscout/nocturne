@@ -23,15 +23,15 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.ConnectorPublishing;
 
 /// <summary>
-/// The recent path a catch-up hands records below its cursor to. Device statuses: it writes what nothing
-/// stored holds under the record's id, and leaves the rest as stored. Entries: it also writes again one
-/// the source changed since it was stored.
+/// The recent path a catch-up hands records below its cursor to. It writes what nothing stored holds
+/// under the record's id, and writes again one the source changed since it was stored.
 /// </summary>
 [Trait("Category", "Unit")]
 public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
@@ -176,35 +176,149 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         _context.SensorGlucose.IgnoreQueryFilters().Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task Only_device_statuses_no_snapshot_holds_are_written()
+    private readonly Mock<IDeviceStatusService> _deviceStatuses = new();
+    private readonly Mock<IDecomposedDeviceStatusKeys> _statusKeys = new();
+    private readonly List<string?> _createdStatuses = [];
+    private readonly List<string?> _rewrittenStatuses = [];
+
+    /// <summary>A publisher over a store that holds <paramref name="held"/>, those of this source with their fingerprints.</summary>
+    private DevicePublisher StatusPublisher(IEnumerable<string> held, params (string Id, string? Fingerprint)[] stored)
     {
-        var deviceStatuses = new Mock<IDeviceStatusService>();
-        deviceStatuses.Setup(d => d.HasLegacyKeyedSnapshot(It.IsAny<DeviceStatus>())).Returns(true);
-        var created = new List<string?>();
-        deviceStatuses
+        _deviceStatuses.Setup(d => d.HasLegacyKeyedSnapshot(It.IsAny<DeviceStatus>())).Returns(true);
+        _deviceStatuses
             .Setup(d => d.CreateDeviceStatusesAsync(
                 It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<string?>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .Callback<IReadOnlyList<DeviceStatus>, string?, WriteOrigin, CancellationToken>(
-                (statuses, _, _, _) => created.AddRange(statuses.Select(ds => ds.Id)))
+                (statuses, _, _, _) => _createdStatuses.AddRange(statuses.Select(ds => ds.Id)))
             .ReturnsAsync([]);
-        var pump = new Mock<IPumpSnapshotRepository>();
-        pump.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { "ds-pump" }, new HashSet<string>()));
-        var uploader = new Mock<IUploaderSnapshotRepository>();
-        uploader.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HeldLegacyIds(new HashSet<string> { "ds-uploader" }, new HashSet<string>()));
-        var aps = new Mock<IApsSnapshotRepository>();
-        aps.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(HeldLegacyIds.None);
-        var publisher = DevicePublisher(deviceStatuses.Object, aps.Object, pump.Object, uploader.Object);
+        _deviceStatuses
+            .Setup(d => d.RewriteFromUpstreamAsync(
+                It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyList<DeviceStatus>, WriteOrigin, CancellationToken>(
+                (statuses, _, _) => _rewrittenStatuses.AddRange(statuses.Select(ds => ds.Id)))
+            .Returns(Task.CompletedTask);
+        _statusKeys
+            .Setup(k => k.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HeldLegacyIds(held.ToHashSet(), new HashSet<string>()));
+        _statusKeys
+            .Setup(k => k.GetFingerprintsFromSourceAsync(Source, It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, IReadOnlyCollection<string> ids, CancellationToken _) => stored
+                .Where(s => ids.Contains(s.Id)).GroupBy(s => s.Id)
+                .ToDictionary(g => g.Key, IReadOnlyList<string?> (g) => [.. g.Select(s => s.Fingerprint)]));
+        return DevicePublisher(_deviceStatuses.Object, _statusKeys.Object);
+    }
+
+    private static DeviceStatus Status(string id, double reservoir = 100, string? identifier = null, bool? isValid = null) => new()
+    {
+        Id = id,
+        Device = "loop://iPhone",
+        CreatedAt = "2026-03-01T12:00:00.000Z",
+        UpstreamIdentifier = identifier,
+        IsValid = isValid,
+        Pump = new PumpStatus { Reservoir = reservoir },
+    };
+
+    private static string FingerprintOf(DeviceStatus status) => Nocturne.API.Services.ConnectorPublishing.DevicePublisher.UpstreamFingerprint(status);
+
+    [Fact]
+    public async Task Device_statuses_nothing_holds_are_created_and_those_the_source_changed_are_rewritten()
+    {
+        var publisher = StatusPublisher(
+            ["ds-same", "ds-changed", "ds-one-row-behind", "ds-theirs"],
+            ("ds-same", FingerprintOf(Status("ds-same"))),
+            ("ds-changed", FingerprintOf(Status("ds-changed", reservoir: 90))),
+            ("ds-one-row-behind", FingerprintOf(Status("x"))), ("ds-one-row-behind", "old"));
 
         var written = await publisher.PublishRecentDeviceStatusAsync(
-            [new DeviceStatus { Id = "ds-pump" }, new DeviceStatus { Id = "ds-uploader" }, new DeviceStatus { Id = "ds-late" }],
+            [Status("ds-same"), Status("ds-changed"), Status("ds-one-row-behind"), Status("ds-theirs"), Status("ds-late")],
             Source, WriteOrigin.Live);
 
-        written.Should().Be(1);
-        created.Should().Equal("ds-late");
+        written.Should().Be(3);
+        _createdStatuses.Should().Equal("ds-late");
+        _rewrittenStatuses.Should().Equal("ds-changed", "ds-one-row-behind");
+        _statusKeys.Verify(k => k.StampUnfingerprintedAsync(
+            It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>
+    /// A rewrite is several commits, so the snapshots carry the fingerprint only once all of it is written: one that
+    /// fails part-way is written again.
+    /// </summary>
+    [Fact]
+    public async Task A_rewritten_device_status_carries_its_fingerprint_only_once_the_rewrite_is_done()
+    {
+        var publisher = StatusPublisher(["ds"], ("ds", IDecomposedDeviceStatusKeys.RewriteUnderWay));
+        var fails = true;
+        _deviceStatuses
+            .Setup(d => d.RewriteFromUpstreamAsync(
+                It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Returns((IReadOnlyList<DeviceStatus> statuses, WriteOrigin _, CancellationToken _) =>
+            {
+                UpstreamFingerprintScope.TryGet(Source, "ds", out var during).Should().BeTrue();
+                during.Should().Be(IDecomposedDeviceStatusKeys.RewriteUnderWay);
+                statuses[0].Pump!.Clock = "changed by the write";
+                return fails ? Task.FromException(new DbUpdateException()) : Task.CompletedTask;
+            });
+        var status = Status("ds");
+
+        (await publisher.PublishRecentDeviceStatusAsync([status], Source, WriteOrigin.Live)).Should().BeNull();
+        _statusKeys.Verify(k => k.FinishRewriteAsync(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        fails = false;
+        (await publisher.PublishRecentDeviceStatusAsync([status], Source, WriteOrigin.Live)).Should().Be(1);
+        _statusKeys.Verify(k => k.FinishRewriteAsync(
+            Source, "ds", FingerprintOf(Status("ds")), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_device_status_stored_without_a_fingerprint_is_stamped_and_not_written()
+    {
+        var publisher = StatusPublisher(["ds-old"], ("ds-old", null));
+
+        (await publisher.PublishRecentDeviceStatusAsync([Status("ds-old")], Source, WriteOrigin.Live)).Should().Be(0);
+
+        _createdStatuses.Concat(_rewrittenStatuses).Should().BeEmpty();
+        _statusKeys.Verify(k => k.StampUnfingerprintedAsync(
+            Source, It.Is<IReadOnlyDictionary<string, string>>(f => f["ds-old"] == FingerprintOf(Status("ds-old"))), It.IsAny<CancellationToken>()));
+    }
+
+    /// <summary>A create settles a status sent as invalid, which deletes the stored one; a rewrite would store it.</summary>
+    [Fact]
+    public async Task A_stored_device_status_the_source_marked_invalid_goes_to_the_create_that_deletes_it()
+    {
+        var publisher = StatusPublisher(["ds"], ("ds", FingerprintOf(Status("ds"))));
+
+        await publisher.PublishRecentDeviceStatusAsync([Status("ds", isValid: false)], Source, WriteOrigin.Live);
+
+        _createdStatuses.Should().Equal("ds");
+        _rewrittenStatuses.Should().BeEmpty();
+    }
+
+    /// <summary>What Nightscout keeps in a document, and the order of its fields, do not tell of an edit.</summary>
+    [Fact]
+    public void A_device_status_fingerprint_covers_what_the_uploader_sent_and_nothing_the_server_adds()
+    {
+        static string Of(string json) => FingerprintOf(System.Text.Json.JsonSerializer.Deserialize<DeviceStatus>(json)!);
+        const string Sent = """{"_id":"a","created_at":"2026-03-01T12:00:00Z","device":"x","app":"AAPS","pump":{"reservoir":100,"extended":{"A":1,"B":2}}}""";
+
+        Of("""{"pump":{"extended":{"B":2,"A":1},"reservoir":100},"app":"AAPS","device":"x","created_at":"2026-03-01T12:00:00Z","_id":"b","srvModified":5,"srvCreated":4,"subject":"s","modifiedBy":"m","identifier":"i","isValid":true}""")
+            .Should().Be(Of(Sent));
+        Of(Sent.Replace("\"B\":2", "\"B\":3")).Should().NotBe(Of(Sent));
+        Of(Sent.Replace("AAPS", "Trio")).Should().NotBe(Of(Sent));
+        Of(Sent.Replace("12:00:00Z", "12:05:00Z")).Should().NotBe(Of(Sent));
+    }
+
+    [Fact]
+    public async Task A_delete_takes_only_the_device_statuses_this_source_stored()
+    {
+        var publisher = StatusPublisher([], ("mine", null), ("mine", "f"));
+        _deviceStatuses.Setup(d => d.DeleteDeviceStatusAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        (await publisher.DeleteDeviceStatusesAsync(Source, new HashSet<string> { "mine", "theirs" })).Should().Be(1);
+
+        _deviceStatuses.Verify(d => d.DeleteDeviceStatusAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        _deviceStatuses.Verify(d => d.DeleteDeviceStatusAsync("mine", It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>
@@ -248,141 +362,80 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
     [Fact]
     public async Task A_written_back_device_status_is_held_under_the_identifier_it_returns_with()
     {
-        var deviceStatuses = new Mock<IDeviceStatusService>();
-        deviceStatuses.Setup(d => d.HasLegacyKeyedSnapshot(It.IsAny<DeviceStatus>())).Returns(true);
-        var decomposed = new List<string?>();
-        deviceStatuses
-            .Setup(d => d.CreateDeviceStatusesAsync(
-                It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<string?>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .Callback<IReadOnlyList<DeviceStatus>, string?, WriteOrigin, CancellationToken>(
-                (statuses, _, _, _) => decomposed.AddRange(statuses.Select(ds => ds.Id)))
-            .ReturnsAsync([]);
-        var aps = new Mock<IApsSnapshotRepository>();
-        aps.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) =>
-                new HeldLegacyIds(ids.Where(i => i == "loop_status_42").ToHashSet(), new HashSet<string>()));
-        var pump = new Mock<IPumpSnapshotRepository>();
-        pump.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(HeldLegacyIds.None);
-        var uploader = new Mock<IUploaderSnapshotRepository>();
-        uploader.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(HeldLegacyIds.None);
-        var publisher = DevicePublisher(deviceStatuses.Object, aps.Object, pump.Object, uploader.Object);
+        var publisher = StatusPublisher(["loop_status_42"], ("loop_status_42", "old"));
 
         var written = await publisher.PublishRecentDeviceStatusAsync(
-            [
-                new DeviceStatus { Id = "66f0a1b2c3d4e0f6a7b8c9d0", UpstreamIdentifier = "loop_status_42" },
-                new DeviceStatus { Id = "ds-late" },
-            ],
-            Source, WriteOrigin.Live);
+            [Status("66f0a1b2c3d4e0f6a7b8c9d0", identifier: "loop_status_42"), Status("ds-late")], Source, WriteOrigin.Live);
 
         written.Should().Be(1);
-        decomposed.Should().Equal("ds-late");
-    }
-
-    [Fact]
-    public async Task A_device_status_under_the_prefix_of_a_held_uuid_legacy_id_is_held()
-    {
-        const string uuid = "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f";
-        const string prefix = "0198c2a41f3b7c2d9e55ffff";
-        var deviceStatuses = new Mock<IDeviceStatusService>();
-        deviceStatuses.Setup(d => d.HasLegacyKeyedSnapshot(It.IsAny<DeviceStatus>())).Returns(true);
-        var decomposed = new List<string?>();
-        deviceStatuses
-            .Setup(d => d.CreateDeviceStatusesAsync(
-                It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<string?>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .Callback<IReadOnlyList<DeviceStatus>, string?, WriteOrigin, CancellationToken>(
-                (statuses, _, _, _) => decomposed.AddRange(statuses.Select(ds => ds.Id)))
-            .ReturnsAsync([]);
-        var aps = new Mock<IApsSnapshotRepository>();
-        aps.Setup(r => r.ResolveUuidLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new WireLegacyId(prefix, uuid)]);
-        aps.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) =>
-                new HeldLegacyIds(ids.Where(i => i == uuid).ToHashSet(), new HashSet<string>()));
-        var pump = new Mock<IPumpSnapshotRepository>().HoldingNothing<IPumpSnapshotRepository, PumpSnapshot>();
-        var uploader = new Mock<IUploaderSnapshotRepository>().HoldingNothing<IUploaderSnapshotRepository, UploaderSnapshot>();
-        var publisher = DevicePublisher(deviceStatuses.Object, aps.Object, pump.Object, uploader.Object);
-
-        var written = await publisher.PublishRecentDeviceStatusAsync(
-            [new DeviceStatus { Id = prefix }, new DeviceStatus { Id = "ds-late" }], Source, WriteOrigin.Live);
-
-        written.Should().Be(1);
-        decomposed.Should().Equal("ds-late");
+        _createdStatuses.Should().Equal("ds-late");
+        _rewrittenStatuses.Should().BeEmpty();
     }
 
     [Theory]
     [MemberData(nameof(StoreFailureTests.StoreFailures), MemberType = typeof(StoreFailureTests))]
     public async Task A_lookup_that_hits_a_store_failure_writes_nothing_and_reports_the_failure(Exception failure)
     {
-        var deviceStatuses = new Mock<IDeviceStatusService>();
-        deviceStatuses.Setup(d => d.HasLegacyKeyedSnapshot(It.IsAny<DeviceStatus>())).Returns(true);
-        var aps = new Mock<IApsSnapshotRepository>();
-        aps.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+        var publisher = StatusPublisher([]);
+        _statusKeys
+            .Setup(k => k.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(failure);
-        var publisher = DevicePublisher(
-            deviceStatuses.Object, aps.Object, Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>());
 
-        var written = await publisher.PublishRecentDeviceStatusAsync(
-            [new DeviceStatus { Id = "ds-late" }], Source, WriteOrigin.Live);
+        (await publisher.PublishRecentDeviceStatusAsync([Status("ds-late")], Source, WriteOrigin.Live)).Should().BeNull();
 
-        written.Should().BeNull();
-        deviceStatuses.Verify(d => d.HasLegacyKeyedSnapshot(It.IsAny<DeviceStatus>()));
-        deviceStatuses.VerifyNoOtherCalls();
+        _createdStatuses.Should().BeEmpty();
+    }
+
+    [Theory]
+    [MemberData(nameof(StoreFailureTests.StoreFailures), MemberType = typeof(StoreFailureTests))]
+    public async Task A_rewrite_that_hits_a_store_failure_reports_the_failure(Exception failure)
+    {
+        var publisher = StatusPublisher(["ds"], ("ds", "old"));
+        _deviceStatuses
+            .Setup(d => d.RewriteFromUpstreamAsync(
+                It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(failure);
+
+        (await publisher.PublishRecentDeviceStatusAsync([Status("ds")], Source, WriteOrigin.Live)).Should().BeNull();
     }
 
     [Theory]
     [MemberData(nameof(StoreFailureTests.Defects), MemberType = typeof(StoreFailureTests))]
     public async Task A_lookup_that_hits_a_defect_propagates_it(Exception defect)
     {
-        var deviceStatuses = new Mock<IDeviceStatusService>();
-        deviceStatuses.Setup(d => d.HasLegacyKeyedSnapshot(It.IsAny<DeviceStatus>())).Returns(true);
-        var aps = new Mock<IApsSnapshotRepository>();
-        aps.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+        var publisher = StatusPublisher([]);
+        _statusKeys
+            .Setup(k => k.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(defect);
-        var publisher = DevicePublisher(
-            deviceStatuses.Object, aps.Object, Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>());
 
-        var act = () => publisher.PublishRecentDeviceStatusAsync(
-            [new DeviceStatus { Id = "ds-late" }], Source, WriteOrigin.Live);
+        var act = () => publisher.PublishRecentDeviceStatusAsync([Status("ds-late")], Source, WriteOrigin.Live);
 
         (await act.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(defect);
-        deviceStatuses.Verify(d => d.HasLegacyKeyedSnapshot(It.IsAny<DeviceStatus>()));
-        deviceStatuses.VerifyNoOtherCalls();
+        _createdStatuses.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task A_device_status_that_yields_no_snapshot_is_not_decomposed()
+    public async Task A_device_status_that_yields_no_snapshot_is_not_looked_up_or_decomposed()
     {
         var extras = new Mock<IDeviceStatusExtrasRepository>();
-        var aps = new Mock<IApsSnapshotRepository>();
-        var pump = new Mock<IPumpSnapshotRepository>();
-        var uploader = new Mock<IUploaderSnapshotRepository>();
-        var decomposer = DeviceStatusDecomposerDoubles.Build(
-            aps.Object, pump.Object, uploader.Object, extras.Object);
-        var publisher = DevicePublisher(WritingDeviceStatusService.Over(decomposer), aps.Object, pump.Object, uploader.Object);
+        var service = WritingDeviceStatusService.Over(DeviceStatusDecomposerDoubles.Build(extras: extras.Object));
 
-        var written = await publisher.PublishRecentDeviceStatusAsync(
+        var written = await DevicePublisher(service, _statusKeys.Object).PublishRecentDeviceStatusAsync(
             [new DeviceStatus { Id = "ds-xdrip", Mills = 1700000000000, Connect = new { }, XDripJs = new XDripJsStatus() }],
             Source, WriteOrigin.Live);
 
         written.Should().Be(0);
         extras.VerifyNoOtherCalls();
-        aps.VerifyNoOtherCalls();
-        pump.VerifyNoOtherCalls();
-        uploader.VerifyNoOtherCalls();
+        _statusKeys.VerifyNoOtherCalls();
     }
 
     private static Entry Sgv(string id, long mills, double sgv) =>
         new() { Id = id, Type = "sgv", Mills = mills, Sgv = sgv, DataSource = Source };
 
-    private static DevicePublisher DevicePublisher(
-        IDeviceStatusService deviceStatuses,
-        IApsSnapshotRepository aps,
-        IPumpSnapshotRepository pump,
-        IUploaderSnapshotRepository uploader) =>
+    private static DevicePublisher DevicePublisher(IDeviceStatusService deviceStatuses, IDecomposedDeviceStatusKeys keys) =>
         new(deviceStatuses, Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(), new TestAuditActor(),
-            aps, Mock.Of<IPatientDeviceRepository>(), pump, uploader, new PublishSkipTally(),
+            Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPatientDeviceRepository>(), Mock.Of<IPumpSnapshotRepository>(),
+            Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(), keys, new PublishSkipTally(),
             new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<DevicePublisher>.Instance);
 
     private GlucosePublisher RealGlucosePublisher()

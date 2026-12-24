@@ -219,6 +219,41 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
     }
 
     [Fact]
+    public async Task ASweptFoodThatABlockHolds_StaysDeletedAndTheEntryIsNotLinkedToIt()
+    {
+        await _repository.UpsertAsync([Import()]);
+        await SoftDeleteFoodAsync(byUser: false);
+        await BlockFoodAsync($"{Source}|food-1");
+
+        await _repository.UpsertAsync([Import("pear", entryId: "entry-2")]);
+
+        (await _context.Foods.IgnoreQueryFilters().AsNoTracking().SingleAsync()).DeletedAt.Should().NotBeNull();
+        (await _context.ConnectorFoodEntries.AsNoTracking().SingleAsync(e => e.ExternalEntryId == "entry-2"))
+            .FoodId.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnImportThatOnlyNamesItsFood_IsLinkedToItOnlyWhileTheFoodIsLive(bool? deletedByUser)
+    {
+        await _repository.UpsertAsync([Import()]);
+        var food = await _context.Foods.AsNoTracking().SingleAsync();
+        if (deletedByUser is { } byUser)
+            await SoftDeleteFoodAsync(byUser);
+        var named = Import(entryId: "entry-2");
+        named.Food = null;
+
+        await _repository.UpsertAsync([named]);
+
+        (await _context.ConnectorFoodEntries.AsNoTracking().SingleAsync(e => e.ExternalEntryId == "entry-2"))
+            .FoodId.Should().Be(deletedByUser is null ? food.Id : null);
+        (await _context.Foods.IgnoreQueryFilters().AsNoTracking().SingleAsync()).DeletedAt.HasValue
+            .Should().Be(deletedByUser is not null);
+    }
+
+    [Fact]
     public async Task AFoodTheUserDeleted_StaysDeletedAndTheEntryIsNotLinkedToIt()
     {
         await _repository.UpsertAsync([Import()]);
@@ -245,6 +280,30 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
 
         WrittenTypes.Should().BeEmpty();
         upsert.EntriesToMatch.Should().BeEmpty("the entry is already pending and its time did not move");
+    }
+
+    [Fact]
+    public async Task LongTexts_AreStoredCutAndTheNextSyncReportsNothing()
+    {
+        ConnectorFoodEntryImport Long()
+        {
+            var import = Import(new string('n', 600));
+            import.MealName = new string('m', 80);
+            import.ServingDescription = new string('s', 150);
+            import.Food!.BrandName = new string('b', 300);
+            return import;
+        }
+
+        var upsert = await _repository.UpsertAsync([Long()]);
+        _context.ChangeTracker.Clear();
+        await _repository.UpsertAsync([Long()]);
+
+        var food = await _context.Foods.AsNoTracking().SingleAsync();
+        (food.Name, food.Category).Should().Be((new string('n', 500), new string('b', 200)));
+        var entry = await _context.ConnectorFoodEntries.AsNoTracking().SingleAsync();
+        (entry.MealName, entry.ServingDescription).Should().Be((new string('m', 50), new string('s', 100)));
+        upsert.Entries.Single().MealName.Should().Be(entry.MealName, "an import is answered with what it stored");
+        WrittenTypes.Should().BeEmpty();
     }
 
     [Fact]

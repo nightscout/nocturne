@@ -102,10 +102,11 @@ public class TwiistConnectorService
             {
                 _logger.LogWarning("[{Source}] Twiist returned empty package for PWD {PwdId}",
                     ConnectorSource, pwdId);
-                result.Success = false;
-                result.Errors.Add(
+                RecordFetchFailure(
+                    result,
                     "Connected to Twiist, but no data was returned for the followed patient. " +
-                    "If this persists, confirm the Twiist app is set up and sharing data.");
+                    "If this persists, confirm the Twiist app is set up and sharing data.",
+                    package is null ? RequestFailure : ConnectorSyncReason.FetchFailed);
                 return result;
             }
 
@@ -196,8 +197,21 @@ public class TwiistConnectorService
             .Concat(_tempBasalMapper.MapSuspensions(status.InsulinHistory))
             .ToList();
 
-        await PublishRecordTypeAsync(result, activeTypes,
-            tempBasals, config, cancellationToken);
+        var resumedAt = _tempBasalMapper.LoneResume(status.InsulinHistory);
+        var positionOf = _tempBasalMapper.PositionReader(status.InsulinHistory);
+
+        // Every package holds the last hours again, so an interval first read without a scheduled rate can still get
+        // its rate, and a suspension first read while it ran its end.
+        await PublishRecordTypeAsync(result, activeTypes, tempBasals, config, cancellationToken,
+            publish: Recorrecting
+                ? null
+                : async (publisher, spans, source, origin, token) =>
+                {
+                    var completed = await publisher.Treatments.CompleteTempBasalsAsync(
+                        spans, source, origin, token, resumedAt);
+                    return await publisher.Treatments.PublishTempBasalsAsync(
+                        spans, source, origin, token, positionOf: positionOf) && completed;
+                });
     }
 
     /// <summary>
@@ -214,7 +228,7 @@ public class TwiistConnectorService
         var overviews = await FetchOverviewsAsync(config, session, cancellationToken);
 
         if (overviews == null)
-            return (null, ConnectorSyncReason.FetchFailed,
+            return (null, RequestFailure,
                 "Could not reach Twiist. Nocturne will try again at the next sync.");
 
         if (overviews.Count == 0)

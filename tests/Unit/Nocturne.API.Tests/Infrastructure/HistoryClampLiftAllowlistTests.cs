@@ -1,3 +1,5 @@
+using Nocturne.Infrastructure.Data.Extensions;
+
 namespace Nocturne.API.Tests.Infrastructure;
 
 /// <summary>
@@ -16,7 +18,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 [Trait("Category", "Guard")]
 public class HistoryClampLiftAllowlistTests
 {
-    private const string Method = "WriteWithHistoryClampLiftedAsync";
+    private const string Method = nameof(HistoryClampLiftExtensions.WriteWithHistoryClampLiftedAsync);
 
     private static readonly string[] Allowed =
     [
@@ -63,6 +65,24 @@ public class HistoryClampLiftAllowlistTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.CompleteInstanceAsync",
         // The stamp of what write-back is sending and sent reaches rows the clamp hides, and returns only a count.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/WriteBackSentStamp.cs: WriteBackSentStamp.RunAsync",
+        // The pump fold judges each status against the ones around it and the spans already folded, hidden or not,
+        // so a clamped upload folds as an unclamped one does, but changes no hidden span. They decide what it writes and are never answered.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/PumpSnapshotRepository.cs: PumpSnapshotRepository.GetTimelineAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/PumpSnapshotRepository.cs: PumpSnapshotRepository.GetFirstDeliveringAfterAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/PumpSnapshotRepository.cs: PumpSnapshotRepository.GetSuspendedRunAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/PumpSnapshotRepository.cs: PumpSnapshotRepository.GetFirstSuspendedAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/StateSpanRepository.cs: StateSpanRepository.IsPumpSuspensionCorrectedAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/StateSpanRepository.cs: StateSpanRepository.UserDeletedKeysAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/PumpSnapshotRepository.cs: PumpSnapshotRepository.GetNearestReportingAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/PumpSnapshotRepository.cs: PumpSnapshotRepository.GetFirstOfSilenceAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/PumpSnapshotRepository.cs: PumpSnapshotRepository.GetPageAfterAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/PumpSnapshotRepository.cs: PumpSnapshotRepository.GetByIdsPastClampAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/StateSpanRepository.cs: StateSpanRepository.GetStateSpansKeyedOrEndingPastClampAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/StateSpanRepository.cs: StateSpanRepository.GetStateSpansAroundPastClampAsync",
+        // The same fold reads the pump suspends and resumes around an uploaded one.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DeviceEventRepository.cs: DeviceEventRepository.GetKeyedTimelineAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DeviceEventRepository.cs: DeviceEventRepository.GetFirstKeyedAfterAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DeviceEventRepository.cs: DeviceEventRepository.GetByLegacyIdsPastClampAsync",
         // A keyed upsert finds the row its key holds even when the clamp hides it, since the unique index spans
         // the tenant, and overwrites it with the writer's record. The answer carries only what the writer sent, and
         // a V4 row the clamp hides keeps its correlation id (KeptCorrelationIds).
@@ -72,13 +92,29 @@ public class HistoryClampLiftAllowlistTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/SleepSessionRepository.cs: SleepSessionRepository.SaveAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/SleepSessionRepository.cs: SleepSessionRepository.UpsertSessionAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/StateSpanRepository.cs: StateSpanRepository.LoadHiddenGoverningSpansAsync",
-        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/StateSpanRepository.cs: StateSpanRepository.UpsertBatchAsync",
+        // The one save of the spans a write takes, found under the clamp or by a key the writer sent. The write may
+        // end one the clamp shows before the clamp's window.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/StateSpanSettlement.cs: StateSpanSettlement.SaveLiftedAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/StateSpanRepository.cs: StateSpanRepository.SupersedersOfAsync",
+        // A fold hands back the spans it read past the clamp. One the clamp hides may end earlier, never inside the
+        // window, and is not answered.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/StateSpanRepository.cs: StateSpanRepository.UpdateStateSpansAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/SystemEventRepository.cs: SystemEventRepository.HiddenRowsAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/SystemEventRepository.cs: SystemEventRepository.SaveBatchAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/SyncUpsertRepositoryBase.cs: SyncUpsertRepositoryBase.SplitUpsertsAsync",
-        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/SyncUpsertRepositoryBase.cs: SyncUpsertRepositoryBase.UpsertAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/SyncUpsertRepositoryBase.cs: SyncUpsertRepositoryBase.UpsertStoredAsync",
+        // A write by id or key of a record the clamp shows may move it before the window.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/Health/HealthSeriesRepository.cs: HealthSeriesRepository.UpdateAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/ProfileActivationRepository.cs: ProfileActivationRepository.SaveChangedAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/V4RepositoryBase.cs: V4RepositoryBase.BulkUpsertByLegacyIdAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/V4RepositoryBase.cs: V4RepositoryBase.SaveUpdateAsync",
+        // Which records an upsert would refuse, asked before a write of more than one table. The upsert's own refusal says the same.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/V4RepositoryBase.cs: V4RepositoryBase.FindRefusedMovesAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/V4RepositoryBase.cs: V4RepositoryBase.SplitLegacyIdUpdatesAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/V4RepositoryBase.cs: V4RepositoryBase.UpsertSplit.SaveAsync",
+        // The records a person added to the group of a re-sent record follow it to the id its source names, hidden
+        // ones too, since half a meal left behind is another meal. No row is answered.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/TreatmentGroups.cs: TreatmentGroups.MoveAsync",
         // The unique legacy-id index spans the tenant, so an insert checks the ids hidden rows hold; the
         // check only decides whether to insert, and returns no row.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/V4RepositoryBase.cs: V4RepositoryBase.BlockingLegacyIdsAsync",
@@ -116,7 +152,11 @@ public class HistoryClampLiftAllowlistTests
         // them. The read decides only which row is written or dropped; a hidden row is written by its id and
         // answered as the writer sent it, under that id.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/CarbIntakeRepository.cs: CarbIntakeRepository.GetGroupCarbsAsync",
-        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/CarbIntakeRepository.cs: CarbIntakeRepository.UpdateHiddenMealHalvesAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/CarbIntakeRepository.cs: CarbIntakeRepository.UpdateStoredMealHalvesAsync",
+        // Who wrote the boluses of a group, and the group a deleted bolus was in, decide only whose the carbs of the
+        // group are and which group a bolus is written back into. No row is answered.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/BolusRepository.cs: BolusRepository.GetGroupBolusesAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/BolusRepository.cs: BolusRepository.GetDeletedGroupsWithCarbsAsync",
         // The meal endpoint writes its carbs into the group of the bolus its sync key holds; a hidden bolus's id
         // is written, never answered.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/BolusRepository.cs: BolusRepository.GetCorrelationIdBySyncKeyAsync",
@@ -125,21 +165,29 @@ public class HistoryClampLiftAllowlistTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/Deduplication/LinkedRecordTypes.cs: LinkedRecordTypes.UnlinkedAsync",
     ];
 
-    private static readonly IReadOnlyList<string> Callers = Scan();
+    private static readonly AllowlistFence Callers = new(
+        $"{Method} lifts the member history clamp", Allowed, AllowlistFence.Using(typeof(HistoryClampLiftExtensions), Method));
 
     [Fact]
-    public void OnlyTheAllowlistLiftsTheClamp()
-    {
-        Callers.Except(Allowed).Should().BeEmpty(
-            $"{Method} lifts the member history clamp; allowlist a new caller here deliberately");
-    }
+    public void OnlyTheAllowlistLiftsTheClamp() => Callers.ShouldAdmitOnlyTheListed();
 
     [Fact]
-    public void EveryAllowlistEntryStillCallsIt()
-    {
-        Allowed.Except(Callers).Should().BeEmpty("a stale entry would silently cover a future call in that member");
-    }
+    public void EveryAllowlistEntryStillCallsIt() => Callers.ShouldHaveNoStaleEntry();
 
-    private static List<string> Scan() =>
-        RepoSources.Src.SelectMany(source => SourceMentions.Calling(source, [Method])).ToList();
+    [Theory]
+    [InlineData("using L = Nocturne.Infrastructure.Data.Extensions.HistoryClampLiftExtensions;\nclass C { object M(NocturneDbContext db) => L.WriteWithHistoryClampLiftedAsync(db); }")]
+    [InlineData("using static Nocturne.Infrastructure.Data.Extensions.HistoryClampLiftExtensions;\nclass C { object M(NocturneDbContext db) => db.WriteWithHistoryClampLiftedAsync(); }")]
+    [InlineData("using Nocturne.Infrastructure.Data.Extensions;\nclass C { object M(NocturneDbContext db) => db.WriteWithHistoryClampLiftedAsync(); }")]
+    public void TheGuardSeesALiftHoweverItIsSpelt(string source) =>
+        Callers.Unlisted(new SourceFile("src/X.cs", source), "global using Nocturne.Infrastructure.Data;").Should().Equal("src/X.cs: C.M");
+
+    [Fact]
+    public void AMethodOfTheSameNameOnAnotherTypeIsNotALift()
+    {
+        var found = Callers.FoundIn(new SourceFile(
+            "src/X.cs", $"class Other {{ public void {Method}() {{ }} }} class C {{ void M(Other o) => o.{Method}(); }}"));
+
+        found.Unbound.Should().BeEmpty();
+        found.Members.Should().BeEmpty();
+    }
 }

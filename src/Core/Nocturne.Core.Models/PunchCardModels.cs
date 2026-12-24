@@ -31,6 +31,13 @@ public class PunchCardDay
     /// of it (<see cref="CoveragePercent"/>), so its figures rest on too little data.
     /// </summary>
     public bool IsLowCoverage { get; set; }
+
+    /// <summary>
+    /// Statistics leave out every reading of the day, as <see cref="StateSpanCategory.DataExclusion"/> spans cover
+    /// them: the day has no figures, but it is not a day without data. Always false for a reader without glucose access.
+    /// </summary>
+    public bool HasOnlyExcludedReadings { get; set; }
+
     public int InRangeCount { get; set; }
     public int VeryLowCount { get; set; }
     public int LowCount { get; set; }
@@ -62,10 +69,13 @@ public class PunchCardDay
     /// <summary>As <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>, for this day's <see cref="TotalBasal"/>.</summary>
     public bool IsBasalEstimated { get; set; }
 
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleMissingHours"/>, for this day.</summary>
+    public double BasalScheduleMissingHours { get; set; }
+
     /// <inheritdoc cref="TreatmentSummary.CarbToInsulinRatio"/>
     public double? CarbToInsulinRatio { get; set; }
 
-    /// <summary>Sorted glucose readings for the day (mills + mg/dL only) for the profile-line view.</summary>
+    /// <summary>Sorted glucose readings for the day for the profile-line view.</summary>
     public List<PunchCardEntry> Entries { get; set; } = new();
 }
 
@@ -74,6 +84,9 @@ public class PunchCardEntry
 {
     public long Mills { get; set; }
     public double Mgdl { get; set; }
+
+    /// <inheritdoc cref="GlucosePointDto.StartsRun"/>
+    public bool StartsRun { get; set; }
 }
 
 /// <summary>Month-level summary aggregated across the days that had data.</summary>

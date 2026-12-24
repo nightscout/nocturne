@@ -170,11 +170,17 @@ public class ConfigurationController : ControllerBase
     [RemoteQuery]
     [AllowAnonymous]
     [ProducesResponseType(typeof(JsonDocument), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<JsonDocument>> GetSchema(
         string connectorName,
         CancellationToken ct)
     {
         _logger.LogDebug("Getting schema for connector {ConnectorName}", connectorName);
+
+        if (RefuseUnknownConnector(connectorName) is { } unknown)
+        {
+            return unknown;
+        }
 
         var schema = await _configService.GetSchemaAsync(connectorName, ct);
         return Ok(schema);
@@ -194,12 +200,18 @@ public class ConfigurationController : ControllerBase
     [RemoteQuery]
     [RequireScope(Scope.ConnectorsRead)]
     [ProducesResponseType(typeof(Dictionary<string, object?>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<Dictionary<string, object?>>> GetEffectiveConfiguration(
         string connectorName,
         CancellationToken ct)
     {
         _logger.LogDebug("Getting effective configuration for connector {ConnectorName}", connectorName);
+
+        if (RefuseUnknownConnector(connectorName) is { } unknown)
+        {
+            return unknown;
+        }
 
         var effectiveConfig = await _configService.GetEffectiveConfigurationAsync(connectorName, ct);
         if (effectiveConfig == null)
@@ -255,9 +267,9 @@ public class ConfigurationController : ControllerBase
             return SetsEnabled(configuration) ? RefuseGrantDrivenEnabled() : RefuseGrantDrivenConfiguration();
         }
 
-        if (await _configService.GetBoundKeysAsync(connectorName, ct) is null)
+        if (RefuseUnknownConnector(connectorName) is { } unknown)
         {
-            return Problem(detail: $"'{LogText.Quote(connectorName)}' is not a connector", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
+            return unknown;
         }
 
         var addresses = await AddressesAsync(connectorName, ct);
@@ -300,9 +312,8 @@ public class ConfigurationController : ControllerBase
                 return RequireInteractiveSessionAttribute.SignInRequired(HttpContext);
             return this.ProblemWithCode(
                 DelegatedChangeRefusedCode,
-                $"Only a member who can change this site's settings, at their own sign-in, can change {string.Join(", ", refused)}. " +
-                "To use another address, delete the connector and set it up again: it then holds no " +
-                "secret until one is saved.",
+                $"Only a member who can change this site's settings, at their own sign-in, can change {string.Join(", ", refused)}." +
+                (refused.Any(addresses.Contains) ? WhyTheAddressIsLocked(connectorName, configuration) : ""),
                 StatusCodes.Status403Forbidden);
         }
 
@@ -329,6 +340,20 @@ public class ConfigurationController : ControllerBase
     }
 
     /// <summary>
+    /// What a guarded caller whose address was refused can do instead, or that the server's settings lock
+    /// it. Setting the connector up again helps only when the same save is allowed with nothing stored.
+    /// </summary>
+    private string WhyTheAddressIsLocked(string connectorName, JsonDocument configuration)
+    {
+        if (_guard.IsGuardedByTheInstance(connectorName))
+            return " The settings of this server already hold a secret or send records for this connector.";
+
+        return _guard.GetGuardedRefusals(connectorName, configuration, stored: null).Count == 0
+            ? " To use another address, delete the connector and set it up again: it then holds no secret until one is saved."
+            : "";
+    }
+
+    /// <summary>
     /// The problem code of a save <see cref="DelegatedConfigurationGuard"/> refuses to a guarded
     /// caller.
     /// </summary>
@@ -345,6 +370,17 @@ public class ConfigurationController : ControllerBase
     /// encryption is not configured.
     /// </summary>
     public const string AddressNeedsEncryptionCode = "connector_address_needs_encryption";
+
+    /// <summary>
+    /// The 404 for a name no connector is registered under, matched in the spelling a configuration is
+    /// stored under (<see cref="ConnectorNames.Canonical"/>), or null for a connector. Reading, turning
+    /// off and deleting a configuration go by its stored row instead, so that one left by a connector
+    /// this version no longer has can still be removed.
+    /// </summary>
+    private ObjectResult? RefuseUnknownConnector(string connectorName) =>
+        ConnectorMetadataService.GetConfigurationTypeByConnectorId(connectorName) is null
+            ? Problem(detail: $"'{LogText.Quote(connectorName)}' is not a connector", statusCode: StatusCodes.Status404NotFound, title: "Not Found")
+            : null;
 
     private static bool IsGrantDrivenConnector(string connectorName) =>
         ConnectorNames.Canonical(connectorName) == ConnectorNames.Canonical(nameof(ConnectSource.GoogleHealth));
@@ -582,6 +618,7 @@ public class ConfigurationController : ControllerBase
     [ProducesResponseType(typeof(ConnectorSecretsSaveResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> SaveSecrets(
         string connectorName,
         [FromBody] Dictionary<string, string> secrets,
@@ -590,6 +627,11 @@ public class ConfigurationController : ControllerBase
         if (IsGrantDrivenConnector(connectorName))
         {
             return RefuseGrantDrivenGrant();
+        }
+
+        if (RefuseUnknownConnector(connectorName) is { } unknown)
+        {
+            return unknown;
         }
 
         // Saving a Nightscout API secret adopts it as a working credential (see
@@ -665,6 +707,7 @@ public class ConfigurationController : ControllerBase
     [EnableRateLimiting(ServiceRegistrationExtensions.ConnectorVerifyRateLimitPolicy)]
     [ProducesResponseType(typeof(ConnectorCredentialVerificationResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ConnectorCredentialVerificationResult>> VerifyCredentials(
         string connectorName,
         [FromBody] VerifyConnectorCredentialsRequest request,
@@ -672,6 +715,11 @@ public class ConfigurationController : ControllerBase
         CancellationToken ct)
     {
         _logger.LogDebug("Verifying credentials for connector {ConnectorName}", connectorName);
+
+        if (RefuseUnknownConnector(connectorName) is { } unknown)
+        {
+            return unknown;
+        }
 
         var verifier = verifiers.FirstOrDefault(
             v => v.ConnectorId.Equals(connectorName, StringComparison.OrdinalIgnoreCase));
@@ -726,7 +774,8 @@ public class ConfigurationController : ControllerBase
     }
 
     /// <summary>
-    /// Enables or disables a connector.
+    /// Enables or disables a connector. A stored configuration whose connector this version no longer
+    /// has can be disabled, not enabled.
     /// </summary>
     /// <param name="connectorName">The connector name</param>
     /// <param name="request">Request containing the active state</param>
@@ -736,6 +785,7 @@ public class ConfigurationController : ControllerBase
     [RequireScope(Scope.ConnectorsReadWrite)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> SetActive(
         string connectorName,
         [FromBody] SetActiveRequest request,
@@ -744,6 +794,12 @@ public class ConfigurationController : ControllerBase
         if (IsGrantDrivenConnector(connectorName))
         {
             return RefuseGrantDrivenEnabled();
+        }
+
+        if (RefuseUnknownConnector(connectorName) is { } unknown
+            && (request.IsActive || await _configService.GetStoredAsync(connectorName, ct) is null))
+        {
+            return unknown;
         }
 
         var modifiedBy = User.Identity?.Name ?? "api";

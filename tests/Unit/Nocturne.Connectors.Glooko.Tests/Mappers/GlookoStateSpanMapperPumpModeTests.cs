@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Connectors.Glooko.Configurations;
@@ -22,55 +23,6 @@ public class GlookoStateSpanMapperPumpModeTests
     }
 
     [Fact]
-    public void TransformV3PumpModeToStateSpans_MapsEaseOff()
-    {
-        var response = BuildResponse("PumpCamapsEaseOffMode", "ease_off", 3600);
-
-        var spans = _mapper.TransformV3PumpModeToStateSpans(response);
-
-        spans.Should().HaveCount(1);
-        var span = spans[0];
-        span.Category.Should().Be(StateSpanCategory.PumpMode);
-        span.State.Should().Be("EaseOff");
-        span.EndTimestamp.Should().NotBeNull();
-    }
-
-    [Fact]
-    public void TransformV3PumpModeToStateSpans_MapsLiberty()
-    {
-        var response = BuildResponse("PumpCamapsLibertyMode", "liberty", 7200);
-
-        var spans = _mapper.TransformV3PumpModeToStateSpans(response);
-
-        spans.Should().HaveCount(1);
-        var span = spans[0];
-        span.Category.Should().Be(StateSpanCategory.PumpMode);
-        span.State.Should().Be("Liberty");
-    }
-
-    [Fact]
-    public void TransformV3PumpModeToStateSpans_MapsControlIqSleep()
-    {
-        var response = BuildResponse("PumpControliqSleepMode", "sleep", 28800);
-
-        var spans = _mapper.TransformV3PumpModeToStateSpans(response);
-
-        spans.Should().HaveCount(1);
-        spans[0].State.Should().Be("Sleep");
-    }
-
-    [Fact]
-    public void TransformV3PumpModeToStateSpans_MapsOp5Limited()
-    {
-        var response = BuildResponse("PumpOp5LimitedMode", "limited", 1800);
-
-        var spans = _mapper.TransformV3PumpModeToStateSpans(response);
-
-        spans.Should().HaveCount(1);
-        spans[0].State.Should().Be("Limited");
-    }
-
-    [Fact]
     public void TransformV3PumpModeToStateSpans_SkipsInterpolatedPoints()
     {
         var series = new GlookoV3Series();
@@ -87,29 +39,16 @@ public class GlookoStateSpanMapperPumpModeTests
     }
 
     [Fact]
-    public void TransformV3PumpModeToStateSpans_MapsConnectivity()
+    public void A_time_without_sensor_data_is_no_state_of_the_pump()
     {
-        var response = BuildResponse("PumpCamapsNoPumpConnectivityMode", "no_pump_connectivity", 600);
+        const string point = "[{\"x\":1779230416,\"duration\":600}]";
+        var response = JsonSerializer.Deserialize<GlookoV3GraphResponse>(
+            $"{{\"series\":{{\"pumpCamapsNoCgmMode\":{point},\"pumpCamapsNoPumpConnectivityMode\":{point}}}}}")!;
 
-        var spans = _mapper.TransformV3PumpModeToStateSpans(response);
+        var spans = _mapper.TransformV3ToStateSpans(response)
+            .Concat(_mapper.TransformV3PumpModeToStateSpans(response));
 
-        spans.Should().HaveCount(1);
-        var span = spans[0];
-        span.Category.Should().Be(StateSpanCategory.PumpConnectivity);
-        span.State.Should().Be("Disconnected");
-    }
-
-    [Fact]
-    public void TransformV3PumpModeToStateSpans_MapsBluetoothOff()
-    {
-        var response = BuildResponse("PumpCamapsBluetoothTurnedOffMode", "bluetooth_turned_off", 300);
-
-        var spans = _mapper.TransformV3PumpModeToStateSpans(response);
-
-        spans.Should().HaveCount(1);
-        var span = spans[0];
-        span.Category.Should().Be(StateSpanCategory.PumpConnectivity);
-        span.State.Should().Be("BluetoothOff");
+        spans.Should().ContainSingle().Which.Metadata!["glookoType"].Should().Be("camaps_no_pump");
     }
 
     [Fact]
@@ -134,6 +73,23 @@ public class GlookoStateSpanMapperPumpModeTests
         spans.Should().HaveCount(1);
         spans[0].EndTimestamp.Should().BeNull(
             because: "a null or zero duration means the span has no known end");
+    }
+
+    [Theory]
+    [InlineData("PumpCamapsNoPumpConnectivityMode")]
+    [InlineData("PumpCamapsBluetoothTurnedOffMode")]
+    public void TransformV3PumpModeToStateSpans_ConnectivityOfNoLength_EndsAtItsStart(string series)
+    {
+        var span = _mapper.TransformV3PumpModeToStateSpans(BuildResponse(series, "connectivity", 0)).Should().ContainSingle().Subject;
+
+        span.EndTimestamp.Should().Be(span.StartTimestamp);
+    }
+
+    [Fact]
+    public void TransformV3PumpModeToStateSpans_ConnectivityWithNoDuration_StaysOpen()
+    {
+        _mapper.TransformV3PumpModeToStateSpans(BuildResponse("PumpCamapsNoPumpConnectivityMode", "connectivity", null))
+            .Should().ContainSingle().Which.EndTimestamp.Should().BeNull();
     }
 
     private static GlookoV3GraphResponse BuildResponse(string seriesProperty, string type, int? duration)

@@ -11,13 +11,13 @@ import ElementInspector from "./ElementInspector.svelte";
 
 const served: ChartOptionsDto = servedChartOptions;
 
-function show(
+async function show(
   chartConfig: ClockChartConfig,
   options: ChartOptionsDto | null = served,
   parts: ClockPartAccessDto[] = []
 ) {
   const onUpdateElement = vi.fn();
-  render(ElementInspector, {
+  await render(ElementInspector, {
     element: { _id: "chart-1", type: "chart", hours: 3, chartConfig },
     trackerDefinitions: [],
     parts,
@@ -34,7 +34,7 @@ function show(
 
 describe("ElementInspector: chart settings", () => {
   it("saves the line color mode with the rest of the chart config", async () => {
-    const onUpdateElement = show({ showBolus: true });
+    const onUpdateElement = await show({ showBolus: true });
 
     await page.getByText("Continuous gradient").click();
     await page.getByRole("option", { name: "Threshold bands" }).click();
@@ -45,18 +45,18 @@ describe("ElementInspector: chart settings", () => {
   });
 
   it("offers the line color only for a single color", async () => {
-    show({ lineColorMode: "threshold" });
+    await show({ lineColorMode: "threshold" });
 
-    expect(page.getByLabelText("Line color").elements()).toHaveLength(0);
+    expect(page.getByLabelText("Single line color").elements()).toHaveLength(0);
   });
 
   it("saves the line color picked for a single color", async () => {
-    const onUpdateElement = show({
+    const onUpdateElement = await show({
       lineColorMode: "single",
       lineColor: "#22c55e",
     });
 
-    const picker = page.getByLabelText("Line color").first().element();
+    const picker = page.getByLabelText("Single line color").first().element();
     expect(picker).toBeInstanceOf(HTMLInputElement);
     if (!(picker instanceof HTMLInputElement)) return;
     picker.value = "#112233";
@@ -68,14 +68,14 @@ describe("ElementInspector: chart settings", () => {
   });
 
   it("offers the prediction settings only while predictions are drawn", async () => {
-    show({ showPredictions: false });
+    await show({ showPredictions: false });
 
     expect(page.getByText("Prediction range").elements()).toHaveLength(0);
     expect(page.getByText("Prediction style").elements()).toHaveLength(0);
   });
 
   it("saves the prediction range and style", async () => {
-    const onUpdateElement = show({ showPredictions: true });
+    const onUpdateElement = await show({ showPredictions: true });
 
     await page.getByText("30 minutes").click();
     await page.getByRole("option", { name: "2 hours" }).click();
@@ -91,7 +91,7 @@ describe("ElementInspector: chart settings", () => {
   });
 
   it("offers every option of each select by its label", async () => {
-    show({ showPredictions: true });
+    await show({ showPredictions: true });
 
     const labels = async (current: string) => {
       await page.getByText(current, { exact: true }).click();
@@ -130,7 +130,7 @@ describe("ElementInspector: chart settings", () => {
   });
 
   it("offers the values the server serves and no others", async () => {
-    show(
+    await show(
       { showPredictions: true },
       {
         ...served,
@@ -161,7 +161,7 @@ describe("ElementInspector: chart settings", () => {
   });
 
   it("offers nothing to pick, and names no default, until the server answers", async () => {
-    show({ showPredictions: true }, null);
+    await show({ showPredictions: true }, null);
 
     expect(page.getByText("30 minutes").elements()).toHaveLength(0);
     expect(page.getByText("Prediction range").elements()).toHaveLength(0);
@@ -174,7 +174,7 @@ describe("ElementInspector: chart settings", () => {
       type: "chart",
       chartConfig: { showPredictions: true },
     };
-    render(ElementInspector, {
+    await render(ElementInspector, {
       element,
       trackerDefinitions: [],
       parts: [{ type: "chart", feature: "showBolus" }],
@@ -203,7 +203,7 @@ describe("ElementInspector: chart settings", () => {
   });
 
   it("offers the chart features the server lists that the web knows, in its order, and the web-only alarms", async () => {
-    show({}, served, [
+    await show({}, served, [
       { type: "chart", feature: "showTrackers" },
       { type: "chart", feature: "showSparkles" },
       { type: "chart", feature: "showBolus" },
@@ -218,8 +218,8 @@ describe("ElementInspector: chart settings", () => {
   });
 });
 
-function showTracker(visibilityThreshold: string | undefined) {
-  render(ElementInspector, {
+async function showTracker(visibilityThreshold: string | undefined) {
+  await render(ElementInspector, {
     element: { _id: "tracker-1", type: "tracker", visibilityThreshold },
     trackerDefinitions: [],
     parts: [],
@@ -235,7 +235,7 @@ function showTracker(visibilityThreshold: string | undefined) {
 
 describe("ElementInspector: visibility threshold", () => {
   it("offers every level the server defines, Off included", async () => {
-    showTracker("Always");
+    await showTracker("Always");
 
     await page.getByText("Always show").click();
     const options = page
@@ -253,19 +253,19 @@ describe("ElementInspector: visibility threshold", () => {
   });
 
   it("shows a stored lower-case level as that level", async () => {
-    showTracker("warn");
+    await showTracker("warn");
 
     await expect.element(page.getByText("Warning or higher")).toBeVisible();
   });
 
   it("shows a stored level in any letter case as that level", async () => {
-    showTracker("HAZARD");
+    await showTracker("HAZARD");
 
     await expect.element(page.getByText("Hazard or higher")).toBeVisible();
   });
 
   it.each(["", "sometimes"])("shows %j as Always", async (stored) => {
-    showTracker(stored);
+    await showTracker(stored);
 
     await expect.element(page.getByText("Always show")).toBeVisible();
   });

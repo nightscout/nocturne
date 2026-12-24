@@ -1,6 +1,8 @@
 <script lang="ts">
   import { unnamedLabel } from "#lib/components/alerts/alert-labels.svelte.js";
   import { formatDayTime } from "#lib/utils/formatting.js";
+  import { toDayString } from "#lib/utils/date-range.js";
+  import { dayInReviewHref } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
   import { page } from "$app/state";
   import { canChangeAlertRules } from "#lib/authorization/alert-rules.js";
   import { beforeNavigate, goto } from "$app/navigation";
@@ -19,7 +21,9 @@
   import {
     conditionIssuesMessage,
     renotifyIntervalRefusal,
+    storedConditionIssuesMessage,
   } from "#lib/components/alerts/conditionIssues.svelte.js";
+  import { reviewReasonsMessage } from "#lib/components/alerts/reviewReason.svelte.js";
   import { holdFactLines, holdSinceText } from "#lib/components/alerts/holdText.svelte.js";
   import Hourglass from "@lucide/svelte/icons/hourglass";
   import { getAlertHistory } from "#lib/api/generated/alerts.generated.remote.js";
@@ -68,6 +72,7 @@
   import HistoryCheck from "#lib/components/alerts/HistoryCheck.svelte";
   import OpenOnlyWarning from "#lib/components/alerts/OpenOnlyWarning.svelte";
   import AlertFallbacks from "#lib/components/alerts/AlertFallbacks.svelte";
+  import AlertMetBy from "#lib/components/alerts/AlertMetBy.svelte";
   import AlertTimeline from "#lib/components/alerts/AlertTimeline.svelte";
   import { severity } from "#lib/components/alerts/severity.js";
   import { endsLowCover, lastLowCoverMessage } from "#lib/components/alerts/lastLowCover.svelte.js";
@@ -162,6 +167,19 @@
     });
   });
 
+  const attention = $derived(
+    [
+      reviewReasonsMessage(ruleQuery.current?.reviewReasons, canChange),
+      storedConditionIssuesMessage(
+        ruleQuery.current?.conditionIssues,
+        canChange,
+        settingOptionsQuery.current
+      ),
+    ]
+      .filter((message) => message !== null)
+      .join(" ")
+  );
+
   // ---- Save ------------------------------------------------------------
 
   const lastLowCover = $derived(endsLowCover(ruleQuery.current));
@@ -238,26 +256,13 @@
 
   function openReplay(initialDate?: string | Date | undefined): void {
     if (initialDate instanceof Date) {
-      replayInitialDate = ymd(initialDate);
+      replayInitialDate = toDayString(initialDate);
     } else if (typeof initialDate === "string") {
       replayInitialDate = initialDate.slice(0, 10);
     } else {
       replayInitialDate = undefined;
     }
     replayOpen = true;
-  }
-
-  function ymd(d: Date): string {
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  }
-
-  // Link to the Day in Review report for the calendar day a firing occurred.
-  function dayInReviewHref(at: Date | string | undefined): string | undefined {
-    if (!at) return undefined;
-    const d = at instanceof Date ? at : new Date(at);
-    if (Number.isNaN(d.getTime())) return undefined;
-    return `/reports/day-in-review?date=${ymd(d)}`;
   }
 
   function formatHistoryRow(at: Date | string | undefined): string {
@@ -408,6 +413,15 @@
     </div>
   {/if}
 
+  {#if attention}
+    <p
+      class="mb-4 rounded-md border px-4 py-3 text-sm {severity('warning', 'strip')}"
+      data-testid="rule-attention"
+    >
+      {attention}
+    </p>
+  {/if}
+
   {#if ruleQuery.current?.hold}
     {@const hold = ruleQuery.current.hold}
     <div
@@ -417,8 +431,8 @@
       <Hourglass class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       <div>
         <p>
-          {holdSinceText(hold)} This rule cannot open an alert until usable data comes back. After 24
-          hours with no usable data, Nocturne closes an open alert.
+          {holdSinceText(hold)} This rule cannot open an alert until usable data comes back. After
+          24 hours with no usable data, Nocturne closes an open alert.
         </p>
         {#each holdFactLines(hold) as line (line)}
           <p>{line}</p>
@@ -502,9 +516,9 @@
                   if (parsed.success) editor.severity = parsed.data;
                 }}
               >
-                <Select.Trigger id="rule-severity" data-testid="alert-severity"
-                  >{severityLabel(editor.severity)}</Select.Trigger
-                >
+                <Select.Trigger id="rule-severity" data-testid="alert-severity">
+                  {severityLabel(editor.severity)}
+                </Select.Trigger>
                 <Select.Content>
                   {#each severityOptions as o (o.value)}
                     <Select.Item value={o.value} label={o.label} />
@@ -557,6 +571,7 @@
               severity={editor.severity}
               condition={editor.condition}
               {ruleId}
+              busy={saving}
             />
             <OpenOnlyWarning channels={editor.channels} canEdit={canChange} />
           </CardContent>
@@ -586,7 +601,8 @@
             <CardTitle>Alerts this alert replaces</CardTitle>
             <CardDescription>
               While this alert is active, the alerts you select stay in the list but send nothing.
-              When this alert stops, an alert that is still active sends again.
+              When this alert stops, an alert that is still active sends again. If no channel of
+              this alert works, it does not silence the others.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -594,6 +610,7 @@
               bind:supersedes={editor.supersedes}
               rules={otherRules}
               channels={editor.channels}
+              severity={editor.severity}
               blocked={ruleQuery.current?.cannotSupersede ?? []}
             />
           </CardContent>
@@ -790,12 +807,12 @@
                         <span class="sr-only">Acknowledged</span>
                       {/if}
                     </Button>
-                    {#if dayInReviewHref(h.startedAt)}
+                    {#if h.startedAt}
                       <Button
                         variant="ghost-muted"
                         size="icon-xs"
                         class="shrink-0"
-                        href={dayInReviewHref(h.startedAt)}
+                        href={dayInReviewHref(new Date(h.startedAt))}
                         title="Open day in review"
                         aria-label="Open day in review"
                       >
@@ -803,6 +820,7 @@
                       </Button>
                     {/if}
                   </div>
+                  <AlertMetBy points={h.metBy} class="px-2 pb-1.5 text-muted-foreground" />
                   <AlertTimeline
                     timeline={h.timeline}
                     startedAt={h.startedAt}
@@ -849,8 +867,8 @@
     {#if lastLowCover}
       {lastLowCoverMessage()}
     {/if}
-    This rule will stop firing immediately. Existing alert history is preserved. This action cannot be
-    undone.
+    This rule will stop firing immediately. Existing alert history is preserved. This action cannot
+    be undone.
   {/snippet}
 </ConfirmDialog>
 

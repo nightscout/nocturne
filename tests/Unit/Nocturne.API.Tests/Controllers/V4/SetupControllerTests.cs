@@ -30,6 +30,7 @@ using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Controllers.V4;
 
@@ -43,6 +44,8 @@ namespace Nocturne.API.Tests.Controllers.V4;
 /// </remarks>
 public class SetupControllerTests : IDisposable
 {
+    private readonly Guid _storedPasskey = Guid.CreateVersion7();
+    private readonly Guid _linkedIdentity = Guid.CreateVersion7();
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _dbContext;
     private readonly Mock<ITenantService> _tenantService;
@@ -584,7 +587,7 @@ public class SetupControllerTests : IDisposable
                 new SetupOwnerOidcRequest { Username = "someone", DisplayName = "Someone", ProviderId = providerId }, CancellationToken.None))
             .ShouldBeProblem(StatusCodes.Status409Conflict, "owner_already_exists");
         (await CallBackAsync(_controller)).Should().BeOfType<RedirectResult>()
-            .Which.Url.Should().Be("/setup?error=setup_already_complete");
+            .Which.Url.Should().Be("/setup?reason=setup_already_complete");
         (await _controller.CreateTenant(new SetupTenantRequest("another", "Another"), CancellationToken.None))
             .ShouldBeProblem(StatusCodes.Status409Conflict, "setup_already_complete");
 
@@ -1414,7 +1417,7 @@ public class SetupControllerTests : IDisposable
         SetOidcStateCookieOnRequest("expected-state");
         _oidcAuthService
             .Setup(s => s.HandleSetupCallbackAsync("auth-code", "expected-state", "expected-state", It.IsAny<Guid>()))
-            .ReturnsAsync(OidcSetupCallbackResult.Succeeded(subjectId, Guid.CreateVersion7(), "sid"));
+            .ReturnsAsync(OidcSetupCallbackResult.Succeeded(subjectId, Guid.CreateVersion7(), Guid.CreateVersion7(), "sid"));
 
         await _controller.OidcCallback(
             code: "auth-code", state: "expected-state", error: null, error_description: null,
@@ -1536,7 +1539,7 @@ public class SetupControllerTests : IDisposable
         SetOidcStateCookieOnRequest("expected-state");
         _oidcAuthService
             .Setup(s => s.HandleSetupCallbackAsync("auth-code", "expected-state", "expected-state", tenantId))
-            .ReturnsAsync(OidcSetupCallbackResult.Succeeded(subjectId, Guid.CreateVersion7(), "sid"));
+            .ReturnsAsync(OidcSetupCallbackResult.Succeeded(subjectId, Guid.CreateVersion7(), Guid.CreateVersion7(), "sid"));
 
         var result = await CallBackAsync(_controller);
 
@@ -1554,7 +1557,7 @@ public class SetupControllerTests : IDisposable
 
         var result = await CallBackAsync(_controller);
 
-        result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be("/setup?error=setup_already_complete");
+        result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be("/setup?reason=setup_already_complete");
         _controller.HttpContext.Response.Headers.SetCookie.ToString().Should().NotContain(".Nocturne.AccessToken");
         _sessionService.Verify(
             s => s.IssueSessionAsync(It.IsAny<Guid>(), It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),
@@ -1577,10 +1580,54 @@ public class SetupControllerTests : IDisposable
             ct: CancellationToken.None);
 
         result.Should().BeOfType<RedirectResult>()
-            .Which.Url.Should().Contain("setup_already_complete");
+            .Which.Url.Should().Be("/setup?reason=setup_already_complete");
         _oidcAuthService.Verify(
             s => s.HandleSetupCallbackAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>()),
             Times.Never);
+    }
+
+    [Theory]
+    [InlineData(null, null, "access_denied")]
+    [InlineData(null, null, "setup_already_complete")]
+    [InlineData("auth-code", "expected-state", "Call this number to get your data back")]
+    [InlineData(null, "expected-state", null)]
+    [InlineData("auth-code", null, null)]
+    [InlineData("auth-code", "expected-state", null)]
+    public async Task OidcCallback_WhenTheProviderSignInFails_SaysOnlyThatItFailed(string? code, string? state, string? error)
+    {
+        await SeedSoleTenantWithOwnerRoleAsync();
+
+        var result = await _controller.OidcCallback(
+            code, state, error, error_description: "text of the provider", ct: CancellationToken.None);
+
+        result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be("/setup?reason=sign_in_failed");
+    }
+
+    [Theory]
+    [InlineData("identity_already_linked")]
+    [InlineData("not_a_member")]
+    [InlineData(null)]
+    public async Task OidcCallback_WhenTheIdentityIsNotLinked_SaysOnlyThatTheSignInFailed(string? error)
+    {
+        await SeedSoleTenantWithOwnerRoleAsync();
+        SetOidcStateCookieOnRequest("expected-state");
+        _oidcAuthService
+            .Setup(s => s.HandleSetupCallbackAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>()))
+            .ReturnsAsync(OidcSetupCallbackResult.Failed(error!));
+
+        var result = await CallBackAsync(_controller);
+
+        result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be("/setup?reason=sign_in_failed");
+    }
+
+    [Fact]
+    public async Task OidcCallback_WithNoTenant_DoesNotSaySetupIsComplete()
+    {
+        SetOidcStateCookieOnRequest("expected-state");
+
+        var result = await CallBackAsync(_controller);
+
+        result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be("/setup?reason=sign_in_failed");
     }
 
     [Fact]
@@ -1600,7 +1647,7 @@ public class SetupControllerTests : IDisposable
         SetOidcStateCookieOnRequest("expected-state");
         _oidcAuthService
             .Setup(s => s.HandleSetupCallbackAsync("auth-code", "expected-state", "expected-state", It.IsAny<Guid>()))
-            .ReturnsAsync(OidcSetupCallbackResult.Succeeded(bystanderId, Guid.CreateVersion7(), "sid"));
+            .ReturnsAsync(OidcSetupCallbackResult.Succeeded(bystanderId, Guid.CreateVersion7(), Guid.CreateVersion7(), "sid"));
 
         await _controller.OidcCallback(
             code: "auth-code", state: "expected-state", error: null, error_description: null,
@@ -1638,7 +1685,9 @@ public class SetupControllerTests : IDisposable
         steps.Should().Equal(
             "proof", "session (setup ended)", "last-login",
             $"audit:{AuthAuditEventType.Login}:True:{SetupPasskeyRow}", "recovery-codes (setup ended)");
-        var expectedContext = new SessionContext(DeviceDescription: "Setup Passkey", IpAddress: ClientIp, UserAgent: Agent);
+        var expectedContext = new SessionContext(
+            DeviceDescription: "Setup Passkey", IpAddress: ClientIp, UserAgent: Agent,
+            Proof: new SignInProof(new SignInFactor.Passkey(_storedPasskey)));
         _sessionService.Verify(s => s.IssueSessionAsync(subjectId, expectedContext, It.IsAny<CancellationToken>()));
         _auditService.Verify(a => a.LogAsync(
             AuthAuditEventType.Login, subjectId, true, ClientIp, Agent, null, SetupPasskeyRow, null, null, null));
@@ -1755,7 +1804,7 @@ public class SetupControllerTests : IDisposable
         StubStoredPasskey(subjectId);
         _totpService.Setup(t => t.GetSecondFactorRequirementAsync(subjectId, It.IsAny<string?>()))
             .ReturnsAsync(SecondFactorRequirement.CodeRequired);
-        _totpService.Setup(t => t.CreateStepUpTokenAsync(subjectId, tenantId, false)).ReturnsAsync("step-up");
+        _totpService.Setup(t => t.CreateStepUpTokenAsync(subjectId, tenantId, false, It.IsAny<SignInFactor>())).ReturnsAsync("step-up");
 
         var result = await CompleteOwnerSetupAsync();
 
@@ -1903,7 +1952,9 @@ public class SetupControllerTests : IDisposable
         result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be("/setup");
         steps.Should().Equal(
             "session (setup ended)", "last-login", $"audit:{AuthAuditEventType.Login}:True:{SetupOidcRow}");
-        var expectedContext = new SessionContext(OidcSessionId: "sid", DeviceDescription: "Setup OIDC", IpAddress: ClientIp, UserAgent: Agent);
+        var expectedContext = new SessionContext(
+            OidcSessionId: "sid", DeviceDescription: "Setup OIDC", IpAddress: ClientIp, UserAgent: Agent,
+            Proof: new SignInProof(new SignInFactor.OidcIdentity(_linkedIdentity)));
         _sessionService.Verify(s => s.IssueSessionAsync(subjectId, expectedContext, It.IsAny<CancellationToken>()));
         _auditService.Verify(a => a.LogAsync(
             AuthAuditEventType.Login, subjectId, true, ClientIp, Agent, null, SetupOidcRow, null, null, null));
@@ -1984,11 +2035,11 @@ public class SetupControllerTests : IDisposable
         var providerId = StubSetupCallback(_controller, subjectId);
         _totpService.Setup(t => t.GetSecondFactorRequirementAsync(subjectId, It.IsAny<string?>()))
             .ReturnsAsync(SecondFactorRequirement.CodeRequired);
-        _totpService.Setup(t => t.CreateStepUpTokenAsync(subjectId, tenantId, false)).ReturnsAsync("step-up");
+        _totpService.Setup(t => t.CreateStepUpTokenAsync(subjectId, tenantId, false, It.IsAny<SignInFactor>())).ReturnsAsync("step-up");
 
         var result = await CallBackAsync(_controller);
 
-        result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be("/setup?error=setup_already_complete");
+        result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be("/setup?reason=setup_already_complete");
         _sessionService.Verify(
             s => s.IssueSessionAsync(It.IsAny<Guid>(), It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),
             Times.Never);
@@ -2008,7 +2059,7 @@ public class SetupControllerTests : IDisposable
 
         var result = await CallBackAsync(_controller);
 
-        result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be("/setup?error=not_a_member");
+        result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be("/setup?reason=not_a_member");
         _sessionService.Verify(
             s => s.IssueSessionAsync(It.IsAny<Guid>(), It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),
             Times.Never);
@@ -2016,6 +2067,21 @@ public class SetupControllerTests : IDisposable
         _auditService.Verify(a => a.LogAsync(
             AuthAuditEventType.FailedAuth, subjectId, false, It.IsAny<string?>(), It.IsAny<string?>(), null,
             """{"method":"oidc","enrolment":"setup","reason":"not_a_member"}""", null, null, null));
+    }
+
+    [Fact]
+    public async Task OidcCallback_WhenTheIdentityIsRemovedDuringTheSignIn_IsNotSentBackAsANonMember()
+    {
+        var (_, subjectId) = await SeedSoleTenantWithOwnerRoleAsync();
+        StubSetupCallback(_controller, subjectId);
+        _sessionService
+            .Setup(s => s.IssueSessionAsync(subjectId, It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new SignInProofEndedException(subjectId, onlyTrustedDevice: false));
+
+        var result = await CallBackAsync(_controller);
+
+        result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be("/setup?reason=factor_removed");
+        _controller.HttpContext.Response.Headers.SetCookie.ToString().Should().NotContain(".Nocturne.AccessToken");
     }
 
     private static void AsBrowser(SetupController controller)
@@ -2077,7 +2143,7 @@ public class SetupControllerTests : IDisposable
                 });
                 EndSetupOwnerRecord(db, subjectId);
                 db.SaveChanges();
-                return new PasskeyCredentialResult(Guid.CreateVersion7(), subjectId);
+                return new PasskeyCredentialResult(_storedPasskey, subjectId);
             });
 
     /// <summary>
@@ -2095,7 +2161,7 @@ public class SetupControllerTests : IDisposable
                 using var db = FreshContext();
                 EndSetupOwnerRecord(db, subjectId);
                 db.SaveChanges();
-                return OidcSetupCallbackResult.Succeeded(subjectId, providerId, "sid");
+                return OidcSetupCallbackResult.Succeeded(subjectId, providerId, _linkedIdentity, "sid");
             });
         return providerId;
     }
@@ -2213,7 +2279,7 @@ public class SetupControllerTests : IDisposable
         _passkeyService
             .Setup(s => s.CompleteRegistrationAsync(
                 It.IsAny<string>(), It.IsAny<string>(), PasskeyRegistrationFlow.SetupOwner, It.IsAny<Guid>(), subjectId, It.IsAny<string?>()))
-            .ReturnsAsync(new PasskeyCredentialResult(Guid.CreateVersion7(), subjectId));
+            .ReturnsAsync(new PasskeyCredentialResult(_storedPasskey, subjectId));
         _recoveryCodeService
             .Setup(s => s.GenerateFirstCodesAsync(subjectId))
             .ReturnsAsync(["code-1", "code-2"]);
@@ -2334,7 +2400,7 @@ public class SetupControllerTests : IDisposable
                 It.IsAny<string>(), It.IsAny<string>(), PasskeyRegistrationFlow.SetupOwner, It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string?>()))
             .ReturnsAsync((string _, string _, PasskeyRegistrationFlow _, Guid _, Guid expectedSubjectId, string? _) =>
                 expectedSubjectId == subjectId
-                    ? new PasskeyCredentialResult(Guid.CreateVersion7(), subjectId)
+                    ? new PasskeyCredentialResult(_storedPasskey, subjectId)
                     : throw new PasskeyRefusedException(
                         "Registration challenge was not issued for the enrolling subject."));
     }

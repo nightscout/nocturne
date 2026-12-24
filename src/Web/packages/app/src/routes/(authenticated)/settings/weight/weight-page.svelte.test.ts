@@ -27,7 +27,7 @@ describe("weight settings page", () => {
   });
 
   it("refreshes the weight history the page reads when an entry is added", async () => {
-    render(WeightPage, {});
+    await render(WeightPage, {});
 
     await page.getByRole("spinbutton").fill("80");
     await page.getByRole("button", { name: "Add entry" }).click();
@@ -37,7 +37,7 @@ describe("weight settings page", () => {
 
   it("takes a deleted entry off the list before the server answers", async () => {
     server.deleteAnswer = () => new Promise(() => {});
-    render(WeightPage, {});
+    await render(WeightPage, {});
 
     await expect.element(page.getByText("72.5 kg")).toBeVisible();
     await page.getByRole("button", { name: "Delete entry" }).click();
@@ -50,7 +50,7 @@ describe("weight settings page", () => {
   it("puts a deleted entry back when the server refuses", async () => {
     let refuse!: (err: unknown) => void;
     server.deleteAnswer = () => new Promise((_, reject) => (refuse = reject));
-    render(WeightPage, {});
+    await render(WeightPage, {});
 
     await page.getByRole("button", { name: "Delete entry" }).click();
     await page.getByRole("button", { name: "Delete", exact: true }).click();

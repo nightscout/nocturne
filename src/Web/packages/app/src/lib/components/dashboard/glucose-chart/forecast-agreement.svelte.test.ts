@@ -47,8 +47,8 @@ function recordedForecast() {
   };
 }
 
-function draw(showPredictions: boolean) {
-  const { container } = render(Harness, {
+async function draw(showPredictions: boolean) {
+  const { container } = await render(Harness, {
     props: {
       initiallyDeferred: false,
       showPredictions,
@@ -74,7 +74,7 @@ describe("GlucoseChartCard forecast", () => {
 
   it("is drawn by the plot and the overview strip when forecasts are on and there is data", async () => {
     predictionDisplayMode.current = "lines";
-    const drawn = draw(true);
+    const drawn = await draw(true);
 
     await expect.poll(drawn.plotLines).toBeGreaterThan(0);
     await expect.poll(drawn.stripLines).toBeGreaterThan(0);
@@ -82,7 +82,7 @@ describe("GlucoseChartCard forecast", () => {
 
   it("is drawn by neither when forecasts are off", async () => {
     predictionDisplayMode.current = "lines";
-    const drawn = draw(false);
+    const drawn = await draw(false);
 
     await expect.poll(drawn.stripDrawn).toBe(true);
     await expect.poll(drawn.plotDrawn).toBe(true);
@@ -93,7 +93,7 @@ describe("GlucoseChartCard forecast", () => {
   it("is drawn by neither when the forecast service is off, whatever is recorded", async () => {
     predictionDisplayMode.current = "lines";
     predictionEnabled.current = false;
-    const drawn = draw(true);
+    const drawn = await draw(true);
 
     await expect.poll(drawn.stripDrawn).toBe(true);
     await expect.poll(drawn.plotDrawn).toBe(true);

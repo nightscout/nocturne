@@ -62,10 +62,22 @@ internal interface ITreatmentDecomposer
     Task<IReadOnlyList<StoredArrival>> GetPumpSuspensionInputsAsync(
         DateTime from, DateTime? storedAfter, int count, CancellationToken ct = default);
 
+    /// <inheritdoc cref="ITreatmentService.SettleDeletedPumpEventsAsync"/>
+    Task SettleDeletedPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds);
+
+    /// <inheritdoc cref="ITreatmentService.FoldRestoredPumpEventsAsync"/>
+    Task FoldRestoredPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds);
+
     /// <inheritdoc cref="ITreatmentService.ReplayPumpSuspensionsAsync"/>
     Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
         IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin,
         CancellationToken ct = default);
+
+    /// <inheritdoc cref="ITreatmentService.FoldPumpSuspensionsAsync"/>
+    Task FoldPumpSuspensionsAsync(IReadOnlyList<DeviceEvent> stored, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <inheritdoc cref="ITreatmentService.MovePumpSuspensionsAsync"/>
+    Task MovePumpSuspensionsAsync(IReadOnlyCollection<DeviceEvent> redated, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
     /// Deletes all v4 records that were decomposed from a legacy Treatment with the given ID, and
@@ -114,6 +126,10 @@ internal interface ITreatmentDecomposer
     /// <inheritdoc cref="ITreatmentService.GetOpenSpansFromSourceAsync"/>
     Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpansFromSourceAsync(
         string source, StoredTreatmentKey? after, int limit, CancellationToken ct = default);
+
+    /// <inheritdoc cref="ITreatmentService.GetClosedSpansFromSourceAsync"/>
+    Task<IReadOnlyList<StoredTreatmentKey>> GetClosedSpansFromSourceAsync(
+        string source, DateTime from, DateTime before, StoredTreatmentKey? after, int limit, CancellationToken ct = default);
 
     /// <inheritdoc cref="ITreatmentService.RekeyClientIdRecordsAsync"/>
     Task<int> RekeyClientIdRecordsAsync(

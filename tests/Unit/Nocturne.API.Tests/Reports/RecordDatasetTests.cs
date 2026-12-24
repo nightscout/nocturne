@@ -188,7 +188,7 @@ public class RecordDatasetTests
                 new TenantClockResolver(Therapy.Object, new CategoryReadContext(), new ShareClockDouble(Therapy.Object), NullLogger<TenantClockResolver>.Instance),
                 TargetRangeResolvers.Over(Profiles.Object, TargetRanges.Object),
                 new InsulinDeliveryReader(Boluses.Object, Carbs.Object, Temps.Object, Injections.Object, MockStateSpans.Empty().Object,
-                    MockBasalSegments.None().Object, statistics, time),
+                    MockBasalSegments.None().Object, statistics, new CategoryReadContext(), time),
                 NullLogger<RangeAnalyticsReader>.Instance);
         }
 
@@ -411,6 +411,82 @@ public class RecordDatasetTests
         new() { Timestamp = from + 3_600_000, Rate = 0, ScheduledRate = 0.8, Origin = BasalDeliveryOrigin.Algorithm },
     ];
 
+    private static async Task<ReportLayerResult> BasalLayer(Harness harness, List<BasalPoint> series, string? grid = null)
+    {
+        harness.Chart.Setup(c => c.GetBasalSeriesAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync(series);
+        var (runner, context, _) = harness.Arrange(Scope.TreatmentsRead, Scope.TherapyRead);
+        return (await runner.RunAsync(Spec($$"""
+            { "version": 1, "range": { "hours": 6 }, "panels": [ { "kind": "chart"{{grid}}, "tracks": [ { "layers": [ { "dataset": { "name": "basal_delivery" }, "mark": "line" } ] } ] } ] }
+            """), context, CancellationToken.None)).Panels.Single().Tracks[0].Layers[0];
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(", \"grid\": 60")]
+    public async Task Basal_delivery_gives_a_gap_as_no_rate_and_leaves_it_out_of_the_extremes(string? grid)
+    {
+        var from = Now.AddHours(-6).ToUnixTimeMilliseconds();
+        const long hour = 3_600_000;
+
+        var layer = await BasalLayer(new Harness(),
+        [
+            new() { Timestamp = from, Rate = 0.8, ScheduledRate = 0.8, Origin = BasalDeliveryOrigin.Inferred },
+            new() { Timestamp = from + hour, Origin = BasalDeliveryOrigin.Unknown },
+            new() { Timestamp = from + 3 * hour, Rate = 1.5, Origin = BasalDeliveryOrigin.Algorithm },
+        ], grid);
+
+        layer.Rows.Select(r => r["delivered"]).Should().Equal(0.8, null, 1.5);
+        layer.Summary.Should().Contain("Delivered rate from 0.8 to 1.5 U/h.")
+            .And.Contain("Unknown marks time with no basal schedule and no pump record.");
+        layer.Summary.Should().Contain("Rate changes: 2.");
+        layer.Facts.Single(f => f.Label == "Lowest delivered").Value.Should().Be("0.8");
+    }
+
+    [Fact]
+    public async Task A_figure_derived_from_basal_delivery_holds_no_rate_across_a_gap()
+    {
+        var harness = new Harness();
+        var from = Now.AddHours(-6).ToUnixTimeMilliseconds();
+        const long hour = 3_600_000;
+        harness.Chart.Setup(c => c.GetBasalSeriesAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync(
+        [
+            new() { Timestamp = from, Rate = 0.8, Origin = BasalDeliveryOrigin.Algorithm },
+            new() { Timestamp = from + 2 * hour, Origin = BasalDeliveryOrigin.Unknown },
+            new() { Timestamp = from + 5 * hour, Rate = 1.5, Origin = BasalDeliveryOrigin.Algorithm },
+        ]);
+        var (runner, context, _) = harness.Arrange(Scope.TreatmentsRead);
+
+        var layer = (await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "hours": 6 }, "panels": [ { "kind": "chart", "grid": 60, "tracks": [ { "layers": [
+                { "derived": { "op": "rolling_mean", "minutes": 60, "a": { "dataset": { "name": "basal_delivery" }, "field": "delivered" } } } ] } ] } ] }
+            """), context, CancellationToken.None)).Panels.Single().Tracks[0].Layers[0];
+
+        var y = layer.Bindings.Y!.Single();
+        layer.Rows.Where(r => r[y] is not null).Select(r => (double)r[y]!).Should().Equal(0.8, 0.8, 1.5);
+    }
+
+    [Fact]
+    public async Task Basal_delivery_with_no_known_rate_has_no_basal_records()
+    {
+        var layer = await BasalLayer(new Harness(), [new() { Timestamp = Now.AddHours(-6).ToUnixTimeMilliseconds(), Origin = BasalDeliveryOrigin.Unknown }]);
+
+        layer.Rows.Should().BeEmpty();
+        layer.Summary.Should().Contain("No basal records in this period.");
+    }
+
+    [Fact]
+    public void Basal_delivery_thinned_keeps_the_change_that_starts_or_ends_a_gap_inside_a_slot()
+    {
+        const long minute = 60_000;
+        BasalPoint At(long minutes, double? rate) => new() { Timestamp = minutes * minute, Rate = rate };
+        var steady = Enumerable.Range(0, BasalDeliveryDataset.Budget).Select(i => At(100 + i, 1.0));
+
+        var kept = BasalDeliveryDataset.Thin([At(0, 0.8), At(2, 0.9), At(4, null), At(20, null), At(25, 1.1), .. steady], 0, 10);
+
+        kept.Take(4).Select(p => (p.Timestamp / minute, p.Rate)).Should().Equal((0, 0.8), (4, null), (20, null), (25, 1.1));
+        kept.Skip(4).Should().HaveCount(BasalDeliveryDataset.Budget / 10);
+    }
+
     [Fact]
     public async Task Basal_delivery_reads_the_dashboards_basal_series_over_the_panel_range()
     {
@@ -514,6 +590,7 @@ public class RecordDatasetTests
         var facts = result.Panels.SelectMany(p => p.Facts.Select(f => (p.Id, f))).ToList();
         facts.Should().NotBeEmpty();
         facts.Should().OnlyContain(x => x.f.About != null && x.f.About.Count > 0);
+        ReportFactTests.ShouldCarryTheirNumbers(facts.Select(x => x.f));
 
         var loop = new Harness();
         var aggregate = new LoopAnalysisAggregate { P10 = 80, P25 = 100, P50 = 130, P75 = 160, P90 = 200, N = 12 };
@@ -560,6 +637,7 @@ public class RecordDatasetTests
             """), loopContext, CancellationToken.None);
 
         loopResult.Panels.Should().OnlyContain(p => p.Status == ReportPanelStatus.Ok);
+        ReportFactTests.ShouldCarryTheirNumbers(loopResult.Panels.SelectMany(p => p.Facts));
         foreach (var panel in loopResult.Panels)
             panel.Facts.Should().NotBeEmpty($"{panel.Id} has data").And.OnlyContain(f => f.About != null && f.About.Count > 0, panel.Id);
 
@@ -584,6 +662,7 @@ public class RecordDatasetTests
             """), context, CancellationToken.None);
 
         result.Panels.Should().OnlyContain(p => p.Facts.Count > 0 && p.Facts.Count <= ReportFacts.Max);
+        ReportFactTests.ShouldCarryTheirNumbers(result.Panels.SelectMany(p => p.Facts));
         result.Panels.Should().OnlyContain(p => !string.IsNullOrEmpty(p.Sentence) && !p.Sentence!.Contains('\n'));
         result.Panels.Should().OnlyContain(p => !string.IsNullOrEmpty(p.Context));
         var stats = result.Panels[0];
@@ -592,6 +671,11 @@ public class RecordDatasetTests
         stats.Facts[0].Note.Should().Be("70-180 mg/dL");
         stats.Context.Should().Be("2026-10-15 12:00 to 2026-10-29 12:00 UTC. 4032 readings.");
         result.Panels[2].Facts.Select(f => f.Label).Should().Equal("Very low", "Low", "In range", "High", "Very high");
+        var compared = result.Panels[4];
+        compared.Periods.Should().HaveCount(2, "the time between two periods is in neither");
+        (compared.Periods!.Min(p => p.From), compared.Periods!.Max(p => p.To)).Should().Be((compared.Window.From, compared.Window.To));
+        compared.Periods!.Should().OnlyContain(p => p.To - p.From < compared.Window.To - compared.Window.From);
+        result.Panels[0].Periods.Should().BeNull();
         result.Panels[4].Facts[0].Should().Match<ReportFact>(f => f.Label == "In range" && f.Value.Contains(" to ") && f.Unit == "%");
     }
 
@@ -919,7 +1003,7 @@ public class RecordDatasetTests
 
         harness.Profiles.Invocations
             .Where(i => i.Method.Name == nameof(IActiveProfileResolver.GetPermanentActiveAtAsync))
-            .Select(i => (long)i.Arguments[0])
+            .Select(i => Assert.IsType<long>(i.Arguments[0]))
             .Should().Equal(end.ToUnixTimeMilliseconds());
     }
 

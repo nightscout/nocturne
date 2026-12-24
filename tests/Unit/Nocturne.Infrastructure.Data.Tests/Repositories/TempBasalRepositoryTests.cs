@@ -70,125 +70,19 @@ public class TempBasalRepositoryTests : IDisposable
         return ids;
     }
 
-    [Fact]
-    public async Task GetActiveAtAsync_returns_null_when_no_rows()
+    /// <summary>A suspend stored with a percent, as rows were before writes dropped it, resolves no rate.</summary>
+    [Theory]
+    [InlineData("Suspended", false)]
+    [InlineData("Manual", true)]
+    public async Task ScheduleDerived_LeavesOutASuspend(string origin, bool derived)
     {
-        var result = await _repository.GetActiveAtAsync(
-            new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc),
-            CancellationToken.None);
+        var id = (await SeedAsync(TenantA, (DateTime.UtcNow.AddHours(-1), DateTime.UtcNow, 0.5))).Single();
+        var row = await _context.TempBasals.SingleAsync(t => t.Id == id);
+        (row.Origin, row.Percent, row.RateFromSchedule) = (origin, -50, true);
+        await _context.SaveChangesAsync();
 
-        result.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task GetActiveAtAsync_returns_active_temp()
-    {
-        var start = new DateTime(2026, 4, 30, 11, 0, 0, DateTimeKind.Utc);
-        var end = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
-        await SeedAsync(TenantA, (start, end, 1.5));
-
-        var result = await _repository.GetActiveAtAsync(
-            new DateTime(2026, 4, 30, 11, 30, 0, DateTimeKind.Utc),
-            CancellationToken.None);
-
-        result.Should().NotBeNull();
-        result!.Rate.Should().Be(1.5);
-    }
-
-    [Fact]
-    public async Task GetActiveAtAsync_returns_open_ended_temp()
-    {
-        var start = new DateTime(2026, 4, 30, 11, 0, 0, DateTimeKind.Utc);
-        await SeedAsync(TenantA, (start, null, 0.8));
-
-        var result = await _repository.GetActiveAtAsync(
-            new DateTime(2026, 4, 30, 23, 0, 0, DateTimeKind.Utc),
-            CancellationToken.None);
-
-        result.Should().NotBeNull();
-        result!.Rate.Should().Be(0.8);
-    }
-
-    [Fact]
-    public async Task GetActiveAtAsync_returns_null_when_gap_between_temps()
-    {
-        await SeedAsync(TenantA,
-            (new DateTime(2026, 4, 30, 9, 0, 0, DateTimeKind.Utc), new DateTime(2026, 4, 30, 10, 0, 0, DateTimeKind.Utc), 1.0),
-            (new DateTime(2026, 4, 30, 13, 0, 0, DateTimeKind.Utc), new DateTime(2026, 4, 30, 14, 0, 0, DateTimeKind.Utc), 1.5));
-
-        var result = await _repository.GetActiveAtAsync(
-            new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc),
-            CancellationToken.None);
-
-        result.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task GetActiveAtAsync_picks_most_recent_when_overlapping()
-    {
-        await SeedAsync(TenantA,
-            (new DateTime(2026, 4, 30, 9, 0, 0, DateTimeKind.Utc), new DateTime(2026, 4, 30, 13, 0, 0, DateTimeKind.Utc), 1.0),
-            (new DateTime(2026, 4, 30, 11, 0, 0, DateTimeKind.Utc), new DateTime(2026, 4, 30, 14, 0, 0, DateTimeKind.Utc), 2.5));
-
-        var result = await _repository.GetActiveAtAsync(
-            new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc),
-            CancellationToken.None);
-
-        result!.Rate.Should().Be(2.5);
-    }
-
-    [Fact]
-    public async Task GetActiveAtAsync_end_is_exclusive()
-    {
-        var start = new DateTime(2026, 4, 30, 11, 0, 0, DateTimeKind.Utc);
-        var end = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
-        await SeedAsync(TenantA, (start, end, 1.5));
-
-        // 'at' equal to end: not active (end is exclusive per StartTimestamp <= at < EndTimestamp)
-        var result = await _repository.GetActiveAtAsync(end, CancellationToken.None);
-
-        result.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task GetActiveAtAsync_respects_tenant_isolation()
-    {
-        var start = new DateTime(2026, 4, 30, 11, 0, 0, DateTimeKind.Utc);
-        var end = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
-        // Seed both tenants: prove TenantB row is rejected AND TenantA row still surfaces.
-        await SeedAsync(TenantB, (start, end, 9.0));
-        await SeedAsync(TenantA, (start, end, 1.5));
-
-        var result = await _repository.GetActiveAtAsync(
-            new DateTime(2026, 4, 30, 11, 30, 0, DateTimeKind.Utc),
-            CancellationToken.None);
-
-        result.Should().NotBeNull();
-        result!.Rate.Should().Be(1.5);
-    }
-
-    [Fact]
-    public async Task GetActiveAtAsync_excludes_non_primary_linked_records()
-    {
-        // Two overlapping windows; the more-recent one is a non-primary duplicate of the older.
-        // Result must be the primary (older) row, not the non-primary.
-        var olderStart = new DateTime(2026, 4, 30, 9, 0, 0, DateTimeKind.Utc);
-        var olderEnd = new DateTime(2026, 4, 30, 13, 0, 0, DateTimeKind.Utc);
-        var newerStart = new DateTime(2026, 4, 30, 11, 0, 0, DateTimeKind.Utc);
-        var newerEnd = new DateTime(2026, 4, 30, 14, 0, 0, DateTimeKind.Utc);
-
-        var ids = await SeedAsync(TenantA,
-            (olderStart, olderEnd, 1.0),
-            (newerStart, newerEnd, 2.5));
-
-        await DuplicateGroups.LinkAsync(_context, RecordType.TempBasal, ids[0], ids[1]);
-
-        var result = await _repository.GetActiveAtAsync(
-            new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc),
-            CancellationToken.None);
-
-        result.Should().NotBeNull();
-        result!.Rate.Should().Be(1.0);
+        (await _repository.HasScheduleDerivedAsync()).Should().Be(derived);
+        (await _repository.GetScheduleDerivedAsync(null, null, null, 10)).Should().HaveCount(derived ? 1 : 0);
     }
 
     [Fact]

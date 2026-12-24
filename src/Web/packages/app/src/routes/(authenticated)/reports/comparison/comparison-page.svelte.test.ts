@@ -19,6 +19,16 @@ vi.mock("#lib/api/generated/customReportTemplateRuns.generated.remote.js", () =>
   runCustomReportTemplate: vi.fn(),
 }));
 
+const excludedAsked = vi.hoisted(() => ({
+  ranges: [] as { startDate: string; endDate: string }[],
+}));
+vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
+  getExcludedTime: (range: { startDate: string; endDate: string }) => {
+    excludedAsked.ranges.push(range);
+    return remoteQuery(() => ({ minutes: 90, periods: 1 }));
+  },
+}));
+
 const urlParams = vi.hoisted(() => ({
   preset: "custom",
   aFrom: "2026-09-01",
@@ -166,9 +176,27 @@ afterEach(() => {
 });
 
 describe("the comparison page", () => {
+  it("says what the figures of each period leave out, over the patient's days", async () => {
+    excludedAsked.ranges = [];
+    pageState.data = {
+      user: USER,
+      effectivePermissions: READER,
+      reportTimeZone: "Pacific/Kiritimati",
+    };
+    await render(ComparisonReport, { today: "2026-09-28" });
+
+    const note = page.getByTestId("excluded-time");
+    await expect.element(note.getByText("Before: 1h 30m")).toBeVisible();
+    await expect.element(note.getByText("After: 1h 30m")).toBeVisible();
+    expect(excludedAsked.ranges).toEqual([
+      { startDate: "2026-08-31T10:00:00.000Z", endDate: "2026-09-14T10:00:00.000Z" },
+      { startDate: "2026-09-14T10:00:00.000Z", endDate: "2026-09-28T10:00:00.000Z" },
+    ]);
+  });
+
   it("runs the comparison template over the periods it shows, with their names, in the viewer's unit", async () => {
     glucoseUnits.current = "mmol";
-    render(ComparisonReport, { today: "2026-09-28" });
+    await render(ComparisonReport, { today: "2026-09-28" });
 
     await cells("In range");
     expect(asked.at(-1)).toEqual({
@@ -184,7 +212,7 @@ describe("the comparison page", () => {
   });
 
   it("draws each figure for both periods, with minutes as durations and percentages changing in points", async () => {
-    render(ComparisonReport, { today: "2026-09-28" });
+    await render(ComparisonReport, { today: "2026-09-28" });
 
     const low = await cells("Time low per day");
     expect([low[1], low[2], low[4]]).toEqual(["0m", "1h 30m", "+1h 30m"]);
@@ -196,20 +224,20 @@ describe("the comparison page", () => {
   });
 
   it("writes the carb ratio in the viewer's format", async () => {
-    render(ComparisonReport, { today: "2026-09-28" });
+    await render(ComparisonReport, { today: "2026-09-28" });
     const ratio = await cells("Carb ratio");
     expect([ratio[1], ratio[2]]).toEqual(["1:7.0", "1:8.0"]);
   });
 
   it("writes the carb ratio and its change in units per 10 g when the viewer reads it so", async () => {
     carbRatioFormat.current = "U/10g";
-    render(ComparisonReport, { today: "2026-09-28" });
+    await render(ComparisonReport, { today: "2026-09-28" });
     const ratio = await cells("Carb ratio");
     expect([ratio[1], ratio[2], ratio[4]]).toEqual(["1.42 U/10 g", "1.25 U/10 g", "−0.17 U/10 g"]);
   });
 
   it("groups the figures under the report's headings", async () => {
-    render(ComparisonReport, { today: "2026-09-28" });
+    await render(ComparisonReport, { today: "2026-09-28" });
     for (const heading of [
       "Time in each range",
       "Overview",
@@ -221,7 +249,7 @@ describe("the comparison page", () => {
 
   it("names ADRR in the time zone note when the run has no time zone", async () => {
     timeZoneUnavailableReason = "NotConfigured";
-    render(ComparisonReport, { today: "2026-09-28" });
+    await render(ComparisonReport, { today: "2026-09-28" });
     await expect
       .element(page.getByText(/average daily risk range \(ADRR\) is not shown/))
       .toBeVisible();
@@ -229,7 +257,7 @@ describe("the comparison page", () => {
   });
 
   it("shows no time zone note when the run has one", async () => {
-    render(ComparisonReport, { today: "2026-09-28" });
+    await render(ComparisonReport, { today: "2026-09-28" });
     await cells("In range");
     await expect
       .element(page.getByText(/average daily risk range \(ADRR\) is not shown/))
@@ -237,7 +265,10 @@ describe("the comparison page", () => {
   });
 
   it("opens the same periods and names in the builder, from the header's menu", async () => {
-    render(ReportMenuHarness, { report: ComparisonReport, reportProps: { today: "2026-09-28" } });
+    await render(ReportMenuHarness, {
+      report: ComparisonReport,
+      reportProps: { today: "2026-09-28" },
+    });
     await page.getByRole("button", { name: "Report actions" }).click();
     await expect
       .element(page.getByRole("menuitem", { name: "Open as custom report" }))
@@ -255,7 +286,10 @@ describe("the comparison page", () => {
     { reader: "on a share or guest link", data: { user: null, effectivePermissions: READER } },
   ])("offers no builder to a reader $reader", async ({ data }) => {
     pageState.data = data;
-    render(ReportMenuHarness, { report: ComparisonReport, reportProps: { today: "2026-09-28" } });
+    await render(ReportMenuHarness, {
+      report: ComparisonReport,
+      reportProps: { today: "2026-09-28" },
+    });
     await cells("In range");
     await page.getByRole("button", { name: "Report actions" }).click();
     await expect.element(page.getByRole("menuitem", { name: "Print" })).toBeVisible();

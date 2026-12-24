@@ -520,6 +520,25 @@ public class SignalDatasetTests
     }
 
     [Fact]
+    public void A_stored_temporary_target_is_drawn_to_its_cancel()
+    {
+        var (from, to) = (Ms(To.AddDays(-1)), Ms(To));
+        StateSpan Target(string state, long start, long? end) => new()
+        {
+            Category = StateSpanCategory.TemporaryTarget,
+            State = state,
+            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(start).UtcDateTime,
+            EndTimestamp = end is { } e ? DateTimeOffset.FromUnixTimeMilliseconds(e).UtcDateTime : null,
+        };
+
+        var spans = StateSpansDataset.Stored(
+            [Target("Cancelled", from + 120_000, null), Target("Active", from + 60_000, from + 600_000)],
+            [ReportSpanKind.TemporaryTarget], from, to).ToList();
+
+        spans.Select(s => (s.Start, s.End)).Should().Equal((from + 60_000, from + 120_000));
+    }
+
+    [Fact]
     public void A_lane_legend_and_its_tooltip_name_the_signal_and_its_unit()
     {
         ReportNames.Signal(new SleepNightsDataset().Fields.Single(f => f.Name == "avgHeartRate").Label).Should().Be("Heart rate in sleep");

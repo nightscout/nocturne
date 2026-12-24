@@ -54,8 +54,10 @@
           <span
             class="text-xl font-semibold tabular-nums whitespace-nowrap"
             role={figure.valueLabel ? "img" : undefined}
-            aria-label={figure.valueLabel}>{text}</span
+            aria-label={figure.valueLabel}
           >
+            {text}
+          </span>
           {#if unit}
             <span class="text-xs text-muted-foreground">{unit}</span>
           {/if}
@@ -71,8 +73,10 @@
             {#if figure.note}
               <span
                 class="mt-0.5 block text-2xs text-muted-foreground underline-offset-2 group-hover:underline"
-                data-testid="figure-note">{figure.note}</span
+                data-testid="figure-note"
               >
+                {figure.note}
+              </span>
             {/if}
             <GoalPin goal={figure.pin} decorative size="sm" class="mt-1" />
           </a>

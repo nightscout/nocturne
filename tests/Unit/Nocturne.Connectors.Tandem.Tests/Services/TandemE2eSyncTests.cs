@@ -236,7 +236,8 @@ public partial class TandemE2eSyncTests
             .Deserialize<ConnectorTimeZone>()
             .Should().BeEquivalentTo(new ConnectorTimeZone
             {
-                Id = "America/New_York", Source = ConnectorTimeZoneSource.TenantZone,
+                Id = "America/New_York",
+                Source = ConnectorTimeZoneSource.TenantZone,
             });
     }
 
@@ -255,7 +256,8 @@ public partial class TandemE2eSyncTests
             .Deserialize<ConnectorTimeZone>()
             .Should().BeEquivalentTo(new ConnectorTimeZone
             {
-                Id = "UTC-04:00", Source = ConnectorTimeZoneSource.ConnectorOffset,
+                Id = "UTC-04:00",
+                Source = ConnectorTimeZoneSource.ConnectorOffset,
             });
     }
 
@@ -315,7 +317,8 @@ public partial class TandemE2eSyncTests
             .Deserialize<ConnectorTimeZone>()
             .Should().BeEquivalentTo(new ConnectorTimeZone
             {
-                Id = "America/Los_Angeles", Source = ConnectorTimeZoneSource.TenantTimeline,
+                Id = "America/Los_Angeles",
+                Source = ConnectorTimeZoneSource.TenantTimeline,
             });
     }
 
@@ -386,7 +389,8 @@ public partial class TandemE2eSyncTests
         fixture.State.Vendor[ConnectorTimeZone.VendorStateKey] =
             JsonSerializer.SerializeToNode(new ConnectorTimeZone
             {
-                Id = "America/Chicago", Source = ConnectorTimeZoneSource.TenantZone,
+                Id = "America/Chicago",
+                Source = ConnectorTimeZoneSource.TenantZone,
             })!;
 
         await fixture.RunAsync();
@@ -415,7 +419,8 @@ public partial class TandemE2eSyncTests
             .Deserialize<ConnectorTimeZone>()
             .Should().BeEquivalentTo(new ConnectorTimeZone
             {
-                Id = "America/New_York", Source = ConnectorTimeZoneSource.TenantZone,
+                Id = "America/New_York",
+                Source = ConnectorTimeZoneSource.TenantZone,
             });
     }
 
@@ -1922,7 +1927,7 @@ public partial class TandemE2eSyncTests
     private static DateTime Utc(int y, int mo, int d, int h, int mi, int s) =>
         new(y, mo, d, h, mi, s, DateTimeKind.Utc);
 
-    private sealed record CapturedRequest(string Path, string? Authorization, string? Origin, string? Referer);
+    private sealed record CapturedRequest(string Path, string? Authorization, string? Origin, string? Referer, string? Server);
 
     /// <param name="servesEveryWindow">
     ///     Whether the pump-logs payload is served whole however narrow the requested window is.
@@ -1954,7 +1959,8 @@ public partial class TandemE2eSyncTests
                 pathAndQuery,
                 request.Headers.Authorization?.ToString(),
                 request.Headers.TryGetValues("Origin", out var origin) ? origin.First() : null,
-                request.Headers.TryGetValues("Referer", out var referer) ? referer.First() : null));
+                request.Headers.TryGetValues("Referer", out var referer) ? referer.First() : null,
+                request.RequestUri?.GetLeftPart(UriPartial.Authority)));
 
             var path = request.RequestUri?.AbsolutePath ?? string.Empty;
             if (timesOutOn is not null && path.Contains(timesOutOn, StringComparison.OrdinalIgnoreCase))
@@ -2050,8 +2056,17 @@ public partial class TandemE2eSyncTests
                 .FirstOrDefault();
     }
 
+    [Fact]
+    public async Task ASessionThatNamesNoPumperSaysTandemCouldNotBeSignedInTo()
+    {
+        var result = await new Fixture(namesPumper: false).RunAsync();
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+    }
+
     /// <summary>Skips the real OIDC dance, mirroring upstream's <c>_fake_login</c>.</summary>
-    private sealed class FakeTandemAuthTokenProvider() : TandemAuthTokenProvider(
+    private sealed class FakeTandemAuthTokenProvider(bool namesPumper) : TandemAuthTokenProvider(
         new HttpClient(),
         new ConnectorTokenCache(TimeProvider.System),
         new ConnectorServerResolver<TandemConnectorConfiguration>(null, null, null),
@@ -2064,7 +2079,9 @@ public partial class TandemE2eSyncTests
             Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>((
                 "fake-token",
                 DateTime.UtcNow.AddHours(1),
-                new Dictionary<string, string> { [PumperIdKey] = "pumper-1", [AccountIdKey] = "account-1" }));
+                namesPumper
+                    ? new Dictionary<string, string> { [PumperIdKey] = "pumper-1", [AccountIdKey] = "account-1" }
+                    : new Dictionary<string, string>()));
     }
 
     /// <summary>Records every published record; the Nocturne analog of upstream's FakeNightscout.</summary>
@@ -2167,6 +2184,10 @@ public partial class TandemE2eSyncTests
             TempBasalBatches.Add([.. records]);
             return Record(TempBasals, TempBasalBatches[^1]);
         }
+        public Task<bool> CompleteTempBasalsAsync(
+            IEnumerable<TempBasal> records, string source, WriteOrigin origin, CancellationToken ct = default,
+            DateTime? resumedAt = null) =>
+            Task.FromResult(true);
         public List<bool> TempBasalsReconciled { get; } = [];
         public List<Func<string, SourcePosition?>?> TempBasalsPositionOf { get; } = [];
         public List<DateTime?> TempBasalsKeepLengthAt { get; } = [];
@@ -2208,6 +2229,9 @@ public partial class TandemE2eSyncTests
         public Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpanTreatmentsAsync(string source, StoredTreatmentKey? after, int limit, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<StoredTreatmentKey>>([]);
 
+        public Task<IReadOnlyList<StoredTreatmentKey>> GetClosedSpanTreatmentsAsync(string source, DateTime from, DateTime before, StoredTreatmentKey? after, int limit, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<StoredTreatmentKey>>([]);
+
         public Task<IReadOnlyDictionary<string, DateTime>> GetStoredTreatmentIdsAsync(string source, DateTime from, DateTime to, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
 
@@ -2229,15 +2253,25 @@ public partial class TandemE2eSyncTests
             Task.FromResult<int?>(0);
         public Task<bool> PublishDeviceEventsAsync(IEnumerable<DeviceEvent> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Record(DeviceEvents, records);
+        public Task<IReadOnlyDictionary<string, DateTime>> GetStoredDeviceStatusIdsAsync(string source, DateTime from, DateTime to, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
+        public Task<int> DeleteDeviceStatusesAsync(string source, IReadOnlySet<string> ids, CancellationToken ct = default) =>
+            Task.FromResult(0);
         public Task<DateTime?> GetLatestDeviceStatusTimestampAsync(string source, DateTime notAfter, CancellationToken ct = default) =>
             Task.FromResult<DateTime?>(null);
 
         public Task<bool> PublishProfilesAsync(IEnumerable<Profile> profiles, string source, WriteOrigin origin, CancellationToken ct = default) =>
             FailProfiles ? Task.FromResult(false) : Record(Profiles, profiles);
+        public Task<IReadOnlyList<BasalSchedule>> GetStoredBasalSchedulesAsync(string source, IReadOnlyCollection<string> profileNames, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<BasalSchedule>>([]);
         public Task<bool> PublishFoodAsync(IEnumerable<Food> foods, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(true);
         public Task<IReadOnlyList<ConnectorFoodEntry>?> PublishConnectorFoodEntriesAsync(IEnumerable<ConnectorFoodEntryImport> entries, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<ConnectorFoodEntry>?>([]);
+        public Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredFoodEntriesAsync(string source, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyDictionary<string, StoredFoodEntry>>(new Dictionary<string, StoredFoodEntry>());
+        public Task<IReadOnlyList<string>?> FindMissingConnectorFoodEntriesAsync(IEnumerable<string> presentExternalEntryIds, DateTimeOffset from, DateTimeOffset to, string source, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<string>?>([]);
         public Task<int?> ReconcileConnectorFoodEntriesAsync(IEnumerable<string> presentExternalEntryIds, DateTimeOffset from, DateTimeOffset to, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult<int?>(0);
         public Task<bool> PublishActivityAsync(IEnumerable<Activity> activities, string source, WriteOrigin origin, CancellationToken ct = default) =>
@@ -2264,7 +2298,7 @@ public partial class TandemE2eSyncTests
             OpenStateSpanReads.Add(category);
             return Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>(OpenStateSpans));
         }
-        public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(StateSpanCategory category, IReadOnlyCollection<string> originalIds, CancellationToken ct = default) =>
+        public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(IReadOnlyCollection<string> originalIds, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<StateSpan>>([]);
         public Task<bool> PublishProfileActivationsAsync(IEnumerable<ProfileActivation> activations, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(true);
@@ -2343,6 +2377,7 @@ public partial class TandemE2eSyncTests
             DateTime? latestTreatment = null,
             bool servesEveryWindow = false,
             TimeProvider? clock = null,
+            bool namesPumper = true,
             string? timesOutOn = null,
             CancellationTokenSource? cancellation = null,
             Action<CancellationToken>? stateOnRead = null,
@@ -2358,7 +2393,10 @@ public partial class TandemE2eSyncTests
             ITimezoneTimelineService? timezoneTimeline = null,
             bool honoursEventCodes = false,
             bool ownerStateFaults = false,
-            string? leavesUnanswered = null)
+            string? leavesUnanswered = null,
+            string region = "US",
+            string pumpSerialNumber = "11111111", // tconnectsync's "no serial chosen" sentinel
+            bool ignoreZeroUnitBasal = false)
         {
             _cancellation = cancellation;
             // Default watermarks put the catch-up start just before the pump's available range so
@@ -2370,8 +2408,9 @@ public partial class TandemE2eSyncTests
             {
                 Email = "email@example.com",
                 Password = "password",
-                Region = "US",
-                PumpSerialNumber = "11111111", // tconnectsync's "no serial chosen" sentinel
+                Region = region,
+                PumpSerialNumber = pumpSerialNumber,
+                IgnoreZeroUnitBasal = ignoreZeroUnitBasal,
                 TimezoneOffset = timezoneOffset,
                 TimeZoneId = timeZoneId,
             };
@@ -2406,7 +2445,7 @@ public partial class TandemE2eSyncTests
                 new ConnectorServerResolver<TandemConnectorConfiguration>(null, null, null),
                 logger ?? NullLogger<TandemConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
-                new FakeTandemAuthTokenProvider(),
+                new FakeTandemAuthTokenProvider(namesPumper),
                 clock ?? TimeProvider.System,
                 publisher ?? Publisher,
                 therapySettings,

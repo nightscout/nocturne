@@ -42,9 +42,7 @@
     <div
       class="flex flex-col items-center gap-2 border-t border-border py-3.5 text-xs text-muted-foreground"
     >
-      <p>
-        Showing {shown} of {plural(foodState.filteredFoods.length, ["# food", "# foods"])}.
-      </p>
+      <p>Showing {shown} of {plural(foodState.filteredFoods.length, ["# food", "# foods"])}.</p>
       <Button variant="outline" size="sm" onclick={() => (shown += PAGE_SIZE)}>
         Show {Math.min(PAGE_SIZE, remaining)} more
       </Button>

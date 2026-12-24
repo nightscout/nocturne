@@ -132,7 +132,7 @@ describe("settings/migration history", () => {
       }),
     ];
 
-    render(MigrationPage, {});
+    await render(MigrationPage, {});
     await openHistory();
 
     const summary = page.getByText("Some collections were skipped.");
@@ -148,7 +148,7 @@ describe("settings/migration history", () => {
       }),
     ];
 
-    render(MigrationPage, {});
+    await render(MigrationPage, {});
     await openHistory();
 
     const summary = page.getByText(
@@ -170,7 +170,7 @@ describe("settings/migration history", () => {
       }),
     ];
 
-    render(MigrationPage, {});
+    await render(MigrationPage, {});
     await openHistory();
 
     const note = page.getByText(
@@ -196,16 +196,16 @@ describe("settings/migration completion moment", () => {
   it("paints when a watched run completes cleanly", async () => {
     finishRunning({ hasFailures: false });
 
-    render(MigrationPage, {});
+    await render(MigrationPage, {});
 
     await expect.element(moment()).toBeVisible();
-    await expect.element(moment()).toHaveTextContent("Migration complete");
+    await expect.element(moment()).toMatchTextContent("Migration complete");
   });
 
   it("stays quiet when a watched run completes with a failed collection", async () => {
     finishRunning({ hasFailures: true, hasUnimportedCollections: true });
 
-    render(MigrationPage, {});
+    await render(MigrationPage, {});
     await openHistory();
 
     await expect.element(page.getByText(/Some collections were not imported/)).toBeVisible();
@@ -217,7 +217,7 @@ describe("settings/migration completion moment", () => {
     async (state) => {
       finishRunning({ state });
 
-      render(MigrationPage, {});
+      await render(MigrationPage, {});
       await openHistory();
 
       await expect.element(page.getByRole("tabpanel")).toBeVisible();
@@ -228,7 +228,7 @@ describe("settings/migration completion moment", () => {
   it("stays quiet for a run that had already completed before the page opened", async () => {
     history = [entry({ hasFailures: false })];
 
-    render(MigrationPage, {});
+    await render(MigrationPage, {});
     await openHistory();
 
     await expect.element(page.getByText("mynightscout.example")).toBeVisible();
@@ -272,7 +272,7 @@ describe("settings/migration running job", () => {
       }),
     ];
 
-    render(MigrationPage, {});
+    await render(MigrationPage, {});
 
     await expect.element(page.getByRole("tab", { name: /History/ })).toBeVisible();
     await page.getByRole("tab", { name: /Progress/ }).click();
@@ -293,7 +293,7 @@ describe("settings/migration running job", () => {
       remote.status = { ...remote.status, state: MigrationJobState.Cancelled, phase: undefined };
     };
 
-    render(MigrationPage, {});
+    await render(MigrationPage, {});
     await page.getByRole("tab", { name: /Progress/ }).click();
     await page.getByRole("button", { name: "Cancel migration" }).click();
 
@@ -328,7 +328,7 @@ describe("settings/migration running job", () => {
       },
     };
 
-    render(MigrationPage, {});
+    await render(MigrationPage, {});
     await page.getByRole("tab", { name: /Progress/ }).click();
 
     await expect
@@ -346,7 +346,7 @@ describe("settings/migration running job", () => {
     history = [];
     remote.startResult = { id: "22222222-2222-2222-2222-222222222222" };
 
-    render(MigrationPage, {});
+    await render(MigrationPage, {});
     await expect.element(page.getByRole("tab", { name: /History/ })).toBeVisible();
 
     await remote.enhanceCallback!({ submit: () => Promise.resolve() });
@@ -373,7 +373,7 @@ describe("settings/migration running job", () => {
   ])("shows one fixed sentence for a refused start (%s)", async (code, sentence) => {
     history = [];
 
-    render(MigrationPage, {});
+    await render(MigrationPage, {});
     await expect.element(page.getByRole("tab", { name: /History/ })).toBeVisible();
 
     await remote.enhanceCallback!({
@@ -395,7 +395,7 @@ describe("settings/migration running job", () => {
     history = [];
     remote.testResult = undefined;
 
-    render(MigrationPage, {});
+    await render(MigrationPage, {});
     await expect.element(page.getByRole("tab", { name: /History/ })).toBeVisible();
     await remote.testEnhance!({
       submit: () =>
@@ -425,7 +425,7 @@ describe("settings/migration running job", () => {
       errorMessage: "Could not connect to mongodb://owner:hunter2@db.example/ns",
     };
 
-    render(MigrationPage, {});
+    await render(MigrationPage, {});
     await expect.element(page.getByRole("tab", { name: /History/ })).toBeVisible();
     await remote.testEnhance!({ submit: () => Promise.resolve() });
 
@@ -441,7 +441,7 @@ describe("settings/migration running job", () => {
       }),
     ];
 
-    const { unmount } = render(MigrationPage, {});
+    const { unmount } = await render(MigrationPage, {});
     await vi.waitFor(() => expect(remote.statusCalls).toBe(1));
 
     unmount();
@@ -462,7 +462,7 @@ describe("settings/migration running job", () => {
       release = resolve;
     });
 
-    const { unmount } = render(MigrationPage, {});
+    const { unmount } = await render(MigrationPage, {});
     await vi.waitFor(() => expect(remote.historyCalls).toBe(1));
     unmount();
     release();
@@ -480,7 +480,7 @@ describe("settings/migration running job", () => {
     ];
     remote.statusError = new Error("status unavailable");
 
-    render(MigrationPage, {});
+    await render(MigrationPage, {});
 
     await expect
       .element(page.getByText("Failed to read migration status"), { timeout: 15000 })
@@ -511,11 +511,11 @@ describe("settings/migration source the server gives", () => {
   });
 
   it("shows the server's address as its host and sends no URL, so the API reads its own", async () => {
-    render(MigrationPage, {});
+    await render(MigrationPage, {});
 
     await expect
       .element(page.getByTestId("configured-nightscout-url"))
-      .toHaveTextContent("mine.example/…");
+      .toMatchTextContent("mine.example/…");
     await expect.element(page.getByRole("button", { name: "Change address" })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Test connection" })).toBeEnabled();
     expect(page.getByRole("textbox", { name: "Nightscout URL" }).elements()).toHaveLength(0);
@@ -523,7 +523,7 @@ describe("settings/migration source the server gives", () => {
   });
 
   it("sends the typed URL once the viewer presses Change address", async () => {
-    render(MigrationPage, {});
+    await render(MigrationPage, {});
 
     await page.getByRole("button", { name: "Change address" }).click();
     const input = page.getByRole("textbox", { name: "Nightscout URL" });
@@ -535,7 +535,7 @@ describe("settings/migration source the server gives", () => {
   });
 
   it("goes back to the server's address when the viewer keeps it", async () => {
-    render(MigrationPage, {});
+    await render(MigrationPage, {});
 
     await page.getByRole("button", { name: "Change address" }).click();
     await page.getByRole("textbox", { name: "Nightscout URL" }).fill("https://other.example/ns");
@@ -543,7 +543,7 @@ describe("settings/migration source the server gives", () => {
 
     await expect
       .element(page.getByTestId("configured-nightscout-url"))
-      .toHaveTextContent("mine.example/…");
+      .toMatchTextContent("mine.example/…");
     expect(sentUrls()).toEqual([]);
   });
 });
@@ -554,13 +554,13 @@ describe("settings/migration status", () => {
     polled = null;
     transition.status = {
       migration: { isComplete: true, recordCounts: { entries: 1200 } },
-      writeBack: { circuitBreakerOpen: false },
+      writeBack: { enabled: true, circuitBreakerOpen: false },
       recommendation: { status: "almost-ready", stabilityDaysRemaining: 2, blockers: [] },
     };
   });
 
   it("shows disconnect readiness on the Status tab", async () => {
-    render(MigrationPage, {});
+    await render(MigrationPage, {});
 
     const tab = page.getByRole("tab", { name: /Status/ });
     await expect.element(tab).toBeVisible();
@@ -581,7 +581,7 @@ describe("settings/migration status", () => {
       writeBack: { ...current.writeBack, ...extra.writeBack },
       recommendation: { status: "not-ready", blockers },
     };
-    render(MigrationPage, {});
+    await render(MigrationPage, {});
     const tab = page.getByRole("tab", { name: /Status/ });
     await expect.element(tab).toBeVisible();
     await tab.click();
@@ -649,6 +649,16 @@ describe("settings/migration status", () => {
     await expect.element(page.getByText("Healthy", { exact: true })).not.toBeInTheDocument();
   });
 
+  it("labels write-back that sends nothing as off, also when its breaker is still open", async () => {
+    await showBlockers([DisconnectBlocker.ConnectorNotConfigured], {
+      writeBack: { enabled: false, circuitBreakerOpen: true },
+    });
+
+    await expect.element(page.getByText("Off", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Failing", { exact: true })).not.toBeInTheDocument();
+    await expect.element(page.getByText("Healthy", { exact: true })).not.toBeInTheDocument();
+  });
+
   it("labels a write-back with no pause and a closed breaker as healthy", async () => {
     await showBlockers([DisconnectBlocker.MigrationNotStarted]);
 
@@ -656,7 +666,10 @@ describe("settings/migration status", () => {
   });
 
   it.each([
-    [DisconnectBlocker.ConnectorNotConfigured, "The Nightscout connector is not configured."],
+    [
+      DisconnectBlocker.ConnectorNotConfigured,
+      "The Nightscout connector is off or is not set up correctly.",
+    ],
     [DisconnectBlocker.WriteBackUnhealthy, "The write-back connection is failing."],
     [DisconnectBlocker.WriteBackNotEnabled, "Write-back is turned off."],
   ])("shows its own text for the %s blocker", async (blocker, text) => {
@@ -686,14 +699,14 @@ describe("settings/migration status", () => {
     });
 
     const badge = page.getByTestId("compatibility-badge");
-    await expect.element(badge).toHaveTextContent(label);
+    await expect.element(badge).toMatchTextContent(label);
     await expect.element(badge).toHaveClass(color);
   });
 
   it("shows the no data band when the status carries none", async () => {
     await showBlockers([], { compatibility: { proxyEnabled: true } });
 
-    await expect.element(page.getByTestId("compatibility-badge")).toHaveTextContent("No data");
+    await expect.element(page.getByTestId("compatibility-badge")).toMatchTextContent("No data");
   });
 
   it("shows no write-back request counts", async () => {

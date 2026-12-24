@@ -44,7 +44,6 @@
     type ConditionNode,
     type ComparisonOperator,
     type RulePurpose,
-    type StalenessOperator,
     marginedPayload,
     marginPayload,
     TREND_BUCKETS,
@@ -194,7 +193,6 @@
 
   // Stored on the wire as the symbol; shown in words.
   const OPERATORS: readonly ComparisonOperator[] = [">=", ">", "<=", "<"];
-  const STALENESS_OPERATORS: readonly StalenessOperator[] = [">=", ">"];
 
   /** Built per call so wuchale reads it in the current locale. */
   function operatorLabel(operator: string): string {
@@ -379,9 +377,9 @@
 {/snippet}
 
 {#snippet windowNote()}
-  <span class="w-full text-xs text-muted-foreground"
-    >The time window ends at the newest reading.</span
-  >
+  <span class="w-full text-xs text-muted-foreground">
+    The time window ends at the newest reading.
+  </span>
 {/snippet}
 
 <div class="flex flex-wrap items-center gap-1.5">
@@ -485,7 +483,12 @@
         </ToggleGroup.Root>
       {/if}
       <span class="w-full text-xs text-muted-foreground">
-        If the loop does not send a curve that you select, the rule waits and shows the cause.
+        {#if choice === "curve"}
+          If the loop does not send this curve, the rule waits and shows the cause.
+        {:else}
+          If the loop does not send one of these curves, the rule uses the others. If it sends none
+          of them, the rule waits and shows the cause.
+        {/if}
       </span>
     {/if}
     {@render targetNote(predicted)}
@@ -610,9 +613,9 @@
           compared.value = parseNumber(e.currentTarget.value, compared.value ?? 0);
         }}
       />
-      <span class="text-xs text-muted-foreground"
-        >{tally === "percent" ? "%" : /* @wc-include */ "readings"}</span
-      >
+      <span class="text-xs text-muted-foreground">
+        {tally === "percent" ? "%" : /* @wc-include */ "readings"}
+      </span>
     {/if}
     {@render windowNote()}
   {:else if node.type === "trend" && node.trend}
@@ -632,7 +635,10 @@
         {/each}
       </Select.Content>
     </Select.Root>
-  {:else if (node.type === "staleness" || node.type === "site_age" || node.type === "sensor_age") && node[node.type]}
+  {:else if
+    (node.type === "staleness" || node.type === "site_age" || node.type === "sensor_age") &&
+    node[node.type]
+  }
     {@const payload = node[node.type]!}
     {@render comparison(payload, "Comparison")}
     <DurationInput
@@ -685,7 +691,16 @@
         <X class="h-3.5 w-3.5" />
       </Button>
     {/if}
-  {:else if (node.type === "iob" || node.type === "cob" || node.type === "reservoir" || node.type === "pump_battery" || node.type === "uploader_battery" || node.type === "sensitivity_ratio" || node.type === "carbs_required") && node[node.type]}
+  {:else if
+    (node.type === "iob" ||
+      node.type === "cob" ||
+      node.type === "reservoir" ||
+      node.type === "pump_battery" ||
+      node.type === "uploader_battery" ||
+      node.type === "sensitivity_ratio" ||
+      node.type === "carbs_required") &&
+    node[node.type]
+  }
     {@const payload = node[node.type]!}
     {@const suffix = leafSuffix(node.type)}
     <Select.Root
@@ -718,22 +733,7 @@
     <span class="text-xs text-muted-foreground">{suffix}</span>
   {:else if (node.type === "loop_stale" || node.type === "loop_enaction_stale") && node[node.type]}
     {@const payload = node[node.type]!}
-    <Select.Root
-      type="single"
-      value={payload.operator ?? ">"}
-      onValueChange={(v) => {
-        payload.operator = v;
-      }}
-    >
-      <Select.Trigger size="sm" class="w-28" aria-label="Comparison">
-        {operatorLabel(payload.operator ?? ">")}
-      </Select.Trigger>
-      <Select.Content>
-        {#each STALENESS_OPERATORS as op (op)}
-          <Select.Item value={op} label={operatorLabel(op)} />
-        {/each}
-      </Select.Content>
-    </Select.Root>
+    {@render comparison(payload, "Comparison")}
     <Input
       type="number"
       aria-label="Minutes"
@@ -854,7 +854,12 @@
         payload.value = parseNumber(e.currentTarget.value, payload.value ?? 0);
       }}
     />
-  {:else if (node.type === "pump_suspended" || node.type === "override_active" || node.type === "do_not_disturb") && node[node.type]}
+  {:else if
+    (node.type === "pump_suspended" ||
+      node.type === "override_active" ||
+      node.type === "do_not_disturb") &&
+    node[node.type]
+  }
     {@const payload = node[node.type]!}
     <span class="text-xs text-muted-foreground">is</span>
     <Switch
@@ -865,9 +870,9 @@
         if (!checked) payload.for_minutes = undefined;
       }}
     />
-    <span class="text-xs text-muted-foreground"
-      >{/* @wc-include */ payload.is_active ? "active" : "inactive"}</span
-    >
+    <span class="text-xs text-muted-foreground">
+      {/* @wc-include */ payload.is_active ? "active" : "inactive"}
+    </span>
     {#if payload.is_active}
       <span class="text-xs text-muted-foreground">for at least</span>
       <Input
@@ -955,7 +960,12 @@
         </ToggleGroup.Item>
       {/each}
     </ToggleGroup.Root>
-  {:else if (node.type === "time_since_last_carb" || node.type === "time_since_last_bolus" || node.type === "time_since_last_fluid") && node[node.type]}
+  {:else if
+    (node.type === "time_since_last_carb" ||
+      node.type === "time_since_last_bolus" ||
+      node.type === "time_since_last_fluid") &&
+    node[node.type]
+  }
     {@const payload = node[node.type]!}
     <Select.Root
       type="single"
@@ -1046,9 +1056,9 @@
     />
     <span class="text-xs text-muted-foreground">min</span>
     {#if !timed}
-      <span class="text-xs text-muted-foreground"
-        >Only for No value. The other states have no start time.</span
-      >
+      <span class="text-xs text-muted-foreground">
+        Only for No value. The other states have no start time.
+      </span>
     {/if}
   {:else if node.type === "pump_state" && node.pump_state}
     <Select.Root
@@ -1077,9 +1087,9 @@
         if (!checked) node.pump_state.for_minutes = undefined;
       }}
     />
-    <span class="text-xs text-muted-foreground"
-      >{/* @wc-include */ node.pump_state.is_active ? "active" : "inactive"}</span
-    >
+    <span class="text-xs text-muted-foreground">
+      {/* @wc-include */ node.pump_state.is_active ? "active" : "inactive"}
+    </span>
     {#if node.pump_state.is_active}
       <span class="text-xs text-muted-foreground">for at least</span>
       <Input
@@ -1139,9 +1149,9 @@
         if (!checked) node.state_span_active.for_minutes = undefined;
       }}
     />
-    <span class="text-xs text-muted-foreground"
-      >{/* @wc-include */ node.state_span_active.is_active ? "active" : "inactive"}</span
-    >
+    <span class="text-xs text-muted-foreground">
+      {/* @wc-include */ node.state_span_active.is_active ? "active" : "inactive"}
+    </span>
     {#if node.state_span_active.is_active}
       <span class="text-xs text-muted-foreground">for at least</span>
       <Input
@@ -1169,9 +1179,9 @@
         if (node.sleep_session_active) node.sleep_session_active.is_active = checked;
       }}
     />
-    <span class="text-xs text-muted-foreground"
-      >{/* @wc-include */ node.sleep_session_active.is_active ? "active" : "inactive"}</span
-    >
+    <span class="text-xs text-muted-foreground">
+      {/* @wc-include */ node.sleep_session_active.is_active ? "active" : "inactive"}
+    </span>
   {:else if node.type === "tracker_age" && node.tracker_age}
     {@const selectedDef = trackerDefinitions.find(
       (d) => d.id === node.tracker_age?.tracker_definition_id

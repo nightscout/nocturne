@@ -52,6 +52,7 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
     public enum Act
     {
         Rotate,
+        Replace,
         TurnOff,
         SetScopes,
         GiveFullHistory,
@@ -132,7 +133,8 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
 
     private static async Task<IActionResult> RunAsync(Act act, ShareLinkController request) => (act switch
     {
-        Act.Rotate => await request.RotateShareLink(Ct),
+        Act.Rotate => await request.RotateShareLink(ct: Ct),
+        Act.Replace => await request.RotateShareLink(replace: true, Ct),
         Act.TurnOff => await request.DisableShareLink(Ct),
         Act.SetScopes => await request.SetShareLinkScopes(new SetShareScopesRequest([Scope.GlucoseRead, Scope.TreatmentsRead]), Ct),
         Act.GiveFullHistory => await request.SetShareLinkFullHistory(new SetShareFullHistoryRequest(true), Ct),
@@ -428,6 +430,50 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
         problem.Value.Should().BeOfType<ProblemDetails>().Which.Title.Should().Be(GrantCeilingViolation.ExceedsGranter);
         (await new TenantRepository(Contexts(s.Tenant)).GetAsync(s.Tenant, Ct))!.ShareTokenHash.Should().Be(hash);
         (await Shares(s).GetAsync(s.Tenant, Ct)).FullHistory.Should().BeFalse();
+    }
+
+    /// <summary>The audit rows of the Public member of this site, whose subject every site of the database shares.</summary>
+    private async Task<List<string>> PublicAuditAsync(Site s)
+    {
+        await using var db = TestContexts.Context(database.AppConnectionString, s.Tenant);
+        return await db.AuthAuditLog.AsNoTracking()
+            .Where(r => r.TenantId == s.Tenant && r.TargetSubjectId == s.Public)
+            .Select(r => r.EventType)
+            .ToListAsync(Ct);
+    }
+
+    [Theory]
+    [InlineData(Act.Replace, true)]
+    [InlineData(Act.Replace, false)]
+    [InlineData(Act.SetScopes, true)]
+    [InlineData(Act.SetScopes, false)]
+    [InlineData(Act.GiveFullHistory, true)]
+    [InlineData(Act.GiveFullHistory, false)]
+    public async Task A_link_is_not_replaced_and_what_it_shares_is_not_changed_once_it_is_off(Act act, bool turnedOffMeanwhile)
+    {
+        var s = await SeedAsync("off");
+        var audited = await PublicAuditAsync(s);
+        var request = await StartAsync(s);
+        Func<Task> turnOff = () => Shares(s).DisableAsync(s.Tenant);
+
+        IActionResult result;
+        if (turnedOffMeanwhile)
+        {
+            result = await QueueAsync(s, s.Public, turnOff, () => RunAsync(act, request));
+        }
+        else
+        {
+            await turnOff();
+            result = await RunAsync(act, request);
+        }
+
+        ShareLinkControllerTests.ShouldSayTheLinkIsOff(result);
+        (await Shares(s).GetAsync(s.Tenant, Ct)).Enabled.Should().BeFalse();
+        var member = (await Members(s.Tenant).FindPublicMemberAsync(s.Tenant, Ct))!;
+        member.LimitTo24Hours.Should().BeTrue();
+        member.EffectivePermissions().Should().BeEmpty();
+        (await PublicAuditAsync(s)).Should().BeEquivalentTo(
+            audited.Append(AuthAuditEventType.RoleRemoved), "turning off takes the one category away, and the refusal adds no row");
     }
 
     [Fact]

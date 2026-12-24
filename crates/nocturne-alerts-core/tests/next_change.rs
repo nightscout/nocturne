@@ -559,6 +559,26 @@ fn hysteresis_changes_when_its_window_closes() {
     assert_next_change(&ahead, now() + min(3));
 }
 
+/// While the excursion is open every limit may be read widened, so an
+/// evaluation that closes it changes again at once, even where only one of
+/// the leaves takes a margin.
+#[test]
+fn a_close_beside_a_leaf_that_takes_no_margin_changes_at_once() {
+    let body = json!({ "operator": "and", "conditions": [
+        { "type": "threshold", "threshold": { "operator": "<", "value": 70, "clear_margin": 10 } },
+        { "type": "iob", "iob": { "operator": ">", "value": 1 } }
+    ] });
+    let closing = Case::new(
+        rule("composite", body),
+        ctx(json!({ "latest_value": 75, "iob_units": 0 })),
+    )
+    .seeded(Seed {
+        timers: vec![],
+        tracker: Some(tracker(TrackerStateKind::Hysteresis, Some(now() - min(1)))),
+    });
+    assert_eq!(closing.next_change(), Some(now() + RESOLUTION));
+}
+
 #[test]
 fn time_of_day_changes_at_its_next_edge_and_wraps_midnight() {
     let window = json!({ "from": "22:00", "to": "06:00", "timezone": "Etc/UTC" });
@@ -575,6 +595,74 @@ fn time_of_day_in_the_tenant_zone() {
     )
     .at(at("2026-06-10T12:00:00Z"));
     assert_next_change(&case, at("2026-06-10T23:00:00Z"));
+}
+
+/// Each leaf that reads the target range, with the facts it is known by.
+fn target_leaves() -> Vec<(&'static str, Value, Value)> {
+    vec![
+        (
+            "threshold",
+            json!({ "operator": "<", "value_from": { "fact": "target_low" } }),
+            json!({ "latest_value": 75, "target_low": 70 }),
+        ),
+        (
+            "threshold",
+            json!({ "operator": ">", "value_from": { "fact": "target_high", "offset": 20 } }),
+            json!({ "latest_value": 75, "target_high": 180 }),
+        ),
+        (
+            "predicted",
+            json!({ "operator": "<", "within_minutes": 30, "value_from": { "fact": "target_low" } }),
+            json!({ "predictions": [{ "offset_minutes": 5, "mgdl": 75 }], "target_low": 70 }),
+        ),
+        (
+            "eventual_glucose",
+            json!({ "operator": "<", "value_from": { "fact": "target_low" } }),
+            json!({ "aps_determination": { "at": ago(min(1)), "eventual_mgdl": 75 }, "target_low": 70 }),
+        ),
+        (
+            "glucose_bucket",
+            json!({ "buckets": ["low"] }),
+            json!({ "glucose_bucket": "in_range" }),
+        ),
+    ]
+}
+
+#[test]
+fn a_leaf_over_the_target_range_changes_where_the_range_can_move() {
+    for (kind, params, mut fact) in target_leaves() {
+        fact["target_range_holds_until"] = json!(now() + min(2));
+        let case = Case::new(rule(kind, params), with_reading(fact, min(5)));
+        assert_eq!(case.next_change(), Some(now() + min(2)), "{kind}");
+    }
+}
+
+#[test]
+fn a_range_already_past_its_word_contributes_nothing() {
+    for (kind, params, fact) in target_leaves() {
+        let without = with_reading(fact.clone(), min(5));
+        for until in [now(), now() - min(1)] {
+            let mut lapsed = fact.clone();
+            lapsed["target_range_holds_until"] = json!(until);
+            assert_eq!(
+                Case::new(rule(kind, params.clone()), with_reading(lapsed, min(5))).next_change(),
+                Case::new(rule(kind, params.clone()), without.clone()).next_change(),
+                "{kind}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_leaf_that_reads_no_target_does_not_change_where_the_range_moves() {
+    for (kind, params, mut fact) in reading_driven_leaves() {
+        if kind == "glucose_bucket" {
+            continue;
+        }
+        fact["target_range_holds_until"] = json!(now() + min(2));
+        let case = Case::new(rule(kind, params), with_reading(fact, min(5)));
+        assert_next_change(&case, now() + min(7));
+    }
 }
 
 /// Sydney skips 02:00 to 03:00 on 2026-10-04: an edge at 02:30 is the instant
@@ -605,6 +693,30 @@ fn a_fold_back_over_an_edge_changes_at_the_fold() {
     )
     .at(at("2026-04-04T15:40:00Z"));
     assert_next_change(&case, at("2026-04-04T16:00:00Z"));
+}
+
+/// Sydney reads 02:30 twice on 2026-04-05, at 15:30 UTC and at 16:30 UTC: the
+/// window that opens there opens both times.
+#[test]
+fn an_edge_the_clock_reads_twice_changes_at_both() {
+    let from_half_past_two = |now| {
+        Case::new(
+            rule(
+                "time_of_day",
+                json!({ "from": "02:30", "to": "05:00", "timezone": "Australia/Sydney" }),
+            ),
+            ctx(json!({})),
+        )
+        .at(at(now))
+    };
+    assert_next_change(
+        &from_half_past_two("2026-04-04T15:10:00Z"),
+        at("2026-04-04T15:30:00Z"),
+    );
+    assert_next_change(
+        &from_half_past_two("2026-04-04T16:10:00Z"),
+        at("2026-04-04T16:30:00Z"),
+    );
 }
 
 #[test]

@@ -100,7 +100,7 @@ describe("forecastFor", () => {
 
   it("ends the lines where the window does", () => {
     expect(forecastFor(asked, data, PredictionDisplayMode.Main, 5 * MINUTE)).toEqual([
-      curve(100, 110).map((p) => ({ time: new Date(p.timestamp), sgv: p.value })),
+      curve(100, 110).map((p) => ({ time: new Date(p.timestamp), sgv: p.value, isForecast: true })),
     ]);
   });
 

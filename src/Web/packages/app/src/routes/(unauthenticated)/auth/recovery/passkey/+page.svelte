@@ -214,8 +214,8 @@
       <Card.Description>
         {#if phase === "choose"}
           {#if username}
-            Your recovery code was accepted. It lets you add one way to sign in for {username} and nothing
-            else.
+            Your recovery code was accepted. It lets you add one way to sign in for {username} and
+            nothing else.
           {:else}
             Your recovery code was accepted. It lets you add one way to sign in for your account and
             nothing else.

@@ -45,6 +45,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             .Which.Should().StartWith($"Failed to sync {SyncDataType.Glucose}");
         result.ItemsSynced.Should().BeEmpty(
             "a range the sync could not read through must stay unreported rather than claim a count");
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable);
         fixture.PublishedGlucose.Should().HaveCount(2);
         fixture.Marks.Should().Contain(nameof(SyncDataType.Glucose), new DateTime(2026, 1, 3, 8, 0, 0, DateTimeKind.Utc));
     }
@@ -616,6 +617,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             .Which.Should().StartWith($"Failed to sync {SyncDataType.Food}")
             .And.Contain("HTTP 403 Forbidden",
                 "a refused scope is the failure a tenant can act on, and they cannot read the logs");
+        result.Reason.Should().Be(ConnectorSyncReason.AccessRefused);
         result.ItemsSynced.Should().BeEmpty(
             "a rejected fetch never reached the remote, so it cannot report that there were no foods");
     }
@@ -1197,6 +1199,27 @@ public class NocturneRemoteConnectorServiceCrawlTests
         result.Success.Should().BeFalse();
         fixture.PublishedActivityBatchSizes.Should().Equal(2);
         fixture.Marks.Should().Contain(nameof(SyncDataType.Activity), new DateTime(2026, 1, 3, 8, 0, 0, DateTimeKind.Utc));
+    }
+
+    /// <summary>
+    /// An activity page with heart rates in it, which the run reads from their own endpoint, counts the
+    /// rest when its save succeeded and nothing when it failed.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task SyncDataAsync_AnActivityPageWithHeartRates_CountsWhatWasSaved(bool lands, int counted)
+    {
+        var handler = new RemoteFakeHandler()
+            .Serve(NocturneRemoteConstants.Activity,
+                RemoteFakeHandler.ActivityPageWithHeartRates("2026-01-03T08:05:00Z", "2026-01-03T08:00:00Z", "2026-01-03T07:55:00Z"));
+        var fixture = new ServiceFixture(handler, activityLands: lands);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Activity, SyncDataType.HeartRate] }, fixture.Config, CancellationToken.None);
+
+        fixture.PublishedActivityBatchSizes.Should().Equal(1);
+        result.ItemsSynced[SyncDataType.Activity].Should().Be(counted);
     }
 
     /// <summary>
@@ -1794,6 +1817,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle().Which.Should().NotContain("HTTP 503");
         result.Errors.Single().Should().Contain("invalid start");
+        result.Reason.Should().Be(ConnectorSyncReason.AnswerUnreadable);
     }
 
     [Fact]
@@ -1811,6 +1835,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
 
         result.Success.Should().BeFalse();
         result.Message.Should().Be("The remote Nocturne instance at https://remote.example did not answer: TLS handshake failed");
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnreachable);
         result.Errors.Should().ContainSingle().Which.Should().Be(result.Message);
     }
 
@@ -1948,16 +1973,16 @@ public class NocturneRemoteConnectorServiceCrawlTests
         bool syncGlucose = true,
         bool syncActivity = true,
         int maxRetryAttempts = 1) => new()
-    {
-        Url = RemoteFakeHandler.BaseUrl,
-        AccessToken = "direct-grant-token",
-        MaxCount = RemoteFakeHandler.PageSize,
-        // One attempt unless a test is about the budget, so each scripted response answers exactly
-        // one request and a crawl script reads in the order the crawl makes them.
-        MaxRetryAttempts = maxRetryAttempts,
-        SyncGlucose = syncGlucose,
-        SyncActivity = syncActivity,
-    };
+        {
+            Url = RemoteFakeHandler.BaseUrl,
+            AccessToken = "direct-grant-token",
+            MaxCount = RemoteFakeHandler.PageSize,
+            // One attempt unless a test is about the budget, so each scripted response answers exactly
+            // one request and a crawl script reads in the order the crawl makes them.
+            MaxRetryAttempts = maxRetryAttempts,
+            SyncGlucose = syncGlucose,
+            SyncActivity = syncActivity,
+        };
 
     /// <summary>Wires the connector service and a recording publisher onto one fake handler.</summary>
     private sealed class ServiceFixture
@@ -1988,6 +2013,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             DateTime? latestDeviceStatus = null,
             DateTime? latestActivity = null,
             Action? onDeviceStatusPublished = null,
+            bool activityLands = true,
             TimeProvider? time = null,
             bool glucoseWatermarkFollowsPublishes = false)
         {
@@ -2057,7 +2083,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
                         PublishedActivities.AddRange(records);
                         PublishedActivityBatchSizes.Add(records.Count);
                     })
-                .ReturnsAsync(true);
+                .ReturnsAsync(activityLands);
             metadata
                 .Setup(p => p.GetLatestStateSpanTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(latestStateSpan);
@@ -2217,6 +2243,11 @@ public class NocturneRemoteConnectorServiceCrawlTests
         internal static HttpResponseMessage ActivityPage(int total, params string[] timestamps) =>
             Page(total, timestamps.Select(t =>
                 $$"""{"_id":"{{Guid.NewGuid()}}","mills":{{DateTimeOffset.Parse(t).ToUnixTimeMilliseconds()}},"type":"Walking"}"""));
+
+        /// <summary>A walk at the first of <paramref name="timestamps"/> and a heart rate at each other.</summary>
+        internal static HttpResponseMessage ActivityPageWithHeartRates(params string[] timestamps) =>
+            Page(timestamps.Length, timestamps.Select((t, i) =>
+                $$"""{"_id":"{{Guid.NewGuid()}}","mills":{{DateTimeOffset.Parse(t).ToUnixTimeMilliseconds()}},"type":"{{(i == 0 ? "Walking" : "heartrate")}}"{{(i == 0 ? "" : ",\"bpm\":70")}}}"""));
 
         internal static HttpResponseMessage DeviceStatusPage(params string[] createdAt) =>
             Json("[" + string.Join(",", createdAt.Select(t =>

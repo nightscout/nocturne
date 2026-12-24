@@ -99,6 +99,8 @@
       : undefined
   );
 
+  const canKeepSecret = $derived(!!editingProvider && !editingProvider.clientSecretUnreadable);
+
   // Test connection state
   let testingProvider = $state(false);
   let testResult = $state<OidcProviderTestResult | null>(null);
@@ -392,9 +394,9 @@
           <Alert.Description>
             Register an OAuth app with your provider using the callback URL
             <code>{`{your-domain}`}/api/auth/oidc/callback</code>. Need GitHub?
-            <Button variant="link" size="inline" onclick={applyGithubPreset}
-              >Use GitHub preset</Button
-            >.
+            <Button variant="link" size="inline" onclick={applyGithubPreset}>
+              Use GitHub preset
+            </Button>.
           </Alert.Description>
         </Alert.Root>
       {/if}
@@ -475,9 +477,9 @@
             id="provider-client-secret"
             bind:value={providerClientSecret}
             rows={5}
-            placeholder={editingProvider
-              ? "Leave blank to keep existing"
-              : "-----BEGIN PRIVATE KEY-----"}
+            placeholder={
+              canKeepSecret ? "Leave blank to keep existing" : "-----BEGIN PRIVATE KEY-----"
+            }
           />
           <p class="text-xs text-muted-foreground">
             Paste all of the .p8 file that you downloaded from Apple.
@@ -490,7 +492,7 @@
             id="provider-client-secret"
             type="password"
             bind:value={providerClientSecret}
-            placeholder={editingProvider ? "Leave blank to keep existing" : ""}
+            placeholder={canKeepSecret ? "Leave blank to keep existing" : ""}
           />
         </div>
       {/if}
@@ -550,7 +552,8 @@
               id="provider-trust-email"
               checked={providerTrustEmail}
               onCheckedChange={(trusted) =>
-                (trustEmailChoice = { issuerUrl: providerIssuerUrl, trusted })}
+                (trustEmailChoice = { issuerUrl: providerIssuerUrl, trusted })
+              }
             />
             <Label for="provider-trust-email">Find accounts by verified email</Label>
           </div>

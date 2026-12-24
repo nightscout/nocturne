@@ -39,11 +39,21 @@ public enum ExcursionTransitionType
 /// settles (<see cref="IAlertRepository.SettleTransitionAsync"/>). A close without one leaves its
 /// work owed for the sweep.
 /// </param>
+/// <param name="Renotify">The open alert to send again after this evaluation; null for none.</param>
 public record ExcursionTransition(
     ExcursionTransitionType Type,
     Guid? ExcursionId = null,
     ExcursionCloseReason? CloseReason = null,
-    DateTime? OwedAt = null);
+    DateTime? OwedAt = null,
+    OwedRenotification? Renotify = null);
+
+/// <summary>
+/// An alert to send again because a long gap ended its acknowledgement
+/// (docs/alerts/engine-semantics.md §6.5.8).
+/// </summary>
+/// <param name="InstanceId">The excursion's instance that is sent.</param>
+/// <param name="At">When the send was recorded as owed, which the caller sends it at and settles.</param>
+public sealed record OwedRenotification(Guid InstanceId, DateTime At);
 
 /// <summary>
 /// Tracks the state-machine lifecycle of glucose excursions for a single
@@ -90,6 +100,15 @@ public interface IExcursionTracker
     /// <see cref="ExcursionTransitionType.None"/> if the rule had no active excursion.
     /// </returns>
     Task<ExcursionTransition> ForceCloseAsync(Guid alertRuleId, ExcursionCloseReason reason, CancellationToken ct);
+
+    /// <summary>
+    /// Closes any active excursion of a rule that is off, with reason
+    /// <see cref="ExcursionCloseReason.RuleDisabled"/>. A rule turned on again before the close is
+    /// written keeps its excursion.
+    /// </summary>
+    /// <param name="alertRuleId">The rule that was turned off.</param>
+    /// <returns>As <see cref="ForceCloseAsync"/>; <see cref="ExcursionTransitionType.None"/> for a rule that is on.</returns>
+    Task<ExcursionTransition> CloseDisabledAsync(Guid alertRuleId, CancellationToken ct);
 
     /// <summary>
     /// Closes the rule's excursion with reason <see cref="ExcursionCloseReason.Hysteresis"/> when

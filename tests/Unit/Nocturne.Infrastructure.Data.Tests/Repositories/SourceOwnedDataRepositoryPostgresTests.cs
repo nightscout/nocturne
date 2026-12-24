@@ -3,8 +3,10 @@ using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
@@ -13,6 +15,7 @@ using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Mocks;
 using Npgsql;
@@ -111,6 +114,119 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         });
         await db.SaveChangesAsync();
         return tenant;
+    }
+
+    /// <summary>Counts the connections contexts open, each of which writes the session.</summary>
+    private sealed class OpenCount : DbConnectionInterceptor
+    {
+        public int Opened { get; private set; }
+
+        public int Open { get; private set; }
+
+        public override Task ConnectionOpenedAsync(
+            DbConnection connection, ConnectionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            Opened++;
+            Open++;
+            return Task.CompletedTask;
+        }
+
+        public override Task ConnectionClosedAsync(DbConnection connection, ConnectionEndEventData eventData)
+        {
+            Open--;
+            return Task.CompletedTask;
+        }
+    }
+
+    public static TheoryData<string, Func<INocturneDbContextFactory, Task>> ReadsOfSeveralQueries()
+    {
+        var now = DateTime.UtcNow;
+        SourceOwnedDataRepository Sources(INocturneDbContextFactory contexts) =>
+            new(contexts, User(), Mock.Of<IStatusOverrideKeeper>());
+        DeviceEventRepository Events(INocturneDbContextFactory contexts) =>
+            new(contexts, Mock.Of<IDuplicateLinker>(), User(), NullLogger<DeviceEventRepository>.Instance);
+        return new()
+        {
+            { "buckets", c => Sources(c).BucketsAsync(now.AddDays(-1), now, default) },
+            { "writer buckets", c => Sources(c).WriterBucketsAsync(now.AddDays(-1), now, shownOnly: true, default) },
+            { "rows by data source", c => Sources(c).HoldsRowsByDataSourceAsync("nobody", default) },
+            { "rows by handle", c => Sources(c).HoldsRowsAsync("nobody", default) },
+            { "stats", c => Sources(c).StatsBySourceAsync(Source, now, default) },
+            { "latest treatment", c => Sources(c).LatestTreatmentTimestampAsync(Source, default) },
+            { "demo data", c => new DemoDataPurgeRepository(
+                c, TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()).HoldsDataAsync(default) },
+            { "last modified", c => new CollectionLastModifiedReader(c).LastModifiedAsync("treatments", default) },
+            { "latest event by type", c => Events(c).GetLatestByEventTypesAsync([DeviceEventType.SiteChange]) },
+            { "events since", c => Events(c).CountByEventTypesSinceAsync([DeviceEventType.SiteChange], now.AddDays(-30)) },
+            { "latest event as of a time", c => Events(c).GetLatestOfAnyTypeAsync([DeviceEventType.SiteChange], now) },
+        };
+    }
+
+    /// <summary>
+    /// Twelve site changes, then nine events of another kind: enough that the latest site change is found through the
+    /// groups of the later events, in a transaction planned for them.
+    /// </summary>
+    private async Task SeedDeviceEventsAsync(Guid tenant)
+    {
+        await using var db = Context(tenant);
+        var start = DateTime.UtcNow.AddDays(-10);
+        db.DeviceEvents.AddRange(Enumerable.Range(0, 21).Select(i => new DeviceEventEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = $"event-{i}", Timestamp = start.AddHours(i),
+            EventType = i < 12 ? nameof(DeviceEventType.SiteChange) : nameof(DeviceEventType.SensorStart), DataSource = Source,
+        }));
+        await db.SaveChangesAsync();
+    }
+
+    [Theory]
+    [MemberData(nameof(ReadsOfSeveralQueries))]
+    public async Task AReadOfSeveralQueriesOpensOneConnection(string read, Func<INocturneDbContextFactory, Task> run)
+    {
+        var tenant = await SeedTenantAsync();
+        await SeedDeviceEventsAsync(tenant);
+        var opens = new OpenCount();
+        var queries = new QueryCapture();
+
+        await run(new SuppliedContextFactory(() => Context(tenant, opens, queries)));
+
+        queries.Queries.Should().HaveCountGreaterThan(1, "{0} is several queries", read);
+        opens.Opened.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task CountingASourceHoldsAConnectionForItsTablesButNotWhileTheOverrideKeeperReads()
+    {
+        const string device = "openaps://rig";
+        var tenant = await SeedTenantAsync();
+        var start = DateTime.UtcNow.AddHours(-1);
+        await using (var db = Context(tenant))
+        {
+            db.ApsSnapshots.Add(new ApsSnapshotEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = "status-1", DataSource = Source, Device = device,
+                AidAlgorithm = "OpenAps", Timestamp = start,
+            });
+            db.StateSpans.Add(new StateSpanEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = "status-1", Source = device,
+                Category = nameof(StateSpanCategory.Override), State = "Custom", StartTimestamp = start,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var opens = new OpenCount();
+        var atKeeper = (Open: -1, Opened: -1);
+        var keeper = new Mock<IStatusOverrideKeeper>();
+        keeper.Setup(k => k.CountUnheldAsync(
+                It.IsAny<OpenedStatusOverrides>(), It.IsAny<RecordSelector>(), It.IsAny<CancellationToken>()))
+            .Callback(() => atKeeper = (opens.Open, opens.Opened))
+            .ReturnsAsync(1);
+
+        await new SourceOwnedDataRepository(new SuppliedContextFactory(() => Context(tenant, opens)), User(), keeper.Object)
+            .CountsBySourceAsync(Source, CancellationToken.None);
+
+        atKeeper.Open.Should().Be(0);
+        opens.Opened.Should().Be(atKeeper.Opened + 1);
     }
 
     [Fact]
@@ -445,8 +561,44 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         (await repository.LatestTreatmentTimestampAsync("nobody", CancellationToken.None)).Should().BeNull();
     }
 
+    [Fact]
+    public async Task ASourceHasStatsWhenEitherHandleOfALiveRowOfTheTenantNamesIt()
+    {
+        var tenant = await InsertTenantAsync();
+        var other = await InsertTenantAsync();
+        var now = DateTime.UtcNow;
+        await using (var db = Context(tenant))
+        {
+            db.Boluses.Add(new BolusEntity { Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = "by-source", DataSource = "by-source", Timestamp = now, Insulin = 1 });
+            db.Boluses.Add(new BolusEntity { Id = Guid.CreateVersion7(), TenantId = tenant, LegacyId = "deleted", DataSource = "deleted", Timestamp = now, Insulin = 1, DeletedAt = now });
+            db.SensorGlucose.Add(new SensorGlucoseEntity { Id = Guid.CreateVersion7(), TenantId = tenant, DataSource = "relay", Device = "by-device", Timestamp = now, Mgdl = 100 });
+            db.StateSpans.Add(new StateSpanEntity { Id = Guid.CreateVersion7(), TenantId = tenant, Source = "by-span", Category = "PumpMode", State = "Automatic", StartTimestamp = now });
+            db.HeartRates.Add(new HeartRateEntity { Id = Guid.CreateVersion7(), TenantId = tenant, DataSource = "uncounted", Timestamp = now, Bpm = 60 });
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = Context(other))
+        {
+            db.Boluses.Add(new BolusEntity { Id = Guid.CreateVersion7(), TenantId = other, LegacyId = "elsewhere", DataSource = "elsewhere", Timestamp = now, Insulin = 1 });
+            await db.SaveChangesAsync();
+        }
+
+        string[] asked = ["by-source", "by-device", "by-span", "deleted", "uncounted", "elsewhere", "nobody"];
+        var repository = Repository(tenant);
+
+        (await repository.SourcesWithStatsAsync(asked, CancellationToken.None))
+            .Should().BeEquivalentTo("by-source", "by-device", "by-span");
+        foreach (var source in asked)
+        {
+            var stats = await repository.StatsBySourceAsync(source, now.AddHours(-24), CancellationToken.None);
+            stats.Any(s => s.Count > 0).Should().Be(source.StartsWith("by-", StringComparison.Ordinal), source);
+        }
+
+        (await repository.SourcesWithStatsAsync([], CancellationToken.None)).Should().BeEmpty();
+    }
+
     /// <summary>
-    /// Rows of <c>boluses</c> and <c>sensor_glucose</c> whose handles <paramref name="handles"/> picks, then
+    /// Rows of <c>boluses</c>, <c>sensor_glucose</c> and <c>state_spans</c> whose handles <paramref name="handles"/> picks, then
     /// an ANALYZE so the planner sizes them from real statistics.
     /// </summary>
     private async Task SeedBulkAsync(Guid tenant, int count, Func<int, (string? DataSource, string Device)> handles)
@@ -467,6 +619,11 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
                     Id = Guid.CreateVersion7(), TenantId = tenant, DataSource = dataSource, Device = device,
                     Timestamp = now.AddMinutes(-i), Mgdl = 100,
                 });
+                db.StateSpans.Add(new StateSpanEntity
+                {
+                    Id = Guid.CreateVersion7(), TenantId = tenant, Source = dataSource ?? device,
+                    Category = "PumpMode", State = "Automatic", StartTimestamp = now.AddMinutes(-i),
+                });
             }
 
             await db.SaveChangesAsync();
@@ -474,7 +631,7 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
 
         await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
         await conn.OpenAsync();
-        await using var analyze = new NpgsqlCommand("ANALYZE boluses, sensor_glucose", conn);
+        await using var analyze = new NpgsqlCommand("ANALYZE boluses, sensor_glucose, state_spans", conn);
         await analyze.ExecuteNonQueryAsync();
     }
 
@@ -531,6 +688,7 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
 
         foreach (var source in sources)
         {
+            await repository.SourcesWithStatsAsync([source, "nobody-else"], CancellationToken.None);
             await repository.StatsBySourceAsync(source, DateTime.UtcNow.AddHours(-24), CancellationToken.None);
             await repository.LatestTreatmentTimestampAsync(source, CancellationToken.None);
             await repository.OldestTreatmentTimestampAsync(source, CancellationToken.None);
@@ -549,7 +707,8 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
             var plan = (string)(await explain.ExecuteScalarAsync())!;
 
             ScansOf(JsonNode.Parse(plan)![0]!["Plan"]!)
-                .Where(scan => (string)scan["Relation Name"]! is "boluses" or "sensor_glucose")
+                .Where(scan => (string)scan["Relation Name"]! is "boluses" or "sensor_glucose"
+                    || (string)scan["Relation Name"]! is "state_spans" && sql.Contains("unnest("))
                 .Should().OnlyContain(scan => BoundBySource(scan),
                     "a read of a table with statistics is a range of an index on its source handles, not of the tenant's rows:\n{0}\n{1}",
                     sql, plan);
@@ -561,11 +720,12 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         (node["Relation Name"] is null ? [] : new[] { node })
             .Concat(node["Plans"]?.AsArray().SelectMany(child => ScansOf(child!)) ?? []);
 
-    /// <summary>Whether a scan reads only rows an index condition on a source handle bounds.</summary>
+    /// <summary>Whether a scan reads only rows an index condition on the tenant and a source handle bounds.</summary>
     private static bool BoundBySource(JsonNode node) => (string)node["Node Type"]! switch
     {
         "Index Scan" or "Index Only Scan" or "Bitmap Index Scan" =>
-            node["Index Cond"]?.GetValue<string>() is { } cond && (cond.Contains("source") || cond.Contains("device")),
+            node["Index Cond"]?.GetValue<string>() is { } cond && cond.Contains("tenant_id")
+                && (cond.Contains("source") || cond.Contains("device")),
         "BitmapAnd" => node["Plans"]!.AsArray().Any(child => BoundBySource(child!)),
         "BitmapOr" => node["Plans"]!.AsArray().All(child => BoundBySource(child!)),
         "Bitmap Heap Scan" => BoundBySource(node["Plans"]![0]!),

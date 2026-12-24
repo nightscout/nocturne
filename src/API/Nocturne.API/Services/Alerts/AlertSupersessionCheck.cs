@@ -13,13 +13,14 @@ namespace Nocturne.API.Services.Alerts;
 /// Asks the engine whether each open alert that can be silent is silent now, and acts on its answer
 /// (docs/alerts/engine-semantics.md §6.5.6). A silence that began is stored, the alert's pending chat
 /// deliveries expire and its alarm clears. A silence that ended is cleared, and re-notified at once
-/// when the engine says so (<see cref="AlertRenotifier"/>).
+/// when the engine says so (<see cref="AlertRenotifier"/>). An alert that is not silent only because the
+/// rule that would silence it reaches nobody has that recorded on its timeline.
 /// </summary>
 /// <remarks>
 /// The open set can change only when an excursion opens or closes, and a release in hysteresis waits
 /// for the excursion to resume, so the opened handler, an evaluation pass that closed or resumed an
 /// excursion and a retired rule run the check, and every sweep runs it last, for a check a run did not
-/// finish and for a relation an edit changed. Each write holds only while its row is as the engine read it, so
+/// finish, for a relation an edit changed and for a channel that stopped or works again. Each write holds only while its row is as the engine read it, so
 /// overlapping checks act once. A failure is logged and left to the next check.
 /// </remarks>
 public interface IAlertSupersessionCheck
@@ -29,6 +30,7 @@ public interface IAlertSupersessionCheck
 
 internal sealed class AlertSupersessionCheck(
     IAlertRepository repository,
+    IAlertSupersessionReader reader,
     ExcursionLifecycle lifecycle,
     AlertRenotifier renotifier,
     IExcursionResolutionHandler resolutionHandler,
@@ -45,11 +47,22 @@ internal sealed class AlertSupersessionCheck(
     {
         try
         {
-            var supersession = await repository.GetSupersessionAsync(ct);
+            var supersession = await reader.ReadAsync(ct);
             var candidates = await repository.GetSupersessionCandidatesAsync(supersession.Superseded, ct);
             var wire = RustEnvelopeMapper.BuildSupersession(supersession)!;
+            var wereAllReached = supersession.Unreachable.Overlaps(supersession.Open)
+                ? RustEnvelopeMapper.BuildSupersession(supersession with { Unreachable = new HashSet<Guid>() })
+                : null;
+            var notSilent = new List<SupersessionCandidate>();
             foreach (var candidate in candidates)
-                await ActAsync(candidate, wire, ct);
+            {
+                if (await ActAsync(candidate, wire, ct) is null)
+                    notSilent.Add(candidate);
+            }
+            if (wereAllReached is null)
+                return;
+            foreach (var candidate in notSilent)
+                await RecordUnheardAsync(candidate, wereAllReached, ct);
         }
         catch (Exception ex) when (StoreFailure.Is(ex) || ex is RustAlertEngineException)
         {
@@ -58,7 +71,25 @@ internal sealed class AlertSupersessionCheck(
         }
     }
 
-    private async Task ActAsync(SupersessionCandidate alert, RustSupersession supersession, CancellationToken ct)
+    /// <summary>
+    /// Records why <paramref name="alert"/>, which no rule silences, is not silent, when a rule would silence
+    /// it if every channel reached somebody. The engine names that rule.
+    /// </summary>
+    private async Task RecordUnheardAsync(SupersessionCandidate alert, RustSupersession wereAllReached, CancellationToken ct)
+    {
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var answer = lifecycle.Ask(
+            ExcursionLifecycle.Tracker(
+                open: true, alert.HysteresisStartedAt, alert.AcknowledgedAt, alert.SnoozedUntil, alert.SnoozeCount, now),
+            new RustLifecycleAction { Type = RustLifecycleActionType.Supersession, Supersession = wereAllReached },
+            now,
+            alert.AlertRuleId);
+        if (answer.SupersededBy is { } unheard)
+            await repository.RecordUnheardSupersederAsync(alert.ExcursionId, unheard, now, ct);
+    }
+
+    /// <returns>The open rule that silences the alert now, or null when none does.</returns>
+    private async Task<Guid?> ActAsync(SupersessionCandidate alert, RustSupersession supersession, CancellationToken ct)
     {
         var now = timeProvider.GetUtcNow().UtcDateTime;
         var response = lifecycle.ActUnderStoredPolicy(
@@ -78,14 +109,15 @@ internal sealed class AlertSupersessionCheck(
         switch (response.Transition!.Type)
         {
             case RustLifecycleOutcome.Silenced:
-                if (await repository.SilenceExcursionAsync(alert.ExcursionId, now, ct))
+                if (await repository.SilenceExcursionAsync(
+                        alert.ExcursionId, new ExcursionSilence(now, response.SupersededBy), ct))
                     await SilencedAsync(alert, ct);
                 break;
 
             case RustLifecycleOutcome.SilenceEnded:
                 if (await repository.EndSilenceAsync(
-                        alert.ExcursionId, alert.SilencedAt!.Value, alert.HysteresisStartedAt, renotifyAt: null, level: 0,
-                        renotifyFrom: null, ct)
+                        alert.ExcursionId, alert.SilencedAt!.Value, now, alert.HysteresisStartedAt, renotifyAt: null, level: 0,
+                        renotifyFrom: null, mutedBy: null, ct)
                     != QuietEnd.Lost)
                     await BroadcastAsync("alert_released", alert);
                 break;
@@ -94,6 +126,7 @@ internal sealed class AlertSupersessionCheck(
                 await ReleaseAsync(alert, response.Transition.Level, response.Tracker?.RenotifyFrom, now, ct);
                 break;
         }
+        return response.SupersededBy;
     }
 
     private async Task SilencedAsync(SupersessionCandidate alert, CancellationToken ct)
@@ -122,16 +155,16 @@ internal sealed class AlertSupersessionCheck(
             || rule.Unreadable != AlertRuleUnreadableValues.None)
         {
             if (await repository.EndSilenceAsync(
-                    alert.ExcursionId, silencedSince, alert.HysteresisStartedAt, renotifyAt: null, level: 0,
-                    renotifyFrom: null, ct) != QuietEnd.Lost)
+                    alert.ExcursionId, silencedSince, now, alert.HysteresisStartedAt, renotifyAt: null, level: 0,
+                    renotifyFrom: null, mutedBy: null, ct) != QuietEnd.Lost)
                 await BroadcastAsync("alert_released", alert);
             return;
         }
 
         var sent = await renotifier.RenotifyAsync(
             rule.Rule, alert.ExcursionId, instanceId, now,
-            renotifyAt => repository.EndSilenceAsync(
-                alert.ExcursionId, silencedSince, alert.HysteresisStartedAt, renotifyAt, level, renotifyFrom, ct),
+            (renotifyAt, mutedBy) => repository.EndSilenceAsync(
+                alert.ExcursionId, silencedSince, now, alert.HysteresisStartedAt, renotifyAt, level, renotifyFrom, mutedBy, ct),
             ct);
         await BroadcastAsync("alert_released", alert);
         if (sent == Renotification.EndedWhileSending)

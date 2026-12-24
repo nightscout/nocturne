@@ -1,4 +1,5 @@
 using System.Data;
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
@@ -101,6 +102,21 @@ public class TakeUnclaimedIdentityCommitPostgresTests(TakeUnclaimedIdentityCommi
             .TakeUnclaimedOidcIdentityAsync(scene.Identity, scene.Taker, null, Ct);
 
         levels.Started.Should().HaveCount(2).And.OnlyContain(level => level == IsolationLevel.Serializable);
+    }
+
+    private sealed class RecordedIsolationLevels : DbTransactionInterceptor
+    {
+        public List<IsolationLevel> Started { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(
+            DbConnection connection,
+            TransactionStartingEventData eventData,
+            InterceptionResult<DbTransaction> result,
+            CancellationToken cancellationToken = default)
+        {
+            Started.Add(eventData.IsolationLevel);
+            return base.TransactionStartingAsync(connection, eventData, result, cancellationToken);
+        }
     }
 
     [Fact]

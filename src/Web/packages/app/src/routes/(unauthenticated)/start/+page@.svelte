@@ -167,7 +167,7 @@
       });
 
       const issuedCodes = result.recoveryCodes ?? [];
-      if (!(await validateSession(result.accessToken, issuedCodes))) {
+      if ((await validateSession(result.accessToken, issuedCodes)) === "refused") {
         accountError = signInFailedError();
         return;
       }
@@ -303,12 +303,10 @@
             class="flex items-center justify-between gap-2.5 border-b px-4 py-3.5 @xl/card:px-7 @xl/card:py-5"
           >
             <span class="flex items-center gap-3 text-xs text-muted-foreground">
-              <span class="font-mono uppercase tracking-wide"
-                >Step {String(stepIndex + 1).padStart(2, "0")} / {String(STEPS.length).padStart(
-                  2,
-                  "0"
-                )}</span
-              >
+              <span class="font-mono uppercase tracking-wide">
+                Step {String(stepIndex + 1).padStart(2, "0")} /
+                {String(STEPS.length).padStart(2, "0")}
+              </span>
               <span aria-hidden="true">·</span>
               <span>{current.label}</span>
             </span>
@@ -327,9 +325,9 @@
             {#if step === "welcome"}
               <div class="flex flex-col items-center gap-4 text-center">
                 {#if info.invite?.invitedByName}
-                  <span class="rounded-full border px-3 py-1 text-sm text-muted-foreground"
-                    >{info.invite.invitedByName} invited you</span
-                  >
+                  <span class="rounded-full border px-3 py-1 text-sm text-muted-foreground">
+                    {info.invite.invitedByName} invited you
+                  </span>
                 {/if}
                 <h1
                   class="max-w-[16ch] font-brand text-3xl font-hairline leading-tight tracking-tight text-balance @lg:text-5xl"
@@ -427,12 +425,18 @@
                 <h1
                   class="font-brand text-3xl font-hairline leading-tight tracking-tight @lg:text-5xl"
                 >
-                  {#if signedIn}Make your <em class="not-italic font-normal">site</em>.{:else}Make
-                    your <em class="not-italic font-normal">passkey</em>.{/if}
+                  {#if signedIn}
+                    Make your <em class="not-italic font-normal">site</em>.
+                  {:else}
+                    Make your <em class="not-italic font-normal">passkey</em>.
+                  {/if}
                 </h1>
                 <p class="max-w-prose text-base text-muted-foreground">
-                  {#if signedIn}You will own the new site.{:else}Your device keeps the passkey. You
-                    use it each time you sign in to your site.{/if}
+                  {#if signedIn}
+                    You will own the new site.
+                  {:else}
+                    Your device keeps the passkey. You use it each time you sign in to your site.
+                  {/if}
                 </p>
                 <span
                   class="inline-flex items-center gap-2 rounded-full bg-muted px-3 py-1.5 font-mono text-xs"
@@ -455,9 +459,9 @@
                   {/if}
                   <Button
                     size="lg"
-                    disabled={isWorking ||
-                      needsPasskey ||
-                      availability.current.state !== "available"}
+                    disabled={
+                      isWorking || needsPasskey || availability.current.state !== "available"
+                    }
                     onclick={createAsSignedIn}
                   >
                     {#if isWorking}<Loader2 class="h-4 w-4 animate-spin" />{/if}
@@ -528,9 +532,9 @@
               >
                 <div class="flex flex-col gap-3 p-6">
                   <span class="text-xs text-muted-foreground">Your site address</span>
-                  <span class="font-brand text-2xl font-light tracking-tight break-all"
-                    >{siteAddress}</span
-                  >
+                  <span class="font-brand text-2xl font-light tracking-tight break-all">
+                    {siteAddress}
+                  </span>
                   <div><CopyButton text={siteAddress} label="Copy your site address" /></div>
                   <ul class="mt-1 grid gap-2 text-sm">
                     <li class="flex gap-2.5">
@@ -570,8 +574,9 @@
             >
               <div>
                 {#if canGoBack}
-                  <Button variant="outline" onclick={back}><ArrowLeft class="h-4 w-4" />Back</Button
-                  >
+                  <Button variant="outline" onclick={back}>
+                    <ArrowLeft class="h-4 w-4" />Back
+                  </Button>
                 {/if}
               </div>
               <Button onclick={next} disabled={!canGoNext}>
@@ -581,9 +586,9 @@
             </div>
           {:else if step === "account" && canGoBack}
             <div class="border-t px-4 py-3.5 @xl/card:px-7 @4xl/wizard:bg-muted/40">
-              <Button variant="outline" onclick={back}
-                ><ArrowLeft class="h-4 w-4" />Change the address</Button
-              >
+              <Button variant="outline" onclick={back}>
+                <ArrowLeft class="h-4 w-4" />Change the address
+              </Button>
             </div>
           {/if}
         </section>

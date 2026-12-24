@@ -96,6 +96,49 @@ public class StateSpanLegacyKeyIntegrationTests(ApiIntegrationTestFixture fixtur
     }
 
     [Fact]
+    public async Task A_v4_create_of_a_data_exclusion_with_no_end_is_refused_and_writes_nothing()
+    {
+        var key = $"exclusion_{Guid.CreateVersion7():N}";
+
+        var response = await AuthenticatedClient.PostAsJsonAsync("/api/v4/state-spans", new
+        {
+            category = nameof(StateSpanCategory.DataExclusion),
+            state = nameof(DataExclusionState.SensorError),
+            startMills = new DateTimeOffset(Start).ToUnixTimeMilliseconds(),
+            originalId = key,
+        });
+
+        await ShouldBeRefusedWithoutEndAsync(response);
+        (await LiveRowsAsync(key)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_v4_update_of_the_category_alone_that_makes_an_open_span_a_data_exclusion_is_refused_and_writes_nothing()
+    {
+        var key = $"exclusion_{Guid.CreateVersion7():N}";
+        var open = Span(key, Start.AddDays(-Random.Shared.Next(30, 300)));
+        open.EndTimestamp = null;
+        await PublishAsync(DataSources.TConnectSyncConnector, open);
+
+        var response = await AuthenticatedClient.PutAsJsonAsync($"/api/v4/state-spans/{key}", new
+        {
+            category = nameof(StateSpanCategory.DataExclusion),
+        });
+
+        await ShouldBeRefusedWithoutEndAsync(response);
+        (await KeyedAsync(key)).Should().ContainSingle("it is still an exercise").Which.EndTimestamp.Should().BeNull();
+        (await AuthenticatedClient.DeleteAsync($"/api/v4/state-spans/{key}")).EnsureSuccessStatusCode();
+    }
+
+    private static async Task ShouldBeRefusedWithoutEndAsync(HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        using var problem = JsonDocument.Parse(body);
+        problem.RootElement.GetProperty("code").GetString().Should().Be("state_span_data_exclusion_without_end");
+    }
+
+    [Fact]
     public async Task A_local_connectors_span_and_its_mirrored_copy_are_two_rows_grouped_as_duplicates()
     {
         var key = $"tandem_usermode_{Guid.CreateVersion7():N}";
@@ -201,7 +244,7 @@ public class StateSpanLegacyKeyIntegrationTests(ApiIntegrationTestFixture fixtur
 
     private Task<IReadOnlyList<StateSpan>> KeyedAsync(string key) =>
         WithTenantScopeAsync(services => services.GetRequiredService<IMetadataPublisher>()
-            .GetStateSpansKeyedAsync(StateSpanCategory.Exercise, [key]));
+            .GetStateSpansKeyedAsync([key]));
 
     private async Task InsertAsync(string key, string source, DateTime start)
     {

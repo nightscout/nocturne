@@ -48,6 +48,7 @@ namespace Nocturne.API.Controllers.V4.Monitoring;
 [ApiController]
 [Tags("Monitoring")]
 [Route("api/v4/notifications")]
+[SendsTreatmentsUpstream]
 public class NotificationsController : ControllerBase
 {
     private readonly IInAppNotificationService _notificationService;
@@ -322,7 +323,6 @@ public class NotificationsController : ControllerBase
 
     /// <inheritdoc cref="IInAppNotificationService.ArchiveNotificationAsync"/>
     [HttpDelete("{id:guid}")]
-    [RemoteCommand]
     [Authorize]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]

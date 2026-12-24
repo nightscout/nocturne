@@ -83,10 +83,12 @@
     type="text"
     value={clockName}
     oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-      onNameChange(e.currentTarget.value)}
+      onNameChange(e.currentTarget.value)
+    }
     variant="title"
     class="max-w-[200px] text-center @max-xl:order-last @max-xl:max-w-none @max-xl:basis-full"
     placeholder="Clock name"
+    aria-label="Clock name"
   />
   <div class="flex gap-2">
     <Button
@@ -95,6 +97,7 @@
       onclick={onUndo}
       disabled={!canUndo}
       title="Undo ({modifier.label}+Z)"
+      aria-label="Undo"
     >
       <Undo2 class="size-4" />
     </Button>
@@ -104,6 +107,7 @@
       onclick={onRedo}
       disabled={!canRedo}
       title="Redo ({modifier.label}+Shift+Z)"
+      aria-label="Redo"
     >
       <Redo2 class="size-4" />
     </Button>
@@ -141,7 +145,11 @@
     </Button>
   </div>
   <!-- Always present, so the message is announced when it fills; it holds the message only. -->
-  <span role="status" class={manualLink ? "basis-full text-sm text-muted-foreground" : "sr-only"}>
+  <span
+    role="status"
+    data-testid="clock-link-status"
+    class={manualLink ? "basis-full text-sm text-muted-foreground" : "sr-only"}
+  >
     {#if manualLink}The browser did not copy the link. Copy it from here:{/if}
   </span>
   {#if manualLink}

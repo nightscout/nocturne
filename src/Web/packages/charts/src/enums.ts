@@ -7,8 +7,11 @@ export const BasalDeliveryOrigin = {
   Algorithm: "Algorithm",
   Scheduled: "Scheduled",
   Manual: "Manual",
+  ExtendedBolus: "ExtendedBolus",
   Suspended: "Suspended",
   Inferred: "Inferred",
+  /** No rate is known: a gap in the basal series, not a delivery. */
+  Unknown: "Unknown",
 } as const;
 export type BasalDeliveryOrigin = (typeof BasalDeliveryOrigin)[keyof typeof BasalDeliveryOrigin];
 
@@ -110,6 +113,7 @@ export const StateSpanCategory = {
   DataExclusion: "DataExclusion",
   TemporaryTarget: "TemporaryTarget",
   Motion: "Motion",
+  LoopSuspension: "LoopSuspension",
 } as const;
 export type StateSpanCategory = (typeof StateSpanCategory)[keyof typeof StateSpanCategory];
 
@@ -202,7 +206,9 @@ export const CHART_COLORS = [
   "insulin-bolus",
   "insulin-basal",
   "insulin-temp-basal",
+  "insulin-extended-bolus",
   "insulin-scheduled-basal",
+  "insulin-basal-unknown",
   "carbs",
   "pump-mode-automatic",
   "pump-mode-limited",

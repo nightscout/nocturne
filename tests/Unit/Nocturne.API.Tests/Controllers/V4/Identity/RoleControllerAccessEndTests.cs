@@ -54,7 +54,10 @@ public sealed class RoleControllerAccessEndTests : IDisposable
     public RoleControllerAccessEndTests()
     {
         _dbContext.TenantId = _tenantId;
-        _dbContext.Tenants.Add(new TenantEntity { Id = _tenantId, Slug = "test", DisplayName = "Test Tenant" });
+        _dbContext.Tenants.Add(new TenantEntity
+        {
+            Id = _tenantId, Slug = "test", DisplayName = "Test Tenant", ShareToken = "link-on",
+        });
 
         foreach (var (id, slug) in new[]
         {
@@ -398,6 +401,13 @@ public sealed class RoleControllerAccessEndTests : IDisposable
     private RoleController BuildLimitedController() =>
         BuildMixedController(new GrantCeiling(new HashSet<string> { Scope.RolesManage, Scope.GlucoseRead }, null, HistoryClamped: true));
 
+    private async Task TurnLinkOffAsync()
+    {
+        (await _dbContext.Tenants.SingleAsync(t => t.Id == _tenantId)).ShareToken = null;
+        await _dbContext.SaveChangesAsync();
+        _dbContext.ChangeTracker.Clear();
+    }
+
     private async Task LimitShorterMemberAsync()
     {
         var member = await _dbContext.TenantMembers.SingleAsync(
@@ -429,12 +439,16 @@ public sealed class RoleControllerAccessEndTests : IDisposable
     [InlineData("delete", "limited-member")]
     [InlineData("update", "limited-invite")]
     [InlineData("delete", "limited-invite")]
+    [InlineData("update", "public-link-off")]
+    [InlineData("delete", "public-link-off")]
     [InlineData("update", "nobody")]
     [InlineData("delete", "nobody")]
     public async Task ChangingARole_byACallerLimitedTo24Hours_isAllowedWhenOnlyLimitedAccessUsesIt(string action, string held)
     {
         await LimitShorterMemberAsync();
-        var roleId = held switch { "limited-member" => _heldByShorterMember, "limited-invite" => _invitedWithin, _ => _heldByNobody };
+        if (held == "public-link-off")
+            await TurnLinkOffAsync();
+        var roleId = held switch { "public-link-off" => _heldByPublic, "limited-member" => _heldByShorterMember, "limited-invite" => _invitedWithin, _ => _heldByNobody };
         var before = await RoleStateAsync(roleId);
 
         var result = await ChangeAsync(BuildLimitedController(), action, roleId, PublicAccess());
@@ -454,6 +468,10 @@ public sealed class RoleControllerAccessEndTests : IDisposable
         var limited = await ReadAsync(BuildLimitedController());
         limited.Where(r => r.HeldWithFullHistory).Select(r => r.Id).Should().BeEquivalentTo([_heldByLongerMember, _heldByPublic]);
         limited.Where(r => r.InvitedWithFullHistory).Select(r => r.Id).Should().BeEquivalentTo([_invitedPast]);
+
+        await TurnLinkOffAsync();
+        (await ReadAsync(BuildLimitedController())).Where(r => r.HeldWithFullHistory).Select(r => r.Id)
+            .Should().Equal(_heldByLongerMember);
 
         foreach (var unmarked in new[] { BuildController(null), BuildMixedController(null) })
             (await ReadAsync(unmarked)).Should().OnlyContain(r => !r.HeldWithFullHistory && !r.InvitedWithFullHistory);

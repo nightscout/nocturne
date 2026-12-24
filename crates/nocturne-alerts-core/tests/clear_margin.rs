@@ -690,6 +690,13 @@ fn a_margin_under_sustained_is_invalid() {
         ),
         reason("sustained[0].sustained[0].threshold")
     );
+    assert_eq!(
+        issues(
+            ConditionKind::Sustained,
+            &under(node("eventual_glucose", low_with_margin()))
+        ),
+        reason("sustained[0].eventual_glucose")
+    );
     let zero = node(
         "threshold",
         json!({ "operator": "<", "value": 70, "clear_margin": 0 }),
@@ -709,6 +716,74 @@ fn a_margin_under_sustained_is_invalid() {
     assert!(r.parse_body().is_ok());
     assert!(
         nocturne_alerts_core::engine::parse_auto_resolve(r.auto_resolve_params.as_ref()).is_none()
+    );
+}
+
+/// Every problem is reported at once, so correcting one never uncovers a margin
+/// that was already refused (engine-semantics.md §1.4).
+#[test]
+fn a_margin_under_sustained_is_reported_whatever_else_is_wrong() {
+    let under = |minutes: i64, conditions: Value| {
+        json!({ "minutes": minutes, "child": node(
+            "composite",
+            json!({ "operator": "and", "conditions": conditions }),
+        ) })
+    };
+    let low = node("threshold", low_with_margin());
+    let margin = Some("clear_margin");
+    let refused = |i: usize| {
+        (
+            format!("sustained[0].composite[{i}].threshold"),
+            "margin_under_sustained",
+            margin,
+        )
+    };
+
+    let equal = node(
+        "threshold",
+        json!({ "operator": "==", "value": 100, "clear_margin": 5 }),
+    );
+    assert_eq!(
+        issues(
+            ConditionKind::Sustained,
+            &under(10, json!([equal, low.clone()]))
+        ),
+        vec![
+            refused(0),
+            (
+                "sustained[0].composite[0].threshold".to_owned(),
+                "margin_on_equality",
+                margin
+            ),
+            refused(1),
+        ]
+    );
+    let no_operator = node("threshold", json!({ "value": 70, "clear_margin": 5 }));
+    assert_eq!(
+        issues(
+            ConditionKind::Sustained,
+            &under(10, json!([no_operator, low.clone()]))
+        ),
+        vec![
+            (
+                "sustained[0].composite[0].threshold".to_owned(),
+                "field_missing",
+                Some("operator")
+            ),
+            refused(0),
+            refused(1),
+        ]
+    );
+    assert_eq!(
+        issues(ConditionKind::Sustained, &under(0, json!([low]))),
+        vec![
+            (
+                "sustained".to_owned(),
+                "minutes_not_positive",
+                Some("minutes")
+            ),
+            refused(0),
+        ]
     );
 }
 

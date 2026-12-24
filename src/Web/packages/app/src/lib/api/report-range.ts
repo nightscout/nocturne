@@ -10,8 +10,15 @@ import { z } from "zod";
 import { error } from "@sveltejs/kit";
 import { getRequestEvent } from "$app/server";
 import { getLocalDayBoundariesUtc } from "#lib/utils/timezone.js";
-import { dayCount, daysBetween, resolveDayRange } from "#lib/utils/date-range.js";
+import {
+  dayCount,
+  daysBetween,
+  exceedsDaySpan,
+  MAX_RANGE_DAYS,
+  resolveDayRange,
+} from "#lib/utils/date-range.js";
 import { resolvePatientTimeZone } from "#lib/server/patient-timezone.js";
+import { dateRangeTooLong, invalidDate } from "#lib/api/remote-messages.svelte.js";
 
 /**
  * Input schema for date range queries. Uses nullish() to accept both null and undefined, matching
@@ -70,11 +77,15 @@ export async function resolveReportRange(
   const timeZone = await getPatientTimeZone();
   const { from, to } = resolveDayRange(input, defaultDays, timeZone ?? "UTC");
 
+  if (exceedsDaySpan(from, to, MAX_RANGE_DAYS)) {
+    throw error(400, dateRangeTooLong());
+  }
+
   const { start: startDate } = getLocalDayBoundariesUtc(from, timeZone);
   const { end: endDate } = getLocalDayBoundariesUtc(to, timeZone);
 
   if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
-    throw error(400, "Invalid date parameters provided");
+    throw error(400, invalidDate());
   }
 
   return {

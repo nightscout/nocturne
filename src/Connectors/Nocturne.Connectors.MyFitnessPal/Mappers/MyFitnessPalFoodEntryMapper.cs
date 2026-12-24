@@ -22,6 +22,10 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
     ///     Entry id to meal name, from <see cref="MyFitnessPalMealAttributor"/>. Entries missing
     ///     from it are imported without a meal name.
     /// </param>
+    /// <param name="storedMealNames">
+    ///     Entry id to stored meal name, which an entry missing from <paramref name="mealNames"/> and
+    ///     reported without a time takes its hour from (<see cref="ConnectorFoodEntryImport.StoredMealName"/>).
+    /// </param>
     /// <param name="withoutCarbs">Takes the ids of the entries in the window that have no carbs value.</param>
     public List<ConnectorFoodEntryImport> Map(
         IEnumerable<MfpFoodDiaryEntryNode> entries,
@@ -29,6 +33,7 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
         DateTimeOffset from,
         DateTimeOffset to,
         IReadOnlyDictionary<string, string>? mealNames = null,
+        IReadOnlyDictionary<string, string>? storedMealNames = null,
         ICollection<string>? withoutCarbs = null)
     {
         var imports = new List<ConnectorFoodEntryImport>();
@@ -42,12 +47,11 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
             }
 
             var mealName = mealNames?.GetValueOrDefault(entry.Id);
-            var (consumedAt, isTimeInferred) = ResolveConsumedAt(entry, date, mealName, clock);
+            var storedMealName = mealName is null ? storedMealNames?.GetValueOrDefault(entry.Id) : null;
+            var (consumedAt, isTimeInferred) = ResolveConsumedAt(entry, date, mealName ?? storedMealName, clock);
             if (consumedAt < from || consumedAt > to)
                 continue;
 
-            // consumedNutrientSet is already scaled to the logged quantity; the food's own
-            // nutrientSet is per serving.
             var nutrition = entry.ConsumedNutrientSet;
             var food = entry.Food;
 
@@ -65,32 +69,101 @@ public class MyFitnessPalFoodEntryMapper(ILogger logger)
                 ConsumedAt = consumedAt,
                 LoggedAt = TryParseTimestamp(entry.LoggedAt),
                 MealName = mealName,
+                StoredMealName = isTimeInferred ? storedMealName : null,
                 Carbs = carbs,
                 Protein = nutrition.Protein ?? 0,
                 Fat = nutrition.Fat ?? 0,
                 Energy = ToKilojoules(nutrition.Calories),
-                Servings = entry.Quantity,
+                Servings = PortionsEaten(entry),
                 ServingDescription = FormatServingDescription(entry.ServingSize, entry.Quantity),
                 IsTimeInferred = isTimeInferred,
-                Food = food?.NutrientSet?.Carbs is { } servingCarbs
-                    ? new ConnectorFoodImport
-                    {
-                        ExternalId = food.Id,
-                        Name = food.Description ?? string.Empty,
-                        BrandName = food.Brand,
-                        Carbs = servingCarbs,
-                        Protein = food.NutrientSet.Protein ?? 0,
-                        Fat = food.NutrientSet.Fat ?? 0,
-                        Energy = ToKilojoules(food.NutrientSet.Calories),
-                        Portion = entry.ServingSize?.Amount ?? 1,
-                        Unit = entry.ServingSize?.Unit,
-                    }
-                    : null,
+                Food = MapFood(entry),
             });
         }
 
         return imports;
     }
+
+    /// <summary>
+    ///     The catalogue food of an entry, with its nutrients and the serving they are for, or null when
+    ///     the entry does not tell which serving that is.
+    /// </summary>
+    /// <remarks>
+    ///     A food has one nutrient set and several serving sizes, and a serving size's
+    ///     <see cref="MfpServingSize.NutritionMultiplier"/> says how many times that set it holds, so the set is
+    ///     for the serving with multiplier 1. The food is stored with that serving whatever serving was logged:
+    ///     the food lines of earlier meals count in portions of the food, so a portion that followed the latest
+    ///     entry would change what they mean.
+    /// </remarks>
+    private ConnectorFoodImport? MapFood(MfpFoodDiaryEntryNode entry)
+    {
+        if (entry.Food is not { NutrientSet: { Carbs: { } carbs } nutrients } food)
+            return null;
+
+        if (BaseServing(entry.ServingSize, food.ServingSizes) is not { } serving || ContradictsMultiplier(entry))
+        {
+            _logger.LogWarning("Stored no food for MFP entry {EntryId}: the serving its nutrients are for is not known", entry.Id);
+            return null;
+        }
+
+        return new ConnectorFoodImport
+        {
+            ExternalId = food.Id,
+            Name = food.Description ?? string.Empty,
+            BrandName = food.Brand,
+            Carbs = carbs,
+            Protein = nutrients.Protein ?? 0,
+            Fat = nutrients.Fat ?? 0,
+            Energy = ToKilojoules(nutrients.Calories),
+            Portion = serving.Amount,
+            Unit = serving.Unit,
+        };
+    }
+
+    /// <summary>
+    ///     The serving with multiplier 1: the logged one, else the first the food lists, else the logged one
+    ///     scaled down to it. An entry logged in no serving size is in the food's own serving, which then has no
+    ///     size to name. Null when a logged one has no amount, unit or multiplier and the food lists none to use.
+    /// </summary>
+    private static (decimal Amount, string Unit)? BaseServing(MfpServingSize? logged, List<MfpServingSize>? listed)
+    {
+        MfpServingSize?[] candidates = [logged, .. listed ?? []];
+        var serving = candidates.FirstOrDefault(s => IsUsable(s) && s!.NutritionMultiplier == 1)
+                      ?? (IsUsable(logged) ? logged : null);
+        if (serving is not null)
+            return (serving.Amount / serving.NutritionMultiplier, serving.Unit!);
+
+        // A unit left out is stored as grams, or keeps that of the food stored before.
+        return logged is null ? (1, "serving") : null;
+
+        static bool IsUsable(MfpServingSize? s) =>
+            s is { Amount: > 0, NutritionMultiplier: > 0 } && !string.IsNullOrWhiteSpace(s.Unit);
+    }
+
+    /// <summary>
+    ///     Whether the carbs the entry consumed show that the food's carbs are for the logged serving itself, and
+    ///     not for the one with multiplier 1. A gram or less is the rounding of either value.
+    /// </summary>
+    private static bool ContradictsMultiplier(MfpFoodDiaryEntryNode entry)
+    {
+        if (entry is not { ConsumedNutrientSet.Carbs: { } consumed, Food.NutrientSet.Carbs: { } foodCarbs })
+            return false;
+
+        var off = Math.Abs(consumed - foodCarbs * ServingsWithMultiplierOne(entry));
+        return off > 1 && off > Math.Abs(consumed - foodCarbs * entry.Quantity);
+    }
+
+    /// <summary>
+    ///     How many times the entry holds the food's nutrient set. The entry can be linked to a food stored
+    ///     earlier although <see cref="MapFood"/> gives none, so this follows the same decision.
+    /// </summary>
+    private static decimal PortionsEaten(MfpFoodDiaryEntryNode entry) =>
+        ContradictsMultiplier(entry) ? entry.Quantity : ServingsWithMultiplierOne(entry);
+
+    private static decimal ServingsWithMultiplierOne(MfpFoodDiaryEntryNode entry) =>
+        entry.ServingSize is { NutritionMultiplier: > 0 } serving
+            ? entry.Quantity * serving.NutritionMultiplier
+            : entry.Quantity;
 
     /// <summary>
     ///     The graph reports energy in kilocalories whatever unit the account displays.

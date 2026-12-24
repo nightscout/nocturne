@@ -75,10 +75,20 @@ public interface ISensorGlucoseRepository
         string? source = null, GlucoseStreams streams = GlucoseStreams.Canonical);
 
     /// <summary>
+    /// The newest reading with a usable value (<see cref="SensorGlucoseQualityRules.HasUsableValue"/>)
+    /// timestamped in [<paramref name="from"/>, <paramref name="to"/>], or null.
+    /// </summary>
+    Task<SensorGlucose?> GetLatestUsableAsync(
+        DateTime from, DateTime to, string? source, GlucoseStreams streams, CancellationToken ct = default);
+
+    /// <summary>
     /// Counts the readings <see cref="GetTrustedAsync"/> pages through with its default source and
     /// streams: every source, the canonical stream.
     /// </summary>
     Task<int> CountTrustedAsync(DateTime? from, DateTime? to, CancellationToken ct = default);
+
+    /// <summary>When each reading <see cref="CountTrustedAsync"/> counts was taken, in no order.</summary>
+    Task<IReadOnlyList<DateTime>> GetTrustedTimesAsync(DateTime from, DateTime to, CancellationToken ct = default);
 
     Task<int> IV4Repository<SensorGlucose>.CountAsync(
         DateTime? from, DateTime? to, string? device, string? source, CancellationToken ct)

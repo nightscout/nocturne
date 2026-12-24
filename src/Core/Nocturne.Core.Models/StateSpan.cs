@@ -28,6 +28,13 @@ public class StateSpan
     [JsonIgnore]
     public Guid? RecordId { get; set; }
 
+    /// <summary>
+    /// The time of the record already stored that a fold opens the span from, which the writer whose upload it folds may
+    /// not be able to read; null when the upload holds the record. The span can start at another time, by the pump's clock.
+    /// </summary>
+    [JsonIgnore]
+    public DateTime? OpenedFromRecordAt { get; set; }
+
     [JsonPropertyName("category")]
     public StateSpanCategory Category { get; set; }
 
@@ -90,6 +97,10 @@ public class StateSpan
     [JsonPropertyName("metadata")]
     public Dictionary<string, object>? Metadata { get; set; }
 
+    /// <inheritdoc cref="StateSpanMetadataExtensions.GivenName"/>
+    [JsonPropertyName("givenName")]
+    public string? GivenName => Metadata.GivenName();
+
     /// <summary>
     /// Original ID from source system for deduplication
     /// </summary>
@@ -109,6 +120,12 @@ public class StateSpan
     /// </summary>
     [JsonIgnore]
     public bool IsActive => !EndTimestamp.HasValue;
+
+    /// <summary>
+    /// Whether this is a <see cref="StateSpanCategory.DataExclusion"/> span with no end. No later span ends one, so
+    /// statistics leave out every reading from its start on, those still to come included.
+    /// </summary>
+    public bool LeavesOutEveryLaterReading() => Category == StateSpanCategory.DataExclusion && IsActive;
 
     /// <summary>
     /// ID of the span that superseded this one.

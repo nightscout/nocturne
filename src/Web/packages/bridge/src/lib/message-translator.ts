@@ -34,6 +34,10 @@ class MessageTranslator {
     }
   }
 
+  handleTreatmentAnnouncement(announcement: unknown): void {
+    this.socketIOServer.broadcastTreatmentAnnouncement(announcement, this.tenantSlug);
+  }
+
   handleAlarm(event: AlarmEvent, alarm: unknown): void {
     try {
       const translatedAlarm = this.translateAlarm(event, alarm);
@@ -51,6 +55,11 @@ class MessageTranslator {
     } catch (error) {
       logger.error('Error handling clear alarm:', error);
     }
+  }
+
+  handleOverlayClearAlarm(clear: unknown): void {
+    this.socketIOServer.broadcastOverlayClearAlarm(clear, this.tenantSlug);
+    this.socketIOServer.broadcastOverviewUpdate(this.tenantId);
   }
 
   handleEngineAlarm(event: AlarmEvent, alarm: unknown): void {

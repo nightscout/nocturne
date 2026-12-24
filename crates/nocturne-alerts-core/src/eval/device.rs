@@ -4,7 +4,8 @@
 
 use chrono::{DateTime, Utc};
 
-use super::elapsed::{ClockLeaf, active_for, minutes, whole_minutes};
+use super::elapsed::{ClockLeaf, minutes, whole_minutes};
+use super::spans::{absent_unless_unread, active_unless_unread};
 use super::{Env, Held, unknown_by};
 use crate::clock_anomaly::ClockAnchor;
 use crate::context::{SensorContext, TrackerReference};
@@ -45,7 +46,8 @@ pub(super) fn sensor_age(p: &MinutesComparePayload, ctx: &SensorContext) -> Cloc
 
 /// Minutes since the active tracker instance's reference timestamp (negative
 /// before a scheduled event). No active instance is false: a tracker that is
-/// not running has no age, unlike time_since_last_*'s cold-start infinity.
+/// not running has no age, unlike time_since_last_*'s cold-start infinity. The
+/// trackers unread, it is unknown.
 /// For a duration run, a threshold that already held when the run was recorded
 /// is false for that run, so a run entered after the fact does not alert at
 /// once for what it has already passed. A scheduled time is meant to be ahead
@@ -57,7 +59,7 @@ pub(super) fn tracker_age(
     now: DateTime<Utc>,
 ) -> ClockLeaf {
     let Some(t) = ctx.active_trackers.get(&p.tracker_definition_id) else {
-        return ClockLeaf::Fixed(Truth::False);
+        return absent_unless_unread(ctx.active_trackers_unknown, F::Trackers);
     };
     let leaf = minutes(
         t.reference_at,
@@ -110,15 +112,17 @@ pub(super) fn loop_stale(
     }
 }
 
-/// Guarded by `has_ever_pump_snapshot`: unknown until a pump has reported.
+/// Guarded by `has_ever_pump_snapshot`: unknown until a pump has reported,
+/// and with no suspension that the host could read.
 pub(super) fn pump_suspended(p: &ActiveForPayload, ctx: &SensorContext) -> ClockLeaf {
     if !ctx.has_ever_pump_snapshot {
         return ClockLeaf::Unknown(F::Pump, R::Absent);
     }
-    active_for(
-        p.is_active,
-        p.for_minutes,
-        ctx.active_pump_suspension.map(|s| s.started_at),
+    active_unless_unread(
+        p,
+        ctx.active_pump_suspension,
+        ctx.active_pump_suspension_unknown,
+        F::StateSpans,
         ClockAnchor::ActivePumpSuspension,
     )
 }

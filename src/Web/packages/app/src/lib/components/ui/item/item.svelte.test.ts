@@ -9,7 +9,7 @@ const children = createRawSnippet(() => ({ render: () => "<span>Dexcom</span>" }
 describe("Item", () => {
   it("is a button when it has onclick", async () => {
     const onclick = vi.fn();
-    render(Item, { onclick, children });
+    await render(Item, { onclick, children });
 
     await page.getByRole("button", { name: "Dexcom" }).click();
 
@@ -17,7 +17,7 @@ describe("Item", () => {
   });
 
   it("is a link when it has href", async () => {
-    render(Item, { href: "/connectors", children });
+    await render(Item, { href: "/connectors", children });
 
     await expect
       .element(page.getByRole("link", { name: "Dexcom" }))
@@ -25,7 +25,7 @@ describe("Item", () => {
   });
 
   it("is static content with neither", async () => {
-    render(Item, { children });
+    await render(Item, { children });
 
     await expect.element(page.getByText("Dexcom")).toBeVisible();
     expect(page.getByRole("button").elements()).toHaveLength(0);
@@ -33,7 +33,7 @@ describe("Item", () => {
 
   it("disables its button", async () => {
     const onclick = vi.fn();
-    render(Item, { onclick, disabled: true, children });
+    await render(Item, { onclick, disabled: true, children });
 
     await expect.element(page.getByRole("button", { name: "Dexcom" })).toBeDisabled();
   });

@@ -102,9 +102,12 @@
         >
           <ChevronLeft aria-hidden="true" />
         </Button>
-        <span class="text-xs text-muted-foreground tabular-nums" data-testid="goals-widget-position"
-          >{formatNumber(index + 1)} of {formatNumber(goals.length)}</span
+        <span
+          class="text-xs text-muted-foreground tabular-nums"
+          data-testid="goals-widget-position"
         >
+          {formatNumber(index + 1)} of {formatNumber(goals.length)}
+        </span>
         <Button
           variant="ghost-muted"
           size="icon-sm"

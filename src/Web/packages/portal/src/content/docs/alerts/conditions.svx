@@ -90,8 +90,8 @@ Your loop's forecast of where glucose is heading. The condition is true if
 - **Use it for:** "warn me if my loop thinks I will be under 70 within the next
   30 minutes", before the low arrives.
 - **Good to know:** forecasts come from loop apps that upload them, such as
-  AAPS and Trio (the oref algorithm). With no forecast, or without the curve that
-  the condition uses, the condition does not know if it is true, and the rule
+  AAPS and Trio (the oref algorithm). With no forecast, or with none of the
+  curves that the condition uses, the condition does not know if it is true, and the rule
   waits. A forecast is a guess, and it changes with every loop cycle.
 
 ### Eventual glucose
@@ -209,7 +209,13 @@ A temporary basal rate that is running now.
 - **Settings:** whether to check the rate itself (units per hour) or the rate as
   a percentage of your scheduled basal, a comparison and a value.
 - **Use it for:** noticing a loop that is running a very high temp basal.
-- **Good to know:** when no temp basal is running, the condition is not true.
+- **Good to know:** when no temp basal is running, the condition is not true. A
+  suspended pump counts as a rate of 0 only when no temp basal is on record for
+  that time. To learn that the pump is suspended, use
+  [Pump suspended](#pump-suspended). When the pump did not report the rate,
+  Nocturne cannot know if the condition is true. The same applies when a temp basal
+  or a suspension has no recorded end, 24 hours have passed, and no later record
+  came. The rule then does what you set in **When data is missing**.
 
 ### Sensitivity
 
@@ -414,6 +420,16 @@ Whether a recorded state is running: pump connectivity, override, profile,
 exercise, illness, travel, data exclusion or temporary target, optionally a
 particular value, and optionally for how long.
 
+- **Good to know:** a state with no recorded end stays active until something
+  ends it. An illness, a trip or an override without an end can stay active for
+  weeks. A pump connection problem stays active until its end arrives.
+- **Temporary target:** the target is active until its planned end, until it is
+  canceled, or until the next target starts. The earliest of these ends it.
+- **Exercise:** an exercise that an app sends without a duration ends at its
+  start, so it does not make this condition true. An exercise mode on your pump
+  stays active until Nocturne receives the end from the pump. If that end never
+  arrives, the state stays active.
+
 ### Sleep session
 
 Whether a recorded sleep session is in progress.
@@ -448,5 +464,9 @@ optionally for how long.
   [Example rules](/docs/alerts/recipes#tell-someone-else-if-nobody-responds).
 - **Good to know:** "unacknowledged" means firing and not yet acknowledged.
   Snoozing an alert does not acknowledge it, so a snoozed alert still counts as
-  unacknowledged. If the other rule is switched off or deleted, this rule is not
-  checked at all until it is back.
+  unacknowledged. If a long gap in the data ends an acknowledgement, the time
+  starts again. If the other rule is switched off or deleted, this rule is not
+  checked at all until it is back. You cannot delete a rule that another rule uses, in
+  its own condition, its auto-resolve or its smart snooze. If the rule is gone all the
+  same, an auto-resolve that uses it never closes the alert, and a smart snooze that
+  uses it does not extend.

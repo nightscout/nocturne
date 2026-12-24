@@ -3,10 +3,12 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import * as Table from "#lib/components/ui/table/index.js";
+  import { DisclosureSummary } from "#lib/components/ui/disclosure/index.js";
   import {
     getRejectedUploads,
     clearRejectedUploads,
   } from "#lib/api/generated/rejectedUploads.generated.remote.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { formatDateTime, formatNumber } from "#lib/utils/formatting.js";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
@@ -20,7 +22,8 @@
   const pageSize = 25;
   let offset = $state(0);
 
-  const resource = contextResource(() => getRejectedUploads({ limit: pageSize, offset }), {
+  const readUploads = documentAnswers().over("getRejectedUploads", getRejectedUploads);
+  const resource = contextResource(() => readUploads({ limit: pageSize, offset }), {
     errorTitle: "Error loading rejected uploads",
   });
 
@@ -162,18 +165,15 @@
               <Table.Cell>{row.reason}</Table.Cell>
               <Table.Cell>
                 <details>
-                  <summary class="cursor-pointer text-sm text-muted-foreground">
-                    {row.recordType}
-                  </summary>
+                  <DisclosureSummary>{row.recordType}</DisclosureSummary>
                   {#if shortened(row)}
                     <p class="mt-2 text-xs text-muted-foreground">
                       Shortened from {formatNumber(row.payloadBytes ?? 0)} bytes.
                     </p>
                   {/if}
-                  <pre
-                    class="mt-2 max-w-md overflow-x-auto rounded bg-muted p-2 text-xs">{prettyPayload(
-                      row.payload
-                    )}</pre>
+                  <pre class="mt-2 max-w-md overflow-x-auto rounded bg-muted p-2 text-xs">{
+                    prettyPayload(row.payload)
+                  }</pre>
                 </details>
               </Table.Cell>
             </Table.Row>
@@ -215,8 +215,8 @@
   onConfirm={handleClear}
 >
   {#snippet description()}
-    Remove the {formatNumber(rows.length)} rejected uploads on this page? Export them first to keep a
-    copy. They are not in your data and cannot be recovered once cleared. Uploads not on this page are
-    kept.
+    Remove the {formatNumber(rows.length)} rejected uploads on this page? Export them first to keep
+    a copy. They are not in your data and cannot be recovered once cleared. Uploads not on this page
+    are kept.
   {/snippet}
 </ConfirmDialog>

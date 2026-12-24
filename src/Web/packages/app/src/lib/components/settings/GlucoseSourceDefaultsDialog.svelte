@@ -141,7 +141,8 @@
                 type="single"
                 value={rule.processing}
                 onValueChange={(value) => {
-                  localRules[index].processing = enumValue(GlucoseProcessing, value);
+                  localRules[index].processing =
+                    enumValue(GlucoseProcessing, value) ?? rule.processing;
                 }}
               >
                 <SelectTrigger>

@@ -1654,11 +1654,11 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
         // Count readings in each bin
         var counts = bins.Select(bin => new DistributionDataPoint
-            {
-                Range = bin.Range,
-                Count = readings.Count(reading => reading >= bin.Min && reading <= bin.Max),
-                Percent = 0,
-            })
+        {
+            Range = bin.Range,
+            Count = readings.Count(reading => reading >= bin.Min && reading <= bin.Max),
+            Percent = 0,
+        })
             .ToList();
 
         // Calculate percentages
@@ -2370,11 +2370,14 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         return local.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     }
 
+    /// <summary>What tells the stream of one temp basal record from another's; see <see cref="ClipOverlappingTempBasals"/>.</summary>
+    internal static string TempBasalStreamKey(TempBasal temp) => temp.DeviceId?.ToString() ?? temp.Device ?? string.Empty;
+
     /// <summary>
     /// How far after an open temp basal another stream may stamp its copy of that same temp: two
     /// loop cycles. See <see cref="ClipOverlappingTempBasals"/>.
     /// </summary>
-    private static readonly TimeSpan MirrorSkewTolerance = TimeSpan.FromMinutes(10);
+    internal static readonly TimeSpan MirrorSkewTolerance = TimeSpan.FromMinutes(10);
 
     /// <summary>
     /// Where to start reading temp basals for a window starting at <paramref name="windowStart"/>:
@@ -2589,7 +2592,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         IEnumerable<TempBasal> tempBasals, PumpSuspensions suspensions, long untilMills)
     {
         var streams = tempBasals
-            .GroupBy(tb => tb.DeviceId?.ToString() ?? tb.Device ?? string.Empty)
+            .GroupBy(TempBasalStreamKey)
             .Select(g => (g.Key, Temps: g.OrderBy(tb => tb.StartMills).ThenBy(tb => tb.EndMills != tb.StartMills).ToList()))
             .OrderByDescending(s => s.Temps.Any(IsLoopTemp))
             .ThenByDescending(s => s.Temps.Any(IsAidUploaderTemp))
@@ -2710,7 +2713,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// Null when the rate is unknown.
     /// </summary>
     public static double? GetTempBasalInsulin(TempBasal delivered) =>
-        delivered.Rate * ((delivered.EndMills!.Value - delivered.StartMills) / (1000.0 * 60 * 60));
+        delivered.DeliveredRate() * ((delivered.EndMills!.Value - delivered.StartMills) / (1000.0 * 60 * 60));
 
     /// <summary>
     /// Calculate comprehensive insulin delivery statistics. Algorithm boluses are bolus insulin;
@@ -3020,14 +3023,14 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
         foreach (var tb in recordedTempBasals)
         {
-            if (tb.Rate is not { } rate)
+            if (tb.DeliveredRate() is not { } rate)
                 continue;
 
             if (tb.Origin is not (TempBasalOrigin.Scheduled or TempBasalOrigin.Inferred or TempBasalOrigin.ExtendedBolus))
             {
                 tempBasalCount++;
 
-                if (rate == 0 || tb.Origin == TempBasalOrigin.Suspended)
+                if (rate == 0)
                 {
                     zeroTempCount++;
                 }
@@ -3101,7 +3104,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     private static List<RateSegment> ConcurrentRates(List<TempBasal> pumpPieces, List<TempBasal> injectionPieces)
     {
         static List<RateSegment> Known(List<TempBasal> pieces) =>
-            [.. pieces.Where(p => p.Rate.HasValue).Select(p => new RateSegment(p.StartMills, p.EndMills!.Value, p.Rate!.Value))];
+            [.. pieces.Where(p => p.DeliveredRate().HasValue)
+                .Select(p => new RateSegment(p.StartMills, p.EndMills!.Value, p.DeliveredRate()!.Value))];
 
         var pump = Known(pumpPieces);
         var injections = Known(injectionPieces);
@@ -3162,7 +3166,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             .Concat(BasalInjectionsDeliveredWithin(basalInjections ?? [], startDate, untilMills));
         foreach (var tb in basal)
         {
-            if (tb.Rate is null)
+            if (tb.DeliveredRate() is null)
                 continue;
 
             // Categorize whole segments by origin: what was delivered while a

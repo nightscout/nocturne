@@ -91,6 +91,7 @@ internal static class V4RecordTables
                 SpansFrom, source => [SpansFrom(source)], s => s.Source,
                 s => s.StartTimestamp, NewestStamp,
                 StateSpanBuckets, StateSpanWriterBuckets)
+            .WithholdingSources(WithheldSpanSources.WithSourcesShownTo, WithheldSpanSources.WhoseSourceIsShownTo)
             .WithDeduplication(table => new DeduplicatedTable<StateSpanEntity>(
                 RecordType.StateSpan, table, s => s.CreatedAt, MatchCriteriaMapper.From,
                 s => new SpanEnd(s.SupersededById, s.EndTimestamp),
@@ -626,16 +627,28 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
     /// <summary>Whether any row the source owns is live, read as a source's rows are read.</summary>
     public abstract Task<bool> HoldsOwnedRowAsync(NocturneDbContext db, string source, CancellationToken ct);
 
-    /// <summary>Soft-deletes the rows <paramref name="selector"/> names, under its <see cref="RecordSelector.Scope"/>.</summary>
+    /// <summary>
+    /// Whether the table holds a live row <paramref name="source"/> owns, as tests within a query that yields the
+    /// source: one for each handle, so that each is read off that handle's index.
+    /// </summary>
+    public abstract IEnumerable<Expression> HoldsOwnedRow(NocturneDbContext db, Expression source);
+
+    /// <summary>
+    /// Soft-deletes the rows <paramref name="selector"/> names, under its <see cref="RecordSelector.Scope"/>.
+    /// <paramref name="reopened"/> is as <see cref="AuditedBulkDeleteExtensions.AuditedSoftDeleteAsync{T}"/> takes it.
+    /// </summary>
     public abstract Task<int> SoftDeleteAsync(
-        NocturneDbContext db, RecordSelector selector, IAuditContext? audit, CancellationToken ct);
+        NocturneDbContext db, RecordSelector selector, IAuditContext? audit, ISet<Guid> reopened, CancellationToken ct);
 
     /// <summary>Releases the user tombstones of the rows <paramref name="selector"/> names.</summary>
     public abstract Task<int> AllowReimportAsync(
         NocturneDbContext db, RecordSelector selector, IAuditContext? audit, CancellationToken ct);
 
-    /// <summary>Hard-deletes the source's rows, soft-deleted ones included (<see cref="PurgeExtensions"/>).</summary>
-    public abstract Task<int> PurgeAsync(NocturneDbContext db, string source, CancellationToken ct);
+    /// <summary>
+    /// Hard-deletes the source's rows, soft-deleted ones included (<see cref="PurgeExtensions"/>).
+    /// <paramref name="reopened"/> is as <see cref="AuditedBulkDeleteExtensions.AuditedSoftDeleteAsync{T}"/> takes it.
+    /// </summary>
+    public abstract Task<int> PurgeAsync(NocturneDbContext db, string source, ISet<Guid> reopened, CancellationToken ct);
 }
 
 /// <inheritdoc cref="V4RecordTable"/>
@@ -654,6 +667,8 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     private readonly Func<string, IQueryable<T>, DateTime, DateTime, CancellationToken, Task<List<SourceBucket>>>? _buckets;
     private readonly Func<string, IQueryable<T>, DateTime, DateTime, CancellationToken, Task<List<WriterBucket>>>? _writerBuckets;
     private Expression<Func<T, bool>>? _shownOnly;
+    private Func<IQueryable<T>, NocturneDbContext, IQueryable<T>> _sourced = (rows, _) => rows;
+    private Func<IQueryable<T>, NocturneDbContext, IQueryable<T>> _attributed = (rows, _) => rows;
 
     public V4RecordTable(
         string dataType,
@@ -721,6 +736,19 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     }
 
     /// <summary>
+    /// For a table that withholds the source of some rows from some readers: <paramref name="sourced"/> gives the rows
+    /// with no source where it is withheld, for the counts by source, and <paramref name="attributed"/> leaves those
+    /// rows out, for the reads of one source's rows. The writes by source reach every row.
+    /// </summary>
+    public V4RecordTable<T> WithholdingSources(
+        Func<IQueryable<T>, NocturneDbContext, IQueryable<T>> sourced,
+        Func<IQueryable<T>, NocturneDbContext, IQueryable<T>> attributed)
+    {
+        (_sourced, _attributed) = (sourced, attributed);
+        return this;
+    }
+
+    /// <summary>
     /// The rows a read shows: none deduplication marked a copy of another
     /// (<see cref="ReadVisibilityFilter.ExcludeDuplicatesWhereFlagged{TEntity}"/>), and only those
     /// <see cref="ShowingOnly"/> keeps.
@@ -737,7 +765,7 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     /// of its rows and nothing else.
     /// </summary>
     public IQueryable<T> Described(NocturneDbContext db) =>
-        db.IsShareContext && PartlyShared ? Set(db).Where(_ => false) : Set(db);
+        db.IsShareContext && PartlyShared ? Set(db).Where(_ => false) : _sourced(Set(db), db);
 
     public override bool PartlyShared => IsPartlyShared;
 
@@ -746,11 +774,14 @@ internal sealed class V4RecordTable<T> : V4RecordTable
 
     public IQueryable<T> Owned(NocturneDbContext db, string by) => Set(db).Where(_ownedBy(by));
 
-    /// <summary>The rows of <see cref="Owned"/> as disjoint parts, each read off its own index.</summary>
+    /// <summary>
+    /// The rows of <see cref="Owned"/> whose source the reader may know (<see cref="WithholdingSources"/>), as disjoint
+    /// parts, each read off its own index.
+    /// </summary>
     public IReadOnlyList<IQueryable<T>> OwnedParts(NocturneDbContext db, string by) =>
-        [.. _ownedParts(by).Select(part => Set(db).Where(part))];
+        [.. _ownedParts(by).Select(part => _attributed(Set(db), db).Where(part))];
 
-    /// <summary>The rows of <see cref="Owned"/>, for a read: <see cref="OwnedParts"/> unioned.</summary>
+    /// <summary>What a read of the source's rows covers: <see cref="OwnedParts"/> unioned.</summary>
     public IQueryable<T> ReadOwned(NocturneDbContext db, string by) =>
         OwnedParts(db, by).Aggregate(Queryable.Concat);
 
@@ -769,19 +800,19 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         NocturneDbContext db, DateTime windowStart, DateTime last24HoursDate, CancellationToken ct) =>
         _buckets is null
             ? Task.FromResult(new List<SourceBucket>())
-            : _buckets(DataType, Set(db), windowStart, last24HoursDate, ct);
+            : _buckets(DataType, _sourced(Set(db), db), windowStart, last24HoursDate, ct);
 
     public override Task<List<WriterBucket>> WriterBucketsAsync(
         NocturneDbContext db, DateTime windowStart, DateTime last24HoursDate, bool shownOnly, CancellationToken ct) =>
         _writerBuckets is null
             ? Task.FromResult(new List<WriterBucket>())
-            : _writerBuckets(DataType, shownOnly ? Shown(db) : Set(db), windowStart, last24HoursDate, ct);
+            : _writerBuckets(DataType, _sourced(shownOnly ? Shown(db) : Set(db), db), windowStart, last24HoursDate, ct);
 
     public override Task<bool> HoldsDataSourceAsync(NocturneDbContext db, string by, CancellationToken ct)
     {
         Expression<Func<string>> value = () => by;
         var matches = Expression.Lambda<Func<T, bool>>(Expression.Equal(Source.Body, value.Body), Source.Parameters);
-        return Set(db).Where(matches).AnyAsync(ct);
+        return _attributed(Set(db), db).Where(matches).AnyAsync(ct);
     }
 
     public override Task<long> CountAsync(NocturneDbContext db, string by, CancellationToken ct) =>
@@ -790,9 +821,43 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     public override Task<bool> HoldsOwnedRowAsync(NocturneDbContext db, string by, CancellationToken ct) =>
         ReadOwned(db, by).AnyAsync(ct);
 
+    /// <remarks>
+    /// Each test asks for the first row of a range in the handle's order. For an <c>EXISTS</c> on an equality the
+    /// planner expects a match early in the table, by how common the source is across the instance, and reads all of
+    /// it when the tenant holds none.
+    /// </remarks>
+    public override IEnumerable<Expression> HoldsOwnedRow(NocturneDbContext db, Expression source)
+    {
+        yield return HoldsRowNamedBy(Source);
+        if (typeof(ISourcedEntity).IsAssignableFrom(typeof(T)))
+        {
+            var row = Expression.Parameter(typeof(T), "e");
+            yield return HoldsRowNamedBy(Expression.Lambda<Func<T, string?>>(
+                Expression.Property(row, nameof(ISourcedEntity.Device)), row));
+        }
+
+        Expression HoldsRowNamedBy(Expression<Func<T, string?>> handle)
+        {
+            var order = Expression.Call(typeof(string), nameof(string.Compare), null, handle.Body, source);
+            var named = Expression.Lambda<Func<T, bool>>(
+                Expression.AndAlso(
+                    Expression.GreaterThanOrEqual(order, Expression.Constant(0)),
+                    Expression.LessThanOrEqual(order, Expression.Constant(0))),
+                handle.Parameters);
+            var rows = Expression.Call(
+                typeof(Queryable), nameof(Queryable.Where), [typeof(T)], ((IQueryable<T>)Set(db)).Expression, Expression.Quote(named));
+            var ordered = Expression.Call(
+                typeof(Queryable), nameof(Queryable.OrderBy), [typeof(T), typeof(string)], rows, Expression.Quote(handle));
+            var names = Expression.Call(
+                typeof(Queryable), nameof(Queryable.Select), [typeof(T), typeof(string)], ordered, Expression.Quote(handle));
+            var first = Expression.Call(typeof(Queryable), nameof(Queryable.FirstOrDefault), [typeof(string)], names);
+            return Expression.NotEqual(first, Expression.Constant(null, typeof(string)));
+        }
+    }
+
     public override Task<int> SoftDeleteAsync(
-        NocturneDbContext db, RecordSelector selector, IAuditContext? audit, CancellationToken ct) =>
-        db.AuditedSoftDeleteAsync(Selected(db, selector), audit, selector.Scope, ct: ct);
+        NocturneDbContext db, RecordSelector selector, IAuditContext? audit, ISet<Guid> reopened, CancellationToken ct) =>
+        db.AuditedSoftDeleteAsync(Selected(db, selector), audit, selector.Scope, reopened: reopened, ct: ct);
 
     /// <remarks>Releases the blocks of the erased rows <paramref name="selector"/> names too (<see cref="RecreationBlockStore.ReleaseAsync{TEntity}"/>).</remarks>
     public override async Task<int> AllowReimportAsync(
@@ -803,8 +868,8 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         return released;
     }
 
-    public override Task<int> PurgeAsync(NocturneDbContext db, string by, CancellationToken ct) =>
-        Set(db).PurgeAsync(_ownedBy(by), ct);
+    public override Task<int> PurgeAsync(NocturneDbContext db, string by, ISet<Guid> reopened, CancellationToken ct) =>
+        Set(db).PurgeAsync(_ownedBy(by), reopened, ct);
 }
 
 /// <summary>

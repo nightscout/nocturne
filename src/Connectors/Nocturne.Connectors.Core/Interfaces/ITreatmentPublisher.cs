@@ -71,6 +71,43 @@ public interface ITreatmentPublisher
         Func<string, SourcePosition?>? positionOf = null);
 
     /// <summary>
+    /// Gives each live temp basal of <paramref name="source"/> what it was stored without and the record of its
+    /// legacy id now has, which a publish skips: its rate, or the end of a
+    /// <see cref="TempBasalOrigin.Suspended"/> one. Nothing known is replaced, a rate of 0 included.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The rate is for a source that reports it only as a difference from the schedule in force when it is read, so
+    /// a record carries that schedule, not the one its span ran under. A rate is therefore filled only when, of the
+    /// rows stored for <paramref name="records"/>, the last one before it with a known
+    /// <see cref="TempBasal.ScheduledRate"/> has the same one, and so has the first one after it, if any: the
+    /// schedule then reads the same on both sides of the gap. Without a row before it, or when any two differ, the
+    /// rate stays unknown. A schedule that changed and changed back inside the gap is not seen.
+    /// </para>
+    /// <para>
+    /// An end is written as the source sent it, and not at all when it is before the start.
+    /// <paramref name="resumedAt"/> names no suspension, so it ends one only when the newest temp basal the source has
+    /// stored is an open suspension that started before it and that <paramref name="records"/> do not carry, and no
+    /// delivery in <paramref name="records"/> lies between the two. One that started more than
+    /// <see cref="TempBasal.MaxDuration"/> before it stays open. A closed suspension withholds basal up to its end,
+    /// where readers can stop an open one sooner, so an end taken from another suspension's Resume would withhold
+    /// too much.
+    /// </para>
+    /// </remarks>
+    /// <param name="records">The spans, as the source now reads them.</param>
+    /// <param name="source">The source whose rows are completed.</param>
+    /// <param name="origin">How the write is announced.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="resumedAt">When the pump resumed from a suspension whose start the source no longer sends.</param>
+    /// <returns>Whether the store took the write.</returns>
+    Task<bool> CompleteTempBasalsAsync(
+        IEnumerable<TempBasal> records,
+        string source,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default,
+        DateTime? resumedAt = null);
+
+    /// <summary>
     /// Moves each live temp basal of <paramref name="source"/> that a record names by legacy id to the
     /// record's start, end and offset, where they differ. It only updates rows: for a source whose stored
     /// times it now reads otherwise, which a publish never overwrites.
@@ -173,6 +210,15 @@ public interface ITreatmentPublisher
     /// <inheritdoc cref="ITreatmentService.GetOpenSpansFromSourceAsync"/>
     Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpanTreatmentsAsync(
         string source,
+        StoredTreatmentKey? after,
+        int limit,
+        CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="ITreatmentService.GetClosedSpansFromSourceAsync"/>
+    Task<IReadOnlyList<StoredTreatmentKey>> GetClosedSpanTreatmentsAsync(
+        string source,
+        DateTime from,
+        DateTime before,
         StoredTreatmentKey? after,
         int limit,
         CancellationToken cancellationToken = default);

@@ -74,6 +74,40 @@ public class InAppProviderTests
     }
 
     [Fact]
+    public async Task SendAsync_CarriesWhatMetTheAlertForTheWebAppToWord()
+    {
+        Dictionary<string, object>? metadata = null;
+        _notification
+            .Setup(n => n.CreateNotificationAsync(
+                It.IsAny<string>(), It.IsAny<InAppNotificationType>(), It.IsAny<string>(), It.IsAny<NotificationCategory?>(),
+                It.IsAny<NotificationUrgency>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
+                It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()))
+            .Callback((IInvocation call) => metadata = (Dictionary<string, object>?)call.Arguments[11]);
+
+        await _sut.SendAsync(
+            Recipient,
+            MakePayload() with
+            {
+                MetBy =
+                [
+                    new AlertMetPoint(0, AlertConditionType.Predicted, ForecastCurve.Cob, 25, 62.5m, 70m, AlertLimitFact.TargetLow),
+                    new AlertMetPoint(1, AlertConditionType.CarbsRequired, null, null, 12m),
+                ],
+            },
+            CancellationToken.None);
+
+        var points = metadata.Should().ContainKey("metBy").WhoseValue.Should().BeOfType<System.Text.Json.JsonElement>().Subject;
+        points.GetArrayLength().Should().Be(1, "a notification is read with no scope for treatments");
+        var point = points[0];
+        point.TryGetProperty("limit", out _).Should().BeFalse("nor for therapy");
+        point.GetProperty("kind").GetString().Should().Be("predicted");
+        point.GetProperty("curve").GetString().Should().Be("cob");
+        point.GetProperty("offsetMinutes").GetInt32().Should().Be(25);
+        point.GetProperty("value").GetDecimal().Should().Be(62.5m);
+    }
+
+    [Fact]
     public async Task SendAsync_TakesTheUrgencyFromTheSeverityMap()
     {
         var expected = NotificationUrgency.Urgent;
@@ -251,6 +285,26 @@ public class InAppProviderTests
         actions.Should().BeNullOrEmpty("there is no excursion to acknowledge");
         InAppProvider.NotificationTypeFor(new ExcursionRuleSnapshot(Guid.NewGuid(), payload.RuleName, IsUnevaluableNotice: true)).ToWireString()
             .Should().Be(type, "resolving the notice archives the notifications of the type it created");
+    }
+
+    /// <summary>A notice says what is wrong with the rule: without its subtitle it reads like the alert itself.</summary>
+    [Theory]
+    [InlineData(AlertPayloadKind.Unevaluable, InAppNotificationType.AlertUnevaluable, NotificationLabel.AlertUnevaluableSubtitle)]
+    [InlineData(AlertPayloadKind.RepeatUnevaluable, InAppNotificationType.AlertUnevaluable, NotificationLabel.AlertRepeatUnevaluableSubtitle)]
+    [InlineData(AlertPayloadKind.NoLevelZeroChannel, InAppNotificationType.AlertUnevaluable, NotificationLabel.AlertNoLevelZeroChannelSubtitle)]
+    [InlineData(AlertPayloadKind.Held, InAppNotificationType.AlertHeld, NotificationLabel.AlertHeldSubtitle)]
+    [InlineData(AlertPayloadKind.HeldClosed, InAppNotificationType.AlertHeld, NotificationLabel.AlertHeldClosedSubtitle)]
+    public async Task SendAsync_ANotice_SaysWhatItIsAbout(
+        AlertPayloadKind kind, InAppNotificationType type, NotificationLabel subtitle)
+    {
+        await _sut.SendAsync(Recipient, MakePayload(AlertRuleSeverity.Info) with { Kind = kind }, CancellationToken.None);
+
+        _notification.Verify(n => n.CreateNotificationAsync(
+            It.IsAny<string>(), type, It.IsAny<string>(),
+            It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
+            It.IsAny<string?>(), It.IsAny<string?>(), subtitle.ToWireString(), It.IsAny<string?>(),
+            It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
+            It.IsAny<Dictionary<string, object>?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

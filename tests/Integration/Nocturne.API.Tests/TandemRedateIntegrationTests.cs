@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Treatments;
 using System.Globalization;
 using System.Net;
 using System.Reflection;
@@ -257,6 +258,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             services.GetRequiredService<IDeletionAttribution>(),
             services.GetRequiredService<MutationAuditHorizon>(),
             services.GetRequiredService<IBasalRateResolver>(),
+            services.GetRequiredService<ITreatmentService>(),
             clock ?? TimeProvider.System);
 
         var outcome = await redate.RunAsync(
@@ -1583,6 +1585,14 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         public Task<bool> PublishPatientDevicesAsync(
             IEnumerable<PatientDevice> devices, string source, WriteOrigin origin, CancellationToken cancellationToken = default) =>
             inner.PublishPatientDevicesAsync(devices, source, origin, cancellationToken);
+
+        public Task<IReadOnlyDictionary<string, DateTime>> GetStoredDeviceStatusIdsAsync(
+            string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) =>
+            inner.GetStoredDeviceStatusIdsAsync(source, from, to, cancellationToken);
+
+        public Task<int> DeleteDeviceStatusesAsync(
+            string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default) =>
+            inner.DeleteDeviceStatusesAsync(source, ids, cancellationToken);
 
         public Task<DateTime?> GetLatestDeviceStatusTimestampAsync(
             string source, DateTime notAfter, CancellationToken cancellationToken = default) =>

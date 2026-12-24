@@ -3,31 +3,98 @@ import { page } from "vitest/browser";
 import { describe, expect, it, vi } from "vitest";
 
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
-import { setListRead } from "#lib/test-stubs/test-realtime-store.js";
+import { awaitFirstReads, setListRead } from "#lib/test-stubs/test-realtime-store.js";
 import Harness from "./RecentEntriesCardHarness.test.svelte";
 
 const FAILED = "Could not load the glucose readings.";
 
 describe("RecentEntriesCard", () => {
   it("shows an error, not the empty state, when the first read of the readings failed", async () => {
-    render(Harness, { failed: true });
+    await render(Harness, { failed: true });
 
-    await expect.element(page.getByRole("status")).toHaveTextContent(FAILED);
+    await expect.element(page.getByRole("status")).toMatchTextContent(FAILED);
     expect(page.getByText("No recent entries").elements()).toHaveLength(0);
   });
 
+  it("shows the empty state only once the first read lands with no reading", async () => {
+    let store!: RealtimeStore;
+    await render(Harness, {
+      onstore: (s) => {
+        store = s;
+        awaitFirstReads(s);
+      },
+    });
+
+    await expect.element(page.getByRole("status", { name: "Loading" })).toBeVisible();
+    expect(page.getByText("No recent entries").elements()).toHaveLength(0);
+
+    store.currentReadingLoaded = true;
+
+    await expect.element(page.getByText("No recent entries")).toBeVisible();
+    expect(page.getByRole("status", { name: "Loading" }).elements()).toHaveLength(0);
+  });
+
+  it("shows the empty state of the readings it was given while the store still waits", async () => {
+    await render(Harness, { entries: [], onstore: awaitFirstReads });
+
+    await expect.element(page.getByText("No recent entries")).toBeVisible();
+    expect(page.getByRole("status", { name: "Loading" }).elements()).toHaveLength(0);
+  });
+
   it("shows the empty state when the readings loaded with none", async () => {
-    render(Harness, {});
+    await render(Harness, {});
 
     await expect.element(page.getByText("No recent entries")).toBeVisible();
     expect(page.getByText(FAILED).elements()).toHaveLength(0);
   });
 
   it("shows the empty state of the readings it was given, whatever the store's read did", async () => {
-    render(Harness, { failed: true, entries: [] });
+    await render(Harness, { failed: true, entries: [] });
 
     await expect.element(page.getByText("No recent entries")).toBeVisible();
     expect(page.getByText(FAILED).elements()).toHaveLength(0);
+  });
+
+  it("lists LOW or HIGH, with no unit, for a reading past the sensor's range", async () => {
+    await render(Harness, {
+      entries: [
+        { _id: "0", type: "sgv", sgv: 390, delta: -11, mills: Date.now() + 1 },
+        {
+          _id: "a",
+          type: "sgv",
+          sgv: 401,
+          delta: 0,
+          mills: Date.now(),
+          outsideSensorRange: "Above",
+        },
+        { _id: "b", type: "sgv", sgv: 401, delta: 7, mills: Date.now() - 300_000 },
+      ],
+    });
+
+    const rows = page.getByRole("listitem");
+    await expect.element(rows.nth(1)).toMatchTextContent("HIGH");
+    await expect.element(rows.nth(1)).not.toMatchTextContent(/401|mg\/dL/);
+    await expect.element(rows.nth(2)).toMatchTextContent(/401\s+mg\/dL/);
+    // No change to or from it, whatever the uploader sent.
+    await expect.element(rows.nth(0)).toMatchTextContent("—");
+    await expect.element(rows.nth(1)).toMatchTextContent("—");
+    await expect.element(rows.nth(2)).toMatchTextContent("+7");
+  });
+
+  it("shows no change on the last row when the reading below the list was past the range", async () => {
+    const entries = Array.from({ length: 6 }, (_, i) => ({
+      _id: `r${i}`,
+      type: "sgv",
+      sgv: 390,
+      delta: 3,
+      mills: Date.now() - i * 300_000,
+      ...(i === 5 ? { outsideSensorRange: "Above" } : {}),
+    }));
+    await render(Harness, { entries });
+
+    const rows = page.getByRole("listitem");
+    await expect.element(rows.nth(3)).toMatchTextContent("+3");
+    await expect.element(rows.nth(4)).toMatchTextContent("—");
   });
 
   describe("while the readings have a gap", () => {
@@ -42,7 +109,7 @@ describe("RecentEntriesCard", () => {
 
     it("says so beside the readings it lists, until a read covers the gap", async () => {
       let store!: RealtimeStore;
-      render(Harness, { failed: true, held: held(5), onstore: (s) => (store = s) });
+      await render(Harness, { failed: true, held: held(5), onstore: (s) => (store = s) });
 
       await expect.element(page.getByText(NOTICE)).toBeVisible();
       expect(page.getByRole("listitem").elements()).toHaveLength(5);
@@ -54,27 +121,27 @@ describe("RecentEntriesCard", () => {
     });
 
     it("says nothing when the gap ended before the oldest reading of a full list", async () => {
-      render(Harness, { failed: true, held: held(5), gapEndedMinutesAgo: 30 });
+      await render(Harness, { failed: true, held: held(5), gapEndedMinutesAgo: 30 });
 
       await expect.element(page.getByRole("listitem").first()).toBeVisible();
       expect(page.getByText(NOTICE).elements()).toHaveLength(0);
     });
 
     it("says so for a list that is not full, whenever the gap ended", async () => {
-      render(Harness, { failed: true, held: held(4), gapEndedMinutesAgo: 30 });
+      await render(Harness, { failed: true, held: held(4), gapEndedMinutesAgo: 30 });
 
       await expect.element(page.getByText(NOTICE)).toBeVisible();
     });
 
     it("shows an error, not the empty state, with no reading, whenever the gap ended", async () => {
-      render(Harness, { failed: true, gapEndedMinutesAgo: 25 * 60 });
+      await render(Harness, { failed: true, gapEndedMinutesAgo: 25 * 60 });
 
       await expect.element(page.getByText(FAILED)).toBeVisible();
       expect(page.getByText("No recent entries").elements()).toHaveLength(0);
     });
 
     it("says nothing about the readings it was given", async () => {
-      render(Harness, { failed: true, entries: held(2) });
+      await render(Harness, { failed: true, entries: held(2) });
 
       await expect.element(page.getByRole("listitem").first()).toBeVisible();
       expect(page.getByText(NOTICE).elements()).toHaveLength(0);

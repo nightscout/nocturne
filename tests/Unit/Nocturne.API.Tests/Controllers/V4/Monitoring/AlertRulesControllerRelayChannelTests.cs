@@ -140,13 +140,32 @@ public class AlertRulesControllerRelayChannelTests
         var listed = (await Create(RuleScopeClass.Low, db).GetRules(CancellationToken.None))
             .Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeAssignableTo<List<AlertRuleResponse>>().Subject;
         listed.Single(r => r.Id == created.Id).LeftOnRelay.Should().BeTrue();
-        (await Create(RuleScopeClass.Low, db, TestRelayGate.Off).ToggleRule(created.Id, CancellationToken.None))
+        (await Create(RuleScopeClass.Low, db, TestRelayGate.Off).SetRuleEnabled(created.Id, new() { Enabled = false }, CancellationToken.None))
             .Result.Should().BeOfType<OkObjectResult>();
 
         var relayed = Create(RuleScopeClass.Low, db);
-        var result = await relayed.ToggleRule(created.Id, CancellationToken.None);
+        var result = await relayed.SetRuleEnabled(created.Id, new() { Enabled = true }, CancellationToken.None);
 
         result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest, detail: RelayChannelRequirements.NonRelayFirstDetail);
+        (await db.AlertRules.AsNoTracking().SingleAsync(r => r.Id == created.Id)).IsEnabled.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_urgent_low_rule_that_is_on_and_left_only_on_the_relay_can_be_set_on_again_or_off(bool enabled)
+    {
+        var options = new DbContextOptionsBuilder<NocturneDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        var db = new NocturneDbContext(options) { TenantId = Tenant };
+        var created = (await Create(RuleScopeClass.Low, db, TestRelayGate.Off)
+                .CreateRule(Rule(AlertRuleSeverity.Critical, Discord()), CancellationToken.None))
+            .Result.Should().BeOfType<CreatedAtActionResult>().Subject.Value.Should().BeOfType<AlertRuleResponse>().Subject;
+
+        var result = await Create(RuleScopeClass.Low, db)
+            .SetRuleEnabled(created.Id, new() { Enabled = enabled }, CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<AlertRuleResponse>().Which.IsEnabled.Should().Be(enabled);
     }
 
     [Fact]
@@ -160,6 +179,36 @@ public class AlertRulesControllerRelayChannelTests
         RelayChannelRequirements.Refuses(
                 RelayChannelRequirement.NonRelayFirst, [(ChannelType.DiscordChannel, 0), (ChannelType.Webhook, 0)], OnRelay)
             .Should().BeFalse();
+    }
+
+    /// <summary>
+    /// "discord" uses the relay, "webhook" does not, and "stopped" is a webhook whose access ended;
+    /// the number is the level the channel starts at.
+    /// </summary>
+    [Theory]
+    [InlineData(RuleScopeClass.High, "discord 0", false)]
+    [InlineData(RuleScopeClass.Low, "discord 0, webhook 0", false)]
+    [InlineData(RuleScopeClass.Low, "discord 0, stopped 0", true)]
+    [InlineData(RuleScopeClass.Low, "discord 0, webhook 1", true)]
+    [InlineData(RuleScopeClass.Low, "webhook 0, discord 1", false)]
+    [InlineData(RuleScopeClass.Low, "stopped 0", false)]
+    public async Task An_urgent_low_rule_is_left_on_the_relay_when_nothing_else_delivers_at_its_first_level(
+        RuleScopeClass scope, string channels, bool expected)
+    {
+        var now = new DateTime(2026, 12, 14, 9, 0, 0, DateTimeKind.Utc);
+        var stored = channels.Split(", ").Select(c => c.Split(' ')).Select(c => new AlertRuleChannelSnapshot(
+            Guid.NewGuid(), Guid.Empty,
+            c[0] == "discord" ? ChannelType.DiscordChannel : ChannelType.Webhook,
+            c[0] == "discord" ? ChannelSnowflake : "https://example.test/hook",
+            null, 0,
+            StopsAt: c[0] == "stopped" ? now.AddDays(-1) : null,
+            FromLevel: int.Parse(c[1]))).ToList();
+        var contexts = new TestNocturneDbContextFactory(TestDbContextFactory.CreateInMemoryContext($"left_on_relay_{Guid.NewGuid()}"));
+        var states = await AlertChannelStates.LoadAsync(
+            stored, Tenant, now, new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), contexts,
+            TestRelayGate.Carrying(ChannelType.DiscordChannel), CancellationToken.None);
+
+        RelayChannelRequirements.LeftOnRelay(AlertRuleSeverity.Critical, scope, stored, states).Should().Be(expected);
     }
 
     [Theory]

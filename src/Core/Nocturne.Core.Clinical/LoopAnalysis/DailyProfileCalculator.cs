@@ -158,20 +158,21 @@ public static class DailyProfileCalculator
                         acc.ScheduledW[i] += scheduled * ms;
                         acc.ScheduledMs[i] += ms;
                     }
-                    if (piece.Delivered is { } delivered)
+                    if (piece.Basal is { } basal)
                     {
-                        acc.DeliveredW[i] += delivered * ms;
+                        acc.DeliveredW[i] += basal * ms;
                         acc.DeliveredMs[i] += ms;
+                        acc.ManualBolusU[i] += piece.Bolus * ms / LocalSlotBinning.HourMs;
                     }
                     if (piece.HasDelta)
                     {
                         acc.BothMs[i] += ms;
                         acc.BothScheduledW[i] += piece.Scheduled!.Value * ms;
-                        var delta = (piece.Delivered!.Value - piece.Scheduled.Value) * ms;
+                        var delta = (piece.Basal!.Value - piece.Scheduled.Value) * ms;
                         switch (piece.Origin)
                         {
                             case NetInsulinOrigin.AlgorithmTemp: acc.AlgorithmW[i] += delta; break;
-                            case NetInsulinOrigin.ManualTemp: acc.ManualTempW[i] += delta; break;
+                            case NetInsulinOrigin.ManualTemp or NetInsulinOrigin.ManualBolus: acc.ManualTempW[i] += delta; break;
                             case NetInsulinOrigin.Suspend: acc.SuspendW[i] += delta; break;
                             default: acc.InferredW[i] += delta; break;
                         }
@@ -194,6 +195,12 @@ public static class DailyProfileCalculator
                 acc.ManualBolusU[i] += dose.Units;
                 acc.ManualBolusN[i]++;
             }
+        }
+
+        foreach (var start in inputs.Insulin.ExtendedBolusStarts)
+        {
+            if (mask.Analysed.Contains(start) && index(LocalSlotBinning.LocalTime(start, tz)) is var i and >= 0)
+                acc.ManualBolusN[i]++;
         }
 
         foreach (var carb in inputs.Carbs)

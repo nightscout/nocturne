@@ -11,9 +11,11 @@ use serde::Deserialize;
 use serde_json::{Map, Number, Value};
 use uuid::Uuid;
 
+use crate::clock_anomaly::ClockAnchor;
 use crate::engine::format_instant;
 use crate::enums::CmpOp;
 use crate::eval::DEFAULT_GLUCOSE_FRESHNESS;
+use crate::long_gap::{self, Arrival, Gap, Judged};
 use crate::model::{ConditionKind, Margined, Payload, decimal_from_number, parse_payload};
 use crate::renotify::Renotify;
 use crate::supersession::Supersession;
@@ -42,6 +44,10 @@ pub struct Lifecycle {
     /// the engine saw the excursion able to repeat under a `renotify` it had
     /// no clock for. Absent while the excursion has no clock.
     pub renotify_from: Option<DateTime<Utc>>,
+    /// Where a gap in what the acknowledged excursion's rule is judged on
+    /// runs from (engine-semantics.md §6.5.8); absent while it is not
+    /// acknowledged, or nothing has been judged since it was.
+    pub watched_until: Option<DateTime<Utc>>,
 }
 
 impl Lifecycle {
@@ -64,6 +70,63 @@ impl Lifecycle {
         }
         if let Some(at) = self.renotify_from {
             into.insert("renotify_from".into(), format_instant(at).into());
+        }
+        if let Some(at) = self.watched_until {
+            into.insert("watched_until".into(), format_instant(at).into());
+        }
+    }
+
+    /// What an evaluation that found the open excursion's root `met` or not
+    /// does to its acknowledgement (engine-semantics.md §6.5.8). `renotify`
+    /// says whether the rule repeats, so the alert's clock starts.
+    pub(crate) fn judge(
+        &mut self,
+        met: bool,
+        judged: Judged,
+        arrivals: &[Arrival],
+        renotify: Option<&Renotify>,
+        now: DateTime<Utc>,
+    ) -> GapOutcome {
+        let Some(acknowledged_at) = self.acknowledged_at else {
+            self.watched_until = None;
+            return GapOutcome::default();
+        };
+        let ahead = self.watched_until.and_then(|at| long_gap::ahead(at, now));
+        let Some(gap) = Gap::of(judged, self.watched_until, acknowledged_at, now) else {
+            return GapOutcome::default();
+        };
+        if !gap.is_long(arrivals, now) || !long_gap::acknowledged_long_ago(acknowledged_at, now) {
+            self.watched_until = match judged {
+                Judged::At(at) => self.watched_until.max(at),
+                Judged::Held(_) => None,
+            };
+            return GapOutcome {
+                ahead,
+                ..GapOutcome::default()
+            };
+        }
+        if !met {
+            self.watched_until = Some(gap.from);
+            return GapOutcome {
+                ahead,
+                ..GapOutcome::default()
+            };
+        }
+        self.acknowledged_at = None;
+        self.watched_until = None;
+        self.renotify_count = 0;
+        let sends = self.snoozed_until.is_none() && self.silenced_since.is_none();
+        if sends && (renotify.is_some() || self.renotify_from.is_some()) {
+            self.renotify_from = Some(now);
+        }
+        GapOutcome {
+            acknowledgement_ended: true,
+            renotify: sends.then_some(Renotification {
+                cause: RenotifyCause::Gap,
+                count: 0,
+                level: 0,
+            }),
+            ahead,
         }
     }
 
@@ -133,6 +196,17 @@ impl Lifecycle {
             level: renotify.map_or(0, |r| r.level(self.renotify_count)),
         }
     }
+}
+
+/// What a gap check found ([`Lifecycle::judge`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[must_use]
+pub struct GapOutcome {
+    pub acknowledgement_ended: bool,
+    /// The alert sent again, unless a snooze or a silence sends it later.
+    pub renotify: Option<Renotification>,
+    /// A `watched_until` beyond the clock tolerance ahead of `now`.
+    pub(crate) ahead: Option<(ClockAnchor, TimeDelta)>,
 }
 
 /// Mirrored by `defaultClientConfig()` in the web app's `alerts/types.ts`.
@@ -668,6 +742,8 @@ pub enum RenotifyCause {
     Lapse(LapseReason),
     /// A silence that ended while the excursion stayed open.
     Released,
+    /// An acknowledgement that a long gap ended (engine-semantics.md §6.5.8).
+    Gap,
 }
 
 /// An alert sent again, and how loud.
@@ -682,7 +758,7 @@ pub struct Renotification {
 }
 
 impl Renotification {
-    /// `{type: "renotify", lapse? | released? | interval?, count?, level?}`,
+    /// `{type: "renotify", lapse? | released? | interval? | after_gap?, count?, level?}`,
     /// `count` and `level` only above 0.
     #[must_use]
     pub fn to_json(self) -> Value {
@@ -697,6 +773,9 @@ impl Renotification {
             }
             RenotifyCause::Interval => {
                 o.insert("interval".into(), true.into());
+            }
+            RenotifyCause::Gap => {
+                o.insert("after_gap".into(), true.into());
             }
         }
         if self.count > 0 {
@@ -963,6 +1042,36 @@ mod tests {
             DEFAULT_GLUCOSE_FRESHNESS
                 .checked_add(&TREND_LONG_LOOKBACK)
                 .and_then(|d| d.checked_add(&TREND_SLOT_TOLERANCE))
+        );
+    }
+
+    /// A field that cannot be read takes its default and is reported; the
+    /// smallest values and an empty list of conditions are read as they are.
+    #[test]
+    fn a_snooze_policy_reads_each_field_from_its_smallest_value() {
+        let read =
+            |snooze: Value| SnoozePolicy::parse(Some(&serde_json::json!({ "snooze": snooze })));
+        let smallest = SnoozePolicy {
+            smart_snooze: true,
+            extend_minutes: 1,
+            max_count: 0,
+            conditions: SnoozeConditions::None,
+            malformed: false,
+        };
+        assert_eq!(
+            read(serde_json::json!({
+                "smartSnooze": true, "smartSnoozeExtendMinutes": 1, "maxCount": 0, "conditions": []
+            })),
+            smallest
+        );
+        assert_eq!(
+            read(serde_json::json!({
+                "smartSnooze": "yes", "smartSnoozeExtendMinutes": 0, "maxCount": -1
+            })),
+            SnoozePolicy {
+                malformed: true,
+                ..SnoozePolicy::default()
+            }
         );
     }
 }

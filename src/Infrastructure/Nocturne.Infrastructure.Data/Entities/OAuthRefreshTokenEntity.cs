@@ -6,7 +6,6 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// <summary>
 /// OAuth refresh tokens. One grant can have multiple active refresh tokens
 /// (same app on two devices). Refresh tokens are rotated on each use.
-/// Expired rows are deleted by <c>OAuthRefreshTokenCleanupJob</c>.
 /// </summary>
 [Table("oauth_refresh_tokens")]
 public class OAuthRefreshTokenEntity : ITenantScoped
@@ -61,14 +60,24 @@ public class OAuthRefreshTokenEntity : ITenantScoped
     public DateTime? RevokedAt { get; set; }
 
     /// <summary>
-    /// If this token was rotated, the ID of the replacement token.
+    /// If this token was rotated, or retired unused by a later rotation of the token it came from,
+    /// the ID of the replacement token.
     /// Used for rotation chain tracking and detecting token reuse attacks.
     /// </summary>
     [Column("replaced_by_id")]
     public Guid? ReplacedById { get; set; }
 
     /// <summary>
-    /// How many times this token was redeemed after its rotation, inside the reuse grace window.
+    /// The token whose rotation issued this one; null for the first token of a sign-in, and for one
+    /// stored before the column existed. A token can have several replacements, and its
+    /// <see cref="ReplacedById"/> names one. Not a foreign key: it is only compared.
+    /// </summary>
+    [Column("rotated_from_id")]
+    public Guid? RotatedFromId { get; set; }
+
+    /// <summary>
+    /// How many times this token was redeemed after its rotation, inside the reuse grace window, since
+    /// it was last rotated.
     /// </summary>
     [Column("grace_redemptions")]
     public int GraceRedemptions { get; set; }

@@ -3,7 +3,7 @@ import { render } from "vitest-browser-svelte";
 import { page as browser } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { page } from "$app/state";
-import type { SyncResult } from "@nocturne/api-client";
+import { ConnectorSyncReason, type SyncResult } from "@nocturne/api-client";
 
 let sentPayload: unknown;
 let resetImpl: () => Promise<SyncResult>;
@@ -27,7 +27,7 @@ const ok: SyncResult = {
   errors: [],
 };
 
-function renderCard() {
+async function renderCard() {
   return render(RepullHistoryCard, { props: { connectorId: "nightscout" } });
 }
 
@@ -43,20 +43,20 @@ describe("RepullHistoryCard", () => {
     // reset-cursor is [RequireAdmin]; an ordinary member opening their connector's page would
     // otherwise be handed a button whose only outcome is a 403.
     page.data = { effectivePermissions: ["glucose.read"] };
-    renderCard();
+    await renderCard();
 
     await expect.element(browser.getByTestId("repull-history")).not.toBeInTheDocument();
   });
 
   it("offers the control to an admin", async () => {
-    renderCard();
+    await renderCard();
 
     await expect.element(browser.getByTestId("repull-history")).toBeVisible();
   });
 
   it("reads a wildcard grant as admin", async () => {
     page.data = { effectivePermissions: ["*"] };
-    renderCard();
+    await renderCard();
 
     await expect.element(browser.getByTestId("repull-history")).toBeVisible();
   });
@@ -64,13 +64,13 @@ describe("RepullHistoryCard", () => {
   it("holds the re-pull back until a start date is chosen", async () => {
     // An unbounded re-pull is the one shape the synchronous endpoint cannot be trusted with,
     // so the date is the gate rather than a default.
-    renderCard();
+    await renderCard();
 
     await expect.element(browser.getByTestId("repull-history-start")).toBeDisabled();
   });
 
   it("sends the chosen date and only the kinds of data still ticked", async () => {
-    renderCard();
+    await renderCard();
 
     await browser.getByLabelText("Download from").fill("2026-07-01");
     await browser.getByTestId("repull-type-Boluses").click();
@@ -88,7 +88,7 @@ describe("RepullHistoryCard", () => {
   });
 
   it("reports what the re-pull brought back", async () => {
-    renderCard();
+    await renderCard();
 
     await browser.getByLabelText("Download from").fill("2026-07-01");
     await browser.getByTestId("repull-history-start").click();
@@ -97,9 +97,42 @@ describe("RepullHistoryCard", () => {
     await expect.element(browser.getByText("Glucose: 412")).toBeVisible();
   });
 
+  it("shows how much a re-pull stored before it was cut short", async () => {
+    resetImpl = async () => ({
+      success: false,
+      reason: ConnectorSyncReason.SyncCutShort,
+      itemsSynced: { Glucose: 400, Boluses: 12 },
+    });
+    await renderCard();
+
+    await browser.getByLabelText("Download from").fill("2026-07-01");
+    await browser.getByTestId("repull-history-start").click();
+    await browser.getByRole("button", { name: "Download history" }).last().click();
+
+    await expect.element(browser.getByText("412 items synced")).toBeVisible();
+  });
+
+  it("shows what was saved when the save of another kind of data failed", async () => {
+    resetImpl = async () => ({
+      success: false,
+      reason: ConnectorSyncReason.PublishFailed,
+      itemsSynced: { Glucose: 400, Boluses: 0 },
+    });
+    await renderCard();
+
+    await browser.getByLabelText("Download from").fill("2026-07-01");
+    await browser.getByTestId("repull-history-start").click();
+    await browser.getByRole("button", { name: "Download history" }).last().click();
+
+    await expect
+      .element(browser.getByText("Nocturne could not save the data it fetched. Try again later."))
+      .toBeVisible();
+    await expect.element(browser.getByText("400 items synced")).toBeVisible();
+  });
+
   it("says how many re-pulled records another source holds", async () => {
     resetImpl = async () => ({ ...ok, itemsHeldByAnotherSource: 3 });
-    renderCard();
+    await renderCard();
 
     await browser.getByLabelText("Download from").fill("2026-07-01");
     await browser.getByTestId("repull-history-start").click();
@@ -115,7 +148,7 @@ describe("RepullHistoryCard", () => {
   });
 
   it("mentions no other source when the re-pull held nothing back", async () => {
-    renderCard();
+    await renderCard();
 
     await browser.getByLabelText("Download from").fill("2026-07-01");
     await browser.getByTestId("repull-history-start").click();
@@ -127,7 +160,7 @@ describe("RepullHistoryCard", () => {
 
   it("offers every data type when the connector declares none", async () => {
     supportedDataTypes = undefined;
-    renderCard();
+    await renderCard();
 
     await expect.element(browser.getByTestId("repull-type-DeviceStatus")).toBeVisible();
   });
@@ -138,7 +171,7 @@ describe("RepullHistoryCard", () => {
     resetImpl = async () => {
       throw new Error("gateway timeout");
     };
-    renderCard();
+    await renderCard();
 
     await browser.getByLabelText("Download from").fill("2026-07-01");
     await browser.getByTestId("repull-history-start").click();

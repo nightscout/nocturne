@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
@@ -36,6 +35,7 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 [Tags("Treatments")]
 [Route("api/v4/state-spans")]
 [Authorize]
+[SendsTreatmentsUpstream]
 public class StateSpansController : ControllerBase
 {
     // Writes are gated per record by StateSpanWriteScopeGuard rather than by a single declared
@@ -59,9 +59,13 @@ public class StateSpansController : ControllerBase
     /// <summary>
     /// Query all state spans with optional filtering. Returns only categories the caller may read:
     /// asking for one it may not read is refused, and omitting the category returns every one it may
-    /// read. The response is never cached.
+    /// read, and names the rest in `omittedCategories`. The response is never cached.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// No span of a category in `omittedCategories` means "not permitted to know", not "not active". Show
+    /// it as unknown.
+    /// </para>
     /// <para>
     /// Narrowed to the categories the caller may read (<see cref="StateSpanReadScopeGuard"/>):
     /// asking for one it may not read is refused, and leaving the category out reads every one it
@@ -77,9 +81,10 @@ public class StateSpansController : ControllerBase
     [HttpGet]
     [ScopeDecidedBy(typeof(StateSpanReadScopeGuard))]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-    [ProducesResponseType(typeof(PaginatedResponse<StateSpan>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(StateSpanPage), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<ActionResult<PaginatedResponse<StateSpan>>> GetStateSpans(
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<StateSpanPage>> GetStateSpans(
         [FromQuery] StateSpanCategory? category = null,
         [FromQuery] string? state = null,
         [FromQuery] DateTime? from = null,
@@ -108,7 +113,12 @@ public class StateSpansController : ControllerBase
             categories, state, from, to, source, active, limit, offset, descending, cancellationToken);
         var total = await _stateSpanService.CountStateSpansInCategoriesAsync(
             categories, state, from, to, source, active, cancellationToken);
-        return Ok(new PaginatedResponse<StateSpan> { Data = data, Pagination = new PaginationInfo(limit, offset, total) });
+        return Ok(new StateSpanPage
+        {
+            Data = data,
+            Pagination = new PaginationInfo(limit, offset, total),
+            OmittedCategories = category is null ? [.. Enum.GetValues<StateSpanCategory>().Except(categories)] : [],
+        });
     }
 
     /// <summary>
@@ -327,12 +337,14 @@ public class StateSpansController : ControllerBase
     /// <remarks>
     /// A span carrying an `originalId` that a stored span already holds updates it. Over a span of the same
     /// `source` that a person moved to another category, only the start, end and state are written. Over a span
-    /// of another source, nothing is written and the request is refused with `409 Conflict`. A span with no
+    /// of another source, nothing is written and the request is refused with `409 Conflict`. Over a span of a
+    /// category the caller may not write, nothing is written and the request is refused with `403 Forbidden`. A span with no
     /// `startMills` is refused with `400 Bad Request`. A span that ends before it starts is refused with
-    /// `400 Bad Request` and the code `state_span_ends_before_start`.
+    /// `400 Bad Request` and the code `state_span_ends_before_start`. A `DataExclusion` span with no `endMills`, or
+    /// a span with none that updates one stored as a `DataExclusion`, is refused with `400 Bad Request` and the code
+    /// `state_span_data_exclusion_without_end`.
     /// </remarks>
     [HttpPost]
-    [RemoteCommand]
     [ScopeDecidedBy(typeof(StateSpanWriteScopeGuard))]
     [ProducesResponseType(typeof(StateSpan), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -363,24 +375,39 @@ public class StateSpansController : ControllerBase
 
         if (stateSpan.EndTimestamp is { } end && end < stateSpan.StartTimestamp)
             return EndsBeforeStart(stateSpan.StartTimestamp, end);
+        if (stateSpan.LeavesOutEveryLaterReading())
+            return DataExclusionWithoutEnd();
 
-        var created = await _stateSpanService.UpsertStateSpanAsync(stateSpan, WriteOrigin.Live, cancellationToken);
-        return CreatedAtAction(nameof(GetStateSpan), new { id = created.Id }, created);
+        try
+        {
+            var created = await _stateSpanService.UpsertStateSpanAsync(
+                stateSpan, StateSpanWriteScopeGuard.WritableCategories(HttpContext.GetGrantedScopes()), WriteOrigin.Live, cancellationToken);
+            return CreatedAtAction(nameof(GetStateSpan), new { id = created.Id }, created);
+        }
+        catch (StateSpanCategoryRefusedException refused)
+        {
+            return this.ForbiddenForScope(StateSpanWriteScopeGuard.RequiredWriteScope(refused.Category));
+        }
+        catch (DataExclusionWithoutEndException)
+        {
+            return DataExclusionWithoutEnd();
+        }
     }
 
     /// <summary>
     /// Update an existing state span
     /// </summary>
     /// <remarks>
-    /// A field left out keeps its stored value. When the span would then end before it starts, nothing is written
-    /// and the request is refused with `400 Bad Request` and the code `state_span_ends_before_start`. An end the
-    /// span has only because a later span started is not a reason to refuse in the categories where a later span
-    /// ends an open one (`Override`, `TemporaryTarget`, `PumpMode` and `Motion`): the span opens, and ends again at
-    /// the next span that follows it. In any other category, send an end. Sending such a stored end back counts as
-    /// leaving it out.
+    /// A field left out keeps its stored value. When the span would then end before it starts, nothing is written and
+    /// the request is refused with `400 Bad Request` and the code `state_span_ends_before_start`. An end the span has
+    /// only because a later span started is not a reason to refuse in the categories where a later span ends an open
+    /// one (`Override`, `TemporaryTarget`, `PumpMode`, `Motion` and `LoopSuspension`): the span opens, and ends again
+    /// at the next span that follows it, for a `LoopSuspension` the next one with the state `Running`. In any other
+    /// category, send an end. Sending such a stored end back counts as leaving it out. An edit that would leave a
+    /// `DataExclusion` span with no end is refused with `400 Bad Request` and the code
+    /// `state_span_data_exclusion_without_end`.
     /// </remarks>
     [HttpPut("{id}")]
-    [RemoteCommand]
     [ScopeDecidedBy(typeof(StateSpanWriteScopeGuard))]
     [ProducesResponseType(typeof(StateSpan), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -418,6 +445,7 @@ public class StateSpansController : ControllerBase
             Metadata = request.Metadata ?? existing.Metadata,
             OriginalId = existing.OriginalId,
         };
+        DropUploadedDurationOf(updated, existing);
 
         try
         {
@@ -428,13 +456,30 @@ public class StateSpansController : ControllerBase
         {
             return EndsBeforeStart(refused.Start, refused.End);
         }
+        catch (DataExclusionWithoutEndException)
+        {
+            return DataExclusionWithoutEnd();
+        }
+    }
+
+    /// <summary>
+    /// Leaves out the length <paramref name="updated"/> was uploaded with when the edit gave it another end or start.
+    /// v1 and v3 serve that length ahead of the span's bounds.
+    /// </summary>
+    private static void DropUploadedDurationOf(StateSpan updated, StateSpan existing)
+    {
+        if (updated.EndTimestamp is not { } end || end - updated.StartTimestamp == existing.EndTimestamp - existing.StartTimestamp)
+            return;
+
+        updated.Metadata = updated.Metadata?
+            .Where(field => field.Key != StateSpanMetadataExtensions.UploadedDurationKey)
+            .ToDictionary(field => field.Key, field => field.Value);
     }
 
     /// <summary>
     /// Delete a state span
     /// </summary>
     [HttpDelete("{id}")]
-    [RemoteCommand]
     [ScopeDecidedBy(typeof(StateSpanWriteScopeGuard))]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -467,7 +512,6 @@ public class StateSpansController : ControllerBase
     /// the restore. A span that another span superseded before the delete is not re-pointed at.
     /// </remarks>
     [HttpPost("{id}/restore")]
-    [RemoteCommand]
     [ScopeDecidedBy(typeof(StateSpanWriteScopeGuard))]
     [ProducesResponseType(typeof(StateSpan), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -507,7 +551,6 @@ public class StateSpansController : ControllerBase
     /// restored. The caller needs write access to the category of every span restored.
     /// </remarks>
     [HttpPost("restore")]
-    [RemoteCommand]
     [ScopeDecidedBy(typeof(StateSpanWriteScopeGuard))]
     [ProducesResponseType(typeof(StateSpanBulkRestoreResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -539,6 +582,12 @@ public class StateSpansController : ControllerBase
         StatusCodes.Status400BadRequest,
         "Bad Request");
 
+    private ObjectResult DataExclusionWithoutEnd() => this.ProblemWithCode(
+        StateSpanProblemCodes.DataExclusionWithoutEnd,
+        "A span that is, or is stored as, a DataExclusion needs an end. Without one, statistics leave out every later reading.",
+        StatusCodes.Status400BadRequest,
+        "Bad Request");
+
     /// <summary>
     /// No <see cref="StateSpanCategory.Profile"/> span is written: a profile switch is a
     /// <see cref="Core.Models.V4.ProfileActivation"/>, written as a Profile Switch treatment.
@@ -551,6 +600,9 @@ public static class StateSpanProblemCodes
 {
     /// <summary>The span would end before it starts, so nothing was written.</summary>
     public const string EndsBeforeStart = "state_span_ends_before_start";
+
+    /// <summary>A data exclusion would have no end, so nothing was written.</summary>
+    public const string DataExclusionWithoutEnd = "state_span_data_exclusion_without_end";
 }
 
 #region Request Models
@@ -566,6 +618,16 @@ public class CreateStateSpanRequest
     public string? Source { get; set; }
     public Dictionary<string, object>? Metadata { get; set; }
     public string? OriginalId { get; set; }
+}
+
+/// <summary>A page of <see cref="StateSpan"/>s, with the categories the caller may not read.</summary>
+public class StateSpanPage : PaginatedResponse<StateSpan>
+{
+    /// <summary>
+    /// The categories left out of this page and its total because the caller may not read them. No span of
+    /// one of them does not mean that none is active. Empty when nothing was left out.
+    /// </summary>
+    public IReadOnlyList<StateSpanCategory> OmittedCategories { get; set; } = [];
 }
 
 public class UpdateStateSpanRequest

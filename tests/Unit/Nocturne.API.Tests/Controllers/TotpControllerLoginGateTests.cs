@@ -12,6 +12,7 @@ using Nocturne.API.Services.Auth;
 using Nocturne.API.Multitenancy;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -98,10 +99,13 @@ public class TotpControllerLoginGateTests
         _tenantAccessor = tenantId.HasValue ? SettableTenantAccessor.Resolved(tenantId.Value) : new SettableTenantAccessor();
     }
 
+    private static readonly SignInFactor Passkey = new SignInFactor.Passkey(Guid.CreateVersion7());
+    private readonly Guid _authenticatorId = Guid.CreateVersion7();
+
     private void TokenBoundTo(Guid subjectId, Guid? tenantId, bool admittedByInvite = false) =>
         _totpService
             .Setup(s => s.VerifyStepUpAsync("step-up", "123456"))
-            .ReturnsAsync(new TotpLoginResult(subjectId, "rhys", "Rhys", tenantId, admittedByInvite));
+            .ReturnsAsync(new TotpLoginResult(subjectId, "rhys", "Rhys", tenantId, admittedByInvite, Passkey, _authenticatorId));
 
     private void SetupMembership(Guid subjectId, Guid tenantId, bool isMember) =>
         _tenantMemberService
@@ -143,7 +147,7 @@ public class TotpControllerLoginGateTests
         var subjectId = Guid.NewGuid();
         var expiresAt = DateTime.UtcNow.AddDays(30);
         _trustedDevices
-            .Setup(t => t.TrustAsync(subjectId, "old-token", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(t => t.TrustAsync(subjectId, _authenticatorId, "refresh-token", "old-token", It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TrustedDeviceGrant(Guid.NewGuid(), "device-token", expiresAt));
 
         var setCookie = await SignInAsync(subjectId, trustDevice: true,
@@ -327,13 +331,36 @@ public class TotpControllerLoginGateTests
 
     [Fact]
     [Trait("Category", "Unit")]
+    public async Task Login_WhenAFactorIsRemovedMeanwhile_AsksForANewSignInAndTrustsNothing()
+    {
+        var (subjectId, tenantId) = (Guid.NewGuid(), Guid.NewGuid());
+        OnHost(tenantId);
+        TokenBoundTo(subjectId, tenantId);
+        SetupMembership(subjectId, tenantId, isMember: true);
+        _sessionService
+            .Setup(s => s.IssueSessionAsync(
+                subjectId, It.Is<SessionContext>(c => c.Proof == new SignInProof(Passkey, _authenticatorId, null)),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new SignInProofEndedException(subjectId, onlyTrustedDevice: false));
+
+        var result = await CreateController().Login(
+            new TotpLoginRequest { StepUpToken = "step-up", Code = "123456", TrustDevice = true });
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400, "the account is a member still");
+        _trustedDevices.Verify(
+            t => t.TrustAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
     public async Task Login_WhenNotAskedToTrustTheDevice_TrustsNothing()
     {
         var setCookie = await SignInAsync(Guid.NewGuid(), trustDevice: false);
 
         setCookie.Should().NotContain(SessionCookieExtensions.TrustedDeviceCookieName);
         _trustedDevices.Verify(
-            t => t.TrustAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
+            t => t.TrustAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -343,7 +370,7 @@ public class TotpControllerLoginGateTests
     {
         var subjectId = Guid.NewGuid();
         _trustedDevices
-            .Setup(t => t.TrustAsync(subjectId, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(t => t.TrustAsync(subjectId, It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((TrustedDeviceGrant?)null);
 
         var setCookie = await SignInAsync(subjectId, trustDevice: true);
@@ -363,7 +390,7 @@ public class TotpControllerLoginGateTests
             new TotpLoginRequest { StepUpToken = "step-up", Code = "000000", TrustDevice = true });
 
         _trustedDevices.Verify(
-            t => t.TrustAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
+            t => t.TrustAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
@@ -389,7 +416,7 @@ public class TotpControllerLoginGateTests
         var problem = result.Result.Should().BeOfType<ObjectResult>().Subject;
         problem.StatusCode.Should().Be(403);
         problem.Value.Should().BeOfType<ProblemDetails>()
-            .Which.Detail.Should().Be(TotpController.NotAMember);
+            .Which.Detail.Should().Be("not_a_member");
 
         _sessionService.Verify(
             s => s.IssueSessionAsync(It.IsAny<Guid>(), It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),

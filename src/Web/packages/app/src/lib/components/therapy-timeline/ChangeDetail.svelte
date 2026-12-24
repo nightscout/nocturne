@@ -11,13 +11,13 @@
   } from "#lib/utils/formatting.js";
   import { profileActivationSource } from "#lib/utils/profile-activation-label.js";
   import {
-    attributeLabel,
     attributeUnit,
     attributeValue,
     isSwitch,
     profileLabel,
     timeOfDay,
   } from "./timeline-format.js";
+  import { attributeLabel } from "./timeline-labels.svelte.js";
 
   interface Props {
     change: ProfileChange;
@@ -94,8 +94,9 @@
       <caption class="pb-1 text-left text-xs font-medium">
         {attributeLabel(attribute.attribute)}
         {#if attributeUnit(attribute.attribute)}
-          <span class="font-normal text-muted-foreground">{attributeUnit(attribute.attribute)}</span
-          >
+          <span class="font-normal text-muted-foreground">
+            {attributeUnit(attribute.attribute)}
+          </span>
         {/if}
       </caption>
       <thead>
@@ -139,9 +140,8 @@
               <dt class="text-2xs text-muted-foreground">
                 {side.label}
                 <span class="block">
-                  {formatShortDate(new Date(side.window?.startMills ?? 0))} – {formatShortDate(
-                    new Date(side.window?.endMills ?? 0)
-                  )}
+                  {formatShortDate(new Date(side.window?.startMills ?? 0))} –
+                  {formatShortDate(new Date(side.window?.endMills ?? 0))}
                 </span>
               </dt>
               {#if side.window?.readings}

@@ -16,7 +16,7 @@ type Layout = "tour" | "far-only" | "two-tours" | "parts";
 
 async function open(layout: Layout): Promise<CoachMarkContext> {
   let ctx: CoachMarkContext | undefined;
-  render(Harness, { layout, oncontext: (c: CoachMarkContext) => (ctx = c) });
+  await render(Harness, { layout, oncontext: (c: CoachMarkContext) => (ctx = c) });
   await vi.waitFor(() => expect(ctx).toBeDefined());
   return ctx!;
 }

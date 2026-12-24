@@ -12,6 +12,8 @@
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
+  import { readReport } from "@nocturne/charts/core";
+  import { runPeriods } from "#lib/components/reports/custom/run-periods.js";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { toast } from "svelte-sonner";
@@ -21,6 +23,7 @@
     getCustomReportCatalogue,
     updateCustomReport,
   } from "#lib/api/generated/customReports.generated.remote.js";
+  import ExcludedTimeNotice from "#lib/components/reports/ExcludedTimeNotice.svelte";
   import CustomReportRun from "#lib/components/reports/custom/CustomReportRun.svelte";
   import CustomReportQuery from "#lib/components/reports/custom/CustomReportQuery.svelte";
   import SpecErrorList from "#lib/components/reports/custom/SpecErrorList.svelte";
@@ -366,9 +369,15 @@
         Reading the patient's time zone for the dates you chose.
       </p>
     {:else}
-      {#key `${id}|${range?.value ?? ""}|${range?.value === CUSTOM_RANGE && span ? `${span.from}/${span.to}` : ""}`}
+      {#key
+        `${id}|${range?.value ?? ""}|${range?.value === CUSTOM_RANGE && span ? `${span.from}/${span.to}` : ""}`
+      }
         <CustomReportQuery request={{ spec: range?.spec ?? report.spec }}>
           {#snippet children(run)}
+            {@const periods = runPeriods(readReport(run.result))}
+            {#if periods.length > 0}
+              <ExcludedTimeNotice {periods} class="mb-4" />
+            {/if}
             <CustomReportRun {run} pageHeading={report.name} />
           {/snippet}
         </CustomReportQuery>

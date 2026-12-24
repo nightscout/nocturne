@@ -420,9 +420,9 @@
   entry={editFoodEntry}
   carbIntakeId={editFoodEntryMeal?.carbIntakes?.[0]?.id}
   totalCarbs={editFoodEntryMeal?.totalCarbs ?? 0}
-  remainingCarbs={editFoodEntryMeal
-    ? getRemainingCarbsForEntry(editFoodEntryMeal, editFoodEntry?.id)
-    : 0}
+  remainingCarbs={
+    editFoodEntryMeal ? getRemainingCarbsForEntry(editFoodEntryMeal, editFoodEntry?.id) : 0
+  }
   onSave={handleFoodEntrySaved}
 />
 

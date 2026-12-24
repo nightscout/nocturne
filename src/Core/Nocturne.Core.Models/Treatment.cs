@@ -381,11 +381,19 @@ public class Treatment : ProcessableDocumentBase
     /// applies <see cref="Percent"/> to the scheduled rate. AAPS sends a percent temp as
     /// <c>percent</c> plus its own conversion in <c>rate</c>, with no <c>absolute</c>.
     /// </remarks>
-    [JsonPropertyName("absolute")]
+    [JsonIgnore]
     public double? Absolute
     {
         get => _absolute ?? (Percent is null ? Rate : null);
         set => _absolute = value;
+    }
+
+    /// <summary>The wire form of <see cref="Absolute"/>; see <see cref="RateOnWire"/>.</summary>
+    [JsonPropertyName("absolute")]
+    public double? AbsoluteOnWire
+    {
+        get => _absolute ?? (Percent is null ? RateOnWire : null);
+        set => Absolute = value;
     }
 
     /// <summary>
@@ -453,7 +461,6 @@ public class Treatment : ProcessableDocumentBase
     /// Note: Nightscout V1 API does not include boluscalc when empty.
     /// </summary>
     [JsonPropertyName("boluscalc")]
-    [NocturneOnly]
     public Dictionary<string, object>? BolusCalc { get; set; }
 
     /// <summary>
@@ -538,8 +545,7 @@ public class Treatment : ProcessableDocumentBase
     /// If not explicitly set, checks Absolute, or attempts to calculate from Insulin / (Duration/60).
     /// Setting <see cref="double.NaN"/> marks one that cannot be read (<see cref="RateIsUnread"/>).
     /// </summary>
-    [JsonPropertyName("rate")]
-    [JsonConverter(typeof(UnreadableAsNaNConverter))]
+    [JsonIgnore]
     public double? Rate
     {
         get
@@ -567,6 +573,18 @@ public class Treatment : ProcessableDocumentBase
             if (!RateIsUnread)
                 _rate = value;
         }
+    }
+
+    /// <summary>
+    /// The wire form of <see cref="Rate"/>: a dose given over a time is not a basal rate, so one derived from its
+    /// insulin and its duration is served for a temp basal only.
+    /// </summary>
+    [JsonPropertyName("rate")]
+    [JsonConverter(typeof(UnreadableAsNaNConverter))]
+    public double? RateOnWire
+    {
+        get => string.IsNullOrWhiteSpace(EventType) || TreatmentTypes.IsTempBasal(EventType) ? Rate : _rate ?? _absolute;
+        set => Rate = value;
     }
 
     /// <summary>
@@ -659,12 +677,24 @@ public class Treatment : ProcessableDocumentBase
     /// <summary>
     /// Relative basal rate change
     /// </summary>
-    [JsonPropertyName("relative")]
+    [JsonIgnore]
     public double? Relative
     {
         get => _relative ?? Rate;
         set => _relative = value;
     }
+
+    /// <summary>The wire form of <see cref="Relative"/>; see <see cref="RateOnWire"/>.</summary>
+    [JsonPropertyName("relative")]
+    public double? RelativeOnWire
+    {
+        get => _relative ?? RateOnWire;
+        set => Relative = value;
+    }
+
+    /// <summary>The <see cref="Relative"/> that was set, not one that stands in for it.</summary>
+    [JsonIgnore]
+    public double? SetRelative => _relative;
 
     /// <summary>
     /// Carb ratio
@@ -885,7 +915,9 @@ public class Treatment : ProcessableDocumentBase
     [JsonPropertyName("calculationType")]
     public CalculationType? CalculationType { get; set; }
 
+    /// <inheritdoc cref="OriginalDuration" path="/summary"/>
     [JsonPropertyName("durationInMilliseconds")]
+    [JsonConverter(typeof(FlexibleNullableLongConverter))]
     public long? DurationInMilliseconds { get; set; }
 
     [JsonPropertyName("pumpId")]
@@ -915,8 +947,13 @@ public class Treatment : ProcessableDocumentBase
     [JsonConverter(typeof(FlexibleStringConverter))]
     public string? BolusCalculatorResult { get; set; }
 
+    /// <summary>
+    /// In milliseconds. AAPS sends one with no end as the largest long, which comes back from Nightscout rounded past it;
+    /// that one reads as missing rather than refuse the treatment.
+    /// </summary>
     [JsonPropertyName("originalDuration")]
-    public int? OriginalDuration { get; set; }
+    [JsonConverter(typeof(FlexibleNullableLongConverter))]
+    public long? OriginalDuration { get; set; }
 
     [JsonPropertyName("originalProfileName")]
     [JsonConverter(typeof(FlexibleStringConverter))]
@@ -942,6 +979,10 @@ public class Treatment : ProcessableDocumentBase
     /// </summary>
     [JsonExtensionData]
     public Dictionary<string, object>? AdditionalProperties { get; set; }
+
+    /// <summary>Whether the record this is read from keeps the fields <see cref="UploadedRest"/> describes.</summary>
+    [JsonIgnore]
+    public bool KeepsUploadedRest { get; set; }
 
     /// <summary>
     /// Snapshot of insulin pharmacokinetic properties at treatment delivery time.

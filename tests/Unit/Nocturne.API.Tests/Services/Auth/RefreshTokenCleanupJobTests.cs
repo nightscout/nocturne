@@ -28,14 +28,12 @@ public class RefreshTokenCleanupJobTests
             .ReturnsAsync(RefreshTokenCleanupJob.BatchSize)
             .ReturnsAsync(RefreshTokenCleanupJob.BatchSize)
             .ReturnsAsync(3);
-        _tokens.Setup(t => t.ClearExpiredClientDetailsAsync(cutoff, It.IsAny<CancellationToken>())).ReturnsAsync(1);
 
         (await RunAsync()).Should().Be(JobOutcome.Resume(null, Started + TimeSpan.FromHours(24)));
 
         _tokens.Verify(
             t => t.PruneExpiredAsync(cutoff, RefreshTokenCleanupJob.BatchSize, It.IsAny<CancellationToken>()),
             Times.Exactly(3));
-        _tokens.Verify(t => t.ClearExpiredClientDetailsAsync(cutoff, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

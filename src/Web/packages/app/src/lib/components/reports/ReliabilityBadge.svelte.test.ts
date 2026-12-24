@@ -9,7 +9,7 @@ const reliability = { meetsReliabilityCriteria: false, daysOfData: 3, recommende
 
 describe("ReliabilityBadge", () => {
   it("says the days are UTC days when the tenant has no time zone", async () => {
-    render(ReliabilityBadge, {
+    await render(ReliabilityBadge, {
       props: { reliability, timeZoneUnavailableReason: TimeZoneUnavailableReason.Unrecognised },
     });
 
@@ -19,14 +19,14 @@ describe("ReliabilityBadge", () => {
   });
 
   it("says nothing about time zones when a zone applied", async () => {
-    render(ReliabilityBadge, { props: { reliability } });
+    await render(ReliabilityBadge, { props: { reliability } });
 
     await expect.element(page.getByText(/Based on 3 days of data/)).toBeVisible();
     await expect.element(page.getByText(/UTC days/)).not.toBeInTheDocument();
   });
 
   it("compact mode shows one short line and keeps the cause and remedy in a tooltip", async () => {
-    render(WithTooltipProvider, {
+    await render(WithTooltipProvider, {
       props: {
         component: ReliabilityBadge,
         componentProps: {
@@ -54,7 +54,7 @@ describe("ReliabilityBadge", () => {
   });
 
   it("compact mode says nothing about time zones when a zone applied", async () => {
-    render(WithTooltipProvider, {
+    await render(WithTooltipProvider, {
       props: { component: ReliabilityBadge, componentProps: { reliability, compact: true } },
     });
 

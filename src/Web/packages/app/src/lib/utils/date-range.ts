@@ -17,6 +17,12 @@ import {
 
 const MS_PER_DAY = 86_400_000;
 
+/**
+ * The most days a range may span. It comes from the address, and the calendar walks it, so a range
+ * without a limit would hold the server's only thread.
+ */
+export const MAX_RANGE_DAYS = 36_525;
+
 export type DayRangeStrings = { from: string; to: string };
 
 /** The URL-shaped range: explicit `from`/`to`, or a relative `days` window. */
@@ -80,10 +86,11 @@ export function resolveDayRange(
   if (isDayString(input?.from) && isDayString(input?.to)) {
     return { from: dayPart(input.from), to: dayPart(input.to) };
   }
-  const days = input?.days ?? defaultDays;
+  const asked = Math.trunc(input?.days ?? defaultDays);
+  const days = Number.isFinite(asked) ? Math.min(Math.max(1, asked), MAX_RANGE_DAYS) : defaultDays;
   const zone = isTimeZone(timeZone) ? timeZone : "UTC";
   const end = today(zone);
-  const start = end.subtract({ days: Math.max(1, days) - 1 });
+  const start = end.subtract({ days: days - 1 });
   return { from: start.toString(), to: end.toString() };
 }
 
@@ -161,6 +168,11 @@ export function outsideDaySpan(
 
 /** Every `YYYY-MM-DD` day in an inclusive range, in calendar order. */
 export function daysBetween(from: string | Date, to: string | Date): string[] {
-  const start = parseDate(toDay(from));
-  return Array.from({ length: dayCount(from, to) }, (_, i) => start.add({ days: i }).toString());
+  let day = parseDate(toDay(from));
+  // From one day to the next: adding a long count walks the calendar from its start every time.
+  return Array.from({ length: dayCount(from, to) }, () => {
+    const current = day.toString();
+    day = day.add({ days: 1 });
+    return current;
+  });
 }

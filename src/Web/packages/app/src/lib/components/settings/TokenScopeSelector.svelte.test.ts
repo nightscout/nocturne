@@ -68,7 +68,7 @@ async function choose(row: string, option: string) {
 
 describe("TokenScopeSelector", () => {
   it("offers the shared category labels, data sources among them", async () => {
-    render(TokenScopeSelector, { selected: [], options: owner });
+    await render(TokenScopeSelector, { selected: [], options: owner });
 
     for (const label of [
       "Blood glucose",
@@ -90,10 +90,10 @@ describe("TokenScopeSelector", () => {
   });
 
   it("shows each health category at Read when all health data is at Read, and keeps it there", async () => {
-    render(TokenScopeSelector, { selected: ["health.read"], options: owner });
+    await render(TokenScopeSelector, { selected: ["health.read"], options: owner });
 
-    await expect.element(level("Blood glucose")).toHaveTextContent(onlyRead);
-    await expect.element(level("Sleep")).toHaveTextContent(onlyRead);
+    await expect.element(level("Blood glucose")).toMatchTextContent(onlyRead);
+    await expect.element(level("Sleep")).toMatchTextContent(onlyRead);
     await expect.element(page.getByText("Covered by All health data").first()).toBeVisible();
 
     await level("Blood glucose").click();
@@ -106,52 +106,52 @@ describe("TokenScopeSelector", () => {
   });
 
   it("locks each health category at Read & write when all health data is at Read & write", async () => {
-    render(TokenScopeSelector, {
+    await render(TokenScopeSelector, {
       selected: ["health.read", "health.readwrite"],
       options: owner,
     });
 
-    await expect.element(level("Blood glucose")).toHaveTextContent("Read & write");
+    await expect.element(level("Blood glucose")).toMatchTextContent("Read & write");
     await expect.element(level("Blood glucose")).toBeDisabled();
     await expect.element(level("Food & meals")).toBeDisabled();
     await expect.element(level("Data sources")).toBeEnabled();
   });
 
   it("reads health read and write alone as all health data at Read & write", async () => {
-    render(TokenScopeSelector, {
+    await render(TokenScopeSelector, {
       selected: ["health.readwrite"],
       options: owner,
     });
 
-    await expect.element(level("All health data")).toHaveTextContent("Read & write");
-    await expect.element(level("Treatments")).toHaveTextContent("Read & write");
+    await expect.element(level("All health data")).toMatchTextContent("Read & write");
+    await expect.element(level("Treatments")).toMatchTextContent("Read & write");
     await expect.element(level("Treatments")).toBeDisabled();
   });
 
   it("shows each category's own level again when all health data is cleared", async () => {
-    render(TokenScopeSelector, {
+    await render(TokenScopeSelector, {
       selected: ["health.read", "health.readwrite", "glucose.read"],
       options: owner,
     });
-    await expect.element(level("Blood glucose")).toHaveTextContent("Read & write");
+    await expect.element(level("Blood glucose")).toMatchTextContent("Read & write");
 
     await choose("All health data", "No access");
 
-    await expect.element(level("Blood glucose")).toHaveTextContent(onlyRead);
+    await expect.element(level("Blood glucose")).toMatchTextContent(onlyRead);
     await expect.element(level("Blood glucose")).toBeEnabled();
-    await expect.element(level("Sleep")).toHaveTextContent("No access");
+    await expect.element(level("Sleep")).toMatchTextContent("No access");
   });
 
   it("locks every row under all permissions", async () => {
-    render(TokenScopeSelector, { selected: ["*"], options: owner });
+    await render(TokenScopeSelector, { selected: ["*"], options: owner });
 
-    await expect.element(level("Data sources")).toHaveTextContent("Read & write");
+    await expect.element(level("Data sources")).toMatchTextContent("Read & write");
     await expect.element(level("Data sources")).toBeDisabled();
     await expect.element(level("All permissions")).toBeEnabled();
   });
 
   it("disables what the caller's own access does not include and says why", async () => {
-    render(TokenScopeSelector, { selected: [], options: caretaker });
+    await render(TokenScopeSelector, { selected: [], options: caretaker });
 
     await expect.element(level("Sleep")).toBeDisabled();
     await expect
@@ -163,7 +163,7 @@ describe("TokenScopeSelector", () => {
     await level("Data sources").click();
     const write = page.getByRole("option", { name: /^Read & write/ });
     await expect.element(write).toHaveAttribute("data-disabled");
-    await expect.element(write).toHaveTextContent("You do not have this access.");
+    await expect.element(write).toMatchTextContent("You do not have this access.");
     await expect
       .element(page.getByRole("option", { name: "Read", exact: true }))
       .not.toHaveAttribute("data-disabled");

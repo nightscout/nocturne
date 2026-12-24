@@ -9,12 +9,30 @@
     {
       "at": "2026-01-05T07:01:00Z",
       "rule_id": "00000000-0000-0000-0000-000000000002",
-      "kind": "fired"
+      "kind": "fired",
+      "met_by": [
+        {
+          "leaf_id": 0,
+          "kind": "threshold",
+          "value": 75,
+          "limit": 80,
+          "limit_fact": "target_low"
+        }
+      ]
     },
     {
       "at": "2026-01-05T07:05:00Z",
       "rule_id": "00000000-0000-0000-0000-000000000001",
-      "kind": "fired"
+      "kind": "fired",
+      "met_by": [
+        {
+          "leaf_id": 0,
+          "kind": "threshold",
+          "value": 75,
+          "limit": 80,
+          "limit_fact": "target_low"
+        }
+      ]
     }
   ],
   "leaf_transitions": [

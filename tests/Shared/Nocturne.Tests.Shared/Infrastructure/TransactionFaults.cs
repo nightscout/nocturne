@@ -1,4 +1,3 @@
-using System.Data;
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -61,22 +60,6 @@ public sealed class FirstTransactionFault(TransactionFault fault, Func<Task>? be
         if (beforeFault is not null)
             await beforeFault();
         throw new TransientFault();
-    }
-}
-
-/// <summary>The isolation level each transaction was started with, in order.</summary>
-public sealed class RecordedIsolationLevels : DbTransactionInterceptor
-{
-    public List<IsolationLevel> Started { get; } = [];
-
-    public override ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(
-        DbConnection connection,
-        TransactionStartingEventData eventData,
-        InterceptionResult<DbTransaction> result,
-        CancellationToken cancellationToken = default)
-    {
-        Started.Add(eventData.IsolationLevel);
-        return base.TransactionStartingAsync(connection, eventData, result, cancellationToken);
     }
 }
 

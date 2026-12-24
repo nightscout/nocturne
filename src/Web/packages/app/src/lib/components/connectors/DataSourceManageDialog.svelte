@@ -76,9 +76,7 @@
         </div>
 
         <div class="space-y-2">
-          <p class="text-muted-foreground">
-            Records in the last {windowDays} days
-          </p>
+          <p class="text-muted-foreground">Records in the last {windowDays} days</p>
           {#if recordCounts.length > 0}
             <RecordTypeCounts counts={recordCounts} />
           {:else}
@@ -118,8 +116,8 @@
       message: "This data source has no data left to delete.",
     }}
     onDelete={(allowReimport) => deleteDataSourceDataRemote({ id: key, allowReimport })}
-    onDeleted={async () => {
-      open = false;
+    onDeleted={async (stillShown) => {
+      if (stillShown) open = false;
       await onDeleteComplete?.();
     }}
   />

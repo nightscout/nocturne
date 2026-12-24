@@ -43,7 +43,7 @@ public class SessionEndRotationOrderPostgresTests(SessionEndRotationOrderPostgre
         new SubjectRepository(Contexts(), AccountLinkRoutes.Off, time: TimeProvider.System)
             .CreateAsync(new NewSubject($"sessions-{Guid.NewGuid():N}"), Ct);
 
-    /// <summary>One with a last login: a prune keeps a token of a subject that has none.</summary>
+    /// <summary>One with a last login: a prune keeps the unreplaced tokens of a subject that has none.</summary>
     private async Task<Guid> SignedInSubjectAsync()
     {
         var subjectId = await SubjectAsync();
@@ -74,11 +74,11 @@ public class SessionEndRotationOrderPostgresTests(SessionEndRotationOrderPostgre
         return token;
     }
 
-    private static Task<int> EndAsync(EfFirstPartyTokenRepository tokens, End end, Guid subjectId) => end switch
+    private static async Task<int> EndAsync(EfFirstPartyTokenRepository tokens, End end, Guid subjectId) => end switch
     {
-        End.All => tokens.RevokeAllForSubjectAsync(subjectId, "Ended"),
-        End.One => tokens.RevokeSessionForSubjectAsync(subjectId, Refreshed, "Ended"),
-        End.Others => tokens.RevokeOtherSessionsForSubjectAsync(subjectId, Current, "Ended"),
+        End.All => await tokens.RevokeAllForSubjectAsync(subjectId, "Ended"),
+        End.One => await tokens.RevokeSessionForSubjectAsync(subjectId, Refreshed, "Ended"),
+        End.Others => (await tokens.EndOthersForSubjectAsync(subjectId, Current, null, "Ended")).Tokens,
         _ => throw new ArgumentOutOfRangeException(nameof(end)),
     };
 

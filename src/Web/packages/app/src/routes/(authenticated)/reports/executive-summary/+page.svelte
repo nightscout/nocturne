@@ -18,6 +18,7 @@
   import { reportGoals } from "#lib/components/reports/report-goals.svelte.js";
   import { STRIP_FACTS } from "#lib/components/reports/goal-note.svelte.js";
   import { Progress } from "#lib/components/ui/progress/index.js";
+  import { DisclosureSummary } from "#lib/components/ui/disclosure/index.js";
   import Gauge from "@lucide/svelte/icons/gauge";
   import Target from "@lucide/svelte/icons/target";
   import TrendingUp from "@lucide/svelte/icons/trending-up";
@@ -187,7 +188,7 @@
         <Card class="@2xl:col-span-2 @4xl:col-span-1 @4xl:row-span-2">
           <CardHeader>
             <CardTitle class="flex items-center gap-2">
-              <Target class="w-5 h-5 text-glucose-in-range" />
+              <Target class="w-5 h-5 text-glucose-in-range-text" />
               Time in range
             </CardTitle>
             <CardDescription>
@@ -208,21 +209,21 @@
               <h4 class="font-medium text-sm">Time breakdown (per day avg)</h4>
               <div class="grid grid-cols-3 gap-2">
                 <div class="flex flex-col">
-                  <span class="text-glucose-in-range font-medium print:text-foreground"
-                    >In range</span
-                  >
+                  <span class="text-glucose-in-range-text font-medium print:text-foreground">
+                    In range
+                  </span>
                   <span>
                     {formatMinutesDuration(dailyMinutes?.target ?? 0)}
                   </span>
                 </div>
                 <div class="flex flex-col">
-                  <span class="text-glucose-very-low font-medium print:text-foreground">Low</span>
+                  <span class="text-glucose-low-text font-medium print:text-foreground">Low</span>
                   <span>
                     {formatMinutesDuration(dailyMinutes?.low ?? 0)}
                   </span>
                 </div>
                 <div class="flex flex-col">
-                  <span class="text-glucose-high font-medium print:text-foreground">High</span>
+                  <span class="text-glucose-high-text font-medium print:text-foreground">High</span>
                   <span>
                     {formatMinutesDuration(dailyMinutes?.high ?? 0)}
                   </span>
@@ -273,13 +274,10 @@
                 This estimates what your lab {a1cLabel()} would be based on your average glucose.
               </p>
               <details class="text-xs">
-                <summary class="cursor-pointer text-primary hover:underline">
-                  Clinical details
-                </summary>
+                <DisclosureSummary size="xs">Clinical details</DisclosureSummary>
                 <p class="mt-2 text-muted-foreground">
-                  Uses the ADAG formula (NGSP %). {a1cLabel(true)} = (mean glucose in mmol/L + 2.59) /
-                  1.59. Based on mean glucose of {bgOr(stats?.mean)}
-                  {bgLabel()} over
+                  Uses the ADAG formula (NGSP %). {a1cLabel(true)} = (mean glucose in mmol/L + 2.59)
+                  / 1.59. Based on mean glucose of {bgOr(stats?.mean)} {bgLabel()} over
                   {dayCount}
                   days.
                 </p>
@@ -343,7 +341,7 @@
         <Card>
           <CardHeader>
             <CardTitle class="flex items-center gap-2">
-              <AlertTriangle class="w-5 h-5 text-glucose-very-low" />
+              <AlertTriangle class="w-5 h-5 text-glucose-very-low-text" />
               Low glucose events
             </CardTitle>
             <CardDescription>
@@ -382,8 +380,8 @@
 
             {#if targets?.maxTBR != null}
               <div class="text-sm text-muted-foreground">
-                Target for time below {bgOr(edges?.low)}
-                {bgLabel()} is under {typedPercent(targets.maxTBR)}.
+                Target for time below {bgOr(edges?.low)} {bgLabel()} is under
+                {typedPercent(targets.maxTBR)}.
               </div>
             {/if}
           </CardContent>
@@ -393,7 +391,7 @@
         <Card>
           <CardHeader>
             <CardTitle class="flex items-center gap-2">
-              <TrendingUp class="w-5 h-5 text-glucose-high" />
+              <TrendingUp class="w-5 h-5 text-glucose-high-text" />
               High glucose events
             </CardTitle>
             <CardDescription>
@@ -420,8 +418,8 @@
 
             <div class="text-sm text-muted-foreground">
               {#if targets?.maxTAR != null}
-                Target for time above {bgOr(edges?.high)}
-                {bgLabel()} is under {typedPercent(targets.maxTAR)}.
+                Target for time above {bgOr(edges?.high)} {bgLabel()} is under
+                {typedPercent(targets.maxTAR)}.
               {/if}
               The AGP report shows the times of day when highs occur most.
             </div>
@@ -444,7 +442,14 @@
           </CardHeader>
           <CardContent>
             <dl class="m-0 divide-y divide-border text-sm">
-              {#each [{ label: "Average", value: stats?.mean }, { label: "Median", value: stats?.median }, { label: "Lowest", value: stats?.min }, { label: "Highest", value: stats?.max }] as { label, value } (label)}
+              {#each
+                [
+                  { label: "Average", value: stats?.mean },
+                  { label: "Median", value: stats?.median },
+                  { label: "Lowest", value: stats?.min },
+                  { label: "Highest", value: stats?.max },
+                ] as { label, value } (label)
+              }
                 <div class="flex items-baseline justify-between py-2">
                   <dt class="text-muted-foreground">{label}</dt>
                   <dd class="m-0 font-semibold tabular-nums">
@@ -534,9 +539,9 @@
       <nav class="flex flex-wrap gap-2 print:hidden" aria-label="More reports">
         <Button href="/reports/agp" variant="outline" size="sm"><BarChart3 />AGP Report</Button>
         <Button href="/reports/readings" variant="outline" size="sm"><Calendar />Day-by-Day</Button>
-        <Button href="/reports/treatments" variant="outline" size="sm"
-          ><Activity />Treatments</Button
-        >
+        <Button href="/reports/treatments" variant="outline" size="sm">
+          <Activity />Treatments
+        </Button>
         <Button href="/reports" variant="ghost" size="sm"><BookOpen />All reports</Button>
       </nav>
     {/if}

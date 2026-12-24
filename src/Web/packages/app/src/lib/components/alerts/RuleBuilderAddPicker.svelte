@@ -77,7 +77,11 @@
       </Button>
     {/snippet}
   </DropdownMenu.Trigger>
-  <DropdownMenu.Content class="w-80 max-h-96" align="start" data-testid="alert-add-picker">
+  <DropdownMenu.Content
+    class="w-80 max-h-[min(24rem,var(--bits-dropdown-menu-content-available-height))]"
+    align="start"
+    data-testid="alert-add-picker"
+  >
     {#each FACT_GROUP_ORDER as group (group)}
       {@const facts = LEAF_FACTS.filter((f) => f.group === group)}
       {#if facts.length > 0}
@@ -98,9 +102,9 @@
             </span>
             <span class="flex flex-col">
               <span class="text-sm font-medium">{factLabel(f.kind)}</span>
-              <span class="text-xs text-muted-foreground leading-tight"
-                >{factDescription(f.kind)}</span
-              >
+              <span class="text-xs text-muted-foreground leading-tight">
+                {factDescription(f.kind)}
+              </span>
             </span>
           </DropdownMenu.Item>
         {/each}
@@ -121,9 +125,9 @@
       </span>
       <span class="flex flex-col">
         <span class="text-sm font-medium">Group: all of</span>
-        <span class="text-xs text-muted-foreground leading-tight"
-          >Every condition in the group must be true</span
-        >
+        <span class="text-xs text-muted-foreground leading-tight">
+          Every condition in the group must be true
+        </span>
       </span>
     </DropdownMenu.Item>
     <DropdownMenu.Item class="items-start" onSelect={() => onAddGroup("or")}>
@@ -134,9 +138,9 @@
       </span>
       <span class="flex flex-col">
         <span class="text-sm font-medium">Group: any of</span>
-        <span class="text-xs text-muted-foreground leading-tight"
-          >One condition in the group is enough</span
-        >
+        <span class="text-xs text-muted-foreground leading-tight">
+          One condition in the group is enough
+        </span>
       </span>
     </DropdownMenu.Item>
   </DropdownMenu.Content>

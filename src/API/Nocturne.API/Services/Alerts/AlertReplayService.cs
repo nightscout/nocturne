@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Options;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.API.Configuration;
+using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -14,8 +15,8 @@ namespace Nocturne.API.Services.Alerts;
 /// <summary>
 /// Replays the tenant's enabled rule set over a historical glucose window. This service builds a
 /// tick at each reading and, in a gap between readings, a sample of the other facts every
-/// <see cref="SampleInterval"/>, each with its context as of that instant, through the same
-/// <see cref="ISensorContextEnricher"/> the live engine uses
+/// <see cref="SampleInterval"/> and where the target range can move, each with its context as of that
+/// instant, through the same <see cref="ISensorContextEnricher"/> the live engine uses
 /// (<see cref="ISensorContextEnricher.EnrichAsOfAsync"/>), resolves Do Not Disturb per tick, and
 /// captures the fact timelines. The <see cref="IAlertReplayEngine"/> steps the rules over those
 /// ticks and the instants between them (docs/alerts/engine-semantics.md §8).
@@ -81,6 +82,7 @@ internal sealed class AlertReplayService(
         IReadOnlyList<AlertRuleSnapshot> rules = RuleDataNeeds.Walk([candidate]).NeedsActiveAlerts
             ? Layer(await alertRepository.GetEnabledRulesAsync(ct), candidate)
             : [candidate];
+        rules = await WithoutUnusedAutoResolveAsync(rules, ct);
         var readsSeries = RuleDataNeeds.Walk(rules).NeedsGlucoseSeries;
 
         var started = timeProvider.GetTimestamp();
@@ -120,6 +122,27 @@ internal sealed class AlertReplayService(
     }
 
     /// <summary>
+    /// <paramref name="rules"/> with auto-resolve off for each whose auto-resolve tree reads a rule that is
+    /// deleted now, as live evaluation leaves such a tree out (<see cref="RuleReferenceResolver"/>).
+    /// </summary>
+    private async Task<IReadOnlyList<AlertRuleSnapshot>> WithoutUnusedAutoResolveAsync(
+        IReadOnlyList<AlertRuleSnapshot> rules, CancellationToken ct)
+    {
+        IReadOnlyList<ConditionLeaf> LeavesOf(AlertRuleSnapshot rule) =>
+            RuleTrees.AutoResolveLeaves(rule.AutoResolveEnabled ? rule.AutoResolveParams : null);
+
+        var named = rules.SelectMany(rule => RuleTrees.AlertStateTargets(LeavesOf(rule)))
+            .Except(rules.Select(rule => rule.Id))
+            .ToList();
+        if (named.Count == 0)
+            return rules;
+
+        var deleted = await alertRepository.GetDeletedRuleIdsAsync(named, ct);
+        return [.. rules.Select(rule =>
+            RuleReferenceResolver.ReadsDeletedRule(LeavesOf(rule), deleted) ? rule with { AutoResolveEnabled = false } : rule)];
+    }
+
+    /// <summary>
     /// Shared replay body. The optional <paramref name="ruleOverride"/> is applied to the
     /// rule list before evaluation: when its <c>Id</c> matches an existing rule, the override
     /// replaces it; otherwise the override is appended to the list (with a server-assigned
@@ -153,6 +176,7 @@ internal sealed class AlertReplayService(
         var rules = ruleOverride is null
             ? stored
             : Layer(stored, await OverrideSnapshotAsync(ruleOverride, tenantId, ct));
+        rules = await WithoutUnusedAutoResolveAsync(rules, ct);
         if (rules.Count == 0)
         {
             return new AlertReplayResult(windowStart, windowEnd, []);
@@ -176,7 +200,10 @@ internal sealed class AlertReplayService(
             {
                 var rule = byId[e.RuleId];
                 return new AlertReplayEvent(
-                    DateTime.SpecifyKind(e.At, DateTimeKind.Utc), rule.Id, rule.Name, rule.Severity, EventKind(e.Kind));
+                    DateTime.SpecifyKind(e.At, DateTimeKind.Utc), rule.Id, rule.Name, rule.Severity, EventKind(e.Kind))
+                {
+                    MetBy = e.MetBy.Count > 0 ? e.MetBy : null,
+                };
             })
             .ToList();
 
@@ -267,6 +294,8 @@ internal sealed class AlertReplayService(
         // change history), so — as before D5 — replay considers windows only.
         var dndWindows = await dndWindowRepository.GetReceivedByAsync(windowEnd, ct);
 
+        var sensorReports = await enricher.ReadSensorReportsAsync(rules, windowStart, windowEnd, ct);
+
         // Per-tick fact snapshots (site age, IOB, temp basal rate, etc.). Keyed by snake_case
         // fact name; same compression as the leaf log — emit baseline + on rounded-value flip.
         // The previous-value map stores the rounded value to keep the change-detection cheap
@@ -288,6 +317,7 @@ internal sealed class AlertReplayService(
         // The window's start stands for the evaluation of the last reading before it, so every rule
         // is evaluated there; after it, a tick is a reading where live evaluated it, or a sample.
         var isReading = true;
+        DateTime? rangeHoldsUntil = null;
         for (var tick = windowStart; tick < windowEnd;)
         {
             ct.ThrowIfCancellationRequested();
@@ -333,6 +363,7 @@ internal sealed class AlertReplayService(
                 SensorState = valueless ? new SensorStateSnapshot(SensorState.NoValue, valuelessSince) : null,
                 LatestSource = current is null ? null : ReadingSource.Of(current),
                 GlucoseSeries = glucoseSeries,
+                TargetRangeHoldsUntil = rangeHoldsUntil,
                 ActiveAlerts = new Dictionary<Guid, ActiveAlertSnapshot>(),
             };
 
@@ -344,7 +375,7 @@ internal sealed class AlertReplayService(
             // a recurring schedule's past state is not reconstructible from the settings row.
             var tickDnd = DndWindowResolver.Resolve(dndWindows, tickUtc, receiptGated: true);
             var enrichedBase = (await enricher.EnrichAsOfAsync(
-                baseContext, rules, tickUtc, ct))
+                baseContext, rules, tickUtc, sensorReports, ct))
                 with
             {
                 ActiveDndScopes = tickDnd.Scopes,
@@ -362,7 +393,10 @@ internal sealed class AlertReplayService(
                 .ToHashSet();
             ticks.Add(new AlertReplayTick(tickUtc, enrichedBase, suppressed, isReading));
 
+            rangeHoldsUntil = enrichedBase.TargetRangeHoldsUntil;
             var sample = tick + SampleInterval;
+            if (rangeHoldsUntil > tick && rangeHoldsUntil < sample)
+                sample = rangeHoldsUntil.Value;
             var next = await NextEvaluationAsync(readings, arrivals, arriving, recent);
             isReading = next <= sample;
             tick = isReading ? next!.Value : sample;

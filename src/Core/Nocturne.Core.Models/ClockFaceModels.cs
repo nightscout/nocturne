@@ -39,9 +39,9 @@ public class ClockFace
     [JsonIgnore]
     public DateTime? LastSeenAt { get; set; }
 
-    /// <summary>The newest heartbeat from a showing page; see <see cref="LastSeenAt"/>.</summary>
+    /// <summary>The latest heartbeat of each screen; see <see cref="LastSeenAt"/>.</summary>
     [JsonIgnore]
-    public DateTime? LastVisibleAt { get; set; }
+    public IReadOnlyList<ClockScreenHeartbeat> Screens { get; set; } = [];
 }
 
 public class ClockFaceConfig
@@ -82,12 +82,14 @@ public class ClockFaceConfig
     }
 
     /// <summary>
-    /// <see cref="Validate"/>, then the check only a save makes: a visibility threshold that names no
-    /// level. A face already stored with one still reads, as Always, so a read of a stored layout
-    /// calls <see cref="Validate"/> alone.
+    /// <see cref="Validate"/>, then the checks only a save makes: a visibility threshold that names no
+    /// level, and a background image that is not at an https address. A face already stored with one
+    /// still reads, as Always and without the image, so a read of a stored layout calls
+    /// <see cref="Validate"/> alone.
     /// </summary>
     public string? ValidateForSave() =>
         Validate()
+        ?? Settings.CheckBackgroundImage()
         ?? Rows.SelectMany(r => r.Elements).Select(e => e.CheckVisibilityThreshold()).FirstOrDefault(error => error is not null);
 
     /// <summary>
@@ -408,7 +410,8 @@ public class ClockSettings
     public bool AlwaysShowTime { get; set; }
 
     /// <summary>
-    /// Background image URL (optional, overrides bgColor when set)
+    /// The https address of a background image (optional, overrides bgColor when set). Each screen
+    /// loads it from that host, which then sees the screen's IP address.
     /// </summary>
     [JsonPropertyName("backgroundImage")]
     public string? BackgroundImage { get; set; }
@@ -465,6 +468,15 @@ public class ClockSettings
     /// </summary>
     [JsonPropertyName("allowSnooze")]
     public bool AllowSnooze { get; set; }
+
+    /// <summary>
+    /// A "field: message" description of a background image that is not at an https address, or null.
+    /// The app draws only such an image (<c>backgroundImageUrl</c>), so both check the same rule.
+    /// </summary>
+    internal string? CheckBackgroundImage() =>
+        string.IsNullOrEmpty(BackgroundImage) || HttpsUrl.Parse(BackgroundImage) is not null
+            ? null
+            : "settings.backgroundImage: must be an https address without a user name or password";
 
     /// <summary>
     /// Validates against the <see cref="UserDisplayPreferences"/> vocabulary. A face saved before
@@ -557,6 +569,10 @@ public class ClockGlucoseDto
     /// classified.
     /// </summary>
     public GlucoseStatus? Status { get; set; }
+
+    /// <inheritdoc cref="V4.SensorGlucose.OutsideSensorRange"/>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public V4.SensorRangeSide? OutsideSensorRange { get; set; }
 }
 
 /// <summary>

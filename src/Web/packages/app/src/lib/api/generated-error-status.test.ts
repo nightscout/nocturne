@@ -13,7 +13,7 @@ import {
 } from "../forms/submit-error";
 import { missingItemError, rateLimitedError } from "../forms/submit-messages.svelte";
 import { remoteErrorMessage } from "./remote-error";
-import { isApiOutage } from "#lib/server/api-outage.js";
+import { isApiOutage } from "#lib/api/api-outage.js";
 import { compileArm } from "#lib/test-utils/compile-arm.js";
 import { signInLocals } from "#lib/test-utils/sign-in-locals.js";
 import { parseCode, parseErrorBody, parseFieldErrors, parseIssues } from "./error-body";
@@ -25,9 +25,9 @@ import {
 import {
   describeTotpSetupError,
   describeTotpSetupStartError,
-  TOTP_SETUP_FALLBACK,
-  TOTP_SETUP_START_FALLBACK,
-} from "../components/account/totp-errors";
+  totpSetupFallback,
+  totpSetupStartFallback,
+} from "../components/account/totp-errors.svelte";
 
 type FlattenArm = (
   err: unknown,
@@ -544,7 +544,7 @@ describe("a refused authenticator setup", () => {
   it("turns each failure the server can raise into its own wording", async () => {
     const wordings = await Promise.all(Object.values(TotpSetupFailure).map(wordingFor));
 
-    expect(wordings).not.toContain(TOTP_SETUP_FALLBACK);
+    expect(wordings).not.toContain(totpSetupFallback());
     expect(new Set(wordings).size).toBe(Object.values(TotpSetupFailure).length);
   });
 
@@ -561,7 +561,7 @@ describe("a refused authenticator setup", () => {
   });
 
   it("falls back rather than showing a failure this build does not know", async () => {
-    expect(await wordingFor("SomethingAddedLater")).toBe(TOTP_SETUP_FALLBACK);
+    expect(await wordingFor("SomethingAddedLater")).toBe(totpSetupFallback());
   });
 
   /**
@@ -571,15 +571,15 @@ describe("a refused authenticator setup", () => {
   it.each(["toString", "constructor", "hasOwnProperty"])(
     "does not mistake %s for a failure it has copy for",
     async (inherited) => {
-      expect(await wordingFor(inherited)).toBe(TOTP_SETUP_FALLBACK);
+      expect(await wordingFor(inherited)).toBe(totpSetupFallback());
     }
   );
 
   it("still says something when the request failed for another reason", async () => {
     const crossed = await crossTheBoundary(nswagApiException(503, "unavailable"));
 
-    expect(describeAsThePageDoes(crossed)).toBe(TOTP_SETUP_FALLBACK);
-    expect(TOTP_SETUP_FALLBACK.trim()).not.toBe("");
+    expect(describeAsThePageDoes(crossed)).toBe(totpSetupFallback());
+    expect(totpSetupFallback().trim()).not.toBe("");
   });
 });
 
@@ -599,14 +599,14 @@ describe("an authenticator setup that was refused before it started", () => {
       problemDetails(400, TotpSetupFailure.NoPrimaryFactor, "Bad Request")
     );
 
-    expect(describeTotpSetupStartError(crossed)).not.toBe(TOTP_SETUP_FALLBACK);
+    expect(describeTotpSetupStartError(crossed)).not.toBe(totpSetupFallback());
   });
 
   it("falls back on its own wording, not the verify step's", async () => {
     const crossed = await crossTheBoundary(nswagApiException(503, "unavailable"));
 
-    expect(describeTotpSetupStartError(crossed)).toBe(TOTP_SETUP_START_FALLBACK);
-    expect(TOTP_SETUP_START_FALLBACK.trim()).not.toBe("");
+    expect(describeTotpSetupStartError(crossed)).toBe(totpSetupStartFallback());
+    expect(totpSetupStartFallback().trim()).not.toBe("");
   });
 });
 

@@ -294,6 +294,8 @@ public static class GlookoConstants
     /// <summary>
     ///     Pump mode series requested from the v3 graph/data endpoint.
     ///     Device-family-prefixed series covering CamAPS FX, Control-IQ, Omnipod 5, Basal-iQ, and generic pumps.
+    ///     <c>pumpCamapsNoCgmMode</c> is left out: it is a lost sensor, not a state of the pump, and the gap in the
+    ///     readings shows it.
     /// </summary>
     public static readonly string[] V3PumpModeSeries =
     [
@@ -301,7 +303,7 @@ public static class GlookoConstants
         "pumpCamapsAutomaticMode", "pumpCamapsManualMode", "pumpCamapsBoostMode",
         "pumpCamapsEaseOffMode", "pumpCamapsLibertyMode",
         "pumpCamapsPumpDeliverySuspendedMode",
-        "pumpCamapsNoPumpConnectivityMode", "pumpCamapsBluetoothTurnedOffMode", "pumpCamapsNoCgmMode",
+        "pumpCamapsNoPumpConnectivityMode", "pumpCamapsBluetoothTurnedOffMode",
         // Control-IQ
         "pumpControliqAutomaticMode", "pumpControliqManualMode",
         "pumpControliqSleepMode", "pumpControliqExerciseMode",

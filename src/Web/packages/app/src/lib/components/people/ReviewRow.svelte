@@ -134,8 +134,8 @@
   data-row={person.slug}
   bind:this={row}
   onfocusin={(event) =>
-    (linkFocused =
-      event.target instanceof Element && event.target.matches(`${LINK}:focus-visible`))}
+    (linkFocused = event.target instanceof Element && event.target.matches(`${LINK}:focus-visible`))
+  }
   onfocusout={() => (linkFocused = false)}
 >
   <div role="rowheader" class="min-w-0 basis-full @2xl:basis-auto">
@@ -172,9 +172,9 @@
               <span class="text-sm tabular-nums @2xl:w-9 @2xl:text-right" aria-hidden="true">
                 {wholePercent(timeInRange.target)}
               </span>
-              <span class="text-xs text-muted-foreground @2xl:hidden" aria-hidden="true"
-                >in range</span
-              >
+              <span class="text-xs text-muted-foreground @2xl:hidden" aria-hidden="true">
+                in range
+              </span>
             </ReviewBar>
           {:else}
             <span class="text-sm text-muted-foreground"><NoFigure /></span>

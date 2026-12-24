@@ -164,6 +164,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                     Rssi = e.Rssi,
                     Quality = SensorGlucoseWireFields.ParseQuality(e.Quality),
                     SensorStatus = e.SensorStatus,
+                    OutsideSensorRange = SensorGlucoseWireFields.ParseRangeSide(e.OutsideSensorRange),
                 },
                 e.AdditionalPropertiesJson,
                 Deleted = e.DeletedAt != null || e.Quality == SensorGlucoseQualityRules.InvalidStored,
@@ -366,13 +367,38 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Walks <c>ix_sensor_glucose_tenant_visible_timestamp_id</c> back from <paramref name="to"/> and stops
+    /// at the first usable reading, so it passes over only the readings with no value since then.
+    /// </remarks>
+    public async Task<SensorGlucose?> GetLatestUsableAsync(
+        DateTime from, DateTime to, string? source, GlucoseStreams streams, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var entity = await BuildReadQuery(ctx, from, to, device: null, source, limit: 1, offset: 0,
+                descending: true, afterTimestamp: null, afterId: null, patientDeviceId: null, streams,
+                narrow: query => query.WithUsableValue())
+            .FirstOrDefaultAsync(ct);
+        return entity is null ? null : SensorGlucoseMapper.ToDomainModel(entity);
+    }
+
+    /// <inheritdoc />
     public async Task<int> CountTrustedAsync(DateTime? from, DateTime? to, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await Matching(ctx.SensorGlucose.AsNoTracking(), from, to, device: null, source: null,
-                query => WithAttribution(query, patientDeviceId: null, GlucoseStreams.Canonical).Trusted())
-            .CountAsync(ct);
+        return await TrustedCanonical(ctx, from, to).CountAsync(ct);
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DateTime>> GetTrustedTimesAsync(DateTime from, DateTime to, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await TrustedCanonical(ctx, from, to).Select(e => e.Timestamp).ToListAsync(ct);
+    }
+
+    private IQueryable<SensorGlucoseEntity> TrustedCanonical(NocturneDbContext ctx, DateTime? from, DateTime? to) =>
+        Matching(ctx.SensorGlucose.AsNoTracking(), from, to, device: null, source: null,
+            query => WithAttribution(query, patientDeviceId: null, GlucoseStreams.Canonical).Trusted());
 
     /// <inheritdoc />
     public async Task<int> CountAsync(
@@ -571,7 +597,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         {
             // One device is the overwhelmingly common case (a single uploader): keep it an
             // equality so the plan stays the index seek the multi-device `= ANY` cannot be.
-            var device = devices.First();
+            var device = ColumnText.DeviceOrApp(devices.First());
             query = query.Where(e => e.Device == device);
         }
         else if (devices is { Count: > 1 })
@@ -579,7 +605,8 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             // `= ANY($1)`, generic-planned once auto-prepare has run it ten times on a connection. The
             // list is a chunk's devices, a handful, which a custom plan searches end to end as well
             // (ArrayFilterPlans.HashedArrayLength).
-            query = query.Where(e => e.Device != null && devices.Contains(e.Device));
+            var stored = devices.Select(d => ColumnText.DeviceOrApp(d)).Distinct(StringComparer.Ordinal).ToList();
+            query = query.Where(e => e.Device != null && stored.Contains(e.Device));
         }
         return query.OrderByDescending(e => e.Timestamp).ThenByDescending(e => e.Id);
     }
@@ -660,7 +687,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         }
         else
         {
-            var device = reading.Device ?? "";
+            var device = ColumnText.DeviceOrApp(reading.Device) ?? "";
             query = query.Where(e => e.PatientDeviceId == null && (e.Device ?? "") == device);
         }
 

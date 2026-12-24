@@ -57,7 +57,7 @@ internal static class WebhookTestHarness
             resolver);
     }
 
-    internal sealed class CapturingWebhookHandler : HttpMessageHandler
+    internal sealed class CapturingWebhookHandler(HttpStatusCode answer = HttpStatusCode.OK) : HttpMessageHandler
     {
         public string? CapturedBody { get; private set; }
 
@@ -78,7 +78,7 @@ internal static class WebhookTestHarness
                 CapturedHeaders[name] = string.Join(',', values);
             }
 
-            return new HttpResponseMessage(HttpStatusCode.OK);
+            return new HttpResponseMessage(answer);
         }
     }
 }

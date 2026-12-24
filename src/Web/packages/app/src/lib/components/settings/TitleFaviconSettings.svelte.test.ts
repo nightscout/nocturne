@@ -9,7 +9,7 @@ describe("TitleFaviconSettings", () => {
   });
 
   it("renders the card title", async () => {
-    render(TitleFaviconSettings);
+    await render(TitleFaviconSettings);
 
     await expect.element(page.getByText("Browser tab settings")).toBeVisible();
     await expect
@@ -18,14 +18,14 @@ describe("TitleFaviconSettings", () => {
   });
 
   it("renders the master enable toggle", async () => {
-    render(TitleFaviconSettings);
+    await render(TitleFaviconSettings);
 
     await expect.element(page.getByText("Enable dynamic title & favicon")).toBeVisible();
     await expect.element(page.getByText("Show glucose values in browser tab")).toBeVisible();
   });
 
   it("starts from the defaults when nothing is stored", async () => {
-    render(TitleFaviconSettings);
+    await render(TitleFaviconSettings);
 
     const switches = page.getByRole("switch");
     await expect.element(switches.nth(0)).toBeChecked();

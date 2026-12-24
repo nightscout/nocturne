@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import type { RequestEvent } from "@sveltejs/kit";
-import { resolvePatientTimeZone } from "./patient-timezone";
+import { readReportTimeZone, resolvePatientTimeZone } from "./patient-timezone";
 
 /** Either the value the endpoint answers with, or a thrower standing in for a refusal. */
 type Source = Record<string, unknown> | (() => never) | undefined;
@@ -79,5 +79,24 @@ describe("resolvePatientTimeZone", () => {
 
     expect(await resolvePatientTimeZone(berlin.locals)).toBe("Europe/Berlin");
     expect(await resolvePatientTimeZone(sydney.locals)).toBe("Australia/Sydney");
+  });
+});
+
+describe("readReportTimeZone", () => {
+  it("is the patient's zone, and UTC where no source names one, as a report's range takes it", async () => {
+    expect(await readReportTimeZone(request({ timezone: "Europe/Berlin" }).locals)).toBe(
+      "Europe/Berlin"
+    );
+    expect(await readReportTimeZone(request({}).locals)).toBe("UTC");
+  });
+
+  it("is null when the lookup breaks, so the page still opens", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const broken = () => {
+      throw { status: 500 };
+    };
+
+    expect(await readReportTimeZone(request(broken).locals)).toBeNull();
+    logged.mockRestore();
   });
 });

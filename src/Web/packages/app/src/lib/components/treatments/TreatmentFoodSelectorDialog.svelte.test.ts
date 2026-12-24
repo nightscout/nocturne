@@ -27,8 +27,8 @@ import TreatmentFoodSelectorDialog from "./TreatmentFoodSelectorDialog.svelte";
 
 const toast = { _id: "f1", type: "food", name: "Toast", carbs: 15, portion: 1, unit: "slice" };
 
-function renderDialog(onSubmit = vi.fn()) {
-  render(TreatmentFoodSelectorDialog, {
+async function renderDialog(onSubmit = vi.fn()) {
+  await render(TreatmentFoodSelectorDialog, {
     props: { open: true, onOpenChange: vi.fn(), onSubmit, totalCarbs: 60, unspecifiedCarbs: 30 },
   });
   return onSubmit;
@@ -44,7 +44,7 @@ describe("TreatmentFoodSelectorDialog", () => {
   });
 
   it("opens with nothing selected and the add button disabled", async () => {
-    renderDialog();
+    await renderDialog();
 
     await expect.element(page.getByRole("heading", { name: "Add food" })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Add food" })).toBeDisabled();
@@ -53,7 +53,7 @@ describe("TreatmentFoodSelectorDialog", () => {
   it("adds a recent food by one portion", async () => {
     recentFoods = [toast];
     allFoods = [toast];
-    const onSubmit = renderDialog();
+    const onSubmit = await renderDialog();
 
     await page.getByRole("option", { name: /Toast/ }).click();
 
@@ -66,8 +66,33 @@ describe("TreatmentFoodSelectorDialog", () => {
     expect(onSubmit.mock.calls[0][1]).toBe("Toast");
   });
 
+  it("adds under one id until it opens again, so that an add sent twice is one entry", async () => {
+    recentFoods = [toast];
+    allFoods = [toast];
+    const onSubmit = vi.fn();
+    const props = { open: true, onOpenChange: vi.fn(), onSubmit };
+    const { rerender } = await render(TreatmentFoodSelectorDialog, { props });
+    const add = async () => {
+      await page.getByRole("option", { name: /Toast/ }).click();
+      await page.getByRole("button", { name: "Add food" }).click();
+    };
+    await add();
+    await page.getByRole("button", { name: "Add food" }).click();
+
+    await rerender({ open: false });
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await rerender({ open: true });
+    await add();
+
+    const [first, second, reopened] = onSubmit.mock.calls.map(([request]) => request.recordId);
+    expect(first).toMatch(/^[0-9a-f-]{36}$/);
+    expect(second).toBe(first);
+    expect(reopened).not.toBe(first);
+    expect(onSubmit.mock.calls.map(([request]) => request.isRepeat)).toEqual([false, true, false]);
+  });
+
   it("logs carbs without saving a food, with the search text as the note", async () => {
-    const onSubmit = renderDialog();
+    const onSubmit = await renderDialog();
 
     await page.getByPlaceholder("Search foods...").fill("Birthday cake");
     await page.getByRole("option", { name: "Log without saving food" }).click();
@@ -82,6 +107,7 @@ describe("TreatmentFoodSelectorDialog", () => {
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit.mock.calls[0][0]).toMatchObject({
+      recordId: expect.any(String),
       foodId: undefined,
       carbs: 40,
       note: "Birthday cake",
@@ -93,7 +119,7 @@ describe("TreatmentFoodSelectorDialog", () => {
     async function selectToast() {
       recentFoods = [toast];
       allFoods = [toast];
-      renderDialog();
+      await renderDialog();
       await page.getByRole("option", { name: /Toast/ }).click();
     }
 

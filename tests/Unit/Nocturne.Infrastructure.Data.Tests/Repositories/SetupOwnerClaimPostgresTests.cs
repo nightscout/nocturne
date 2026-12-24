@@ -1,4 +1,3 @@
-using System.Data;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Auth;
@@ -324,24 +323,6 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
         (await members.FindMemberAsync(site.Tenant, holder, Ct)).Should().NotBeNull();
         (await members.FindMemberAsync(site.Tenant, site.Owner, Ct)).Should().BeNull();
         await ShouldHoldOnlyEndedSessionsAsync(holder);
-    }
-
-    /// <summary>The holder's and the created subject's rows are read by predicates that other writers take no lock for.</summary>
-    [Fact]
-    public async Task Each_attempt_of_an_adoption_is_serializable()
-    {
-        var site = await SiteAsync("adopt-level");
-        var (holder, identity) = await AdoptableHolderAsync(site);
-        var levels = new RecordedIsolationLevels();
-        var fault = new FirstTransactionFault(TransactionFault.BeforeCommit);
-        var faulting = new SuppliedContextFactory(() => TestContexts.Context(
-            database.AppConnectionString, Guid.Empty, [fault, levels], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d))));
-
-        (await new SubjectRepository(faulting, AccountLinkRoutes.Off, time: TimeProvider.System)
-            .AdoptForSetupAsync(site.Owner, holder, identity, site.Slug, Ct)).Should().BeTrue();
-
-        levels.Started.Should().HaveCountGreaterThanOrEqualTo(2);
-        levels.Started.Take(2).Should().OnlyContain(level => level == IsolationLevel.Serializable);
     }
 
     /// <summary>Makes the site's setup owner its owner, and a subject the setup can adopt in its place.</summary>

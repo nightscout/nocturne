@@ -25,14 +25,18 @@ public class ProfilesRefusalTests
         result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest, detail: "from must not be after to");
     }
 
-    [Fact]
-    public async Task GlucoseProcessingPreference_UnknownValue_IsABadRequestProblem_AndStoresNothing()
+    [Theory]
+    [InlineData("Raw")]
+    [InlineData("5")]
+    [InlineData("0")]
+    [InlineData("Smoothed,Unsmoothed")]
+    public async Task GlucoseProcessingPreference_UnknownValue_IsABadRequestProblem_AndStoresNothing(string value)
     {
         var provider = new Mock<IGlucoseProcessingConfigProvider>();
         var controller = new GlucoseProcessingSettingsController(provider.Object);
 
         var result = await controller.SetPreference(
-            new SetGlucoseProcessingPreferenceRequest { PreferredGlucoseProcessing = "Raw" });
+            new SetGlucoseProcessingPreferenceRequest { PreferredGlucoseProcessing = value });
 
         result.ShouldBeProblem(StatusCodes.Status400BadRequest);
         provider.Verify(

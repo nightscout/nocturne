@@ -151,6 +151,11 @@ public class GlookoAuthTokenProvider(
     ///     Performs one sign-in attempt on <paramref name="region"/>, returning the session cookie and
     ///     the metadata cached with it, or null plus whether the failure is worth another attempt.
     /// </summary>
+    /// <remarks>
+    ///     A user of the open-source client nightscout-connect (its issue 14) recorded 401 for wrong
+    ///     credentials and 422 for right ones on the same server, so a 422 is final and is not reported
+    ///     as refused credentials.
+    /// </remarks>
     /// <param name="regionGuessed">
     ///     Whether <paramref name="region"/> is the fallback for a lookup that named no region. A 401
     ///     there may be the wrong server rather than wrong credentials, so it is not reported as a
@@ -355,7 +360,14 @@ public class GlookoAuthTokenProvider(
         var json = await GlookoHttpHelper.ReadResponseAsync(response, cancellationToken);
         var profile = JsonSerializer.Deserialize<GlookoV3UsersResponse>(json);
 
-        return (profile?.CurrentUser ?? profile?.CurrentPatient, false);
+        if (profile?.PatientIsAnotherPerson == true)
+        {
+            _logger.LogError("The signed-in Glooko user is not the current patient");
+            RecordLoginAnswer(ConnectorSyncReason.GlookoOtherPatient);
+            return (null, false);
+        }
+
+        return (profile?.Account, false);
     }
 }
 

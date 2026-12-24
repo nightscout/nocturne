@@ -5,7 +5,7 @@ import AddElementMenu from "./AddElementMenu.svelte";
 
 describe("AddElementMenu", () => {
   it("names each group and each element it offers", async () => {
-    render(AddElementMenu, {
+    await render(AddElementMenu, {
       position: "top",
       open: true,
       parts: undefined,
@@ -18,7 +18,14 @@ describe("AddElementMenu", () => {
     for (const group of ["Glucose", "Loop", "Trackers", "Display"]) {
       await expect.element(page.getByText(group, { exact: true }).first()).toBeVisible();
     }
-    for (const element of ["BG", "Delta", "IOB", "COB", "Time", "Chart"]) {
+    for (const element of [
+      "Glucose",
+      "Change",
+      "Insulin on board",
+      "Carbs on board",
+      "Time",
+      "Glucose chart",
+    ]) {
       await expect.element(page.getByRole("button", { name: element, exact: true })).toBeVisible();
     }
   });

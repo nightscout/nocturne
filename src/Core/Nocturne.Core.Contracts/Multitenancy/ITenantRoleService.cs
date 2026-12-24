@@ -191,7 +191,8 @@ public sealed record RoleHolders(
 {
     /// <summary>
     /// Roles held by a member who reads full history (<see cref="MemberHeldAccess.ReadsFullHistory"/>), the
-    /// Public member included. Empty for a caller who is not limited to the last 24 hours.
+    /// Public member included, with the limit of its link (<see cref="TenantMemberRecord.WithLimitOfLink"/>).
+    /// Empty for a caller who is not limited to the last 24 hours.
     /// </summary>
     public IReadOnlySet<Guid> HeldWithFullHistory { get; init; } = new HashSet<Guid>();
 
@@ -291,10 +292,9 @@ public record TenantRoleDto(
 }
 
 /// <summary>
-/// Outcome of creating or renaming a role. <c>Role</c> is set exactly when the save succeeded;
-/// otherwise <c>ErrorCode</c> is one of <see cref="NameTaken"/> and <see cref="NameReserved"/>.
+/// Outcome of creating or changing a role. A refusal always carries a <see cref="RoleChangeRefusal"/>.
 /// </summary>
-public record SaveRoleResult(TenantRoleDto? Role, string? ErrorCode, string? ErrorDescription)
+public sealed record SaveRoleResult
 {
     /// <summary>Another role of the tenant already has this name's slug.</summary>
     public const string NameTaken = "role_name_taken";
@@ -311,23 +311,69 @@ public record SaveRoleResult(TenantRoleDto? Role, string? ErrorCode, string? Err
     /// <summary>A team's access gives the role, and only an owner of the site may make this change to its permissions.</summary>
     public const string RoleHeldByTeamOwnerOnly = "role_held_by_team_owner_only";
 
-    public static SaveRoleResult Saved(TenantRoleDto role) => new(role, null, null);
+    private SaveRoleResult(TenantRoleDto? role, RoleChangeRefusal? refusal) => (Role, Refusal) = (role, refusal);
+
+    /// <summary>The role as saved; null when the change was refused.</summary>
+    public TenantRoleDto? Role { get; }
+
+    /// <summary>Why the change was refused; null when the role was saved.</summary>
+    public RoleChangeRefusal? Refusal { get; }
+
+    [MemberNotNullWhen(true, nameof(Role))]
+    [MemberNotNullWhen(false, nameof(Refusal))]
+    public bool Ok => Refusal is null;
+
+    public static SaveRoleResult Saved(TenantRoleDto role) => new(role, null);
 
     public static SaveRoleResult Taken { get; } =
-        new(null, NameTaken, "A role with this name already exists.");
+        Refused(NameTaken, "A role with this name already exists.");
 
     public static SaveRoleResult Reserved { get; } =
-        new(null, NameReserved, "This name is reserved.");
+        Refused(NameReserved, "This name is reserved.");
 
     public static SaveRoleResult HeldByTeam { get; } =
-        new(null, RoleHeldByTeam, "A team has this role, so it can hold only permissions for data.");
+        Refused(RoleHeldByTeam, "A team has this role, so it can hold only permissions for data.");
 
     public static SaveRoleResult HeldByTeamOwnerOnly { get; } =
-        new(null, RoleHeldByTeamOwnerOnly, "A team has this role, so only an owner can make this change.");
+        Refused(RoleHeldByTeamOwnerOnly, "A team has this role, so only an owner can make this change.");
+
+    private static SaveRoleResult Refused(string code, string description) =>
+        new(null, new RoleChangeRefusal(code, description));
 }
 
-/// <summary>
-/// Result of a role deletion attempt. Deletion fails if the role is a system role
-/// or has members currently assigned.
-/// </summary>
-public record DeleteRoleResult(bool Success, string? ErrorCode, string? ErrorDescription);
+/// <summary>Outcome of deleting a role. A refusal always carries a <see cref="RoleChangeRefusal"/>.</summary>
+public sealed record DeleteRoleResult
+{
+    private DeleteRoleResult(RoleChangeRefusal? refusal) => Refusal = refusal;
+
+    /// <summary>Why the role was not deleted; null when it was.</summary>
+    public RoleChangeRefusal? Refusal { get; }
+
+    [MemberNotNullWhen(false, nameof(Refusal))]
+    public bool Ok => Refusal is null;
+
+    public static DeleteRoleResult Deleted { get; } = new((RoleChangeRefusal?)null);
+
+    public static DeleteRoleResult NotFound { get; } =
+        Refused("role_not_found", "The specified role does not exist.");
+
+    public static DeleteRoleResult OwnerProtected { get; } =
+        Refused("owner_role_protected", "The owner role cannot be deleted.");
+
+    /// <summary>A member holds no permission but those the role gives.</summary>
+    public static DeleteRoleResult LeavesMembersWithNone { get; } =
+        Refused(
+            "members_would_lose_all_permissions",
+            "Deleting this role would leave one or more members with no permissions.");
+
+    public static DeleteRoleResult HeldByTeam { get; } =
+        Refused(SaveRoleResult.RoleHeldByTeam, "A team has this role, so it cannot be deleted.");
+
+    private static DeleteRoleResult Refused(string code, string description) =>
+        new(new RoleChangeRefusal(code, description));
+}
+
+/// <summary>Why a role was not saved or deleted.</summary>
+/// <param name="Code">The stable code the response carries.</param>
+/// <param name="Description">The reason, in English, for the response's detail.</param>
+public sealed record RoleChangeRefusal(string Code, string Description);

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
@@ -157,9 +158,12 @@ public class ConnectorBackgroundServiceTests
         TestConnectorConfig config,
         Action? onConfigLoad = null,
         IConnectorTokenCache? tokenCache = null,
-        Exception? configLoadFailure = null)
+        Exception? configLoadFailure = null,
+        IGlucosePublisher? glucose = null)
     {
         var services = new ServiceCollection();
+        if (glucose is not null)
+            services.AddSingleton(glucose);
 
         // Registered unconditionally, as production does: a harness that leaves it out would let
         // every test that does not pass one run down a path production never takes.
@@ -422,6 +426,41 @@ public class ConnectorBackgroundServiceTests
             outcome = await RunAsync(sut, root, tenant);
 
         DueAt(outcome!).Should().Be(Start + TimeSpan.FromHours(1) + PhaseOf(tenant));
+    }
+
+    /// <summary>
+    /// A run that saved current glucose and failed on something else keeps its pace, or the readings, and
+    /// the alerts on them, would come later because of data that has nothing to do with them. A run also
+    /// saves the last readings again after the sensor stopped, which keeps no pace.
+    /// </summary>
+    [Theory]
+    [InlineData(1, 15, ConnectorSyncReason.FetchFailed, 1)]
+    [InlineData(1, 16, ConnectorSyncReason.FetchFailed, 8)]
+    [InlineData(1, null, ConnectorSyncReason.FetchFailed, 8)]
+    [InlineData(0, 5, ConnectorSyncReason.FetchFailed, 8)]
+    [InlineData(1, 5, ConnectorSyncReason.RateLimited, 8)]
+    public async Task FailedSyncsThatSavedCurrentGlucose_ComeDueAfterTheInterval(
+        int glucose, int? newestMinutesAgo, ConnectorSyncReason reason, int minutes)
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        var sut = FailingSync(tenant, new SyncResult
+        {
+            Success = false,
+            Reason = reason,
+            ItemsSynced = { [SyncDataType.Glucose] = glucose, [SyncDataType.Boluses] = 3 },
+        });
+        var publisher = new Mock<IGlucosePublisher>();
+        publisher.Setup(p => p.GetLatestSensorGlucoseTimestampAsync(
+                It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(newestMinutesAgo is { } ago ? (Start + PhaseOf(tenant)).UtcDateTime.AddMinutes(-ago) : null);
+        var root = BuildServiceProvider(db, BuildEnabledConfigMock(), Enabled(1), glucose: publisher.Object);
+
+        JobOutcome? outcome = null;
+        for (var i = 0; i < 4; i++)
+            outcome = await RunAsync(sut, root, tenant);
+
+        DueAt(outcome!).Should().Be(Start + PhaseOf(tenant) + TimeSpan.FromMinutes(minutes));
     }
 
     [Fact]
@@ -1004,7 +1043,7 @@ public class ConnectorBackgroundServiceTests
         var sut = new TestConnectorBackgroundService(
             new SyncResult { Success = true },
             logger,
-            onSync: () => throw new OperationCanceledException("The request was canceled due to the configured HttpClient.Timeout."));
+            onSync: () => throw new OperationCanceledException("The operation was canceled."));
 
         var run = () => RunAsync(sut, BuildServiceProvider(db, configServiceMock, Enabled()), tenant);
 
@@ -1012,17 +1051,21 @@ public class ConnectorBackgroundServiceTests
         logger.Messages.Should().NotContain(m => m.Contains("exceeded"));
         VerifyUnhealthyWrite(
             configServiceMock,
-            "OperationCanceledException: The request was canceled due to the configured HttpClient.Timeout.",
+            "OperationCanceledException: The operation was canceled.",
             ConnectorSyncReason.Failed);
     }
 
-    [Fact]
-    public async Task ASyncThatThrows_FailsTheRunAndRecordsTheErrorOnTheHealthRow()
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, ConnectorSyncReason.AccessRefused)]
+    [InlineData(HttpStatusCode.TooManyRequests, ConnectorSyncReason.RateLimited)]
+    [InlineData(null, ConnectorSyncReason.Failed)]
+    public async Task ASyncThatThrows_FailsTheRunAndRecordsTheErrorOnTheHealthRow(
+        HttpStatusCode? status, ConnectorSyncReason expected)
     {
         var (tenant, db) = Tenant();
         using var _ = db;
         var configServiceMock = BuildEnabledConfigMock();
-        var failure = new HttpRequestException("Response status code does not indicate success: 401 (Unauthorized).");
+        var failure = new HttpRequestException("The source refused.", null, status);
         var sut = new TestConnectorBackgroundService(
             new SyncResult { Success = true },
             NullLogger.Instance,
@@ -1033,8 +1076,8 @@ public class ConnectorBackgroundServiceTests
         (await run.Should().ThrowAsync<HttpRequestException>()).Which.Should().BeSameAs(failure);
         VerifyUnhealthyWrite(
             configServiceMock,
-            "HttpRequestException: Response status code does not indicate success: 401 (Unauthorized).",
-            ConnectorSyncReason.Failed);
+            "HttpRequestException: The source refused.",
+            expected);
     }
 
     /// <summary>A configuration that cannot be read fails the run, which the ledger retries after its backoff.</summary>

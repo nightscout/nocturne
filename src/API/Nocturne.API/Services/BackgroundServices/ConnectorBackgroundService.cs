@@ -30,7 +30,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// the source has new data then. A sync that throws or times out fails the run, and the ledger
 /// retries it after its backoff, capped at <see cref="ConnectorMaxBackoff"/>. A sync that returns a
 /// failure comes due at the later of the interval and the same backoff, counted over the failures in
-/// a row, and a configuration write starts the count again.
+/// a row, unless current glucose arrived with it, and a configuration write starts the count again.
 /// </para>
 /// <para>
 /// Every tenant gets a row, and most tenants never configure most connectors. A tenant with no stored
@@ -273,7 +273,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     protected virtual TimeSpan MinimumAlignedSyncSpacing => TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// Called after each successful sync to say when the tenant should next be synced, ahead of
+    /// Called after each sync that brought current data to say when the tenant should next be synced, ahead of
     /// <c>SyncIntervalMinutes</c>, or <c>null</c> to leave the interval in charge. For a connector
     /// that declares a sensor cadence this is just after its next reading should reach the cloud (see
     /// <see cref="SensorSyncAlignment"/>, whose own jitter spreads it), worked out from the newest
@@ -301,6 +301,33 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             return null;
 
         return SensorSyncAlignment.NextSyncAt(reading.AsUtc(), cadence, now, Random.Shared.NextDouble());
+    }
+
+    /// <summary>
+    /// Whether the source's newest stored reading is no older than <see cref="ConnectorMaxBackoff"/>. A
+    /// count of saved readings does not say so, since every run saves the last few again. A failed read
+    /// is logged and answers false, which leaves the backoff in charge.
+    /// </summary>
+    private async Task<bool> GlucoseIsCurrentAsync(
+        IServiceProvider scopeProvider, string tenantSlug, CancellationToken cancellationToken)
+    {
+        if (scopeProvider.GetService<IGlucosePublisher>() is not { } publisher)
+            return false;
+
+        try
+        {
+            var now = UtcNow;
+            return await NewestReadingAsync(publisher, now, cancellationToken) is { } newest
+                   && now - newest.AsUtc() <= ConnectorMaxBackoff;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogWarning(
+                ex,
+                "Could not read the newest {ConnectorName} reading of tenant {TenantSlug}; backing off",
+                ConnectorName, tenantSlug);
+            return false;
+        }
     }
 
     private static Task<DateTime?> NewestReadingAsync(
@@ -583,7 +610,9 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
                     run.Services,
                     isHealthy: false,
                     lastErrorMessage: timedOut ? TimeoutMessage : $"{ex.GetType().Name}: {ex.Message}",
-                    lastErrorReason: timedOut ? ConnectorSyncReason.TimedOut : ConnectorSyncReason.Failed,
+                    lastErrorReason: timedOut
+                        ? ConnectorSyncReason.TimedOut
+                        : ConnectorFaults.ReasonOf(ex) ?? ConnectorSyncReason.Failed,
                     lastErrorAt: UtcNow,
                     cancellationToken: shutdownToken);
             }
@@ -663,6 +692,19 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             lastErrorAt: UtcNow,
             cancellationToken: stoppingToken);
 
+        // A longer wait would only delay the readings and the alerts on them. A source that limits the
+        // rate asked for the wait.
+        if (signInFailure == null
+            && result.Reason != ConnectorSyncReason.RateLimited
+            && result.ItemsSynced.GetValueOrDefault(SyncDataType.Glucose) > 0
+            && await GlucoseIsCurrentAsync(run.Services, tenantSlug, stoppingToken))
+        {
+            _failedResultsByTenant.TryRemove(tenantId, out _);
+            return JobOutcome.Resume(
+                null,
+                TimeBounds.Earlier(intervalDue, await AlignedSyncAtAsync(run.Services, tenantSlug, config, stoppingToken)));
+        }
+
         var failedInARow = _failedResultsByTenant.AddOrUpdate(tenantId, 1, (_, n) => n + 1);
         return JobOutcome.Resume(
             null,
@@ -672,7 +714,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     /// <summary>
     /// When the connector says its source next has new data, no sooner than
     /// <see cref="MinimumAlignedSyncSpacing"/> from now, or null. A failure here is logged and costs
-    /// only the alignment: the sync already succeeded, and the plain interval still stands.
+    /// only the alignment: the run already saved what it read, and the plain interval still stands.
     /// </summary>
     private async Task<DateTimeOffset?> AlignedSyncAtAsync(
         IServiceProvider scopeProvider,

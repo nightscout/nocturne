@@ -256,6 +256,35 @@ public class GlookoSsv2SyncTests
     }
 
     [Theory]
+    [InlineData("injection_basals", "injectionBasals", "{}", 0, 1)]
+    [InlineData("injection_boluses", "injectionBoluses", "{}", 1, 0)]
+    [InlineData("insulin_events", "insulinEvents", "{\"insulin_type\":\"long_acting\"}", 0, 1)]
+    [InlineData("insulin_events", "insulinEvents", "{\"insulin_type\":\"fast_acting\"}", 1, 0)]
+    [InlineData("extended_boluses", "extendedBoluses", "{}", 1, 0)]
+    [InlineData("extended_boluses", "extendedBoluses", "{\"insulinDelivered\":0}", 0, 0)]
+    public async Task Ssv2_ADoseWithNoAmount_IsCountedUnderItsType(
+        string path, string property, string dose, int asBolus, int asBasal)
+    {
+        (await CountAsync(SyncDataType.Boluses)).Should().Be(asBolus);
+        (await CountAsync(SyncDataType.BasalInjections)).Should().Be(asBasal);
+
+        async Task<int> CountAsync(SyncDataType type)
+        {
+            var config = Config();
+            config.SyncBasalInjections = true;
+            var handler = new RoutingHandler(requested => Json(requested.Contains($"/{path}")
+                ? $"{{\"{property}\":[{dose}],\"lastPage\":true}}"
+                : "{\"lastPage\":true}"));
+
+            var result = await BuildService(handler, new StoringConnectorPublisher())
+                .SyncDataAsync(new SyncRequest { DataTypes = [type] }, config, CancellationToken.None);
+
+            result.Success.Should().BeTrue();
+            return result.DosesUnreadable;
+        }
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Ssv2_WhenPublishDoesNotLand_KeepsTheCursorAndRefetchesTheSameRecords(bool publishThrows)
@@ -463,6 +492,32 @@ public class GlookoSsv2SyncTests
         cursorStore.Vendor.Should().ContainKey("/api/v2/cgm_devices");
     }
 
+    /// <summary>
+    /// A pump event is counted only when its save succeeded, and a save that failed fails the run. The
+    /// type keeps a count of 0, which says that it was checked.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task Ssv2_PumpEvents_AreCountedOnlyWhenTheirSaveSucceeded(bool lands, int counted)
+    {
+        var publisher = new Mock<IConnectorPublisher> { DefaultValue = DefaultValue.Mock };
+        publisher.Setup(p => p.IsAvailable).Returns(true);
+        publisher.Setup(p => p.Device.PublishDeviceEventsAsync(
+                It.IsAny<IEnumerable<DeviceEvent>>(), It.IsAny<string>(),
+                It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(lands);
+        var handler = new RoutingHandler(path => path.Contains(GlookoConstants.Ssv2PumpEventsPath)
+            ? Json("{\"events\":[{\"guid\":\"pe1\",\"type\":\"reservoir_change\",\"pumpTimestamp\":\"2026-06-01T08:00:00.000Z\"}],\"lastPage\":true}")
+            : Json("{\"lastPage\":true}"));
+
+        var result = await BuildService(handler, new InMemoryConnectorStateStore(), publisher)
+            .SyncDataAsync(DeviceEventsRequest(), Config(), CancellationToken.None);
+
+        result.Success.Should().Be(lands, string.Join("; ", result.Errors));
+        result.ItemsSynced[SyncDataType.DeviceEvents].Should().Be(counted);
+    }
+
     private static SyncRequest DeviceEventsRequest() => new() { DataTypes = [SyncDataType.DeviceEvents] };
 
     private static RoutingHandler DeviceHandler(bool softDeleted)
@@ -656,7 +711,8 @@ public class GlookoSsv2SyncTests
             : base(new HttpClient(), new ConnectorTokenCache(TimeProvider.System),
                    new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
                    ResolvedTenant.Accessor(), NullLogger<GlookoAuthTokenProvider>.Instance,
-                   Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System) { }
+                   Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System)
+        { }
 
         protected override Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
             GlookoConnectorConfiguration config, CancellationToken cancellationToken)

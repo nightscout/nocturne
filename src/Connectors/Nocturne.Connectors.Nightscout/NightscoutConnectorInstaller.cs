@@ -7,6 +7,7 @@ using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Nightscout;
 
@@ -66,6 +67,9 @@ public class NightscoutConnectorInstaller()
         RegisterWriteBackClient<NightscoutFoodWriteBackSink>();
         RegisterWriteBackClient<NightscoutActivityWriteBackSink>();
         services.AddTransient<ITreatmentUpstreamDeletion>(sp => sp.GetRequiredService<NightscoutTreatmentWriteBackSink>());
+        services.AddTransient<ITreatmentUpstream>(sp => sp.GetRequiredService<NightscoutTreatmentWriteBackSink>());
+        services.AddTransient<IUpstreamDeletion<Activity>>(sp => sp.GetRequiredService<NightscoutActivityWriteBackSink>());
+        services.AddTransient<IUpstreamDeletion<Entry>>(sp => sp.GetRequiredService<NightscoutEntryWriteBackSink>());
 
         ConfigureClient(services.AddHttpClient(RealtimeHttpClientName), config);
     }

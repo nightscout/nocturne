@@ -122,6 +122,47 @@ public class PeopleOrderTests
             .Should().Equal(quiet, flagged);
     }
 
+    private static TenantOverviewGoals Judged(int met, int judged) =>
+        new(TenantOverviewGoalsState.Judged, [], met, judged, 0);
+
+    /// <summary>
+    /// Met and not met order these people apart: the most met is not the fewest not met.
+    /// </summary>
+    [Theory]
+    [InlineData(PeopleSortColumn.GoalsMet, PeopleSortDirection.Ascending, new[] { "one-of-two", "two-of-five", "three-of-three" })]
+    [InlineData(PeopleSortColumn.GoalsMet, PeopleSortDirection.Descending, new[] { "three-of-three", "two-of-five", "one-of-two" })]
+    [InlineData(PeopleSortColumn.GoalsNotMet, PeopleSortDirection.Ascending, new[] { "three-of-three", "one-of-two", "two-of-five" })]
+    [InlineData(PeopleSortColumn.GoalsNotMet, PeopleSortDirection.Descending, new[] { "two-of-five", "one-of-two", "three-of-three" })]
+    public void A_goal_column_orders_by_its_count_with_everyone_who_has_no_count_last(
+        PeopleSortColumn column, PeopleSortDirection direction, string[] counted)
+    {
+        TenantOverviewItem Of(string name, TenantOverviewGoals? goals) => Item(name, column, null) with { Goals = goals };
+        List<TenantOverviewItem> people =
+        [
+            Of("0-pending", new(TenantOverviewGoalsState.Pending, [], 0, 0, 2)),
+            Of("1-failed", new(TenantOverviewGoalsState.Failed, [], 0, 0, 0)),
+            Of("2-none-set", Judged(0, 0)),
+            Of("3-unread", null),
+            Of("one-of-two", Judged(1, 2)),
+            Of("three-of-three", Judged(3, 3)),
+            Of("two-of-five", Judged(2, 5)),
+        ];
+
+        Ordered(people, new PeopleSort(column, direction)).Select(p => p.Slug)
+            .Should().Equal([.. counted, "0-pending", "1-failed", "2-none-set", "3-unread"]);
+    }
+
+    [Theory]
+    [InlineData(PeopleFilterKind.GoalNotMet)]
+    [InlineData(PeopleFilterKind.NoGoals)]
+    public void A_goal_filter_keeps_the_flagged_first(PeopleFilterKind kind)
+    {
+        var flagged = Item("zed", PeopleSortColumn.Glucose, 300, flagged: true);
+        var quiet = Item("abe", PeopleSortColumn.Glucose, 100);
+
+        Ordered([quiet, flagged], new PeopleQuery(null, [Filter(kind)], null)).Should().Equal(flagged, quiet);
+    }
+
     [Fact]
     public void A_tie_goes_by_display_name_then_slug()
     {
@@ -182,12 +223,16 @@ public class PeopleOrderTests
         PeopleOrder.OrdersReview(By(PeopleSortColumn.Name)).Should().BeTrue();
         PeopleOrder.OrdersReview(By(PeopleSortColumn.Gri)).Should().BeTrue();
         PeopleOrder.OrdersReview(By(PeopleSortColumn.Glucose)).Should().BeFalse();
+        PeopleOrder.OrdersReview(By(PeopleSortColumn.GoalsMet)).Should().BeFalse();
 
         PeopleOrder.NeedsItems(PeopleQuery.Empty).Should().BeFalse();
         PeopleOrder.NeedsItems(new PeopleQuery(null, null, By(PeopleSortColumn.Gri))).Should().BeFalse();
         PeopleOrder.NeedsItems(new PeopleQuery(null, null, By(PeopleSortColumn.Name))).Should().BeFalse();
         PeopleOrder.NeedsItems(new PeopleQuery(null, null, By(PeopleSortColumn.Alerts))).Should().BeTrue();
         PeopleOrder.NeedsItems(new PeopleQuery(null, [Filter(PeopleFilterKind.Flagged)], null)).Should().BeTrue();
+        PeopleOrder.NeedsItems(new PeopleQuery(null, null, By(PeopleSortColumn.GoalsNotMet))).Should().BeTrue();
+        PeopleOrder.NeedsItems(new PeopleQuery(null, [Filter(PeopleFilterKind.GoalNotMet)], null)).Should().BeTrue();
+        PeopleOrder.NeedsItems(new PeopleQuery(null, [Filter(PeopleFilterKind.NoGoals)], null)).Should().BeTrue();
     }
 
     private static PeopleFilter Filter(PeopleFilterKind kind) => new(kind, null, null, null, null, null, null, null, null, null);

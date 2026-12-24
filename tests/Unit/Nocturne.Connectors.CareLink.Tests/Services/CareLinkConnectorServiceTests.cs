@@ -25,7 +25,7 @@ using Xunit;
 
 namespace Nocturne.Connectors.CareLink.Tests.Services;
 
-public class CareLinkConnectorServiceTests
+public partial class CareLinkConnectorServiceTests
 {
     /// <summary>
     /// Authentication succeeds but every data endpoint fails. A working CareLink account always
@@ -33,10 +33,14 @@ public class CareLinkConnectorServiceTests
     /// failed, and the sync must say so. Reporting success marked the connector healthy while
     /// nothing reached the tenant, which is how a totally broken connector went unnoticed.
     /// </summary>
-    [Fact]
-    public async Task SyncDataAsync_WhenEveryDataEndpointFails_ReportsFailureNotSuccess()
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, ConnectorSyncReason.FetchFailed)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, ConnectorSyncReason.SourceUnavailable)]
+    [InlineData(HttpStatusCode.TooManyRequests, ConnectorSyncReason.RateLimited)]
+    public async Task SyncDataAsync_WhenEveryDataEndpointFails_ReportsFailureNotSuccess(
+        HttpStatusCode status, ConnectorSyncReason expected)
     {
-        var handler = new CareLinkFakeHandler();
+        var handler = new CareLinkFakeHandler { UnmodelledStatus = status };
         var fixture = new ServiceFixture(handler);
 
         var result = await fixture.Service.SyncDataAsync(
@@ -45,6 +49,24 @@ public class CareLinkConnectorServiceTests
         result.Success.Should().BeFalse(
             "a sync that obtained no data from any endpoint has not succeeded");
         result.Errors.Should().ContainMatch("*No data returned from any CareLink endpoint*");
+        result.Reason.Should().Be(expected);
+    }
+
+    /// <summary>An account's pump lacks some endpoints, whose 404 says nothing about why the others failed.</summary>
+    [Theory]
+    [InlineData(CareLinkConstants.Endpoints.MonitorData)]
+    [InlineData(CareLinkConstants.Endpoints.CountrySettings)]
+    [InlineData(CareLinkConstants.Endpoints.ConnectData)]
+    public async Task SyncDataAsync_WhenOneEndpointNamesACause_AMissingOneDoesNotDisplaceIt(string failingPath)
+    {
+        var service = new FakeHttpHandler()
+            .On(failingPath, _ => FakeHttpHandler.Status(HttpStatusCode.TooManyRequests));
+        var fixture = new ServiceFixture(new CareLinkFakeHandler(), serviceHandler: service);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.RateLimited);
     }
 
     /// <summary>
@@ -98,6 +120,55 @@ public class CareLinkConnectorServiceTests
         result.Errors.Should().Contain(refusal);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests, ConnectorSyncReason.RateLimited)]
+    [InlineData(null, ConnectorSyncReason.SourceUnreachable)]
+    public async Task SyncDataAsync_WhenTheLinkedPatientsLookupFails_NamesItsCause(
+        HttpStatusCode? status, ConnectorSyncReason expected)
+    {
+        var service = new FakeHttpHandler()
+            .On(CareLinkConstants.Endpoints.UsersMe, _ => FakeHttpHandler.Json(
+                $$"""{"role":"{{CareLinkConstants.CarePartnerRoles.CarePartner}}"}"""))
+            .On(CareLinkConstants.Endpoints.LinkedPatients, _ => status is { } answered
+                ? FakeHttpHandler.Status(answered)
+                : throw new HttpRequestException(HttpRequestError.ConnectionError));
+        var fixture = new ServiceFixture(new CareLinkFakeHandler(), serviceHandler: service);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Reason.Should().Be(expected);
+    }
+
+    /// <summary>The connect endpoint is a fallback, so its refusal does not stand in for the outage before it.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenAFallbackFailsForAnotherCause_KeepsTheFirst()
+    {
+        var service = new FakeHttpHandler()
+            .On(CareLinkConstants.Endpoints.CountrySettings, _ => FakeHttpHandler.Status(HttpStatusCode.ServiceUnavailable))
+            .On(CareLinkConstants.Endpoints.ConnectData, _ => FakeHttpHandler.Status(HttpStatusCode.Forbidden));
+        var fixture = new ServiceFixture(new CareLinkFakeHandler(), serviceHandler: service);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable);
+    }
+
+    /// <summary>An empty monitor body is a modern pump's normal answer.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenTheMonitorBodyIsEmpty_DoesNotCallTheAnswerUnreadable()
+    {
+        var service = new FakeHttpHandler()
+            .On(CareLinkConstants.Endpoints.MonitorData, _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("") });
+        var fixture = new ServiceFixture(new CareLinkFakeHandler(), serviceHandler: service);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.FetchFailed);
+    }
+
     private const string PatientDataPayload = """
         {
           "metadata": { "kind": "Metadata" },
@@ -123,6 +194,7 @@ public class CareLinkConnectorServiceTests
 
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainMatch("*newer data format*");
+        result.Reason.Should().Be(ConnectorSyncReason.AnswerUnreadable);
         fixture.PublishedGlucose.Should().BeEmpty();
         fixture.PublishedDeviceStatuses.Should().BeEmpty();
     }
@@ -215,7 +287,7 @@ public class CareLinkConnectorServiceTests
                 }
                 """
         };
-        var fixture = new ServiceFixture(handler, AlarmOnlyConfiguration());
+        var fixture = new ServiceFixture(handler, AlarmOnlyConfiguration(), withPublisher: true) { SystemEventsLand = false };
 
         var first = await fixture.Service.SyncDataAsync(
             new SyncRequest(), fixture.Config, CancellationToken.None);
@@ -226,8 +298,8 @@ public class CareLinkConnectorServiceTests
         first.Errors.Should().Contain("DeviceEvents publish failed");
         second.Errors.Should().Contain("DeviceEvents publish failed",
             "an alarm that was never published is offered again");
-        second.ItemsSynced.GetValueOrDefault(SyncDataType.DeviceEvents).Should().Be(1,
-            "the second cycle must attempt the same alarm again");
+        fixture.PublishedSystemEvents.Should().HaveCount(2, "the second cycle must attempt the same alarm again");
+        second.ItemsSynced[SyncDataType.DeviceEvents].Should().Be(0, "the alarm was not saved");
     }
 
     /// <summary>
@@ -242,14 +314,13 @@ public class CareLinkConnectorServiceTests
     {
         var config = AlarmOnlyConfiguration();
         config.SyncDeviceEvents = syncDeviceEvents;
-        var fixture = new ServiceFixture(SystemEventHandler(NotificationBeforeAlarm), config);
+        var fixture = new ServiceFixture(SystemEventHandler(NotificationBeforeAlarm), config, withPublisher: true);
 
         var result = await fixture.Service.SyncDataAsync(
             new SyncRequest(), fixture.Config, CancellationToken.None);
 
         result.ItemsSynced.GetValueOrDefault(SyncDataType.DeviceEvents).Should().Be(expectedCount);
-        result.Errors.Contains("DeviceEvents publish failed").Should().Be(expectedCount > 0,
-            "a switched-off type is never handed to the publisher, so it cannot fail");
+        fixture.PublishedSystemEvents.Should().HaveCount(expectedCount, "a switched-off type is never handed to the publisher");
     }
 
     /// <summary>
@@ -1304,6 +1375,75 @@ public class CareLinkConnectorServiceTests
         logger.Warnings.Should().ContainSingle(w => w.Contains("pump time does not read"));
     }
 
+    private static string MonitorDataWithTempBasals(string? serverTime) => $$"""
+        {
+          {{(serverTime is null ? "" : $"\"currentServerTime\": {serverTime},")}}
+          "sMedicalDeviceTime": "2026-07-15T14:30:00",
+          "lastSG": { "sg": 120, "datetime": "2026-07-15T14:30:00", "kind": "SG" },
+          "markers": [
+            { "type": "AUTO_BASAL_DELIVERY", "dateTime": "2026-07-15T14:20:00", "id": 1, "bolusAmount": 0.1 },
+            { "type": "AUTO_BASAL_DELIVERY", "dateTime": "2026-07-15T14:25:00", "id": 2, "bolusAmount": 0.2 }
+          ]
+        }
+        """;
+
+    private static readonly string ServerTimeOfTempBasals =
+        new DateTimeOffset(2026, 7, 15, 4, 30, 0, TimeSpan.Zero).ToUnixTimeMilliseconds()
+            .ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>A zero is how some payloads say that they have no server time.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("0")]
+    public async Task SyncDataAsync_WithNoServerTime_DeletesNoTempBasalAndWarnsOnce(string? serverTime)
+    {
+        var (fixture, logger) = await SyncTempBasalsAsync(serverTime);
+
+        fixture.PublishedTempBasals.Should().HaveCount(2);
+        fixture.TempBasalReconciles.Should().Equal(false);
+        logger.Warnings.Should().ContainSingle().Which.Should().Contain("has no server time")
+            .And.NotContain("Sydney").And.NotContain("2026-07-15");
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WithServerTime_ReconcilesTempBasalsAndWarnsOfNothing()
+    {
+        var (fixture, logger) = await SyncTempBasalsAsync(ServerTimeOfTempBasals);
+
+        fixture.PublishedTempBasals.Should().HaveCount(2);
+        fixture.TempBasalReconciles.Should().Equal(true);
+        logger.Warnings.Should().BeEmpty();
+    }
+
+    /// <summary>A publish named by the connector would skip the move of the stored rows.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WithNoServerTime_ARecorrectionStillMovesTheStoredTempBasals()
+    {
+        var (fixture, _) = await SyncTempBasalsAsync(
+            null, SyncRequest.Recorrection(new DateTime(2026, 7, 15, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 7, 16, 0, 0, 0, DateTimeKind.Utc)));
+
+        fixture.RedatedTempBasals.Should().HaveCount(2);
+        fixture.TempBasalReconciles.Should().Equal(false);
+    }
+
+    private static async Task<(ServiceFixture Fixture, ListLogger<CareLinkConnectorService> Logger)> SyncTempBasalsAsync(
+        string? serverTime, SyncRequest? request = null)
+    {
+        var config = GlucoseOnlyConfiguration();
+        config.SyncTempBasals = true;
+        var logger = new ListLogger<CareLinkConnectorService>();
+        var fixture = new ServiceFixture(
+            new CareLinkFakeHandler { MonitorDataJson = MonitorDataWithTempBasals(serverTime) },
+            config, withPublisher: true, logger: logger,
+            timezoneTimeline: TimelineService(SydneyTimeline()).Object);
+
+        var result = await fixture.Service.SyncDataAsync(
+            request ?? new SyncRequest { DataTypes = [SyncDataType.TempBasals] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        return (fixture, logger);
+    }
+
     private static void AssertNothingStored(ServiceFixture fixture)
     {
         fixture.PublishedGlucose.Should().BeEmpty();
@@ -1353,6 +1493,12 @@ public class CareLinkConnectorServiceTests
         internal List<Nocturne.Core.Models.DeviceStatus> PublishedDeviceStatuses { get; } = [];
         internal List<Bolus> PublishedBoluses { get; } = [];
         internal List<SystemEvent> PublishedSystemEvents { get; } = [];
+        internal bool SystemEventsLand { get; init; } = true;
+        internal List<TempBasal> PublishedTempBasals { get; } = [];
+        internal List<TempBasal> RedatedTempBasals { get; } = [];
+
+        /// <summary>Whether each publish of temp basals deletes the stored ones its batch lacks.</summary>
+        internal List<bool> TempBasalReconciles { get; } = [];
 
         internal ServiceFixture(
             CareLinkFakeHandler handler,
@@ -1423,6 +1569,25 @@ public class CareLinkConnectorServiceTests
                     .Callback<IEnumerable<Bolus>, string, WriteOrigin, CancellationToken>(
                         (batch, _, _, _) => PublishedBoluses.AddRange(batch))
                     .ReturnsAsync(true);
+                treatments
+                    .Setup(p => p.RedateTempBasalsAsync(
+                        It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<DateTime?>()))
+                    .Callback<IEnumerable<TempBasal>, string, CancellationToken, DateTime?>(
+                        (batch, _, _, _) => RedatedTempBasals.AddRange(batch))
+                    .ReturnsAsync(true);
+                treatments
+                    .Setup(p => p.PublishTempBasalsAsync(
+                        It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(),
+                        It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(),
+                        It.IsAny<IReadOnlySet<string>?>(), It.IsAny<bool>(), It.IsAny<Func<string, SourcePosition?>?>()))
+                    .Callback<IEnumerable<TempBasal>, string, WriteOrigin, CancellationToken,
+                        IReadOnlySet<string>?, bool, Func<string, SourcePosition?>?>(
+                        (batch, _, _, _, _, reconcile, _) =>
+                        {
+                            PublishedTempBasals.AddRange(batch);
+                            TempBasalReconciles.Add(reconcile);
+                        })
+                    .ReturnsAsync(true);
 
                 var metadata = new Mock<IMetadataPublisher>();
                 metadata
@@ -1431,7 +1596,7 @@ public class CareLinkConnectorServiceTests
                         It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                     .Callback<IEnumerable<SystemEvent>, string, WriteOrigin, CancellationToken>(
                         (batch, _, _, _) => PublishedSystemEvents.AddRange(batch))
-                    .ReturnsAsync(true);
+                    .ReturnsAsync(() => SystemEventsLand);
 
                 var mock = new Mock<IConnectorPublisher>();
                 mock.Setup(p => p.IsAvailable).Returns(true);

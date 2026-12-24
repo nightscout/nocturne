@@ -51,7 +51,6 @@ import ShareDialog from "./ShareDialog.svelte";
 
 const story: WrappedStory = {
   year: 2026,
-  final: false,
   unit: WrappedUnit.Mmol,
   hour12: false,
   rangeLowMgdl: 70,
@@ -174,7 +173,7 @@ afterEach(() => {
 
 describe("ShareDialog: the image", () => {
   it("draws the story card and shows it with its words as the alt text", async () => {
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
 
     await trigger().click();
 
@@ -186,7 +185,7 @@ describe("ShareDialog: the image", () => {
   });
 
   it("draws the 4:5 card when the post format is chosen, once", async () => {
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
     await trigger().click();
     await expect.element(dialog().getByRole("img").first()).toBeVisible();
 
@@ -203,18 +202,18 @@ describe("ShareDialog: the image", () => {
   it("says while it draws, then says the image is ready, in one status", async () => {
     const drawing = pending<ReturnType<typeof card>>();
     drawn.render.mockReturnValue(drawing.promise);
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
 
     await trigger().click();
-    await expect.element(page.getByRole("status")).toHaveTextContent("Making the image");
+    await expect.element(page.getByRole("status")).toMatchTextContent("Making the image");
 
     drawing.settle(card({ id: "story" } as CardSize));
-    await expect.element(page.getByRole("status")).toHaveTextContent("The image is ready");
+    await expect.element(page.getByRole("status")).toMatchTextContent("The image is ready");
   });
 
   it("tells the story when the view opens and closes, so the story can hold and resume", async () => {
     const onopenchange = vi.fn();
-    render(ShareDialog, { entry: kit, story, onopenchange });
+    await render(ShareDialog, { entry: kit, story, onopenchange });
 
     await trigger().click();
     await expect.element(dialog()).toBeVisible();
@@ -227,7 +226,7 @@ describe("ShareDialog: the image", () => {
   });
 
   it("keeps the story's keys from the story while the view is open, and Escape closes only the view", async () => {
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
 
     await userEvent.keyboard("{ArrowRight}");
     expect(storyKeys).toEqual(["ArrowRight"]);
@@ -243,7 +242,7 @@ describe("ShareDialog: the image", () => {
   });
 
   it("moves between the formats with the arrow keys, and the story gets none of them", async () => {
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
     await trigger().click();
     await expect.element(dialog().getByRole("img").first()).toBeVisible();
     storyKeys = [];
@@ -262,7 +261,7 @@ describe("ShareDialog: the image", () => {
     vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
       throw new DOMException("denied", "SecurityError");
     });
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
 
     await trigger().click();
 
@@ -270,7 +269,7 @@ describe("ShareDialog: the image", () => {
   });
 
   it("revokes every image's URL when the view closes", async () => {
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
 
     await trigger().click();
     await dialog().getByRole("radio", { name: "Post (4:5)" }).click();
@@ -282,7 +281,7 @@ describe("ShareDialog: the image", () => {
   });
 
   it("revokes the image's URL when the story goes away with the view open", async () => {
-    const view = render(ShareDialog, { entry: kit, story });
+    const view = await render(ShareDialog, { entry: kit, story });
 
     await trigger().click();
     await expect.element(dialog().getByRole("img").first()).toBeVisible();
@@ -294,7 +293,7 @@ describe("ShareDialog: the image", () => {
   it("drops a drawing that ends after the story went away", async () => {
     const drawing = pending<ReturnType<typeof card>>();
     drawn.render.mockReturnValue(drawing.promise);
-    const view = render(ShareDialog, { entry: kit, story });
+    const view = await render(ShareDialog, { entry: kit, story });
 
     await trigger().click();
     view.unmount();
@@ -309,7 +308,7 @@ describe("ShareDialog: the image", () => {
     const share = vi.fn().mockResolvedValue(undefined);
     const undo = stubNavigator({ canShare: () => true, share });
     try {
-      render(ShareDialog, { entry: kit, story });
+      await render(ShareDialog, { entry: kit, story });
       await trigger().click();
 
       await dialog().getByRole("button", { name: "Share", exact: true }).click();
@@ -328,7 +327,7 @@ describe("ShareDialog: the image", () => {
   it("offers a download, and no share sheet, when the device cannot share files", async () => {
     const undo = stubNavigator({ canShare: () => false });
     try {
-      render(ShareDialog, { entry: kit, story });
+      await render(ShareDialog, { entry: kit, story });
       await trigger().click();
 
       const save = dialog().getByRole("link", { name: "Save image" });
@@ -346,7 +345,7 @@ describe("ShareDialog: the image", () => {
     const write = vi.fn().mockResolvedValue(undefined);
     const undo = stubNavigator({ clipboard: { write } });
     try {
-      render(ShareDialog, { entry: kit, story });
+      await render(ShareDialog, { entry: kit, story });
       await trigger().click();
 
       await dialog().getByRole("button", { name: "Copy image" }).click();
@@ -363,7 +362,7 @@ describe("ShareDialog: the image", () => {
     const supports = vi
       .spyOn(ClipboardItem as unknown as { supports: (type: string) => boolean }, "supports")
       .mockReturnValue(false);
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
     await trigger().click();
 
     await expect.element(dialog().getByRole("link", { name: "Save image" })).toBeVisible();
@@ -376,7 +375,7 @@ describe("ShareDialog: the image", () => {
   it("closes the view and says so when the card cannot be drawn", async () => {
     drawn.render.mockRejectedValue(new Error("no canvas"));
     vi.spyOn(console, "error").mockImplementation(() => {});
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
 
     await trigger().click();
 
@@ -385,7 +384,7 @@ describe("ShareDialog: the image", () => {
   });
 
   it("shows no button for a slide that has no card", async () => {
-    render(ShareDialog, {
+    await render(ShareDialog, {
       entry: entryOf({ kind: WrappedSlideKind.Readings, seconds: 7 } as WrappedSlide),
       story,
     });
@@ -394,7 +393,7 @@ describe("ShareDialog: the image", () => {
   });
 
   it("offers the coda's card under the coda", async () => {
-    render(ShareDialog, { entry: coda, story, variant: "pill" });
+    await render(ShareDialog, { entry: coda, story, variant: "pill" });
 
     await page.getByRole("button", { name: "Share your card" }).click();
 
@@ -408,7 +407,7 @@ describe("ShareDialog: the public link", () => {
 
   it("offers no link without the permission to make public links", async () => {
     pageState.data = { effectivePermissions: ["reports.read"] };
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
     await trigger().click();
 
     await expect.element(dialog().getByRole("link", { name: "Save image" })).toBeVisible();
@@ -417,7 +416,7 @@ describe("ShareDialog: the public link", () => {
 
   it("shows the whole year's pill only to those who may make a public link", async () => {
     pageState.data = { effectivePermissions: ["reports.read"] };
-    render(ShareDialog, { entry: coda, story, variant: "year" });
+    await render(ShareDialog, { entry: coda, story, variant: "year" });
 
     await expect
       .element(page.getByRole("button", { name: "Share your whole year" }))
@@ -426,7 +425,7 @@ describe("ShareDialog: the public link", () => {
 
   it("says the demo cannot make public links, and offers none", async () => {
     pageState.data = { effectivePermissions: ["sharing.manage"], refusedAsDemoSubject: true };
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
     await trigger().click();
 
     await expect.element(dialog().getByText("The demo cannot make public links.")).toBeVisible();
@@ -435,8 +434,8 @@ describe("ShareDialog: the public link", () => {
 
   it("shows no whole year's pill to the demo's visitor", async () => {
     pageState.data = { effectivePermissions: ["sharing.manage"], refusedAsDemoSubject: true };
-    render(ShareDialog, { entry: coda, story, variant: "pill" });
-    render(ShareDialog, { entry: coda, story, variant: "year" });
+    await render(ShareDialog, { entry: coda, story, variant: "pill" });
+    await render(ShareDialog, { entry: coda, story, variant: "year" });
 
     await expect.element(page.getByRole("button", { name: "Share your card" })).toBeVisible();
     await expect
@@ -446,7 +445,7 @@ describe("ShareDialog: the public link", () => {
 
   it("says before any consent why a team's staff cannot make a link", async () => {
     drawn.refusal = "caller_access_from_team";
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
     await trigger().click();
 
     await expect
@@ -461,8 +460,8 @@ describe("ShareDialog: the public link", () => {
 
   it("shows no whole year's pill to a caller the list says cannot make a link", async () => {
     drawn.refusal = "wrapped_link_access_ends";
-    render(ShareDialog, { entry: coda, story, variant: "pill" });
-    render(ShareDialog, { entry: coda, story, variant: "year" });
+    await render(ShareDialog, { entry: coda, story, variant: "pill" });
+    await render(ShareDialog, { entry: coda, story, variant: "year" });
 
     await expect.element(page.getByRole("button", { name: "Share your card" })).toBeVisible();
     await expect
@@ -472,7 +471,7 @@ describe("ShareDialog: the public link", () => {
 
   it("asks to sign in again on a session someone else started", async () => {
     pageState.data = { effectivePermissions: ["sharing.manage"], isHandedOffSession: true };
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
     await trigger().click();
 
     await expect.element(dialog().getByText("Sign in again to make a public link.")).toBeVisible();
@@ -480,7 +479,7 @@ describe("ShareDialog: the public link", () => {
   });
 
   it("says what a card's link shows and uploads nothing until the person agrees", async () => {
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
     await trigger().click();
 
     await makeLink().click();
@@ -509,7 +508,7 @@ describe("ShareDialog: the public link", () => {
   it("moves focus to each step as it changes, and says when the link is ready", async () => {
     const making = pending<WrappedLinkDto>();
     drawn.create.mockReturnValue(making.promise);
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
     await trigger().click();
 
     await makeLink().click();
@@ -529,7 +528,7 @@ describe("ShareDialog: the public link", () => {
     await expect.element(title).toHaveFocus();
     await expect
       .element(page.getByRole("status"))
-      .toHaveTextContent("Making the link: sending its images");
+      .toMatchTextContent("Making the link: sending its images");
 
     making.settle(linkOf());
     await expect.element(dialog().getByRole("heading", { name: "Public link" })).toHaveFocus();
@@ -537,7 +536,7 @@ describe("ShareDialog: the public link", () => {
   });
 
   it("uploads the 4:5 card and the preview once agreed, then shows the link and its preview", async () => {
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
     await trigger().click();
     await makeLink().click();
 
@@ -562,7 +561,7 @@ describe("ShareDialog: the public link", () => {
     const opened = vi.spyOn(window, "open").mockReturnValue(null);
     try {
       drawn.links = [linkOf()];
-      render(ShareDialog, { entry: kit, story });
+      await render(ShareDialog, { entry: kit, story });
       await trigger().click();
 
       await dialog().getByRole("button", { name: "Copy link" }).click();
@@ -603,7 +602,7 @@ describe("ShareDialog: the public link", () => {
   it("leaves the More menu its keys and keeps the story's from the story: Escape closes only the menu, and Space chooses", async () => {
     const opened = vi.spyOn(window, "open").mockReturnValue(null);
     drawn.links = [linkOf()];
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
     await trigger().click();
     const more = dialog().getByRole("button", { name: "More" });
 
@@ -632,7 +631,7 @@ describe("ShareDialog: the public link", () => {
   it("gives the focus to the Mastodon field only when the menu choice opened it", async () => {
     vi.spyOn(window, "open").mockReturnValue(null);
     drawn.links = [linkOf()];
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
     await trigger().click();
     const more = dialog().getByRole("button", { name: "More" });
     await more.click();
@@ -651,7 +650,7 @@ describe("ShareDialog: the public link", () => {
     const undo = stubNavigator({ share: vi.fn(), canShare: () => true });
     try {
       drawn.links = [linkOf({ url: `${URL_OF_LINK}${"X".repeat(80)}` })];
-      render(ShareDialog, { entry: kit, story });
+      await render(ShareDialog, { entry: kit, story });
       await trigger().click();
       await expect.element(dialog().getByRole("button", { name: "Share link" })).toBeVisible();
 
@@ -670,7 +669,7 @@ describe("ShareDialog: the public link", () => {
   });
 
   it("shows the link it made when the view opens again, and makes no second one", async () => {
-    const view = render(ShareDialog, { entry: kit, story });
+    const view = await render(ShareDialog, { entry: kit, story });
     await trigger().click();
     await makeLink().click();
     await confirm().click();
@@ -704,19 +703,18 @@ describe("ShareDialog: the public link", () => {
   it("says each stage while the link is made: its images drawn, then sent", async () => {
     const feed = pending<ReturnType<typeof card>>();
     const sending = pending<WrappedLinkDto>();
-    drawn.render.mockImplementation(
-      async (_e: unknown, _s: unknown, _h: unknown, size: CardSize) =>
-        size.id === "feed" ? feed.promise : card(size)
+    drawn.render.mockImplementation(async (_e: unknown, _s: unknown, _h: unknown, size: CardSize) =>
+      size.id === "feed" ? feed.promise : card(size)
     );
     drawn.create.mockReturnValue(sending.promise);
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
     await trigger().click();
     await makeLink().click();
 
     await confirm().click();
     await expect
       .element(page.getByRole("status"))
-      .toHaveTextContent("Making the link: drawing its images");
+      .toMatchTextContent("Making the link: drawing its images");
     await expect
       .element(dialog().getByText("Making the link: drawing its images", { exact: true }).first())
       .toBeVisible();
@@ -728,7 +726,7 @@ describe("ShareDialog: the public link", () => {
       .toBeVisible();
 
     sending.settle(linkOf());
-    await expect.element(page.getByRole("status")).toHaveTextContent("The link is ready");
+    await expect.element(page.getByRole("status")).toMatchTextContent("The link is ready");
   });
 
   it("reuses the link that still works and makes no new one", async () => {
@@ -740,7 +738,7 @@ describe("ShareDialog: the public link", () => {
       }),
       linkOf(),
     ];
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
     await trigger().click();
 
     await expect.element(dialog().getByText(URL_OF_LINK)).toBeVisible();
@@ -750,7 +748,7 @@ describe("ShareDialog: the public link", () => {
 
   it("does not reuse a link someone else made, and asks for consent to make the caller's own", async () => {
     drawn.links = [linkOf({ isMine: false, createdByName: "Sam" })];
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
     await trigger().click();
 
     await expect.element(makeLink()).toBeVisible();
@@ -764,7 +762,7 @@ describe("ShareDialog: the public link", () => {
 
   it("shows the day the link stops working in the site's time zone, not the viewer's", async () => {
     drawn.links = [linkOf({ expiresAt: "2027-01-31T13:00:00Z" })];
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
     await trigger().click();
 
     await expect
@@ -776,8 +774,8 @@ describe("ShareDialog: the public link", () => {
     drawn.create.mockImplementation(async () =>
       linkOf({ kind: WrappedLinkKind.Story, slideKind: undefined })
     );
-    render(ShareDialog, { entry: coda, story, variant: "pill" });
-    render(ShareDialog, { entry: coda, story, variant: "year" });
+    await render(ShareDialog, { entry: coda, story, variant: "pill" });
+    await render(ShareDialog, { entry: coda, story, variant: "year" });
 
     const actionOf = async (button: string) => {
       await page.getByRole("button", { name: button }).click();
@@ -797,7 +795,7 @@ describe("ShareDialog: the public link", () => {
 
   it("does not reuse a deleted link", async () => {
     drawn.links = [linkOf({ url: undefined, revokedAt: "2026-12-04T02:00:00Z" })];
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
     await trigger().click();
 
     await expect.element(makeLink()).toBeVisible();
@@ -808,7 +806,7 @@ describe("ShareDialog: the public link", () => {
     const undo = stubNavigator({ share, canShare: () => true });
     try {
       drawn.links = [linkOf()];
-      render(ShareDialog, { entry: kit, story });
+      await render(ShareDialog, { entry: kit, story });
       await trigger().click();
 
       await dialog().getByRole("button", { name: "Share link" }).click();
@@ -829,7 +827,7 @@ describe("ShareDialog: the public link", () => {
     const strippedCrew = { ...crew.slide, crew: { people: [], total: 2 } } as WrappedSlide;
     drawn.snapshot.mockImplementation((args) => published(args, [strippedCrew]));
     drawn.create.mockImplementation(async () => linkOf({ slideKind: WrappedSlideKind.Crew }));
-    render(ShareDialog, { entry: crew, story: { ...story, slides: [crew.slide] } });
+    await render(ShareDialog, { entry: crew, story: { ...story, slides: [crew.slide] } });
     await trigger().click();
     await makeLink().click();
 
@@ -855,7 +853,7 @@ describe("ShareDialog: the public link", () => {
 
   it("offers no link to a slide the published story does not have, and says why", async () => {
     drawn.snapshot.mockImplementation((args) => published(args, [coda.slide]));
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
     await trigger().click();
 
     await expect.element(dialog().getByText("This slide cannot have a public link.")).toBeVisible();
@@ -864,7 +862,7 @@ describe("ShareDialog: the public link", () => {
 
   it("says why the link cannot be made when the snapshot is refused", async () => {
     drawn.snapshot.mockImplementation(() => ({ refusal: WrappedLinkProblem.NoGlucoseAccess }));
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
     await trigger().click();
 
     await expect
@@ -881,7 +879,7 @@ describe("ShareDialog: the public link", () => {
       drawn.create.mockImplementation(async () => {
         throw refusal();
       });
-      const view = render(ShareDialog, { entry: kit, story });
+      const view = await render(ShareDialog, { entry: kit, story });
       await trigger().click();
       await makeLink().click();
 
@@ -889,7 +887,7 @@ describe("ShareDialog: the public link", () => {
 
       await expect
         .element(dialog().getByRole("alert"))
-        .toHaveTextContent("The images are too large for a public link.");
+        .toMatchTextContent("The images are too large for a public link.");
       await expect.element(dialog().getByText("Payload Too Large")).not.toBeInTheDocument();
       view.unmount();
     }
@@ -899,7 +897,7 @@ describe("ShareDialog: the public link", () => {
     drawn.create.mockImplementation(async () => {
       throw error(409, "Too many links", { code: "wrapped_too_many_links" } as App.Error);
     });
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
     await trigger().click();
     await makeLink().click();
 
@@ -907,7 +905,7 @@ describe("ShareDialog: the public link", () => {
 
     await expect
       .element(dialog().getByRole("alert"))
-      .toHaveTextContent(
+      .toMatchTextContent(
         "Your site has 100 links that work. Delete a link in the settings, then try again."
       );
   });
@@ -916,7 +914,7 @@ describe("ShareDialog: the public link", () => {
     drawn.create.mockImplementation(async () =>
       linkOf({ kind: WrappedLinkKind.Story, slideKind: undefined })
     );
-    render(ShareDialog, { entry: coda, story, variant: "year" });
+    await render(ShareDialog, { entry: coda, story, variant: "year" });
 
     await page.getByRole("button", { name: "Share your whole year" }).click();
     await expect
@@ -947,7 +945,7 @@ describe("ShareDialog: the public link", () => {
   it("asks for a Mastodon server once, refuses anything but a host name, and keeps it", async () => {
     const opened = vi.spyOn(window, "open").mockReturnValue(null);
     drawn.links = [linkOf()];
-    const view = render(ShareDialog, { entry: kit, story });
+    const view = await render(ShareDialog, { entry: kit, story });
     await trigger().click();
 
     await dialog().getByRole("button", { name: "More" }).click();
@@ -972,7 +970,7 @@ describe("ShareDialog: the public link", () => {
     expect([name, features]).toEqual(["_blank", "noopener,noreferrer"]);
 
     view.unmount();
-    render(ShareDialog, { entry: kit, story });
+    await render(ShareDialog, { entry: kit, story });
     await trigger().click();
     await dialog().getByRole("button", { name: "More" }).click();
     await page.getByRole("menuitem", { name: "Mastodon", exact: true }).click();
