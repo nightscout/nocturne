@@ -44,7 +44,9 @@
       {/if}
     </div>
     <span class="text-xs text-muted-foreground">
-      {relativeAge(reading.mills, navigator.language, { now })}{word ? "" : ` · ${getUnitLabel(units)}`}
+      {relativeAge(reading.mills, navigator.language, { now })}{word
+        ? ""
+        : ` · ${getUnitLabel(units)}`}
     </span>
     {#if summary.iobKnown || summary.cobKnown}
       <span class="text-xs text-muted-foreground">

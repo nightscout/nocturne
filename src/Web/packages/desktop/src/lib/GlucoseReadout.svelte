@@ -43,5 +43,7 @@
       </div>
     {/if}
   </div>
-  <span class="text-muted-foreground text-xs">{timeAgo}{word ? "" : ` · ${getUnitLabel(units)}`}</span>
+  <span class="text-muted-foreground text-xs">
+    {timeAgo}{word ? "" : ` · ${getUnitLabel(units)}`}
+  </span>
 </div>

@@ -51,8 +51,12 @@ function reading(payload: AlertPayload): string {
       : "unknown";
   }
   return readingText(
-    { mgdl: payload.glucoseValue, direction: payload.trend, outsideSensorRange: payload.outsideSensorRange },
-    "mg/dL",
+    {
+      mgdl: payload.glucoseValue,
+      direction: payload.trend,
+      outsideSensorRange: payload.outsideSensorRange,
+    },
+    "mg/dL"
   );
 }
 

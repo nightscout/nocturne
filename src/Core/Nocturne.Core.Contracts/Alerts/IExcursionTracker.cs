@@ -115,7 +115,6 @@ public interface IExcursionTracker
     /// <see cref="ExcursionCloseReason.HoldBound"/>. A rule repaired before the close is written keeps
     /// its excursion.
     /// </summary>
-    /// <param name="alertRuleId">The rule that cannot be read.</param>
     /// <returns>As <see cref="ForceCloseAsync"/>; <see cref="ExcursionTransitionType.None"/> for a rule that can be read.</returns>
     Task<ExcursionTransition> CloseUnreadableAsync(Guid alertRuleId, CancellationToken ct);
 

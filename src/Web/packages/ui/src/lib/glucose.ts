@@ -240,8 +240,8 @@ export function canonicalDirection(direction: string | null | undefined): string
 }
 
 /**
- * What a CGM shows for a reading past the range its sensor can measure, or `null` for a measurement.
- * The web app writes the same words through its translations.
+ * What a CGM shows for a reading past the range its sensor can measure, or `null` for a
+ * measurement. The web app writes the same words through its translations.
  */
 export function pastRangeText(side: string | null | undefined): string | null {
   if (side === "Below") return "LOW";
@@ -256,7 +256,7 @@ export function pastRangeText(side: string | null | undefined): string | null {
  */
 export function shownDirection<T extends string | null | undefined>(
   direction: T,
-  side: string | null | undefined,
+  side: string | null | undefined
 ): T | null {
   return side && canonicalDirection(direction) === "Flat" ? null : direction;
 }

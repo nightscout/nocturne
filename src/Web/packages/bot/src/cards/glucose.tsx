@@ -4,7 +4,8 @@ import { readingText, timeAgo } from "../lib/format.js";
 
 export function GlucoseCard(props: { reading: SensorGlucose; unit?: "mg/dL" | "mmol/L" }) {
   const { reading, unit = "mg/dL" } = props;
-  const value = reading.mgdl != null ? readingText({ ...reading, mgdl: reading.mgdl }, unit) : "N/A";
+  const value =
+    reading.mgdl != null ? readingText({ ...reading, mgdl: reading.mgdl }, unit) : "N/A";
 
   return (
     <Card title="Glucose Reading">
