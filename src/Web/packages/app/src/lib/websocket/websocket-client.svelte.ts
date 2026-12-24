@@ -21,6 +21,7 @@ import {
   parseTrackerUpdate,
   parseUrgentAlarm,
 } from "./payloads";
+import { HubEvent } from "@nocturne/api-client";
 import { isRecord } from "#lib/utils/type-guards.js";
 import { isoNow } from "#lib/utils/now.js";
 
@@ -424,86 +425,86 @@ export class WebSocketClient {
     });
 
     // Data events matching WebSocketBridge message format
-    this.socket.on("dataUpdate", (data: unknown) => {
+    this.socket.on(HubEvent.DataUpdate, (data: unknown) => {
       this.updateMessageStats();
       this.eventHandlers.dataUpdate?.({ data: parseDataUpdate(data) });
     });
 
-    this.socket.on("create", (data: unknown) => {
+    this.socket.on(HubEvent.Create, (data: unknown) => {
       this.updateMessageStats();
       this.eventHandlers.create?.(parseStorageEvent(data));
     });
 
-    this.socket.on("update", (data: unknown) => {
+    this.socket.on(HubEvent.Update, (data: unknown) => {
       this.updateMessageStats();
       this.eventHandlers.update?.(parseStorageEvent(data));
     });
 
-    this.socket.on("delete", (data: unknown) => {
+    this.socket.on(HubEvent.Delete, (data: unknown) => {
       this.updateMessageStats();
       this.eventHandlers.delete?.(parseStorageEvent(data));
     });
 
     // Notification events
-    this.socket.on("announcement", (data: unknown) => {
+    this.socket.on(HubEvent.Announcement, (data: unknown) => {
       this.updateMessageStats();
       this.eventHandlers.announcement?.(parseAnnouncement(data));
     });
 
-    this.socket.on("alarm", (data: unknown) => {
+    this.socket.on(HubEvent.Alarm, (data: unknown) => {
       this.updateMessageStats();
       this.eventHandlers.alarm?.(parseAlarm(data));
     });
 
-    this.socket.on("urgent_alarm", (data: unknown) => {
+    this.socket.on(HubEvent.UrgentAlarm, (data: unknown) => {
       this.updateMessageStats();
       this.eventHandlers.alarm?.(parseUrgentAlarm(data));
     });
 
-    this.socket.on("clear_alarm", () => {
+    this.socket.on(HubEvent.ClearAlarm, () => {
       this.updateMessageStats();
       this.eventHandlers.clear_alarm?.();
     });
 
     // In-app notification events
-    this.socket.on("notificationCreated", (data: unknown) => {
+    this.socket.on(HubEvent.NotificationCreated, (data: unknown) => {
       this.updateMessageStats();
       const notification = parseNotification(data);
       if (notification) this.eventHandlers.notificationCreated?.(notification);
     });
 
-    this.socket.on("notificationArchived", (data: unknown) => {
+    this.socket.on(HubEvent.NotificationArchived, (data: unknown) => {
       this.updateMessageStats();
       const notification = parseArchivedNotification(data);
       if (notification) this.eventHandlers.notificationArchived?.(notification);
     });
 
-    this.socket.on("notificationUpdated", (data: unknown) => {
+    this.socket.on(HubEvent.NotificationUpdated, (data: unknown) => {
       this.updateMessageStats();
       const notification = parseNotification(data);
       if (notification) this.eventHandlers.notificationUpdated?.(notification);
     });
 
     // Tracker events
-    this.socket.on("trackerUpdate", (data: unknown) => {
+    this.socket.on(HubEvent.TrackerUpdate, (data: unknown) => {
       this.updateMessageStats();
       const event = parseTrackerUpdate(data);
       if (event) this.eventHandlers.trackerUpdate?.(event);
     });
 
-    this.socket.on("trackerDefinitionUpdate", (data: unknown) => {
+    this.socket.on(HubEvent.TrackerDefinitionUpdate, (data: unknown) => {
       this.updateMessageStats();
       const event = parseTrackerDefinitionUpdate(data);
       if (event) this.eventHandlers.trackerDefinitionUpdate?.(event);
     });
 
-    this.socket.on("syncProgress", (data: unknown) => {
+    this.socket.on(HubEvent.SyncProgress, (data: unknown) => {
       this.updateMessageStats();
       const event = parseSyncProgress(data);
       if (event) this.eventHandlers.syncProgress?.(event);
     });
 
-    this.socket.on("overviewUpdate", () => {
+    this.socket.on(HubEvent.OverviewUpdate, () => {
       this.updateMessageStats();
       this.eventHandlers.overviewUpdate?.();
     });

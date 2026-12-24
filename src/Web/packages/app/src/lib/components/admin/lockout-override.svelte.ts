@@ -1,3 +1,4 @@
+import type { ConfirmQuestion } from "#lib/components/ui/confirm-dialog/index.js";
 import { errorCode, errorStatus } from "#lib/forms/submit-error.js";
 
 const WOULD_LOCK_OUT_USERS = "would_lock_out_users";
@@ -13,7 +14,7 @@ const WOULD_LEAVE_RELAY_ONLY = "would_leave_relay_only";
 export async function withLockoutOverride(
   providerName: string | undefined,
   run: (force: boolean) => Promise<unknown>,
-  confirmOverride: (message: string) => boolean = (message) => confirm(message)
+  ask: (question: ConfirmQuestion) => Promise<boolean>
 ): Promise<boolean> {
   try {
     await run(false);
@@ -21,11 +22,15 @@ export async function withLockoutOverride(
   } catch (err: unknown) {
     const code = errorStatus(err) === 409 ? errorCode(err) : undefined;
     if (code !== WOULD_LOCK_OUT_USERS && code !== WOULD_LEAVE_RELAY_ONLY) throw err;
-    const proceed = confirmOverride(
-      code === WOULD_LOCK_OUT_USERS
-        ? `Some members sign in only through "${providerName}". They will be locked out until an administrator gives them a recovery code. Continue anyway?`
-        : "Some members will then sign in only through Nocturne Relay. When the relay stops, they cannot sign in until an administrator gives them a recovery code. Continue anyway?"
-    );
+    const proceed = await ask({
+      title: "Continue anyway?",
+      description:
+        code === WOULD_LOCK_OUT_USERS
+          ? `Some members sign in only through "${providerName}". They will be locked out until an administrator gives them a recovery code.`
+          : "Some members will then sign in only through Nocturne Relay. When the relay stops, they cannot sign in until an administrator gives them a recovery code.",
+      confirmLabel: "Continue",
+      destructive: true,
+    });
     if (proceed) await run(true);
     return proceed;
   }

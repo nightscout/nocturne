@@ -15,7 +15,16 @@ const holder = vi.hoisted(() => ({
 vi.mock("#lib/api/generated/summaries.generated.remote.js", async () => {
   const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
   return {
-    getSummary: () => remoteQuery(() => holder.state?.current, { refresh: holder.refresh }),
+    getSummary: () => remoteQuery(() => holder.state?.current, { set: () => {} }),
+  };
+});
+vi.mock("#lib/api/summary-read.remote.js", async () => {
+  const { remoteCommand } = await import("#lib/test-stubs/remote-resource.js");
+  return {
+    readSummary: remoteCommand(async () => {
+      await holder.refresh();
+      return holder.state?.current ?? {};
+    }),
   };
 });
 

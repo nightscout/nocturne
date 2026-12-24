@@ -6,6 +6,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
@@ -141,6 +142,11 @@ public abstract class DecomposedTreatmentTable(Type model)
     /// <summary>The ids of the rows a window delete of this table takes.</summary>
     public abstract Task<List<Guid>> IdsInWindowAsync(NocturneDbContext db, DateTime? from, DateTime? to, CancellationToken ct);
 
+    /// <summary>
+    /// This source's live rows whose event it has in the window, each with that time. A time a person set
+    /// (<see cref="PersonEdits"/>) says nothing about the source's, so such a row goes by the time its first edit
+    /// replaced, and is left out when the audit log no longer holds that.
+    /// </summary>
     public abstract Task<List<StoredLegacyId>> StoredFromSourceAsync(
         NocturneDbContext db, string source, DateTime from, DateTime to, CancellationToken ct);
 
@@ -151,6 +157,10 @@ public abstract class DecomposedTreatmentTable(Type model)
     /// <summary>The ids of <paramref name="legacyIds"/> that block re-creation, and whether a live row holds each.</summary>
     internal abstract Task<IEnumerable<(string Key, bool Live)>> BlockingAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct);
+
+    /// <summary><see cref="IDecomposedTreatmentKeys.GetFreedSyncIdentifiersAsync"/> for this table.</summary>
+    internal abstract Task<IReadOnlyList<(string SyncIdentifier, string LegacyId)>> FreedSyncIdentifiersAsync(
+        NocturneDbContext db, string source, string[] syncIdentifiers, CancellationToken ct);
 
     /// <summary>Stages <paramref name="record"/> as a row already soft-deleted at <paramref name="deletedAt"/>.</summary>
     internal abstract void AddDeleted(NocturneDbContext db, IV4Record record, DateTime deletedAt);
@@ -223,6 +233,7 @@ internal sealed class DecomposedTreatmentTable<T>(
     where T : class, IV4TimeSeriesEntity, IAuditable, IUpstreamFingerprinted, IWriteBackSent, ISystemTimestamped
 {
     private static readonly bool IsSyncKeyed = typeof(ISyncDedupable).IsAssignableFrom(typeof(T));
+    private static readonly bool KeepsEdits = typeof(IPersonEditedEntity).IsAssignableFrom(typeof(T));
 
     public override async Task<AuditedSoftDeleteResult<Guid>> SoftDeleteAsync(
         NocturneDbContext db, string[] legacyIds, string? source, IAuditContext audit, string scope,
@@ -286,9 +297,42 @@ internal sealed class DecomposedTreatmentTable<T>(
     public override Task<List<Guid>> IdsInWindowAsync(NocturneDbContext db, DateTime? from, DateTime? to, CancellationToken ct)
         => inWindow(rowsOf(db), from, to).AsNoTracking().Select(e => e.Id).ToListAsync(ct);
 
-    public override Task<List<StoredLegacyId>> StoredFromSourceAsync(
+    public override async Task<List<StoredLegacyId>> StoredFromSourceAsync(
         NocturneDbContext db, string source, DateTime from, DateTime to, CancellationToken ct)
-        => inWindow(rowsOf(db).AsNoTracking(), from, to).StoredFromSource(source).ToListAsync(ct);
+    {
+        var rows = rowsOf(db).AsNoTracking();
+        if (!KeepsEdits)
+            return await inWindow(rows, from, to).StoredFromSource(source).ToListAsync(ct);
+
+        // The source had the record before a person edited it, so an edit made before the window started is of a
+        // record from before it.
+        var type = MutationAuditInterceptor.EntityName(typeof(T));
+        var edits = db.MutationAuditLog.AsNoTracking().Where(a => a.EntityType == type && a.Action == "update");
+        var moved = rows.Where(e => e.DataSource == source && e.LegacyId != null).Where(PersonEdits.IsMoved<T>(true));
+        var held = (await inWindow(moved, from, to).ToListAsync(ct))
+            .Concat(await moved
+                .Where(e => edits.Where(a => a.CreatedAt >= from).Select(a => a.EntityId).Contains(e.Id))
+                .ToListAsync(ct))
+            .DistinctBy(e => e.Id)
+            .ToDictionary(e => e.Id);
+        if (held.Count == 0)
+            return await inWindow(rows, from, to).StoredFromSource(source).ToListAsync(ct);
+
+        Guid[] ids = [.. held.Keys];
+        var stored = await inWindow(rows, from, to).Where(e => !ids.Contains(e.Id)).StoredFromSource(source).ToListAsync(ct);
+        var replaced = await edits
+            .Where(a => a.EntityId != null && ids.Contains(a.EntityId.Value) && a.ChangesJson != null)
+            .OrderBy(a => a.CreatedAt)
+            .Select(a => new { Id = a.EntityId!.Value, a.ChangesJson })
+            .ToListAsync(ct);
+        stored.AddRange(replaced
+            .Select(a => (a.Id, At: PersonEdits.TimeReplacedBy(a.ChangesJson!)))
+            .Where(a => a.At is not null)
+            .DistinctBy(a => a.Id)
+            .Where(a => a.At >= from && a.At <= to)
+            .Select(a => new StoredLegacyId(held[a.Id].LegacyId!, a.At!.Value)));
+        return stored;
+    }
 
     public override Task<List<StoredLegacyId>> StoredFromSourceAsync(
         NocturneDbContext db, string source, string[] legacyIds, CancellationToken ct)
@@ -301,6 +345,37 @@ internal sealed class DecomposedTreatmentTable<T>(
     internal override async Task<List<HeldClientIds>> HeldClientIdsAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct)
         => [.. (await db.GetBlockingClientIdsAsync<T>(legacyIds, ct)).Select(row => new HeldClientIds(row.Key, row.Live, row.ClientIds))];
+
+    internal override async Task<IReadOnlyList<(string SyncIdentifier, string LegacyId)>> FreedSyncIdentifiersAsync(
+        NocturneDbContext db, string source, string[] syncIdentifiers, CancellationToken ct)
+    {
+        if (!IsSyncKeyed)
+            return [];
+
+        var rows = await rowsOf(db).IncludingDeleted().AsNoTracking()
+            .Where(e => e.DataSource == source
+                && syncIdentifiers.Contains(EF.Property<string>(e, nameof(ISyncDedupable.SyncIdentifier))))
+            .Select(e => new
+            {
+                SyncIdentifier = EF.Property<string>(e, nameof(ISyncDedupable.SyncIdentifier)),
+                e.LegacyId,
+                e.DeletedAt,
+                Holds = e.DeletedAt == null || EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty),
+            })
+            .ToListAsync(ct);
+        var erased = rows.Count == 0
+            ? new HashSet<string>()
+            : await db.HeldKeysAsync<T>(
+                RecreationBlockKind.SyncKey, syncIdentifiers.Select(id => SoftDeleteDedupExtensions.SyncKey(source, id)!), ct);
+        return
+        [
+            .. rows.GroupBy(r => r.SyncIdentifier, StringComparer.Ordinal)
+                .Where(g => !g.Any(r => r.Holds) && !erased.Contains(SoftDeleteDedupExtensions.SyncKey(source, g.Key)!))
+                .Select(g => (g.Key, g.MaxBy(r => r.DeletedAt)!.LegacyId))
+                .Where(r => r.LegacyId is { Length: > 0 })
+                .Select(r => (r.Key, r.LegacyId!)),
+        ];
+    }
 
     internal override void AddDeleted(NocturneDbContext db, IV4Record record, DateTime deletedAt)
     {

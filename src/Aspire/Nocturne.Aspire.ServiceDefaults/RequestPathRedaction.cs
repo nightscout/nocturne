@@ -15,7 +15,7 @@ namespace Microsoft.Extensions.Hosting;
 /// <remarks>
 /// It recognises only a path starting with <c>/</c>, optionally followed by a query string, or a
 /// bare query string starting with <c>?</c>, such as the hosting request line's. The
-/// telemetry appliers in this file find those inside other text, such as an exception's message
+/// telemetry appliers in this file find those, and hosts, inside other text, such as an exception's message
 /// (see <see cref="RequestPathRedactionExtensions.TryRedactText"/>). Code that stores a path
 /// anywhere else redacts it with <see cref="RequestPathRedactionExtensions.Redact"/>.
 /// </remarks>
@@ -27,6 +27,12 @@ public interface IRequestPathRedactor
     /// that was already redacted relies on.
     /// </summary>
     bool TryRedact(string path, [NotNullWhen(true)] out string? redacted);
+
+    /// <summary>
+    /// Replaces a credential that is part of a host, wherever a host stands in <paramref name="text"/>.
+    /// Returns false, leaving <paramref name="redacted"/> null, when there is none.
+    /// </summary>
+    bool TryRedactHost(string text, [NotNullWhen(true)] out string? redacted);
 }
 
 public static partial class RequestPathRedactionExtensions
@@ -114,7 +120,7 @@ public static partial class RequestPathRedactionExtensions
         );
     }
 
-    /// <summary>Redacts every path, query string and absolute URL quoted in <paramref name="text"/>.</summary>
+    /// <summary>Redacts every path, query string, host and absolute URL quoted in <paramref name="text"/>.</summary>
     internal static bool TryRedactText(
         this IRequestPathRedactor redactor,
         string text,
@@ -133,6 +139,11 @@ public static partial class RequestPathRedactionExtensions
                 )
                 : match.Value;
         });
+        if (redactor.TryRedactHost(redacted, out var hostRedacted))
+        {
+            redacted = hostRedacted;
+        }
+
         if (redacted != text)
         {
             return true;

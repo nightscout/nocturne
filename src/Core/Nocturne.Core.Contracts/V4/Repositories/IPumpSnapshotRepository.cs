@@ -115,6 +115,15 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>,
         (DateTime At, Guid Id) after, DateTime through, int count, DateTime? storedBy = null, CancellationToken ct = default);
 
     /// <summary>
+    /// What the snapshots dated from <paramref name="from"/> through <paramref name="through"/> say of a suspension, by date
+    /// then id: their id, date, arrival, pump clock and <see cref="PumpSnapshot.Suspended"/>, and nothing else. Given
+    /// <paramref name="storedBy"/>, only the snapshots the server stored by then are read.
+    /// </summary>
+    /// <remarks>Reads past the caller's history clamp, as <see cref="GetByIdsPastClampAsync"/> does.</remarks>
+    Task<IReadOnlyList<PumpSnapshot>> GetReportsAsync(
+        DateTime from, DateTime through, DateTime? storedBy = null, CancellationToken ct = default);
+
+    /// <summary>
     /// The snapshots dated from <paramref name="from"/> on that were stored after <paramref name="storedAfter"/>,
     /// in the order the server stored them, then by date and id: the first <paramref name="count"/>, and every
     /// other stored at the instant the last of them was, which one save stored with it.
@@ -129,7 +138,8 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>,
     /// date before theirs that was stored after them or whose pump mode, where theirs is set, is not theirs. For
     /// the suspension each is compared with the snapshots at the latest date before it that say whether the pump
     /// is suspended, whichever device sent them: it is among these when one of those was stored after it, when it
-    /// says something else, and when they say suspended and it says suspended after they expired. One that does
+    /// says something else, and when they say suspended and it says suspended after they expired, after one that does not
+    /// say, or stored after a snapshot dated later: a suspension that expired can then open again. One that does
     /// not say is among these when they say suspended and it is the first after them, or the first dated and
     /// stored more than <paramref name="expiry"/> after them, which expires them.
     /// </summary>

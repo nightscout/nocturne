@@ -104,6 +104,16 @@ public class LibreLinkAuthTokenProvider(
                     return (null, false);
                 }
 
+                if (loginResponse?.Data?.Redirect == true)
+                {
+                    RecordLoginAnswer(ConnectorSyncReason.SignInWrongServer);
+                    _logger.LogError(
+                        "LibreLinkUp authentication failed: the account is not in region {Region}, LibreLinkUp names {AccountRegion}",
+                        config.Region,
+                        loginResponse.Data.Region);
+                    return (null, false);
+                }
+
                 _logger.LogError("LibreLinkUp authentication failed: Invalid response structure");
                 return (null, false);
             },
@@ -162,6 +172,15 @@ public class LibreLinkAuthTokenProvider(
     private class LibreLoginData
     {
         public LibreAuthTicket? AuthTicket { get; set; }
+
+        /// <summary>
+        ///     Set, with no ticket and as HTTP 200, when the account lives on the server of another region
+        ///     (<c>{"status":0,"data":{"redirect":true,"region":"us"}}</c>).
+        /// </summary>
+        public bool? Redirect { get; set; }
+
+        /// <summary>The region <see cref="Redirect"/> names.</summary>
+        public string? Region { get; set; }
     }
 
     private class LibreAuthTicket

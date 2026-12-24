@@ -99,7 +99,7 @@ public class Ar2Tests
         var ar2 = await GetAr2PropertyAsync(150, 170);
 
         Assert.Equal("BG 15m: 206 mg/dl", ar2.GetProperty("displayLine").GetString());
-        Assert.Equal("warn", ar2.GetProperty("level").GetString());
+        Assert.Equal(1, ar2.GetProperty("level").GetInt32());
         Assert.Equal("high", ar2.GetProperty("eventName").GetString());
     }
 

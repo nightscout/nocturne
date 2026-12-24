@@ -94,6 +94,32 @@ public class NightscoutMealCarbsTests
         harness.Answers.Should().Equal(true);
     }
 
+    /// <summary>
+    /// A meal of many boluses has more ids than one list may hold. The bolus the first list finds holds no carbs, which
+    /// does not show that no other document has them.
+    /// </summary>
+    [Fact]
+    public async Task Carbs_that_can_be_in_many_documents_are_found_by_the_last_of_their_ids()
+    {
+        string[] sentAs = [.. Enumerable.Range(0, 12).Select(i => $"0198c2a4-9999-7c2d-9e55-6a1b2c3d4e{i:x2}")];
+        var harness = new Harness { OtherIds = sentAs };
+        harness.Upstream.Add("65f1a2b3c4d5e6f7a8b9c0ee", MealAt.AddDays(-5), d =>
+        {
+            Carbs(d);
+            d["identifier"] = sentAs[^1];
+        });
+        harness.Upstream.Add("65f1a2b3c4d5e6f7a8b9c0ef", MealAt.AddDays(-5).AddMinutes(1), d =>
+        {
+            d["eventType"] = "Correction Bolus";
+            d["insulin"] = 1;
+            d["identifier"] = sentAs[0];
+        });
+
+        await harness.SyncAsync();
+
+        harness.Answers.Should().Equal(true);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -121,13 +147,17 @@ public class NightscoutMealCarbsTests
     }
 
     [Theory]
-    [InlineData("15.0.8", ObjectIdKey)]
-    [InlineData("15.0.6", ObjectIdKey)]
-    [InlineData("15.0.8", UuidKey)]
-    public async Task Carbs_that_moved_further_than_the_read_by_time_reaches_are_found_by_id(string version, string key)
+    [InlineData("15.0.8", ObjectIdKey, true)]
+    [InlineData("15.0.6", ObjectIdKey, true)]
+    [InlineData("15.0.8", UuidKey, true)]
+    [InlineData("15.0.8", ObjectIdKey, false)]
+    [InlineData("15.0.6", ObjectIdKey, false)]
+    [InlineData("15.0.6", UuidKey, false)]
+    public async Task Carbs_that_moved_further_than_the_read_by_time_reaches_are_found_by_id(
+        string version, string key, bool asObjectId)
     {
         var harness = new Harness(version) { CarbsKey = key };
-        harness.Upstream.Add(MongoObjectId.Coerce(key)!, MealAt.AddDays(-5), Carbs);
+        harness.Upstream.Add(MongoObjectId.Coerce(key)!, MealAt.AddDays(-5), Carbs, asObjectId);
 
         await harness.SyncAsync();
 
@@ -135,7 +165,7 @@ public class NightscoutMealCarbsTests
     }
 
     [Theory]
-    [InlineData(null, 3)]
+    [InlineData(null, 4)]
     [InlineData(HttpStatusCode.BadGateway, 1)]
     public async Task Carbs_the_read_by_time_does_not_have_are_gone_even_when_the_finds_by_id_fail(
         HttpStatusCode? idReads, int finds)
@@ -180,7 +210,7 @@ public class NightscoutMealCarbsTests
     /// </summary>
     [Theory]
     [InlineData(10.0, 3, 2)]
-    [InlineData(2.5, 12, 1)]
+    [InlineData(2.5, 12, 2)]
     public async Task All_finds_by_id_of_a_sync_share_thirty_seconds(double secondsEach, int finds, int mealsNotSearchedFor)
     {
         var harness = new Harness { OtherMeals = 4 };
