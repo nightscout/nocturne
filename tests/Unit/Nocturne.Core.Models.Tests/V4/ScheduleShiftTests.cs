@@ -64,11 +64,8 @@ public class ScheduleShiftTests
     [Fact]
     public void AnEntry_TakesEffectHalfAMinuteBeforeItsShiftedTime()
     {
-        var day = new DateOnly(2024, 1, 15);
+        var start = Midnight + 8 * Hour - 30_000;
 
-        var start = ScheduleShift.TakesEffectAt(day, 6 * 3600, TimeZoneInfo.Utc, 2 * Hour);
-
-        start.Should().Be(Midnight + 8 * Hour - 30_000);
         ScheduleShift.SecondOfDayAt(start, null, 2 * Hour).Should().Be(6 * 3600);
         ScheduleShift.SecondOfDayAt(start - 1, null, 2 * Hour).Should().Be(6 * 3600 - 60);
     }

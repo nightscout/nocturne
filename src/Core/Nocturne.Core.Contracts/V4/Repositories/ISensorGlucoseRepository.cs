@@ -20,7 +20,7 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="IV4Repository{T}"/>
 public interface ISensorGlucoseRepository
     : ILegacyKeyedRepository<SensorGlucose>, IDeviceAttributedRepository<SensorGlucose>,
-      ISyncKeyedRepository<SensorGlucose>
+      ISyncKeyedRepository<SensorGlucose>, IMovableRecordRepository<SensorGlucose>
 {
     /// <summary>
     /// Retrieve a page of <see cref="SensorGlucose"/> records filtered by time range, device, source, and origin.

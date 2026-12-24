@@ -1,10 +1,13 @@
+using System.Linq.Expressions;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 
 namespace Nocturne.Infrastructure.Data.Extensions;
@@ -134,6 +137,24 @@ public static class PersonEdits
         if (!edited.SequenceEqual(row.EditedFields ?? []))
             row.EditedFields = edited.Length == 0 ? null : edited;
     }
+
+    /// <summary>The time an edit replaced, read from the changes <see cref="MutationAuditInterceptor"/> records, or null when it kept the time.</summary>
+    internal static DateTime? TimeReplacedBy(string changesJson)
+    {
+        using var changes = JsonDocument.Parse(changesJson);
+        return changes.RootElement.TryGetProperty(nameof(V4RecordBase.Timestamp), out var time)
+               && time.TryGetProperty("old", out var old) && old.TryGetDateTime(out var at)
+            ? DateTime.SpecifyKind(at, DateTimeKind.Utc)
+            : null;
+    }
+
+    /// <summary>
+    /// A filter for the rows whose time a person changed, or for the others. The names are stored as one text joined
+    /// by commas, which the cast reads past its value converter.
+    /// </summary>
+    internal static Expression<Func<T, bool>> IsMoved<T>(bool moved) where T : class =>
+        row => (("," + (string?)EF.Property<object?>(row, nameof(IPersonEditedEntity.EditedFields)) + ",")
+            .Contains("," + nameof(V4RecordBase.Timestamp) + ",")) == moved;
 
     private static Field<T> Time<T>() where T : V4TimeSeriesEntityBase =>
         Of<T, DateTime>(

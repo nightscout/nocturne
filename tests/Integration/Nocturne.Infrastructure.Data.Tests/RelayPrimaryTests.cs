@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
@@ -155,6 +156,67 @@ public class RelayPrimaryTests(RelayPrimaryTests.Database database) : IClassFixt
         relay.Id.Should().NotBe(device.Id);
     }
 
+    /// <summary>
+    /// More groups than one batch holds, walked in slices that each stop after a batch, and in one slice.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_repick_moves_and_records_every_group_of_a_type_however_often_it_stops(bool stopsAfterEachBatch)
+    {
+        const int groups = RelayPrimaryRepick.BatchSize + 1;
+        var tenant = await SeedTenantAsync();
+        await using (var seed = Context(tenant))
+        {
+            var copies = new Guid[groups];
+            for (var i = 0; i < groups; i++)
+            {
+                var relay = Bolus(tenant, Relay, _at.AddMinutes(-i));
+                var device = Bolus(tenant, Device, _at.AddMinutes(-i).AddSeconds(5));
+                var canonical = Guid.CreateVersion7();
+                seed.Boluses.AddRange(relay, device);
+                seed.LinkedRecords.AddRange(
+                    Link(tenant, canonical, relay, isPrimary: true), Link(tenant, canonical, device, isPrimary: false));
+                copies[i] = device.Id;
+            }
+
+            await DuplicateGroups.FlagAsync(seed, RecordType.Bolus, copies);
+        }
+
+        await RepickToEndAsync(tenant, Mock.Of<IRecordChangePublisher>(), stopsAfterEachBatch ? TimeSpan.Zero : null);
+
+        await using var check = Context(tenant);
+        (await check.LinkedRecords.AsNoTracking().CountAsync(l => l.IsPrimary && l.DataSource == Device))
+            .Should().Be(groups, "no dose is still shown as the relay's copy");
+        (await check.MutationAuditLog.AsNoTracking()
+                .Where(a => a.Action == RelayPrimaryRepick.AuditAction).Select(a => a.ChangesJson!).ToListAsync())
+            .Sum(json => System.Text.Json.JsonDocument.Parse(json).RootElement.GetProperty("counts").GetProperty("bolus").GetInt32())
+            .Should().Be(groups, "the audit rows count every group moved");
+    }
+
+    [Fact]
+    public async Task The_repick_moves_a_bolus_group_older_than_the_glucose_groups_it_walked_first()
+    {
+        var tenant = await SeedTenantAsync();
+        await SeedRelayLedGroupAsync(tenant);
+        await using (var seed = Context(tenant))
+        {
+            var relay = Reading(tenant, Relay, _at);
+            var device = Reading(tenant, Device, _at.AddSeconds(5));
+            var newer = Guid.CreateVersion7(DateTimeOffset.UtcNow.AddMinutes(1));
+            seed.SensorGlucose.AddRange(relay, device);
+            seed.LinkedRecords.AddRange(
+                ReadingLink(tenant, newer, relay, isPrimary: true), ReadingLink(tenant, newer, device, isPrimary: false));
+            await DuplicateGroups.FlagAsync(seed, RecordType.SensorGlucose, device.Id);
+        }
+
+        await RepickToEndAsync(tenant, Mock.Of<IRecordChangePublisher>());
+
+        await using var check = Context(tenant);
+        (await check.LinkedRecords.AsNoTracking().Where(l => l.IsPrimary).ToListAsync())
+            .Should().HaveCount(2).And.OnlyContain(l => l.DataSource == Device);
+    }
+
     /// <summary>A relay's copy whose link names its source in another case still ranks as a relay's.</summary>
     [Fact]
     public async Task The_repick_moves_a_group_whose_relay_link_names_its_source_in_another_case()
@@ -276,10 +338,12 @@ public class RelayPrimaryTests(RelayPrimaryTests.Database database) : IClassFixt
     };
 
     /// <returns>The model types the slices moved, each once.</returns>
-    private async Task<IReadOnlyList<Type>> RepickToEndAsync(Guid tenant, IRecordChangePublisher changes)
+    private async Task<IReadOnlyList<Type>> RepickToEndAsync(Guid tenant, IRecordChangePublisher changes, TimeSpan? sliceLength = null)
     {
         await using var ctx = Context(tenant);
-        var reconciler = DeduplicationModules.Reconciler(ctx.AsFactory(), changes: changes);
+        var reconciler = sliceLength is { } length
+            ? new DuplicateReconciler(ctx.AsFactory(), NullLogger<DuplicateReconciler>.Instance, changes) { RepickSliceLength = length }
+            : DeduplicationModules.Reconciler(ctx.AsFactory(), changes: changes);
         var slice = await reconciler.RepickRelayPrimariesAsync(null);
         List<Type> moved = [.. slice.MovedModels];
         while (slice.Next is { } next)

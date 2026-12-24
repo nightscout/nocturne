@@ -25,6 +25,7 @@ namespace Nocturne.API.Tests.Services.Alerts;
 [Trait("Category", "Unit")]
 public class AlertReplayServiceTests
 {
+    private static readonly RuleScopeClassifier ScopeClassifier = new(NullLogger<RuleScopeClassifier>.Instance);
     private readonly Mock<Nocturne.Core.Contracts.V4.Repositories.ISensorStateReportRepository> _sensorStates = new() { DefaultValue = DefaultValue.Mock };
     private readonly Mock<IAlertRepository> _alertRepository = new();
     private readonly Mock<IDndWindowRepository> _dndWindows = new();
@@ -112,6 +113,7 @@ public class AlertReplayServiceTests
             Options.Create(new AlertEvaluationOptions()),
             new RustAlertReplayEngine(new AlertEngineErrors(
                 new Nocturne.API.Tests.Services.BackgroundServices.TestMeterFactory(), TimeProvider.System)),
+            ScopeClassifier,
             new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()),
             TimeProvider.System);
     }
@@ -274,6 +276,7 @@ public class AlertReplayServiceTests
         var sut = new AlertReplayService(
             _alertRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
             _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine,
+            ScopeClassifier,
             new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), TimeProvider.System);
 
         await sut.ReplayAsync(null, null, windowStart, windowEnd, CancellationToken.None);
@@ -323,6 +326,7 @@ public class AlertReplayServiceTests
         var sut = new AlertReplayService(
             _alertRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
             _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine,
+            ScopeClassifier,
             new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), TimeProvider.System);
 
         await sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(25), CancellationToken.None);
@@ -387,6 +391,7 @@ public class AlertReplayServiceTests
         var sut = new AlertReplayService(
             _alertRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
             _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine,
+            ScopeClassifier,
             new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), TimeProvider.System);
 
         await sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(35), CancellationToken.None);
@@ -413,6 +418,7 @@ public class AlertReplayServiceTests
         var sut = new AlertReplayService(
             _alertRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
             _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine,
+            ScopeClassifier,
             new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), TimeProvider.System);
 
         await sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(10), CancellationToken.None);
@@ -445,6 +451,7 @@ public class AlertReplayServiceTests
         var sut = new AlertReplayService(
             _alertRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
             _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine,
+            ScopeClassifier,
             new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), TimeProvider.System);
 
         await sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(25), CancellationToken.None);
@@ -481,6 +488,7 @@ public class AlertReplayServiceTests
         var sut = new AlertReplayService(
             _alertRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
             _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine,
+            ScopeClassifier,
             new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()), TimeProvider.System);
 
         await sut.ReplayAsync(null, null, windowStart, windowStart.AddMinutes(30), CancellationToken.None);
@@ -643,6 +651,7 @@ public class AlertReplayServiceTests
             new SettableTenantAccessor(), Options.Create(new AlertEvaluationOptions()),
             new RustAlertReplayEngine(new AlertEngineErrors(
                 new Nocturne.API.Tests.Services.BackgroundServices.TestMeterFactory(), TimeProvider.System)),
+            ScopeClassifier,
             new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()),
             TimeProvider.System);
 
@@ -753,6 +762,45 @@ public class AlertReplayServiceTests
 
         result.Events.Should().HaveCount(1);
         result.Events[0].Kind.Should().Be(AlertReplayEventKind.SuppressedByDnd);
+    }
+
+    /// <summary>
+    /// The rule under edit takes its class from the condition it carries: an edit that turns a low rule
+    /// into a high one, or the other way, is muted by the window of its new side alone.
+    /// </summary>
+    [NativeTheory]
+    [InlineData(false, "<", 60, DndScope.Lows, true)]
+    [InlineData(false, "<", 60, DndScope.Highs, false)]
+    [InlineData(false, ">", 200, DndScope.Highs, true)]
+    [InlineData(true, "<", 60, DndScope.Lows, true)]
+    [InlineData(true, ">", 200, DndScope.Highs, true)]
+    [InlineData(true, ">", 200, DndScope.Lows, false)]
+    public async Task ScopedDnd_mutes_the_rule_under_edit_by_its_own_condition(
+        bool saved, string @operator, double mgdl, DndScope scope, bool muted)
+    {
+        SetupReadingsByWindow(Reading(SearchNow.AddHours(-2), mgdl));
+        _dndWindows.Setup(r => r.GetReceivedByAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new DndWindowSnapshot(
+                scope, StartedAt: SearchNow.AddDays(-2), EndsAt: null, ClearedAt: null, CreatedAt: SearchNow.AddDays(-2))]);
+        var draft = LowDraft() with
+        {
+            ConditionParams = $$"""{"schema_version":2,"operator":"{{@operator}}","value":{{(@operator == "<" ? 70 : 180)}}}""",
+        };
+        var stored = ThresholdRule(Guid.NewGuid(), "<", 65m) with { ScopeClass = RuleScopeClass.Low };
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(saved ? [stored] : []);
+        _alertRepository.Setup(r => r.GetRuleAsync(stored.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AlertRuleRecord(stored, null, true, null, null, []));
+        if (saved)
+            draft = draft with { Id = stored.Id };
+        var expected = muted ? AlertReplayEventKind.SuppressedByDnd : AlertReplayEventKind.Fired;
+
+        var replay = await FiringSearch().ReplayDryRunAsync(
+            null, null, SearchNow.AddHours(-6), SearchNow, draft, CancellationToken.None);
+        var search = await FiringSearch().FindFiringsAsync(draft, lastDayOnly: true, CancellationToken.None);
+
+        replay.Events.Select(e => e.Kind).Should().Equal(expected);
+        search.Firings.Select(f => f.Kind).Should().Equal(expected);
     }
 
     [NativeFact]
@@ -1312,6 +1360,7 @@ public class AlertReplayServiceTests
             Options.Create(options ?? new AlertEvaluationOptions()),
             new RustAlertReplayEngine(new AlertEngineErrors(
                 new Nocturne.API.Tests.Services.BackgroundServices.TestMeterFactory(), TimeProvider.System)),
+            ScopeClassifier,
             new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()),
             new Microsoft.Extensions.Time.Testing.FakeTimeProvider(new DateTimeOffset(SearchNow)));
 

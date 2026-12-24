@@ -1,5 +1,6 @@
 <script lang="ts">
   import BasalScheduleNote from "#lib/components/reports/BasalScheduleNote.svelte";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
   import { cn } from "#lib/utils/index.js";
   import type { AlertLevel } from "#lib/utils/severity-style.js";
   import * as Tooltip from "#lib/components/ui/tooltip/index.js";
@@ -121,6 +122,7 @@
       totalBasal: day.totalBasal ?? 0,
       basalScheduleMissingHours: day.basalScheduleMissingHours,
       averageGlucose: day.averageGlucose ?? 0,
+      outsideSensorRange: day.outsideSensorRange,
       entries: sparklineEntries(day.entries),
     };
   });
@@ -318,6 +320,7 @@
             </span>
           </div>
           <BasalScheduleNote hours={stats.basalScheduleMissingHours} />
+          <SensorRangeNote share={stats.outsideSensorRange} />
           <div class="text-xs text-muted-foreground italic pt-1">
             Select to view full day report
           </div>

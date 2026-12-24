@@ -960,6 +960,63 @@ public class DeviceStatusDecomposerTests : IDisposable
 
     #endregion
 
+    #region Trio target
+
+    [Theory]
+    [InlineData("""{ "targetBG": 100 }""", 100.0)]
+    [InlineData("""{ "current_target": 104 }""", 104.0)]
+    [InlineData("""{ "current_target": 5.5 }""", 5.5 * GlucoseConstants.MgdlPerMmol)]
+    [InlineData("""{ "target_bg": 108 }""", 108.0)]
+    public async Task DecomposeAsync_TrioTarget_IsStoredInMgdl_AndReadsBackAsSent(string sent, double expected)
+    {
+        var ds = JsonSerializer.Deserialize<DeviceStatus>($$"""
+            {
+              "device": "Trio",
+              "openaps": { "version": "0.7.1", "suggested": {{sent}}, "enacted": {{sent}} }
+            }
+            """)!;
+        ds.Id = "trio-target";
+        ds.Mills = 1700000000000;
+
+        var result = await _decomposer.DecomposeBatchAsync([ds], null, WriteOrigin.Live);
+
+        var aps = result.CreatedRecords.OfType<V4Models.ApsSnapshot>().Single();
+        aps.AidAlgorithm.Should().Be(V4Models.AidAlgorithm.Trio);
+        aps.TargetBg.Should().Be(expected);
+
+        var served = JsonSerializer.SerializeToElement(
+            DeviceStatusProjectionService.ProjectFromSnapshots(aps, null, null, null, null)).GetProperty("openaps");
+        foreach (var command in new[] { "suggested", "enacted" })
+            foreach (var key in JsonDocument.Parse(sent).RootElement.EnumerateObject())
+                served.GetProperty(command).GetProperty(key.Name).GetRawText().Should().Be(key.Value.GetRawText());
+    }
+
+    [Theory]
+    [InlineData("2023-11-14T12:05:00Z", "2023-11-14T12:00:00Z", 90.0)]
+    [InlineData("2023-11-14T12:00:00Z", "2023-11-14T12:05:00Z", 120.0)]
+    public async Task DecomposeAsync_TrioTarget_ComesFromTheFreshestCommand(
+        string suggestedAt, string enactedAt, double expected)
+    {
+        var ds = JsonSerializer.Deserialize<DeviceStatus>($$"""
+            {
+              "device": "Trio",
+              "openaps": {
+                "version": "0.7.1",
+                "suggested": { "timestamp": "{{suggestedAt}}", "current_target": 90 },
+                "enacted": { "timestamp": "{{enactedAt}}", "current_target": 120 }
+              }
+            }
+            """)!;
+        ds.Id = "trio-target-freshest";
+        ds.Mills = 1700000000000;
+
+        var result = await _decomposer.DecomposeBatchAsync([ds], null, WriteOrigin.Live);
+
+        result.CreatedRecords.OfType<V4Models.ApsSnapshot>().Single().TargetBg.Should().Be(expected);
+    }
+
+    #endregion
+
     #region OpenAPS Freshest Command
 
     private static DeviceStatus HeldTempBasalStatus(string? enactedTimestamp, string? suggestedTimestamp) => new()
@@ -2528,6 +2585,28 @@ public class DeviceStatusDecomposerTests : IDisposable
     #endregion
 
     #region LoopJson and AidVersion
+
+    [Fact]
+    public async Task DecomposeAsync_AStatusFromAaps_KeepsWhenItLastHeardFromThePump()
+    {
+        var ds = JsonSerializer.Deserialize<DeviceStatus>("""
+            {
+              "date": 1700000000000,
+              "device": "openaps://phone",
+              "pump": {
+                "clock": "2023-11-14T22:13:20.000Z",
+                "reservoir": 80,
+                "status": { "status": "normal", "timestamp": "2023-11-14T21:33:20.000Z" },
+                "extended": { "Version": "3.3.0", "ActiveProfile": "Default" }
+              }
+            }
+            """)!;
+
+        var result = await _decomposer.DecomposeBatchAsync([ds], null, WriteOrigin.Live);
+
+        PumpStoredColumns.AapsLastContact(result.CreatedRecords.OfType<V4Models.PumpSnapshot>().Single())
+            .Should().Be(new DateTime(2023, 11, 14, 21, 33, 20, DateTimeKind.Utc));
+    }
 
     [Fact]
     public async Task DecomposeAsync_OpenApsKeysTheModelDoesNotName_SurviveTheStoreAndTheV1Read()

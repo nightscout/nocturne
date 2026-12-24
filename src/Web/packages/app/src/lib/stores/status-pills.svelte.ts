@@ -190,6 +190,7 @@ function loopPill({ loop }: V4SummaryResponse, now: number): LoopPillData | null
     lastLoopTime: cycleMills,
     loopName: loop.dataSource === "rockit" ? "Rockit" : algorithmLabel(loop.algorithm),
     eventualBG: loop.eventualBg ?? undefined,
+    eventualIsEstimate: loop.eventualBgIsEstimate ?? false,
     iob: loop.iob ?? undefined,
     cob: loop.cob ?? undefined,
     failure: failure ?? undefined,

@@ -40,17 +40,6 @@ public static class ScheduleShift
     public static int TakesEffectAtSecond(int entrySeconds, long timeshiftMs) =>
         Wrapped(entrySeconds + WholeHours(timeshiftMs) * SecondsPerHour);
 
-    /// <summary>
-    /// The first instant <see cref="SecondOfDayAt"/> reads an entry starting at <paramref name="entrySeconds"/>
-    /// of <paramref name="localDay"/>: the local time it takes effect, less the half minute the lookup rounds by.
-    /// </summary>
-    public static long TakesEffectAt(DateOnly localDay, int entrySeconds, TimeZoneInfo zone, long timeshiftMs)
-    {
-        var local = localDay.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified)
-            .AddSeconds(entrySeconds + WholeHours(timeshiftMs) * SecondsPerHour);
-        return TimeZoneHelper.LocalToUtc(local, zone).ToMills() - MillisPerMinute / 2;
-    }
-
     /// <summary>A basal rate under <paramref name="percentage"/>.</summary>
     public static double Basal(double value, double percentage) => value * percentage / 100.0;
 

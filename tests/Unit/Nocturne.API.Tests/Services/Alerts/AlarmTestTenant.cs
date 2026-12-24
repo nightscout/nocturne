@@ -71,10 +71,10 @@ internal sealed class AlarmTestTenant
             .Setup(t => t.GetDefaultGlucoseUnitsAsync(Tenant, It.IsAny<CancellationToken>()))
             .ReturnsAsync(units);
 
-    public void LatestReading(double mgdl, double minutesAgo = 2, SensorGlucoseQuality? quality = null) =>
+    public void LatestReading(double mgdl, double minutesAgo = 2, SensorGlucoseQuality? quality = null, SensorRangeSide? outside = null) =>
         Canonical
             .Setup(c => c.GetLatestAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SensorGlucose { Timestamp = Now.AddMinutes(-minutesAgo), Mgdl = mgdl, Quality = quality });
+            .ReturnsAsync(new SensorGlucose { Timestamp = Now.AddMinutes(-minutesAgo), Mgdl = mgdl, Quality = quality, OutsideSensorRange = outside });
 
     public sealed record Seeded(Guid ExcursionId, Guid InstanceId);
 
