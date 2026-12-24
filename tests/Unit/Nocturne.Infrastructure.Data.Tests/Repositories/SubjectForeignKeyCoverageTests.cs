@@ -31,6 +31,9 @@ public class SubjectForeignKeyCoverageTests
         ["notification_bell_mutes.subject_id"] =
             "a mute is written only from its member's own interactive sign-in, which no unclaimed subject has had, "
             + "and it holds only which types that member's bell shows, so the delete may take it",
+        ["external_notice_mutes.subject_id"] =
+            "a mute is written only from its member's own interactive sign-in, which no unclaimed subject has had, "
+            + "and it holds only which senders that member does not hear from, so the delete may take it",
         ["remote_accounts.subject_id"] =
             "names only a remote account, which Unclaimed never finds (it reads accounts of this server only), so the "
             + "predicates never delete a subject it names",

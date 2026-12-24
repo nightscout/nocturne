@@ -14,6 +14,7 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -97,6 +98,7 @@ public sealed class ExternalNotificationServiceTests : IDisposable
         services.AddScoped<ITenantAccessor, SettableTenantAccessor>();
         services.AddScoped(_ => _notifications.Object);
         services.AddScoped(_ => repository.Object);
+        services.AddScoped<IExternalNoticeMuteRepository, ExternalNoticeMuteRepository>();
         _provider = services.BuildServiceProvider();
     }
 
@@ -449,6 +451,72 @@ public sealed class ExternalNotificationServiceTests : IDisposable
         DeviceNotificationMirror.Qualifies(
             notice,
             new NotificationTemplateRegistry().AddBuiltInTemplates().GetStoredTemplate(notice.Type)!.MirroredToDevices);
+
+    private async Task MuteAsync(Guid member, ExternalNotificationSender sender, bool muted = true)
+    {
+        await using var scope = TenantJobScope.Open(_provider.GetRequiredService<IServiceScopeFactory>(), Context, "test");
+        await scope.ServiceProvider.GetRequiredService<IExternalNoticeMuteRepository>()
+            .SetMutedAsync(member, sender.KindName, sender.Id, muted);
+    }
+
+    [Fact]
+    public async Task AMemberWhoMutedTheSenderGetsNoNoticeAndIsReportedAsMuted()
+    {
+        await MuteAsync(Viewer, Operator);
+
+        var result = await SendAsync(Operator, Request("maintenance", ExternalNotificationAudience.Members));
+
+        result.RecipientCount.Should().Be(2);
+        result.Recipients.Should().ContainSingle(r => r.Status == ExternalNotificationDelivery.Muted)
+            .Which.Should().Be(new ExternalNotificationRecipient(Viewer, ExternalNotificationDelivery.Muted, null));
+        Recipients.Values.Should().BeEquivalentTo([Owner.ToString(), Admin.ToString()]);
+    }
+
+    [Fact]
+    public async Task AMuteHoldsBackAReminderOfTheOperatorToo()
+    {
+        await MuteAsync(Owner, Operator);
+
+        await SendAsync(Operator, Request("renewal", ExternalNotificationAudience.Owners) with { Urgency = ExternalNotificationUrgency.Warn });
+
+        _stored.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AMuteIsForOneSenderOnly()
+    {
+        await MuteAsync(Owner, App);
+
+        (await SendAsync(Operator, Request("k", ExternalNotificationAudience.Owners))).RecipientCount.Should().Be(1);
+        (await SendAsync(App, Request("k", audience: null), grantingSubjectId: Owner)).RecipientCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task EndingAMuteBringsNewNoticesAndNoneSentWhileMuted()
+    {
+        await MuteAsync(Owner, Operator);
+        await SendAsync(Operator, Request("while-muted", ExternalNotificationAudience.Owners));
+        await MuteAsync(Owner, Operator, muted: false);
+
+        var repeat = await SendAsync(Operator, Request("while-muted", ExternalNotificationAudience.Owners));
+        repeat.Recipients.Single().Status.Should().Be(ExternalNotificationDelivery.Muted);
+        _stored.Should().BeEmpty();
+
+        await SendAsync(Operator, Request("after", ExternalNotificationAudience.Owners));
+        _stored.Values.Single().SourceId.Should().Be("after");
+    }
+
+    [Fact]
+    public async Task WithdrawingCountsOnlyTheMembersWhoGotTheNotice()
+    {
+        await MuteAsync(Viewer, Operator);
+        await SendAsync(Operator, Request("maintenance", ExternalNotificationAudience.Members));
+
+        var outcome = await Service().WithdrawAsync(Operator, Context, "maintenance", CancellationToken.None);
+
+        outcome.Result!.WithdrawnCount.Should().Be(2);
+        _archived.Select(a => a.UserId).Should().BeEquivalentTo([Owner.ToString(), Admin.ToString()]);
+    }
 
     private static TestRequest Request(string key, ExternalNotificationAudience? audience, bool link = false) =>
         new()

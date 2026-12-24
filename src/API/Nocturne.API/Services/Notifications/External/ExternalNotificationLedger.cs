@@ -35,6 +35,9 @@ public interface IExternalNotificationLedger
     /// <summary>Removes a claimed row whose notification was not created, so the next send makes it.</summary>
     Task ReleaseAsync(Guid entryId, CancellationToken ct);
 
+    /// <summary>Records that a claimed row's notice was held back at <paramref name="now"/> because the member muted the sender.</summary>
+    Task MarkMutedAsync(Guid entryId, DateTime now, CancellationToken ct);
+
     /// <summary>Every row of the key on the tenant, withdrawn ones included.</summary>
     Task<IReadOnlyList<ExternalNotificationEntry>> ListAsync(
         ExternalNotificationSender sender, Guid tenantId, string key, CancellationToken ct);
@@ -50,7 +53,8 @@ public sealed record ExternalNotificationEntry(
     Guid SubjectId,
     Guid? NotificationId,
     DateTime? WithdrawnAt,
-    bool IsNew);
+    bool IsNew,
+    bool IsMuted = false);
 
 /// <summary>The rows of a claim, or when the sender may claim a new key again.</summary>
 public sealed record ExternalNotificationClaim(
@@ -84,7 +88,7 @@ public sealed class ExternalNotificationLedger(INocturneDbContextFactory context
 
                 var existing = await Rows(db, sender, tenantId)
                     .Where(n => n.Key == key)
-                    .Select(n => new ExternalNotificationEntry(n.Id, n.SubjectId, n.NotificationId, n.WithdrawnAt, false))
+                    .Select(n => new ExternalNotificationEntry(n.Id, n.SubjectId, n.NotificationId, n.WithdrawnAt, false, n.MutedAt != null))
                     .ToListAsync(token);
 
                 var missing = recipients.Distinct().Where(r => existing.All(e => e.SubjectId != r)).ToList();
@@ -149,6 +153,13 @@ public sealed class ExternalNotificationLedger(INocturneDbContextFactory context
         await db.ExternalNotifications.Where(n => n.Id == entryId).ExecuteDeleteAsync(ct);
     }
 
+    public async Task MarkMutedAsync(Guid entryId, DateTime now, CancellationToken ct)
+    {
+        await using var db = await contexts.CreatePlatformAsync(ct);
+        await db.ExternalNotifications.Where(n => n.Id == entryId)
+            .ExecuteUpdateAsync(s => s.SetProperty(n => n.MutedAt, now), ct);
+    }
+
     public async Task<IReadOnlyList<ExternalNotificationEntry>> ListAsync(
         ExternalNotificationSender sender, Guid tenantId, string key, CancellationToken ct)
     {
@@ -156,7 +167,7 @@ public sealed class ExternalNotificationLedger(INocturneDbContextFactory context
         return await Rows(db, sender, tenantId)
             .Where(n => n.Key == key)
             .OrderBy(n => n.SysCreatedAt)
-            .Select(n => new ExternalNotificationEntry(n.Id, n.SubjectId, n.NotificationId, n.WithdrawnAt, false))
+            .Select(n => new ExternalNotificationEntry(n.Id, n.SubjectId, n.NotificationId, n.WithdrawnAt, false, n.MutedAt != null))
             .ToListAsync(ct);
     }
 

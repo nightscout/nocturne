@@ -1,9 +1,16 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { AlwaysInBellReason, type InAppNotificationType } from "@nocturne/api-client";
+  import {
+    AlwaysInBellReason,
+    ExternalNoticeSenderKind,
+    type ExternalNoticeSenderSetting,
+    type InAppNotificationType,
+  } from "@nocturne/api-client";
   import {
     getBellSettings,
+    getExternalSenders,
     setBellSetting,
+    setExternalSender,
   } from "#lib/api/generated/notifications.generated.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
@@ -24,6 +31,8 @@
   const realtimeStore = tryGetRealtimeStore();
   const settingsQuery = getBellSettings();
   const settings = $derived(settingsQuery.current);
+  const sendersQuery = getExternalSenders();
+  const senders = $derived(sendersQuery.current ?? []);
   const copy = $derived(notificationTypeCopy());
   const groups = $derived(
     categoryHeadings()
@@ -52,6 +61,21 @@
         )
       );
       realtimeStore?.setShownInBell(type, shownInBell);
+    } catch (err) {
+      if (confirmIdentity.askAfterRefusal(err)) return;
+      toast.error(describeSubmitError(err, "Could not save the setting. Try again."));
+    }
+  }
+
+  const senderKey = (sender: ExternalNoticeSenderSetting) => `${sender.kind}-${sender.senderId}`;
+
+  async function saveSender(sender: ExternalNoticeSenderSetting, muted: boolean) {
+    try {
+      await setExternalSender({ kind: sender.kind, senderId: sender.senderId, muted }).updates(
+        sendersQuery.withOverride((current) =>
+          (current ?? []).map((s) => (senderKey(s) === senderKey(sender) ? { ...s, muted } : s))
+        )
+      );
     } catch (err) {
       if (confirmIdentity.askAfterRefusal(err)) return;
       toast.error(describeSubmitError(err, "Could not save the setting. Try again."));
@@ -151,5 +175,54 @@
         </Card.Root>
       </section>
     {/each}
+  {/if}
+
+  {#if sendersQuery.error}
+    <Alert.Root variant="destructive">
+      <AlertTriangle class="h-4 w-4" />
+      <Alert.Title>Could not load the senders of messages</Alert.Title>
+      <Alert.Description>
+        {remoteErrorMessage(sendersQuery.error, "Reload the page to try again.")}
+      </Alert.Description>
+    </Alert.Root>
+  {:else if senders.length > 0}
+    <section class="space-y-2" aria-labelledby="notification-group-senders">
+      <h2 id="notification-group-senders" class="text-lg font-semibold">Messages from outside</h2>
+      <p class="text-sm text-muted-foreground">
+        If you turn off a sender, you do not get its messages on this site. This includes reminders
+        about your account. If you turn it on again, you get only new messages.
+      </p>
+      <Card.Root size="flush">
+        <ul class="divide-y">
+          {#each senders as sender (senderKey(sender))}
+            <li
+              class="flex flex-col gap-3 px-4 py-3 @md:flex-row @md:items-center @md:justify-between @md:px-6"
+              data-testid="notice-sender-{senderKey(sender)}"
+            >
+              <div class="min-w-0 space-y-1">
+                <p id="sender-name-{senderKey(sender)}" class="font-medium">{sender.name}</p>
+                <p class="text-sm text-muted-foreground">
+                  {#if sender.kind === ExternalNoticeSenderKind.Operator}
+                    The operator of this server
+                  {:else}
+                    Connected app
+                  {/if}
+                </p>
+              </div>
+              <div class="flex shrink-0 items-center gap-2">
+                <Label for="sender-{senderKey(sender)}" size="sm">Get messages</Label>
+                <Switch
+                  id="sender-{senderKey(sender)}"
+                  checked={!sender.muted}
+                  disabled={!canChange}
+                  aria-describedby="sender-name-{senderKey(sender)}"
+                  onCheckedChange={(checked: boolean) => saveSender(sender, !checked)}
+                />
+              </div>
+            </li>
+          {/each}
+        </ul>
+      </Card.Root>
+    </section>
   {/if}
 </div>

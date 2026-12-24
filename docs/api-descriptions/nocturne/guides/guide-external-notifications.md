@@ -66,7 +66,7 @@ A tenant with no owner gets no `owners` notice: `recipientCount` is `0`. Nocturn
 | `urgency` | Sender | What the member gets |
 | --- | --- | --- |
 | `info`, or no `urgency` | An app or the operator | The notice in the notifications only. |
-| `warn` | The operator only | A reminder. It is in the notifications in the warning color, and Nocturne also sends it to the member's registered devices that are connected, as it does for each notification of the warning level. |
+| `warn` | The operator only | A reminder, unless the member muted the operator. It is in the notifications in the warning color, and Nocturne also sends it to the member's registered devices that are connected, as it does for each notification of the warning level. |
 
 A `warn` notice is not an alarm. Nocturne has no higher level for a notice from outside: the higher levels are for glucose and pump alarms. An app that sends `warn` gets `400 urgency_not_allowed`.
 
@@ -80,6 +80,7 @@ Each member receives a key from a sender one time only. Nocturne keeps a record 
 
 - `created` with a `notificationId`: the member has the notice. This is the result of the first send, and also of a repeat while the notice is still there.
 - `alreadySent`: the member received this key before, and the notice is no longer there (for example, the member dismissed it, or it expired). Nocturne does not send it again.
+- `muted`: the member muted this sender, so the member did not get the notice. `recipientCount` does not include this member. A repeat of the key does not send it either, also when the member ended the mute.
 
 A repeat send can add members who joined after the first send. To send new text, use a new key.
 

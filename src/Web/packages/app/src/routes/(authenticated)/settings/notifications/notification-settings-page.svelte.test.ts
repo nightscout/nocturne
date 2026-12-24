@@ -5,9 +5,11 @@ import { toast } from "svelte-sonner";
 import { page as pageState } from "$app/state";
 import {
   AlwaysInBellReason,
+  ExternalNoticeSenderKind,
   InAppNotificationType,
   NotificationCategory,
   NotificationUrgency,
+  type ExternalNoticeSenderSetting,
   type NotificationBellSetting,
 } from "@nocturne/api-client";
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
@@ -17,11 +19,15 @@ import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js
 const mocks = vi.hoisted(() => ({
   settings: [] as NotificationBellSetting[],
   setBellSetting: vi.fn(),
+  senders: [] as ExternalNoticeSenderSetting[],
+  setExternalSender: vi.fn(),
 }));
 
 vi.mock("#lib/api/generated/notifications.generated.remote.js", () => ({
   getBellSettings: () => remoteQuery(() => mocks.settings),
   setBellSetting: (arg: unknown) => remoteCommand(mocks.setBellSetting)(arg),
+  getExternalSenders: () => remoteQuery(() => mocks.senders),
+  setExternalSender: (arg: unknown) => remoteCommand(mocks.setExternalSender)(arg),
 }));
 
 import Harness from "#lib/stores/RealtimePageHarness.test.svelte";
@@ -80,9 +86,61 @@ describe("notification settings page", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     mocks.settings = [mealMatches, ruleHeld, alerts, approved];
+    mocks.senders = [];
+    mocks.setExternalSender.mockReset();
+    mocks.setExternalSender.mockResolvedValue({ success: true });
     mocks.setBellSetting.mockReset();
     mocks.setBellSetting.mockResolvedValue({ success: true });
     pageState.data = {};
+  });
+
+  const operator: ExternalNoticeSenderSetting = {
+    kind: ExternalNoticeSenderKind.Operator,
+    senderId: "operator",
+    name: "Example Hosting",
+    muted: false,
+  };
+  const app: ExternalNoticeSenderSetting = {
+    kind: ExternalNoticeSenderKind.App,
+    senderId: "client-1",
+    name: "Example App",
+    muted: true,
+  };
+  const senderRow = (sender: ExternalNoticeSenderSetting) =>
+    page.getByTestId(`notice-sender-${sender.kind}-${sender.senderId}`);
+
+  it("lists each sender with a switch that mutes it and turns it on again", async () => {
+    mocks.senders = [operator, app];
+    await show();
+
+    await expect.element(senderRow(operator).getByText("Example Hosting")).toBeVisible();
+    await expect.element(senderRow(operator).getByRole("switch")).toBeChecked();
+    await expect.element(senderRow(app).getByRole("switch")).not.toBeChecked();
+
+    await senderRow(operator).getByRole("switch").click();
+    await senderRow(app).getByRole("switch").click();
+
+    await expect
+      .poll(() => mocks.setExternalSender.mock.calls)
+      .toEqual([
+        [{ kind: ExternalNoticeSenderKind.Operator, senderId: "operator", muted: true }],
+        [{ kind: ExternalNoticeSenderKind.App, senderId: "client-1", muted: false }],
+      ]);
+  });
+
+  it("shows no section for messages from outside when nobody can send any", async () => {
+    await show();
+
+    await expect.element(page.getByRole("heading", { name: "Information" })).toBeVisible();
+    expect(page.getByRole("heading", { name: "Messages from outside" }).elements()).toHaveLength(0);
+  });
+
+  it("disables the switch of a sender for the demo visitor", async () => {
+    mocks.senders = [operator];
+    pageState.data = { refusedAsDemoSubject: true };
+    await show();
+
+    await expect.element(senderRow(operator).getByRole("switch")).toBeDisabled();
   });
 
   it("groups the types by category, with a switch for each type a member can turn off", async () => {
