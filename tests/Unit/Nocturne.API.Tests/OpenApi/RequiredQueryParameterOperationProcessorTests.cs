@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
@@ -126,7 +127,9 @@ public sealed class RequiredQueryParameterOperationProcessorTests : IAsyncLifeti
     public async Task ThePublishedDocument_RequiresTheStringsOfPreviewFlagRuleAndLeavesTheOptionalOnesOptional()
     {
         var settings = new AspNetCoreOpenApiDocumentGeneratorSettings();
-        NSwagDocumentConfiguration.Configure(settings);
+        NSwagDocumentConfiguration.Configure(
+            settings,
+            Mock.Of<IActionDescriptorCollectionProvider>(actions => actions.ActionDescriptors == new ActionDescriptorCollection(Array.Empty<Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor>(), 1)));
 
         var parameters = await QueryParametersOfAsync(settings, "/api/v4/me/flag-rules/preview");
 

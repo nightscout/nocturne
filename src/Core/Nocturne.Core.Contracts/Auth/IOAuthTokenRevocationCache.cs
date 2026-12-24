@@ -9,17 +9,13 @@ namespace Nocturne.Core.Contracts.Auth;
 public interface IOAuthTokenRevocationCache
 {
     /// <summary>
-    /// Mark a token (by JTI claim) as revoked.
-    /// The cache entry automatically expires when the token would have expired.
+    /// Mark a token (by JTI claim) as revoked. The cache entry automatically expires after
+    /// <paramref name="remainingLifetime"/>, when the token would have expired.
     /// </summary>
-    /// <param name="jti">The JWT ID (jti claim) of the token</param>
-    /// <param name="remainingLifetime">Time until the token's natural expiry</param>
     Task RevokeAsync(string jti, TimeSpan remainingLifetime, CancellationToken ct = default);
 
     /// <summary>
     /// Check if a token (by JTI claim) has been revoked.
     /// </summary>
-    /// <param name="jti">The JWT ID (jti claim) to check</param>
-    /// <returns>True if the token has been revoked</returns>
     Task<bool> IsRevokedAsync(string jti, CancellationToken ct = default);
 }

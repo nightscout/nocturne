@@ -50,6 +50,16 @@ public interface IMembershipRequestService
     /// ran on. Approving activates that subject in the same transaction as the membership, so the
     /// passkey it registered signs in. Any other inactive or deleted requester is refused.
     /// </remarks>
+    /// <param name="requestId">The pending request.</param>
+    /// <param name="tenantId">
+    /// The tenant the request asks to join; a request of another tenant is not found.
+    /// </param>
+    /// <param name="roleIds">
+    /// The roles the new membership has; each must be a role of the tenant.
+    /// </param>
+    /// <param name="decidedBySubjectId">
+    /// The approving caller, recorded on the request and the membership.
+    /// </param>
     /// <param name="granterScopes">
     /// The approving caller's resolved scopes. Required, not optional: approving confers the
     /// requested roles, so it is bound by the same grant ceiling as a direct permission edit.
@@ -63,6 +73,7 @@ public interface IMembershipRequestService
     /// requester whose membership has ended gets a new one in place of it.
     /// </param>
     /// <param name="caller">The member who approves; null for a caller held to no membership.</param>
+    /// <param name="ct">Stops the approval.</param>
     /// <exception cref="CallerAccessLoweredException"><paramref name="caller"/> holds less than the approval was judged on.</exception>
     Task<DecideMembershipRequestResult> ApproveRequestAsync(
         Guid requestId, Guid tenantId, List<Guid> roleIds,

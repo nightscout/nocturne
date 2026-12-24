@@ -4,8 +4,10 @@ using SkiaSharp;
 
 namespace Nocturne.API.Services.Wrapped;
 
-/// <summary>An uploaded image that passed <see cref="WrappedLinkImages.Check"/>: the server's own PNG of its pixels.</summary>
-/// <param name="Sha256">Lowercase hex SHA-256 of <paramref name="Png"/>.</param>
+/// <summary>
+/// An uploaded image that passed <see cref="WrappedLinkImages.Check"/>: the server's own PNG of its pixels, and the
+/// lowercase hex SHA-256 of that PNG.
+/// </summary>
 public sealed record CheckedWrappedImage(byte[] Png, string Sha256);
 
 /// <summary>

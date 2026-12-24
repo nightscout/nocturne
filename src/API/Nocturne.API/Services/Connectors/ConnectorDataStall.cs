@@ -47,12 +47,10 @@ internal static class ConnectorDataStall
     }
 
     /// <summary>
-    /// Whether the connector has stored no reading since the later of
-    /// <paramref name="newestReading"/> and <paramref name="configuredAt"/> for at least its
-    /// <see cref="ThresholdFor">threshold</see>.
+    /// Whether the connector has stored no reading since the later of <paramref name="newestReading"/>, null
+    /// when its data source has none, and <paramref name="configuredAt"/>, when its configuration was last
+    /// saved, for at least its <see cref="ThresholdFor">threshold</see>.
     /// </summary>
-    /// <param name="newestReading">The newest reading stored under the connector's data source, or null when none is.</param>
-    /// <param name="configuredAt">When the connector's configuration was last saved.</param>
     public static bool IsStalled(
         ConnectorRegistrationAttribute? registration,
         DateTime? newestReading,

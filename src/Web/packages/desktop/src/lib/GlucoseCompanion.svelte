@@ -1,13 +1,7 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
-  import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-  } from "@nocturne/ui/ui/card";
+  import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@nocturne/ui/ui/card";
   import { Button } from "@nocturne/ui/ui/button";
   import { Input } from "@nocturne/ui/ui/input";
   import { Label } from "@nocturne/ui/ui/label";
@@ -39,9 +33,7 @@
   let flow = $state<DeviceFlowInfo | null>(null);
   let updatedAt = $state<number | null>(null);
 
-  const expiryMinutes = $derived(
-    flow ? Math.max(1, Math.round(flow.expiresInSecs / 60)) : 0,
-  );
+  const expiryMinutes = $derived(flow ? Math.max(1, Math.round(flow.expiresInSecs / 60)) : 0);
   // Prefer the URL that embeds the code so the user doesn't have to type it.
   const openUrl = $derived(flow?.verificationUriComplete ?? flow?.verificationUri ?? null);
 
@@ -156,22 +148,22 @@
 
     {#if phase === "waiting" && flow}
       <div class="space-y-3">
-        <p class="text-sm">
-          Enter this code to approve the companion on your Nocturne site:
-        </p>
+        <p class="text-sm">Enter this code to approve the companion on your Nocturne site:</p>
         <p class="text-foreground text-center font-mono text-2xl font-semibold tracking-widest">
           {flow.userCode}
         </p>
         {#if openUrl}
           <!-- Plain anchor opens in the default handler; no Tauri opener plugin wired up. -->
-          <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the server's device-flow verification URL, not a route of this app -->
-          <a href={openUrl}
+          <!-- eslint-disable svelte/no-navigation-without-resolve -- the server's device-flow verification URL, not a route of this app -->
+          <a
+            href={openUrl}
             target="_blank"
             rel="noreferrer"
             class="text-primary block break-all text-center text-sm underline"
           >
             {openUrl}
           </a>
+          <!-- eslint-enable svelte/no-navigation-without-resolve -->
         {/if}
         <p class="text-muted-foreground text-center text-xs">
           Code expires in {expiryMinutes} minute{expiryMinutes === 1 ? "" : "s"}.

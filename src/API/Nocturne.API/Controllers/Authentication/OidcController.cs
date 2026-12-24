@@ -209,6 +209,14 @@ public class OidcController : ControllerBase
     /// <param name="state">State parameter for CSRF verification.</param>
     /// <param name="error">Error code from provider (if any).</param>
     /// <param name="error_description">Error description from provider.</param>
+    /// <param name="providerUser">
+    /// The name Sign in with Apple posted for the user, protected by Nocturne; only the redirect from the Apple form post
+    /// carries it.
+    /// </param>
+    /// <param name="iss">
+    /// The issuer that sent the callback (RFC 9207). A Nocturne Relay sign-in is refused when it is absent or names another
+    /// issuer.
+    /// </param>
     /// <returns>Redirect to return URL with session cookie set.</returns>
     /// <remarks>
     /// Flow: verifies state cookie against the state parameter, exchanges code for tokens

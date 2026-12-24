@@ -15,11 +15,9 @@ public interface IMemberHistoryReader
     /// A page of the changes recorded for <paramref name="tenantId"/>, newest first. The tenant must come
     /// from the caller's resolved tenant: the audit table is not tenant-scoped, so this argument is the
     /// only isolation. <paramref name="now"/> decides whether the narrowed member's access has ended.
+    /// <paramref name="memberSubjectId"/> narrows the page to the changes made to one member; a change to a
+    /// role's permissions names no member, so it never appears in a narrowed page.
     /// </summary>
-    /// <param name="memberSubjectId">
-    /// Narrows the page to the changes made to one member. A change to a role's permissions names no
-    /// member, so it never appears in a narrowed page.
-    /// </param>
     Task<MemberHistoryPage> GetAsync(
         Guid tenantId, Guid? memberSubjectId, int limit, int offset, DateTime now, CancellationToken ct = default);
 }

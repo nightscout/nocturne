@@ -1,10 +1,13 @@
 import type { HeldFact } from "@nocturne/api-client";
 import type { AlertPayload, AlertRecipient, ChatAlertDispatch, MetPoint } from "../types.js";
 
-const field = (source: object, name: string): unknown => (name in source ? Reflect.get(source, name) : undefined);
+const field = (source: object, name: string): unknown =>
+  name in source ? Reflect.get(source, name) : undefined;
 
-const asString = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
-const asNumber = (value: unknown): number | undefined => (typeof value === "number" ? value : undefined);
+const asString = (value: unknown): string | undefined =>
+  typeof value === "string" ? value : undefined;
+const asNumber = (value: unknown): number | undefined =>
+  typeof value === "number" ? value : undefined;
 
 /** The pairs that are objects; a field of another type is left out, and the card shows it raw. */
 const asHeldFacts = (value: unknown): HeldFact[] | undefined =>
@@ -46,8 +49,8 @@ function asRecipient(value: unknown): AlertRecipient {
 
 /**
  * Reads the payload without judging its values: a chat alert that is refused is dropped, so only
- * the ids the acknowledge action needs stop delivery. Any other value that is absent or of
- * another type gives a plainer card, and the cards degrade an enum member they do not know.
+ * the ids the acknowledge action needs stop delivery. Any other value that is absent or of another
+ * type gives a plainer card, and the cards degrade an enum member they do not know.
  */
 export function parseAlertPayload(raw: unknown): AlertPayload | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;

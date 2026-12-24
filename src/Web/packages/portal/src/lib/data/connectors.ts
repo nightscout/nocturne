@@ -1,7 +1,7 @@
 /**
- * Everything Nocturne can take readings from or send alerts to, as shown on the
- * marketing pages. One list feeds the hero marquee, the connector search demo,
- * and the counts quoted in copy, so a new connector is added here once.
+ * Everything Nocturne can take readings from or send alerts to, as shown on the marketing pages.
+ * One list feeds the hero marquee, the connector search demo, and the counts quoted in copy, so a
+ * new connector is added here once.
  *
  * `comingSoon` entries link to the tracking issue on GitHub.
  */
@@ -21,10 +21,25 @@ export const CONNECTORS: Connector[] = [
   // Eversense and twiist are follower connectors: the wearer shares with the
   // account you sign in with.
   { file: "dexcom.png", name: "Dexcom", kind: "CGM", aliases: ["Clarity", "Share", "G6", "G7"] },
-  { file: "libre.png", name: "FreeStyle Libre", kind: "CGM", aliases: ["Libre", "FSL", "Abbott", "LibreLinkUp"] },
+  {
+    file: "libre.png",
+    name: "FreeStyle Libre",
+    kind: "CGM",
+    aliases: ["Libre", "FSL", "Abbott", "LibreLinkUp"],
+  },
   { file: "eversense.png", name: "Eversense", kind: "CGM", aliases: ["Senseonics"] },
-  { file: "medtronic.jpg", name: "Medtronic", kind: "Pump", aliases: ["CareLink", "MiniMed", "780G"] },
-  { file: "tandem.png", name: "Tandem", kind: "Pump", aliases: ["t:slim", "Mobi", "Tandem Source", "TConnect"] },
+  {
+    file: "medtronic.jpg",
+    name: "Medtronic",
+    kind: "Pump",
+    aliases: ["CareLink", "MiniMed", "780G"],
+  },
+  {
+    file: "tandem.png",
+    name: "Tandem",
+    kind: "Pump",
+    aliases: ["t:slim", "Mobi", "Tandem Source", "TConnect"],
+  },
   { file: "twiist.png", name: "twiist", kind: "Pump", aliases: ["Sequel", "Tidepool Loop"] },
   { file: "mylife.png", name: "myLife", kind: "Pump", aliases: ["CamAPS", "YpsoPump"] },
   { file: "glooko.png", name: "Glooko", kind: "Cloud" },
@@ -58,10 +73,38 @@ export const CONNECTORS: Connector[] = [
   // Coming soon
   { file: "medtrum.jpg", name: "Medtrum", kind: "CGM", comingSoon: true, issue: 106 },
   { file: "n8n.png", name: "n8n", kind: "Cloud", comingSoon: true, issue: 112 },
-  { file: "twilio.png", name: "Twilio / SMS", kind: "Notify", aliases: ["SMS"], comingSoon: true, issue: 137 },
-  { file: "imessage.jpg", name: "iMessage", kind: "Notify", aliases: ["Apple Messages", "iOS"], comingSoon: true, issue: 178 },
-  { file: "google-chat.png", name: "Google Chat", kind: "Notify", aliases: ["GChat"], comingSoon: true, issue: 179 },
-  { file: "teams.png", name: "MS Teams", kind: "Notify", aliases: ["Microsoft Teams"], comingSoon: true, issue: 180 },
+  {
+    file: "twilio.png",
+    name: "Twilio / SMS",
+    kind: "Notify",
+    aliases: ["SMS"],
+    comingSoon: true,
+    issue: 137,
+  },
+  {
+    file: "imessage.jpg",
+    name: "iMessage",
+    kind: "Notify",
+    aliases: ["Apple Messages", "iOS"],
+    comingSoon: true,
+    issue: 178,
+  },
+  {
+    file: "google-chat.png",
+    name: "Google Chat",
+    kind: "Notify",
+    aliases: ["GChat"],
+    comingSoon: true,
+    issue: 179,
+  },
+  {
+    file: "teams.png",
+    name: "MS Teams",
+    kind: "Notify",
+    aliases: ["Microsoft Teams"],
+    comingSoon: true,
+    issue: 180,
+  },
 ];
 
 export const LIVE_CONNECTORS: Connector[] = CONNECTORS.filter((c) => !c.comingSoon);

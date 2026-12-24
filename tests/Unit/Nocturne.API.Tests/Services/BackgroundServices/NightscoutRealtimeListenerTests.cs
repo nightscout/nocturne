@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.Connectors;
+using Nocturne.Tests.Shared.Connectors;
 using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Text.Json;
@@ -14,6 +16,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Connectors;
@@ -120,6 +123,33 @@ public class NightscoutRealtimeListenerTests
         // Act & Assert — should not throw on repeated calls
         await InvokeStopRealtimeListenersAsync(sut);
         await InvokeStopRealtimeListenersAsync(sut);
+    }
+
+    [Fact]
+    public async Task StartRealtimeListenersAsync_CredentialsTheSourceRefused_AreNotSent()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var sent = new ConcurrentQueue<string>();
+        var config = new NightscoutConnectorConfiguration { Enabled = true, Url = "http://127.0.0.1:1", ApiSecret = "refused" };
+        var holds = new StoredSignInHolds();
+        var serviceProvider = BuildServiceProvider(db, config, sent, holds: holds);
+
+        async Task PassAsync() => await InvokeStartRealtimeListenersAsync(
+            new NightscoutConnectorBackgroundService(
+                serviceProvider,
+                new ConnectorSyncBudget(),
+                Mock.Of<IJobLedger>(),
+                serviceProvider.GetRequiredService<ActiveTenantSnapshot>(),
+                NullLogger<NightscoutConnectorBackgroundService>.Instance, TimeProvider.System),
+            CancellationToken.None);
+
+        await holds.Open().StartIfRefusedAsync(config, ConnectorSyncReason.SignInSecretRefused, earlier: null);
+        await PassAsync();
+        sent.Should().BeEmpty();
+
+        holds.Rows.Clear();
+        await PassAsync();
+        sent.Should().NotBeEmpty("without the hold the listener asks the site");
     }
 
     /// <summary>
@@ -512,7 +542,7 @@ public class NightscoutRealtimeListenerTests
             new OAuthGrantRepository(context.AsFactory()),
             new MarkingSecrets(),
             Mock.Of<ISignalRBroadcastService>(),
-            new TestAuditActor(),
+            new AuditContext(),
             new ConfigurationBuilder().Build(),
             Mock.Of<IHostEnvironment>(),
             [],
@@ -560,7 +590,7 @@ public class NightscoutRealtimeListenerTests
             new OAuthGrantRepository(context.AsFactory()),
             new MarkingSecrets(),
             Mock.Of<ISignalRBroadcastService>(),
-            new TestAuditActor(),
+            new AuditContext(),
             new ConfigurationBuilder().Build(),
             Mock.Of<IHostEnvironment>(),
             [],
@@ -1957,6 +1987,7 @@ public class NightscoutRealtimeListenerTests
         Func<DelegatingHandler>? network = null,
         IConnectorConfigurationService? stored = null,
         Func<Exception>? loadFailure = null,
+        StoredSignInHolds? holds = null,
         IConnectorConfigurationLoader<NightscoutConnectorConfiguration>? loader = null)
     {
         var services = new ServiceCollection();
@@ -1971,6 +2002,7 @@ public class NightscoutRealtimeListenerTests
         }
 
         services.AddScoped<ITenantAccessor, Nocturne.API.Multitenancy.HttpContextTenantAccessor>();
+        services.AddScoped(_ => (holds ?? new StoredSignInHolds()).Open());
 
         // After the installer, whose own loader reads the tenant's stored configuration.
         if (stored != null)

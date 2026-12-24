@@ -8,11 +8,13 @@ using Moq;
 using Nocturne.API.Tests.Services.Relay;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.API.Controllers.V4.Monitoring;
+using Nocturne.API.Extensions;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -40,6 +42,8 @@ public class AlertRulesControllerDeviceActionTests
         var ctx = new NocturneDbContext(options) { TenantId = Tenant };
         var factory = new TestNocturneDbContextFactory(ctx);
 
+        var http = new DefaultHttpContext();
+        http.Items[AuthContextKeys.GrantedScopes] = new HashSet<string> { Scope.AlertsReadWrite };
         return new AlertRulesController(
             TestRelayGate.Off,
             factory,
@@ -55,7 +59,10 @@ public class AlertRulesControllerDeviceActionTests
             Mock.Of<ISecretEncryptionService>(),
             Rearms.Unannounced(),
             new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
-            Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System);
+            Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System)
+        {
+            ControllerContext = new ControllerContext { HttpContext = http },
+        };
     }
 
     [Fact]

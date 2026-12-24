@@ -6,9 +6,9 @@
 const CLOCK_ORIGIN_MS = typeof performance !== "undefined" ? performance.now() : 0;
 
 /**
- * Seconds elapsed on the clock shared by the canvas and the pool. Both must
- * read the same origin: the shader's pattern is a function of time, so a
- * different zero on either side samples a different frame of the animation.
+ * Seconds elapsed on the clock shared by the canvas and the pool. Both must read the same origin:
+ * the shader's pattern is a function of time, so a different zero on either side samples a
+ * different frame of the animation.
  */
 export function auroraTime(nowMs: number = performance.now()): number {
   return (nowMs - CLOCK_ORIGIN_MS) / 1000;
@@ -30,11 +30,13 @@ function hash(px: number, py: number): number {
 }
 
 function noise(px: number, py: number): number {
-  const ix = Math.floor(px), iy = Math.floor(py);
-  const fx = px - ix, fy = py - iy;
-  const a = hash(ix,     iy    );
-  const b = hash(ix + 1, iy    );
-  const c = hash(ix,     iy + 1);
+  const ix = Math.floor(px),
+    iy = Math.floor(py);
+  const fx = px - ix,
+    fy = py - iy;
+  const a = hash(ix, iy);
+  const b = hash(ix + 1, iy);
+  const c = hash(ix, iy + 1);
   const d = hash(ix + 1, iy + 1);
   // Hermite smoothing (matches GLSL: u = f*f*(3-2*f))
   const ux = fx * fx * (3 - 2 * fx);
@@ -44,12 +46,13 @@ function noise(px: number, py: number): number {
 }
 
 function fbm(px: number, py: number): number {
-  let v = 0, a = 0.5;
+  let v = 0,
+    a = 0.5;
   for (let i = 0; i < 5; i++) {
     v += a * noise(px, py);
     px *= 2.03;
     py *= 2.03;
-    a  *= 0.5;
+    a *= 0.5;
   }
   return v;
 }
@@ -60,17 +63,17 @@ function smoothstep(e0: number, e1: number, x: number): number {
 }
 
 /**
- * The shader's pre-palette brightness `v` at a point in its own p-space
- * (centred, y up, normalised by height) at time `t` seconds.
+ * The shader's pre-palette brightness `v` at a point in its own p-space (centred, y up, normalised
+ * by height) at time `t` seconds.
  *
- * Mirrors main() in AuroraCanvas.svelte up to `ramp(v)`: the colour ramp and
- * vignette are monotone or static, so `v` is what moves on screen.
+ * Mirrors main() in AuroraCanvas.svelte up to `ramp(v)`: the colour ramp and vignette are monotone
+ * or static, so `v` is what moves on screen.
  */
 function auroraBrightness(px: number, py: number, t: number): number {
   const st = t * 0.06;
 
   // q: first warp layer. Time enters y only: vec2(0., t) and vec2(5.2, -t*0.8).
-  const qx = fbm(px * 1.4,       py * 1.4 + st      );
+  const qx = fbm(px * 1.4, py * 1.4 + st);
   const qy = fbm(px * 1.4 + 5.2, py * 1.4 - st * 0.8);
 
   // r: second warp layer. `+ t*1.3` and `- t*1.1` are scalars added to a vec2,
@@ -94,9 +97,9 @@ export interface SurfaceSample {
   slopeX: number;
   slopeY: number;
   /**
-   * Apparent velocity of the pattern under this point in container px/s, from
-   * the optical-flow constraint dv/dt + grad(v) . u = 0. This is the direction
-   * the crest is visibly travelling, so a floater riding it moves this way.
+   * Apparent velocity of the pattern under this point in container px/s, from the optical-flow
+   * constraint dv/dt + grad(v) . u = 0. This is the direction the crest is visibly travelling, so a
+   * floater riding it moves this way.
    */
   flowX: number;
   flowY: number;
@@ -107,22 +110,26 @@ const D_TIME = 0.05; // seconds
 const FLOW_EPS = 1e-4; // regulariser: flow is undefined where the field is flat
 
 /**
- * Container pixel to the shader's p-space: centred, normalised by height, y up.
- * `cw`/`ch` are the canvas's CSS size. The y-axis flips because gl_FragCoord
- * runs bottom-up while the DOM runs top-down.
+ * Container pixel to the shader's p-space: centred, normalised by height, y up. `cw`/`ch` are the
+ * canvas's CSS size. The y-axis flips because gl_FragCoord runs bottom-up while the DOM runs
+ * top-down.
  */
 export function toAuroraSpace(
-  cx: number, cy: number,
-  cw: number, ch: number,
+  cx: number,
+  cy: number,
+  cw: number,
+  ch: number
 ): { px: number; py: number } {
   return { px: (cx - cw * 0.5) / ch, py: (ch * 0.5 - cy) / ch };
 }
 
 /** Sample the drawn field at a container-pixel position. */
 export function sampleSurface(
-  cx: number, cy: number,
-  cw: number, ch: number,
-  t: number,
+  cx: number,
+  cy: number,
+  cw: number,
+  ch: number,
+  t: number
 ): SurfaceSample {
   const { px, py } = toAuroraSpace(cx, cy, cw, ch);
 

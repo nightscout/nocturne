@@ -517,6 +517,32 @@ public class MyLifeConnectorServiceSyncWindowTests
         fixture.TempBasals[^1].Origin.Should().Be(expected);
     }
 
+    /// <summary>
+    /// A cycle that resumes on the first day of a month asks for the month before while a temp basal of it can still run,
+    /// and stores nothing of it. Later in the month it asks for no month more.
+    /// </summary>
+    [Theory]
+    [InlineData(22, "202603", TempBasalOrigin.Manual)]
+    [InlineData(26, "202604", TempBasalOrigin.Scheduled)]
+    public async Task ScheduledRun_OnTheFirstDayOfAMonth_KnowsAProgramOfTheMonthBefore_AndStoresNoDoseOrRateOfIt(
+        int hours, string firstMonth, TempBasalOrigin expected)
+    {
+        var monthStart = new DateTime(2026, 4, 1, 0, 0, 0, DateTimeKind.Utc);
+        var resume = monthStart.AddHours(hours);
+        var fixture = new Fixture(
+            GlucoseWatermark, resume, null, null,
+            BolusAt(monthStart.AddHours(-3)),
+            EventAt(MyLifeEventType.BasalRate, monthStart.AddHours(-2), info: "{\"BasalRate\":0.8}"),
+            EventAt(MyLifeEventType.TempBasal, monthStart.AddMinutes(-30), info: "{\"Percentage\":50,\"Minutes\":1440}"),
+            EventAt(MyLifeEventType.BasalRate, resume.AddMinutes(30), info: "{\"BasalRate\":0.6}"));
+
+        (await fixture.RunScheduledAsync()).Success.Should().BeTrue();
+
+        fixture.Sync.Since.ToString("yyyyMM", CultureInfo.InvariantCulture).Should().Be(firstMonth);
+        fixture.Boluses.Should().BeEmpty();
+        fixture.TempBasals.Should().ContainSingle().Which.Origin.Should().Be(expected);
+    }
+
     /// <summary>A program can start in the month before the window, so that month is read on the first day of the next.</summary>
     [Theory]
     [InlineData(SyncDataType.StateSpans, -1)]
@@ -901,8 +927,9 @@ public class MyLifeConnectorServiceSyncWindowTests
             Until = until;
             await Task.CompletedTask;
             var months = events
-                .GroupBy(e => DateTimeOffset.FromUnixTimeMilliseconds(e.EventDateTime / 10_000)
-                    .ToString("yyyyMM", CultureInfo.InvariantCulture))
+                .GroupBy(e => MonthOf(DateTimeOffset.FromUnixTimeMilliseconds(e.EventDateTime / 10_000).UtcDateTime))
+                .Where(month => string.CompareOrdinal(month.Key, MonthOf(since)) >= 0
+                    && string.CompareOrdinal(month.Key, MonthOf(until)) <= 0)
                 .OrderBy(month => month.Key, StringComparer.Ordinal);
             foreach (var month in months)
             {
@@ -911,5 +938,7 @@ public class MyLifeConnectorServiceSyncWindowTests
                 yield return new MyLifeMonthBatch(month.Key, [.. month]);
             }
         }
+
+        private static string MonthOf(DateTime time) => time.ToString("yyyyMM", CultureInfo.InvariantCulture);
     }
 }

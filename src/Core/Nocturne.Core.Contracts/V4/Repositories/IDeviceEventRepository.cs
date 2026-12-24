@@ -32,19 +32,10 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
         CancellationToken ct = default);
 
     /// <summary>
-    /// Retrieve a page of <see cref="DeviceEvent"/> records filtered by time range, device, source, and origin.
+    /// The page <see cref="IV4Repository{T}.GetAsync"/> describes, of events linked to the registered
+    /// <see cref="PatientDevice"/> <paramref name="patientDeviceId"/> only when it is given, and of any of
+    /// <paramref name="eventTypes"/> only when it is neither null nor empty.
     /// </summary>
-    /// <param name="from">Inclusive start of the time window, or <c>null</c> for no lower bound.</param>
-    /// <param name="to">Inclusive end of the time window, or <c>null</c> for no upper bound.</param>
-    /// <param name="device">Optional device identifier filter.</param>
-    /// <param name="source">Optional data source filter.</param>
-    /// <param name="limit">Maximum number of records to return (default 100).</param>
-    /// <param name="offset">Number of records to skip for pagination (default 0).</param>
-    /// <param name="descending">When <c>true</c>, results are ordered newest-first (default).</param>
-    /// <param name="patientDeviceId">Optional filter restricting results to events linked to a single
-    /// registered <see cref="PatientDevice"/>.</param>
-    /// <param name="eventTypes">Optional filter restricting results to events of any of these types.
-    /// <c>null</c> or empty matches every type.</param>
     Task<IEnumerable<DeviceEvent>> GetAsync(
         DateTime? from,
         DateTime? to,
@@ -82,9 +73,10 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
         DateTime? from, DateTime? to, string? device, string? source, CancellationToken ct)
         => CountAsync(from, to, device, source, patientDeviceId: null, eventTypes: null, ct: ct);
 
-    /// <summary>Delete <see cref="DeviceEvent"/> records matching the given data source and sync identifier.</summary>
-    /// <param name="dataSource">The external data source name.</param>
-    /// <param name="syncIdentifier">The external sync identifier (e.g., UUID from the uploading system).</param>
+    /// <summary>
+    /// Delete <see cref="DeviceEvent"/> records matching the given data source and sync identifier (the uploading
+    /// system's own, such as a UUID).
+    /// </summary>
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 
@@ -188,20 +180,15 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
     Task<DateTime?> GetLatestTimestampAsync(string? source, DateTime notAfter, CancellationToken ct = default);
 
     /// <summary>Retrieve all <see cref="DeviceEvent"/> records sharing the same correlation identifier.</summary>
-    /// <param name="correlationId">Correlation ID linking related records.</param>
     Task<IEnumerable<DeviceEvent>> GetByCorrelationIdAsync(
         Guid correlationId,
         CancellationToken ct = default
     );
 
     /// <summary>
-    /// Retrieve the most recent <see cref="DeviceEvent"/> of the specified <see cref="DeviceEventType"/>,
-    /// optionally pinned to a historical instant.
+    /// Retrieve the most recent <see cref="DeviceEvent"/> of the specified <see cref="DeviceEventType"/>, or when
+    /// <paramref name="asOf"/> is given the most recent with <c>Timestamp &lt;= asOf</c>.
     /// </summary>
-    /// <param name="eventType">The <see cref="DeviceEventType"/> to search for (e.g., site change).</param>
-    /// <param name="asOf">When non-null, restricts to events with <c>Timestamp &lt;= asOf</c>; powers
-    /// replay's <c>site_age</c> / <c>sensor_age</c> reconstruction. <c>null</c> returns the
-    /// absolute latest.</param>
     /// <returns>The most recent matching event, or <c>null</c> if none exists.</returns>
     Task<DeviceEvent?> GetLatestByEventTypeAsync(DeviceEventType eventType, DateTime? asOf, CancellationToken ct = default);
 
@@ -217,12 +204,10 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
         IReadOnlyCollection<DeviceEventType> eventTypes, DateTime? asOf, CancellationToken ct = default);
 
     /// <summary>
-    /// Retrieve the most recent <see cref="DeviceEvent"/> matching any of the specified <see cref="DeviceEventType"/> values.
-    /// Of a duplicate group only its survivor is read.
+    /// Retrieve the most recent <see cref="DeviceEvent"/> matching any of the specified
+    /// <see cref="DeviceEventType"/> values, and linked to the registered patient device
+    /// <paramref name="patientDeviceId"/> when it is given. Of a duplicate group only its survivor is read.
     /// </summary>
-    /// <param name="eventTypes">Array of <see cref="DeviceEventType"/> values to search for.</param>
-    /// <param name="patientDeviceId">Optional filter restricting the search to events linked to a single
-    /// registered patient device. Pass <c>null</c> to search tenant-wide.</param>
     /// <returns>The most recent matching event, or <c>null</c> if none exists.</returns>
     Task<DeviceEvent?> GetLatestByEventTypesAsync(
         DeviceEventType[] eventTypes,

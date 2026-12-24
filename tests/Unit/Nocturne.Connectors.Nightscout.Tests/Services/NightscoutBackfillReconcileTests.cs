@@ -344,7 +344,9 @@ public class NightscoutBackfillReconcileTests
 
         await harness.SyncAsync(SyncDataType.Glucose);
 
-        harness.Lookups.Should().BeEmpty();
+        harness.Lookups.Should().Equal(
+            stored.Where(s => s.Key != NewId).OrderBy(s => s.Value).Take(10).Select(s => s.Key),
+            "a list found none, so the oldest are searched for alone");
         harness.Deleted.Should().BeEmpty();
     }
 
@@ -560,7 +562,7 @@ public class NightscoutBackfillReconcileTests
         (await harness.SyncAsync(SyncDataType.DeviceStatus)).Success.Should().BeTrue();
 
         harness.DeletedStatuses.Should().BeEmpty();
-        harness.Lookups.Should().BeEmpty();
+        harness.Lookups.Should().HaveCount(10, "the oldest are searched for as moved, which deletes none");
     }
 
     [Fact]

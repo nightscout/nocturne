@@ -69,6 +69,21 @@ public enum OverviewRuleSet
 /// <paramref name="HighestActiveSeverity"/> are null when the caller's effective
 /// permissions on the tenant do not satisfy alerts read.
 /// </summary>
+/// <param name="TenantId">The person's tenant.</param>
+/// <param name="Slug">The tenant's subdomain.</param>
+/// <param name="DisplayName">The name people see.</param>
+/// <param name="LastReadingAt">
+/// When the latest reading was taken; null when there is none the caller may read.
+/// </param>
+/// <param name="Latest">The latest reading, or null when there is none the caller may read or the read of the person failed.</param>
+/// <param name="Status">
+/// How the latest reading stands against <paramref name="Thresholds"/>, or that it is stale.
+/// </param>
+/// <param name="Thresholds">The thresholds in mg/dL the person's readings are judged by.</param>
+/// <param name="ActiveAlertCount">How many of the person's alerts are active.</param>
+/// <param name="HighestActiveSeverity">
+/// The highest severity among the active alerts; null when none is active.
+/// </param>
 /// <param name="RecentReadings">Canonical readings of the last 3 hours, oldest first, at most one per
 /// 5-minute bucket. Empty when there are none.</param>
 /// <param name="Therapy">Null when the caller's effective permissions on the tenant do not satisfy
@@ -127,6 +142,7 @@ public enum TenantOverviewGoalsState
 /// A person's goals in force for the caller, whoever set them, each judged under the caller's scopes on the person's
 /// tenant as the person's own goals read judges it. A proposal and a goal no longer in force are not listed.
 /// </summary>
+/// <param name="State">Whether the goals have their figures.</param>
 /// <param name="Goals">
 /// The goals, oldest first. A goal the caller cannot check carries the reason and no progress
 /// (<see cref="GoalView.Uncheckable"/>).
@@ -144,8 +160,10 @@ public sealed record TenantOverviewGoals(
     int Judged,
     int NotJudged);
 
-/// <summary>A glucose reading on the overview trace.</summary>
-/// <param name="StartsRun">Readings are missing before this one, so the line starts here instead of joining the one before.</param>
+/// <summary>
+/// A glucose reading on the overview trace. <paramref name="StartsRun"/> when readings are missing
+/// before it, so the line starts here instead of joining the one before.
+/// </summary>
 public record TenantOverviewPoint(DateTime Timestamp, double Mgdl, bool StartsRun = false);
 
 /// <summary>Insulin and carbs on board now. A figure is zero while its <c>Known</c> flag is false.</summary>
@@ -180,6 +198,8 @@ public enum TenantOverviewAttentionKind
 /// <summary>
 /// A reason a person needs attention. The value fields a kind does not use are null.
 /// </summary>
+/// <param name="Kind">Why the person needs attention.</param>
+/// <param name="Level">How severe the reason is.</param>
 /// <param name="MinutesSinceReading">For <see cref="TenantOverviewAttentionKind.NoRecentReading"/>:
 /// null when the caller can see no reading time for the person.</param>
 /// <param name="TrackerName">For <see cref="TenantOverviewAttentionKind.TrackerDue"/>.</param>
@@ -206,12 +226,20 @@ public record TenantOverviewAttention(
 /// A figure of a person that met a flag rule of the caller's or of a team of theirs. A fact, stated as it is: never
 /// advice.
 /// </summary>
+/// <param name="RuleId">The flag rule that was met.</param>
+/// <param name="Source">Whether the rule is the caller's own or a team's.</param>
 /// <param name="Team">For a <see cref="FlagRuleSource.Team"/> rule, the team that holds it.</param>
+/// <param name="Dataset">The report dataset the fact comes from.</param>
+/// <param name="Field">The field of <paramref name="Dataset"/> the rule checks.</param>
 /// <param name="Label">The fact's label, as the flag facts list gives it.</param>
 /// <param name="Unit">The unit of <paramref name="Value"/> and <paramref name="RuleValue"/>: mg/dL for glucose.</param>
 /// <param name="Glucose">What the figure measures in glucose, so a reader sees it in their own unit.</param>
 /// <param name="Range">For a glucose time figure, the target range it is measured against: consensus or own.</param>
 /// <param name="Value">The person's figure.</param>
+/// <param name="Comparison">
+/// How <paramref name="Value"/> was compared with <paramref name="RuleValue"/>.
+/// </param>
+/// <param name="RuleValue">The value the rule was set to, in <paramref name="Unit"/>.</param>
 /// <param name="Days">The last N days a period fact covers; null for a fact as it is now.</param>
 /// <param name="From">The start of the period the figure was read over; null for a fact as it is now.</param>
 /// <param name="To">The end of that period.</param>
@@ -246,11 +274,18 @@ public record TenantOverviewRuleReason(
 /// <summary>A glucose band's edges, in mg/dL; null on the side the band is open.</summary>
 public record TenantOverviewRuleBand(double? FromMgdl, double? ToMgdl);
 
-/// <summary>A person's own target range, in mg/dL.</summary>
-/// <param name="VariesOverDay">The range changes over the day, so <paramref name="Low"/> and <paramref name="High"/> are its widest edges.</param>
+/// <summary>
+/// A person's own target range, in mg/dL. With <paramref name="VariesOverDay"/> the range changes over
+/// the day, so <paramref name="Low"/> and <paramref name="High"/> are its widest edges.
+/// </summary>
 public record TenantOverviewRuleBound(double Low, double High, bool VariesOverDay);
 
 /// <summary>Latest canonical glucose reading for a tenant.</summary>
+/// <param name="Mgdl">The reading, in mg/dL.</param>
+/// <param name="Delta">The change over 5 minutes, in mg/dL; null when the recent readings give none.</param>
+/// <param name="Direction">The trend arrow the sensor or uploader sent.</param>
+/// <param name="TrendRate">The rate of change, in mg/dL a minute.</param>
+/// <param name="Timestamp">When it was read.</param>
 /// <param name="OutsideSensorRange"><inheritdoc cref="SensorGlucose.OutsideSensorRange"/></param>
 public record TenantOverviewReading(
     double Mgdl,

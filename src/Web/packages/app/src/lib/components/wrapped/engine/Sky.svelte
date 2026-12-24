@@ -13,6 +13,7 @@
   import { CHAPTERS } from "./chapters.js";
   import type { ChapterId } from "./chapter-ids.js";
   import { HORIZONS, type HorizonPalette } from "./paintings.js";
+  import { imageSettled } from "#lib/utils/image-settled.js";
   import { incidentalWatercolour } from "#lib/watercolour-deferral.svelte.js";
 
   let {
@@ -74,11 +75,7 @@
       loading="lazy"
       decoding="async"
       data-palette={p}
-      {@attach (img: HTMLImageElement) => {
-        // An image the server rendered can load before its listener is attached.
-        if (img.complete && img.naturalWidth > 0) loaded.add(p);
-      }}
-      onload={() => loaded.add(p)}
+      {@attach imageSettled({ loaded: () => loaded.add(p) })}
     />
   {/each}
 </div>

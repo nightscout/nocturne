@@ -56,6 +56,13 @@ public class Treatment : ProcessableDocumentBase
     public Guid? RecordId { get; set; }
 
     /// <summary>
+    /// The uuid of the stored carb intake a meal is served with, when <see cref="RecordId"/> is its bolus. Never on
+    /// the wire.
+    /// </summary>
+    [JsonIgnore]
+    public Guid? CarbsRecordId { get; set; }
+
+    /// <summary>
     /// The carbs a meal is served with that were not sent in one document with its insulin: a person or another upload
     /// put the two together. Null for a meal sent as one. Never on the wire.
     /// </summary>
@@ -1014,6 +1021,31 @@ public class Treatment : ProcessableDocumentBase
     /// <summary>Whether the record this is read from keeps the fields <see cref="UploadedRest"/> describes.</summary>
     [JsonIgnore]
     public bool KeepsUploadedRest { get; set; }
+
+    /// <summary>
+    /// True when <see cref="Carbs"/> is left out because a person deleted the carbs, while the calculation this is read
+    /// from still holds the amount it was given, so an edit that states none does not erase it there.
+    /// </summary>
+    [JsonIgnore]
+    public bool CarbsAreTakenAway { get; set; }
+
+    /// <summary>
+    /// Whether it is served from a bolus and carbs that are not one record of one writer: they have ids of their own,
+    /// or a connector other than the Nightscout one stored either.
+    /// </summary>
+    [JsonIgnore]
+    public bool JoinsRecords { get; set; }
+
+    /// <summary>The stored rows whose content it carries upstream, or null when its sender does not say.</summary>
+    [JsonIgnore]
+    public IReadOnlyCollection<Guid>? CarriedRows { get; set; }
+
+    /// <summary>
+    /// Whether it is one half of a meal whose other half has the same legacy id and does not go upstream, so what is
+    /// sent is of its own record (<see cref="RecordId"/>) and not of the legacy id.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsHalfOfItsId { get; set; }
 
     /// <summary>
     /// Snapshot of insulin pharmacokinetic properties at treatment delivery time.

@@ -347,6 +347,14 @@ function connectorPropertyLabels(
           },
         },
       };
+    case "mylife":
+      return {
+        PatientId: {
+          label: "Patient ID (optional)",
+          description:
+            "Keep this empty if the account shows only one person. If the account shows more than one person, enter the email address or the mylife patient ID of the person whose data you want.",
+        },
+      };
     default:
       return {};
   }
