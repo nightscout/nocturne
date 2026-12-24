@@ -160,6 +160,66 @@ public partial class StatisticsControllerTests
         });
     }
 
+    /// <summary>
+    /// Read at 08:00 for the whole day, with a temp of 2 U/h that has no end and runs since 02:00, or a dose of 24 U at
+    /// midnight that acts for 24 hours. The readers of units, not of rates, count a dose whole when it is given.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 2 + 6 * 2)]
+    [InlineData(false, 8)]
+    public async Task ADayInProgress_CountsABasalRateUpToNow(bool onPump, double units)
+    {
+        var day = LocalDay.Of("2026-06-10");
+        var running = day.Temp(2, 3, 2.0);
+        running.EndTimestamp = null;
+        if (onPump)
+            SetupPerson(day, temps: [day.Temp(-3, -2, 2.0), running]);
+        else
+            SetupPerson(day, doses: [new BasalInjection { Timestamp = day.Start, Units = 24 }]);
+        var time = new FakeTimeProvider(new DateTimeOffset(day.Start.AddHours(8)));
+        var statistics = new StatisticsService(time);
+        var controller = CreateController(statisticsService: statistics, timeProvider: time);
+
+        var delivered = new Dictionary<string, double>
+        {
+            ["basal analysis"] = Served(await controller.GetBasalAnalysis(day.Start, day.End)).Stats.TotalDelivered,
+            ["hourly"] = Served(await controller.GetHourlyInsulinDelivery(day.Start, day.End)).Hours.Sum(h => h.Basal),
+        };
+        if (onPump)
+        {
+            var reader = InsulinDeliveryReaders.Over(
+                _tempBasalRepoMock.Object, _basalInjectionRepoMock.Object, time, _bolusRepoMock.Object,
+                _stateSpanRepoMock.Object, _basalSegmentsMock.Object);
+            delivered["insulin delivery"] = Served(await controller.GetInsulinDeliveryStatistics(day.Start, day.End)).TotalBasal;
+            delivered["daily ratios"] = Served(await controller.GetDailyBasalBolusRatios(day.Start, day.End)).DailyData.Single().Basal;
+            delivered["punch card"] = Served(await controller.GetPunchCardData(day.Date, day.Date)).Months.Single().Days.Single().TotalBasal;
+            delivered["year overview"] = (await YearOverview(reader, statistics, time).GetDailySummaryAsync(day.Date.Year)).Days
+                .Single(d => d.Date == "2026-06-10").TotalBasalUnits ?? double.NaN;
+        }
+
+        delivered.Should().AllSatisfy(d => d.Value.Should().BeApproximately(units, 0.011, d.Key));
+    }
+
+    /// <summary>The schedule covers the first of two days only, and a temp on each shows a pump.</summary>
+    [Fact]
+    public async Task ThePunchCard_NamesTheHoursWithNoScheduleOnTheirOwnDay()
+    {
+        var first = LocalDay.Of("2026-06-10");
+        var second = LocalDay.Of("2026-06-11");
+        SetupPerson(second, temps: [first.Temp(-3, -2, 2.0), second.Temp(8, 10, 2.0)]);
+        var ends = Mills(first.End);
+        _basalSegmentsMock
+            .Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Returns((long from, long to, CancellationToken _) =>
+                AsAsync(from < ends ? [new BasalSegment(from, Math.Min(to, ends), 1.0, 1.0, "Default")] : Array.Empty<BasalSegment>()));
+        var time = new FakeTimeProvider(new DateTimeOffset(second.End));
+        var controller = CreateController(statisticsService: new StatisticsService(time), timeProvider: time);
+
+        var days = Served(await controller.GetPunchCardData(first.Date, second.Date)).Months.Single().Days;
+
+        days.Select(d => (d.TotalBasal, d.BasalScheduleMissingHours, d.IsBasalEstimated)).Should().Equal((24, 0, false), (4, 22, true));
+    }
+
     private void SetupPerson(LocalDay day, TempBasal[]? temps = null, StateSpan[]? spans = null, BasalInjection[]? doses = null)
     {
         SetupGlucose([.. Enumerable.Range(1, 24).Select(i => new SensorGlucose { Timestamp = day.End.AddMinutes(-5 * i), Mgdl = 120 })]);

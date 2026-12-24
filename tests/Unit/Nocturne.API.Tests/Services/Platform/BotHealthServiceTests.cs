@@ -96,7 +96,9 @@ public class BotHealthServiceTests
         statuses.First(s => s.ChannelType == ChannelType.Telegram).Offered.Should().BeFalse();
         statuses.First(s => s.ChannelType == ChannelType.WhatsApp).Offered.Should().BeFalse();
         statuses.First(s => s.ChannelType == ChannelType.WebPush).Offered.Should().BeFalse();
-        statuses.First(s => s.ChannelType == ChannelType.InApp).Offered.Should().BeTrue();
+        var inApp = statuses.First(s => s.ChannelType == ChannelType.InApp);
+        inApp.Offered.Should().BeTrue();
+        inApp.RequiresDestination.Should().BeFalse("it goes to the member, whose id the editor fills in");
     }
 
     [Fact]
