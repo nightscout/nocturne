@@ -4123,7 +4123,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// or the span was dated ahead, the resume's arrival or the span's own start (<see cref="PumpModeSpanClock.EndAt"/>),
     /// stands for no time the pump reported, so the first of the events after the start replaces it, or none.
     /// The events are written after the spans, on their own, so a run may find spans an earlier one moved: one that
-    /// already starts where its suspend is about to be stays.
+    /// already starts where its suspend is about to be stays. An event whose time a person set keeps it
+    /// (<see cref="V4Models.IPersonEditable"/>), so it moves no span.
     /// </remarks>
     public async Task MovePumpSuspensionsAsync(
         IReadOnlyCollection<V4Models.DeviceEvent> redated, WriteOrigin origin, CancellationToken ct = default)
@@ -4139,9 +4140,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var arrivals = new HashSet<DateTime>();
         foreach (var stored in await _repositories.DeviceEvents.GetByLegacyIdsAsync(sent.Keys.Select(k => k.LegacyId), ct))
         {
-            if (!V4Models.PumpSuspensionEvents.Reads(stored)
-                || !sent.TryGetValue((stored.DataSource, LegacyIdCase.Stored(stored.LegacyId)!), out var to)
-                || RecordTime.AtMillisecond(stored.Timestamp) is var from && from == to)
+            var key = (stored.DataSource, LegacyIdCase.Stored(stored.LegacyId)!);
+            if (!V4Models.PumpSuspensionEvents.Reads(stored) || !sent.TryGetValue(key, out var to))
+                continue;
+            var from = RecordTime.AtMillisecond(stored.Timestamp);
+            if (((V4Models.IPersonEditable)stored).HoldsEdit(nameof(stored.Timestamp)))
+                sent[key] = to = from;
+            if (from == to)
                 continue;
             if (stored.EventType == DeviceEventType.PumpResume)
             {
@@ -4149,8 +4154,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 arrivals.UnionWith(new PumpModeSpanClock.Transition(stored.Timestamp, stored.CreatedAt).ReadAt.Where(at => at != from));
             }
             else
-                foreach (var key in PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfDeviceEvent(stored.LegacyId!)))
-                    starts[key] = (from, to);
+                foreach (var spanKey in PumpSuspensionSpanKeys.LookupForms(PumpSuspensionSpanKeys.OfDeviceEvent(stored.LegacyId!)))
+                    starts[spanKey] = (from, to);
         }
 
         if (starts.Count == 0 && resumes.Count == 0)

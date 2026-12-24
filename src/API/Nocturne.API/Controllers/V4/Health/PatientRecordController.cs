@@ -386,7 +386,7 @@ public class PatientRecordController : ControllerBase
     /// </summary>
     [HttpPost("insulins")]
     [RequireScope(Scope.TherapyReadWrite)]
-    [RemoteForm(Invalidates = ["GetInsulins"])]
+    [RemoteForm(Invalidates = ["GetInsulins", "Profile_GetProfileSummary"])]
     [ProducesResponseType(typeof(PatientInsulin), StatusCodes.Status201Created)]
     public async Task<ActionResult<PatientInsulin>> CreateInsulin(
         [FromBody] PatientInsulin model,
@@ -405,7 +405,7 @@ public class PatientRecordController : ControllerBase
     /// </summary>
     [HttpPut("insulins/{id:guid}")]
     [RequireScope(Scope.TherapyReadWrite)]
-    [RemoteForm(Invalidates = ["GetInsulins"])]
+    [RemoteForm(Invalidates = ["GetInsulins", "Profile_GetProfileSummary"])]
     [ProducesResponseType(typeof(PatientInsulin), StatusCodes.Status200OK)]
     public async Task<ActionResult<PatientInsulin>> UpdateInsulin(
         Guid id,
@@ -423,7 +423,7 @@ public class PatientRecordController : ControllerBase
     /// </summary>
     [HttpDelete("insulins/{id:guid}")]
     [RequireScope(Scope.TherapyReadWrite)]
-    [RemoteCommand(Invalidates = ["GetInsulins"])]
+    [RemoteCommand(Invalidates = ["GetInsulins", "Profile_GetProfileSummary"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> DeleteInsulin(Guid id, CancellationToken cancellationToken = default)
     {

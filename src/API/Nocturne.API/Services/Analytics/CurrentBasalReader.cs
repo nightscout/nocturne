@@ -159,7 +159,7 @@ public sealed class CurrentBasalReader(
     private static List<TempBasal> WithoutExtendedBoluses(IEnumerable<TempBasal> temps) =>
         [.. temps.Where(t => t.ExtendedBolusRate is null)];
 
-    private static long ActingWindowStart(long now) => now - DailyProfileCalculator.ActingMs;
+    private static long ActingWindowStart(long now) => now - IIobCobReader.InsulinLookbackHours * LocalSlotBinning.HourMs;
 
     private async Task<double?> ReadScheduledRateAsync(long now, CancellationToken cancellationToken)
     {

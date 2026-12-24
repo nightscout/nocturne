@@ -345,6 +345,7 @@ public class MetadataPublisherTests
         result.Should().BeTrue();
         _mockSleepService.Verify(s => s.UpsertSessionAsync(sessions[0], It.IsAny<CancellationToken>()), Times.Once);
         _mockSleepService.Verify(s => s.UpsertSessionAsync(sessions[1], It.IsAny<CancellationToken>()), Times.Once);
+        sessions.Should().OnlyContain(s => s.DataSource == "test-source", "a delete of the connector's data finds them by it");
     }
 
     [Fact]
