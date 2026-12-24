@@ -1841,6 +1841,8 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         {
             var carbs = (await ShownRecordsAsync()).OfType<CarbIntake>().Single();
             carbs.CorrelationId = Guid.CreateVersion7();
+            // The correlation alone is no change that a write notes.
+            carbs.AbsorptionTime = 180;
             await V4Boluses().CreateAsync(
                 new Bolus { Timestamp = carbs.Timestamp, CorrelationId = carbs.CorrelationId, Insulin = 2.35, DataSource = OtherPump },
                 WriteOrigin.Live);
