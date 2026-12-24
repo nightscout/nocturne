@@ -10,7 +10,6 @@
   import { EmptyState } from "#lib/components/shared/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
-  import * as Table from "#lib/components/ui/table/index.js";
   import {
     hiddenReasonText,
     latestRecordSummary,
@@ -157,40 +156,37 @@
             <h2 class="font-semibold leading-none">{latestRecordTypeLabel(type)}</h2>
           </Card.Header>
           <Card.Content>
-            <Table.Root>
-              <Table.Header>
-                <Table.Row>
-                  <Table.Head>Arrived</Table.Head>
-                  <Table.Head>Time of the record</Table.Head>
-                  <Table.Head>Record</Table.Head>
-                </Table.Row>
-              </Table.Header>
-              <Table.Body>
-                {#each list.records ?? [] as record (record.id)}
-                  {@const summary = latestRecordSummary(type, record)}
-                  <Table.Row class="align-top">
-                    <Table.Cell class="whitespace-nowrap tabular-nums">
-                      {formatMediumDateTime(record.receivedMills)}
-                    </Table.Cell>
-                    <Table.Cell class="whitespace-nowrap tabular-nums">
-                      {formatMediumDateTime(record.mills)}
-                    </Table.Cell>
-                    <Table.Cell class="w-full space-y-1 whitespace-normal">
-                      {#if summary}
-                        <p class="wrap-anywhere">{summary}</p>
-                      {/if}
-                      {#if record.hiddenBy}
-                        <p class="flex items-start gap-1.5 text-sm text-muted-foreground">
-                          <EyeOff class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                          {hiddenReasonText(record.hiddenBy)}
-                        </p>
-                      {/if}
-                      <StoredValues record={record.record} />
-                    </Table.Cell>
-                  </Table.Row>
-                {/each}
-              </Table.Body>
-            </Table.Root>
+            <ul class="divide-y border-y">
+              {#each list.records ?? [] as record (record.id)}
+                {@const summary = latestRecordSummary(type, record)}
+                <li class="space-y-1 py-3">
+                  {#if summary}
+                    <p class="font-medium wrap-anywhere">{summary}</p>
+                  {/if}
+                  <p class="flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-muted-foreground">
+                    <span>
+                      Arrived
+                      <span class="tabular-nums text-foreground">
+                        {formatMediumDateTime(record.receivedMills)}
+                      </span>
+                    </span>
+                    <span>
+                      Time of the record
+                      <span class="tabular-nums text-foreground">
+                        {formatMediumDateTime(record.mills)}
+                      </span>
+                    </span>
+                  </p>
+                  {#if record.hiddenBy}
+                    <p class="flex items-start gap-1.5 text-sm text-muted-foreground">
+                      <EyeOff class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                      {hiddenReasonText(record.hiddenBy)}
+                    </p>
+                  {/if}
+                  <StoredValues record={record.record} />
+                </li>
+              {/each}
+            </ul>
           </Card.Content>
         </Card.Root>
       {:else}

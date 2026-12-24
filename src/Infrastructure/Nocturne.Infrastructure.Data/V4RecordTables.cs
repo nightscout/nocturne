@@ -888,10 +888,13 @@ internal sealed class V4RecordTable<T> : V4RecordTable
             _ => throw new ArgumentOutOfRangeException(nameof(origin), origin, null),
         };
 
+        // The rows of one save share their stamp, so the time of the record decides which of a batch are the last.
+        var time = _mills is null ? V4RecordTables.MemberName(ReadByEventTime.EventTime) : V4RecordTables.MemberName(_mills);
         var latest = await rows
             .Where(e => EF.Property<DateTime>(e, nameof(ISystemTimestamped.SysUpdatedAt)) >= arrivedSince
                 && EF.Property<DateTime>(e, nameof(ISystemCreated.SysCreatedAt)) >= arrivedSince)
             .OrderByDescending(e => EF.Property<DateTime>(e, nameof(ISystemCreated.SysCreatedAt)))
+            .ThenByDescending(e => EF.Property<object>(e, time))
             .ThenByDescending(e => e.Id)
             .Take(limit)
             .ToListAsync(ct);

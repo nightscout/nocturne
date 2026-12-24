@@ -70,24 +70,24 @@ describe("latest records page", () => {
     await expect.element(browserPage.getByText("Loop phone")).toBeVisible();
     await expect.element(browserPage.getByRole("heading", { name: "Glucose" })).toBeVisible();
     await expect.element(browserPage.getByRole("heading", { name: "Loop status" })).toBeVisible();
-    const rows = browserPage.getByRole("table").first().getByRole("row");
-    await expect.element(rows.nth(1)).toMatchTextContent("142 mg/dL");
-    await expect.element(rows.nth(2)).toMatchTextContent("99 mg/dL");
+    const rows = browserPage.getByRole("list").first().getByRole("listitem");
+    await expect.element(rows.nth(0)).toMatchTextContent("142 mg/dL");
+    await expect.element(rows.nth(1)).toMatchTextContent("99 mg/dL");
     await expect.element(browserPage.getByText(/not the original upload/)).toBeVisible();
   });
 
   it("tells why the app does not show a record", async () => {
     await render(LatestRecordsPage);
 
-    const rows = browserPage.getByRole("table").first().getByRole("row");
-    await expect.element(rows.nth(1)).toMatchTextContent("another source sent the same record");
-    await expect.element(rows.nth(2)).not.toMatchTextContent("Not shown");
+    const rows = browserPage.getByRole("list").first().getByRole("listitem");
+    await expect.element(rows.nth(0)).toMatchTextContent("another source sent the same record");
+    await expect.element(rows.nth(1)).not.toMatchTextContent("Not shown");
   });
 
   it("opens the stored values and the extra fields of a record", async () => {
     await render(LatestRecordsPage);
 
-    const row = browserPage.getByRole("table").first().getByRole("row").nth(1);
+    const row = browserPage.getByRole("list").first().getByRole("listitem").nth(0);
     await row.getByText("Stored values").click();
     await expect.element(row.getByText('"mgdl": 142')).toBeVisible();
     await expect.element(row.getByText('"rawbg": 7')).toBeVisible();

@@ -11,10 +11,10 @@
 <details bind:open>
   <DisclosureSummary>Stored values</DisclosureSummary>
   {#if stored}
-    <pre class="mt-2 max-w-md overflow-x-auto rounded bg-muted p-2 text-xs">{stored.values}</pre>
+    <pre class="mt-2 overflow-x-auto rounded bg-muted p-2 text-xs">{stored.values}</pre>
     {#if stored.extra}
       <p class="mt-2 text-xs text-muted-foreground">Extra fields</p>
-      <pre class="mt-1 max-w-md overflow-x-auto rounded bg-muted p-2 text-xs">{stored.extra}</pre>
+      <pre class="mt-1 overflow-x-auto rounded bg-muted p-2 text-xs">{stored.extra}</pre>
     {/if}
   {/if}
 </details>

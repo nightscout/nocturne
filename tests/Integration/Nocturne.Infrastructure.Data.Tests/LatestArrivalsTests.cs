@@ -50,6 +50,23 @@ public class LatestArrivalsTests(RlsCompletenessFixture fx)
     }
 
     [Fact]
+    public async Task Of_a_batch_stored_at_once_the_newest_records_are_the_last()
+    {
+        await using var site = await SiteAsync();
+        var batch = Enumerable.Range(0, Limit + 10).Select(i => Glucose(null, null, Rig, _now.AddMinutes(-5 * i))).ToList();
+        var weights = Enumerable.Range(0, Limit + 10).Select(i =>
+            new BodyWeightEntity { Id = Guid.CreateVersion7(), Mills = _now.AddDays(-i).ToMills(), WeightKg = 70, Device = Rig }).ToList();
+        await site.StoreAsync([.. batch.Select(g => ((object)g, _now)), .. weights.Select(w => ((object)w, _now))]);
+
+        var types = await site.ReadAsync(new RecordOrigin.Handle(Rig));
+
+        types.Single(t => t.Model == typeof(SensorGlucose)).Records.Select(r => r.Id)
+            .Should().Equal(batch.Take(Limit).Select(g => g.Id));
+        types.Single(t => t.Model == typeof(BodyWeight)).Records.Select(r => r.Id)
+            .Should().Equal(weights.Take(Limit).Select(w => w.Id));
+    }
+
+    [Fact]
     public async Task Each_type_has_its_own_limit_so_a_rare_bolus_stays_in_view()
     {
         await using var site = await SiteAsync();
