@@ -1,4 +1,4 @@
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
 import { GlucoseStatus } from "@nocturne/api-client";
@@ -7,12 +7,17 @@ import {
   SUMMARY_CHECK_MS,
   SUMMARY_DEADLINE_MS,
   SUMMARY_MAX_AGE_MS,
-  currentGlucoseChange,
-  currentGlucoseStatus,
-  keepSummaryFresh,
-  keptSummary,
-  serverTime,
 } from "./current-glucose-status.svelte";
+
+type Store = typeof import("./current-glucose-status.svelte");
+
+let cases = 0;
+
+/** The store as a page that just loaded has it: it keeps what it knows of the clocks for good. */
+const freshStore = (): Promise<Store> =>
+  import(/* @vite-ignore */ `./current-glucose-status.svelte.ts?case=${++cases}`);
+
+let store: Store;
 
 const queries = vi.hoisted(() => ({ created: 0 }));
 
@@ -22,9 +27,17 @@ vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
     return remoteQuery(() => summary.current, {
       ready: () => summary.ready,
       loading: () => summary.loading,
-      refresh: () => summary.refresh(),
+      set: (answer) => {
+        summary.current = answer as Answer;
+        summary.loading = false;
+        summary.ready = true;
+      },
     });
   },
+}));
+
+vi.mock("#lib/api/summary-read.remote.js", () => ({
+  readSummary: remoteCommand(async () => (await summary.read()) ?? summary.current ?? {}),
 }));
 
 interface Answer {
@@ -38,7 +51,7 @@ const summary = $state({
   ready: true,
   loading: false,
   current: undefined as Answer | undefined,
-  refresh: vi.fn(() => Promise.resolve()),
+  read: vi.fn((): Promise<Answer | undefined> => Promise.resolve(undefined)),
 });
 
 interface SourceReading {
@@ -63,7 +76,7 @@ function startWithReading(initial: number | undefined, enabled: boolean | (() =>
   source.currentEntry = { mills: initial, sgv: 120 };
   roots.push(
     $effect.root(() => {
-      keepSummaryFresh(source, typeof enabled === "function" ? enabled : () => enabled);
+      store.keepSummaryFresh(source, typeof enabled === "function" ? enabled : () => enabled);
     })
   );
   flushSync();
@@ -104,6 +117,7 @@ function setHidden(hidden: boolean) {
 function startLoading(enabled?: () => boolean) {
   summary.ready = false;
   summary.loading = true;
+  summary.current = undefined;
   startWithReading(undefined, enabled);
 }
 
@@ -115,14 +129,14 @@ function land(serverMills: number, over: Answer = {}) {
   flushSync();
 }
 
-/** Leaves each refresh open until the returned function lands an answer, which ends them all. */
-function openRefreshes() {
-  const open: Array<() => void> = [];
-  summary.refresh.mockImplementation(() => new Promise<void>((resolve) => open.push(resolve)));
+/** Leaves each read open until the returned function answers them. */
+function openReads() {
+  const open: Array<(answer: Answer) => void> = [];
+  summary.read.mockImplementation(() => new Promise((resolve) => open.push(resolve)));
   return async (serverMills: number, over: Answer = {}) => {
-    land(serverMills, over);
-    for (const end of open.splice(0)) end();
+    for (const answer of open.splice(0)) answer({ serverMills, ...over });
     await answered();
+    flushSync();
   };
 }
 
@@ -130,7 +144,8 @@ function landRefreshFor(mills: number) {
   summary.current = { current: { mills, sgv: 120 } };
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  store = await freshStore();
   vi.useFakeTimers({
     toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
   });
@@ -144,8 +159,8 @@ afterEach(() => {
   summary.loading = false;
   summary.current = undefined;
   source.firstReading = null;
-  summary.refresh.mockReset();
-  summary.refresh.mockImplementation(() => Promise.resolve());
+  summary.read.mockReset();
+  summary.read.mockImplementation(() => Promise.resolve(undefined));
   queries.created = 0;
 });
 
@@ -153,31 +168,31 @@ describe("keepSummaryFresh on a reading", () => {
   it("refreshes once per new reading and never without one", async () => {
     landRefreshFor(500);
     const setMills = startWithReading(undefined);
-    expect(summary.refresh).toHaveBeenCalledTimes(0);
+    expect(summary.read).toHaveBeenCalledTimes(0);
 
     setMills(1000);
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(summary.read).toHaveBeenCalledTimes(1);
 
     landRefreshFor(1000);
     await answered();
     setMills(1000);
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(summary.read).toHaveBeenCalledTimes(1);
 
     setMills(2000);
-    expect(summary.refresh).toHaveBeenCalledTimes(2);
+    expect(summary.read).toHaveBeenCalledTimes(2);
   });
 
   it("refreshes once when the value is corrected at the same time", () => {
     landRefreshFor(1000);
     const setReading = startWithReading(1000);
-    expect(summary.refresh).not.toHaveBeenCalled();
+    expect(summary.read).not.toHaveBeenCalled();
 
     setReading(1000, 150);
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(summary.read).toHaveBeenCalledTimes(1);
 
     summary.current = { current: { mills: 1000, sgv: 150 } };
     setReading(1000, 150);
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(summary.read).toHaveBeenCalledTimes(1);
   });
 
   it("does not refresh when the summary already describes the reading", () => {
@@ -186,7 +201,7 @@ describe("keepSummaryFresh on a reading", () => {
 
     setMills(1000);
 
-    expect(summary.refresh).not.toHaveBeenCalled();
+    expect(summary.read).not.toHaveBeenCalled();
   });
 
   it("leaves the first load as the only request", () => {
@@ -195,7 +210,7 @@ describe("keepSummaryFresh on a reading", () => {
 
     startWithReading(1000);
 
-    expect(summary.refresh).not.toHaveBeenCalled();
+    expect(summary.read).not.toHaveBeenCalled();
   });
 
   it("leaves the first load as the only request when the store's copy replaces the document's reading", () => {
@@ -204,29 +219,29 @@ describe("keepSummaryFresh on a reading", () => {
     flushSync();
     showStoreCopy();
 
-    expect(summary.refresh).not.toHaveBeenCalled();
+    expect(summary.read).not.toHaveBeenCalled();
   });
 
   it("refreshes once more for the readings that arrive while a refresh is in flight", async () => {
     let answer!: () => void;
-    summary.refresh.mockReturnValueOnce(new Promise<void>((resolve) => (answer = resolve)));
+    summary.read.mockReturnValueOnce(new Promise((resolve) => (answer = () => resolve(undefined))));
     landRefreshFor(500);
     const setMills = startWithReading(1000);
 
     setMills(2000);
     setMills(3000);
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(summary.read).toHaveBeenCalledTimes(1);
 
     answer();
     await answered();
-    expect(summary.refresh).toHaveBeenCalledTimes(2);
+    expect(summary.read).toHaveBeenCalledTimes(2);
   });
 
   it("starts the first load before the store has a reading", () => {
     startWithReading(undefined);
 
     expect(queries.created).toBeGreaterThan(0);
-    expect(summary.refresh).not.toHaveBeenCalled();
+    expect(summary.read).not.toHaveBeenCalled();
   });
 
   it("asks Kit for no further query while it holds one", async () => {
@@ -237,9 +252,9 @@ describe("keepSummaryFresh on a reading", () => {
     setMills(2000);
     changeRecord();
     await vi.advanceTimersByTimeAsync(CHANGE_SETTLE_MS);
-    currentGlucoseStatus({ mills: 2000, sgv: 120 });
+    store.currentGlucoseStatus({ mills: 2000, sgv: 120 });
 
-    expect(summary.refresh).toHaveBeenCalled();
+    expect(summary.read).toHaveBeenCalled();
     expect(queries.created).toBe(0);
   });
 
@@ -248,7 +263,7 @@ describe("keepSummaryFresh on a reading", () => {
     roots.splice(0).forEach((end) => end());
     queries.created = 0;
 
-    currentGlucoseStatus({ mills: 1000, sgv: 120 });
+    store.currentGlucoseStatus({ mills: 1000, sgv: 120 });
 
     expect(queries.created).toBe(1);
   });
@@ -257,14 +272,14 @@ describe("keepSummaryFresh on a reading", () => {
     startLoading();
     await vi.advanceTimersByTimeAsync(SUMMARY_CHECK_MS);
 
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(summary.read).toHaveBeenCalledTimes(1);
   });
 
   it("starts nothing for a viewer without realtime data", () => {
     startWithReading(1000, false);
 
     expect(queries.created).toBe(0);
-    expect(summary.refresh).not.toHaveBeenCalled();
+    expect(summary.read).not.toHaveBeenCalled();
   });
 
   it("refreshes when the first load lands describing an older reading", () => {
@@ -277,7 +292,7 @@ describe("keepSummaryFresh on a reading", () => {
     summary.ready = true;
     flushSync();
 
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(summary.read).toHaveBeenCalledTimes(1);
   });
 
   it("does not refresh when the first load lands describing the reading", () => {
@@ -290,7 +305,7 @@ describe("keepSummaryFresh on a reading", () => {
     summary.ready = true;
     flushSync();
 
-    expect(summary.refresh).not.toHaveBeenCalled();
+    expect(summary.read).not.toHaveBeenCalled();
   });
 
   it("retries on the next reading after the first load failed", () => {
@@ -299,7 +314,7 @@ describe("keepSummaryFresh on a reading", () => {
 
     startWithReading(1000);
 
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(summary.read).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -307,19 +322,16 @@ describe("keepSummaryFresh in a document that brought the summary", () => {
   const first = { current: { mills: 1000, sgv: 120 } };
   const second = { current: { mills: 2000, sgv: 130 } };
 
-  // Each case's server is further ahead than the last one's, so its clock is not known yet.
-  let aheadMs = 0;
-  const serverNow = () => Date.now() + aheadMs;
+  const serverNow = () => Date.now() + 3_600_000;
 
   /** Starts as a hydrated page: the document's reading, and the summary that gave it. */
   function hydrate() {
-    const answer = openRefreshes();
-    aheadMs += 3_600_000;
+    const answer = openReads();
     summary.current = { serverMills: serverNow(), ...first };
     showDocumentReading();
-    roots.push($effect.root(() => keepSummaryFresh(source, () => true)));
+    roots.push($effect.root(() => store.keepSummaryFresh(source, () => true)));
     flushSync();
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(summary.read).toHaveBeenCalledTimes(1);
     vi.setSystemTime(Date.now() + 10);
     return answer;
   }
@@ -336,7 +348,7 @@ describe("keepSummaryFresh in a document that brought the summary", () => {
     show(2000, 130);
     await answered();
 
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(summary.read).toHaveBeenCalledTimes(1);
   });
 
   it("reads once when the store has the newer reading before the summary answers", async () => {
@@ -345,7 +357,7 @@ describe("keepSummaryFresh in a document that brought the summary", () => {
     show(2000, 130);
     await answer(serverNow(), second);
 
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(summary.read).toHaveBeenCalledTimes(1);
   });
 
   it("reads again when the answer is older than the store's reading", async () => {
@@ -354,7 +366,7 @@ describe("keepSummaryFresh in a document that brought the summary", () => {
     show(2000, 130);
     await answer(serverNow(), first);
 
-    expect(summary.refresh).toHaveBeenCalledTimes(2);
+    expect(summary.read).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -368,34 +380,34 @@ describe("keepSummaryFresh with the store's copy of the document's reading", () 
     showStoreCopy();
     land(Date.now(), forNext);
 
-    expect(currentGlucoseStatus(source.currentEntry)).toBe(GlucoseStatus.InRange);
+    expect(store.currentGlucoseStatus(source.currentEntry)).toBe(GlucoseStatus.InRange);
   });
 
   it("reads again when a late answer for another reading replaces its own", async () => {
-    const answer = openRefreshes();
+    const answer = openReads();
     startLoading();
     showDocumentReading();
     showStoreCopy();
     land(Date.now(), forIt);
     changeRecord();
     await vi.advanceTimersByTimeAsync(CHANGE_SETTLE_MS);
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(summary.read).toHaveBeenCalledTimes(1);
 
     await answer(Date.now(), forNext);
 
-    expect(summary.refresh).toHaveBeenCalledTimes(2);
+    expect(summary.read).toHaveBeenCalledTimes(2);
   });
 
   it("reads once when the summary that landed describes another reading", async () => {
     startLoading();
     showDocumentReading();
     land(Date.now(), forNext);
-    expect(summary.refresh).not.toHaveBeenCalled();
+    expect(summary.read).not.toHaveBeenCalled();
 
     showStoreCopy();
     await answered();
 
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(summary.read).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -408,17 +420,17 @@ describe("keepSummaryFresh on a return to an earlier reading", () => {
     source.currentEntry = { ...reading };
     flushSync();
   };
-  const shown = () => [currentGlucoseStatus(a), currentGlucoseChange(a)];
+  const shown = () => [store.currentGlucoseStatus(a), store.currentGlucoseChange(a)];
 
   /** Shows A with its answer, then B, then A again before B's answer. */
   function returnToA() {
-    const answer = openRefreshes();
+    const answer = openReads();
     startLoading();
     land(Date.now(), forA);
     show(a);
     show(b);
     show(a);
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(summary.read).toHaveBeenCalledTimes(1);
     expect(shown()).toEqual([GlucoseStatus.InRange, 2]);
     return answer;
   }
@@ -429,12 +441,12 @@ describe("keepSummaryFresh on a return to an earlier reading", () => {
     vi.setSystemTime(Date.now() + 10);
     await answer(Date.now(), forB);
     expect(shown()).toEqual([undefined, null]);
-    expect(summary.refresh).toHaveBeenCalledTimes(2);
+    expect(summary.read).toHaveBeenCalledTimes(2);
 
     vi.setSystemTime(Date.now() + 10);
     await answer(Date.now(), forA);
     expect(shown()).toEqual([GlucoseStatus.InRange, 2]);
-    expect(summary.refresh).toHaveBeenCalledTimes(2);
+    expect(summary.read).toHaveBeenCalledTimes(2);
   });
 
   it("starts no more reads when the next answer is for the other reading too", async () => {
@@ -445,7 +457,7 @@ describe("keepSummaryFresh on a return to an earlier reading", () => {
       await answer(Date.now(), forB);
     }
 
-    expect(summary.refresh).toHaveBeenCalledTimes(2);
+    expect(summary.read).toHaveBeenCalledTimes(2);
     expect(shown()).toEqual([undefined, null]);
   });
 
@@ -461,7 +473,7 @@ describe("keepSummaryFresh on a return to an earlier reading", () => {
     vi.setSystemTime(Date.now() + 10);
     await answer(Date.now(), forA);
 
-    expect(summary.refresh).toHaveBeenCalledTimes(2);
+    expect(summary.read).toHaveBeenCalledTimes(2);
     expect(shown()).toEqual([GlucoseStatus.InRange, 2]);
   });
 });
@@ -475,12 +487,12 @@ describe("keepSummaryFresh on other records", () => {
     changeRecord();
     await vi.advanceTimersByTimeAsync(CHANGE_SETTLE_MS / 2);
     changeRecord();
-    expect(summary.refresh).not.toHaveBeenCalled();
+    expect(summary.read).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(CHANGE_SETTLE_MS / 2);
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(summary.read).toHaveBeenCalledTimes(1);
 
     await vi.advanceTimersByTimeAsync(CHANGE_SETTLE_MS);
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(summary.read).toHaveBeenCalledTimes(1);
   });
 
   it("covers a change with the refresh a reading starts right after it", async () => {
@@ -490,7 +502,7 @@ describe("keepSummaryFresh on other records", () => {
     setMills(2000);
     await vi.advanceTimersByTimeAsync(CHANGE_SETTLE_MS);
 
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(summary.read).toHaveBeenCalledTimes(1);
   });
 
   it("refreshes nothing after it is torn down", async () => {
@@ -500,7 +512,7 @@ describe("keepSummaryFresh on other records", () => {
     roots.pop()!();
     await vi.advanceTimersByTimeAsync(SUMMARY_MAX_AGE_MS + SUMMARY_CHECK_MS);
 
-    expect(summary.refresh).not.toHaveBeenCalled();
+    expect(summary.read).not.toHaveBeenCalled();
   });
 
   it("waits for the return to a hidden page", async () => {
@@ -509,11 +521,11 @@ describe("keepSummaryFresh on other records", () => {
 
     changeRecord();
     await vi.advanceTimersByTimeAsync(SUMMARY_MAX_AGE_MS + SUMMARY_CHECK_MS);
-    expect(summary.refresh).not.toHaveBeenCalled();
+    expect(summary.read).not.toHaveBeenCalled();
 
     setHidden(false);
     await answered();
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(summary.read).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -524,24 +536,24 @@ describe("keepSummaryFresh with no event", () => {
     startWithReading(1000);
 
     await vi.advanceTimersByTimeAsync(SUMMARY_MAX_AGE_MS - 1);
-    expect(summary.refresh).not.toHaveBeenCalled();
+    expect(summary.read).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
 
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(summary.read).toHaveBeenCalledTimes(1);
   });
 
   it("tries again at the next check after a refresh that failed", async () => {
     startWithReading(1000);
-    summary.refresh.mockRejectedValueOnce(new Error("offline"));
+    summary.read.mockRejectedValueOnce(new Error("offline"));
     changeRecord();
     await vi.advanceTimersByTimeAsync(CHANGE_SETTLE_MS);
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(summary.read).toHaveBeenCalledTimes(1);
 
     await vi.advanceTimersByTimeAsync(SUMMARY_CHECK_MS);
-    expect(summary.refresh).toHaveBeenCalledTimes(2);
+    expect(summary.read).toHaveBeenCalledTimes(2);
 
     await vi.advanceTimersByTimeAsync(SUMMARY_CHECK_MS);
-    expect(summary.refresh).toHaveBeenCalledTimes(2);
+    expect(summary.read).toHaveBeenCalledTimes(2);
   });
 
   it("tries again at the next check after a first load that failed", async () => {
@@ -551,7 +563,7 @@ describe("keepSummaryFresh with no event", () => {
 
     await vi.advanceTimersByTimeAsync(SUMMARY_CHECK_MS);
 
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(summary.read).toHaveBeenCalledTimes(1);
   });
 
   it("refreshes once when a value stops holding, and not again for the same end", async () => {
@@ -560,17 +572,17 @@ describe("keepSummaryFresh with no event", () => {
     land(Date.now(), { basal });
 
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(summary.refresh).not.toHaveBeenCalled();
+    expect(summary.read).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(CHANGE_SETTLE_MS);
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(summary.read).toHaveBeenCalledTimes(1);
 
     land(Date.now(), { basal });
     await vi.advanceTimersByTimeAsync(2 * SUMMARY_CHECK_MS);
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(summary.read).toHaveBeenCalledTimes(1);
   });
 
   it("refreshes again when the refresh for an end came before it", async () => {
-    const answer = openRefreshes();
+    const answer = openReads();
     startLoading();
     await vi.advanceTimersByTimeAsync(3000);
     const end = Date.now() + 60_000;
@@ -579,29 +591,29 @@ describe("keepSummaryFresh with no event", () => {
 
     // The slow first answer makes the server's clock look 3 seconds ahead.
     await vi.advanceTimersByTimeAsync(57_000 + CHANGE_SETTLE_MS);
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(summary.read).toHaveBeenCalledTimes(1);
     expect(Date.now()).toBeLessThan(end);
     await answer(Date.now(), { basal });
 
     await vi.advanceTimersByTimeAsync(end - Date.now() + CHANGE_SETTLE_MS);
-    expect(summary.refresh).toHaveBeenCalledTimes(2);
+    expect(summary.read).toHaveBeenCalledTimes(2);
   });
 
   it("refreshes once for a value that had stopped holding when its answer landed", async () => {
     const servedAt = Date.now();
     const basal = { holdsUntilMills: servedAt + 5000 };
-    const answer = openRefreshes();
+    const answer = openReads();
     startLoading();
     vi.setSystemTime(servedAt + 10_000);
     land(servedAt, { basal });
 
     await vi.advanceTimersByTimeAsync(CHANGE_SETTLE_MS);
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(summary.read).toHaveBeenCalledTimes(1);
 
     // The server serves an end in its own past.
     await answer(Date.now(), { basal });
     await vi.advanceTimersByTimeAsync(2 * SUMMARY_CHECK_MS);
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(summary.read).toHaveBeenCalledTimes(1);
   });
 
   it("does not refresh on a hidden page when a value stops holding", async () => {
@@ -611,18 +623,18 @@ describe("keepSummaryFresh with no event", () => {
 
     await vi.advanceTimersByTimeAsync(60_000 + CHANGE_SETTLE_MS);
 
-    expect(summary.refresh).not.toHaveBeenCalled();
+    expect(summary.read).not.toHaveBeenCalled();
   });
 
   it("gives up on a refresh that never answers, so the next one runs", async () => {
     const setMills = startWithReading(1000);
-    summary.refresh.mockReturnValueOnce(new Promise<void>(() => {}));
+    summary.read.mockReturnValueOnce(new Promise(() => {}));
 
     setMills(2000);
     setMills(3000);
     await vi.advanceTimersByTimeAsync(SUMMARY_DEADLINE_MS);
 
-    expect(summary.refresh).toHaveBeenCalledTimes(2);
+    expect(summary.read).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -634,8 +646,8 @@ describe("keptSummary and serverTime", () => {
     startLoading();
     land(Date.now() + ahead);
 
-    expect(keptSummary()).toEqual(summary.current);
-    expect(serverTime(Date.now())).toBe(Date.now() + ahead);
+    expect(store.keptSummary()).toEqual(summary.current);
+    expect(store.serverTime(Date.now())).toBe(Date.now() + ahead);
   });
 
   it("count the time an answer waited while the device slept as its age", () => {
@@ -644,7 +656,7 @@ describe("keptSummary and serverTime", () => {
     vi.setSystemTime(servedAt + 40 * MINUTE);
     land(servedAt);
 
-    expect(serverTime(Date.now())).toBe(servedAt + 40 * MINUTE);
+    expect(store.serverTime(Date.now())).toBe(servedAt + 40 * MINUTE);
   });
 
   it("do not give an old summary a new age when the page's data changes", () => {
@@ -657,30 +669,30 @@ describe("keptSummary and serverTime", () => {
     page.data = { allowed: true };
     flushSync();
 
-    expect(serverTime(Date.now())).toBe(servedAt + 20 * MINUTE);
+    expect(store.serverTime(Date.now())).toBe(servedAt + 20 * MINUTE);
   });
 
   it("keep the newer summary when a read that was given up answers after a later one", async () => {
     const start = Date.now();
     startLoading();
     land(start);
-    summary.refresh.mockImplementation(() => new Promise<void>(() => {}));
+    summary.read.mockImplementation(() => new Promise(() => {}));
     changeRecord();
     await vi.advanceTimersByTimeAsync(CHANGE_SETTLE_MS);
     changeRecord();
     await vi.advanceTimersByTimeAsync(SUMMARY_DEADLINE_MS);
-    expect(summary.refresh).toHaveBeenCalledTimes(2);
+    expect(summary.read).toHaveBeenCalledTimes(2);
 
     const newer = Date.now();
     land(newer);
     land(start + CHANGE_SETTLE_MS);
 
-    expect(keptSummary()?.serverMills).toBe(newer);
-    expect(serverTime(Date.now())).toBe(newer);
+    expect(store.keptSummary()?.serverMills).toBe(newer);
+    expect(store.serverTime(Date.now())).toBe(newer);
   });
 
   it("follow the server's clock again after it was set back and has caught up", async () => {
-    const answer = openRefreshes();
+    const answer = openReads();
     const back = 30 * MINUTE;
     startLoading();
     land(Date.now());
@@ -694,12 +706,12 @@ describe("keptSummary and serverTime", () => {
     vi.setSystemTime(Date.now() + back + MINUTE);
     await read();
 
-    expect(keptSummary()?.serverMills).toBe(Date.now() - back);
-    expect(serverTime(Date.now())).toBe(Date.now() - back);
+    expect(store.keptSummary()?.serverMills).toBe(Date.now() - back);
+    expect(store.serverTime(Date.now())).toBe(Date.now() - back);
   });
 
   it("leave a new reading its status while the server's clock is behind", async () => {
-    const answer = openRefreshes();
+    const answer = openReads();
     startLoading();
     land(Date.now(), { current: { mills: 1000, sgv: 120, status: GlucoseStatus.InRange } });
 
@@ -709,23 +721,22 @@ describe("keptSummary and serverTime", () => {
       current: { mills: 2000, sgv: 250, status: GlucoseStatus.High },
     });
 
-    expect(currentGlucoseStatus({ mills: 2000, sgv: 250 })).toBe(GlucoseStatus.High);
+    expect(store.currentGlucoseStatus({ mills: 2000, sgv: 250 })).toBe(GlucoseStatus.High);
   });
 
   it("read an answer again rather than guess its age when nothing gives it", () => {
-    openRefreshes();
-    // Later than any difference between the clocks that another case left behind.
-    summary.current = { serverMills: Date.now() + 24 * 60 * MINUTE };
+    openReads();
+    summary.current = { serverMills: Date.now() };
     startWithReading(undefined);
 
-    expect(keptSummary()).toBeUndefined();
-    expect(summary.refresh).toHaveBeenCalledTimes(1);
+    expect(store.keptSummary()).toBeUndefined();
+    expect(summary.read).toHaveBeenCalledTimes(1);
   });
 
   it("asks for no summary for a viewer it is off for", () => {
     startWithReading(1000, false);
 
-    expect(keptSummary()).toBeUndefined();
+    expect(store.keptSummary()).toBeUndefined();
     expect(queries.created).toBe(0);
   });
 });

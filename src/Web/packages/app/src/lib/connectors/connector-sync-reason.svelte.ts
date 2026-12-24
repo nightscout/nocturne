@@ -1,9 +1,6 @@
 import { ConnectorSyncReason } from "#lib/api/index.js";
+import { ownMessage } from "#lib/utils/own-message.js";
 
-/**
- * Read this only inside a function. A copy made while the module loads is made before the
- * translations load, and shows `[i18n-404:n]` for good.
- */
 const reasonMessages: Record<ConnectorSyncReason, string> = {
   [ConnectorSyncReason.Failed]: "The last sync failed. Try again, or check the connector settings.",
   [ConnectorSyncReason.TurnedOff]: "The connector is turned off.",
@@ -17,17 +14,17 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
   [ConnectorSyncReason.SignInFailed]:
     "Sign-in to the connector failed. Check the connector settings.",
   [ConnectorSyncReason.SignInCredentialsRefused]:
-    "The service did not accept the sign-in. Check the sign-in details in the connector settings and save them again. If they are correct, sign in on the website of the service to examine the account.",
+    "The service did not accept the sign-in. Nocturne stopped the syncs and waits for you, because more failed sign-ins can lock the account. Check the sign-in details in the connector settings and save them again. If they are correct, sign in on the website of the service to examine the account. Then start a sync.",
   [ConnectorSyncReason.SignInSecretRefused]:
-    "The service did not accept the API secret or token. Enter the correct value in the connector settings.",
+    "The service did not accept the API secret or token. Nocturne will not connect again until you act. Enter the correct value in the connector settings, or start a sync.",
   [ConnectorSyncReason.SignInAccountLocked]:
-    "The service locked the account after too many failed sign-ins. Wait, then sign in on the website of the service to unlock the account.",
+    "The service locked the account after too many failed sign-ins. Nocturne tries one more time after 35 minutes, and then waits for you. If this message stays, unlock the account on the website of the service. Then start a sync.",
   [ConnectorSyncReason.SignInReconnectRequired]:
     "The saved sign-in is not valid now. Sign in again in the connector settings.",
   [ConnectorSyncReason.SignInAccountActionRequired]:
     "The account needs your action before Nocturne can sign in. Sign in on the app or website of the service and do the steps that it shows.",
   [ConnectorSyncReason.SignInWrongServer]:
-    "The service did not accept the sign-in on the selected server. Set the server to Automatic, or check the sign-in details.",
+    "The service did not accept the sign-in on the selected server. Nocturne will not sign in again until you act. In the connector settings, set Server or Region to the one of the account, or to Automatic if you can select it. If the setting is correct, check the sign-in details. Then save the settings.",
   [ConnectorSyncReason.SignInBlocked]:
     "The service, or a firewall in front of it, blocked Nocturne. Make sure that it accepts connections from Nocturne.",
   [ConnectorSyncReason.SignInWrongAddress]:
@@ -80,6 +77,8 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "Nobody shares Twiist data with this account. In the Twiist app, share the data with this account, or use the account that already gets the data. Then sync again.",
   [ConnectorSyncReason.TwiistFollowsSeveral]:
     "This account gets Twiist data from more than one person, and Nocturne cannot choose one. Use an account that gets data only from the person whose data you want.",
+  [ConnectorSyncReason.MyLifePatientUnknown]:
+    "Nocturne does not know whose data to use from this mylife account, so it stored no data. In the connector settings, set Patient ID to the email address or the mylife patient ID of the person whose data you want.",
   [ConnectorSyncReason.GoogleHealthNotConnected]: "Connect Google Health first.",
   [ConnectorSyncReason.GoogleHealthNoClient]:
     "Google Health is not enabled on this Nocturne server.",
@@ -142,10 +141,6 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "Google Health is connected, but Nocturne could not finish the set-up. Imports continue. Check the server log if this message stays.",
 };
 
-function isSyncReason(reason: string): reason is ConnectorSyncReason {
-  return Object.hasOwn(reasonMessages, reason);
-}
-
 /**
  * The sentence for a reason the server stored, or the generic failed line for none or an unknown
  * one.
@@ -157,5 +152,5 @@ export function syncReasonText(reason: ConnectorSyncReason | string | null | und
 export function knownSyncReasonText(
   reason: ConnectorSyncReason | string | null | undefined
 ): string | undefined {
-  return reason && isSyncReason(reason) ? reasonMessages[reason] : undefined;
+  return ownMessage(reasonMessages, reason);
 }

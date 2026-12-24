@@ -64,8 +64,6 @@ public class ValidatorColumnCapTests
         ["Acknowledge"] = ["AlertExcursion"],
         ["MarkDelivered"] = ["AlertDelivery"],
         ["MarkFailed"] = ["AlertDelivery"],
-        ["DiscrepancyAnalysisDto"] = ["DiscrepancyAnalysis"],
-        ["DiscrepancyDetailDto"] = ["DiscrepancyDetail"],
         ["PlatformPolicyUpdate"] = ["PlatformPolicy"],
         ["ReinstatePeer"] = ["PeerKey"],
     };
@@ -119,7 +117,6 @@ public class ValidatorColumnCapTests
         ["AlertRulesController.TestFireDryRun"] = ComputedResult,
         ["ClockFaceDataController.PreviewClockFaceChart"] = ComputedResult,
         ["ClockFaceDataController.PreviewClockFaceData"] = ComputedResult,
-        ["CompatibilityController.TestApiComparison"] = ComputedResult,
         ["MigrationController.TestConnection"] = ComputedResult,
         ["OidcProviderAdminController.TestUnsaved"] = ComputedResult,
         ["StatisticsController.AnalyzeGlucoseData"] = ComputedResult,

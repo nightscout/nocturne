@@ -21,9 +21,7 @@
   {...restProps}
 >
   {#snippet children({ checked })}
-    <span
-      class="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center"
-    >
+    <span class="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
       {#if checked}
         <CircleIcon class="size-2 fill-current" />
       {/if}

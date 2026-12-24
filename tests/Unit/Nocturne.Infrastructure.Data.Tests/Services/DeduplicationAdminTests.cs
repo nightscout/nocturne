@@ -69,7 +69,7 @@ public class DeduplicationAdminTests : IDisposable
 
         var act = () => Admin(readContext: clamped).StartRunAsync();
 
-        await act.Should().ThrowAsync<UnauthorizedAccessException>();
+        await act.Should().ThrowAsync<DeduplicationHistoryLimitedException>();
         await using var db = _db.CreateContext();
         (await db.DedupReconcileState.AnyAsync(s => s.Run != null)).Should().BeFalse("no run is requested");
     }
@@ -85,8 +85,8 @@ public class DeduplicationAdminTests : IDisposable
         var current = () => admin.GetCurrentRunStatusAsync();
         var byId = () => admin.GetRunStatusAsync(runId);
 
-        await current.Should().ThrowAsync<UnauthorizedAccessException>().WithMessage("*history-limited*");
-        await byId.Should().ThrowAsync<UnauthorizedAccessException>().WithMessage("*history-limited*");
+        await current.Should().ThrowAsync<DeduplicationHistoryLimitedException>();
+        await byId.Should().ThrowAsync<DeduplicationHistoryLimitedException>();
     }
 
     [Fact]
@@ -99,8 +99,8 @@ public class DeduplicationAdminTests : IDisposable
         var current = () => admin.GetCurrentRunStatusAsync();
         var byId = () => admin.GetRunStatusAsync(Guid.NewGuid());
 
-        await current.Should().ThrowAsync<UnauthorizedAccessException>().WithMessage("*history-limited*");
-        await byId.Should().ThrowAsync<UnauthorizedAccessException>().WithMessage("*history-limited*");
+        await current.Should().ThrowAsync<DeduplicationHistoryLimitedException>();
+        await byId.Should().ThrowAsync<DeduplicationHistoryLimitedException>();
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public class DeduplicationAdminTests : IDisposable
         foreach (var id in new[] { live, finished, Guid.CreateVersion7() })
         {
             var act = () => clampedAdmin.CancelRunAsync(id);
-            messages.Add((await act.Should().ThrowAsync<UnauthorizedAccessException>()).Which.Message);
+            messages.Add((await act.Should().ThrowAsync<DeduplicationHistoryLimitedException>()).Which.Message);
         }
 
         messages.Distinct().Should().ContainSingle("the refusal does not depend on the id");

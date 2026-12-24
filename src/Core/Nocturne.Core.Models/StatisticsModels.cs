@@ -29,6 +29,15 @@ public class BasicGlucoseStats
     public double Max { get; set; }
 
     /// <summary>
+    /// The side of the sensor's range the lowest reading was past, so <see cref="Min"/> is a stand-in. Null for a
+    /// measurement, and for values given without their readings.
+    /// </summary>
+    public SensorRangeSide? MinOutsideSensorRange { get; set; }
+
+    /// <summary>As <see cref="MinOutsideSensorRange"/>, for the highest reading.</summary>
+    public SensorRangeSide? MaxOutsideSensorRange { get; set; }
+
+    /// <summary>
     /// Standard deviation of glucose values, rounded to one decimal place
     /// </summary>
     public double StandardDeviation { get; set; }
@@ -98,7 +107,7 @@ public class GlycemicVariability
     public double MeanAmplitudeGlycemicExcursions { get; set; }
 
     /// <summary>
-    /// Standard deviation of summated difference between current observation and previous observation; Captures short-term, within-day variability
+    /// Standard deviation of the differences between readings two hours apart; Captures short-term, within-day variability
     /// </summary>
     public double ContinuousOverlappingNetGlycemicAction { get; set; }
 
@@ -251,7 +260,20 @@ public class TimeInRangeMetrics
     /// Episodes per covered day
     /// </summary>
     public AverageDailyEpisodes AverageDailyEpisodes { get; set; } = new();
+
+    /// <summary>
+    /// How much of the covered time glucose was past what the sensor can measure. Those readings count with a stand-in
+    /// number, so a mean, GMI, A1C or spread over them is only an estimate. Null when there was none.
+    /// </summary>
+    public SensorRangeShare? OutsideSensorRange { get; set; }
 }
+
+/// <summary>
+/// The share of covered time with readings past the sensor's range (<see cref="V4.SensorRangeSide"/>).
+/// </summary>
+/// <param name="BelowPercent">Percent of the covered time the sensor showed LOW.</param>
+/// <param name="AbovePercent">Percent of the covered time the sensor showed HIGH.</param>
+public sealed record SensorRangeShare(double BelowPercent, double AbovePercent);
 
 /// <summary>
 /// Detailed statistics for each glucose range
@@ -848,9 +870,31 @@ public class PeriodStatistics
     /// </summary>
     public StatisticReliability? Reliability { get; set; }
 
-    public int EntryCount { get; set; }
+    /// <summary>Glucose readings in the period; null when <see cref="StatisticsPart.Glucose"/> is withheld.</summary>
+    public int? EntryCount { get; set; }
 
     public int? TreatmentCount { get; set; }
+
+    /// <summary>
+    /// What the caller's access left out of this period. Only the access decides it, so it does not tell
+    /// whether a part that is not shared holds data. The insulin and carb figures can be absent without
+    /// being listed here, when the period has too few readings (<see cref="HasSufficientData"/>).
+    /// </summary>
+    public List<StatisticsPart> WithheldParts { get; set; } = [];
+}
+
+/// <summary>A part of <see cref="PeriodStatistics"/> that the caller's access can leave out.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<StatisticsPart>))]
+public enum StatisticsPart
+{
+    /// <summary>The readings and every figure computed from them.</summary>
+    Glucose,
+
+    /// <summary>The insulin and carbs, and the count of treatments.</summary>
+    Treatments,
+
+    /// <summary><see cref="DataQuality.SensorWarmups"/>.</summary>
+    SensorWarmups,
 }
 
 /// <summary>
@@ -1113,7 +1157,7 @@ public static class TargetGroups
 }
 
 /// <summary>
-/// Clinical targets based on international consensus (2019 TIR Consensus, 2023 GRI)
+/// Clinical targets based on international consensus (2019 TIR Consensus)
 /// </summary>
 public class ClinicalTargets
 {
@@ -1244,8 +1288,8 @@ public class GlucoseManagementIndicator
 }
 
 /// <summary>
-/// Glycemic Risk Index (GRI) - composite risk score from 0-100
-/// Based on 2023 International Consensus
+/// Glycemia Risk Index (GRI) - composite risk score from 0-100
+/// Based on: Klonoff DC, et al. J Diabetes Sci Technol. 2023;17(5):1226
 /// Hypo component = VLow% + (0.8 × Low%), Hyper component = VHigh% + (0.5 × High%)
 /// GRI = (3.0 × Hypo) + (1.6 × Hyper)
 /// </summary>
@@ -1970,6 +2014,9 @@ public class DailyBasalBolusRatioResponse
     /// <summary>As <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>, for every day's <see cref="DailyBasalBolusRatioData.Basal"/>.</summary>
     public bool IsBasalEstimated { get; set; }
 
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleMissingHours"/>.</summary>
+    public double BasalScheduleMissingHours { get; set; }
+
     /// <summary>Why <see cref="DailyData"/> is empty; null when the tenant's timezone resolved.</summary>
     public TimeZoneUnavailableReason? TimeZoneUnavailableReason { get; set; }
 }
@@ -2244,6 +2291,9 @@ public class HourlyInsulinDeliveryResponse
 
     /// <summary>As <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>, for the basal of every hour.</summary>
     public bool IsBasalEstimated { get; set; }
+
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleMissingHours"/>.</summary>
+    public double BasalScheduleMissingHours { get; set; }
 
     /// <summary>Why <see cref="Hours"/> is empty; null when the tenant's timezone resolved.</summary>
     public TimeZoneUnavailableReason? TimeZoneUnavailableReason { get; set; }

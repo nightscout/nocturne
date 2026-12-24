@@ -29,6 +29,7 @@ internal sealed class AlertReplayService(
     ITenantAccessor tenantAccessor,
     IOptions<AlertEvaluationOptions> evaluationOptions,
     IAlertReplayEngine replayEngine,
+    IRuleScopeClassifier scopeClassifier,
     ImportedHistory importedHistory,
     TimeProvider timeProvider)
     : IAlertReplayService
@@ -218,9 +219,11 @@ internal sealed class AlertReplayService(
         };
     }
 
-    /// <summary>The ticks of one replay window, each enriched as of its own instant.</summary>
-    /// <param name="FactPoints">Empty unless the fact timelines were asked for.</param>
-    /// <param name="HasReadings">Whether any tick had a glucose reading at or before it.</param>
+    /// <summary>
+    /// The ticks of one replay window, each enriched as of its own instant. <paramref name="FactPoints"/> is empty unless
+    /// the fact timelines were asked for, and <paramref name="HasReadings"/> says whether any tick had a glucose reading at
+    /// or before it.
+    /// </summary>
     private sealed record TickSeries(
         IReadOnlyList<AlertReplayTick> Ticks,
         Dictionary<string, List<FactSnapshotPoint>> FactPoints,
@@ -260,7 +263,10 @@ internal sealed class AlertReplayService(
             Live(reading) && reading.CreatedAt > reading.Timestamp ? reading.CreatedAt : reading.Timestamp;
     }
 
-    /// <param name="readsSeries">Whether a rule reads the recent readings, which each tick then carries.</param>
+    /// <summary>
+    /// The ticks of the window. <paramref name="readsSeries"/> says whether a rule reads the recent readings, which each tick
+    /// then carries.
+    /// </summary>
     private async Task<TickSeries> BuildTicksAsync(
         IReadOnlyList<AlertRuleSnapshot> rules,
         DateTime windowStart,
@@ -352,6 +358,7 @@ internal sealed class AlertReplayService(
             var baseContext = new SensorContext
             {
                 LatestValue = valueless ? null : current?.Mgdl.ToDecimal(),
+                LatestOutsideSensorRange = valueless ? null : current?.OutsideSensorRange,
                 LatestTimestamp = current?.Timestamp,
                 LatestReceivedAt = current is not null && arrivals.Live(current) ? current.CreatedAt : null,
                 TrendRate = valueless ? null : trend.Rate,
@@ -800,7 +807,8 @@ internal sealed class AlertReplayService(
     /// The override as a snapshot, with a synthesised id when it has none so any
     /// <c>alert_state</c> references the editor seeded resolve against it. Without its own
     /// <c>on_unknown</c> or glucose freshness bound it takes the stored rule's, disabled or not, so
-    /// a replay reads an unknown root and a stale reading as the live engine does.
+    /// a replay reads an unknown root and a stale reading as the live engine does. Its scope class is that
+    /// of the condition it carries, as a save computes it, since the stored one is of the saved condition.
     /// </summary>
     private async Task<AlertRuleSnapshot> OverrideSnapshotAsync(
         ReplayRuleOverride ruleOverride, Guid tenantId, CancellationToken ct)
@@ -821,6 +829,7 @@ internal sealed class AlertReplayService(
             AutoResolveEnabled: ruleOverride.AutoResolveEnabled,
             AutoResolveParams: ruleOverride.AutoResolveParams,
             AllowThroughDnd: ruleOverride.AllowThroughDnd,
+            ScopeClass: scopeClassifier.Classify(ruleOverride.ConditionType, ruleOverride.ConditionParams),
             OnUnknown: ruleOverride.OnUnknown ?? stored?.OnUnknown ?? AlertRuleOnUnknown.Hold,
             GlucoseFreshnessMinutes: ruleOverride.GlucoseFreshnessMinutes ?? stored?.GlucoseFreshnessMinutes);
     }

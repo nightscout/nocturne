@@ -5,9 +5,11 @@ using System.Text.Json.Serialization;
 namespace Nocturne.Core.Models;
 
 /// <summary>
-/// A notice from a sender outside Nocturne, for the notification tray of a tenant's members. Plain
-/// text only, with no buttons but its link and dismiss. It is shown as information, with no banner,
-/// no push and no sound, unless the operator sends it as a reminder (<see cref="Urgency"/>).
+/// A notice from a sender outside Nocturne, for the notification tray of a tenant's members. Its title,
+/// body and link label are each one text, or a text for each language code: a member gets the text of
+/// the language they set, else the English one, else the first. Plain text only, with no buttons but its
+/// link and dismiss. It is shown as information, with no banner, no push and no sound, unless
+/// the operator sends it as a reminder (<see cref="Urgency"/>).
 /// </summary>
 public class ExternalNotificationRequest
 {
@@ -25,13 +27,13 @@ public class ExternalNotificationRequest
     [Required]
     public string Key { get; set; } = string.Empty;
 
-    /// <summary>The heading, at most 120 characters.</summary>
+    /// <summary>The heading, at most 120 characters in each language: a string, or an object with a string for each language code.</summary>
     [Required]
-    public string Title { get; set; } = string.Empty;
+    public LocalizedText Title { get; set; } = string.Empty;
 
-    /// <summary>The text under the heading, at most 500 characters.</summary>
+    /// <summary>The text under the heading, at most 500 characters in each language: a string, or an object with a string for each language code.</summary>
     [Required]
-    public string Body { get; set; } = string.Empty;
+    public LocalizedText Body { get; set; } = string.Empty;
 
     /// <summary>An https link the notice offers, which opens in a new tab.</summary>
     public ExternalNotificationLink? Link { get; set; }
@@ -52,9 +54,9 @@ public class ExternalNotificationRequest
 /// <summary>The link an external notice offers.</summary>
 public class ExternalNotificationLink
 {
-    /// <summary>The button text, at most 40 characters.</summary>
+    /// <summary>The button text, at most 40 characters in each language: a string, or an object with a string for each language code.</summary>
     [Required]
-    public string Label { get; set; } = string.Empty;
+    public LocalizedText Label { get; set; } = string.Empty;
 
     /// <summary>
     /// An absolute https URL on a domain the sender may link to: for the operator, a domain of

@@ -48,7 +48,7 @@ internal sealed partial class LoopAnalysisService
         var bolusTask = bolusRepository.GetAsync(lookbackUtc, treatmentsEndUtc, null, null, int.MaxValue, descending: false, ct: ct);
         var tempBasalTask = tempBasalRepository.GetDeliveriesAsync(lookbackUtc, treatmentsEndUtc, null, ct);
         var carbTask = carbIntakeRepository.GetAsync(lookbackUtc, treatmentsEndUtc, null, null, int.MaxValue, descending: false, ct: ct);
-        var spanTask = stateSpanRepository.GetByCategories(MaskCategories, fromUtc, readingsEndUtc, ct);
+        var spanTask = stateSpanRepository.GetByCategories(ReadableMaskCategories(filter), fromUtc, readingsEndUtc, ct);
         var deviceTask = patientDeviceRepository.GetByDateRangeAsync(fromUtc, toUtc, ct);
         var marksTask = exerciseTime.MarksAsync(ct);
         await Task.WhenAll(predictionTask, evidenceTask, glucoseTask, bolusTask, tempBasalTask, carbTask, spanTask, deviceTask, marksTask);

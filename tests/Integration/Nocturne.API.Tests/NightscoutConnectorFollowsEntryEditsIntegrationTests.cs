@@ -190,6 +190,49 @@ public class NightscoutConnectorFollowsEntryEditsIntegrationTests(ApiIntegration
         after.Timestamp.Should().BeCloseTo(moved.UtcDateTime, TimeSpan.FromMilliseconds(1));
     }
 
+    /// <summary>
+    /// A corrected clock moves more readings than a sync may delete. This source finds an entry by one id at a time, so
+    /// the oldest ten move first and the next full check goes on with the rest.
+    /// </summary>
+    [Fact]
+    public async Task Many_entries_moved_out_of_the_window_keep_their_rows_and_take_their_new_time_over_two_syncs()
+    {
+        var times = Enumerable.Range(0, 12).ToDictionary(_ => MongoObjectId.NewObjectId(), i => _old.AddMinutes(5 * (i + 1)));
+        foreach (var (id, at) in times)
+            _upstream.Add(id, at, Sgv(120));
+        await ImportOldReadingAsync();
+        var before = new Dictionary<string, Guid>();
+        foreach (var id in times.Keys)
+            before[id] = (await StoredRowsAsync("sgv", id)).Should().ContainSingle().Which.Id;
+
+        foreach (var (id, at) in times)
+        {
+            var moved = at.AddDays(-8);
+            _upstream.Edit(id, e =>
+            {
+                e["date"] = moved.ToUnixTimeMilliseconds();
+                e["dateString"] = moved.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+            });
+        }
+
+        foreach (var expected in new[] { 10, 12 })
+        {
+            _state.Resume.Remove(FullReconcileKey);
+            await CatchUpAsync();
+
+            var atNewTime = 0;
+            foreach (var (id, at) in times)
+            {
+                var row = (await StoredRowsAsync("sgv", id)).Should().ContainSingle().Which;
+                row.Id.Should().Be(before[id]);
+                if (row.Timestamp < at.UtcDateTime.AddDays(-1))
+                    atNewTime++;
+            }
+
+            atNewTime.Should().Be(expected);
+        }
+    }
+
     private async Task<List<(Guid Id, DateTime Timestamp)>> StoredRowsAsync(string type, string legacyId)
     {
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);

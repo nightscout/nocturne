@@ -2,7 +2,10 @@
 const MEALS = '[data-slot="card"]:has(table)';
 
 export default {
-  intro: { title: "Food and meals", line: "Your pump knows the carbs. Nocturne can know the food." },
+  intro: {
+    title: "Food and meals",
+    line: "Your pump knows the carbs. Nocturne can know the food.",
+  },
   scenes: [
     {
       selector: MEALS,

@@ -41,6 +41,14 @@ describe("RecentEntriesCard", () => {
     expect(page.getByRole("status", { name: "Loading" }).elements()).toHaveLength(0);
   });
 
+  it("says the readings are not available, not that there are none, when they are not shared", async () => {
+    await render(Harness, { refused: true });
+
+    await expect.element(page.getByText("Not available with your access")).toBeVisible();
+    expect(page.getByText("No recent entries").elements()).toHaveLength(0);
+    expect(page.getByRole("status").elements()).toHaveLength(0);
+  });
+
   it("shows the empty state when the readings loaded with none", async () => {
     await render(Harness, {});
 
@@ -65,9 +73,17 @@ describe("RecentEntriesCard", () => {
           sgv: 401,
           delta: 0,
           mills: Date.now(),
+          direction: "Flat",
           outsideSensorRange: "Above",
         },
-        { _id: "b", type: "sgv", sgv: 401, delta: 7, mills: Date.now() - 300_000 },
+        {
+          _id: "b",
+          type: "sgv",
+          sgv: 401,
+          delta: 7,
+          direction: "Flat",
+          mills: Date.now() - 300_000,
+        },
       ],
     });
 
@@ -75,6 +91,8 @@ describe("RecentEntriesCard", () => {
     await expect.element(rows.nth(1)).toMatchTextContent("HIGH");
     await expect.element(rows.nth(1)).not.toMatchTextContent(/401|mg\/dL/);
     await expect.element(rows.nth(2)).toMatchTextContent(/401\s+mg\/dL/);
+    expect(rows.nth(1).element().querySelector("svg")).toBeNull();
+    expect(rows.nth(2).element().querySelector("svg")).not.toBeNull();
     // No change to or from it, whatever the uploader sent.
     await expect.element(rows.nth(0)).toMatchTextContent("—");
     await expect.element(rows.nth(1)).toMatchTextContent("—");

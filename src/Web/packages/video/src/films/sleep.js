@@ -1,13 +1,22 @@
 /** Figures quoted here come from src/fixtures/sleep.json; re-capturing means re-reading them. */
 export default {
-  intro: { title: "Sleep & Overnight", line: "Your sleep, and what your glucose does while you sleep." },
+  intro: {
+    title: "Sleep & Overnight",
+    line: "Your sleep, and what your glucose does while you sleep.",
+  },
   scenes: [
     {
       selector: 'div[data-slot="card"]:has(dl) + div[data-slot="card"]:has(dl)',
       heading: "Your glucose overnight",
       beats: [
-        { element: "dl > div:nth-child(1)", note: "Overnight, your glucose is in range 89% of the time." },
-        { element: "dl > div:nth-child(2)", note: "Before you wake, it rises by 22 mg/dL on average." },
+        {
+          element: "dl > div:nth-child(1)",
+          note: "Overnight, your glucose is in range 89% of the time.",
+        },
+        {
+          element: "dl > div:nth-child(2)",
+          note: "Before you wake, it rises by 22 mg/dL on average.",
+        },
       ],
     },
     {
@@ -47,7 +56,10 @@ export default {
       card: "Sleep composition",
       heading: "Sleep stages, night by night",
       beats: [
-        { at: [0.916, 0.5], note: "On Monday, Dec 21, you slept 7h 55m. 2h 31m of it was deep sleep." },
+        {
+          at: [0.916, 0.5],
+          note: "On Monday, Dec 21, you slept 7h 55m. 2h 31m of it was deep sleep.",
+        },
         {
           element: "div.space-y-4 > div:first-child",
           note: "31% of your sleep is deep. That is above the typical range for adults aged 18 to 39.",

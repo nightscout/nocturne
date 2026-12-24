@@ -45,9 +45,10 @@ public interface IExternalNotificationLedger
     Task<bool> MarkWithdrawnAsync(Guid entryId, DateTime now, CancellationToken ct);
 }
 
-/// <summary>One member's row of a key.</summary>
-/// <param name="IsNew">Whether this claim recorded it.</param>
-/// <param name="IsMuted">Whether the notice was held back because the member had muted the sender.</param>
+/// <summary>
+/// One member's row of a key; <paramref name="IsNew"/> says whether this claim recorded it, and
+/// <paramref name="IsMuted"/> whether the notice was held back because the member had muted the sender.
+/// </summary>
 public sealed record ExternalNotificationEntry(
     Guid Id,
     Guid SubjectId,

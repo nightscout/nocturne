@@ -21,6 +21,7 @@ public class InAppNotificationService : IInAppNotificationService
     private readonly ISignalRBroadcastService _broadcastService;
     private readonly INotificationTemplateRegistry _templateRegistry;
     private readonly INotificationBell _bell;
+    private readonly DeviceNotificationText _deviceText;
     private readonly NotificationActionHandlerTable _actionHandlers;
     private readonly ILogger<InAppNotificationService> _logger;
 
@@ -38,6 +39,7 @@ public class InAppNotificationService : IInAppNotificationService
     /// <param name="broadcastService">The SignalR broadcast service</param>
     /// <param name="templateRegistry">The notification template registry for type defaults</param>
     /// <param name="bell">Which types each recipient's bell shows</param>
+    /// <param name="deviceText">The text of a notification mirrored to a device</param>
     /// <param name="actionHandlers">Registered notification action handlers</param>
     /// <param name="logger">The logger</param>
     public InAppNotificationService(
@@ -45,6 +47,7 @@ public class InAppNotificationService : IInAppNotificationService
         ISignalRBroadcastService broadcastService,
         INotificationTemplateRegistry templateRegistry,
         INotificationBell bell,
+        DeviceNotificationText deviceText,
         NotificationActionHandlerTable actionHandlers,
         ILogger<InAppNotificationService> logger
     )
@@ -53,6 +56,7 @@ public class InAppNotificationService : IInAppNotificationService
         _broadcastService = broadcastService;
         _templateRegistry = templateRegistry;
         _bell = bell;
+        _deviceText = deviceText;
         _actionHandlers = actionHandlers;
         _logger = logger;
     }
@@ -199,10 +203,11 @@ public class InAppNotificationService : IInAppNotificationService
 
         await _broadcastService.BroadcastNotificationCreatedAsync(userId, dto);
 
-        if (DeviceNotificationMirror.Qualifies(dto, _templateRegistry.GetTemplate(type)?.MirroredToDevices ?? true))
+        var onDevice = await _deviceText.WordAsync(dto, cancellationToken);
+        if (DeviceNotificationMirror.Qualifies(onDevice, _templateRegistry.GetTemplate(type)?.MirroredToDevices ?? true))
         {
             await _broadcastService.BroadcastDeviceNotificationAsync(
-                new DeviceNotificationMirror { UserId = userId, Notification = dto });
+                new DeviceNotificationMirror { UserId = userId, Notification = onDevice });
         }
 
         return dto;

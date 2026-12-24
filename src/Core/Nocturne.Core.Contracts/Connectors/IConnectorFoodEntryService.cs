@@ -2,7 +2,7 @@ using Nocturne.Core.Models;
 
 namespace Nocturne.Core.Contracts.Connectors;
 
-/// <seealso cref="IMealMatchingService"/>
+/// <seealso cref="Treatments.IMealMatchingService"/>
 /// <seealso cref="IConnectorFoodEntryRepository"/>
 public interface IConnectorFoodEntryService
 {
@@ -16,6 +16,7 @@ public interface IConnectorFoodEntryService
     /// attribute them to; the entries still import, without suggestions.
     /// </param>
     /// <param name="imports">The food entry imports to process</param>
+    /// <param name="cancellationToken">Stops the import.</param>
     Task<IReadOnlyList<ConnectorFoodEntry>> ImportAsync(
         string? userId,
         IEnumerable<ConnectorFoodEntryImport> imports,
@@ -55,6 +56,7 @@ public interface IConnectorFoodEntryService
     /// <param name="from">Start of the window to reconcile, inclusive</param>
     /// <param name="to">End of the window to reconcile, inclusive</param>
     /// <param name="presentExternalEntryIds">Every external entry id the source still reports</param>
+    /// <param name="cancellationToken">Stops the write.</param>
     /// <returns>The number of entries marked deleted</returns>
     Task<int> MarkMissingAsDeletedAsync(
         string? userId,

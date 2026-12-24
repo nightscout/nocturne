@@ -254,17 +254,6 @@ public class RecordHeaderRulesTests
         { typeof(MarkDeliveredRequestValidator), "PlatformMessageId", 256 },
         { typeof(MarkDeliveredRequestValidator), "PlatformThreadId", 256 },
         { typeof(MarkFailedRequestValidator), "PlatformMessageId", 256 },
-        { typeof(DiscrepancyAnalysisDtoValidator), "TraceId", 128 },
-        { typeof(DiscrepancyAnalysisDtoValidator), "RequestMethod", 10 },
-        { typeof(DiscrepancyAnalysisDtoValidator), "RequestPath", 2048 },
-        { typeof(DiscrepancyAnalysisDtoValidator), "Summary", 1000 },
-        { typeof(DiscrepancyAnalysisDtoValidator), "SelectedResponseTarget", 50 },
-        { typeof(DiscrepancyAnalysisDtoValidator), "SelectionReason", 500 },
-        { typeof(DiscrepancyAnalysisDtoValidator), "ErrorMessage", 2000 },
-        { typeof(DiscrepancyDetailDtoValidator), "Field", 500 },
-        { typeof(DiscrepancyDetailDtoValidator), "NightscoutValue", 2000 },
-        { typeof(DiscrepancyDetailDtoValidator), "NocturneValue", 2000 },
-        { typeof(DiscrepancyDetailDtoValidator), "Description", 1000 },
     };
 
     [Theory]

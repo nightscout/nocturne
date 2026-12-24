@@ -87,6 +87,7 @@ internal sealed class CanonicalAlertEvaluator : ICanonicalAlertEvaluator
     internal static SensorContext ContextFor(SensorGlucose latest, ReadingTrend trend) => new()
     {
         LatestValue = latest.Mgdl.ToDecimal(),
+        LatestOutsideSensorRange = latest.OutsideSensorRange,
         LatestTimestamp = latest.Timestamp,
         LatestReceivedAt = latest.CreatedAt,
         TrendRate = trend.Rate,
@@ -123,6 +124,7 @@ internal sealed class CanonicalAlertEvaluator : ICanonicalAlertEvaluator
     /// The sweep's auto-resolve pass carries no glucose facts on purpose and builds its own, and replay
     /// fills one per tick from the readings it walks.
     /// </remarks>
+    /// <param name="last">What the newest selectable reading gives (<see cref="AlertReadings.UsableAsync"/>).</param>
     /// <param name="trendOf">Reads a reading's trend; asked only for a reading whose value the context carries.</param>
     /// <param name="freshAt">
     /// The instant at which the value must be <see cref="AlertReadings.Fresh"/>, for a context that says

@@ -240,8 +240,10 @@ public interface IOAuthGrantRepository
     Task<int> RevokeAsync(IReadOnlyCollection<Guid> grantIds, DateTime now, CancellationToken ct);
 }
 
-/// <summary>A direct grant that authenticated, with its subject's membership of the tenant.</summary>
-/// <param name="Membership">Null when the subject holds no membership there.</param>
+/// <summary>
+/// A direct grant that authenticated, with its subject's membership of the tenant, null when the
+/// subject holds none there.
+/// </summary>
 public sealed record AuthenticatedDirectGrant(DirectGrantCredential Grant, DirectGrantMembership? Membership);
 
 /// <summary>A membership as read beside the grant it bounds.</summary>

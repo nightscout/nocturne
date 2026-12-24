@@ -12,14 +12,15 @@ using static Nocturne.Infrastructure.Data.Services.Deduplication.LinkedRecordTyp
 namespace Nocturne.Infrastructure.Data.Services.Deduplication;
 
 /// <summary>
-/// Keeps the current tenant's duplicate groups right after insert-time linking: merges the groups it
-/// left apart, moves misplaced state span primaries, prunes groups that never gained a second record,
+/// Keeps the current tenant's duplicate groups right after insert-time linking: links the records it
+/// missed (<see cref="MissedLinks"/>), merges the groups it left apart, moves misplaced state span primaries, prunes groups that never gained a second record,
 /// and audits the stored duplicate flags against the links. A reconcile batch and an audit announce the
 /// types whose shown copy they changed once their changes commit (<see cref="RepickAnnouncement"/>), and a merge
 /// or a re-pick of device events tells the trackers (<see cref="TrackerRepicks"/>).
 /// </summary>
 public sealed class DuplicateReconciler(
     INocturneDbContextFactory contexts,
+    IDuplicateLinker linker,
     ILogger<DuplicateReconciler> logger,
     IRecordChangePublisher? changes = null,
     IDeviceEventReactor? reactor = null)
@@ -1067,6 +1068,16 @@ public sealed class DuplicateReconciler(
         await SetCursorAsync(db, new ReconcileCursor(last.SysCreatedAt, last.Id), ct);
 
         return new ReconciledBatch(merged, batch.Count < batchSize, repicked, outranked);
+    }
+
+    /// <inheritdoc />
+    /// <remarks><see cref="MissedLinks"/> says how.</remarks>
+    public Task<MissedLinksResult> LinkMissedAsync(
+        DateTimeOffset? checkedThrough, int batchSize, int maxBatches, CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        return new MissedLinks(contexts, linker, logger, changes, reactor)
+            .RunAsync(checkedThrough?.UtcDateTime, now, now - CommitVisibilityLag, batchSize, maxBatches, cancellationToken);
     }
 
     /// <summary>

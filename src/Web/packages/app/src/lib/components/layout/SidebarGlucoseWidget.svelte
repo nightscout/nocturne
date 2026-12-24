@@ -4,7 +4,7 @@
   import { GLUCOSE_WINDOW_HOURS } from "#lib/stores/initial-reads.js";
   import { formatGlucoseDelta } from "#lib/utils/formatting.js";
   import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
-  import { deltaColorClass } from "@nocturne/ui/glucose";
+  import { deltaColorClass, shownDirection } from "@nocturne/ui/glucose";
   import {
     chartLineColor,
     chartLineColorMode,
@@ -65,7 +65,7 @@
 
   // Trend metadata
   const bgDelta = $derived(glucose.bgDelta);
-  const direction = $derived(glucose.direction);
+  const direction = $derived(shownDirection(glucose.direction, glucose.outsideSensorRange));
   const timeSinceReading = $derived(realtimeStore?.timeSinceReading ?? "");
   const displayDelta = $derived(formatGlucoseDelta(bgDelta, units));
   const hasData = $derived(value !== null);
@@ -78,6 +78,7 @@
       {#if !hasData && !isLoading}
         <GlucoseUnavailable
           class="sr-only"
+          refused={glucose.readRefused}
           failed={glucose.readFailed}
           empty="No glucose reading"
         />
@@ -94,7 +95,9 @@
       {#if hasData && !isStale}
         <div class="flex flex-col items-center gap-0.5">
           <div class="flex items-center gap-0.5 {deltaColorClass(direction)}">
-            <TrendArrow {direction} size={16} />
+            {#if direction !== null}
+              <TrendArrow {direction} size={16} />
+            {/if}
             {#if bgDelta !== null}
               <span class="text-sm font-medium">{displayDelta}</span>
             {/if}
@@ -135,7 +138,12 @@
 <!-- Collapsed state: BG + small arrow + delta -->
 <div class="first-reading hidden group-data-[collapsible=icon]:flex flex-col items-center gap-0.5">
   {#if !hasData && !isLoading}
-    <GlucoseUnavailable class="sr-only" failed={glucose.readFailed} empty="No glucose reading" />
+    <GlucoseUnavailable
+      class="sr-only"
+      refused={glucose.readRefused}
+      failed={glucose.readFailed}
+      empty="No glucose reading"
+    />
   {/if}
   <GlucoseValueIndicator
     displayValue={displayBG}
@@ -148,7 +156,9 @@
   />
   {#if hasData && !isStale}
     <div class="flex items-center gap-0.5 {deltaColorClass(direction)}">
-      <TrendArrow {direction} size={12} />
+      {#if direction !== null}
+        <TrendArrow {direction} size={12} />
+      {/if}
       {#if bgDelta !== null}
         <span class="text-2xs font-medium">{displayDelta}</span>
       {/if}

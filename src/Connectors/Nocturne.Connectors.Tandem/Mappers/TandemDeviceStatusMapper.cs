@@ -31,7 +31,7 @@ public sealed class TandemDeviceStatusMapper(ILogger logger, TandemPumpClock clo
 
         var (utc, utcOffset) = _clock.Resolve(latest);
         var batteryPercent = BatteryChargePercent(latest);
-        var voltage = (latest.Num("batteryLipoMilliVolts") ?? 0) / 1000.0;
+        var voltage = latest.Num("batteryLipoMilliVolts") is { } milliVolts and > 0 ? milliVolts / 1000.0 : (double?)null;
 
         var status = new DeviceStatus
         {
@@ -47,11 +47,13 @@ public sealed class TandemDeviceStatusMapper(ILogger logger, TandemPumpClock clo
             {
                 Manufacturer = "Tandem",
                 Clock = IsoTimestamp.Format(utc),
-                Battery = new PumpBattery
-                {
-                    Percent = (int)Math.Round(100 * batteryPercent),
-                    Voltage = voltage,
-                },
+                Battery = batteryPercent is null && voltage is null
+                    ? null
+                    : new PumpBattery
+                    {
+                        Percent = batteryPercent is { } charge ? (int)Math.Round(100 * charge) : null,
+                        Voltage = voltage,
+                    },
                 Iob = new PumpIob { Iob = latest.Num("iob") },
             },
         };
@@ -68,12 +70,12 @@ public sealed class TandemDeviceStatusMapper(ILogger logger, TandemPumpClock clo
 
     /// <summary>
     /// Battery charge percent from the MSB/LSB raw fields:
-    /// (256·(MSB−14) + LSB) / (3·256). Ported verbatim from tconnectsync's transform.
+    /// (256·(MSB−14) + LSB) / (3·256). Ported from tconnectsync's transform.
+    /// Null when a byte is missing, and for a charge below 0, which bytes the pump did not fill read as.
     /// </summary>
-    private static double BatteryChargePercent(TandemPumpEvent ev)
-    {
-        var msb = ev.Raw("batteryChargePercentMSBRaw") ?? 0;
-        var lsb = ev.Raw("batteryChargePercentLSBRaw") ?? 0;
-        return (256.0 * (msb - 14) + lsb) / (3.0 * 256);
-    }
+    private static double? BatteryChargePercent(TandemPumpEvent ev) =>
+        ev.Raw("batteryChargePercentMSBRaw") is { } msb && ev.Raw("batteryChargePercentLSBRaw") is { } lsb
+        && (256.0 * (msb - 14) + lsb) / (3.0 * 256) is var charge and >= 0
+            ? charge
+            : null;
 }

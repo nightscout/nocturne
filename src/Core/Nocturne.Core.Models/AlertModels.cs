@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Alerts.Conditions;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models;
 
@@ -17,6 +18,12 @@ public record SensorContext
     /// </summary>
     [ReplayFact("latest_glucose", Scope.GlucoseRead, decimals: 0)]
     public required decimal? LatestValue { get; init; }
+
+    /// <summary>
+    /// The side of the sensor's range the most recent reading was past, so <see cref="LatestValue"/> is a stand-in.
+    /// The value conditions still compare the stand-in, so a low or high rule fires on it.
+    /// </summary>
+    public SensorRangeSide? LatestOutsideSensorRange { get; init; }
 
     /// <summary>
     /// Timestamp of the most recent glucose reading.
@@ -339,6 +346,15 @@ public record SensorContext
     /// <c>State</c> covers every state of its category.
     /// </summary>
     public IReadOnlySet<(StateSpanCategory Category, string? State)> ActiveStateSpansUnknown { get; init; }
+        = new HashSet<(StateSpanCategory, string?)>();
+
+    /// <summary>
+    /// The keys with no entry in <see cref="ActiveStateSpans"/> because an open span is past its
+    /// <see cref="StateSpanLongestRun"/>, so it is not known whether it still runs. A leaf reads such a key as
+    /// unknown. Unlike an entry of <see cref="ActiveStateSpansUnknown"/>, one covers its own key only, and
+    /// deciding again would not answer it, so it is not among <see cref="HasUnreadFacts"/>.
+    /// </summary>
+    public IReadOnlySet<(StateSpanCategory Category, string? State)> OverrunStateSpans { get; init; }
         = new HashSet<(StateSpanCategory, string?)>();
 
     /// <summary>
@@ -1171,6 +1187,13 @@ public record AlertPayload
 
     /// <summary>Current glucose value in mg/dL at the time of the alert.</summary>
     public required decimal? GlucoseValue { get; init; }
+
+    /// <summary>
+    /// Set when glucose was past what the sensor can measure: <see cref="GlucoseValue"/> is then a stand-in, and a
+    /// message says LOW or HIGH in its place. Absent otherwise.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public SensorRangeSide? OutsideSensorRange { get; init; }
 
     /// <summary>Glucose trend direction string (e.g., "Flat", "SingleUp").</summary>
     public required string? Trend { get; init; }

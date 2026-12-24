@@ -22,9 +22,7 @@
   let alwaysOnTop = $state(preferences.floatAlwaysOnTop);
 
   const src = $derived(
-    serverUrl && preferences.clockId
-      ? `${serverUrl}/clock/${preferences.clockId}?embed=1`
-      : null,
+    serverUrl && preferences.clockId ? `${serverUrl}/clock/${preferences.clockId}?embed=1` : null
   );
 
   onMount(async () => {
@@ -85,12 +83,7 @@
   {/if}
 
   <!-- Drag anywhere to move; double-click anywhere to close. -->
-  <div
-    class="absolute inset-0"
-    data-tauri-drag-region
-    ondblclick={close}
-    role="presentation"
-  ></div>
+  <div class="absolute inset-0" data-tauri-drag-region ondblclick={close} role="presentation"></div>
 
   <!-- Controls, revealed on hover, stacked above the drag overlay so they stay clickable. While
        hidden they're click-through, leaving the corner draggable. -->

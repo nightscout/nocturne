@@ -1,7 +1,12 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { GlycemicVariabilityStatus, TimeZoneUnavailableReason } from "#lib/api/index.js";
+import {
+  GlycemicVariabilityStatus,
+  SensorRangeSide,
+  StatisticsPart,
+  TimeZoneUnavailableReason,
+} from "#lib/api/index.js";
 import { deferredQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 import { page as pageState } from "$app/state";
 import { reactiveFields } from "#lib/test-stubs/reactive-fields.svelte.js";
@@ -319,6 +324,36 @@ describe("stat widgets", () => {
     await expect.element(page.getByText("288 readings")).toBeVisible();
   });
 
+  it("Last 24h summary shows LOW and HIGH, and that its figures are estimates, for readings past the sensor's range", async () => {
+    await page.viewport(1440, 900);
+    await render(DailySummaryWidget);
+    const analytics = stats.lastDay!.analytics!;
+    statistics.resolve({
+      ...stats,
+      lastDay: {
+        ...stats.lastDay,
+        analytics: {
+          ...analytics,
+          basicStats: {
+            ...analytics.basicStats,
+            minOutsideSensorRange: SensorRangeSide.Below,
+            maxOutsideSensorRange: SensorRangeSide.Above,
+          },
+          timeInRange: {
+            ...analytics.timeInRange,
+            outsideSensorRange: { belowPercent: 1, abovePercent: 4 },
+          },
+        },
+      },
+    });
+
+    await expect.element(page.getByText("↓ LOW", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("↑ HIGH", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByTestId("sensor-range-note"))
+      .toMatchTextContent("LOW for 1.0% and HIGH for 4.0% of the time");
+  });
+
   it.each([
     [GlycemicVariabilityStatus.Stable, 30, "Stable (30% CV)"],
     [GlycemicVariabilityStatus.Moderate, 40, "Moderate (40% CV)"],
@@ -389,6 +424,64 @@ describe("stat widgets", () => {
 
     await expect.element(page.getByText("Not available with your access")).toBeVisible();
     expect(page.getByRole("status").elements()).toHaveLength(0);
+  });
+
+  describe("for a viewer whose access leaves a part out", () => {
+    const REFUSED = "Not available with your access";
+    const withheld = (...withheldParts: StatisticsPart[]) => ({
+      lastDay: { withheldParts },
+      last90Days: { withheldParts },
+    });
+
+    it.each([
+      ["Time in range", TirChartWidget, StatisticsPart.Glucose],
+      ["Total daily dose", TddWidget, StatisticsPart.Treatments],
+      ["Last 24h summary", DailySummaryWidget, StatisticsPart.Glucose],
+    ])("%s says so, not that there is no data", async (_name, Widget, part) => {
+      await render(Widget);
+      statistics.resolve(withheld(part));
+
+      await expect.element(page.getByText(REFUSED, { exact: true })).toBeVisible();
+      expect(page.getByText(/No (data|insulin)/).elements()).toHaveLength(0);
+      expect(page.getByRole("status").elements()).toHaveLength(0);
+    });
+
+    it.each([
+      ["Time in range", TirChartWidget, StatisticsPart.Treatments, "in range"],
+      ["Total daily dose", TddWidget, StatisticsPart.Glucose, "40.0"],
+    ])(
+      "%s shows its figures when only another part is left out",
+      async (_n, Widget, part, text) => {
+        await render(Widget);
+        statistics.resolve({ lastDay: { ...stats.lastDay, withheldParts: [part] } });
+
+        await expect.element(page.getByText(text, { exact: true })).toBeVisible();
+        expect(page.getByText(REFUSED).elements()).toHaveLength(0);
+      }
+    );
+  });
+
+  it("Total daily dose does not say there is no data when there are too few readings to calculate it", async () => {
+    await render(TddWidget);
+    statistics.resolve({ lastDay: { hasSufficientData: false, treatmentCount: 0 } });
+
+    await expect.element(page.getByText(/too few glucose readings/)).toBeVisible();
+    expect(page.getByText(/No data/).elements()).toHaveLength(0);
+  });
+
+  it("Time in range shows 0% when there are readings and none is in range", async () => {
+    await render(TirChartWidget);
+    statistics.resolve({
+      lastDay: {
+        entryCount: 288,
+        analytics: {
+          timeInRange: { percentages: { veryLow: 0, low: 0, target: 0, high: 20, veryHigh: 80 } },
+        },
+      },
+    });
+
+    await expect.element(page.getByText("in range", { exact: true })).toBeVisible();
+    expect(page.getByText("No data available").elements()).toHaveLength(0);
   });
 
   it.each([

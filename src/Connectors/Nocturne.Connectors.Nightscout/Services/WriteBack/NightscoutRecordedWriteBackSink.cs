@@ -38,6 +38,11 @@ public abstract class NightscoutRecordedWriteBackSink<T>(
     private readonly Dictionary<T, List<List<string>>> _replaced = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<T, List<string>> _stillHeld = new(ReferenceEqualityComparer.Instance);
 
+    private readonly HashSet<T> _edits = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>Whether <paramref name="item"/> goes as an edit, whose document may take fields from the one it replaces.</summary>
+    protected bool IsEdit(T item) => _edits.Contains(item);
+
     /// <summary>The stored records <paramref name="item"/> goes upstream as, each with its documents.</summary>
     protected abstract IEnumerable<WriteBackSentRecord> SentRecords(T item);
 
@@ -111,6 +116,7 @@ public abstract class NightscoutRecordedWriteBackSink<T>(
     protected sealed override async Task<bool> SendUpdatedAsync(
         NightscoutConnectorConfiguration config, T item, CancellationToken ct)
     {
+        _edits.Add(item);
         await sends.RecordSendingAsync([.. SentRecords(item)], ct);
         if (await SendEditAsync(config, item, ct))
             return true;
