@@ -215,7 +215,7 @@ public class DecomposerBasePullPlanTests
             BeforeAdoption = r =>
             {
                 r.Take(Prefix);
-                r.Sent = "sent anew";
+                r.Sent = "resent";
             },
         };
 
