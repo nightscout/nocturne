@@ -248,9 +248,13 @@ public class MyLifeVendorEventTests
         string[] twoEntries = [Bolus(), Carbs(30, "30"), Carbs(30, "20")];
 
         foreach (var events in new[] { twoBoluses, twoEntries })
-            Joined(events).Should().BeEquivalentTo(Joined([.. events.Reverse()]));
+        {
+            var joined = Joined(events).ToList();
+            joined.Should().ContainSingle(c => c.Group != null);
+            joined.Should().BeEquivalentTo(Joined([.. events.Reverse()]));
+        }
 
-        static IEnumerable<(string?, DateTime, Guid?)> Joined(string[] events) =>
+        static IEnumerable<(string? Id, DateTime At, Guid? Group)> Joined(string[] events) =>
             Map(events).CarbIntakes.Select(c => (c.LegacyId, c.Timestamp, c.CorrelationId));
     }
 

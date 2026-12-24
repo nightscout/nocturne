@@ -9,7 +9,9 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.MyLife.Configurations;
+using Nocturne.Connectors.MyLife.Mappers;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
+using Nocturne.Connectors.MyLife.Mappers.Helpers;
 using Nocturne.Connectors.MyLife.Models;
 using Nocturne.Connectors.MyLife.Services;
 using Nocturne.Core.Constants;
@@ -429,9 +431,11 @@ public class MyLifeConnectorServiceSyncWindowTests
         var result = await fixture.RunAsync(new SyncRequest { From = TreatmentWatermark, DataTypes = [.. MealTypes] });
 
         result.Success.Should().Be(stored);
-        fixture.CarbIntakes.Should().ContainSingle();
+        var ofBolus = MyLifeFactory.TreatmentId(MyLifeMapperHelpers.BuildEventKey(bolus));
+        var ofEntry = fixture.CarbIntakes.Should().ContainSingle().Which.LegacyId!;
         fixture.Treatments.Verify(t => t.DeleteTreatmentsAsync(
-            It.IsAny<string>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()), Times.Exactly(deletes));
+            It.IsAny<string>(), It.Is<IReadOnlySet<string>>(ids => ids.Contains(ofBolus) && !ids.Contains(ofEntry)),
+            It.IsAny<CancellationToken>()), Times.Exactly(deletes));
     }
 
     /// <summary>Nothing is left to write then, so only the settling of the meal can fail or be announced.</summary>

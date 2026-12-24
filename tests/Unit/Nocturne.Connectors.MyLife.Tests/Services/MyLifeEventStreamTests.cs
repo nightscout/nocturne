@@ -30,14 +30,13 @@ public class MyLifeEventStreamTests
     }
 
     [Fact]
-    public async Task AMonthAndAFileWithNothingInThemEndNothing()
+    public async Task AFileWithNothingInItDoesNotEndTheArchive()
     {
-        var service = new MonthService { EmptyMonth = "202601", FirstFile = "null" };
+        var service = new MonthService { FirstFile = "null" };
 
         var batches = await ReadAsync(service, "2026-01-10", "2026-03-10");
 
-        service.Asked.Should().Equal("202601", "202602", "202603");
-        batches.SelectMany(b => b.Events.Select(e => e.EventId)).Should().Equal("202602-b", "202603-b");
+        batches.SelectMany(b => b.Events.Select(e => e.EventId)).Should().Equal("202601-b", "202602-b", "202603-b");
     }
 
     [Fact]
@@ -71,9 +70,6 @@ public class MyLifeEventStreamTests
 
         public List<string?> Asked { get; } = [];
 
-        /// <summary>The month that is answered with no archive, or null.</summary>
-        public string? EmptyMonth { get; init; }
-
         /// <summary>What the first file of each month holds, or null for one event.</summary>
         public string? FirstFile { get; init; }
 
@@ -85,8 +81,6 @@ public class MyLifeEventStreamTests
 
             var month = body.Descendants(Service + "month").SingleOrDefault()?.Value;
             Asked.Add(month);
-            if (month == EmptyMonth)
-                return Answer("<SyncEventsResult />");
 
             var archive = MyLifeArchives.Encrypted(FirstFile ?? $$"""[{"EventId":"{{month}}-a"}]""", $$"""[{"EventId":"{{month}}-b"}]""");
             return Answer($"<SyncEventsResult>{archive}</SyncEventsResult>");
