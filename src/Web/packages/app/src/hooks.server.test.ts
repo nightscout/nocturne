@@ -1087,6 +1087,31 @@ describe("hooks: the wrapped host", () => {
     expect(html).toContain('<main>104</main><link href="./a.js" rel="modulepreload"><script>');
   });
 
+  it("writes the scripts of app.html's head into the page", async () => {
+    getStatus.mockResolvedValue(ready);
+    const event = requestEvent(freshHost(), "/", signedIn);
+    const state = {
+      tracing: { record_span: ({ fn }: { fn: (span: unknown) => unknown }) => fn({}) },
+    };
+    let html = "";
+    await withRequestStore({ event, state }, () =>
+      handle({
+        event,
+        resolve: async (_event, opts) => {
+          html =
+            (await opts?.transformPageChunk?.({
+              html: '<html><head>%nocturne.theme% %nocturne.initialReads%<meta name="initial-reads"/></head></html>',
+              done: true,
+            })) ?? "";
+          return new Response("page");
+        },
+      })
+    );
+
+    expect(html).not.toContain("%nocturne.");
+    expect(html).toContain("window.__nocturneInitialReads =");
+  });
+
   it("takes the token out of the URL on SvelteKit's root trace span", async () => {
     getStatus.mockResolvedValue(ready);
     const setAttribute = vi.fn();
