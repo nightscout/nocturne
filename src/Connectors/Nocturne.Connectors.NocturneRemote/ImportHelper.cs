@@ -59,7 +59,7 @@ public static class ImportHelper
                     var evidence => (judged.Origin, evidence),
                 };
 
-            if (record is BolusCalculation { LegacyId: { } legacyId } calculation && !MongoObjectId.IsStoredRowPrefix(legacyId))
+            if (record is BolusCalculation { LegacyId.Length: > 0 } calculation && !IsOfAClient(calculation))
                 SettleRecommendation(calculation);
 
             record.LegacyId = record.Id.ToString();
@@ -103,10 +103,19 @@ public static class ImportHelper
     }
 
     /// <summary>
-    ///     Reads the recommendation of a record that a remote on an earlier release stored from an upload or a connector:
-    ///     the correction part of an upload, the carb part of MyLife and the amount the person entered of Tandem. The
-    ///     legacy id tells such a record from one a client wrote, which has none, or one made from a row id by an edit
-    ///     over v1. A copy the remote made of a third instance does not say what it holds, so its whole is unknown.
+    ///     Whether a client wrote the calculation over v4, and so gave its whole recommendation: it has a legacy id only
+    ///     after an edit over v1 or a pull of its own upstream copy, which name it by its row. A record of the Nightscout
+    ///     connector or of this one can be under the id of another instance's row, and is an upload or a copy.
+    /// </summary>
+    private static bool IsOfAClient(BolusCalculation calculation) =>
+        calculation.DataSource is not (DataSources.NightscoutConnector or DataSources.NocturneRemoteConnector)
+        && MongoObjectId.IsStoredRowId(calculation.LegacyId);
+
+    /// <summary>
+    ///     Reads the recommendation of a record that was uploaded to the remote or synced by it, as the
+    ///     <c>StoreTheWholeRecommendation</c> migration converts a stored one. A remote does not say which release it
+    ///     runs, so a whole that a client later put on such a record without its parts is read as an earlier release
+    ///     stored it.
     /// </summary>
     private static void SettleRecommendation(BolusCalculation calculation)
     {

@@ -86,6 +86,7 @@ public class ImportHelperTests
     [InlineData(null, 5.0, null, null)]
     [InlineData(null, 5.0, 4.0, 2.0)]
     [InlineData("01a2a9d3801f7adc8c3ebd37", 5.0, null, null)]
+    [InlineData("0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f", 5.0, null, null)]
     public void ARecommendationAClientGaveTheRemoteIsKeptAsItWasGiven(string? legacyId, double whole, double? forCarbs, double? forCorrection)
     {
         var prepared = Import(legacyId, source: null, whole, forCarbs, forCorrection);
@@ -93,6 +94,18 @@ public class ImportHelperTests
         prepared.LegacyId.Should().Be(RemoteId.ToString());
         (prepared.InsulinRecommendation, prepared.InsulinRecommendationForCarbs, prepared.InsulinRecommendationForCorrection)
             .Should().Be((whole, forCarbs, forCorrection));
+    }
+
+    /// <summary>The remote pulled it from a Nightscout that had it from a third instance, or copied it from one.</summary>
+    [Theory]
+    [InlineData("nightscout-connector", 3.5, 0.5)]
+    [InlineData("nocturne-remote-connector", null, null)]
+    public void ARecommendationUnderTheRowOfAThirdInstanceIsNoClients(string source, double? whole, double? forCorrection)
+    {
+        var prepared = Import("01a2a9d3801f7adc8c3ebd37", source, 0.5, 3, null);
+
+        (prepared.InsulinRecommendation, prepared.InsulinRecommendationForCarbs, prepared.InsulinRecommendationForCorrection)
+            .Should().Be((whole, 3.0, forCorrection));
     }
 
     private static BolusCalculation Import(

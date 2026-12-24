@@ -258,7 +258,7 @@ public class LegacyTreatmentRoundTripTests : IDisposable
 
         var stored = _context.BolusCalculations.AsNoTracking().Where(c => c.DeletedAt == null).ToList().Should().ContainSingle().Subject;
         (stored.InsulinRecommendation, stored.InsulinRecommendationForCorrection).Should().Be((5, null));
-        MongoObjectId.IsStoredRowPrefix(stored.LegacyId).Should().BeTrue("the migration knows an edited record of a client by it");
+        MongoObjectId.IsStoredRowId(stored.LegacyId).Should().BeTrue("the migration knows an edited record of a client by it");
     }
 
     /// <summary>A bolus and its calculation are one treatment in v1.</summary>

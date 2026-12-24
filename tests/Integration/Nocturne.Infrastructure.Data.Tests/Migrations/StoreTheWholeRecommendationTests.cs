@@ -24,7 +24,7 @@ public class StoreTheWholeRecommendationFixture : IAsyncLifetime
     internal sealed record Case(
         string? Source, Recommendation Stored, Recommendation Expected, string? LegacyId = Uploaded, bool Deleted = false);
 
-    private const string Uploaded = "6a0000000000700080000001";
+    internal const string Uploaded = "6a0000000000700080000001";
 
     internal static readonly IReadOnlyDictionary<string, Case> Cases = new Dictionary<string, Case>
     {
@@ -47,6 +47,13 @@ public class StoreTheWholeRecommendationFixture : IAsyncLifetime
         ["copy with both parts"] = new("nocturne-remote-connector", new(0.5, 3, 0.5), new(3.5, 3, 0.5)),
         ["client whole alone"] = new(null, new(5, null, null), new(5, null, null), LegacyId: null),
         ["client whole edited over v1"] = new(null, new(5, null, null), new(5, null, null), LegacyId: "01a2a9d3801f7adc8c3ebd37"),
+        ["client whole pulled back under its uuid"] = new(null, new(5, null, null), new(5, null, null), LegacyId: "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f"),
+        ["client whole with an empty legacy id"] = new(null, new(5, null, null), new(5, null, null), LegacyId: ""),
+        ["upload under a version 4 uuid"] = new(null, new(0.5, 3, null), new(3.5, 3, 0.5), LegacyId: "0198c2a4-1f3b-4c2d-9e55-6a1b2c3d4e5f"),
+        ["nightscout record under the row of another instance"] = new(
+            "nightscout-connector", new(0.5, 3, null), new(3.5, 3, 0.5), LegacyId: "01a2a9d3801f7adc8c3ebd38"),
+        ["copy under the uuid of its remote row"] = new(
+            "nocturne-remote-connector", new(5, 3, null), new(null, 3, null), LegacyId: "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e60"),
         ["client whole that is not the sum"] = new("some-client", new(5, 4, 2), new(5, 4, 2), LegacyId: null),
     };
 
@@ -138,13 +145,15 @@ public class StoreTheWholeRecommendationTests(StoreTheWholeRecommendationFixture
             .Should().Equal(expected, expected);
     }
 
+    public static TheoryData<string> ConvertedCaseNames =>
+        [.. StoreTheWholeRecommendationFixture.Cases.Where(c => c.Value.LegacyId == StoreTheWholeRecommendationFixture.Uploaded).Select(c => c.Key)];
+
     /// <summary>A sync or an edit of a converted row computes the same whole, so it changes nothing.</summary>
     [Theory]
-    [MemberData(nameof(CaseNames))]
+    [MemberData(nameof(ConvertedCaseNames))]
     public void Up_computes_the_whole_as_a_new_record_does(string name)
     {
-        if (StoreTheWholeRecommendationFixture.Cases[name] is not { LegacyId: Uploaded, Expected: var expected })
-            return;
+        var expected = StoreTheWholeRecommendationFixture.Cases[name].Expected;
 
         BolusCalculation.WholeRecommendation(expected.ForCarbs, expected.ForCorrection).Should().Be(expected.Whole);
     }
