@@ -193,6 +193,12 @@ public static class ColumnLengths
         public const int Preset = 32;
     }
 
+    /// <summary>The string columns of a muted sender of notices.</summary>
+    public static class ExternalNoticeMute
+    {
+        public const int SenderId = 255;
+    }
+
     /// <summary>The string columns of an in-app notification.</summary>
     public static class InAppNotification
     {

@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using Nocturne.Core.Constants;
 
 namespace Nocturne.Infrastructure.Data.Entities;
 
@@ -25,6 +26,6 @@ public class ExternalNoticeMuteEntity : ITenantScoped
     public string SenderKind { get; set; } = string.Empty;
 
     [Column("sender_id")]
-    [MaxLength(255)]
+    [MaxLength(ColumnLengths.ExternalNoticeMute.SenderId)]
     public string SenderId { get; set; } = string.Empty;
 }

@@ -30,10 +30,7 @@ vi.mock("#lib/api/generated/notifications.generated.remote.js", () => ({
   setBellSetting: (arg: unknown) => remoteCommand(mocks.setBellSetting)(arg),
   getExternalSenders: () => {
     mocks.askedForSenders += 1;
-    return remoteQuery(() => {
-      if (mocks.sendersError) throw mocks.sendersError;
-      return mocks.senders;
-    });
+    return remoteQuery(() => mocks.senders, { error: () => mocks.sendersError ?? undefined });
   },
   setExternalSender: (arg: unknown) => remoteCommand(mocks.setExternalSender)(arg),
 }));
