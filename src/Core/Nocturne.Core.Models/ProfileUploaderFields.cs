@@ -13,7 +13,7 @@ namespace Nocturne.Core.Models;
 /// <see cref="Profile.OverridePresets"/>, <see cref="Profile.RemoteCommands"/>,
 /// <see cref="Profile.ProfileEditLimits"/>, <see cref="Profile.ScheduledSwitches"/>,
 /// <see cref="Profile.ScheduledSwitchesFingerprint"/> and <see cref="Profile.ProfileFingerprints"/>, the uploader's own
-/// <see cref="Profile.Date"/>, and NSClient's <see cref="Profile.NsClientId"/>. They are kept in the additional properties of each therapy
+/// <see cref="Profile.Date"/> and <see cref="Profile.CreatedAt"/>, and NSClient's <see cref="Profile.NsClientId"/>. They are kept in the additional properties of each therapy
 /// settings row the document is stored as, as is every other top-level field the document carried
 /// (<see cref="Profile.ExtensionData"/>), nested under <see cref="ExtensionDataKey"/> so that no key another writer
 /// puts in those properties is served as an uploaded field.
@@ -31,6 +31,7 @@ public static class ProfileUploaderFields
     public const string ScheduledSwitchesFingerprintKey = "scheduledSwitchesFingerprint";
     public const string ProfileFingerprintsKey = "profileFingerprints";
     public const string DateKey = "date";
+    private const string CreatedAtKey = "created_at";
     public const string NsClientIdKey = "NSCLIENT_ID";
     public const string ExtensionDataKey = "extensionData";
 
@@ -116,6 +117,9 @@ public static class ProfileUploaderFields
         }
 
         record = KeptField.Add(record, DateKey, profile.Date);
+        // A filled time is this write's, and kept it would make every re-send of the document a change.
+        if (!profile.CreatedAtIsFilled && UploaderTimestamp.TryParse(profile.CreatedAt, out _))
+            record = KeptField.Add(record, CreatedAtKey, profile.CreatedAt);
         record = KeptField.Add(record, NsClientIdKey, profile.NsClientId);
         var extensionData = echoedExtra is { } isEchoed
             ? profile.ExtensionData?.Where(field => !isEchoed(field))
@@ -268,6 +272,9 @@ public static class ProfileUploaderFields
         else
             incoming.Remove(RemoteControlWrittenAtKey);
     }
+
+    /// <summary>The <c>created_at</c> the document was uploaded with, or null when it carried none.</summary>
+    public static string? CreatedAtOf(IReadOnlyDictionary<string, object?>? record) => KeptField.String(record, CreatedAtKey);
 
     /// <summary>Whether <paramref name="key"/> is one no uploaded field may be served under.</summary>
     public static bool IsReserved(string key) => ReservedKeys.Contains(key);

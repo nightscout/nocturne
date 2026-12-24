@@ -187,6 +187,11 @@ public class ProfileController : ControllerBase
     /// <c>_id</c> names a stored profile, or the one it was served under, replaces that profile: the stores
     /// it no longer carries are deleted.
     /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout serves the numbers of a profile as they were uploaded, and Nocturne as numbers,
+    /// which LoopFollow needs. oref0 uploads them as text and compares what it reads with that, so a rig stores the
+    /// same profile again on each upload.
+    /// </remarks>
     /// <param name="body">Profile(s) to create or update (single object or array)</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Created profiles with assigned IDs as an array</returns>
@@ -299,7 +304,7 @@ public class ProfileController : ControllerBase
     private static void StampCreatedAt(Profile profile)
     {
         if (string.IsNullOrEmpty(profile.CreatedAt))
-            profile.CreatedAt = IsoTimestamp.Format(DateTime.UtcNow);
+            profile.FillCreatedAt(DateTime.UtcNow);
     }
 
     /// <summary>

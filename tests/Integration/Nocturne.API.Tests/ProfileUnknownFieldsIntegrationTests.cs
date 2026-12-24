@@ -67,6 +67,50 @@ public class ProfileUnknownFieldsIntegrationTests : ApiIntegrationTestBase
         }
     }
 
+    /// <summary>AAPS reads <c>created_at</c> before <c>date</c>, and takes a later one for a newer profile to import.</summary>
+    [Theory]
+    [InlineData("v1", """ "created_at": "{0}" """)]
+    [InlineData("v3", """ "date": {1}, "created_at": "{0}" """)]
+    [InlineData("v3", """ "date": {1} """)]
+    public async Task ACreatedAt_IsServedAsUploaded_AndStaysAfterAPatch(string version, string times)
+    {
+        var client = CreateAuthenticatedClient();
+        var at = DateTimeOffset.UtcNow.AddMinutes(-5);
+        var createdAt = IsoTimestamp.Format(at);
+        var sent = times.Replace("{0}", createdAt).Replace("{1}", at.ToUnixTimeMilliseconds().ToString());
+        const string id = "5f8d0c1e8a7b4c3d9e5f7207";
+        (await client.PostAsync($"/api/{version}/profile", Json(Profile(id, $"\"app\": \"AAPS\", {sent}")))).IsSuccessStatusCode.Should().BeTrue();
+
+        async Task ServesItAsync()
+        {
+            JsonNode.Parse(await client.GetStringAsync($"/api/v3/profile/{id}"))!["result"]!["created_at"]!.GetValue<string>().Should().Be(createdAt);
+            JsonNode.Parse(await client.GetStringAsync("/api/v1/profile/current"))!["created_at"]!.GetValue<string>().Should().Be(createdAt);
+        }
+
+        await ServesItAsync();
+        (await client.PatchAsync($"/api/v3/profile/{id}", Json("""{"units":"mmol"}"""))).StatusCode.Should().Be(HttpStatusCode.OK);
+        await ServesItAsync();
+    }
+
+    [Fact]
+    public async Task AProfileSentAgainWithoutACreatedAt_IsUnchanged_AndServesTheTimeItCame()
+    {
+        var client = CreateAuthenticatedClient();
+        const string id = "5f8d0c1e8a7b4c3d9e5f7208";
+        async Task<(string CreatedAt, long Modified)> UploadAsync()
+        {
+            (await client.PostAsync("/api/v1/profile", Json(Profile(id)))).StatusCode.Should().Be(HttpStatusCode.OK);
+            var served = JsonNode.Parse(await client.GetStringAsync($"/api/v3/profile/{id}"))!["result"]!;
+            return (served["created_at"]!.GetValue<string>(), served["srvModified"]!.GetValue<long>());
+        }
+
+        var first = await UploadAsync();
+        var second = await UploadAsync();
+
+        second.Should().Be(first);
+        DateTimeOffset.Parse(first.CreatedAt).Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(1));
+    }
+
     [Fact]
     public async Task AV1Upload_IsServedBackByV1AndV3AsUploaded()
     {

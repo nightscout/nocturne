@@ -482,7 +482,8 @@ public class ProfileController : BaseV3Controller<Profile>
         V3MissingAsync(_projectionService.GetProfileTombstonesAsync(id, ct), "Profile not found", $"Profile with ID '{id}' was not found");
 
     /// <summary>
-    /// Fills what a v3 create or replace of a profile may leave out: the id, <c>created_at</c> and the store.
+    /// Fills what a v3 create or replace of a profile may leave out: the id, <c>created_at</c>, from <c>date</c> as in
+    /// Nightscout, and the store.
     /// </summary>
     private void ProcessProfileForCreation(Profile profile)
     {
@@ -493,7 +494,10 @@ public class ProfileController : BaseV3Controller<Profile>
 
         if (string.IsNullOrEmpty(profile.CreatedAt))
         {
-            profile.CreatedAt = IsoTimestamp.Format(DateTime.UtcNow);
+            if (MomentOf(profile) is { } at)
+                profile.CreatedAt = IsoTimestamp.Format(at);
+            else
+                profile.FillCreatedAt(DateTime.UtcNow);
         }
 
         profile.Store ??= new Dictionary<string, ProfileData>();

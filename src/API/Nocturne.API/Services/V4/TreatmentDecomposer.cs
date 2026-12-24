@@ -354,6 +354,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         // A bolus read from Nightscout takes its insulin from `insulin` alone, so a dose with no insulin field and
         // no nutrition is empty: it stores nothing, and as an upstream edit a pull applies it removes its record
         // (Writing). Explicit zero insulin or carbs count as supplied.
+        // NIGHTSCOUT-COMPAT: Nightscout serves carbs of 0 as null, and a find for carbs leaves them out. Here a record
+        // of 0 g is served as 0, as it was sent.
         var keepsEmptyDose = !ReadFromNightscout || treatment.Insulin is not null || treatment.Carbs is not null
             || hasFatOrProtein || unread != UnreadDoses.None;
 

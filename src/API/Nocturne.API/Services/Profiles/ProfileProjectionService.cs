@@ -792,7 +792,6 @@ public class ProfileProjectionService : IProfileProjectionService
                 ? head.StartDate
                 : IsoTimestamp.Format(head.Timestamp),
             Mills = head.Mills,
-            CreatedAt = IsoTimestamp.Format(head.CreatedAt),
             SrvModified = srvModified,
             Units = head.Units ?? MgdlUnits,
             EnteredBy = head.EnteredBy,
@@ -807,13 +806,18 @@ public class ProfileProjectionService : IProfileProjectionService
         if (!ReferenceEquals(uploader, head))
             (profile.Date, profile.NsClientId) = (null, null);
 
+        if (ProfileUploaderFields.CreatedAtOf(head.AdditionalProperties) is { } uploadedAt)
+            profile.CreatedAt = uploadedAt;
+        else
+            profile.FillCreatedAt(head.CreatedAt);
+
         if (remoteControl is null)
             return profile;
 
         if (remoteControl.Registration is { } registration
             && (!ProfileUploaderFields.CarriesRemoteControl(profile)
-                || ProfileUploaderFields.RemoteControlWrittenAt(uploader.AdditionalProperties) is not { } uploadedAt
-                || registration.ModifiedAt.ToMills() >= uploadedAt))
+                || ProfileUploaderFields.RemoteControlWrittenAt(uploader.AdditionalProperties) is not { } writtenAt
+                || registration.ModifiedAt.ToMills() >= writtenAt))
             ProfileUploaderFields.Overlay(profile, registration);
 
         if (remoteControl.ChangedAt is { } changedAt)
