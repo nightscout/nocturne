@@ -5,20 +5,20 @@
    "n": 182,
    "title": "mylife Cloud service to be terminated",
    "why_first": "The vendor's pages for Australia and Canada name 31 December 2026, one week from now, and history that is not copied before then may be lost.",
-   "today": "The public mylife pages for Australia and Canada say that mylife Cloud is phased out on 31 December 2026. The international and UK pages say only \"soon\", so the date for other countries is unknown. Nothing in Nocturne mentions this: the mylife connector can still be added, and a first sync reads 6 months. After the end, a person sees \"The service did not answer. Nocturne will try again at the next sync.\", and the sync is tried again every 5 to 15 minutes without end. The issue was closed in May as not planned, but what happens to the connector was not decided.",
+   "today": "The public mylife pages for Australia and Canada say that mylife Cloud is phased out on 31 December 2026; the international and UK pages say only \"soon\". Nothing in Nocturne mentions this: the mylife connector can still be added, and a first sync reads 6 months. After the end the sign-in fails: if nothing answers, a person reads that the problem \"is usually temporary\", and it is tried again every 5 to 15 minutes without end. If mylife refuses the sign-in instead, the syncs stop and the text asks for a check of the password. The issue was closed in May as not planned, but what happens to the connector was not decided.",
    "blocks": [
     7065,
     7258
    ],
    "questions": [
     {
-     "question": "#182 mylife Cloud ends on 31 December 2026 in Australia and Canada, and \"soon\" elsewhere. Today a person who uses the mylife connector would then see \"The service did not answer. Nocturne will try again at the next sync.\", for good. It tries again every 5 to 15 minutes. What should the connector do for people who already use it?",
+     "question": "#182 mylife Cloud ends on 31 December 2026 in Australia and Canada, and \"soon\" elsewhere. If nothing answers then, a person who uses the mylife connector sees \"Nocturne could not sign in to the service. This problem is usually temporary.\", and it tries again every 5 to 15 minutes for good. If mylife refuses the sign-in, syncs stop and the text asks to check the password. How it will fail is unknown. What should the connector do for people who already use it?",
      "header": "Existing use",
      "multiSelect": false,
      "options": [
       {
        "label": "Keep syncing, explain failures (Recommended)",
-       "description": "It works for as long as the cloud answers in each country. From 1 January a failed sync adds that mylife Cloud ends, stored data stays, and Glooko is the way on. Cost: one text and a date in the code."
+       "description": "It works for as long as the cloud answers in each country. From 1 January any failed sync or sign-in adds that mylife Cloud ends, stored data stays, and Glooko is the way on. Cost: one text and a date in the code."
       },
       {
        "label": "Stop on 31 December",
@@ -26,7 +26,7 @@
       },
       {
        "label": "Change nothing",
-       "description": "No work. People see a message that promises another try, and may look for the fault in their own setup."
+       "description": "No work. People read that the problem is temporary or that their password is wrong, and look for the fault in their own setup."
       }
      ]
     },
@@ -55,12 +55,12 @@
      "multiSelect": false,
      "options": [
       {
-       "label": "Notice with a link (Recommended)",
-       "description": "The mylife page says to download old history before the cloud ends, and links to that card. Cost: one text, and a release before 31 December. People who do not open the page miss it."
+       "label": "Notice and a notification (Recommended)",
+       "description": "The mylife page links to that card, and each owner of a site that uses mylife gets one notification. Best chance to save data that is gone later. Cost: a new notification kind, and a release before 31 December."
       },
       {
-       "label": "Notice and a notification",
-       "description": "As the first, and each site that uses mylife also gets one notification in the app. More people see it in time. Cost: a new notification kind for a single use."
+       "label": "Notice with a link",
+       "description": "Only the text on the mylife page, with a link to that card. Less work, also a release before 31 December. People who do not open the page in the last week miss it and can lose old data."
       },
       {
        "label": "Fetch all by itself",
@@ -111,7 +111,7 @@
      ]
     },
     {
-     "question": "#182 the mylife connector is about 40 files plus tests. When the cloud is gone the code can fetch nothing, but stored records still carry its source name, and the app needs that name and logo to show them. When should the connector code go?",
+     "question": "#182 the mylife connector is about 45 files plus tests. When the cloud is gone the code can fetch nothing, but stored records still carry its source name, and the app needs that name and logo to show them. When should the connector code go?",
      "header": "Remove code",
      "multiSelect": false,
      "options": [
@@ -1106,7 +1106,7 @@
      ]
     },
     {
-     "question": "#6943 is about data that a scheduled sync could not read. If a source sends every bolus in a form Nocturne cannot read, a person who boluses 6 times a day would leave 6 unreadable doses a day. How often should a notification come?",
+     "question": "#6943 is about data that a scheduled sync could not read. If a source sends every bolus in a form Nocturne cannot read, a person who boluses 6 times a day would leave 6 unreadable doses a day. If there is a notification, how often should it come?",
      "header": "Repeats",
      "multiSelect": false,
      "options": [
@@ -1125,7 +1125,7 @@
      ]
     },
     {
-     "question": "#6943 is about data that a scheduled sync could not read. Notifications in the bell belong to one member. Notices on rejected uploads and device clocks go to one owner of the site; notices on alert channels that do not send go to every owner. A parent can own the site while the person who doses is only a member. Who should get the notification on a missing dose?",
+     "question": "#6943 is about data that a scheduled sync could not read. Notifications in the bell belong to one member. Notices on rejected uploads and device clocks go to one owner of the site; notices on alert channels that do not send go to every owner. A parent can own the site while the person who doses is only a member. If there is a notification on a missing dose, who should get it?",
      "header": "Who",
      "multiSelect": false,
      "options": [
@@ -1144,7 +1144,7 @@
      ]
     },
     {
-     "question": "#6943 is about data that a sync could not read. A first sync can read 6 months or more and find 40 old doses with no readable amount. They no longer change insulin on board, but they do make old reports wrong. Which left out doses should create a notification?",
+     "question": "#6943 is about data that a sync could not read. A first sync can read 6 months or more and find 40 old doses with no readable amount. They no longer change insulin on board, but they do make old reports wrong. If there is a notification, which left out doses should create it?",
      "header": "Old doses",
      "multiSelect": false,
      "options": [
@@ -1163,7 +1163,7 @@
      ]
     },
     {
-     "question": "#6943 is about MyLife basal programs with a rate Nocturne cannot read. If an older version of the program was read before, that version stays in use; if not, the program has no basal rate. Today only a manual sync names such a program, and it does not say if the pump uses it now. Which programs should create a notification?",
+     "question": "#6943 is about MyLife basal programs with a rate Nocturne cannot read. If an older version of the program was read before, that version stays in use; if not, the program has no basal rate. Today only a manual sync names such a program, and it does not say if the pump uses it now. If there is a notification, which programs should create it?",
      "header": "Basal",
      "multiSelect": false,
      "options": [
@@ -1186,7 +1186,7 @@
   {
    "n": 7082,
    "title": "Connectors: a range synced later than the newest stored record leaves a gap in MyLife, Tandem, Nightscout and Nocturne Remote",
-   "why_first": "Insulin, carbs and glucose can stay missing for good after a person syncs a date range, and every sync reports success.",
+   "why_first": "Insulin, carbs and glucose can stay missing for good after a person syncs a date range, and every sync reports success. mylife Cloud ends soon (#182), so MyLife needs less.",
    "today": "A scheduled sync starts at the newest stored record. \"Sync a date range\" sends a start and an end, and MyLife, Tandem, Nightscout (with Gluroo) and Nocturne Remote then read exactly that range (ResumeFrom in BaseConnectorService.cs). Example: records are stored up to 1 May, and on 20 May a person syncs 15 May to now; the next scheduled sync starts at 20 May, so 1 to 15 May is never read. PR #7154 closed this for Dexcom Share, LibreLinkUp and Tidepool by reading the wider range. Nightscout and Nocturne Remote already keep a record of a stretch that is still to be read (the gap in BaseConnectorService.BackfillCrawl.cs), but a range does not write one; MyLife and Tandem have no such record.",
    "blocks": [],
    "questions": [
@@ -1196,11 +1196,15 @@
      "multiSelect": false,
      "options": [
       {
-       "label": "Remember and read later (Recommended)",
-       "description": "The range is answered as asked, and the next scheduled syncs read 1 to 15 May. Nightscout and Nocturne Remote can use the record they already have; MyLife and Tandem need a new stored one."
+       "label": "Remember; MyLife reads wider (Recommended)",
+       "description": "The next scheduled syncs read 1 to 15 May. Nightscout and Nocturne Remote use the record they have, Tandem gets one. MyLife, whose cloud ends soon, reads from 1 May at once: little code, one test that pins the opposite changes."
       },
       {
-       "label": "Read the wider range now",
+       "label": "Remember in all four",
+       "description": "One rule: the range is answered as asked and the days are read later. MyLife also needs a new stored record, which is work for a source that ends on 31 December 2026 in two countries and \"soon\" elsewhere."
+      },
+      {
+       "label": "All read wider at once",
        "description": "The sync reads from 1 May at once, as Dexcom, LibreLinkUp and Tidepool do since #7154. Least code. After a long pause the person waits for months of data, and a MyLife test that pins the opposite must change."
       },
       {
@@ -1210,21 +1214,21 @@
      ]
     },
     {
-     "question": "#7082 is about skipped days after a manual range. MyLife keeps one starting point for all treatments together. If a person downloads only boluses from 1 May to now under \"Fill in missing history\", the newest bolus moves that point to today, and carbs, notes and finger sticks since 1 May are skipped too. What should be remembered as still to be read?",
+     "question": "#7082 is about skipped days after a manual range. MyLife keeps one starting point for all treatments together. Example: nothing was synced since 1 May, and on 20 May a person downloads only boluses from 1 May under \"Fill in missing history\". The newest bolus moves that point to 20 May, so carbs, notes and finger sticks since 1 May are never read. mylife always sends whole months with every kind. What should such a download do?",
      "header": "Data kinds",
      "multiSelect": false,
      "options": [
       {
-       "label": "Each kind of data (Recommended)",
-       "description": "Boluses count as read, and carbs, notes and finger sticks from 1 May on are still read later. The stored record needs one entry for each kind of data, and a few more tests."
+       "label": "Store the other kinds too (Recommended)",
+       "description": "The same download also stores the carbs, notes and finger sticks after the old starting point, if they are switched on. No new stored record and no extra request. The person gets more than they picked."
       },
       {
-       "label": "Only the days before",
-       "description": "Only days before the chosen start are remembered. Simpler, but a download of one kind of data can still hide the other kinds in the same days."
+       "label": "Remember each kind",
+       "description": "Only boluses are stored now, and a later sync reads the other kinds. Exact, but it needs a new stored record with one entry for each kind, for a source that is ending."
       },
       {
-       "label": "All kinds, all days",
-       "description": "Any skipped or partly read day is read again for every kind. One entry is enough, but data that is already stored is downloaded again."
+       "label": "Leave it",
+       "description": "No work. A download of one kind can still hide the others in the same days, and nobody is told."
       }
      ]
     },
@@ -1235,7 +1239,7 @@
      "options": [
       {
        "label": "Yes, as a first sync (Recommended)",
-       "description": "The history arrives in the background, as if no range had been synced. #7154 made the same choice for Dexcom, LibreLinkUp and Tidepool. A person who wanted only those days gets more."
+       "description": "The history arrives as if no range had been synced: in later syncs, or in the same sync where a connector reads wider at once. #7154 chose the same for Dexcom, LibreLinkUp and Tidepool. A person who wanted only those days gets more."
       },
       {
        "label": "No, only the range",
@@ -1244,13 +1248,13 @@
      ]
     },
     {
-     "question": "#7082 is about skipped days that later scheduled syncs read. A scheduled sync is stopped after 3 minutes and then counts as failed. Nightscout and Nocturne Remote read old pages for half of that time and go on in the next sync. MyLife reads month by month and Tandem in windows of 28 days, both with no such limit. If 5 months were skipped, how much should one scheduled sync of MyLife or Tandem read?",
+     "question": "#7082 is about skipped days, if later scheduled syncs read them. A scheduled sync is stopped after 3 minutes and then counts as failed. Nightscout and Nocturne Remote read old pages for half of that time and go on in the next sync. Tandem reads in windows of 28 days and MyLife month by month, both with no such limit. If 5 months were skipped, how much should one scheduled sync of Tandem read (and of MyLife, if it also remembers)?",
      "header": "Pace",
      "multiSelect": false,
      "options": [
       {
        "label": "One piece per sync (Recommended)",
-       "description": "New records first, then one month (MyLife) or one 28 day window (Tandem), and the rest in the next syncs. Five months take about five syncs. Progress is saved after each piece."
+       "description": "New records first, then one 28 day window (Tandem) or one month (MyLife), and the rest in the next syncs. Five months take about six syncs. Progress is saved after each piece."
       },
       {
        "label": "Until half the time",
@@ -1333,7 +1337,7 @@
      ]
     },
     {
-     "question": "#7022 is about sensor glucose that is uploaded late to Tidepool. A pump often holds the same sensor values as the phone, under other ids. Nocturne joins two readings only when they are at most 30 seconds and 1 mg/dL apart. A pump copy that is 2 minutes off would show as a second dot on the chart. How far apart the two copies are is not known. Which late readings should be stored?",
+     "question": "#7022 is about sensor glucose that is uploaded late to Tidepool. A pump often holds the same sensor values as the phone, under other ids. Nocturne joins two readings only when they are at most 30 seconds and 1 mg/dL apart. A pump copy that is 2 minutes off would show as a second dot on the chart. How far apart the two copies are is not known. If late sensor glucose is read again, which readings should be stored?",
      "header": "Double dots",
      "multiSelect": false,
      "options": [
@@ -1728,7 +1732,7 @@
    "blocks": [],
    "questions": [
     {
-     "question": "#7065 a mylife month that cannot be read. Today an answer that is broken XML, has no result field, or is not a ZIP counts as a month with no events. The sync says success, goes on with December, and the end of November is never read again. Data that fails to decrypt already stops the sync. What should happen in the other cases?",
+     "question": "#7065 a mylife month that cannot be read. Today an answer that is blank or broken XML, has no result field, or is not a ZIP counts as a month with no events. The sync says success, goes on with December, and the end of November is never read again. Data that fails to decrypt already stops the sync. What should happen in the other cases?",
      "header": "Unreadable",
      "multiSelect": false,
      "options": [
@@ -1800,7 +1804,7 @@
      "options": [
       {
        "label": "Store rest, withdraw nothing (Recommended)",
-       "description": "All readable food is stored and nothing is removed after that read. Cost: if an account always has a null entry, food deleted in MyFitnessPal keeps waiting for a match until the person dismisses it."
+       "description": "Readable food is stored, nothing is removed, and the next full read comes a day later, as the issue asks. Cost: if an account always has a null entry, food deleted in MyFitnessPal waits for a match until the person dismisses it."
       },
       {
        "label": "Fail the read",
@@ -1809,21 +1813,6 @@
       {
        "label": "Withdraw after 7 days",
        "description": "As the first, but an entry missing from every daily read for 7 days is removed. Cost: a new stored date per entry, and a food that is always null is still removed in the end."
-      }
-     ]
-    },
-    {
-     "question": "#7027 when to look again. To find deleted entries, Nocturne reads the whole diary (up to 200 pages) once a day; normal syncs read only recent pages. If a full read had a null entry and so removed nothing, when should the next full read be?",
-     "header": "Next check",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "After a day (Recommended)",
-       "description": "The read counts as done. An account that always has a null entry causes no extra load. Cost: a deletion can show up to a day later after a one-time fault."
-      },
-      {
-       "label": "At the next sync",
-       "description": "A one-time fault is cleared within minutes. Cost: an account that always has a null entry reads its whole diary at every sync, every 15 minutes by default, and may be blocked."
       }
      ]
     },
@@ -3594,6 +3583,74 @@
   {
    "n": 4774,
    "why": "Waits only for a real CareLink answer with a manual temp basal. No choice lets somebody start."
+  },
+  {
+   "n": 7014,
+   "why": "Closed as a duplicate of #7026; its open part is asked there."
+  },
+  {
+   "n": 7268,
+   "why": "Merged, with nothing open."
+  },
+  {
+   "n": 7047,
+   "why": "Merged, with nothing open. The Gluroo point that came up after #7052 is asked under #348."
+  },
+  {
+   "n": 7052,
+   "why": "Merged. What it left open is asked under #348 (Gluroo) and #7272 (Eversense accounts with no user id)."
+  },
+  {
+   "n": 6989,
+   "why": "Asked under its pull request #7164."
+  },
+  {
+   "n": 6742,
+   "why": "Closed: the stored rows were removed with #7054."
+  },
+  {
+   "n": 6377,
+   "why": "Closed with #7054: the sync stops with a message until a real caregiver answer is seen."
+  },
+  {
+   "n": 6689,
+   "why": "Waits for evidence, as its last comment records. No choice lets somebody start."
+  },
+  {
+   "n": 438,
+   "why": "Waits only for a real Glooko answer with an extended bolus."
+  },
+  {
+   "n": 4745,
+   "why": "Waits only for a probe on a real Glooko account."
+  },
+  {
+   "n": 4793,
+   "why": "Waits only for a real CareLink answer saved while the pump was offline."
+  },
+  {
+   "n": 4835,
+   "why": "Waits only for a real CareLink answer, as decided there."
+  },
+  {
+   "n": 4824,
+   "why": "Waits only for a real mylife answer with a suspension. The end of mylife Cloud is asked under #182."
+  },
+  {
+   "n": 6699,
+   "why": "Waits only for a live twiist answer."
+  },
+  {
+   "n": 7198,
+   "why": "Its open pull request #7289 builds it. When to merge that is asked under #7272."
+  },
+  {
+   "n": 6804,
+   "why": "Belongs to the insulin area: which of two rows counts."
+  },
+  {
+   "n": 7066,
+   "why": "Belongs to the insulin area: what the recommended dose means."
   }
  ]
 }
