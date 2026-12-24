@@ -109,11 +109,11 @@ internal readonly record struct ReadingTrend(decimal? Rate, TrendBucket? Bucket)
     /// </summary>
     internal static TrendBucket? BucketOf(GlucoseDirection? direction) => direction switch
     {
-        GlucoseDirection.DoubleUp => TrendBucket.RisingFast,
+        GlucoseDirection.TripleUp or GlucoseDirection.DoubleUp => TrendBucket.RisingFast,
         GlucoseDirection.SingleUp or GlucoseDirection.FortyFiveUp => TrendBucket.Rising,
         GlucoseDirection.Flat => TrendBucket.Flat,
         GlucoseDirection.FortyFiveDown or GlucoseDirection.SingleDown => TrendBucket.Falling,
-        GlucoseDirection.DoubleDown => TrendBucket.FallingFast,
+        GlucoseDirection.TripleDown or GlucoseDirection.DoubleDown => TrendBucket.FallingFast,
         _ => null,
     };
 }

@@ -242,19 +242,19 @@ public class PropertiesDDataLoadingTests
     }
 
     [Fact]
-    public async Task BgnowDeltaAndDirection_AreOfTheNewestReadingThatIsNotDatedAhead()
+    public async Task BgnowDeltaAndDirection_AreOfAReadingDatedThreeMinutesAhead()
     {
         var mills = Now.ToUnixTimeMilliseconds();
         StoreSgvs(
-            (150, "DoubleUp", mills + 3 * 60_000L), (100, "Flat", mills - 2 * 60_000L), (95, "Flat", mills - 7 * 60_000L));
+            (70, "DoubleDown", mills + 3 * 60_000L), (100, "Flat", mills - 2 * 60_000L), (105, "Flat", mills - 7 * 60_000L));
 
         var properties = await Properties(DDataService()).GetPropertiesAsync(["bgnow", "delta", "direction"]);
 
         var bgnow = (Dictionary<string, object>)properties["bgnow"];
-        bgnow["mgdl"].Should().Be(100d);
-        bgnow["last"].Should().Be(100d);
-        ((Dictionary<string, object>)properties["delta"])["mgdl"].Should().Be(5);
-        ((Dictionary<string, object?>)properties["direction"])["value"].Should().Be("Flat");
+        bgnow["mgdl"].Should().Be(70d);
+        bgnow["last"].Should().Be(70d);
+        ((Dictionary<string, object>)properties["delta"])["mgdl"].Should().Be(-30);
+        ((Dictionary<string, object?>)properties["direction"])["value"].Should().Be("DoubleDown");
     }
 
     [Theory]

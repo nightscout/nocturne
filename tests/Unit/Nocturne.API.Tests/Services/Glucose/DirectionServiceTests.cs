@@ -138,7 +138,7 @@ public class DirectionServiceTests
             new() { Mills = now - 20 * minute, Mgdl = 70 },
         };
 
-        var buckets = DirectionService.BuildBuckets(entries, long.MaxValue);
+        var buckets = DirectionService.BuildBuckets(entries);
 
         Assert.Equal(4, buckets.Count);
         Assert.Equal(115, buckets[0].Mean);
@@ -151,26 +151,6 @@ public class DirectionServiceTests
         Assert.Equal(30, Assert.Single(buckets[2].Errors).Mgdl);
         Assert.Null(buckets[3].Mean);
         Assert.Empty(buckets[3].Entries);
-    }
-
-    [Fact]
-    public void BuildBuckets_LeavesOutAReadingDatedAhead_AlsoInsideTheNewestWindow()
-    {
-        const long now = 1_700_000_000_000;
-        const long minute = 60 * 1000;
-        var entries = new List<Entry>
-        {
-            new() { Mills = now + 1, Mgdl = 200 },
-            new() { Mills = now, Mgdl = 120 },
-            new() { Mills = now - 5 * minute, Mgdl = 110 },
-        };
-
-        var buckets = DirectionService.BuildBuckets(entries, now);
-
-        Assert.Equal(120, buckets[0].Mean);
-        Assert.Equal(now, buckets[0].Last!.Mills);
-        Assert.Equal(110, buckets[1].Mean);
-        Assert.Equal(120, DirectionService.NewestReading(entries, now)!.Mgdl);
     }
 
     [Fact]
@@ -187,7 +167,7 @@ public class DirectionServiceTests
         };
 
         // Act
-        var result = DirectionService.CalculateDelta(entries, long.MaxValue, "mg/dl");
+        var result = DirectionService.CalculateDelta(entries, "mg/dl");
 
         // Assert
         Assert.NotNull(result);
@@ -210,7 +190,7 @@ public class DirectionServiceTests
         };
 
         // Act
-        var result = DirectionService.CalculateDelta(entries, long.MaxValue, "mg/dl");
+        var result = DirectionService.CalculateDelta(entries, "mg/dl");
 
         // Assert
         Assert.NotNull(result);
@@ -240,7 +220,7 @@ public class DirectionServiceTests
             new() { Mills = now, Mgdl = 99 },
         };
 
-        var result = DirectionService.CalculateDelta(entries, long.MaxValue, units);
+        var result = DirectionService.CalculateDelta(entries, units);
 
         Assert.NotNull(result);
         Assert.Equal(0.5, result.Scaled);
@@ -257,7 +237,7 @@ public class DirectionServiceTests
             new() { Mills = now, Mgdl = 60 },
         };
 
-        var result = DirectionService.CalculateDelta(entries, long.MaxValue, "mmol");
+        var result = DirectionService.CalculateDelta(entries, "mmol");
 
         Assert.NotNull(result);
         Assert.Equal(-0.3, result.Scaled);
@@ -278,7 +258,7 @@ public class DirectionServiceTests
             new() { Mills = now, Mgdl = 99 },
         };
 
-        var result = DirectionService.CalculateDelta(entries, long.MaxValue, units);
+        var result = DirectionService.CalculateDelta(entries, units);
 
         Assert.NotNull(result);
         Assert.Equal(9, result.Scaled);
@@ -297,7 +277,7 @@ public class DirectionServiceTests
             new() { Mills = now, Mgdl = 100 + gapMinutes },
         };
 
-        var result = DirectionService.CalculateDelta(entries, long.MaxValue, "mg/dl");
+        var result = DirectionService.CalculateDelta(entries, "mg/dl");
 
         Assert.NotNull(result);
         Assert.False(result.Interpolated);
@@ -320,7 +300,7 @@ public class DirectionServiceTests
         };
 
         // Act
-        var result = DirectionService.CalculateDelta(entries, long.MaxValue, "mmol");
+        var result = DirectionService.CalculateDelta(entries, "mmol");
 
         // Assert
         Assert.NotNull(result);
@@ -340,7 +320,7 @@ public class DirectionServiceTests
             new() { Mills = now, Mgdl = 209 },
         };
 
-        var result = DirectionService.CalculateDelta(entries, long.MaxValue, "mmol");
+        var result = DirectionService.CalculateDelta(entries, "mmol");
 
         Assert.NotNull(result);
         Assert.Equal(6.0, result.Scaled);
@@ -357,7 +337,7 @@ public class DirectionServiceTests
         };
 
         // Act
-        var result = DirectionService.CalculateDelta(entries, long.MaxValue, "mg/dl");
+        var result = DirectionService.CalculateDelta(entries, "mg/dl");
 
         // Assert
         Assert.Null(result);
@@ -449,7 +429,7 @@ public class DirectionServiceTests
         };
 
         // Act
-        var result = DirectionService.CalculateDelta(entries, long.MaxValue, "mg/dl");
+        var result = DirectionService.CalculateDelta(entries, "mg/dl");
 
         // Assert
         Assert.NotNull(result);
@@ -483,7 +463,7 @@ public class DirectionServiceTests
         };
 
         // Act
-        var result = DirectionService.CalculateDelta(entries, long.MaxValue, "mg/dl");
+        var result = DirectionService.CalculateDelta(entries, "mg/dl");
 
         // Assert
         Assert.NotNull(result);

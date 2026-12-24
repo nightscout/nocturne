@@ -176,14 +176,14 @@ public class PebbleControllerTests
     }
 
     [Fact]
-    public async Task Bgdelta_IsTakenFromTheNewestReadingThatIsNotDatedAhead()
+    public async Task Bgdelta_IsOfTheReadingSentBesideIt_AlsoWhenThatIsDatedAhead()
     {
-        var controller = NewController("mg/dl", Sgv(150, -3), Sgv(100, 2), Sgv(95, 7));
+        var controller = NewController("mg/dl", Sgv(70, -3), Sgv(100, 2), Sgv(105, 7));
 
         var bg = FirstBg(await Get(controller));
 
-        bg.GetProperty("sgv").GetString().Should().Be("150");
-        bg.GetProperty("bgdelta").GetRawText().Should().Be("5");
+        bg.GetProperty("sgv").GetString().Should().Be("70");
+        bg.GetProperty("bgdelta").GetRawText().Should().Be("-30");
     }
 
     private static Entry RawSgv(int minutesAgo)
@@ -230,8 +230,10 @@ public class PebbleControllerTests
     }
 
     [Theory]
-    [InlineData("CGM ERROR", null, 8)]
-    [InlineData("TripleUp", null, 8)]
+    [InlineData("CGM ERROR", 8, 8)]
+    [InlineData("TripleUp", 1, 8)]
+    [InlineData("TripleDown", 7, 8)]
+    [InlineData("sideways", null, 8)]
     [InlineData("NONE", 0, 0)]
     [InlineData("Flat", 4, 4)]
     public async Task Direction_IsSentAsUploaded(string direction, int? stored, int trend)

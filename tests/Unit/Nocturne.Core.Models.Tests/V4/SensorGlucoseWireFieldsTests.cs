@@ -158,8 +158,9 @@ public class SensorGlucoseWireFieldsTests
     [InlineData("NOT COMPUTABLE", GlucoseDirection.NotComputable, false)]
     [InlineData("NotComputable", GlucoseDirection.NotComputable, true)]
     [InlineData("flat", GlucoseDirection.Flat, true)]
-    [InlineData("CGM ERROR", null, true)]
-    [InlineData("TripleUp", null, true)]
+    [InlineData("CGM ERROR", GlucoseDirection.CgmError, false)]
+    [InlineData("TripleUp", GlucoseDirection.TripleUp, false)]
+    [InlineData("TripleDown", GlucoseDirection.TripleDown, false)]
     [InlineData("sideways", null, true)]
     [InlineData(null, null, false)]
     public void TheDirectionIsServedAsSent(string? sent, GlucoseDirection? read, bool besideTheColumn)
@@ -177,7 +178,7 @@ public class SensorGlucoseWireFieldsTests
     [Fact]
     public void ADirectionALaterWriteChanged_WinsOverTheKeptUpload()
     {
-        var kept = SensorGlucoseWireFields.Keep(new Entry { Direction = "CGM ERROR" }, null);
+        var kept = SensorGlucoseWireFields.Keep(new Entry { Direction = "sideways" }, null);
 
         SensorGlucoseWireFields.Settled(kept, GlucoseDirection.Flat, null, null, null).Should().BeNull();
         EntryProjection.FromSensorGlucose(new SensorGlucose { Mgdl = 120, Direction = GlucoseDirection.Flat, AdditionalProperties = kept })

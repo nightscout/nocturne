@@ -6,9 +6,7 @@ namespace Nocturne.Core.Models.V4;
 /// Direction of glucose change based on CGM arrow display.
 /// </summary>
 /// <remarks>
-/// Ordinal values map 1:1 to <see cref="GlucoseTrend"/> for numeric trend conversion.
-/// Used by <see cref="SensorGlucose.Direction"/>; the computed <see cref="SensorGlucose.Trend"/>
-/// property casts this enum to <see cref="GlucoseTrend"/>.
+/// Used by <see cref="SensorGlucose.Direction"/>; <see cref="SensorGlucose.Trend"/> is its number.
 /// </remarks>
 /// <seealso cref="GlucoseTrend"/>
 /// <seealso cref="SensorGlucose"/>
@@ -43,7 +41,16 @@ public enum GlucoseDirection
     NotComputable,
 
     /// <summary>Rate of change is outside the computable range.</summary>
-    RateOutOfRange
+    RateOutOfRange,
+
+    /// <summary>Glucose rising faster than <see cref="DoubleUp"/>, as some uploaders tell it apart.</summary>
+    TripleUp,
+
+    /// <summary>Glucose falling faster than <see cref="DoubleDown"/>, as some uploaders tell it apart.</summary>
+    TripleDown,
+
+    /// <summary>The sensor reported an error in place of a direction.</summary>
+    CgmError
 }
 
 /// <summary>
@@ -53,8 +60,7 @@ public enum GlucoseDirection
 public static class GlucoseDirectionExtensions
 {
     /// <summary>
-    /// Gets the equivalent legacy <see cref="Direction"/>. <see cref="GlucoseDirection"/> is a subset:
-    /// it has no triple arrows and no CGM-error value.
+    /// Gets the equivalent legacy <see cref="Direction"/>.
     /// </summary>
     public static Direction ToDirection(this GlucoseDirection direction) =>
         direction switch
@@ -69,12 +75,14 @@ public static class GlucoseDirectionExtensions
             GlucoseDirection.DoubleDown => Direction.DoubleDown,
             GlucoseDirection.NotComputable => Direction.NotComputable,
             GlucoseDirection.RateOutOfRange => Direction.RateOutOfRange,
+            GlucoseDirection.TripleUp => Direction.TripleUp,
+            GlucoseDirection.TripleDown => Direction.TripleDown,
+            GlucoseDirection.CgmError => Direction.CgmError,
             _ => Direction.NONE,
         };
 
     /// <summary>
-    /// Gets the equivalent <see cref="GlucoseDirection"/>, or <see langword="null"/> for the legacy
-    /// values this enum does not model.
+    /// Gets the equivalent <see cref="GlucoseDirection"/>, or <see langword="null"/> for an undefined value.
     /// </summary>
     public static GlucoseDirection? ToGlucoseDirection(this Direction direction) =>
         direction switch
@@ -89,6 +97,9 @@ public static class GlucoseDirectionExtensions
             Direction.DoubleDown => GlucoseDirection.DoubleDown,
             Direction.NotComputable => GlucoseDirection.NotComputable,
             Direction.RateOutOfRange => GlucoseDirection.RateOutOfRange,
+            Direction.TripleUp => GlucoseDirection.TripleUp,
+            Direction.TripleDown => GlucoseDirection.TripleDown,
+            Direction.CgmError => GlucoseDirection.CgmError,
             _ => null,
         };
 

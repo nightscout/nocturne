@@ -1051,12 +1051,18 @@ public class EntryDecomposerTests : IDisposable
     }
 
     [Theory]
-    [InlineData("TripleUp")]
-    [InlineData("TripleDown")]
-    [InlineData("CGM ERROR")]
-    public void ParseDirection_LegacyOnlyValues_ReturnNull(string input)
+    [InlineData("TripleUp", GlucoseDirection.TripleUp, GlucoseTrend.DoubleUp)]
+    [InlineData("TripleDown", GlucoseDirection.TripleDown, GlucoseTrend.DoubleDown)]
+    [InlineData("CGM ERROR", GlucoseDirection.CgmError, GlucoseTrend.NotComputable)]
+    [InlineData("RATE OUT OF RANGE", GlucoseDirection.RateOutOfRange, GlucoseTrend.RateOutOfRange)]
+    [InlineData("NONE", GlucoseDirection.None, GlucoseTrend.None)]
+    public void AnUploadedDirection_IsStoredWithTheNumberOfItsNearestTrend(
+        string input, GlucoseDirection expected, GlucoseTrend trend)
     {
-        SensorGlucoseWireFields.ParseDirection(input).Should().BeNull();
+        var reading = EntryDecomposer.MapToSensorGlucose(new Entry { Type = "sgv", Mgdl = 120, Direction = input }, null);
+
+        reading.Direction.Should().Be(expected);
+        reading.Trend.Should().Be(trend);
     }
 
     [Fact]

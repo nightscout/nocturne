@@ -56,16 +56,19 @@ public class PebbleIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutp
     }
 
     [Fact]
-    public async Task ADirectionNocturneDoesNotModel_IsServedAsUploaded_AndAMissingOneIsLeftOut()
+    public async Task ASensorErrorAndAnUnknownDirection_AreServedAsUploaded_AndAMissingOneIsLeftOut()
     {
-        await PostReadingAsync(6, null);
+        await PostReadingAsync(11, null);
+        await PostReadingAsync(6, "sideways");
         await PostReadingAsync(1, "CGM ERROR");
 
-        var bgs = (await GetAsync("/pebble?count=2"))["bgs"]!;
+        var bgs = (await GetAsync("/pebble?count=3"))["bgs"]!;
         bgs[0]!["direction"]!.GetValue<string>().Should().Be("CGM ERROR");
         bgs[0]!["trend"]!.GetValue<int>().Should().Be(8);
-        bgs[1]!.AsObject().ContainsKey("direction").Should().BeFalse();
+        bgs[1]!["direction"]!.GetValue<string>().Should().Be("sideways");
+        bgs[2]!.AsObject().ContainsKey("direction").Should().BeFalse();
         (await GetAsync("/api/v1/entries.json?count=1"))[0]!["direction"]!.GetValue<string>().Should().Be("CGM ERROR");
+        (await GetAsync("/api/v4/glucose/sensor?limit=1"))["data"]![0]!["direction"]!.GetValue<string>().Should().Be("CgmError");
     }
 
     [Fact]

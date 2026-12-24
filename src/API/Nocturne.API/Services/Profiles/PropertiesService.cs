@@ -227,12 +227,9 @@ public class PropertiesService : IPropertiesService
         {
             // Build properties that would be set by plugins
 
-            var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
-
             // BGNow properties (most recent glucose entry)
-            var buckets = DirectionService.BuildBuckets(ddata.Sgvs ?? [], now);
-            var current = DirectionService.NewestReading(ddata.Sgvs ?? [], now);
-            SetBgNowPropertiesAsync(properties, current, buckets);
+            var buckets = DirectionService.BuildBuckets(ddata.Sgvs ?? []);
+            SetBgNowPropertiesAsync(properties, ddata, buckets);
 
             SetBucketsProperties(properties, buckets);
 
@@ -240,8 +237,9 @@ public class PropertiesService : IPropertiesService
             SetDeltaProperties(properties, ddata, buckets);
 
             // Direction properties
-            SetDirectionProperties(properties, current);
+            SetDirectionProperties(properties, ddata);
 
+            var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
             if (iobCob is not null)
             {
                 // NIGHTSCOUT-COMPAT: an unknown IOB is left out; see <see cref="IobResult.Iob"/>.
@@ -320,8 +318,9 @@ public class PropertiesService : IPropertiesService
     /// <c>mean</c>, <c>last</c> or <c>mills</c>, and so no delta or forecast follows it.
     /// </summary>
     private void SetBgNowPropertiesAsync(
-        Dictionary<string, object> properties, Entry? currentSgv, IReadOnlyList<BgNowBucket> buckets)
+        Dictionary<string, object> properties, DData ddata, IReadOnlyList<BgNowBucket> buckets)
     {
+        var currentSgv = ddata.Sgvs?.OrderByDescending(s => s.Mills).FirstOrDefault();
         if (currentSgv == null)
         {
             properties["bgnow"] = new Dictionary<string, object>();
@@ -419,8 +418,9 @@ public class PropertiesService : IPropertiesService
     /// <summary>
     /// Set direction properties showing trend - exact legacy algorithm
     /// </summary>
-    private void SetDirectionProperties(Dictionary<string, object> properties, Entry? currentEntry)
+    private void SetDirectionProperties(Dictionary<string, object> properties, DData ddata)
     {
+        var currentEntry = ddata.Sgvs?.OrderByDescending(s => s.Mills).FirstOrDefault();
         if (currentEntry == null)
             return;
 

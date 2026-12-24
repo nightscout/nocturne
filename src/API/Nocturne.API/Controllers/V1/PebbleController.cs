@@ -161,7 +161,10 @@ public class PebbleController : ControllerBase
                 var bg = new PebbleBg
                 {
                     Sgv = FormatGlucose(entry.GlucoseMgdl(), useMmol),
-                    Trend = entry.Trend ?? (int)GlucoseTrend.NotComputable,
+                    // Nightscout's pebble.js has no number for a triple arrow.
+                    Trend = entry.DirectionEnum is Direction.TripleUp or Direction.TripleDown
+                        ? (int)GlucoseTrend.NotComputable
+                        : entry.Trend ?? (int)GlucoseTrend.NotComputable,
                     Direction = entry.Direction,
                     Datetime = entry.Mills
                 };
@@ -175,8 +178,7 @@ public class PebbleController : ControllerBase
                 // Add extra data to first entry (legacy compatibility)
                 if (i == 0)
                 {
-                    var delta = DirectionService.CalculateDelta(
-                        entries, _time.GetUtcNow().ToUnixTimeMilliseconds(), useMmol ? GlucoseUnitDefaults.Mmol : GlucoseUnitDefaults.MgDl);
+                    var delta = DirectionService.CalculateDelta(entries, useMmol ? GlucoseUnitDefaults.Mmol : GlucoseUnitDefaults.MgDl);
                     bg.Bgdelta = new PebbleBgdelta(
                         (useMmol ? delta?.Scaled : delta?.Mgdl) ?? 0,
                         useMmol

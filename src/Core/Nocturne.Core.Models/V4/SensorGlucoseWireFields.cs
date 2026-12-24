@@ -21,7 +21,7 @@ public static class SensorGlucoseWireFields
     private const string SensorStatusKey = "sensorStatus";
     private const string OutsideSensorRangeKey = "outsideSensorRange";
 
-    /// <summary>The <see cref="GlucoseDirection"/> <paramref name="text"/> names, or null, as for a triple arrow or <c>CGM ERROR</c>.</summary>
+    /// <summary>The <see cref="GlucoseDirection"/> <paramref name="text"/> names in either spelling, or null.</summary>
     public static GlucoseDirection? ParseDirection(string? text) =>
         DirectionExtensions.TryParse(text, out var direction) ? direction.ToGlucoseDirection() : null;
 
