@@ -43,6 +43,9 @@ type UniversalLoadEvent = Parameters<typeof universalLoad>[0];
 
 const BASE = "nocturne.run";
 
+/** The locals of the last request, which the load writes to. */
+let requestLocals: { prefetchInitialReads?: boolean };
+
 interface Situation {
   /** The request host, classified with the real helpers to produce the layout's `tenantless`. */
   host: string;
@@ -206,6 +209,7 @@ async function runLoad(situation: Situation) {
     situation.routeId ?? "/(authenticated)",
     situation.params ?? {}
   );
+  requestLocals = locals;
   const event = {
     locals,
     cookies,
@@ -542,6 +546,7 @@ describe("(authenticated) layout load — realtime data", () => {
     // entries, devicestatus, profile and tracker reads against a host that answers 404.
     const data = await loadedData({ host: BASE, ...populatedTenantless });
     expect(data.canViewRealtimeData).toBe(false);
+    expect(requestLocals.prefetchInitialReads).toBe(false);
   });
 
   it("withholds realtime data on a reserved dashboard slug", async () => {
@@ -552,6 +557,7 @@ describe("(authenticated) layout load — realtime data", () => {
       ...populatedTenantless,
     });
     expect(data.canViewRealtimeData).toBe(false);
+    expect(requestLocals.prefetchInitialReads).toBe(false);
   });
 
   it("enables realtime data on a tenant host for a caller with glucose read", async () => {
@@ -562,6 +568,7 @@ describe("(authenticated) layout load — realtime data", () => {
       authStatus: { onboardingCompleted: true },
     });
     expect(data.canViewRealtimeData).toBe(true);
+    expect(requestLocals.prefetchInitialReads).toBe(true);
   });
 
   it("withholds realtime data on a tenant host from a caller without glucose read", async () => {
@@ -572,6 +579,7 @@ describe("(authenticated) layout load — realtime data", () => {
       authStatus: { onboardingCompleted: true },
     });
     expect(data.canViewRealtimeData).toBe(false);
+    expect(requestLocals.prefetchInitialReads).toBe(false);
   });
 });
 

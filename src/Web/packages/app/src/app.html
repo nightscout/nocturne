@@ -4,10 +4,17 @@
     <meta charset="utf-8" />
     <link rel="icon" href="%sveltekit.assets%/logos/nocturne.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Their source is in head-scripts.ts. -->
+    <script nonce="%sveltekit.nonce%">
+      %nocturne.theme%
+    </script>
+    <script nonce="%sveltekit.nonce%">
+      %nocturne.initialReads%
+    </script>
     %sveltekit.head%
     <!--
       Before first paint, for the watercolour stills in the server's HTML: which surface CSS shows,
-      read after mode-watcher's script above has set the theme class, unless the server named the
+      read after the theme script above has set the theme class, unless the server named the
       dark surface for a theme that is dark by itself; this device's stored
       presentation (illustrations.svelte.ts), so `off` never shows one; and whether the browser
       saves data, which hides the incidental ones (app.css).

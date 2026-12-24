@@ -2,6 +2,7 @@ import { isInternalOnlyApiPath } from "#lib/server/internal-only-api-paths.js";
 import { isCrossSiteFormRequest, isProxiedApiPath, isWebAppApiPath } from "#lib/server/csrf.js";
 import { randomUUID } from "#lib/utils/index.js";
 import { isRecord, nonEmptyString } from "#lib/utils/type-guards.js";
+import { fillHeadScripts } from "#lib/server/head-scripts.js";
 import { applySecurityHeaders, parseFrameAncestors } from "#lib/server/security-headers.js";
 import { MARKETING_URL, ALLOWED_FRAME_ANCESTORS } from "$app/env/private";
 import { PUBLIC_DEFAULT_LANGUAGE } from "$app/env/public";
@@ -781,7 +782,7 @@ const rootClassHandle: Handle = async ({ event, resolve }) => {
     transformPageChunk: ({ html }) => {
       link ||= earlyHintsLink(html, event.url);
       const rendered = renderRootClasses(
-        preloadsAfterContent(html, catalog()),
+        preloadsAfterContent(fillHeadScripts(html, event.locals), catalog()),
         cookies,
         event.locals
       );
