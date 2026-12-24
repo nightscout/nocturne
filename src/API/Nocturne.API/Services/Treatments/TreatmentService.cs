@@ -411,12 +411,13 @@ internal class TreatmentService : ITreatmentService
         }
         finally
         {
-            foreach (var (treatment, sent) in resent ?? new Dictionary<Treatment, IReadOnlyList<string?>>())
-                TreatmentClientId.DropKept(treatment, sent);
-
             // Announce what committed, whatever ended the batch.
             if (origin == WriteOrigin.Live)
                 await AnnounceCreatedAsync(stored, began, WrittenCopies());
+
+            // Write-back sends the announced treatment as a whole document, so it takes the kept ids first.
+            foreach (var (treatment, sent) in resent ?? new Dictionary<Treatment, IReadOnlyList<string?>>())
+                TreatmentClientId.DropKept(treatment, sent);
         }
     }
 

@@ -238,7 +238,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var bySyncIdentifier = LegacyTreatmentTables.ProjectStored(new StoredTreatmentRecords(
                 [.. stored.Records.Where(r => !V4TreatmentChanges.IsOfAConnector(r.DataSource))],
                 [.. stored.Spans.Where(s => !V4TreatmentChanges.IsOfAConnector(s.Source))]))
-            // A row with no legacy id is written over by its own, which a write finds only when the clamp shows the row.
+            // A row with no legacy id is written over by its own id, which a write does not find for a row the clamp hides.
             .Where(t => !string.IsNullOrWhiteSpace(t.SyncIdentifier) && !(clamped && string.IsNullOrEmpty(t.LegacyId)))
             .ToLookup(t => t.SyncIdentifier!, StringComparer.Ordinal);
         var candidates = unnamed.Select(t => t.SyncIdentifier!).Where(bySyncIdentifier.Contains).ToHashSet(StringComparer.Ordinal);

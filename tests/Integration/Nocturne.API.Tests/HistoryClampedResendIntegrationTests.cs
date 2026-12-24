@@ -763,9 +763,12 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
     }
 
     [Theory]
-    [InlineData(null)]
-    [InlineData(15)]
-    public async Task A_resend_by_syncIdentifier_keeps_the_client_id_of_a_hidden_treatment_and_answers_it_to_no_clamped_writer(int? preBolus)
+    [InlineData(null, false)]
+    [InlineData(null, true)]
+    [InlineData(15, false)]
+    [InlineData(15, true)]
+    public async Task A_resend_by_syncIdentifier_keeps_the_client_id_of_a_hidden_treatment_and_answers_it_to_no_clamped_writer(
+        int? preBolus, bool put)
     {
         var at = ThreeDaysAgo();
         var (sync, clientId) = ($"sync-{NewLegacyId()}", $"client-{NewLegacyId()}");
@@ -787,7 +790,9 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         treatment.Remove("uuid");
         treatment["insulin"] = 2.5;
 
-        var answer = await PostAsync(clamped, "/api/v1/treatments", new[] { treatment });
+        var answer = put
+            ? await (await clamped.PutAsJsonAsync("/api/v1/treatments", treatment)).Content.ReadAsStringAsync()
+            : await PostAsync(clamped, "/api/v1/treatments", new[] { treatment });
 
         Unescaped(answer).Should().NotContain(clientId);
         var served = await AuthenticatedClient.GetFromJsonAsync<JsonArray>(
