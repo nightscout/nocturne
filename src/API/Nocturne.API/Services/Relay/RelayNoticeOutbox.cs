@@ -83,7 +83,7 @@ internal sealed class RelayNoticeOutbox(
             .DistinctBy(c => ChannelDestinations.Key(c.ChannelType, c.Destination))
             .ToList();
         await ReplaceAsync(
-            standing => standing.Any(d => d.Kind == RelayNoticeKind.RelayStopped && d.OutageAt == at)
+            standing => standing.Any(d => d.OutageAt == at)
                 ? null
                 : [.. channels.Select(c => Row(
                     RelayNoticeKind.RelayStopped, at, since.UtcDateTime, EnumWireNames<RelayHold>.Of(current.Hold), c.ChannelType, c.Destination))],
@@ -92,14 +92,17 @@ internal sealed class RelayNoticeOutbox(
 
     public Task EndedAsync(bool restored, CancellationToken ct) =>
         // A chat message the bot has yet to report was handed over, so the people in it may have read it.
+        // A message of an earlier call that says so already stays.
         ReplaceAsync(
-            standing =>
-            [
-                .. standing
-                    .Where(d => restored && d.Kind == RelayNoticeKind.RelayStopped
-                                && (d.Status == "delivered" || (d.Status == "pending" && d.NextTryAt is null)))
-                    .Select(d => Row(RelayNoticeKind.RelayRestored, d.OutageAt, d.Since, cause: null, d.ChannelType, d.Destination)),
-            ], ct);
+            standing => restored && standing.All(d => d.Kind != RelayNoticeKind.RelayStopped)
+                ? null
+                :
+                [
+                    .. standing
+                        .Where(d => restored && d.Kind == RelayNoticeKind.RelayStopped
+                                    && (d.Status == "delivered" || (d.Status == "pending" && d.NextTryAt is null)))
+                        .Select(d => Row(RelayNoticeKind.RelayRestored, d.OutageAt, d.Since, cause: null, d.ChannelType, d.Destination)),
+                ], ct);
 
     private RelayNoticeDeliveryEntity Row(
         RelayNoticeKind kind, DateTime outageAt, DateTime since, string? cause, ChannelType channelType, string destination) => new()
@@ -385,9 +388,17 @@ internal sealed class RelayNoticeOutbox(
     private async Task RemoveAsync(Guid id, CancellationToken ct)
     {
         await using var db = await contexts.CreateAsync(ct);
-        if (await db.RelayNoticeDeliveries.FirstOrDefaultAsync(d => d.Id == id, ct) is not { } row)
-            return;
-        db.RelayNoticeDeliveries.Remove(row);
-        await db.SaveChangesAsync(ct);
+        await db.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                await db.LockForTransactionAsync(NoticeLockClass, id, token);
+                if (await db.RelayNoticeDeliveries.FirstOrDefaultAsync(d => d.Id == id, token) is not { } row)
+                    return false;
+                db.RelayNoticeDeliveries.Remove(row);
+                await db.SaveChangesAsync(token);
+                return true;
+            },
+            standsWithoutCheck: removed => !removed,
+            ct: ct);
     }
 }

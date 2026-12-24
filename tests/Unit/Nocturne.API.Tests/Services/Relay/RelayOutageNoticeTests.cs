@@ -231,6 +231,39 @@ public sealed class RelayOutageNoticeTests : IAsyncLifetime
             recordedAt, It.IsAny<DateTimeOffset>(), It.IsAny<RelayHealth>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
+    [Fact]
+    public async Task ACheckAfterAnOutageOfAnEndedPlanSaysWhenItBeganNotWhenItIsChecked()
+    {
+        await _rig.ConnectAsync(new FakeRelay.TokenShape(RelayEntitlementState.Ended, PaidThrough: Now.AddDays(-30)));
+        await _rig.Store.RecordRelayPlatformsAsync(["discord"], CancellationToken.None);
+        var began = Now;
+        await Job().CheckAsync(CancellationToken.None);
+        _rig.Time.Advance(TimeSpan.FromHours(8));
+
+        await Job().CheckAsync(CancellationToken.None);
+
+        _outbox.Verify(o => o.StoppedAsync(began, began, It.IsAny<RelayHealth>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task TheEndOfAnOutageIsHandledAgainUntilEveryTenantWasReached()
+    {
+        await ConnectAndLoseTheSocketAsync();
+        await Job().CheckAsync(CancellationToken.None);
+        _outbox.SetupSequence(o => o.EndedAsync(true, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException())
+            .Returns(Task.CompletedTask);
+        await OpenSocketAsync();
+        var job = Job();
+
+        await job.CheckAsync(CancellationToken.None);
+        _sent.Should().Contain(s => s.Title == NotificationLabel.RelayRestored.ToWireString(), "the in-app message does not wait on it");
+        await job.CheckAsync(CancellationToken.None);
+        await job.CheckAsync(CancellationToken.None);
+
+        _outbox.Verify(o => o.EndedAsync(true, It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
     private void VerifyStopped(Times times) =>
         _outbox.Verify(o => o.StoppedAsync(
             It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<RelayHealth>(), It.IsAny<CancellationToken>()), times);

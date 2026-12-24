@@ -193,6 +193,24 @@ public class RelayNoticeOutboxTests
     }
 
     [Fact]
+    public async Task The_end_handled_twice_keeps_a_message_that_is_still_owed()
+    {
+        await StopAsync();
+        _webhook.Status = HttpStatusCode.InternalServerError;
+        await Outbox().EndedAsync(restored: true, CancellationToken.None);
+        _webhook.Status = HttpStatusCode.OK;
+
+        await Outbox().EndedAsync(restored: true, CancellationToken.None);
+        await StopAsync();
+        _time.Advance(TimeSpan.FromSeconds(30));
+        await Outbox().SendDueAsync(CancellationToken.None);
+
+        _webhook.Received.Select(r => r.Body.GetProperty("Kind").GetString())
+            .Should().Equal("relay_stopped", "relay_restored", "relay_restored");
+        (await RowsAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task What_an_earlier_outage_left_is_not_sent_in_the_next()
     {
         await StopAsync();

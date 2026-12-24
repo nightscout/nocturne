@@ -70,10 +70,14 @@ public class RelayOutageNoticeJob(
     private bool _sawConnected;
 
     /// <summary>
-    /// Whether this process knows that each tenant's fallback channels have their message of the outage that
-    /// goes on. The process that recorded the outage can stop, or fail to reach a tenant, before it queued them.
+    /// The recorded outage, or none, that this process has seen every tenant's fallback channels told of; null while
+    /// it cannot say. The process that records or ends an outage can stop, or fail to reach a tenant, before that,
+    /// so each process checks a change it did not finish once itself.
     /// </summary>
-    private bool _queued;
+    private Settled? _settled;
+
+    /// <param name="OutageAt">When the outage was recorded; null for none.</param>
+    private sealed record Settled(DateTimeOffset? OutageAt);
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
@@ -91,6 +95,7 @@ public class RelayOutageNoticeJob(
             if (ended is not null || _sawConnected)
                 await NotifyAsync(OutageEvent.Cleared, ended ?? now, current, ct);
             _sawConnected = false;
+            _settled = null;
             return;
         }
 
@@ -102,18 +107,26 @@ public class RelayOutageNoticeJob(
             var held = current.Hold != RelayHold.NotReachable || now - since >= NoticeAfter;
             if (!held || !current.AnyRelayed)
                 return;
-            if (await registrations.TryBeginOutageAsync(now, ct))
-                _queued = await NotifyAsync(OutageEvent.Down, since, current, ct, now);
-            else if (!_queued && (await registrations.ReadSummaryAsync(ct)).OutageSince is { } recorded)
-                _queued = await NotifyAsync(OutageEvent.StillDown, since, current, ct, recorded);
+            var began = await registrations.TryBeginOutageAsync(now, ct);
+            if ((await registrations.ReadSummaryAsync(ct)).OutageSince is { } recorded && (began || _settled?.OutageAt != recorded))
+                await SettleAsync(began ? OutageEvent.Down : OutageEvent.StillDown, recorded, current.DownSince ?? recorded, current, ct);
             return;
         }
 
-        _queued = false;
-        if (!current.RetryingAfterFailedSends && await registrations.TryEndOutageAsync(ct) is { } endedOutage)
-        {
-            await NotifyAsync(OutageEvent.Restored, endedOutage, current, ct);
-        }
+        if (current.RetryingAfterFailedSends)
+            return;
+        if (await registrations.TryEndOutageAsync(ct) is { } over)
+            await SettleAsync(OutageEvent.Restored, null, over, current, ct);
+        else if (_settled is not { OutageAt: null })
+            await SettleAsync(OutageEvent.StillUp, null, now, current, ct);
+    }
+
+    private async Task SettleAsync(
+        OutageEvent outage, DateTimeOffset? outageAt, DateTimeOffset since, RelayHealth current, CancellationToken ct)
+    {
+        _settled = null;
+        if (await NotifyAsync(outage, since, current, ct, outageAt))
+            _settled = new Settled(outageAt);
     }
 
     /// <remarks>
@@ -139,6 +152,8 @@ public class RelayOutageNoticeJob(
         /// <summary>The outage was recorded before: only what its fallback channels are still owed is sent.</summary>
         StillDown,
         Restored,
+        /// <summary>The outage ended before: only what its fallback channels are still owed is sent.</summary>
+        StillUp,
         /// <summary>The registration was disconnected: the outage message is removed and no other sent.</summary>
         Cleared,
     }
@@ -147,10 +162,10 @@ public class RelayOutageNoticeJob(
     /// <param name="since">When the relay stopped.</param>
     /// <param name="current">Its health now.</param>
     /// <param name="ct">The cancellation token.</param>
-    /// <param name="outageAt">When the outage was recorded, for one that goes on.</param>
+    /// <param name="outageAt">When the outage that goes on was recorded; null when none does.</param>
     /// <returns>Whether every tenant was reached.</returns>
     private async Task<bool> NotifyAsync(
-        OutageEvent outage, DateTimeOffset since, RelayHealth current, CancellationToken ct, DateTimeOffset outageAt = default)
+        OutageEvent outage, DateTimeOffset since, RelayHealth current, CancellationToken ct, DateTimeOffset? outageAt = null)
     {
         var all = true;
         foreach (var tenant in await activeTenants.GetAsync(ct))
@@ -161,7 +176,9 @@ public class RelayOutageNoticeJob(
                     serviceProvider,
                     new TenantContext(tenant.Id, tenant.Slug, tenant.DisplayName, true, IsDemo: false),
                     AuditEndpoint);
-                await NotifyTenantAsync(scope.ServiceProvider, tenant.Id, outage, since, outageAt, current, ct);
+                all &= await TellFallbackChannelsAsync(scope.ServiceProvider, tenant.Id, outage, since, outageAt, current, ct);
+                if (outage is not (OutageEvent.StillDown or OutageEvent.StillUp))
+                    await NotifyTenantAsync(scope.ServiceProvider, tenant.Id, outage, since, current, ct);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
@@ -173,30 +190,58 @@ public class RelayOutageNoticeJob(
         return all;
     }
 
+    /// <summary>
+    /// Queues what the tenant's other fallback channels are owed. A failure keeps no in-app message back: it is
+    /// logged, and a later check tries again. So does one when the outage is no longer the recorded one, as after
+    /// a disconnect meanwhile, whose messages must not come after it.
+    /// </summary>
+    private async Task<bool> TellFallbackChannelsAsync(
+        IServiceProvider services, Guid tenantId, OutageEvent outage, DateTimeOffset since, DateTimeOffset? outageAt,
+        RelayHealth current, CancellationToken ct)
+    {
+        try
+        {
+            var outbox = services.GetRequiredService<IRelayNoticeOutbox>();
+            if (outage == OutageEvent.Cleared)
+            {
+                await outbox.EndedAsync(restored: false, ct);
+                return true;
+            }
+
+            if ((await registrations.ReadSummaryAsync(ct)).OutageSince != outageAt)
+                return false;
+            if (outageAt is not { } recorded)
+                await outbox.EndedAsync(restored: true, ct);
+            else if (UsesRelay(await services.GetRequiredService<IAlertRepository>().GetRulesAsync(ct), current))
+                await outbox.StoppedAsync(recorded, since, current, ct);
+            return true;
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        {
+            logger.LogError(ex, "Could not queue the relay messages for the fallback channels of tenant {TenantId}", tenantId);
+            return false;
+        }
+    }
+
+    private static bool UsesRelay(IEnumerable<AlertRuleRecord> rules, RelayHealth current) =>
+        rules.Any(r => r.IsEnabled && r.Channels.Any(c => current.IsRelayed(c.ChannelType)));
+
     private async Task NotifyTenantAsync(
-        IServiceProvider services, Guid tenantId, OutageEvent outage, DateTimeOffset since, DateTimeOffset outageAt, RelayHealth current,
-        CancellationToken ct)
+        IServiceProvider services, Guid tenantId, OutageEvent outage, DateTimeOffset since, RelayHealth current, CancellationToken ct)
     {
         var notifications = services.GetRequiredService<IInAppNotificationService>();
-        var stopped = outage is OutageEvent.Down or OutageEvent.StillDown;
-        if (!stopped)
+        if (outage != OutageEvent.Down)
         {
             var repository = services.GetRequiredService<IInAppNotificationRepository>();
             foreach (var down in (await repository.GetEveryonesActiveBySourceAsync(Source, ct))
                          .Where(n => n.Type == InAppNotificationType.SystemRelayOutage.ToWireString()))
                 await notifications.ArchiveNotificationAsync(down.Id, NotificationArchiveReason.Superseded, down.UserId, ct);
-            await services.GetRequiredService<IRelayNoticeOutbox>().EndedAsync(outage == OutageEvent.Restored, ct);
             if (outage == OutageEvent.Cleared)
                 return;
         }
 
         var rules = await services.GetRequiredService<IAlertRepository>().GetRulesAsync(ct);
-        if (!rules.Any(r => r.IsEnabled && r.Channels.Any(c => current.IsRelayed(c.ChannelType))))
-            return;
-
-        if (stopped)
-            await services.GetRequiredService<IRelayNoticeOutbox>().StoppedAsync(outageAt, since, current, ct);
-        if (outage == OutageEvent.StillDown)
+        if (!UsesRelay(rules, current))
             return;
 
         var owners = await services.GetRequiredService<Core.Contracts.Identity.ITenantOwnerResolver>()
