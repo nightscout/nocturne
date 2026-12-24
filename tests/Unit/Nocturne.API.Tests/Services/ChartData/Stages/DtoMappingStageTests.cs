@@ -584,6 +584,7 @@ public class DtoMappingStageTests
                 new TreatmentFood { CarbIntakeId = carbIntake.Id, TimeOffsetMinutes = 0, FoodName = "Ham" },
                 new TreatmentFood { CarbIntakeId = carbIntake.Id, TimeOffsetMinutes = 90, FoodName = "Rice" },
                 new TreatmentFood { CarbIntakeId = carbIntake.Id, TimeOffsetMinutes = 90, FoodName = "Beans" },
+                new TreatmentFood { CarbIntakeId = carbIntake.Id, TimeOffsetMinutes = 45, FoodName = "Soup", CarbsUnknown = true },
             ]);
 
         var result = await _stage.ExecuteAsync(

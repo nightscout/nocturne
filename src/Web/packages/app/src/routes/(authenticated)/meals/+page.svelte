@@ -286,6 +286,7 @@
       showUnlinkConfirm = false;
       unlinkTarget = null;
       mealsQuery?.refresh();
+      foodsQuery?.refresh();
     });
   }
 
@@ -390,7 +391,7 @@
 
   {#if foodsQuery?.error}
     <p class="text-sm text-muted-foreground" role="status">
-      Nocturne could not get the foods with unknown carbs. A carb total can be too low.
+      This page cannot show foods with unknown carbs now. A carb total can be too low.
     </p>
   {/if}
 

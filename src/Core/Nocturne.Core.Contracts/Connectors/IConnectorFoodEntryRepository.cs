@@ -19,7 +19,8 @@ public interface IConnectorFoodEntryRepository
 
     /// <summary>
     /// The entries with carbs unknown or 0 g from <paramref name="from"/> to <paramref name="to"/>, both
-    /// inclusive, that are no food line of a carb intake: still pending, or dismissed. Oldest first.
+    /// inclusive, that no meal shows: pending, dismissed, or matched with unknown carbs to a carb intake that is
+    /// gone or that the food was unlinked from. Oldest first.
     /// </summary>
     Task<IReadOnlyList<ConnectorFoodEntry>> GetUnlinkedWithoutCarbsAsync(
         DateTimeOffset from,
@@ -43,7 +44,7 @@ public interface IConnectorFoodEntryRepository
 
     /// <summary>
     /// Links a pending food entry to a carb intake: claims the entry and writes
-    /// <paramref name="treatmentFood"/>, whose id must be set, in one transaction, so two accepts racing
+    /// <paramref name="treatmentFood"/>, whose id is that of the entry, in one transaction, so two accepts racing
     /// for one entry write one row and only the winner reports <see cref="AcceptMatchOutcome.Linked"/>.
     /// </summary>
     /// <remarks>
@@ -68,7 +69,8 @@ public interface IConnectorFoodEntryRepository
     /// (<see cref="Events.IRecordChangePublisher"/>) after the commit when an existing one changed, since a
     /// legacy treatment is served with the name of its food. Imports of one connector source and trimmed
     /// external entry id are one entry, written from the first of them; the others, and the food they
-    /// carry, are ignored.
+    /// carry, are ignored. When the carbs of a matched entry become known, its food line takes them, unless a
+    /// person gave the line carbs first.
     /// </remarks>
     Task<ConnectorFoodEntryUpsert> UpsertAsync(
         IReadOnlyList<ConnectorFoodEntryImport> imports,

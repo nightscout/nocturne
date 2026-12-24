@@ -168,12 +168,17 @@ public class NutritionControllerTests
     [Theory]
     [InlineData(null, 0, true)]
     [InlineData(12, 12, false)]
+    [InlineData(0, 0, false)]
     public async Task UpdateCarbIntakeFood_KeepsUnknownCarbsUntilSomebodyGivesThem(int? given, int carbs, bool unknown)
     {
         var carbId = Guid.NewGuid();
         var existing = new TreatmentFood
         {
-            Id = Guid.NewGuid(), CarbIntakeId = carbId, Portions = 1, CarbsUnknown = true, Note = "soup",
+            Id = Guid.NewGuid(),
+            CarbIntakeId = carbId,
+            Portions = 1,
+            CarbsUnknown = true,
+            Note = "soup",
         };
         _foodServiceMock
             .Setup(f => f.GetByCarbIntakeIdAsync(carbId, It.IsAny<CancellationToken>()))

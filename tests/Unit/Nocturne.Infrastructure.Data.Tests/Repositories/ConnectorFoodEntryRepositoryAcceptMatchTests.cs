@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
@@ -122,6 +123,67 @@ public class ConnectorFoodEntryRepositoryAcceptMatchTests : IDisposable
         await _breakdowns.UpdateAsync(line);
 
         (await _breakdowns.GetByCarbIntakeIdAsync(carbIntake)).Should().ContainSingle().Which.CarbsUnknown.Should().BeFalse();
+    }
+
+    private async Task<(Guid Entry, Guid CarbIntake)> LinkUnmeasuredAsync()
+    {
+        var carbIntake = await SeedCarbIntakeAsync();
+        var entry = await SeedEntryAsync();
+        await _context.ConnectorFoodEntries.Where(e => e.Id == entry)
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.Carbs, (decimal?)null));
+        var line = Row(carbIntake);
+        (line.Id, line.Carbs, line.CarbsUnknown) = (entry, 0, true);
+        await _repository.AcceptMatchAsync(entry, line);
+        _context.ChangeTracker.Clear();
+        _changes.Clear();
+        return (entry, carbIntake);
+    }
+
+    private Task<ConnectorFoodEntryUpsert> SourceSendsAsync(Guid entry, decimal? carbs) =>
+        _repository.UpsertAsync([new ConnectorFoodEntryImport
+        {
+            ConnectorSource = "test-connector", ExternalEntryId = entry.ToString(), ConsumedAt = Written, Carbs = carbs,
+        }]);
+
+    [Fact]
+    public async Task CarbsTheSourceSendsLater_ReachTheFoodLineOfTheMatchedEntry()
+    {
+        var (entry, carbIntake) = await LinkUnmeasuredAsync();
+
+        await SourceSendsAsync(entry, 7);
+
+        (await _breakdowns.GetByCarbIntakeIdAsync(carbIntake)).Should().ContainSingle()
+            .Which.Should().Match<TreatmentFood>(l => l.Carbs == 7 && !l.CarbsUnknown);
+        WrittenTypes.Should().Equal(typeof(TreatmentFood));
+    }
+
+    [Fact]
+    public async Task CarbsTheSourceSendsLater_LeaveTheCarbsAPersonGaveTheLine()
+    {
+        var (entry, carbIntake) = await LinkUnmeasuredAsync();
+        var line = Row(carbIntake);
+        (line.Id, line.Carbs) = (entry, 20);
+        await _breakdowns.UpdateAsync(line);
+        _context.ChangeTracker.Clear();
+
+        await SourceSendsAsync(entry, 7);
+
+        (await BreakdownCarbsAsync(carbIntake)).Should().Be(20);
+    }
+
+    [Fact]
+    public async Task AFoodAcceptedAgain_ReplacesTheLineOfItsEarlierMatch()
+    {
+        var (entry, _) = await LinkUnmeasuredAsync();
+        await _repository.SetResolutionAsync([entry], ConnectorFoodEntryStatus.Pending, null);
+        _context.ChangeTracker.Clear();
+        var other = await SeedCarbIntakeAsync();
+        var line = Row(other);
+        line.Id = entry;
+
+        (await _repository.AcceptMatchAsync(entry, line)).Should().Be(AcceptMatchOutcome.Linked);
+
+        (await _context.TreatmentFoods.AsNoTracking().SingleAsync()).CarbIntakeId.Should().Be(other);
     }
 
     [Fact]

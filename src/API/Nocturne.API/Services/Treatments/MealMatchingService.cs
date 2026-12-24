@@ -1,5 +1,6 @@
 using System.Globalization;
 using Nocturne.API.Services.Profiles;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Repositories;
@@ -243,7 +244,7 @@ public class MealMatchingService : IMealMatchingService
             descending: true,
             ct: ct);
 
-        return carbIntakes.ToList();
+        return carbIntakes.Where(c => !FoodLogCarbs.IsFoodLog(c.SyncIdentifier)).ToList();
     }
 
     private CarbIntake? FindBestMatch(
@@ -289,9 +290,10 @@ public class MealMatchingService : IMealMatchingService
             return false;
         }
 
+        // An intake of 0 g is no meal, and only grams that agree can tie a food to it.
         if (carbDifference is not { } carbGrams)
         {
-            return true;
+            return carbIntake.Carbs > 0;
         }
 
         // A percentage of zero grams is undefined, so a 0 g treatment can match on grams alone.

@@ -73,8 +73,13 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
         var entities = await db.ConnectorFoodEntries
             .AsNoTracking()
             .Include(e => e.Food)
-            .Where(e => e.Status == ConnectorFoodEntryStatus.Pending || e.Status == ConnectorFoodEntryStatus.Standalone)
             .Where(e => e.Carbs == null || e.Carbs == 0)
+            .Where(e => e.Status == ConnectorFoodEntryStatus.Pending
+                        || e.Status == ConnectorFoodEntryStatus.Standalone
+                        || (e.Status == ConnectorFoodEntryStatus.Matched
+                            && e.Carbs == null
+                            && !db.TreatmentFoods.Any(line => line.Id == e.Id
+                                && db.CarbIntakes.Any(c => c.Id == line.CarbIntakeId && c.Carbs > 0))))
             .Where(e => e.ConsumedAt >= from && e.ConsumedAt <= to)
             .OrderBy(e => e.ConsumedAt)
             .ThenBy(e => e.Id)
@@ -163,6 +168,8 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
 
                 if (claimed == 1)
                 {
+                    // The line keeps the id of the entry, so one left from an earlier match must go first.
+                    await db.TreatmentFoods.PurgeAsync(line => line.Id == treatmentFood.Id, token);
                     await breakdowns.CreateAsync(treatmentFood, token);
                     return AcceptMatchOutcome.Linked;
                 }
@@ -199,11 +206,13 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
         var results = new List<(ConnectorFoodEntryEntity Entry, FoodEntity? Food)>(imports.Count);
 
         // Matching sees an entry only when there is something new to match on: created, restored
-        // from a withdrawal, its consumed time moved, or its carbs became known. Connectors re-read their whole lookback
+        // from a withdrawal, its consumed time moved, or its carbs became known or unknown. Connectors re-read their whole lookback
         // window every cycle, so handing over every still-pending row re-matches and re-notifies
         // all of them every cycle.
         var idsForMatching = new HashSet<Guid>();
         var recorrected = new HashSet<Guid>();
+
+        var measured = new Dictionary<Guid, ConnectorFoodEntryEntity>();
 
         var batchFoodCache = new Dictionary<string, FoodEntity>(StringComparer.OrdinalIgnoreCase);
         var batchEntryKeys = new HashSet<(string ConnectorSource, string ExternalEntryId)>();
@@ -370,12 +379,16 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                     entryEntity.MealName = import.MealName ?? entryEntity.MealName;
                 }
 
-                // An entry with unknown carbs is matched by its time only, so carbs that become known, or stop
-                // being known, are something new to match on.
                 if (entryEntity.Carbs.HasValue != import.Carbs.HasValue
                     && entryEntity.Status == ConnectorFoodEntryStatus.Pending)
                 {
                     (import.IsRecorrection ? recorrected : idsForMatching).Add(entryEntity.Id);
+                }
+
+                if (entryEntity.Carbs is null && import.Carbs is not null
+                    && entryEntity.Status == ConnectorFoodEntryStatus.Matched)
+                {
+                    measured[entryEntity.Id] = entryEntity;
                 }
 
                 entryEntity.Carbs = import.Carbs;
@@ -401,13 +414,39 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             db.CutToStored(food);
         var foodsChanged = foods.Any(e => e.State == EntityState.Modified);
 
+        var linesChanged = await GiveLinesTheirCarbsAsync(db, measured, ct);
+
         await db.SaveChangesAsync(ct);
 
         if (foodsChanged)
             await _changes.PublishWrittenAsync([typeof(Food)]);
+        if (linesChanged)
+            await _changes.PublishWrittenAsync([typeof(TreatmentFood)]);
 
         return new ConnectorFoodEntryUpsert(
             [.. results.Select(r => MapToDomain(r.Entry, r.Food))], idsForMatching, recorrected);
+    }
+
+    /// <summary>Sets on the food line of each entry the carbs its source now reports; whether there was any line.</summary>
+    private static async Task<bool> GiveLinesTheirCarbsAsync(
+        NocturneDbContext db, IReadOnlyDictionary<Guid, ConnectorFoodEntryEntity> measured, CancellationToken ct)
+    {
+        if (measured.Count == 0)
+            return false;
+
+        var ids = measured.Keys.ToList();
+        var lines = await db.ReadPlannedForAsync(ids.Count, token => db.TreatmentFoods
+            .Where(line => ids.Contains(line.Id) && line.CarbsUnknown)
+            .ToListAsync(token), ct);
+        foreach (var line in lines)
+        {
+            var entry = measured[line.Id];
+            line.Carbs = entry.Carbs ?? 0;
+            line.CarbsUnknown = false;
+            line.FoodId ??= entry.FoodId;
+        }
+
+        return lines.Count > 0;
     }
 
     /// <summary>How many imports of one source <see cref="ReadStoredAsync"/> looks up with one set of queries.</summary>

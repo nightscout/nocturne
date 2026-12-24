@@ -220,8 +220,9 @@
                   {@const isExpanded = expandedRows.has(meal.carbIntakes?.[0]?.id ?? "")}
                   {@const hasFoods = (meal.foods?.length ?? 0) > 0}
                   {@const totalCarbs = meal.totalCarbs ?? 0}
-                  {@const mealSuggestions =
-                    suggestionsByCarbIntake.get(meal.carbIntakes?.[0]?.id ?? "") ?? []}
+                  {@const mealSuggestions = (
+                    suggestionsByCarbIntake.get(meal.carbIntakes?.[0]?.id ?? "") ?? []
+                  ).filter((suggestion) => !meal.isAttributed || suggestion.carbs == null)}
 
                   <!-- Main meal row -->
                   <Table.Row
@@ -321,8 +322,8 @@
                     <Table.Cell class="py-3"></Table.Cell>
                   </Table.Row>
 
-                  <!-- Suggested matches row (only for unattributed meals with suggestions) -->
-                  {#if !meal.isAttributed && mealSuggestions.length > 0}
+                  <!-- Suggested matches row -->
+                  {#if mealSuggestions.length > 0}
                     <!-- eslint-disable-next-line shadcn/no-restyle -- the only row that asks for a decision; the primary rule sets the suggestion apart from the meal it would attribute -->
                     <Table.Row class="bg-primary/5 hover:bg-primary/10 border-l-2 border-l-primary">
                       <Table.Cell colspan={7} class="py-2 px-4">

@@ -291,6 +291,23 @@ describe("meals page, foods with no carbs of their own", () => {
     await expect.element(page.getByText(/A carb total can be too low/)).toBeVisible();
   });
 
+  it("offers only the foods with unknown carbs to a meal that already has a food", async () => {
+    server.meals = fixture().map((meal) => ({ ...meal, isAttributed: true }));
+    shown.meals = server.meals;
+    shown.suggestions = [
+      ...suggestionsFixture(),
+      {
+        ...suggestionsFixture()[0],
+        foodName: "Soup",
+        carbs: null,
+      } as unknown as SuggestedMealMatch,
+    ];
+    await render(MealsPage, {});
+
+    await expect.element(page.getByText("Soup")).toBeVisible();
+    expect(page.getByText("Porridge").query()).toBeNull();
+  });
+
   it("accepts a match of unknown carbs without an amount", async () => {
     shown.suggestions = [
       { ...suggestionsFixture()[0], carbs: null } as unknown as SuggestedMealMatch,

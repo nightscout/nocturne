@@ -92,7 +92,7 @@ public class MealMatchLinkerTests
         _foodEntryRepository.Verify(
             r => r.AcceptMatchAsync(
                 foodEntryId,
-                It.Is<TreatmentFood>(f => f.CarbIntakeId == carbIntakeId && f.Carbs == 30 && f.TimeOffsetMinutes == 15),
+                It.Is<TreatmentFood>(f => f.Id == foodEntryId && f.CarbIntakeId == carbIntakeId && f.Carbs == 30 && f.TimeOffsetMinutes == 15),
                 It.IsAny<CancellationToken>()),
             Times.Once);
     }

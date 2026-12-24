@@ -10,7 +10,7 @@ namespace Nocturne.Core.Contracts.Connectors;
 /// </param>
 /// <param name="EntriesToMatch">
 /// The entries meal matching has something new to see: created, restored from a withdrawal, or
-/// moved to a different consumed time or given carbs that were unknown (or the reverse) while still pending, but for the <paramref name="Recorrected"/>.
+/// moved to a different consumed time or between known and unknown carbs while still pending, but for the <paramref name="Recorrected"/>.
 /// </param>
 /// <param name="Recorrected">
 /// The pending entries that only a re-correction moved (<see cref="ConnectorFoodEntryImport.IsRecorrection"/>):

@@ -97,6 +97,7 @@ public class MealMatchingController : ControllerBase
     [RemoteQuery]
     [ProducesResponseType(typeof(ConnectorFoodEntry[]), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ErrorEnvelope]
     public async Task<ActionResult<ConnectorFoodEntry[]>> GetFoodsWithoutCarbs(
         [FromQuery] DateTimeOffset? from,
         [FromQuery] DateTimeOffset? to)

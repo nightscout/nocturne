@@ -41,7 +41,7 @@ internal class MealMatchLinker(
         var assigned = carbs ?? foodEntry.Carbs;
         var treatmentFood = new TreatmentFood
         {
-            Id = Guid.CreateVersion7(),
+            Id = foodEntryId,
             CarbIntakeId = carbIntakeId,
             FoodId = foodEntry.FoodId,
             Portions = foodEntry.Servings,

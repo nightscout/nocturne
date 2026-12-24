@@ -312,7 +312,10 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
 
             var baseMills = baseCarbIntake.Mills;
             var baseId = baseCarbIntake.LegacyId ?? baseCarbIntake.Id.ToString();
-            var offsetGroups = offsetFoods.GroupBy(f => f.TimeOffsetMinutes).ToList();
+            var offsetGroups = offsetFoods
+                .GroupBy(f => f.TimeOffsetMinutes)
+                .Where(g => g.Any(f => !f.CarbsUnknown))
+                .ToList();
 
             foreach (var group in offsetGroups)
             {

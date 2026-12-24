@@ -11,6 +11,7 @@ using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles;
@@ -375,6 +376,27 @@ public class MealMatchingServiceTests
         suggestions.Should().OnlyContain(s => s.Carbs == null && s.FoodName == "soup");
         suggestions[0].MatchScore.Should().BeApproximately(0.6, 1e-9, "carbs nobody knows add nothing to the score");
         suggestions[1].MatchScore.Should().BeApproximately(0.3, 1e-9);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(0, true)]
+    public async Task GetSuggestionsAsync_OffersNoIntakeOfAFoodLogAndOffersA0gIntakeOnlyByItsGrams(int? carbs, bool zeroOffered)
+    {
+        var zero = Intake(0, ConsumedAt);
+        var foodLog = Intake(carbs ?? 30, ConsumedAt);
+        foodLog.SyncIdentifier = FoodLogCarbs.Live(Guid.NewGuid());
+        ReturnsCarbIntakes(zero, foodLog);
+        var entry = Entry(Guid.NewGuid());
+        entry.Carbs = carbs;
+        _foodEntryRepository
+            .Setup(r => r.GetPendingInTimeRangeAsync(
+                It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([entry]);
+
+        var suggestions = await NewService().GetSuggestionsAsync(new MyFitnessPalMatchingSettings(), ConsumedAt, ConsumedAt);
+
+        suggestions.Select(s => s.CarbIntakeId).Should().Equal(zeroOffered ? [zero.Id] : []);
     }
 
     private Dictionary<string, object>? RaisedMetadata()

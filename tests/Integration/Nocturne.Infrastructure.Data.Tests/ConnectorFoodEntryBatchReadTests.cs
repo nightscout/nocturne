@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
@@ -114,7 +115,10 @@ public class ConnectorFoodEntryBatchReadTests(ConnectorFoodEntryBatchReadTests.D
         var to = from.AddDays(1);
         ConnectorFoodEntryImport Food(string id, decimal? carbs, DateTimeOffset at) => new()
         {
-            ConnectorSource = Source, ExternalEntryId = id, Carbs = carbs, ConsumedAt = at,
+            ConnectorSource = Source,
+            ExternalEntryId = id,
+            Carbs = carbs,
+            ConsumedAt = at,
             Food = new ConnectorFoodImport { Name = id, Carbs = carbs },
         };
         var ids = (await repository.UpsertAsync(
@@ -124,17 +128,31 @@ public class ConnectorFoodEntryBatchReadTests(ConnectorFoodEntryBatchReadTests.D
             Food("unknown", null, from),
             Food("measured", 0.5m, from.AddHours(1)),
             Food("linked", null, from.AddHours(3)),
+            Food("unlinked", null, from.AddHours(3.5)),
             Food("withdrawn", null, from.AddHours(4)),
             Food("before", null, from.AddSeconds(-1)),
             Food("after", null, to.AddSeconds(1)),
         ])).Entries.ToDictionary(e => e.ExternalEntryId, e => e.Id);
         await repository.SetResolutionAsync([ids["dismissed"]], ConnectorFoodEntryStatus.Standalone, null);
-        await repository.SetResolutionAsync([ids["linked"]], ConnectorFoodEntryStatus.Matched, Guid.CreateVersion7());
+        var meal = new CarbIntakeEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = tenant, Timestamp = from.UtcDateTime, Carbs = 48, DataSource = "loop",
+        };
+        context.CarbIntakes.Add(meal);
+        await context.SaveChangesAsync();
+        foreach (var id in new[] { ids["linked"], ids["unlinked"] })
+            await repository.AcceptMatchAsync(id, new TreatmentFood { Id = id, CarbIntakeId = meal.Id, CarbsUnknown = true });
+        await new TreatmentFoodRepository(context.AsFactory()).DeleteAsync(ids["unlinked"]);
         await repository.SetResolutionAsync([ids["withdrawn"]], ConnectorFoodEntryStatus.Deleted, null);
 
         var listed = await repository.GetUnlinkedWithoutCarbsAsync(from, to);
 
-        listed.Select(e => (e.FoodName, e.Carbs)).Should().Equal(("unknown", null), ("zero", 0m), ("dismissed", null));
+        listed.Select(e => (e.FoodName, e.Carbs)).Should().Equal(
+            ("unknown", null), ("zero", 0m), ("unlinked", null), ("dismissed", null));
+
+        meal.DeletedAt = DateTime.UtcNow;
+        await context.SaveChangesAsync();
+        (await repository.GetUnlinkedWithoutCarbsAsync(from, to)).Select(e => e.FoodName).Should().Contain("linked");
     }
 
     private async Task<Guid> SeedTenantAsync()
