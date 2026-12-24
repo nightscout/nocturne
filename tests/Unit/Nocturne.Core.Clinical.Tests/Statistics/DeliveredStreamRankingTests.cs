@@ -166,12 +166,13 @@ public class DeliveredStreamRankingTests
     }
 
     [Theory]
-    [InlineData(15)]
-    [InlineData(18)]
-    public void AnEndedTempOfNoKnownRate_ThatBeginsInASuspension_StaysUnknownWhereASecondRecordCarriesItOn(int secondFrom)
+    [InlineData(17, 25)]
+    [InlineData(18, 18)]
+    public void AnEndedTempOfNoKnownRate_ThatBeginsInASuspension_StaysUnknownInOneThatOverlapsItButNotInTheNext(
+        int secondFrom, int unknownTo)
     {
         Rates([Unknown("pump-a", 12, 25)], Suspended(10, 18), Suspended(secondFrom, 30))
-            .Should().Equal((null, 10, 12, 0.0), ("pump-a", 12, 25, null), (null, 25, 30, 0.0));
+            .Where(p => p.Rate is null).Should().Equal(("pump-a", 12, unknownTo, null));
     }
 
     [Theory]
@@ -283,6 +284,75 @@ public class DeliveredStreamRankingTests
 
         Rates([Open("pump-a", 0), Copy(2, 20), cancel]).Should().Equal(("pump-a", 0, 20, 1.0));
         Rates([Open("pump-a", 0), cancel]).Should().Equal(("pump-a", 0, 2, 1.0));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-10)]
+    public void AnOpenTemp_RunsToTheEndOfACopyThatStartsWithItOrBeforeIt(int copiedAt)
+    {
+        Rates([Open("pump-a", 0), Copy(copiedAt, 20)]).Last().Should().Be(("pump-a", 0, 20, 1.0));
+        Rates([Open("pump-a", 0), Copy(-11, 20)]).Last().Should().Be(("pump-a", 0, 60, 1.0));
+    }
+
+    /// <summary>The copy is the record that starts at 0 or just before; the one five minutes later is another temp.</summary>
+    [Theory]
+    [InlineData(0, null, 5, 35)]
+    [InlineData(0, null, 30, 35)]
+    [InlineData(0, null, 5, null)]
+    [InlineData(1, null, 30, 35)]
+    [InlineData(0, 0.5, 5, 35)]
+    public void AnOpenTemp_EndsAtTheRecordAfterItsCopy(int openAt, double? copyRate, int copyTo, int? nextTo)
+    {
+        var copy = Copy(0, copyTo);
+        copy.Rate = copyRate;
+        var next = Copy(5, nextTo ?? 0);
+        if (nextTo is null)
+            next.EndTimestamp = null;
+
+        Rates([Open("pump-a", openAt), copy, next]).Where(p => p.Rate == 1.0)
+            .Should().Equal(copyRate is null ? [("pump-a", openAt, 5, 1.0)] : []);
+    }
+
+    [Fact]
+    public void AnOpenTemp_HasTheCopyThatStartsNearest()
+    {
+        Rates([Open("pump-a", 4), Copy(0, 30), Copy(5, 35)]).Where(p => p.Rate is not null)
+            .Should().Equal(("pump-a", 4, 35, 1.0));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARecordThatIsTheCopyOfTheTempBefore_DoesNotEndTheOpenOneAfterIt(bool cancelled)
+    {
+        TempBasal[] before = cancelled ? [Temp("pump-a", -5, 5, 2), Temp("pump-a", -1, 0, 0)] : [Temp("pump-a", -5, 5, 2)];
+
+        Rates([.. before, Open("pump-a", 0), Copy(-4, 1)]).Last().Should().Be(("pump-a", 0, 60, 1.0));
+    }
+
+    [Fact]
+    public void ACancelBeforeAnOpenTemp_IsNotWhatACopyThatStartsBeforeItCopies()
+    {
+        Rates([Temp("pump-a", -3, 0, 0), Open("pump-a", 0), Copy(-2, 20)]).Last().Should().Be(("pump-a", 0, 20, 1.0));
+    }
+
+    [Fact]
+    public void ARecordThatEndedBeforeTheOpenTemp_IsNotItsCopy()
+    {
+        Rates([Open("pump-a", 0), Copy(-2, 0), Copy(3, 20)]).Last().Should().Be(("pump-a", 0, 20, 1.0));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OfTwoRecordsOfOneSourceAtOneStart_TheOneOfAKnownRateRuns_WhateverTheirOrder(bool reversed)
+    {
+        var known = Copy(2, 30);
+        known.Rate = 3;
+        TempBasal[] both = reversed ? [known, Copy(2, 20)] : [Copy(2, 20), known];
+
+        Rates([Open("pump-a", 0), .. both]).Take(2).Should().Equal(("pump-a", 0, 2, 1.0), ("loop", 2, 30, 3.0));
     }
 
     [Fact]

@@ -11,7 +11,7 @@ using Nocturne.Core.Models.Widget;
 namespace Nocturne.API.Services.Analytics;
 
 /// <param name="Piece">
-/// The piece of a temp basal record that delivers, or of a suspension with no record over it: 0 U/h, with the scheduled
+/// The piece of a temp basal record that delivers, or of a suspension where no record does: 0 U/h, with the scheduled
 /// rate beside it. Null when none does.
 /// </param>
 /// <param name="IsUnknown">

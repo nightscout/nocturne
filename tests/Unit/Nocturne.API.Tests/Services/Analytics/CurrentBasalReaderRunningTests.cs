@@ -172,6 +172,17 @@ public class CurrentBasalReaderRunningTests
             .Should().ContainSingle().Which.Should().BeSameAs(stored);
     }
 
+    [Fact]
+    public async Task An_open_temp_basal_and_its_running_copy_with_no_rate_are_both_there_to_end()
+    {
+        var open = Temp(0.5, device: "pump");
+        var copy = Temp(0.4, -1, rate: null);
+        copy.App = "AAPS";
+        PumpDeliveryStores.HoldTempBasals(_temps, open, copy);
+
+        (await Reader().ReadRunningRecordsAsync(Now, CancellationToken.None)).Should().Equal(open, copy);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(0.25)]
