@@ -65,7 +65,11 @@ A tenant with no owner gets no `owners` notice: `recipientCount` is `0`. Nocturn
 
 `title`, `body` and the `label` of the link can each be a string, or an object with a text for each language code:
 
-```json
+```http
+POST /api/v4/notifications/external
+Authorization: Bearer <token>
+Content-Type: application/json
+
 {
   "key": "plan.renewal:2026-12",
   "title": { "en": "Your plan renews on 1 December", "de": "Dein Tarif verlängert sich am 1. Dezember" },
