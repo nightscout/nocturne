@@ -9,7 +9,7 @@ interface Violation {
   source: string;
 }
 
-/** Collects what the content security policy refuses, or would refuse, in every page of `context`. */
+/** Collects what the content security policy refuses in every page of `context`. */
 async function recordViolations(context: BrowserContext): Promise<Violation[]> {
   const violations: Violation[] = [];
   await context.exposeFunction("recordViolation", (violation: Violation) => {
@@ -31,7 +31,7 @@ async function recordViolations(context: BrowserContext): Promise<Violation[]> {
 /** Opens a page as a new document and waits until what it loads after hydration has arrived too. */
 async function open(page: Page, url: string): Promise<void> {
   const response = await page.goto(url);
-  expect(response?.headers()["content-security-policy-report-only"]).toMatch(/script-src [^;]*'nonce-/);
+  expect(response?.headers()["content-security-policy"]).toMatch(/script-src [^;]*'nonce-/);
   await expect(page.locator("html[data-hydrated]")).toBeAttached();
   await page.waitForLoadState("networkidle");
 }
@@ -47,6 +47,39 @@ test.describe("content security policy", () => {
       await open(page, `${tenant.webUrl}${path}`);
     }
 
+    expect(violations).toEqual([]);
+  });
+
+  test("lets the translation editor read its catalogs from GitHub", async ({ page, context, seed }) => {
+    const violations = await recordViolations(context);
+    const tenant = await seed();
+    await signIn(page, tenant);
+    const catalogs: string[] = [];
+    // The browser applies the policy before a request reaches this route, so a refused one is not listed.
+    await context.route("https://raw.githubusercontent.com/**", async (route) => {
+      catalogs.push(new URL(route.request().url()).pathname.split("/").at(-1)!);
+      await route.fulfill({
+        contentType: "text/plain",
+        headers: { "access-control-allow-origin": "*" },
+        body: 'msgid ""\nmsgstr ""\n\nmsgid "Glucose"\nmsgstr "Glucose"\n',
+      });
+    });
+
+    await open(page, `${tenant.webUrl}/community/translations/de`);
+
+    await expect.poll(() => catalogs.sort()).toEqual(["de.po", "en.po"]);
+    expect(violations).toEqual([]);
+  });
+
+  test("refuses nothing on a clock face", async ({ page, context, seed }) => {
+    const violations = await recordViolations(context);
+    const tenant = await seed();
+    await postEntries(tenant.api, sgvSeries({ count: 24, valueAt: () => 120 }));
+    const face = await tenant.api.ok<{ id: string }>("POST", "/api/v4/clockfaces", { name: "Face" });
+
+    await open(page, `${tenant.webUrl}/clock/${face.id}?embed=1`);
+
+    await expect(page.locator("body")).toContainText("120");
     expect(violations).toEqual([]);
   });
 
@@ -72,15 +105,23 @@ test.describe("content security policy", () => {
     expect(await initialReads()).toBe(false);
   });
 
-  test("is seen by this test when a page breaks it", async ({ page, context, seed }) => {
+  test("refuses and reports an injected script and handler", async ({ page, context, seed }) => {
     const violations = await recordViolations(context);
     const tenant = await seed();
     await open(page, `${tenant.webUrl}/auth/login`);
 
+    const report = page.waitForResponse((response) => response.url().endsWith("/api/otel/errors"));
     await page.evaluate(() => {
-      document.body.insertAdjacentHTML("beforeend", '<img src="data:," onerror="void 0">');
+      document.body.insertAdjacentHTML("beforeend", '<img src="data:," onerror="window.injectedRan = true">');
+      const script = document.createElement("script");
+      script.textContent = "window.injectedRan = true";
+      document.body.append(script);
     });
 
-    await expect.poll(() => violations.map(({ directive }) => directive)).toContain("script-src-attr");
+    await expect
+      .poll(() => violations.map(({ directive }) => directive).sort())
+      .toEqual(["script-src-attr", "script-src-elem"]);
+    expect((await report).status()).toBe(204);
+    expect(await page.evaluate(() => "injectedRan" in window)).toBe(false);
   });
 });

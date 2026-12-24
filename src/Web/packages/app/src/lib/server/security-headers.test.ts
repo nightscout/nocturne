@@ -147,7 +147,7 @@ describe("Content-Security-Policy", () => {
       `script-src 'self' 'wasm-unsafe-eval' ${nonce}`,
       "object-src 'none'",
       "base-uri 'self'",
-      "connect-src 'self'",
+      "connect-src 'self' https://raw.githubusercontent.com",
       "font-src 'self'",
       `report-uri ${CSP_REPORT_URI}`,
     ]);

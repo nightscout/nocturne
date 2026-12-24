@@ -6,7 +6,8 @@ export const CSP_REPORT_URI = "/api/otel/errors";
 /**
  * The enforced policy, which SvelteKit sends with a nonce added to `script-src` for each script it
  * emits. Each directive holds only what the app is known to need: the realtime socket and the API
- * proxy share the page origin, so do the fonts, and the watercolour engine compiles wasm.
+ * proxy share the page origin, so do the fonts, and the watercolour engine compiles wasm. The
+ * translation editor reads its catalogs from GitHub (`TranslationsController.GetCatalogSource`).
  * Directives the app has no audited basis for are left out.
  *
  * What `script-src` refuses, and what to do in its place (inline-handler-guard.test.ts):
@@ -21,7 +22,7 @@ const DIRECTIVES = {
   "script-src": ["self", "wasm-unsafe-eval"],
   "object-src": ["none"],
   "base-uri": ["self"],
-  "connect-src": ["self"],
+  "connect-src": ["self", "https://raw.githubusercontent.com"],
   "font-src": ["self"],
   "report-uri": [CSP_REPORT_URI],
 } satisfies NonNullable<NonNullable<Config["csp"]>["directives"]>;
