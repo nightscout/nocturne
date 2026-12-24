@@ -31,10 +31,11 @@
   import { getActivationStatus } from "#lib/api/generated/profileActivations.generated.remote.js";
   import { startQueries } from "#lib/utils/start-queries.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
-  import { relativeAge } from "#lib/utils/formatting.js";
+  import { formatMediumDateTime, relativeAge } from "#lib/utils/formatting.js";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
   import { profileSourceName } from "#lib/utils/profile-manager.svelte.js";
-  import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
+  import { ProfileDeletionRefusal } from "#lib/api/index.js";
   import ProfileSchedules from "#lib/components/schedule/ProfileSchedules.svelte";
   import { hoursText } from "#lib/utils/count-phrases.svelte.js";
   import ProfileSwitchDialog from "#lib/components/profile/ProfileSwitchDialog.svelte";
@@ -71,22 +72,32 @@
       await goto(resolve("settings/profile"), { replace: true, reset: false });
     } catch (err) {
       deleteError = describeSubmitError(err, "We could not delete this profile.");
+      if (errorStatus(err) === 409) await summaryQuery.refresh();
     } finally {
       deleting = false;
     }
   }
 
-  /**
-   * Why this profile cannot be deleted, or null when it can. Covers the guard the API enforces,
-   * which reads the default mark, so the control can say what is wrong instead of failing on
-   * submit.
-   */
-  function deleteBlockedReason(profileNames: string[], isDefault: boolean): string | null {
-    if (profileNames.length <= 1)
-      return "This is your only profile. Deleting it would leave your therapy settings with nothing to fall back on.";
-    if (isDefault)
-      return "This is your default profile. Make another profile the default first, then delete this one.";
-    return null;
+  type Standing = NonNullable<NonNullable<Summary>["standings"]>[number];
+
+  /** The words for the refusal the server gives. */
+  function deleteBlockedReason(standing: Standing | undefined): string | null {
+    switch (standing?.deleteRefusal) {
+      case ProfileDeletionRefusal.OnlyProfile:
+        return "This is your only profile. Add or sync another profile first, then delete this one.";
+      case ProfileDeletionRefusal.DefaultProfile:
+        return "This is your default profile. Make another profile the default first, then delete this one.";
+      case ProfileDeletionRefusal.DefaultLater:
+        return `This profile becomes your default profile on ${formatMediumDateTime(standing.defaultFrom)}. Make another profile the default first, then delete this one.`;
+      case ProfileDeletionRefusal.NamedByProfileSwitch:
+        return "A profile switch that is active or planned uses this profile. Switch to another profile or end the switch first, then delete this one. If an app made the switch, change it in that app.";
+      default:
+        return null;
+    }
+  }
+
+  function getStanding(data: Summary, profileName: string): Standing | undefined {
+    return data?.standings?.find((s) => s.profileName === profileName);
   }
 
   function openSwitch(profileName: string) {
@@ -277,7 +288,8 @@
                       </span>
                       {#if isDefault}
                         <Badge variant="success">Default</Badge>
-                      {:else}
+                      {/if}
+                      {#if getStanding(data, profileName)?.canMakeDefault}
                         <Button
                           variant="subtle"
                           size="inline-xs"
@@ -287,7 +299,13 @@
                           }}
                           disabled={defaultingProfile !== null}
                         >
-                          {defaultingProfile === profileName ? "Saving..." : "Make default"}
+                          {#if defaultingProfile === profileName}
+                            Saving...
+                          {:else if isDefault}
+                            Keep as default
+                          {:else}
+                            Make default
+                          {/if}
                         </Button>
                       {/if}
                       <Button
@@ -328,10 +346,8 @@
       <!-- Selected Profile Details -->
       {#if selectedProfileName && therapy}
         {@const isDefault = selectedProfileName === defaultProfileName}
-        {@const blockedReason = deleteBlockedReason(
-          profileNames,
-          isDefault || therapy.isDefault === true
-        )}
+        {@const standing = getStanding(data, selectedProfileName)}
+        {@const blockedReason = deleteBlockedReason(standing)}
         {@const sourceName = getDataSourceDisplayName(therapy.dataSource)}
         {@const relayedBy = profileSourceName(therapy)}
         {@const showEnteredBy =
@@ -393,7 +409,7 @@
                   <Button
                     variant="ghost-destructive"
                     size="sm"
-                    disabled={blockedReason !== null || deleting}
+                    disabled={standing?.deleteRefusal !== ProfileDeletionRefusal.None || deleting}
                     onclick={() => {
                       deleteError = null;
                       confirmingDelete = true;

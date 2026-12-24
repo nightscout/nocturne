@@ -492,10 +492,10 @@ public class SummaryService : ISummaryService
     }
 
     /// <summary>
-    /// The store entry read now (<see cref="IActiveProfileResolver.GetProfileNameAsync"/>), or the
-    /// <see cref="Nocturne.Core.Models.V4.TherapySettings.IsDefault"/> row's when that store has no entry.
-    /// Entries are assembled from their rows, not read out of the newest projected documents, which
-    /// Profile Switch snapshots can crowd out.
+    /// The store entry read now (<see cref="IActiveProfileResolver.GetProfileNameAsync"/>), or null when it
+    /// is not stored: the entry of another profile is not the one the calculations read. Entries are
+    /// assembled from their rows, not read out of the newest projected documents, which Profile Switch
+    /// snapshots can crowd out.
     /// </summary>
     private async Task<ProfileData?> ResolveActiveProfileAsync(
         string profileName,
@@ -505,18 +505,6 @@ public class SummaryService : ISummaryService
         var row = (
             await _therapySettingsRepository.GetByProfileNameAsync(profileName, cancellationToken)
         ).FirstOrDefault();
-        if (await EntryOfAsync(row, cancellationToken) is { } entry)
-            return entry;
-
-        var defaults = await _therapySettingsRepository.GetDefaultsAsync(cancellationToken);
-        return await EntryOfAsync(defaults.FirstOrDefault(), cancellationToken);
-    }
-
-    private async Task<ProfileData?> EntryOfAsync(
-        Nocturne.Core.Models.V4.TherapySettings? row,
-        CancellationToken cancellationToken
-    )
-    {
         if (row is null)
             return null;
 

@@ -1,4 +1,5 @@
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
@@ -168,9 +169,7 @@ public sealed class NativeProfileSwitches
     private async Task<ProfileInUse> ProfileInUseAsync(DateTime now, CancellationToken ct)
     {
         var name = await _profiles.GetProfileNameAsync(now.ToMills(), ct);
-        // Before a profile's first version the resolvers read its newest, so this does too.
-        var settings = await _therapySettings.GetActiveAtAsync(name, now, ct)
-            ?? (await _therapySettings.GetByProfileNameAsync(name, ct)).MaxBy(s => s.Timestamp);
+        var settings = await ProfileVersionCache.ReadActiveAtAsync(_therapySettings, name, now, ct);
 
         return new ProfileInUse
         {

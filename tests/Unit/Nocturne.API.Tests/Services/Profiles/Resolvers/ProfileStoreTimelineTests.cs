@@ -75,6 +75,23 @@ public class ProfileStoreTimelineTests
     }
 
     [Fact]
+    public void TheNewestDefault_IsNamedOnlyWhileItsDocumentStartsLater()
+    {
+        var timeline = ProfileStoreTimeline.From(
+        [
+            Document("a", -72 * Hour, "Day", documentDefault: "Day"),
+            Document("a", -72 * Hour, "Night", documentDefault: "Day"),
+            Document("b", 2 * Hour, "Night", isDefault: true, documentDefault: "Night"),
+        ]);
+
+        timeline.DefaultAt(T0).Should().Be("Day");
+        timeline.NewestDefaultAfter(T0).Should().Be(("Night", T0 + 2 * Hour));
+        timeline.NewestDefaultAfter(T0 + 2 * Hour).Should().BeNull();
+        timeline.Names.Should().BeEquivalentTo("Day", "Night");
+        ProfileStoreTimeline.From([]).NewestDefaultAfter(T0).Should().BeNull();
+    }
+
+    [Fact]
     public void WithNoDefaultRowLeft_TheNewestDocumentDefaultsToItsStore()
     {
         var timeline = ProfileStoreTimeline.From([Document("a", -72 * Hour, "Loop Profile")]);

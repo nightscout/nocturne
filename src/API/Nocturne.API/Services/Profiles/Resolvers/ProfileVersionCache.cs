@@ -108,6 +108,15 @@ internal sealed class ProfileVersionCache
         newestFirst.FirstOrDefault(v => v.Timestamp <= timestamp) ?? newestFirst.FirstOrDefault();
 
     /// <summary>
+    /// The version <see cref="ActiveAt{TRecord}"/> picks, read from <paramref name="repo"/> without the cache.
+    /// </summary>
+    public static async Task<TRecord?> ReadActiveAtAsync<TRecord>(
+        IProfileScopedRepository<TRecord> repo, string profileName, DateTime timestamp, CancellationToken ct)
+        where TRecord : class, IV4Record, IProfileScoped =>
+        await repo.GetActiveAtAsync(profileName, timestamp, ct)
+        ?? (await repo.GetByProfileNameAsync(profileName, ct)).MaxBy(v => v.Timestamp);
+
+    /// <summary>
     /// <c>[fromMills, toMills)</c> cut at every start of <paramref name="newestFirst"/> inside it, each
     /// slice with the version in force at its start; <paramref name="beforeFirst"/> says which version a
     /// time before the first one reads. Empty when there is no version or no time.

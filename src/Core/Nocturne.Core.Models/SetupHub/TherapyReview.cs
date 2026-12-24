@@ -4,7 +4,7 @@ using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models.SetupHub;
 
-/// <summary>Where the tenant's active therapy profile came from, as the setup hub reviews it.</summary>
+/// <summary>Where the tenant's default therapy profile came from, as the setup hub reviews it.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<TherapySource>))]
 public enum TherapySource
 {
@@ -22,6 +22,12 @@ public enum TherapySource
 
     /// <summary>Entered by hand in the setup hub.</summary>
     Entered,
+
+    /// <summary>
+    /// Profiles are stored, but the one the calculations read by default has no settings. No values are
+    /// shown, since those of another profile are not the ones in use.
+    /// </summary>
+    Unresolved,
 }
 
 /// <summary>A glucose-dependent therapy value whose unit the setup hub checks.</summary>
@@ -62,18 +68,24 @@ public static class TherapyUnitPlausibility
 }
 
 /// <summary>
-/// The tenant's active therapy profile as the setup hub reviews it. Glucose values in the schedules
+/// The tenant's default therapy profile as the setup hub reviews it. Glucose values in the schedules
 /// are mg/dL, as every V4 therapy schedule stores them.
 /// </summary>
 /// <param name="SourceName">The app that sent a <see cref="TherapySource.Synced"/> profile, when it says.</param>
 /// <param name="LastUpdated">When the profile's newest part was made at its source.</param>
 /// <param name="Confirmed">The owner said a synced or imported profile matches their app.</param>
+/// <param name="Revision">Names the values shown, so a confirmation covers only those; null when there are none.</param>
+/// <param name="ProfileInUse">
+/// The profile a profile switch makes the calculations read now in place of this one, or null when they read this one.
+/// </param>
 /// <param name="WrongUnitRules">The checks the manual entry form flags values against.</param>
 public record TherapyReview(
     TherapySource Source,
     string? SourceName,
     DateTime? LastUpdated,
     bool Confirmed,
+    string? Revision,
+    string? ProfileInUse,
     TherapySettings? Settings,
     BasalSchedule? Basal,
     CarbRatioSchedule? CarbRatio,

@@ -13,6 +13,11 @@ public class ProfileSummary
     public string? DefaultProfileName { get; set; }
 
     /// <summary>
+    /// Every stored profile with what can be done with it now, by name
+    /// </summary>
+    public IEnumerable<ProfileStanding> Standings { get; set; } = [];
+
+    /// <summary>
     /// All therapy settings across all profile names
     /// </summary>
     public IEnumerable<TherapySettings> TherapySettings { get; set; } = [];

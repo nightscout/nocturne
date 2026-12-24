@@ -6,10 +6,13 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Identity;
+using Nocturne.API.Services.ProfileActivations;
+using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Services.SetupHub;
 using Nocturne.API.Services.SetupHub.Items;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.Services.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.SetupHub;
@@ -61,8 +64,13 @@ public class TherapySetupServiceTests : IDisposable
 
     internal TherapySetupService Service()
     {
+        var stores = new ProfileStoreTimelineSource(SettingsRepo);
+        var activations = ProfileActivationTestDeps.Repository(_factory);
         return new TherapySetupService(
             _factory,
+            new ActiveProfileResolver(
+                new ProfileActivationResolver(activations, stores, TestTenantCache.Create(partition: null)),
+                activations, stores),
             SettingsRepo,
             new BasalScheduleRepository(_factory, _audit, NullLogger<BasalScheduleRepository>.Instance),
             new CarbRatioScheduleRepository(_factory, _audit, NullLogger<CarbRatioScheduleRepository>.Instance),
@@ -71,6 +79,10 @@ public class TherapySetupServiceTests : IDisposable
             Patients,
             TimeProvider.System);
     }
+
+    private async Task<TherapyReview> ConfirmShownAsync() =>
+        await Service().ConfirmAsync(
+            (await Service().GetReviewAsync(CancellationToken.None)).Revision!, CancellationToken.None);
 
     private SetupHubService Hub() => new(
         _factory, new TenantRepository(_factory), new TenantMembershipRepository(_factory, AccountLinkRoutes.Off),
@@ -205,7 +217,7 @@ public class TherapySetupServiceTests : IDisposable
         (await Hub().GetAsync(null, CancellationToken.None)).Items.Single().State.Should().Be(SetupHubItemState.Open,
             "a profile arriving is not the owner having checked it");
 
-        var confirmed = await Service().ConfirmAsync(CancellationToken.None);
+        var confirmed = await ConfirmShownAsync();
 
         confirmed.Confirmed.Should().BeTrue();
         (await Service().GetReviewAsync(CancellationToken.None)).Confirmed.Should().BeTrue();
@@ -217,8 +229,8 @@ public class TherapySetupServiceTests : IDisposable
     {
         await Decomposer().DecomposeBatchAsync([UploadedProfile("5f0000000000000000000001")], WriteOrigin.Live);
 
-        await Service().ConfirmAsync(CancellationToken.None);
-        await Service().ConfirmAsync(CancellationToken.None);
+        await ConfirmShownAsync();
+        await ConfirmShownAsync();
 
         (await _db.SetupHubItems.CountAsync(i => i.ConfirmedRecordId != null)).Should().Be(1);
         (await _db.Settings.AnyAsync()).Should().BeFalse("the Nightscout settings collection is readable over v3");
@@ -228,7 +240,7 @@ public class TherapySetupServiceTests : IDisposable
     public async Task AConfirmation_HoldsForTheConfirmedProfileOnly()
     {
         await Decomposer().DecomposeBatchAsync([UploadedProfile("5f0000000000000000000001")], WriteOrigin.Live);
-        await Service().ConfirmAsync(CancellationToken.None);
+        await ConfirmShownAsync();
 
         await Decomposer().DecomposeBatchAsync([
             UploadedProfile("5f0000000000000000000002", enteredBy: "Trio", madeAt: ProfileMadeAt.AddDays(1))],
@@ -241,10 +253,116 @@ public class TherapySetupServiceTests : IDisposable
             "done never reverts");
     }
 
+    private static Profile TwoStores(string documentId, string? defaultProfile, DateTime? madeAt = null, double nightBasal = 0.4)
+    {
+        var profile = UploadedProfile(documentId, madeAt: madeAt);
+        profile.DefaultProfile = defaultProfile!;
+        var night = UploadedProfile(documentId).Store["Default"];
+        night.Basal = [new TimeValue { Time = "00:00", Value = nightBasal }];
+        profile.Store = new Dictionary<string, ProfileData>
+        {
+            ["Alpha"] = UploadedProfile(documentId).Store["Default"],
+            ["Default"] = night,
+        };
+        return profile;
+    }
+
+    [Fact]
+    public async Task ADocumentWithNoUsableDefault_ShowsTheProfileTheResolversRead()
+    {
+        await Decomposer().DecomposeBatchAsync([TwoStores("5f0000000000000000000001", "Missing")], WriteOrigin.Live);
+
+        var review = await Service().GetReviewAsync(CancellationToken.None);
+
+        review.Settings!.ProfileName.Should().Be("Default");
+        review.Basal!.Entries.Single().Value.Should().Be(0.4);
+        review.ProfileInUse.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ADocumentThatStartsLater_IsNotReviewedYet()
+    {
+        await Decomposer().DecomposeBatchAsync([
+            TwoStores("5f0000000000000000000001", "Default"),
+            TwoStores("5f0000000000000000000002", "Alpha", DateTime.UtcNow.AddDays(2)),
+        ], WriteOrigin.Live);
+
+        var review = await Service().GetReviewAsync(CancellationToken.None);
+
+        review.Settings!.ProfileName.Should().Be("Default");
+        review.LastUpdated.Should().Be(ProfileMadeAt);
+    }
+
+    [Fact]
+    public async Task AProfileThatOnlyStartsLater_IsReviewedWithItsSchedules_AsTheResolversReadIt()
+    {
+        await Decomposer().DecomposeBatchAsync(
+            [UploadedProfile("5f0000000000000000000001", madeAt: DateTime.UtcNow.AddDays(1))], WriteOrigin.Live);
+
+        var review = await Service().GetReviewAsync(CancellationToken.None);
+
+        review.Basal!.Entries.Single().Value.Should().Be(0.8);
+        review.Sensitivity!.Entries.Single().Value.Should().Be(50);
+    }
+
+    [Fact]
+    public async Task DuringAProfileSwitch_TheDefaultIsReviewed_AndTheProfileInUseIsNamed()
+    {
+        await Decomposer().DecomposeBatchAsync([TwoStores("5f0000000000000000000001", "Default")], WriteOrigin.Live);
+        await ProfileActivationTestDeps.Repository(_factory).CreateAsync(
+            new ProfileActivation { BaseProfileName = "Alpha", StartTimestamp = DateTime.UtcNow.AddHours(-1) },
+            WriteOrigin.Live);
+
+        var review = await Service().GetReviewAsync(CancellationToken.None);
+
+        review.Settings!.ProfileName.Should().Be("Default");
+        review.ProfileInUse.Should().Be("Alpha");
+    }
+
+    [Fact]
+    public async Task ADefaultWithNoStoredSettings_ShowsNoValues_AndCannotBeConfirmedOrEntered()
+    {
+        await Decomposer().DecomposeBatchAsync([UploadedProfile("5f0000000000000000000001")], WriteOrigin.Live);
+        var service = new TherapySetupService(
+            _factory, ActiveProfileResolverMock.WithDefault("Gone").Object, SettingsRepo,
+            Mock.Of<IBasalScheduleRepository>(), Mock.Of<ICarbRatioScheduleRepository>(),
+            Mock.Of<ISensitivityScheduleRepository>(), Mock.Of<ITargetRangeScheduleRepository>(),
+            Patients, TimeProvider.System);
+
+        var review = await service.GetReviewAsync(CancellationToken.None);
+
+        review.Source.Should().Be(TherapySource.Unresolved);
+        review.Settings.Should().BeNull();
+        review.Basal.Should().BeNull();
+        review.Revision.Should().BeNull();
+        var confirm = () => service.ConfirmAsync("", CancellationToken.None);
+        await confirm.Should().ThrowAsync<ConflictRefusedException>();
+        var enter = () => service.EnterAsync("mg/dl", One(0.8), [], [], [], null, CancellationToken.None);
+        await enter.Should().ThrowAsync<ConflictRefusedException>();
+    }
+
+    [Theory]
+    [InlineData("5f0000000000000000000001", "Default", 0.5)]
+    [InlineData("5f0000000000000000000002", "Alpha", 0.4)]
+    public async Task ASyncBetweenTheReviewAndTheConfirmation_RefusesTheConfirmation(
+        string documentId, string defaultProfile, double nightBasal)
+    {
+        await Decomposer().DecomposeBatchAsync([TwoStores("5f0000000000000000000001", "Default")], WriteOrigin.Live);
+        var shown = await Service().GetReviewAsync(CancellationToken.None);
+
+        await Decomposer().DecomposeBatchAsync(
+            [TwoStores(documentId, defaultProfile, ProfileMadeAt.AddMinutes(1), nightBasal)], WriteOrigin.Live);
+
+        var confirm = () => Service().ConfirmAsync(shown.Revision!, CancellationToken.None);
+        (await confirm.Should().ThrowAsync<ConflictRefusedException>())
+            .WithMessage("These settings changed after they were shown. Check them again.");
+        (await Service().GetReviewAsync(CancellationToken.None)).Confirmed.Should().BeFalse();
+    }
+
     [Fact]
     public async Task Confirming_WithNothingToReview_IsRefused()
     {
-        var confirm = () => Service().ConfirmAsync(CancellationToken.None);
+        var confirm = () => Service().ConfirmAsync("", CancellationToken.None);
 
         (await confirm.Should().ThrowAsync<ConflictRefusedException>()).WithMessage("There is no synced or imported profile to confirm.");
     }
@@ -444,7 +562,7 @@ public class TherapySetupServiceTests : IDisposable
             .Which.Source.Should().Be(TherapySource.Entered);
         var again = () => controller.EnterTherapySettings(request, CancellationToken.None);
         await again.Should().ThrowAsync<ConflictRefusedException>();
-        var confirm = () => controller.ConfirmTherapySettings(CancellationToken.None);
+        var confirm = () => controller.ConfirmTherapySettings(new ConfirmTherapySettingsRequest(), CancellationToken.None);
         await confirm.Should().ThrowAsync<ConflictRefusedException>("an entered profile needs no confirming");
     }
 }

@@ -1,7 +1,11 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.SetupHub;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -16,13 +20,15 @@ namespace Nocturne.API.Services.SetupHub;
 
 /// <inheritdoc />
 /// <remarks>
-/// The profile reviewed is the one the profile page opens on: the default row, else the newest
-/// document row, with each schedule the newest for its name. A profile is
+/// The profile reviewed is the default the calculations read now
+/// (<see cref="IActiveProfileResolver.GetDefaultProfileNameAsync"/>), with its settings and each schedule
+/// at the version they read (<see cref="ProfileVersionCache.ActiveAt{TRecord}"/>). A profile is
 /// <see cref="TherapySource.Imported"/> when its settings row was created while a migration run of
 /// this tenant was going, so a newer upload from an app reads as <see cref="TherapySource.Synced"/>.
 /// </remarks>
 public partial class TherapySetupService(
     INocturneDbContextFactory contexts,
+    IActiveProfileResolver profiles,
     ITherapySettingsRepository settingsRepo,
     IBasalScheduleRepository basalRepo,
     ICarbRatioScheduleRepository carbRatioRepo,
@@ -39,21 +45,32 @@ public partial class TherapySetupService(
 
     public async Task<TherapyReview> GetReviewAsync(CancellationToken ct)
     {
-        var settings = (await settingsRepo.GetDefaultsAsync(ct)).FirstOrDefault()
-            ?? await settingsRepo.GetNewestDocumentRowAsync(ct);
-        if (settings is null)
-            return new TherapyReview(TherapySource.None, null, null, false, null, null, null, null, null,
-                TherapyUnitPlausibility.Rules);
+        var now = time.GetUtcNow();
+        var name = await profiles.GetDefaultProfileNameAsync(now.ToUnixTimeMilliseconds(), ct);
+        return await ReviewAsync(name, now, ct);
+    }
 
-        var now = time.GetUtcNow().UtcDateTime;
-        var name = settings.ProfileName;
-        var basal = await basalRepo.GetActiveAtAsync(name, now, ct);
-        var carbRatio = await carbRatioRepo.GetActiveAtAsync(name, now, ct);
-        var sensitivity = await sensitivityRepo.GetActiveAtAsync(name, now, ct);
-        var targetRange = await targetRangeRepo.GetActiveAtAsync(name, now, ct);
+    private async Task<TherapyReview> ReviewAsync(string name, DateTimeOffset now, CancellationToken ct)
+    {
+        var at = now.UtcDateTime;
+        var settings = await ProfileVersionCache.ReadActiveAtAsync(settingsRepo, name, at, ct);
+        if (settings is null)
+        {
+            var source = (await settingsRepo.GetProfileNamesAsync(ct)).Count == 0
+                ? TherapySource.None
+                : TherapySource.Unresolved;
+            return new TherapyReview(source, null, null, false, null, null, null, null, null, null, null,
+                TherapyUnitPlausibility.Rules);
+        }
+
+        var basal = await ProfileVersionCache.ReadActiveAtAsync(basalRepo, name, at, ct);
+        var carbRatio = await ProfileVersionCache.ReadActiveAtAsync(carbRatioRepo, name, at, ct);
+        var sensitivity = await ProfileVersionCache.ReadActiveAtAsync(sensitivityRepo, name, at, ct);
+        var targetRange = await ProfileVersionCache.ReadActiveAtAsync(targetRangeRepo, name, at, ct);
+        var inUse = await profiles.GetProfileNameAsync(now.ToUnixTimeMilliseconds(), ct);
 
         await using var db = await contexts.CreateAsync(ct);
-        var source = await SourceOfAsync(db, settings, ct);
+        var origin = await SourceOfAsync(db, settings, ct);
         var confirmedId = await db.SetupHubItems.AsNoTracking()
             .Where(i => i.ItemKey == SetupHubItemKey.Therapy)
             .Select(i => i.ConfirmedRecordId)
@@ -63,19 +80,42 @@ public partial class TherapySetupService(
             .Max();
 
         return new TherapyReview(
-            source,
-            source == TherapySource.Synced ? settings.EnteredBy ?? settings.Device : null,
+            origin,
+            origin == TherapySource.Synced ? settings.EnteredBy ?? settings.Device : null,
             lastUpdated,
             confirmedId == settings.Id,
+            RevisionOf(settings, basal, carbRatio, sensitivity, targetRange),
+            string.Equals(inUse, name, StringComparison.Ordinal) ? null : inUse,
             settings, basal, carbRatio, sensitivity, targetRange,
             TherapyUnitPlausibility.Rules);
     }
 
-    public async Task<TherapyReview> ConfirmAsync(CancellationToken ct)
+    private static string RevisionOf(
+        TherapySettings settings,
+        BasalSchedule? basal,
+        CarbRatioSchedule? carbRatio,
+        SensitivitySchedule? sensitivity,
+        TargetRangeSchedule? targetRange) =>
+        Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            settings.Id,
+            settings.ProfileName,
+            settings.Units,
+            settings.Dia,
+            settings.Timezone,
+            Basal = basal?.Entries,
+            CarbRatio = carbRatio?.Entries,
+            Sensitivity = sensitivity?.Entries,
+            TargetRange = targetRange?.Entries,
+        })))[..32];
+
+    public async Task<TherapyReview> ConfirmAsync(string revision, CancellationToken ct)
     {
         var review = await GetReviewAsync(ct);
         if (review.Source is not (TherapySource.Synced or TherapySource.Imported))
             throw new ConflictRefusedException("There is no synced or imported profile to confirm.");
+        if (!string.Equals(review.Revision, revision, StringComparison.Ordinal))
+            throw new ConflictRefusedException("These settings changed after they were shown. Check them again.");
         if (review.Confirmed)
             return review;
 
@@ -149,7 +189,7 @@ public partial class TherapySetupService(
             await targetRangeRepo.CreateAsync(Stamp(new TargetRangeSchedule
                 { Entries = ProfileDecomposer.MergeTargets(targets.Lows, targets.Highs, glucoseUnits) }), WriteOrigin.Live, ct);
 
-        return await GetReviewAsync(ct);
+        return await ReviewAsync(created.ProfileName, time.GetUtcNow(), ct);
     }
 
     private static async Task<TherapySource> SourceOfAsync(

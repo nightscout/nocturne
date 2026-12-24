@@ -43,9 +43,6 @@ public class SummaryServiceTests
         _mockActiveProfileResolver = ActiveProfileResolverMock.WithDefault();
         _mockTherapySettings = new Mock<ITherapySettingsRepository>();
         _mockTherapySettings
-            .Setup(x => x.GetDefaultsAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
-        _mockTherapySettings
             .Setup(x => x.GetStoreIndexAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         _mockLogger = new Mock<ILogger<SummaryService>>();
@@ -193,11 +190,11 @@ public class SummaryServiceTests
     }
 
     [Fact]
-    public async Task GetSummaryAsync_SwitchNamingNoStoredEntryFallsBackToTheDefault()
+    public async Task GetSummaryAsync_AProfileThatIsNotStored_IsLeftEmpty_NotFilledFromTheMarkedOne()
     {
         var summary = await SummaryJsonAsync(NightAndDay(nightFirst: true), "Exercise");
 
-        summary["profile"]!["carbratio"]![0]!["value"]!.GetValue<double>().Should().Be(12);
+        summary["profile"]!.AsObject().Count.Should().Be(0);
     }
 
     [Fact]
@@ -266,11 +263,8 @@ public class SummaryServiceTests
             .Setup(x => x.GetAllPropertiesAsync(It.IsAny<DData>(), It.IsAny<IobCobReading?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(CreateTestProperties());
         _mockActiveProfileResolver
-            .Setup(x => x.GetActiveProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(switchedProfile);
-        _mockTherapySettings
-            .Setup(x => x.GetDefaultsAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(rows.Where(r => r.IsDefault).ToList());
+            .Setup(x => x.GetProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(switchedProfile ?? rows.FirstOrDefault(r => r.IsDefault)?.ProfileName ?? "Default");
 
         var result = await _service.GetSummaryAsync(6, CancellationToken.None);
 
