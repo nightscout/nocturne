@@ -114,10 +114,9 @@
 {#each unansweredDays as days (days.from)}
   {#if days.from && days.through}
     <p class={className}>
-      The source did not send the data for {formatMediumDateRange(
-        startOf(days.from),
-        startOf(days.through)
-      )}. Records can be missing on these days.
+      The source did not send the data for
+      {formatMediumDateRange(startOf(days.from), startOf(days.through))}. Records can be missing on
+      these days.
     </p>
   {/if}
 {/each}

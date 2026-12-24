@@ -132,6 +132,23 @@ public partial class TandemE2eSyncTests
         Ends(whole.Publisher.TempBasals).Should().StartWith([("1010", (DateTime?)Utc(2026, 3, 11, 14, 0, 0))]);
     }
 
+    /// <summary>The pump's date was set past the unanswered window and back, so it logged nothing under those dates.</summary>
+    [Fact]
+    public async Task A_basal_ends_at_the_next_when_the_date_of_the_pump_only_skipped_an_unanswered_window()
+    {
+        string[] sets =
+        [
+            Logs.Event(14, 1100, "2026-03-10T09:00:00", """{"datePrior": 6643, "dateAfter": 6704}"""),
+            Logs.Event(14, 1300, "2026-05-10T10:00:00", """{"datePrior": 6704, "dateAfter": 6643}"""),
+        ];
+        string[] log = [Logs.Basal(1010, "2026-03-10T08:00:00"), Logs.Basal(1310, "2026-03-10T11:00:00")];
+        var fixture = OverThreeWindows(log, Refusing(HttpStatusCode.Forbidden, MiddleWindow), clockChanges: sets);
+
+        await fixture.RunAsync();
+
+        Ends(fixture.Publisher.TempBasals).Should().StartWith([("1010", (DateTime?)Utc(2026, 3, 10, 15, 0, 0))]);
+    }
+
     [Fact]
     public async Task A_recorrection_keeps_the_stored_end_of_the_basal_before_an_unanswered_window()
     {
@@ -241,6 +258,19 @@ public partial class TandemE2eSyncTests
     }
 
     [Fact]
+    public async Task Windows_that_meet_a_fault_apart_do_not_stop_the_read()
+    {
+        var fixture = new Fixture(PumperUpTo("2026-05-20T10:00:00", first: "2026-01-01T00:00:00"), PumpLogsOf(ThreeWindowLog), clock: At(5, 20, 15))
+        {
+            Answers = Refusing(HttpStatusCode.ServiceUnavailable, "startDate=2026-01-01", "startDate=2026-02-26"),
+        };
+
+        await fixture.RunAsync(new SyncRequest { From = Utc(2026, 1, 1, 0, 0, 0), To = Utc(2026, 5, 20, 0, 0, 0) });
+
+        StartDates(fixture).Distinct().Should().Equal("2026-01-01", "2026-01-29", "2026-02-26", "2026-03-26", "2026-04-23");
+    }
+
+    [Fact]
     public async Task Windows_that_are_refused_do_not_stop_the_read()
     {
         var fixture = OverThreeWindows(ThreeWindowLog, Refusing(HttpStatusCode.Forbidden, "startDate=2026-03-"));
@@ -313,6 +343,7 @@ public partial class TandemE2eSyncTests
         var (fixture, result) = await RunOverAsync(WithoutTime(Completed(20, 1110, "2026-05-15T10:00:00", 4)));
 
         result.DosesUnreadable.Should().Be(1);
+        PumpLogReads(fixture).Should().ContainSingle("no time says that it was requested the day before");
         fixture.Publisher.PublishedAnything.Should().BeFalse();
         fixture.State.Vendor.Should().NotContainKey(PositionKey);
     }
@@ -326,6 +357,46 @@ public partial class TandemE2eSyncTests
         result.DosesUnreadable.Should().Be(0);
         fixture.Publisher.Boluses.Should().ContainSingle().Which.Automatic.Should().BeTrue();
         fixture.Publisher.CarbIntakes.Should().ContainSingle().Which.Carbs.Should().Be(45);
+    }
+
+    [Fact]
+    public async Task A_request_of_the_day_before_with_no_readable_time_still_says_what_its_bolus_was_for()
+    {
+        HttpResponseMessage Log(params string[] log) =>
+            new(HttpStatusCode.OK) { Content = new StringContent(PumpLogsOf(log), Encoding.UTF8, "application/json") };
+        var fixture = new Fixture(
+            PumperUpTo("2026-05-16T10:00:00"), latestEntry: Utc(2026, 5, 16, 1, 0, 0), latestTreatment: Utc(2026, 5, 16, 1, 0, 0),
+            clock: At(5, 16, 15), timezoneOffset: 0, timeZoneId: "UTC")
+        {
+            Answers = request => request.Contains("startDate=2026-05-15") ? Log([.. AutomaticRequest.Select(WithoutTime)])
+                : request.Contains("startDate=2026-05-16") ? Log(Completed(20, 1300, "2026-05-16T00:02:00", 4.5))
+                : null,
+        };
+
+        (await fixture.RunAsync()).Success.Should().BeTrue();
+
+        fixture.Publisher.Boluses.Should().ContainSingle().Which.Automatic.Should().BeTrue();
+        fixture.Publisher.CarbIntakes.Should().ContainSingle().Which.Carbs.Should().Be(45);
+    }
+
+    [Fact]
+    public async Task A_clock_change_with_no_readable_time_still_moves_what_was_logged_before_it()
+    {
+        var (fixture, _) = await RunOverAsync(
+            Logs.Cgm(1000, "2026-05-15T09:00:00", "2026-05-15T09:00:00", 120), WithoutTime(SetBackAt(1010, "2026-05-15")),
+            Logs.Cgm(1020, "2026-05-16T09:00:00", "2026-05-16T09:00:00", 130));
+
+        fixture.Publisher.SensorGlucoses.Select(reading => reading.Timestamp).Should().Equal(
+            Utc(2026, 5, 15, 8, 0, 0), Utc(2026, 5, 16, 9, 0, 0));
+    }
+
+    [Fact]
+    public async Task The_newest_basal_has_no_end_when_one_with_no_readable_time_follows_it()
+    {
+        var (fixture, _) = await RunOverAsync(
+            Logs.Basal(1000, "2026-05-15T09:00:00"), WithoutTime(Logs.Basal(1010, "2026-05-15T10:00:00")));
+
+        Ends(fixture.Publisher.TempBasals).Should().Equal(("1000", null));
     }
 
     [Fact]

@@ -256,7 +256,7 @@ public partial class TandemConnectorService
         var (allEvents, clockChanges, answered) = (fetched.Events, fetched.ClockChanges, fetched.Answered);
         var heldBoluses = window is null
             ? await ReadHeldBolusesAsync(
-                region, pumperId, device, time, allEvents, position, fetchFrom, activeTypes, config, session, cancellationToken)
+                region, pumperId, device, time, [.. allEvents, .. fetched.Untimed], position, fetchFrom, activeTypes, config, session, cancellationToken)
             : null;
         if (heldBoluses is { Answered: false })
             fetched = fetched.After(heldBoluses);
