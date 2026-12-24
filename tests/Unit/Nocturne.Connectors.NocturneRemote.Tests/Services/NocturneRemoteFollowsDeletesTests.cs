@@ -807,6 +807,8 @@ public class NocturneRemoteFollowsDeletesTests
     public async Task ARangedSync_ComparesItsRange()
     {
         var mirror = new Mirror(Boluses);
+        mirror.Both(Now.AddDays(-120));
+        mirror.OnlyHere(Now.AddDays(-110));
         mirror.Both(Now.AddDays(-99));
         var inside = mirror.OnlyHere(Now.AddDays(-95));
         mirror.OnlyHere(Now.AddDays(-80));

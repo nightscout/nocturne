@@ -1,5 +1,4 @@
 using Nocturne.API.Services.Audit;
-using Nocturne.API.Services.Treatments;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
@@ -19,7 +18,13 @@ namespace Nocturne.API.Services.ConnectorPublishing;
 /// (<see cref="ITreatmentService.SettleDeletedPumpEventsAsync"/>).
 /// </remarks>
 internal sealed class CopiedRecords(
-    LegacyTreatmentRepositories repositories,
+    IBolusRepository boluses,
+    ICarbIntakeRepository carbIntakes,
+    IBGCheckRepository bgChecks,
+    IBolusCalculationRepository bolusCalculations,
+    INoteRepository notes,
+    IDeviceEventRepository deviceEvents,
+    ITempBasalRepository tempBasals,
     IBasalInjectionRepository basalInjections,
     ISensorGlucoseRepository sensorGlucose,
     MutationAuditHorizon auditHorizon,
@@ -32,8 +37,7 @@ internal sealed class CopiedRecords(
 {
     private readonly object[] _repositories =
     [
-        repositories.Boluses, repositories.CarbIntakes, repositories.BGChecks, repositories.BolusCalculations,
-        repositories.Notes, repositories.DeviceEvents, repositories.TempBasals, basalInjections, sensorGlucose,
+        boluses, carbIntakes, bgChecks, bolusCalculations, notes, deviceEvents, tempBasals, basalInjections, sensorGlucose,
     ];
 
     public async Task<IReadOnlyList<CopiedRecord>> GetNewestAsync<T>(

@@ -10,6 +10,7 @@ using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Tests.Infrastructure;
 
@@ -114,12 +115,15 @@ public class NightscoutPullGuardTests
         $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetLatestActivityTimestampAsync)}",
         $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetLatestStateSpanTimestampAsync)}",
         $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetStateSpansKeyedAsync)}",
+        $"{nameof(ICopiedRecords)}.{nameof(ICopiedRecords.GetNewestAsync)}",
+        $"{nameof(ICopiedRecords)}.{nameof(ICopiedRecords.GetChangedByPersonAsync)}",
+        $"{nameof(ICopiedRecords)}.{nameof(ICopiedRecords.GetHeldAsync)}",
     ];
 
     private static IEnumerable<(Type Store, MethodInfo Method)> Methods =>
         from store in Publishers
         from method in store.GetMethods()
-        select (store, method);
+        select (store, method.IsGenericMethodDefinition ? method.MakeGenericMethod(typeof(Bolus)) : method);
 
     private static string NameOf((Type Store, MethodInfo Method) method) => $"{method.Store.Name}.{method.Method.Name}";
 
@@ -145,7 +149,8 @@ public class NightscoutPullGuardTests
     public void TheScanFindsThePublishersAndTheirWrites()
     {
         Publishers.Should().BeEquivalentTo(
-            [typeof(IGlucosePublisher), typeof(ITreatmentPublisher), typeof(IDevicePublisher), typeof(IMetadataPublisher)]);
+            [typeof(IGlucosePublisher), typeof(ITreatmentPublisher), typeof(IDevicePublisher), typeof(IMetadataPublisher),
+            typeof(ICopiedRecords)]);
         Writes.Select(w => w.Method.Name).Should().Contain(
         [
             nameof(IGlucosePublisher.PublishEntriesAsync), nameof(IGlucosePublisher.PublishRecentEntriesAsync),
@@ -153,6 +158,7 @@ public class NightscoutPullGuardTests
             nameof(IDevicePublisher.PublishDeviceStatusAsync), nameof(IDevicePublisher.PublishRecentDeviceStatusAsync),
             nameof(IMetadataPublisher.PublishActivityAsync), nameof(IMetadataPublisher.PublishRecentActivityAsync),
             nameof(IMetadataPublisher.PublishFoodAsync), nameof(IMetadataPublisher.PublishProfilesAsync),
+            nameof(ICopiedRecords.CorrectAsync), nameof(ICopiedRecords.DeleteAsync),
         ]);
         Methods.Select(NameOf).Should().Contain(Reads, "a read left on the list after it is gone would let a write of its name go unchecked");
     }
