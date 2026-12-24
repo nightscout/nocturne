@@ -811,8 +811,9 @@ public class AlertSweepJobSnoozeTests
         FiveMinuteReadings(58, 60, 65, ageMinutes: 3);
         var hidden = _readings;
         hidden.ForEach(r => r.PatientDeviceId = Tenant);
-        _canonical.Setup(c => c.GetPrimaryAsync(Now, It.IsAny<CancellationToken>())).ReturnsAsync(hidden[^1]);
-        _canonical.Setup(c => c.GetStreamSeriesAsync(hidden[^1], It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+        var newest = hidden[^1];
+        _canonical.Setup(c => c.GetPrimaryAsync(Now, It.IsAny<CancellationToken>())).ReturnsAsync(newest);
+        _canonical.Setup(c => c.GetStreamSeriesAsync(newest, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([.. hidden.Select(r => (r, (Guid?)null))]);
         _readings = [Reading(1, 50)];
         var instance = Instance(SmartOn);
