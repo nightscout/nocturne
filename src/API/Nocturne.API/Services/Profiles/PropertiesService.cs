@@ -1033,8 +1033,8 @@ public class PropertiesService : IPropertiesService
                 !string.IsNullOrEmpty(t.EventType)
                 && t.EventType.Equals(TreatmentTypes.TempBasal, StringComparison.OrdinalIgnoreCase)
                 && t.Mills <= time
-                && t.Mills + (t.Duration ?? 0) * 60000 > time
-            ) // Duration in minutes, convert to ms
+                && t.LengthInMilliseconds > time - t.Mills
+            )
             .OrderByDescending(t => t.Mills)
             .FirstOrDefault();
 
@@ -1056,8 +1056,8 @@ public class PropertiesService : IPropertiesService
                 !string.IsNullOrEmpty(t.EventType)
                 && t.EventType.Equals(TreatmentTypes.ComboBolus, StringComparison.OrdinalIgnoreCase)
                 && t.Mills <= time
-                && t.Mills + (t.Duration ?? 0) * 60000 > time
-            ) // Duration in minutes, convert to ms
+                && t.LengthInMilliseconds > time - t.Mills
+            )
             .OrderByDescending(t => t.Mills)
             .FirstOrDefault();
 

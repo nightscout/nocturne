@@ -19,7 +19,10 @@ public abstract class GroupedDecomposition : DecompositionResult
     /// <summary>The group each span the batch wrote belongs to.</summary>
     internal Dictionary<StateSpan, Guid> SpanOwners { get; } = new(ReferenceEqualityComparer.Instance);
 
-    /// <summary>The group each record the batch wrote belongs to, for a record that carries no correlation id.</summary>
+    /// <summary>
+    /// The group each record the batch wrote or found stored belongs to, for a record that carries no correlation id
+    /// or carries that of the upload it was first stored from.
+    /// </summary>
     internal Dictionary<object, Guid> RecordOwners { get; } = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>Starts the decomposition of records whose groups are <paramref name="groups"/>, in batch order.</summary>
@@ -33,7 +36,7 @@ public abstract class GroupedDecomposition : DecompositionResult
     {
         StateSpan span => SpanOwners.TryGetValue(span, out var owner) ? owner : null,
         IV4Record v4 => v4.CorrelationId,
-        DeviceStatusExtras extras => extras.CorrelationId,
+        DeviceStatusExtras extras => RecordOwners.TryGetValue(record, out var owner) ? owner : extras.CorrelationId,
         _ => RecordOwners.TryGetValue(record, out var owner) ? owner : null,
     };
 

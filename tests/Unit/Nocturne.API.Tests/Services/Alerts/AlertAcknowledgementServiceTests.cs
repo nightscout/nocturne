@@ -385,7 +385,7 @@ public class AlertAcknowledgementServiceTests
         AnnouncedAcknowledgements.Should().BeEmpty();
 
         _broadcast.Verify(
-            x => x.BroadcastAlertEventAsync(It.IsAny<string>(), It.IsAny<object>()),
+            x => x.BroadcastAlertEventAsync(It.IsAny<HubEvent>(), It.IsAny<object>()),
             Times.Never);
     }
 
@@ -403,7 +403,7 @@ public class AlertAcknowledgementServiceTests
         AnnouncedAcknowledgements.Should().BeEmpty();
 
         _broadcast.Verify(
-            x => x.BroadcastAlertEventAsync(It.IsAny<string>(), It.IsAny<object>()),
+            x => x.BroadcastAlertEventAsync(It.IsAny<HubEvent>(), It.IsAny<object>()),
             Times.Never);
     }
 
@@ -439,7 +439,7 @@ public class AlertAcknowledgementServiceTests
         await _service.AcknowledgeExcursionAsync(_tenantId, Guid.NewGuid(), "user:bob", AlertAcknowledgementAuthority.System, broadcast: true, CancellationToken.None);
 
         _broadcast.Verify(
-            x => x.BroadcastAlertEventAsync(It.IsAny<string>(), It.IsAny<object>()),
+            x => x.BroadcastAlertEventAsync(It.IsAny<HubEvent>(), It.IsAny<object>()),
             Times.Never);
     }
 
@@ -958,7 +958,7 @@ public class AlertAcknowledgementServiceTests
         await _service.AcknowledgeAllAsync(_tenantId, "user:bob", CancellationToken.None);
 
         _broadcast.Verify(
-            x => x.BroadcastAlertEventAsync(It.IsAny<string>(), It.IsAny<object>()),
+            x => x.BroadcastAlertEventAsync(It.IsAny<HubEvent>(), It.IsAny<object>()),
             Times.Never);
     }
 

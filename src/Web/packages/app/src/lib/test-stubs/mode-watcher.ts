@@ -8,6 +8,7 @@ export function setMode() {}
 export function toggleMode() {}
 export function setInitialClassState() {}
 export function resetMode() {}
+export const createInitialModeExpression = () => "(theme)();";
 export function derivedMode() {
   return mode;
 }

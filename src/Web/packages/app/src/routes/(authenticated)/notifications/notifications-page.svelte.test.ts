@@ -147,6 +147,15 @@ describe("notifications page", () => {
     expect(page.getByText("No active tracker alerts").elements()).toHaveLength(0);
   });
 
+  it("says the tracker alerts are not available, not that there are none, when they are withheld", async () => {
+    await show((store) => setListRead(store, "trackers", "refused"));
+
+    await expect
+      .element(page.getByText("Not available with your access: Tracker alerts"))
+      .toBeVisible();
+    expect(page.getByText("No active notifications or tracker alerts").elements()).toHaveLength(0);
+  });
+
   it("keeps the page empty state off when only the trackers section is empty", async () => {
     await show((store) => {
       store.inAppNotifications = [infoNotice];

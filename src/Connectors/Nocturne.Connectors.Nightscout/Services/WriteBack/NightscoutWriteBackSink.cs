@@ -262,6 +262,10 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         {
             RecordFailure(ex, method);
         }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.BadRequest && !ConnectorFaults.IsFinalRefusal(ex))
+        {
+            LogRefusedDocument(method);
+        }
         catch (HttpRequestException ex) when (ConnectorFaults.IsFinalRefusal(ex))
         {
             LogNotSent(ex, method);
@@ -363,7 +367,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
 
         if (!IsAlreadyStored(refusal))
             return await ClearAndResendAsync<IReadOnlyList<T>>(
-                config, batch, refusal, cleared, () => SendCreatedAsync(config, batch, ct, cleared: true), [], ct);
+                config, batch, outcome, cleared, () => SendCreatedAsync(config, batch, ct, cleared: true), [], ct);
 
         if (batch.Count == 1)
         {
@@ -391,27 +395,27 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
     {
         if (await TrySendAsync(config, HttpMethod.Post, payload, options, ct) is not { } outcome)
             return false;
-        if (outcome.Refusal is not { } refusal)
+        if (outcome.Refusal is null)
             return true;
 
         return await ClearAndResendAsync(
-            config, batch, refusal, cleared: false, () => SendAsync(config, HttpMethod.Post, payload, options, ct), false, ct);
+            config, batch, outcome, cleared: false, () => SendAsync(config, HttpMethod.Post, payload, options, ct), false, ct);
     }
 
     /// <returns>What <paramref name="resend"/> came to, or <paramref name="refused"/> when nothing was cleared.</returns>
     private async Task<TResult> ClearAndResendAsync<TResult>(
         NightscoutConnectorConfiguration config,
         IReadOnlyList<T> batch,
-        string refusal,
+        SendOutcome outcome,
         bool cleared,
         Func<Task<TResult>> resend,
         TResult refused,
         CancellationToken ct)
     {
-        if (!cleared && await ClearRefusalAsync(config, batch, refusal, ct))
+        if (!cleared && await ClearRefusalAsync(config, batch, outcome.Refusal!, ct))
             return await resend();
 
-        RecordFailure(null, HttpMethod.Post);
+        RecordRefusal(outcome, HttpMethod.Post);
         return refused;
     }
 
@@ -429,20 +433,36 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         if (outcome.Refusal is null)
             return true;
 
-        RecordFailure(null, method);
+        RecordRefusal(outcome, method);
         return false;
     }
 
     /// <summary>What an upstream write came to; a transport failure is recorded where it happens.</summary>
     /// <param name="Refusal">The body a non-success response carried, or null when it was accepted.</param>
-    private readonly record struct SendOutcome(string? Refusal);
+    /// <param name="Status">What the write was answered with.</param>
+    private readonly record struct SendOutcome(string? Refusal, HttpStatusCode Status);
+
+    /// <summary>
+    /// Logs a write upstream refused, and counts it against the circuit breaker unless it is a 400: that is an
+    /// answer about the document sent, which would be the same for it on any day and says nothing of the next one.
+    /// </summary>
+    private void RecordRefusal(SendOutcome outcome, HttpMethod method)
+    {
+        if (outcome.Status == HttpStatusCode.BadRequest)
+            LogRefusedDocument(method);
+        else
+            RecordFailure(null, method);
+    }
+
+    private void LogRefusedDocument(HttpMethod method) =>
+        _logger.LogWarning("Nightscout refused the document of {Method} {Endpoint} with 400", method, Endpoint);
 
     /// <summary>
     /// A send the upstream did not answer. An unusable configured address is a fault of the
     /// configuration, not of the upstream, so it does not count against the circuit breaker.
     /// </summary>
     private static bool IsFailedSend(Exception ex, CancellationToken ct) =>
-        (ex is HttpRequestException or IOException && !ConnectorFaults.IsFinalRefusal(ex))
+        (ex is HttpRequestException { StatusCode: not HttpStatusCode.BadRequest } or IOException && !ConnectorFaults.IsFinalRefusal(ex))
         || CallerCancellation.IsTimeout(ex, ct);
 
     /// <returns>The outcome of a write the upstream answered, or null when the request failed.</returns>
@@ -469,11 +489,11 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
             }
 
             if (!response.IsSuccessStatusCode)
-                return new SendOutcome(await response.Content.ReadAsStringAsync(ct));
+                return new SendOutcome(await response.Content.ReadAsStringAsync(ct), response.StatusCode);
 
             ResumeIfSecretChanged(config);
             _circuitBreaker.RecordSuccess(_tenant.TenantId, NightscoutBreakerTraffic.WriteBack);
-            return new SendOutcome(null);
+            return new SendOutcome(null, response.StatusCode);
         }
         catch (Exception ex) when (IsFailedSend(ex, ct))
         {

@@ -5,7 +5,7 @@ import {
   LogLevel,
   type HubConnection,
 } from "@microsoft/signalr";
-import type { InAppNotificationDto } from "@nocturne/api-client";
+import { HubEvent, type InAppNotificationDto } from "@nocturne/api-client";
 import { accessToken } from "../lib/session";
 
 /** What the service worker does with the events of the site's data hub (`/hubs/data`). */
@@ -58,15 +58,15 @@ export async function ensureRealtime(server: string, handlers: RealtimeHandlers)
     .configureLogging(LogLevel.Warning)
     .build();
 
-  hub.on("notificationCreated", (notification: InAppNotificationDto) => handlers.notificationCreated(notification));
-  hub.on("notificationUpdated", (notification: InAppNotificationDto) => handlers.notificationUpdated(notification));
-  hub.on("notificationArchived", (payload: { notification?: InAppNotificationDto }) => {
+  hub.on(HubEvent.NotificationCreated, (notification: InAppNotificationDto) => handlers.notificationCreated(notification));
+  hub.on(HubEvent.NotificationUpdated, (notification: InAppNotificationDto) => handlers.notificationUpdated(notification));
+  hub.on(HubEvent.NotificationArchived, (payload: { notification?: InAppNotificationDto }) => {
     if (payload?.notification) handlers.notificationArchived(payload.notification);
   });
-  hub.on("dataUpdate", () => handlers.dataChanged());
+  hub.on(HubEvent.DataUpdate, () => handlers.dataChanged());
   // The server copies the subject's non-alert notifications to its devices; the extension
   // already follows every one of them through the events above.
-  hub.on("device_notification", () => {});
+  hub.on(HubEvent.DeviceNotification, () => {});
   // A hub that is not authorized joins no groups and gets no events, so it is stopped. The next
   // ensureRealtime, at the latest the minute alarm, replaces a stopped hub.
   hub.onreconnected(() => {
