@@ -14,7 +14,7 @@ namespace Nocturne.API.Services.V4;
 /// <para>A status that says suspended after such an end repeats the last that says, so it is no transition, and the pump
 /// would read as delivering until it resumed and was suspended again. It opens a suspension, unless the end counts it or a
 /// later suspension than the expired one is before it. The end counts the statuses sent before the last one that gives it,
-/// with no delivering status between, and, when the limit of an expiry gave it, those sent by the limit. A delivering
+/// and, when the limit of an expiry gave it, those sent by the limit. A delivering
 /// status stored before one that the end counts does not open the suspension that one reports
 /// (<see cref="CountsAsync"/>).</para>
 /// <para>The suspension starts at the time of the status, not at the end. No status says what the pump did between, and one
@@ -130,20 +130,18 @@ internal sealed class ExpiredSuspensions(
     }
 
     /// <remarks>
-    /// The end is the time of the first status after the last that said suspended, or the limit
+    /// The end is the time of the first silent status after the last that said suspended, or the limit
     /// <see cref="PumpModeSpanClock.Transition.Limit"/> gives: the time of that last one, or a day after the start of the
     /// suspension. All are found by their time, not as the status after another, since one stored later can lie between. The
     /// start is that of the span, or of the status that opened the one it was cut from. A pump clock further from its
-    /// source's than <see cref="PumpSuspensionFold.Expiry"/> hides the status, and the end then stays. A
-    /// delivering status can also have ended the suspension at its own time, so only the end of a marked one is read as one it
-    /// gave.
+    /// source's than <see cref="PumpSuspensionFold.Expiry"/> hides the status, and the end then stays. So
+    /// does one that a status that says gave by a clock that is behind.
     /// </remarks>
     private async Task<Expired?> ReadExpiredAsync(StateSpan span, PumpModeSpanClock.Transition? opener, CancellationToken ct)
     {
         if (span.SupersededById is not null || span.EndTimestamp is not { } end || end <= span.StartTimestamp)
             return null;
 
-        var marked = span.EndedByExpiry();
         var limit = new PumpModeSpanClock.Transition(end, end, end);
         Expired? given = null;
         var atLimit = end == span.StartTimestamp + PumpSuspensionFold.Expiry ? new Expired(limit, end) : null;
@@ -151,11 +149,8 @@ internal sealed class ExpiredSuspensions(
             end - (2 * PumpSuspensionFold.Expiry), end + PumpSuspensionFold.Expiry, storedBy, ct))
         {
             var transition = PumpModeFolder.TransitionOf(snapshot);
-            if (snapshot.Suspended != true && (snapshot.Suspended is null || marked)
-                && transition.Ended(span, opener) && !PumpModeSpanClock.SentBefore(transition, opener))
+            if (snapshot.Suspended is null && transition.Ended(span, opener) && !PumpModeSpanClock.SentBefore(transition, opener))
                 given = new(given?.By ?? transition, snapshot.Timestamp);
-            if (given is not null && snapshot.Suspended == false)
-                break;
             if (snapshot.Suspended != true)
                 continue;
             if (PumpModeFolder.SuspendedAt(transition) == end)
@@ -164,6 +159,6 @@ internal sealed class ExpiredSuspensions(
                 atLimit ??= new(limit, end);
         }
 
-        return given ?? atLimit ?? (marked ? new(limit, end) : null);
+        return given ?? atLimit;
     }
 }

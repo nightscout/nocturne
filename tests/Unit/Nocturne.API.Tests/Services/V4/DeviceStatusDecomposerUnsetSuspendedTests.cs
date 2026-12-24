@@ -599,6 +599,15 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
             .First().EndedByExpiry().Should().Be(marked);
     }
 
+    [Fact]
+    public async Task WhatALateDeliveringStatusLeavesOfAnExpiredSuspension_IsMarkedWhereItKeepsTheEnd()
+    {
+        await FoldAsync("0 S0 | 5 S5 | 10 S10 | 15 S15 | 20 S20 | 44:05 U44:05 | 45 D1");
+
+        (await _spans.GetStateSpansAsync(category: StateSpanCategory.PumpMode, descending: false))
+            .Select(s => (s.StartTimestamp, s.EndedByExpiry())).Should().Equal((At(0), false), (At(5 * Hour), true));
+    }
+
     /// <summary>
     /// A treatment suspended the pump after the status's suspension expired, and none resumed it: the status that ends the
     /// silence ends that one at its own time.

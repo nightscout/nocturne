@@ -4377,6 +4377,20 @@ public class StateSpanRepositoryTests : IDisposable
         changes.Announced.SelectMany(c => c.Created).Should().ContainSingle("the span added is announced once");
     }
 
+    /// <summary>The server that stored the record had a clock that is ahead, so the span is dated no later than its arrival.</summary>
+    [Fact]
+    public async Task A_refolded_suspension_of_a_record_dated_ahead_is_stored_with_the_metadata_of_the_one_it_replaces()
+    {
+        var key = PumpSuspensionSpanKeys.OfStatus(Guid.NewGuid());
+        await SeedReplacedAsync(key, SuspendArrived, deletedMinutesAgo: 1, """{"note":"site change"}""");
+        var ahead = Suspension(key);
+        ahead.CreatedAt = DateTime.UtcNow.AddDays(1);
+
+        await _repository.WriteRefoldedPumpModeSpansAsync([], [ahead], WriteOrigin.Backfill);
+
+        (await RowsForAsync(key)).Single(r => r.DeletedAt == null).MetadataJson.Should().Contain("site change");
+    }
+
     /// <summary>
     /// What a fold ends, opens and carries is stored together: with a carry that fails, the suspension it ended stays
     /// open, so the fold run again finds what the first one did.
