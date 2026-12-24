@@ -72,6 +72,37 @@ public class EntrySharedIdIntegrationTests(ApiIntegrationTestFixture fixture, IT
         (await LiveAsync()).Should().BeEquivalentTo([("mbg", 111d, _first), ("mbg", 150d, _second)]);
     }
 
+    [Fact]
+    public async Task A_v3_resend_matched_by_its_time_updates_that_reading_and_not_the_one_its_id_names()
+    {
+        var id = await StoreUnkeyedAsync();
+        await UploadAsync(id.ToString(), "sgv", 202);
+
+        var response = await AuthenticatedClient.PostAsJsonAsync("/api/v3/entries", new JsonObject
+        {
+            ["type"] = "sgv",
+            ["sgv"] = 205,
+            ["date"] = _second.ToUnixTimeMilliseconds(),
+            ["device"] = "other",
+            ["app"] = "test",
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        (await LiveAsync()).Should().BeEquivalentTo([("sgv", 101d, _first), ("sgv", 205d, _second)]);
+    }
+
+    [Fact]
+    public async Task A_move_to_the_table_of_a_reading_uploaded_under_the_same_id_keeps_both()
+    {
+        var id = MongoObjectId.NewObjectId();
+        await UploadAsync(id, "sgv", 101, _first);
+        await UploadAsync(id, "mbg", 150);
+
+        await EditAsync("v1 put", id, "mbg", 111, _first);
+
+        (await LiveAsync()).Should().BeEquivalentTo([("mbg", 111d, _first), ("mbg", 150d, _second)]);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -101,14 +132,14 @@ public class EntrySharedIdIntegrationTests(ApiIntegrationTestFixture fixture, IT
         return stored.Id;
     });
 
-    private async Task UploadAsync(string id, string type, double value)
+    private async Task UploadAsync(string id, string type, double value, DateTimeOffset? at = null)
     {
         var response = await AuthenticatedClient.PostAsJsonAsync("/api/v1/entries", new JsonArray(new JsonObject
         {
             ["_id"] = id,
             ["type"] = type,
             [type] = value,
-            ["date"] = _second.ToUnixTimeMilliseconds(),
+            ["date"] = (at ?? _second).ToUnixTimeMilliseconds(),
             ["device"] = "other",
         }));
         response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());

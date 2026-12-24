@@ -174,17 +174,36 @@ public class EntryDecomposerRetypeTests
         _movedFrom.Should().Equal(("sgv", stored.Id));
     }
 
-    [Fact]
-    public async Task A_move_of_a_reading_with_no_legacy_id_does_not_take_the_id_another_reading_holds()
+    [Theory]
+    [InlineData("mbg")]
+    [InlineData("cal")]
+    public async Task A_move_of_a_reading_with_no_legacy_id_does_not_take_the_id_a_reading_of_any_type_holds(string holder)
     {
         var stored = new SensorGlucose { Id = Guid.CreateVersion7() };
-        var served = MongoObjectId.FromGuid(stored.Id);
-        _mg.Setup(r => r.GetByLegacyIdAsync(served, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new MeterGlucose { Id = Guid.CreateVersion7(), LegacyId = served });
+        var held = new HeldLegacyIds(new HashSet<string> { MongoObjectId.FromGuid(stored.Id) }, new HashSet<string>());
+        if (holder == "mbg")
+            _mg.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync(held);
+        else
+            _cal.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync(held);
 
         await _decomposer.EditAsync(Mbg(stored.Id.ToString()), stored, WriteOrigin.Live);
 
         _mgWritten.Should().ContainSingle().Which.LegacyId.Should().Be(stored.Id.ToString());
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(5, false)]
+    public async Task A_move_takes_the_place_of_its_own_copy_and_of_no_other_reading(int minutesApart, bool keepsItsId)
+    {
+        var at = new DateTime(2026, 11, 2, 8, 0, 0, DateTimeKind.Utc);
+        var stored = new SensorGlucose { Id = Guid.CreateVersion7(), LegacyId = Id, Timestamp = at };
+        _mg.Setup(r => r.GetByLegacyIdAsync(Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new MeterGlucose { Id = Guid.CreateVersion7(), LegacyId = Id, Timestamp = at.AddMinutes(minutesApart) });
+
+        await _decomposer.EditAsync(Mbg(Id), stored, WriteOrigin.Live);
+
+        _mgWritten.Should().ContainSingle().Which.LegacyId.Should().Be(keepsItsId ? Id : MongoObjectId.FromGuid(stored.Id));
     }
 
     [Theory]

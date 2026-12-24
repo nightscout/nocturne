@@ -214,9 +214,11 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
                 continue;
             }
 
-            var model = await table.AddAsync(entry, edited, correlationIds, result, ct);
-            if (heldBy is not null && heldBy != table)
-                moves.Add(new Move(table, model, heldBy.Retirement(edited!)));
+            var isMove = heldBy is not null && heldBy != table;
+            var legacyId = isMove ? await MovedLegacyIdAsync(edited!, table, tables.Values, ct) : edited?.LegacyId;
+            var model = await table.AddAsync(entry, edited, legacyId, correlationIds, result);
+            if (isMove)
+                moves.Add(new Move(table, model, heldBy!.Retirement(edited!)));
         }
 
         if (result.SkippedUnsupported > 0)
@@ -270,6 +272,24 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             .Select(e => e.Id)
             .Where(MongoObjectId.IsGuidPrefixShaped)
             .OfType<string>();
+    }
+
+    /// <summary>
+    /// The legacy id <paramref name="edited"/> takes in <paramref name="to"/>, whose write is an upsert by it: its own,
+    /// unless another reading holds that one there. A reading of the same time is its own copy, which an earlier edit
+    /// of the type left. Otherwise it takes a form of its row id that no reading holds, the one it is served by first.
+    /// </summary>
+    private static async Task<string> MovedLegacyIdAsync(
+        IV4Record edited, IEntryTable to, IEnumerable<IEntryTable> tables, CancellationToken ct)
+    {
+        if (edited.LegacyId is { } own && (await to.KeyedAsync(own, ct) is not { } holder || holder.Timestamp == edited.Timestamp))
+            return own;
+
+        string[] forms = [MongoObjectId.FromGuid(edited.Id), edited.Id.ToString()];
+        var held = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var table in tables)
+            held.UnionWith(await table.HeldAsync(forms, ct));
+        return forms.FirstOrDefault(form => !held.Contains(form)) ?? forms[0];
     }
 
     /// <summary>
@@ -383,12 +403,17 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     private interface IEntryTable
     {
         /// <summary>
-        /// Maps <paramref name="entry"/> under the correlation id of the row it writes. An edit writes under the legacy
-        /// id of <paramref name="edited"/>, or onto the row itself when it has none. An edit of a row another table
-        /// stores moves it here, where a row with no legacy id takes the id it was served by.
+        /// Maps <paramref name="entry"/> under the correlation id of the row it writes. An edit writes under
+        /// <paramref name="legacyId"/>, or, with none, onto the row of <paramref name="edited"/>.
         /// </summary>
         Task<IV4Record> AddAsync(
-            Entry entry, IV4Record? edited, Dictionary<string, Guid> correlationIds, DecompositionResult result, CancellationToken ct);
+            Entry entry, IV4Record? edited, string? legacyId, Dictionary<string, Guid> correlationIds, DecompositionResult result);
+
+        /// <summary>The live reading of this table stored under <paramref name="legacyId"/>.</summary>
+        Task<IV4Record?> KeyedAsync(string legacyId, CancellationToken ct);
+
+        /// <summary>The ids among <paramref name="legacyIds"/> that a write to this table would find taken.</summary>
+        Task<IReadOnlySet<string>> HeldAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct);
 
         /// <summary>Whether <paramref name="row"/> is of the type this table stores.</summary>
         bool Stores(IV4Record row);
@@ -481,7 +506,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             .MinBy(r => r.Id);
 
         public async Task<IV4Record> AddAsync(
-            Entry entry, IV4Record? edited, Dictionary<string, Guid> correlationIds, DecompositionResult result, CancellationToken ct)
+            Entry entry, IV4Record? edited, string? legacyId, Dictionary<string, Guid> correlationIds, DecompositionResult result)
         {
             var model = await map(entry, edited is null
                 ? CorrelationIdFor(entry.Id, correlationIds)
@@ -489,28 +514,19 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             Models.Add(model);
             _entryOf[model] = entry;
             result.CorrelationId ??= model.CorrelationId;
-            if (edited is TRecord { LegacyId: null } stored)
-            {
-                model.LegacyId = null;
-                _ontoStored.Add((stored, model));
-                return model;
-            }
-
             if (edited is not null)
-                model.LegacyId = edited.LegacyId ?? await FreeServedIdAsync(edited.Id, ct);
-            _upserts.Add(model);
+                model.LegacyId = legacyId;
+            if (legacyId is null && edited is TRecord stored)
+                _ontoStored.Add((stored, model));
+            else
+                _upserts.Add(model);
             return model;
         }
 
-        /// <summary>
-        /// The 24-hex id the row <paramref name="id"/> is served by, or its uuid when another reading here holds that
-        /// one, which the upsert would write over.
-        /// </summary>
-        private async Task<string> FreeServedIdAsync(Guid id, CancellationToken ct)
-        {
-            var served = MongoObjectId.FromGuid(id);
-            return await repository.GetByLegacyIdAsync(served, ct) is null ? served : id.ToString();
-        }
+        public async Task<IV4Record?> KeyedAsync(string legacyId, CancellationToken ct) => await repository.GetByLegacyIdAsync(legacyId, ct);
+
+        public async Task<IReadOnlySet<string>> HeldAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct) =>
+            (await repository.GetHeldLegacyIdsAsync(legacyIds, ct)).Held;
 
         /// <summary>
         /// Sorts this table's uploads sent with <c>isValid: false</c> by <see cref="InvalidUploads{TUpload}"/>.

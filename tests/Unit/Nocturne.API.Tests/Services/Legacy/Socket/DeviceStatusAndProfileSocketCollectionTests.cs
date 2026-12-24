@@ -258,6 +258,18 @@ public class DeviceStatusAndProfileSocketCollectionTests
     }
 
     [Fact]
+    public async Task An_added_status_is_looked_up_by_the_id_of_an_upload()
+    {
+        var (collection, service, created) = DeviceStatuses();
+
+        await collection.AddAsync(Doc($$"""{"_id":"5e00000000000000000000a1","created_at":"{{At}}","device":"x"}"""), CancellationToken.None);
+
+        created.Should().ContainSingle();
+        service.Verify(s => s.GetDeviceStatusByUploadedIdAsync("5e00000000000000000000a1", It.IsAny<CancellationToken>()), Times.Once);
+        service.Verify(s => s.GetDeviceStatusByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task A_status_is_compared_only_with_those_stored_at_its_created_at()
     {
         var (collection, service, _) = DeviceStatuses();
