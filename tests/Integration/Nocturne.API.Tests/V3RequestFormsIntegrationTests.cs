@@ -348,7 +348,10 @@ public class V3RequestFormsIntegrationTests(ApiIntegrationTestFixture fixture, I
         var id = await CreateAsync("devicestatus", document);
         (await ReadAsync("devicestatus", id)).GetProperty("identifier").GetString().Should().Be(id);
 
-        (await CreateAsync("devicestatus", document)).Should().Be(id);
+        var repeated = await SendAsync(HttpMethod.Post, "/api/v3/devicestatus", document);
+        repeated.StatusCode.Should().Be(HttpStatusCode.OK, await repeated.Content.ReadAsStringAsync());
+        (await repeated.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("identifier").GetString().Should().Be(id);
+        (await CreateAsync("devicestatus", new Dictionary<string, object?>(document) { ["device"] = "another" })).Should().NotBe(id);
 
         document["note"] = "changed";
         var replaced = await SendAsync(HttpMethod.Put, $"/api/v3/devicestatus/{id}", document);
