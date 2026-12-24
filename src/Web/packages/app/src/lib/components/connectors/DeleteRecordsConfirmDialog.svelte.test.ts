@@ -46,7 +46,9 @@ describe("DeleteRecordsConfirmDialog", () => {
   it("says that the food list and the carb entries stay when food records are deleted", async () => {
     await render(DeleteRecordsConfirmDialog, props({ recordCounts: [["Food", 3]] }));
 
-    await expect.element(page.getByText(/Your food list keeps the foods from Glooko/)).toBeVisible();
+    await expect
+      .element(page.getByText(/Your food list keeps the foods from Glooko/))
+      .toBeVisible();
   });
 
   it("does not speak of food when no food record is deleted", async () => {

@@ -761,8 +761,8 @@ public class DataSourceService : IDataSourceService
             await _sourceData.CountsBySourceAsync(metadata.DataSourceId, cancellationToken));
 
         foreach (var purge in PurgesOf(metadata))
-            foreach (var stats in await purge.DescribeAsync(null, _time.GetUtcNow().UtcDateTime.AddHours(-24), cancellationToken))
-                counts[stats.DataType] = counts.GetValueOrDefault(stats.DataType) + stats.Count;
+        foreach (var stats in await purge.DescribeAsync(null, _time.GetUtcNow().UtcDateTime.AddHours(-24), cancellationToken))
+            counts[stats.DataType] = counts.GetValueOrDefault(stats.DataType) + stats.Count;
 
         return new ConnectorDataSummary
         {
@@ -1140,21 +1140,21 @@ public class DataSourceService : IDataSourceService
 
     /// <summary>
     /// <paramref name="stats"/> with the records of the source's connector that carry no data source id. A type
-    /// the stats already count is left as it is: the food entries of Google Health are in both reads.
+    /// the stats already count is left as it is: the food entries of a connector are in both reads.
     /// </summary>
     private async Task<DataSourceStats> WithSourcelessRecordsAsync(DataSourceStats stats, CancellationToken ct)
     {
         var last24Hours = _time.GetUtcNow().UtcDateTime.AddHours(-24);
         foreach (var connector in ConnectorMetadataService.GetAll().Where(c => c.DataSourceId == stats.DataSource))
-            foreach (var purge in PurgesOf(connector))
-                foreach (var type in await purge.DescribeAsync(null, last24Hours, ct))
-                {
-                    if (type.Count == 0 || !stats.TypeBreakdown.TryAdd(type.DataType, type.Count))
-                        continue;
+        foreach (var purge in PurgesOf(connector))
+        foreach (var type in await purge.DescribeAsync(null, last24Hours, ct))
+        {
+            if (type.Count == 0 || !stats.TypeBreakdown.TryAdd(type.DataType, type.Count))
+                continue;
 
-                    stats.TypeBreakdownLast24Hours[type.DataType] = type.CountLast24Hours;
-                    stats = stats with { LastOtherTime = Later(stats.LastOtherTime, type.Latest) };
-                }
+            stats.TypeBreakdownLast24Hours[type.DataType] = type.CountLast24Hours;
+            stats = stats with { LastOtherTime = Later(stats.LastOtherTime, type.Latest) };
+        }
 
         return stats;
     }
