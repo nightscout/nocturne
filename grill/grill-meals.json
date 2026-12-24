@@ -1932,7 +1932,7 @@
   "left_out": [
     {
       "n": 6294,
-      "why": "Closed. Old imported spans under an uploader's name already have an answer and a merged change (#7115)."
+      "why": "Closed, with the change merged in #7115."
     },
     {
       "n": 6903,
