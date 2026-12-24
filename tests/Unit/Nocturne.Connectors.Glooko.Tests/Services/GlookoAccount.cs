@@ -116,6 +116,9 @@ internal sealed class GlookoAccount
     /// <summary>Runs when <see cref="SessionEndsAt"/> ends the session, before the sync signs in again.</summary>
     public Action? OnSessionEnd { get; set; }
 
+    /// <summary>What a path answers a request that reads on from a guid.</summary>
+    public Dictionary<(string Path, string Guid), string> NextPages { get; } = [];
+
     public List<TimezoneTimelineEntry> History { get; init; } = [];
     public string? ProfileZone { get; set; }
     public IReadOnlyList<DeviceClockSegment> Measured { get; init; } = [];
@@ -195,6 +198,9 @@ internal sealed class GlookoAccount
             || (query["lastUpdatedAt"].FirstOrDefault() is { } cursor && Instant(cursor) > UploadedAt)
             || query["lastGuid"].Contains(LastGuid))
             return FakeHttpHandler.Json(NoRecords);
+
+        if (NextPages.TryGetValue((uri.AbsolutePath, query["lastGuid"].FirstOrDefault() ?? ""), out var next))
+            return FakeHttpHandler.Json(next);
 
         return FakeHttpHandler.Json(uri.AbsolutePath switch
         {

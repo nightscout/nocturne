@@ -1429,7 +1429,7 @@ public class GlookoConnectorService
     }
 
     /// <summary>What a V2 feed holds for a window.</summary>
-    /// <param name="Records">The records read, or null when Glooko sent none and no empty list.</param>
+    /// <param name="Records">The records read, or null when Glooko sent a last page without a list.</param>
     /// <param name="InFull">Whether these are known to be all the feed has in the window.</param>
     /// <param name="CutOff">Why records are missing that the feed is known or likely to have, or null.</param>
     private sealed record V2Feed<T>(T[]? Records, bool InFull, ConnectorSyncReason? CutOff = null);
@@ -1470,12 +1470,15 @@ public class GlookoConnectorService
                 return new V2Feed<T>([.. records!], InFull: false, FetchReasonOf(ex));
             }
 
+            var paged = answer.TryGetProperty("lastPage", out var lastPage);
+            if (batch is null && paged && lastPage.ValueKind == JsonValueKind.True)
+                return new V2Feed<T>(records?.ToArray(), InFull: false);
             if (batch is null && page == 0)
-                return new V2Feed<T>(null, InFull: false);
+                throw WithoutTheList(endpoint);
             if (batch is null)
                 break;
 
-            var last = answer.TryGetProperty("lastPage", out var lastPage)
+            var last = paged
                 ? lastPage.ValueKind == JsonValueKind.True
                 : batch.Length < limit;
             var (updatedAt, guid) = (TextOf("lastUpdatedAt"), TextOf("lastGuid"));
@@ -1500,6 +1503,13 @@ public class GlookoConnectorService
             ConnectorSource, endpoint);
         return new V2Feed<T>([.. records!], InFull: false, ConnectorSyncReason.FetchFailed);
     }
+
+    /// <summary>
+    ///     The failure of an answer that does not hold the list it was asked for. A last page may leave the list out for
+    ///     having no records, so it is not one, but it does not count as read in full either.
+    /// </summary>
+    private static InvalidDataException WithoutTheList(string endpoint) =>
+        new($"Glooko's answer for {endpoint} does not hold its records");
 
     private void RecordCutOff(
         SyncResult result, HashSet<SyncDataType> activeTypes, IEnumerable<SyncDataType> types, ConnectorSyncReason reason)
@@ -1582,6 +1592,15 @@ public class GlookoConnectorService
 
             var pageData = JsonSerializer.Deserialize<TPage>(result.Value.GetRawText());
             var batch = pageData == null ? null : selectRecords(pageData);
+            if (batch is null && pageData?.LastPage != true)
+            {
+                if (page == 0)
+                    throw WithoutTheList(resource);
+
+                _logger.LogWarning("[{ConnectorSource}] Page {Page} of {Resource} does not hold its records",
+                    ConnectorSource, page + 1, resource);
+                context.CutOffFeeds.Add(resource);
+            }
 
             if (batch is { Length: > 0 })
                 all.AddRange(batch);
