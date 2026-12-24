@@ -87,7 +87,10 @@ internal sealed class V4TreatmentWrites(
             var sent = await sentRecords.GetSentRowsAsync([.. changes.Written.Keys], ct);
             foreach (var id in changes.Written.Keys.Where(id => !sent.Contains(id)))
                 changes.Written.TryRemove(id, out _);
-            if (changes.Written.IsEmpty)
+            var sentDeleted = await sentRecords.GetSentDeletedRowsAsync([.. changes.Deleted.Keys], ct);
+            foreach (var id in changes.Deleted.Keys.Where(id => !sentDeleted.Contains(id)))
+                changes.Deleted.TryRemove(id, out _);
+            if (changes.Written.IsEmpty && changes.Deleted.IsEmpty)
                 return;
         }
 

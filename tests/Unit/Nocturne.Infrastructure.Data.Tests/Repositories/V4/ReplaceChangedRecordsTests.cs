@@ -331,16 +331,18 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
             .Should().BeEquivalentTo(rows.Select(row => (row.Id, row.SyncIdentifier == OldKey ? 1.5 : 6)));
     }
 
+    /// <summary>The upload was deleted with nothing shown in its place, and the changed row still matches it.</summary>
     [Fact]
-    public async Task A_deleted_copy_does_not_keep_a_changed_row_in_its_group()
+    public async Task A_deleted_copy_does_not_keep_a_changed_row_hidden_in_its_group()
     {
-        await StoreAsync(Bolus("upload", 6, source: null), Bolus("other", 1.5, DataSources.TidepoolConnector));
-        await StoreAsync(Bolus(OldKey, 6));
-        await DeleteAsync("other", byUser: true);
+        await StoreAsync(Bolus("upload", 2.5, source: null));
+        await StoreAsync(Bolus(OldKey, 2.5));
+        await DeleteAsync("upload", byUser: true);
+        (await ShownAsync()).Should().BeEmpty();
 
-        await ReplaceAsync(Change(Bolus(NewKey, 1.5), OldKey));
+        await ReplaceAsync(Change(Bolus(NewKey, 2.48), OldKey) with { StoredAmount = 2.5 });
 
-        (await ShownAsync()).Should().BeEquivalentTo(new[] { 1.5, 6 });
+        (await ShownAsync()).Should().Equal(2.48);
     }
 
     /// <summary>The upload is a copy of the first amount, so it was hidden or hid the bolus of Glooko.</summary>
@@ -384,6 +386,34 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
 
         (await ShownAsync()).Should().ContainSingle();
         (await RowsAsync()).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task A_removed_bolus_stays_in_the_database_and_is_stored_again_when_its_source_sends_it_again()
+    {
+        await StoreAsync(Bolus(OldKey, 4), Bolus("glooko_other", 9));
+        var read = await _boluses.GetLiveBySyncIdentifierAsync(Source, [OldKey]);
+
+        (await _boluses.DeleteUnchangedAsync(Source, read, WriteOrigin.Backfill)).Should().Equal(read);
+
+        (await ShownAsync()).Should().Equal(9);
+        (await RowsAsync()).Should().HaveCount(2);
+        await StoreAsync(Bolus(OldKey, 4));
+        (await ShownAsync()).Should().BeEquivalentTo(new double[] { 4, 9 });
+    }
+
+    [Theory]
+    [InlineData(Source, 5)]
+    [InlineData(DataSources.TidepoolConnector, 4)]
+    public async Task A_bolus_that_was_edited_since_it_was_read_or_is_of_another_source_is_not_removed(string source, double readAs)
+    {
+        await StoreAsync(Bolus(OldKey, 4));
+        var read = (await _boluses.GetLiveBySyncIdentifierAsync(Source, [OldKey])).Single();
+        read.Insulin = readAs;
+
+        (await _boluses.DeleteUnchangedAsync(source, [read], WriteOrigin.Backfill)).Should().BeEmpty();
+
+        (await ShownAsync()).Should().Equal(4);
     }
 
     [Fact]

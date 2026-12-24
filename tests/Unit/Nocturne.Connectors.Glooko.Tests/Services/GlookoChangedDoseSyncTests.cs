@@ -122,8 +122,6 @@ public class GlookoChangedDoseSyncTests
     [InlineData(true, 0d, 3d, 3d)]
     [InlineData(false, null, 3d, 3d)]
     [InlineData(true, null, 3d, 3d)]
-    [InlineData(false, null, 0d, 2d)]
-    [InlineData(true, null, 0d, 2d)]
     public async Task An_amount_that_was_gone_for_a_time_leaves_one_row_of_insulin_and_one_of_carbs(
         bool useV3Api, double? between, double last, double stored)
     {
@@ -131,12 +129,86 @@ public class GlookoChangedDoseSyncTests
         var carbs = StoredCarbs;
 
         await SyncAsync(useV3Api, between);
-        StoredDoses.Should().Equal(2);
+        StoredDoses.Should().Equal(between is 0d ? [] : [2d]);
         StoredCarbs.Should().Be(carbs);
 
         await SyncAsync(useV3Api, last);
         StoredDoses.Should().Equal(stored);
         StoredCarbs.Should().Be(carbs);
+    }
+
+    /// <summary>
+    /// A clear 0 takes the dose out of the totals. A missing amount, a second bolus at that time, an answer that proves
+    /// nothing and a run that does not sync boluses take nothing out.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "clear", false)]
+    [InlineData(true, "clear", false)]
+    [InlineData(false, "missing", true)]
+    [InlineData(true, "missing", true)]
+    [InlineData(false, "beside another", true)]
+    [InlineData(true, "beside another", true)]
+    [InlineData(false, "unproven", true)]
+    [InlineData(true, "unproven", true)]
+    [InlineData(false, "carbs only", true)]
+    [InlineData(true, "carbs only", true)]
+    public async Task A_dose_that_is_0_now_is_removed_only_when_no_other_bolus_can_be_meant(bool useV3Api, string answer, bool stays)
+    {
+        await SyncAsync(useV3Api, 4);
+        var carbs = StoredCarbs;
+        var series = useV3Api ? "\"deliveredBolus\":[" : "\"normalBoluses\":[";
+
+        var result = await SyncAsync(
+            useV3Api, answer == "missing" ? null : 0,
+            types: answer == "carbs only" ? [SyncDataType.CarbIntake] : null,
+            edit: body => answer switch
+            {
+                "unproven" => body.Replace(series, series + "null,"),
+                "beside another" => WithASecondBolus(body, series),
+                _ => body,
+            });
+
+        result.Success.Should().BeTrue();
+        StoredDoses.Contains(4).Should().Be(stays);
+        StoredCarbs.Should().Be(answer is "beside another" or "unproven" ? carbs + 1 : carbs);
+        _log.Messages.Count(message => message.Contains("delivered nothing")).Should().Be(stays ? 0 : 1);
+
+        await SyncAsync(useV3Api, 4);
+        StoredDoses.Count(units => units == 4).Should().Be(1);
+    }
+
+    /// <summary>The answer with its one bolus twice, the second with one more gram of carbs and 1 U.</summary>
+    private static string WithASecondBolus(string body, string series)
+    {
+        var start = body.IndexOf(series, StringComparison.Ordinal);
+        if (start < 0)
+            return body;
+        start += series.Length;
+        var end = start;
+        for (var depth = 0; end == start || depth > 0; end++)
+            depth += body[end] switch { '{' => 1, '}' => -1, _ => 0 };
+        var bolus = System.Text.Json.Nodes.JsonNode.Parse(body[start..end])!.AsObject();
+        var amounts = bolus["data"]?.AsObject() ?? bolus;
+        foreach (var name in new[] { "deliveredUnits", "insulinDelivered" }.Where(amounts.ContainsKey))
+            amounts[name] = 1;
+        amounts["carbsInput"] = amounts["carbsInput"]!.GetValue<double>() + 1;
+        return body.Insert(end, "," + bolus.ToJsonString());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_store_that_does_not_remove_a_dose_of_0_fails_the_sync_and_the_next_one_removes_it(bool useV3Api)
+    {
+        await SyncAsync(useV3Api, 4);
+        _store.FailBolusReplacements = true;
+
+        (await SyncAsync(useV3Api, 0)).Success.Should().BeFalse();
+        StoredDoses.Should().Equal(4);
+
+        _store.FailBolusReplacements = false;
+        (await SyncAsync(useV3Api, 0)).Success.Should().BeTrue();
+        StoredDoses.Should().BeEmpty();
     }
 
     /// <summary>
@@ -164,7 +236,7 @@ public class GlookoChangedDoseSyncTests
         else
             await SyncAsync(useV3Api, units, types: types, hoursIntoWindow: 0, from: Now.AddDays(-1));
 
-        StoredDoses.Should().Equal(2);
+        StoredDoses.Should().Equal(units is 0d ? [] : [2d]);
         StoredCarbs.Should().Be(carbs);
     }
 
@@ -209,36 +281,36 @@ public class GlookoChangedDoseSyncTests
     }
 
     /// <summary>
-    /// The group of a record follows from the amount. The bolus row keeps its group while boluses are not synced, so
-    /// the carbs stay in it, also when a later answer proves nothing. A run that syncs both puts both in the new one.
+    /// The group of a record follows from the amount. A row keeps its group while its type is not synced, so the other half
+    /// stays in it, also when a later answer proves nothing. A run that syncs both puts both in the new one.
     /// </summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Carbs_stay_in_the_group_of_a_bolus_row_that_the_run_does_not_write(bool useV3Api)
+    [InlineData(false, SyncDataType.CarbIntake)]
+    [InlineData(true, SyncDataType.CarbIntake)]
+    [InlineData(false, SyncDataType.Boluses)]
+    [InlineData(true, SyncDataType.Boluses)]
+    public async Task A_half_of_a_meal_stays_in_the_group_of_the_half_that_the_run_does_not_write(bool useV3Api, SyncDataType synced)
     {
         await SyncAsync(useV3Api, 6);
-        Groups().Should().HaveCount(1);
+        GroupsOf<Bolus>().Should().NotContainNulls().And.Equal(GroupsOf<CarbIntake>());
 
-        await SyncAsync(useV3Api, 1.5, types: [SyncDataType.CarbIntake]);
+        await SyncAsync(useV3Api, 1.5, types: [synced]);
         Offered().Should().Equal((Guid?)null);
-        await SyncAsync(useV3Api, 1.5, types: [SyncDataType.CarbIntake], edit: body =>
+        await SyncAsync(useV3Api, 1.5, types: [synced], edit: body =>
             body.Replace("\"deliveredBolus\":[", "\"deliveredBolus\":[null,").Replace("\"normalBoluses\":[", "\"normalBoluses\":[null,"));
         Offered().Should().Equal((Guid?)null);
 
         await SyncAsync(useV3Api, 1.5);
-        Groups().Should().HaveCount(1).And.NotContainNulls();
+        GroupsOf<Bolus>().Should().NotContainNulls().And.Equal(GroupsOf<CarbIntake>());
 
-        List<Guid?> Groups() =>
-        [
-            .. _store.Stored.Values.OfType<Bolus>().Select(bolus => bolus.CorrelationId)
-                .Concat(OfTheBolus().Select(intake => intake.CorrelationId)).Distinct(),
-        ];
         // The stand-in stores a record as it was offered.
-        IEnumerable<Guid?> Offered() => OfTheBolus().Select(intake => intake.CorrelationId);
-        IEnumerable<CarbIntake> OfTheBolus() => _store.Stored.Values.OfType<CarbIntake>()
-            .Where(intake => _store.Stored.Values.OfType<Bolus>().Any(bolus => bolus.Timestamp == intake.Timestamp)
-                && GlookoV4TreatmentMapper.IsOfBolus(intake));
+        List<Guid?> Offered() => synced == SyncDataType.Boluses ? GroupsOf<Bolus>() : GroupsOf<CarbIntake>();
+        List<Guid?> GroupsOf<T>() where T : IV4Record =>
+        [
+            .. _store.Stored.Values.OfType<T>()
+                .Where(row => row is not CarbIntake intake || GlookoV4TreatmentMapper.IsOfBolus(intake))
+                .Select(row => row.CorrelationId),
+        ];
     }
 
     /// <summary>

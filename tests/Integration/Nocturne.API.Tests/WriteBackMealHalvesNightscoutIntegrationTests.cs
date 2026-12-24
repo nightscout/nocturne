@@ -368,9 +368,10 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
     }
 
     /// <summary>
-    /// A person changes one half of a connector's meal, which sends that half alone. The connector then changes the amount
-    /// of the bolus and the sync keys of both rows in place. Nightscout gets the change of the half it holds, and nothing
-    /// of the other.
+    /// An API client changes one half of a connector's meal, which sends that half alone. The connector then changes the
+    /// amount of the bolus and the sync keys of both rows in place, over the client's edit, which is no person's.
+    /// Nightscout gets the change of the half it holds, and nothing of the other. So it is when the connector removes the
+    /// bolus.
     /// </summary>
     [Theory]
     [InlineData(false)]
@@ -380,11 +381,21 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         var group = Guid.CreateVersion7();
         Bolus Dose(string key, double units) => new()
         {
-            Timestamp = _at.UtcDateTime, Insulin = units, DataSource = Pump, LegacyId = $"bolus-{key}", SyncIdentifier = $"bolus-{key}", CorrelationId = group,
+            Timestamp = _at.UtcDateTime,
+            Insulin = units,
+            DataSource = Pump,
+            LegacyId = $"bolus-{key}",
+            SyncIdentifier = $"bolus-{key}",
+            CorrelationId = group,
         };
         CarbIntake Meal(string key) => new()
         {
-            Timestamp = _at.UtcDateTime, Carbs = 40, DataSource = Pump, LegacyId = $"carbs-{key}", SyncIdentifier = $"carbs-{key}", CorrelationId = group,
+            Timestamp = _at.UtcDateTime,
+            Carbs = 40,
+            DataSource = Pump,
+            LegacyId = $"carbs-{key}",
+            SyncIdentifier = $"carbs-{key}",
+            CorrelationId = group,
         };
         await PublishAsync(async treatments => await treatments.PublishBolusesAsync([Dose("6", 6)], Pump, WriteOrigin.Live)
             && await treatments.PublishCarbIntakesAsync([Meal("6")], Pump, WriteOrigin.Live));
@@ -404,10 +415,17 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         await SyncAsync();
         await AssertHeldAsync();
 
+        await PublishAsync(async treatments =>
+            await treatments.DeleteUnchangedBolusesAsync(
+                await treatments.GetStoredBolusesAsync(Pump, _at.UtcDateTime, _at.UtcDateTime), Pump) == 1);
+        await SyncAsync();
+        (await TreatmentsUpstreamAsync()).Select(DoseOf).Should().Equal(sentTheBolus ? [] : new[] { (0d, 40d) });
+        DoseOf(await OneServedAsync()).Should().Be((0, 40));
+
         async Task AssertHeldAsync()
         {
-            DoseOf(await TreatmentUpstreamAsync()).Should().Be(sentTheBolus ? (5, 0) : (0, 45));
-            await AssertServedWholeAsync(5, sentTheBolus ? 40 : 45);
+            DoseOf(await TreatmentUpstreamAsync()).Should().Be(sentTheBolus ? (5, 0) : (0, 40));
+            await AssertServedWholeAsync(5, 40);
         }
 
         async Task PublishAsync(Func<ITreatmentPublisher, Task<bool>> publish)

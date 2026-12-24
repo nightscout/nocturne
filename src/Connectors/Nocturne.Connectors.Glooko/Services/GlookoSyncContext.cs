@@ -125,6 +125,9 @@ internal sealed class GlookoSyncContext
     /// <summary>The stored carb intakes this pass changed with their boluses.</summary>
     internal int ReplacedCarbs { get; set; }
 
+    /// <summary>The stored boluses this pass removed because Glooko now says that they delivered nothing.</summary>
+    internal int RemovedBoluses { get; set; }
+
     /// <summary>Meter units from the V3 profile; fetched once per run.</summary>
     internal string? MeterUnits { get; set; }
 

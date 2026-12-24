@@ -171,8 +171,20 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         }
 
         if (changed.Count > 0)
-            await _treatmentService.SendChangedByConnectorAsync(changed);
+            await _treatmentService.SendChangedByConnectorAsync(changed, []);
         return changed.Count;
+    }
+
+    /// <inheritdoc />
+    public async Task<int> DeleteUnchangedBolusesAsync(
+        IReadOnlyList<Bolus> rows, string source, CancellationToken cancellationToken = default)
+    {
+        IReadOnlyList<Bolus> deleted;
+        using (PushSystemAudit())
+            deleted = await _repositories.Boluses.DeleteUnchangedAsync(source, rows, WriteOrigin.Live, cancellationToken);
+        if (deleted.Count > 0)
+            await _treatmentService.SendChangedByConnectorAsync([], deleted);
+        return deleted.Count;
     }
 
     public Task<bool> PublishCarbIntakesAsync(

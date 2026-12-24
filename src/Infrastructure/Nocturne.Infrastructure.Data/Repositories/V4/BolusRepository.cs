@@ -90,6 +90,24 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
         return ctx.ChangeTracker.Entries<BolusCalculationEntity>().Any(e => e.State == EntityState.Modified);
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Bolus>> DeleteUnchangedAsync(
+        string dataSource, IReadOnlyList<Bolus> rows, WriteOrigin origin, CancellationToken ct = default)
+    {
+        var deleted = new List<Bolus>();
+        foreach (var row in rows)
+        {
+            await using var ctx = await ContextFactory.CreateAsync(ct);
+            var (id, insulin) = (row.Id, row.Insulin);
+            if (await AuditedSoftDeleteAndBroadcastAsync(
+                    ctx, ctx.Boluses.Where(e => e.Id == id && e.DataSource == dataSource && e.Insulin == insulin),
+                    $"data_source={dataSource};id={id}", DuplicateDelete.PromoteSurvivor, origin, ct) > 0)
+                deleted.Add(row);
+        }
+
+        return deleted;
+    }
+
     /// <summary>
     /// Gets bolus records based on filter criteria.
     /// Hides the non-primary copies of duplicate groups.

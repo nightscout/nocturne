@@ -1785,7 +1785,8 @@ public class TreatmentPublisherTests
         (await _publisher.ReplaceChangedBolusesAsync(OneChange, "glooko-connector", WriteOrigin.Live)).Should().Be(1);
 
         _mockTreatmentService.Verify(s => s.SendChangedByConnectorAsync(
-            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Single() == changed)), Times.Once);
+            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Single() == changed),
+            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Count == 0)), Times.Once);
     }
 
     [Fact]
@@ -1809,6 +1810,27 @@ public class TreatmentPublisherTests
         var replace = () => _publisher.ReplaceChangedBolusesAsync(OneChange, "glooko-connector", WriteOrigin.Live);
 
         await replace.Should().ThrowAsync<TimeoutException>();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteUnchangedBolusesAsync_DeletesAsTheSystem_AndTakesOnlyWhatWasDeletedOutOfNightscout(bool stillHeld)
+    {
+        var actor = new AuditContext();
+        var asSystem = false;
+        Bolus[] rows = [new Bolus { Id = Guid.CreateVersion7(), Insulin = 4 }];
+        _mockBolusRepository
+            .Setup(r => r.DeleteUnchangedAsync("glooko-connector", rows, WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .Callback(() => asSystem = actor.IsSystem)
+            .ReturnsAsync(stillHeld ? rows : []);
+
+        (await CreatePublisher(actor).DeleteUnchangedBolusesAsync(rows, "glooko-connector")).Should().Be(stillHeld ? 1 : 0);
+
+        asSystem.Should().BeTrue();
+        _mockTreatmentService.Verify(s => s.SendChangedByConnectorAsync(
+            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Count == 0),
+            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Single() == rows[0])), Times.Exactly(stillHeld ? 1 : 0));
     }
 
     /// <summary>A person can start the sync, and the source's new amount must not be kept as that person's edit.</summary>

@@ -81,7 +81,7 @@ public class GlookoChangedDosesTests
 
     private static void ShouldChangeNothing(Answer now, Answer stored, (DateTime, DateTime)? window = null)
     {
-        var (boluses, carbs) = Find(now, stored, window);
+        var (boluses, carbs, _) = Find(now, stored, window);
         boluses.Should().BeEmpty();
         carbs.Should().BeEmpty();
     }
@@ -94,7 +94,7 @@ public class GlookoChangedDosesTests
         var stored = Read(v3, new Sent(6), new Sent(2, Minute: 5));
         var now = Read(v3, new Sent(1.5), new Sent(2, Minute: 5));
 
-        var (boluses, carbs) = Find(now, stored);
+        var (boluses, carbs, _) = Find(now, stored);
 
         var bolus = boluses.Should().ContainSingle().Subject;
         bolus.StoredKeys.Should().Equal(stored.Boluses[0].LegacyId!);
@@ -192,8 +192,11 @@ public class GlookoChangedDosesTests
         var stored = Read(v3: false, new Sent(2));
         stored.Boluses.Add(new Bolus
         {
-            Timestamp = Noon, Insulin = 4, BolusType = BolusType.Square,
-            LegacyId = "glooko_extended_bolus_1", SyncIdentifier = "glooko_extended_bolus_1",
+            Timestamp = Noon,
+            Insulin = 4,
+            BolusType = BolusType.Square,
+            LegacyId = "glooko_extended_bolus_1",
+            SyncIdentifier = "glooko_extended_bolus_1",
         });
 
         Find(Read(v3: false, new Sent(3)), stored).Boluses.Should().ContainSingle();
@@ -229,7 +232,7 @@ public class GlookoChangedDosesTests
         var stored = Read(v3: false, new Sent(2));
         stored.Boluses[0].Timestamp = stored.Carbs[0].Timestamp = Noon.AddHours(hours);
 
-        var (boluses, carbs) = Find(Read(v3: false, new Sent(3)), stored);
+        var (boluses, carbs, _) = Find(Read(v3: false, new Sent(3)), stored);
 
         boluses.Should().ContainSingle();
         carbs.Should().ContainSingle();
@@ -244,7 +247,7 @@ public class GlookoChangedDosesTests
         stored.Boluses[0].SyncIdentifier = null;
         stored.Carbs[0].SyncIdentifier = null;
 
-        var (boluses, carbs) = Find(Read(v3, new Sent(3)), stored);
+        var (boluses, carbs, _) = Find(Read(v3, new Sent(3)), stored);
 
         boluses.Should().ContainSingle().Which.StoredKeys.Should().Equal(stored.Boluses[0].LegacyId!);
         carbs.Should().ContainSingle().Which.StoredKeys.Should().Equal(stored.Carbs[0].LegacyId!);
@@ -259,7 +262,7 @@ public class GlookoChangedDosesTests
         var stored = Read(v3, new Sent(null, Programmed: 6));
         stored.Boluses.Should().BeEmpty();
 
-        var (boluses, carbs) = Find(Read(v3, new Sent(1.5, Programmed: 6)), stored);
+        var (boluses, carbs, _) = Find(Read(v3, new Sent(1.5, Programmed: 6)), stored);
 
         boluses.Should().BeEmpty();
         carbs.Should().ContainSingle().Which.StoredKeys.Should().Equal(stored.Carbs[0].LegacyId!);
@@ -279,7 +282,7 @@ public class GlookoChangedDosesTests
         var stored = Read(v3, new Sent(2, Programmed: 6));
         var now = Read(v3, new Sent(units, Programmed: 6));
 
-        var (boluses, carbs) = Find(now, stored);
+        var (boluses, carbs, _) = Find(now, stored);
 
         boluses.Should().BeEmpty();
         var change = carbs.Should().ContainSingle().Subject;
@@ -292,7 +295,7 @@ public class GlookoChangedDosesTests
     [InlineData(true)]
     public void A_run_that_stores_no_boluses_changes_the_carbs_alone(bool v3)
     {
-        var (boluses, carbs) = Find(Read(v3, new Sent(1.5)), Read(v3, new Sent(6)), writesBoluses: false);
+        var (boluses, carbs, _) = Find(Read(v3, new Sent(1.5)), Read(v3, new Sent(6)), writesBoluses: false);
 
         boluses.Should().BeEmpty();
         carbs.Should().ContainSingle();
@@ -318,7 +321,7 @@ public class GlookoChangedDosesTests
     [InlineData(true)]
     public void A_bolus_that_one_answer_holds_twice_changes_its_rows_once(bool v3)
     {
-        var (boluses, carbs) = Find(Read(v3, new Sent(3), new Sent(3)), Read(v3, new Sent(2)));
+        var (boluses, carbs, _) = Find(Read(v3, new Sent(3), new Sent(3)), Read(v3, new Sent(2)));
 
         boluses.Should().ContainSingle();
         carbs.Should().ContainSingle();
@@ -355,7 +358,7 @@ public class GlookoChangedDosesTests
     {
         var stored = Read(v3, new Sent(2)) with { Carbs = Read(v3, new Sent(1.5)).Carbs };
 
-        var (boluses, carbs) = Find(Read(v3, new Sent(2)), stored);
+        var (boluses, carbs, _) = Find(Read(v3, new Sent(2)), stored);
 
         boluses.Should().BeEmpty();
         carbs.Should().ContainSingle().Which.StoredKeys.Should().Equal(stored.Carbs[0].SyncIdentifier!);

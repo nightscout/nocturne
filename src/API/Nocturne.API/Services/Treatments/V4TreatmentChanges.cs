@@ -101,11 +101,14 @@ internal sealed class V4TreatmentChanges(
     }
 
     /// <inheritdoc cref="ITreatmentService.SendChangedByConnectorAsync"/>
-    public Task SendChangedByConnectorAsync(IReadOnlyCollection<IV4Record> changed)
+    public Task SendChangedByConnectorAsync(
+        IReadOnlyCollection<IV4Record> changed, IReadOnlyCollection<IV4Record> deleted)
     {
         var changes = new V4TreatmentChanges(scopes, tenant, logger) { OnlySent = true };
         foreach (var row in changed.Select(RowOf).OfType<Row>())
             changes.Written[row.Id] = row;
+        foreach (var row in deleted.Select(RowOf).OfType<Row>())
+            changes.Deleted[row.Id] = row;
         return changes.IsEmpty ? Task.CompletedTask : changes.SendApartAsync();
     }
 

@@ -227,10 +227,11 @@ public interface ITreatmentService
 
     /// <summary>
     /// Sends <paramref name="changed"/>, stored records a connector changed in place, onto the documents Nightscout holds
-    /// of them, each half of a meal onto its own. A record that was never sent is left alone: Nightscout has no copy of
-    /// it to correct. A failed send is logged and not thrown.
+    /// of them, each half of a meal onto its own, and takes <paramref name="deleted"/>, those it deleted, out of theirs.
+    /// A record that was never sent is left alone: Nightscout has no copy of it to correct. A failed send is logged and
+    /// not thrown.
     /// </summary>
-    Task SendChangedByConnectorAsync(IReadOnlyCollection<IV4Record> changed);
+    Task SendChangedByConnectorAsync(IReadOnlyCollection<IV4Record> changed, IReadOnlyCollection<IV4Record> deleted);
 
     /// <summary>
     /// Moves <paramref name="source"/>'s records stored under a treatment's client id

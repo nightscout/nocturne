@@ -210,6 +210,17 @@ public interface ITreatmentPublisher
         WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Soft-deletes each of <paramref name="rows"/>, boluses read of <paramref name="source"/>, that still holds the
+    /// amount it was read with, as a system sweep: the source can publish it again. The document that Nightscout holds
+    /// from write-back goes with it.
+    /// </summary>
+    /// <returns>How many rows were deleted. A failure of the store is thrown.</returns>
+    Task<int> DeleteUnchangedBolusesAsync(
+        IReadOnlyList<Bolus> rows,
+        string source,
+        CancellationToken cancellationToken = default);
+
     /// <param name="source">The connector data source the records were written under.</param>
     /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     /// <param name="cancellationToken">Cancels the read.</param>

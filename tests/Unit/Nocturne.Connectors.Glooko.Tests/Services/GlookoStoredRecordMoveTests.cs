@@ -305,7 +305,7 @@ public class GlookoStoredRecordMoveTests
         result.Reason.Should().NotBe(ConnectorSyncReason.GlookoInsulinHeld);
         result.Errors.Should().NotContain(error => error.Contains("not arriving"));
         StoredTypes.Should().Contain(nameof(Bolus));
-        _state.Vendor.Should().NotContainKey(GlookoConstants.RecordWalkZonesKey);
+        _state.Vendor.Should().NotContainKey(GlookoConstants.Ssv2ReadZonesKey);
     }
 
     /// <summary>The boluses move before the carbs do, so the first run has moved them when it fails.</summary>

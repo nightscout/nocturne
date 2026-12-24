@@ -85,7 +85,8 @@ public class V4TreatmentWritesTests
         }
 
         var changes = new V4TreatmentChanges(
-            Mock.Of<IServiceScopeFactory>(), Mock.Of<ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance) { OnlySent = true };
+            Mock.Of<IServiceScopeFactory>(), Mock.Of<ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance)
+        { OnlySent = true };
         changes.Written[_bolus.Id] = V4TreatmentChanges.RowOf(_bolus)!;
         await SendAsync(carbs, changes);
 

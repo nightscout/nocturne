@@ -14,9 +14,10 @@ public readonly record struct GlookoDoseIds(string Bolus, string Carbs);
 /// <param name="Ids">The ids of its rows.</param>
 /// <param name="UnitsWhileUnknown">The amount in the ids of its carbs from before Glooko sent the delivered amount.</param>
 /// <param name="IdsWith">The ids its rows would have with another amount.</param>
+/// <param name="DeliveredNothing">Whether Glooko sent 0 as the delivered amount, which a missing amount is not.</param>
 public sealed record GlookoDose(
     DateTime RawTime, DateTime At, double Carbs, bool Automatic, GlookoDoseIds Ids, double UnitsWhileUnknown,
-    Func<double, GlookoDoseIds> IdsWith);
+    Func<double, GlookoDoseIds> IdsWith, bool DeliveredNothing);
 
 /// <summary>The boluses of one answer.</summary>
 /// <param name="Doses">Every live bolus that can be read.</param>
@@ -26,7 +27,9 @@ public sealed record GlookoDoses(IReadOnlyList<GlookoDose> Doses, bool Unreadabl
 /// <summary>What the changed amounts of an answer do to the stored rows.</summary>
 /// <param name="Boluses">The boluses to write onto their stored rows.</param>
 /// <param name="Carbs">The carb intakes to write onto their stored rows.</param>
-public sealed record GlookoDoseChanges(List<ChangedRecord<Bolus>> Boluses, List<ChangedRecord<CarbIntake>> Carbs);
+/// <param name="NotDelivered">The stored boluses of which Glooko now says that nothing was delivered.</param>
+public sealed record GlookoDoseChanges(
+    List<ChangedRecord<Bolus>> Boluses, List<ChangedRecord<CarbIntake>> Carbs, List<Bolus> NotDelivered);
 
 /// <summary>
 /// Finds the stored rows of boluses whose amount Glooko changed. The id of a row holds the amount, so a changed
@@ -39,7 +42,8 @@ public sealed record GlookoDoseChanges(List<ChangedRecord<Bolus>> Boluses, List<
 /// stored row is not in that answer. The id of that row must follow from the record with the amount the row
 /// holds. A row at that time whose id does not follow, as after a person changed its amount, could be any of the
 /// boluses, so it stops the match for all of them. In every doubtful case both rows stay: a dose shown twice can be
-/// seen and deleted, and a dose that disappeared cannot be seen.
+/// seen and deleted, and a dose that disappeared cannot be seen. So a stored bolus is given up for one of 0 only when
+/// that is also the one bolus the answer holds at its time, whatever the carbs.
 /// </para>
 /// <para>
 /// The id of a carbs row holds the amount of its bolus. The row takes the id of the answer also when its bolus row
@@ -85,7 +89,7 @@ public static class GlookoChangedDoses
         IReadOnlyList<Bolus> boluses, IReadOnlyList<CarbIntake> carbs,
         IReadOnlyList<Bolus> storedBoluses, IReadOnlyList<CarbIntake> storedCarbs)
     {
-        var changes = new GlookoDoseChanges([], []);
+        var changes = new GlookoDoseChanges([], [], []);
 
         var sent = answer.Select(dose => dose.Ids.Bolus).ToHashSet(StringComparer.Ordinal);
         var sentCarbs = answer.Select(dose => dose.Ids.Carbs).ToHashSet(StringComparer.Ordinal);
@@ -129,6 +133,8 @@ public static class GlookoChangedDoses
                         continue;
                     if (writesBoluses && bolusOf.TryGetValue(changed.Ids.Bolus, out var bolus))
                         changes.Boluses.Add(new ChangedRecord<Bolus>([KeyOf(stored)!], stored.Insulin, bolus));
+                    else if (writesBoluses && changed.DeliveredNothing && doses.Count == 1)
+                        changes.NotDelivered.Add(stored);
                 }
 
                 var newCarbs = group
@@ -197,20 +203,21 @@ public static class GlookoChangedDoses
     }
 
     /// <summary>
-    /// Takes the group off each of <paramref name="carbs"/> that has a stored row, which then stays in the group of its
-    /// row. The group of a record follows from the amount of its bolus, so with another amount the carbs would leave a
-    /// bolus row that this run does not write, and the meal would be two treatments.
+    /// Takes the group off each of <paramref name="records"/> that has a stored row, which then stays in the group of its
+    /// row, for a run that publishes only the boluses or only the carbs. The group of a record follows from the amount of
+    /// the bolus, so with another amount the one half would leave the other, and the meal would be two treatments.
     /// </summary>
-    public static void LeaveInStoredGroups(
-        IReadOnlyList<CarbIntake> carbs, IReadOnlyList<CarbIntake> stored, IReadOnlyList<ChangedRecord<CarbIntake>> changed)
+    public static void LeaveInStoredGroups<T>(
+        IReadOnlyList<T> records, IReadOnlyList<T> stored, IReadOnlyList<ChangedRecord<T>> changed)
+        where T : IV4Record, ISyncIdentified
     {
         var keys = stored.Select(row => KeyOf(row))
             .Concat(changed.Select(change => change.Record.SyncIdentifier))
             .OfType<string>().ToHashSet(StringComparer.Ordinal);
-        foreach (var intake in carbs)
+        foreach (var record in records)
         {
-            if (intake.SyncIdentifier is { } key && keys.Contains(key))
-                intake.CorrelationId = null;
+            if (record.SyncIdentifier is { } key && keys.Contains(key))
+                record.CorrelationId = null;
         }
     }
 

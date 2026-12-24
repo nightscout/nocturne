@@ -376,7 +376,8 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             automatic: false,
             unitsWhileUnknown: _ => 0,
             V2BolusIds,
-            bolus => bolus.InsulinDelivered ?? 0);
+            bolus => bolus.InsulinDelivered ?? 0,
+            bolus => bolus.InsulinDelivered is 0.0);
 
     /// <summary>The boluses of the series <see cref="MapV3Boluses"/> reads, for <see cref="GlookoChangedDoses"/>.</summary>
     public GlookoDoses Doses(GlookoV3GraphResponse graphData)
@@ -397,12 +398,14 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                 automatic,
                 bolus => bolus.Data?.ProgrammedUnits ?? bolus.Y ?? 0,
                 V3BolusIds,
-                V3IdUnits);
+                V3IdUnits,
+                bolus => bolus.Data?.DeliveredUnits is 0.0);
     }
 
     private GlookoDoses ReadDoses<T>(
         IEnumerable<T?> records, Func<T, DateTime> rawTime, Func<T, double> carbs, bool automatic,
-        Func<T, double> unitsWhileUnknown, Func<DateTime, double, double, GlookoDoseIds> ids, Func<T, double> idUnits)
+        Func<T, double> unitsWhileUnknown, Func<DateTime, double, double, GlookoDoseIds> ids, Func<T, double> idUnits,
+        Func<T, bool> deliveredNothing)
         where T : class
     {
         var doses = new List<GlookoDose>();
@@ -422,7 +425,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                 doses.Add(new GlookoDose(
                     raw, _timeMapper.GetCorrectedGlookoTime(raw), withCarbs, automatic,
                     ids(raw, idUnits(record), withCarbs), unitsWhileUnknown(record),
-                    units => ids(raw, units, withCarbs)));
+                    units => ids(raw, units, withCarbs), deliveredNothing(record)));
             }
             catch (Exception ex) when (ConnectorFaults.IsMalformedRecord(ex))
             {

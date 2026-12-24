@@ -833,8 +833,9 @@ internal class TreatmentService : ITreatmentService
     }
 
     /// <inheritdoc />
-    public Task SendChangedByConnectorAsync(IReadOnlyCollection<IV4Record> changed) =>
-        _meals?.SendChangedByConnectorAsync(changed) ?? Task.CompletedTask;
+    public Task SendChangedByConnectorAsync(
+        IReadOnlyCollection<IV4Record> changed, IReadOnlyCollection<IV4Record> deleted) =>
+        _meals?.SendChangedByConnectorAsync(changed, deleted) ?? Task.CompletedTask;
 
     /// <summary>
     /// Announces an edited treatment, or its delete when the edit carried <c>isValid: false</c>, which
