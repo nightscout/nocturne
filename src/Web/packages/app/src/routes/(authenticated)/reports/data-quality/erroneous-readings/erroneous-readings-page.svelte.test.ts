@@ -3,9 +3,11 @@ import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import {
+  DataExclusionState,
   ErroneousEpisodeKind,
   type ErroneousReadingEpisode,
   type ErroneousReadingsDay,
+  type OpenDataExclusion,
 } from "#lib/api/index.js";
 import { PRINT_LAYOUT_CLASS } from "#lib/components/charts/print/print-mode.svelte.js";
 import { contextQuery, remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
@@ -22,6 +24,9 @@ const marks = vi.hoisted(() => ({
   update: vi.fn(),
   remove: vi.fn(),
   day: vi.fn(),
+  endOpen: vi.fn(),
+  removeOpen: vi.fn(),
+  restore: vi.fn(),
 }));
 
 vi.mock("#lib/api/reports.remote.js", () => ({ getErroneousReadingsReport: vi.fn() }));
@@ -36,6 +41,11 @@ vi.mock("#lib/api/generated/erroneousReadings.generated.remote.js", () => ({
   createMark: remoteCommand((request) => marks.create(request)),
   updateMark: remoteCommand((input) => marks.update(input)),
   deleteMark: remoteCommand((id) => marks.remove(id)),
+  endOpenExclusion: remoteCommand((input) => marks.endOpen(input)),
+  deleteOpenExclusion: remoteCommand((id) => marks.removeOpen(id)),
+}));
+vi.mock("#lib/api/generated/stateSpans.generated.remote.js", () => ({
+  restoreStateSpan: remoteCommand((id) => marks.restore(id)),
 }));
 // The dashboard chart needs the realtime store and the chart-data endpoint; it has its own tests. The stub
 // draws the card's key, so a drawn chart shows its "Finger stick" item, and moves the brush as its
@@ -105,11 +115,16 @@ const day = (
 };
 
 /** Newest day first, as the API sends them. */
-const show = (days: ErroneousReadingsDay[], readingsIncluded = true) => {
+const show = (
+  days: ErroneousReadingsDay[],
+  readingsIncluded = true,
+  openExclusions: OpenDataExclusion[] = []
+) => {
   const invalid = days.reduce((n, d) => n + (d.invalidReadings ?? 0), 0);
   resource.answer = {
     readingsIncluded,
     days,
+    openExclusions,
     summary: {
       episodes: days.reduce((n, d) => n + (d.episodes?.length ?? 0), 0),
       invalidReadings: invalid,
@@ -120,8 +135,9 @@ const show = (days: ErroneousReadingsDay[], readingsIncluded = true) => {
   };
 };
 
-const canWriteGlucose = (yes: boolean) => {
+const canWriteGlucose = (yes: boolean, limitTo24Hours = false) => {
   pageState.data = {
+    limitTo24Hours,
     effectivePermissions: yes ? ["glucose.readwrite"] : ["glucose.read"],
   };
 };
@@ -324,10 +340,8 @@ describe("erroneous readings page", () => {
     const removed = toasts.shown.find((t) => t.message === "The mark is removed.");
     expect(removed?.undo).toBeDefined();
     await removed!.undo!();
-    expect(marks.create).toHaveBeenCalledWith({
-      startMills: start,
-      endMills: start + 30 * minute,
-    });
+    expect(marks.restore).toHaveBeenCalledWith("mark-1");
+    expect(marks.create).not.toHaveBeenCalled();
     expect(resource.refresh).toHaveBeenCalledTimes(3);
   });
 
@@ -366,6 +380,59 @@ describe("erroneous readings page", () => {
 
     await expect.element(page.getByRole("button", { name: "Mark as not accurate" })).toBeDisabled();
     await expect.element(page.getByText(/must not end after the current time/)).toBeVisible();
+  });
+
+  it("shows a mark with no end as open to the end of its day, not as one moment", async () => {
+    canWriteGlucose(true);
+    show([
+      day("2026-10-22", [
+        { ...mark("mark-1", thursday, 960), endMills: null as unknown as undefined },
+      ]),
+    ]);
+
+    render(ErroneousReadingsPage);
+
+    await expect.element(page.getByText("· No end")).toBeVisible();
+    await expect
+      .element(page.getByTestId("chart-summary"))
+      .toHaveTextContent("1 marked period is shaded. 1 shaded period has no end.");
+    await page.getByRole("button", { name: "Set an end for the marked period" }).click();
+    await page.getByRole("button", { name: "Save" }).click();
+    await vi.waitFor(() =>
+      expect(marks.update).toHaveBeenCalledWith({
+        id: "mark-1",
+        request: { startMills: thursday, endMills: Date.parse("2026-10-23T00:00:00Z") },
+      })
+    );
+  });
+
+  it("does not save a changed mark that ends before a limited caller's 24 hours, and says why", async () => {
+    canWriteGlucose(true, true);
+    show([day("2026-10-22", [mark("mark-1", thursday, 30)])]);
+
+    render(ErroneousReadingsPage);
+    await page.getByRole("button", { name: "Change the marked period" }).click();
+
+    await expect.element(page.getByRole("button", { name: "Save" })).toBeDisabled();
+    await expect.element(page.getByText(/You can see the last 24 hours only/)).toBeVisible();
+  });
+
+  it("lists the open periods when the report range has none, and restores one it removed", async () => {
+    canWriteGlucose(true);
+    show([], true, [{ id: "open-1", startMills: monday, state: DataExclusionState.SensorError }]);
+
+    render(ErroneousReadingsPage);
+
+    await expect.element(page.getByRole("heading", { name: "Periods with no end" })).toBeVisible();
+    await page.getByRole("button", { name: /^Remove the period that started/ }).click();
+    await vi.waitFor(() => expect(marks.removeOpen).toHaveBeenCalledWith("open-1"));
+    await vi.waitFor(() => expect(resource.refresh).toHaveBeenCalledTimes(1));
+
+    const removed = toasts.shown.find((t) => t.message === "The period is removed.");
+    await removed!.undo!();
+    expect(marks.restore).toHaveBeenCalledWith("open-1");
+    expect(marks.create).not.toHaveBeenCalled();
+    expect(resource.refresh).toHaveBeenCalledTimes(2);
   });
 
   it("shows a picked day the report does not list, so a period on it can be marked", async () => {

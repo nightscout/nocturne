@@ -14,6 +14,9 @@ vi.mock("#lib/api/generated/erroneousReadings.generated.remote.js", () => ({
   updateMark: remoteCommand(() => undefined),
   deleteMark: remoteCommand(() => undefined),
 }));
+vi.mock("#lib/api/generated/stateSpans.generated.remote.js", () => ({
+  restoreStateSpan: remoteCommand(() => undefined),
+}));
 
 import { transformChartData } from "@nocturne/charts/core";
 import type { ErroneousReadingsDay } from "#lib/api/index.js";

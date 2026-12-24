@@ -14,6 +14,7 @@
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import FigureStrip from "#lib/components/reports/FigureStrip.svelte";
   import ErrorDayCard from "#lib/components/reports/erroneous-readings/ErrorDayCard.svelte";
+  import OpenExclusions from "#lib/components/reports/erroneous-readings/OpenExclusions.svelte";
   import { minutes } from "#lib/components/reports/erroneous-readings/format.js";
   import { plural } from "#lib/utils/plural.js";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
@@ -38,6 +39,8 @@
     satisfiesScope(page.data.effectivePermissions ?? [], "glucose.readwrite")
   );
 
+  const limitedToLastDay = $derived(page.data.limitTo24Hours ?? false);
+
   /**
    * A day picked to mark that the report does not list, because nothing on it is flagged or it is
    * outside the range. It is shown among the report's days, in date order.
@@ -56,6 +59,12 @@
         )
       : reportDays
   );
+
+  /** A picked day has its own query, which a restore through the state span route does not refresh. */
+  function refresh() {
+    resource.refresh();
+    pickedQuery?.refresh();
+  }
 
   function pick(date: string) {
     pickedDate = date || null;
@@ -111,6 +120,13 @@
         </p>
       </div>
     </div>
+
+    <OpenExclusions
+      exclusions={resource.current.openExclusions ?? []}
+      canChange={canMark}
+      {limitedToLastDay}
+      onChanged={refresh}
+    />
 
     <!-- Without glucose the server read no readings, so their figures are not known rather than zero. -->
     <FigureStrip
@@ -181,7 +197,8 @@
             ready ? chartsReady.add(day.date ?? "") : chartsReady.delete(day.date ?? "")}
           {readingsIncluded}
           {canMark}
-          onMarksChanged={() => resource.refresh()}
+          {limitedToLastDay}
+          onMarksChanged={refresh}
         />
       {/each}
     {/if}

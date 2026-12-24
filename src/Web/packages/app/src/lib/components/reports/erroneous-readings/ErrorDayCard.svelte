@@ -7,7 +7,6 @@
   import { toast } from "svelte-sonner";
   import Pencil from "@lucide/svelte/icons/pencil";
   import Trash2 from "@lucide/svelte/icons/trash-2";
-  import { permissionGatedMutationError } from "#lib/forms/index.js";
   import {
     createMark,
     deleteMark,
@@ -34,6 +33,7 @@
   import EpisodeBands from "./EpisodeBands.svelte";
   import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
   import { daySummary } from "./days.svelte";
+  import { exclusionWriteError, isBeforeLastDay, offerUndo } from "./exclusion-writes.svelte";
   import { minutes } from "./format";
   import { plural } from "#lib/utils/plural.js";
 
@@ -50,6 +50,8 @@
     readingsIncluded?: boolean;
     /** True when the caller has glucose write, which marking needs. */
     canMark?: boolean;
+    /** True when the caller can see the last 24 hours only, so a changed mark must end in them. */
+    limitedToLastDay?: boolean;
     /** Called after a mark is made, changed or removed. */
     onMarksChanged?: () => void;
   }
@@ -61,6 +63,7 @@
     onChartReady,
     readingsIncluded = true,
     canMark = false,
+    limitedToLastDay = false,
     onMarksChanged,
   }: Props = $props();
 
@@ -76,8 +79,6 @@
       };
   });
 
-  const NEEDS_GLUCOSE_READWRITE =
-    "To mark a period, you must have the glucose.readwrite permission.";
   const MINUTE_MS = 60_000;
 
   const episodes = $derived(day.episodes ?? []);
@@ -102,6 +103,8 @@
 
   const marks = $derived(episodes.filter((e) => e.kind === ErroneousEpisodeKind.Marked));
   const hasMarks = $derived(marks.length > 0);
+  /** Where a period with no end stops on this day's chart: the end of the day, or now on today. */
+  const openEnd = $derived(Math.min(day.toMills ?? 0, Date.now()));
   // The API sends a null id on an episode that is not a mark, so only a mark's
   // own id leaves its band out while the handles move it.
   const spans = $derived(
@@ -111,13 +114,34 @@
       .map(({ e, key }) => ({
         key,
         from: e.startMills ?? 0,
-        to: e.endMills ?? e.startMills ?? 0,
+        to: bandEnd(e),
         marked: e.kind === ErroneousEpisodeKind.Marked,
+        open: hasNoEnd(e),
       }))
   );
   const markBands = $derived(spans.filter((s) => s.marked).length);
   const sensorBands = $derived(spans.length - markBands);
+  const openBands = $derived(spans.filter((s) => s.open).length);
   const endsInFuture = $derived(editing != null && editing.domain[1].getTime() > Date.now());
+  const endsTooEarly = $derived(
+    limitedToLastDay && editing?.id != null && isBeforeLastDay(editing.domain[1].getTime())
+  );
+
+  /**
+   * True for a stored span with no end, which statistics leave out from its start on. A note with no
+   * end only waits for the next reading.
+   */
+  function hasNoEnd(e: ErroneousReadingEpisode): boolean {
+    return (
+      e.endMills == null &&
+      (e.kind === ErroneousEpisodeKind.Marked || e.kind === ErroneousEpisodeKind.Span)
+    );
+  }
+
+  function bandEnd(e: ErroneousReadingEpisode): number {
+    const start = e.startMills ?? 0;
+    return e.endMills ?? (hasNoEnd(e) ? Math.max(openEnd, start) : start);
+  }
 
   function marked(at: number): boolean {
     return marks.some((m) => (m.startMills ?? 0) <= at && at < (m.endMills ?? Infinity));
@@ -160,46 +184,29 @@
       editing = null;
       onMarksChanged?.();
     } catch (err) {
-      toast.error(permissionGatedMutationError(err, NEEDS_GLUCOSE_READWRITE));
+      toast.error(exclusionWriteError(err));
     } finally {
       saving = false;
     }
   }
 
-  async function remove(mark: ErroneousReadingEpisode & { id: string }) {
+  async function remove(id: string) {
     saving = true;
     try {
-      await deleteMark(mark.id);
-      if (editing?.id === mark.id) editing = null;
+      await deleteMark(id);
+      if (editing?.id === id) editing = null;
       onMarksChanged?.();
-      offerUndo(mark);
+      offerUndo("The mark is removed.", id, () => onMarksChanged?.());
     } catch (err) {
-      toast.error(permissionGatedMutationError(err, NEEDS_GLUCOSE_READWRITE));
+      toast.error(exclusionWriteError(err));
     } finally {
       saving = false;
     }
   }
 
-  /** Says the mark is removed, with an Undo that marks the same period again. */
-  function offerUndo(mark: ErroneousReadingEpisode) {
-    const request = {
-      startMills: mark.startMills ?? 0,
-      endMills: mark.endMills ?? mark.startMills ?? 0,
-    };
-    toast("The mark is removed.", {
-      duration: 10_000,
-      action: {
-        label: "Undo",
-        onClick: async () => {
-          try {
-            await createMark(request);
-            onMarksChanged?.();
-          } catch (err) {
-            toast.error(permissionGatedMutationError(err, NEEDS_GLUCOSE_READWRITE));
-          }
-        },
-      },
-    });
+  /** The period the handles start from: a mark with no end runs to where its band stops. */
+  function markedPeriod(mark: ErroneousReadingEpisode): [Date, Date] {
+    return [new Date(mark.startMills ?? 0), new Date(bandEnd(mark))];
   }
 
   function period(episode: ErroneousReadingEpisode): string {
@@ -248,7 +255,7 @@
   <CardContent>
     {#if expanded}
       <ChartSummary
-        text={`Glucose chart for the day with ${plural(sensorBands, ["# shaded sensor error episode", "# shaded sensor error episodes"])}.${markBands > 0 ? ` ${plural(markBands, ["# marked period is shaded.", "# marked periods are shaded."])}` : ""}`}
+        text={`Glucose chart for the day with ${plural(sensorBands, ["# shaded sensor error episode", "# shaded sensor error episodes"])}.${markBands > 0 ? ` ${plural(markBands, ["# marked period is shaded.", "# marked periods are shaded."])}` : ""}${openBands > 0 ? ` ${plural(openBands, ["# shaded period has no end.", "# shaded periods have no end."])}` : ""}`}
       />
       <ReportGlucoseChart
         from={new Date(day.fromMills ?? 0)}
@@ -302,7 +309,7 @@
             <Button variant="outline" size="sm" disabled={saving} onclick={() => (editing = null)}>
               Cancel
             </Button>
-            <Button size="sm" disabled={saving || endsInFuture} onclick={save}>
+            <Button size="sm" disabled={saving || endsInFuture || endsTooEarly} onclick={save}>
               {editing.id ? "Save" : "Mark as not accurate"}
             </Button>
           </div>
@@ -310,6 +317,10 @@
         {#if endsInFuture}
           <p class="mt-2 text-sm text-destructive print:hidden">
             The period must not end after the current time. Move the end handle to the left.
+          </p>
+        {:else if endsTooEarly}
+          <p class="mt-2 text-sm text-destructive print:hidden">
+            You can see the last 24 hours only. The end of the period must be in the last 24 hours.
           </p>
         {/if}
         <p class="mt-2 text-sm text-muted-foreground print:hidden">
@@ -338,7 +349,10 @@
         <Table.Body>
           {#each episodes as episode, index (episodeKey(episode, index))}
             <Table.Row>
-              <Table.Cell class="tabular-nums">{period(episode)}</Table.Cell>
+              <Table.Cell class="tabular-nums">
+                {period(episode)}{#if hasNoEnd(episode)}
+                  <span class="text-muted-foreground"> · No end</span>{/if}
+              </Table.Cell>
               {#if episode.kind === ErroneousEpisodeKind.Readings}
                 <Table.Cell class="text-right tabular-nums">
                   {episode.invalidCount}{#if (episode.uncertainCount ?? 0) > 0}
@@ -369,13 +383,11 @@
                       <Button
                         variant="ghost"
                         size="icon-sm"
-                        aria-label="Change the marked period"
+                        aria-label={hasNoEnd(episode)
+                          ? "Set an end for the marked period"
+                          : "Change the marked period"}
                         disabled={saving}
-                        onclick={() =>
-                          startMarking(id, [
-                            new Date(episode.startMills ?? 0),
-                            new Date(episode.endMills ?? episode.startMills ?? 0),
-                          ])}
+                        onclick={() => startMarking(id, markedPeriod(episode))}
                       >
                         <Pencil class="h-4 w-4" />
                       </Button>
@@ -384,7 +396,7 @@
                         size="icon-sm"
                         aria-label="Remove the mark"
                         disabled={saving}
-                        onclick={() => remove({ ...episode, id })}
+                        onclick={() => remove(id)}
                       >
                         <Trash2 class="h-4 w-4" />
                       </Button>

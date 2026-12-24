@@ -54,6 +54,9 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     ///     empty store says.
     /// </summary>
     public DateTime? Watermark { get; set; }
+
+    /// <summary>The start of the newest state span the store says it holds, as <see cref="Watermark"/>.</summary>
+    public DateTime? StateSpanWatermark { get; set; }
     public int Refused => 0;
 
     public int HeldByAnotherSource => 0;
@@ -311,6 +314,17 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
                 .OfType<StateSpan>()
                 .Where(span => span.Category == category)]);
     }
+
+    /// <summary>The original ids of the state spans a person deleted, which the store does not write again.</summary>
+    public HashSet<string> DeletedStateSpanKeys { get; } = [];
+
+    public Task<IReadOnlySet<string>> GetTakenStateSpanKeysAsync(IReadOnlyCollection<string> originalIds, CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+            return Task.FromResult<IReadOnlySet<string>>(originalIds
+                .Where(id => DeletedStateSpanKeys.Contains(id) || _stored.ContainsKey((nameof(StateSpan), id)))
+                .ToHashSet());
+    }
     public Task<bool> PublishProfileActivationsAsync(IEnumerable<ProfileActivation> activations, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(activations);
     public Task<bool> PublishSystemEventsAsync(IEnumerable<SystemEvent> systemEvents, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(systemEvents);
     public Task<bool> PublishNotesAsync(IEnumerable<Note> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
@@ -319,5 +333,5 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<bool> PublishHeartRatesAsync(IEnumerable<HeartRate> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<bool> PublishSleepSessionsAsync(IEnumerable<SleepSession> records, string source, CancellationToken cancellationToken = default) => Keep(records);
     public Task<DateTime?> GetLatestActivityTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
-    public Task<DateTime?> GetLatestStateSpanTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);
+    public Task<DateTime?> GetLatestStateSpanTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => Task.FromResult(StateSpanWatermark <= notAfter ? StateSpanWatermark : null);
 }
