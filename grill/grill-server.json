@@ -1081,6 +1081,198 @@
    ]
   },
   {
+   "n": 6618,
+   "title": "Measure PostgreSQL settings for long reports in the shipped stack",
+   "why_first": "Memory given to the database is taken from everything else on the smallest server we promise to support (2 GB), so the limit must be yours before anybody measures.",
+   "today": "The shipped database gets one setting, max_connections=130 (src/Aspire/Nocturne.Aspire.Host/Program.cs:169). All else is PostgreSQL's default: 128 MB of shared cache and 4 MB of work memory per sort. The smallest server we name has 2 GB (src/Web/packages/portal/src/content/docs/getting-started.svx:35), and our Home Assistant page says Nocturne uses about 1.5 GB (installation/home-assistant.svx:35). Example from pull request #6595: with 365 days of sample data, the year overview spends 375 ms in the database and AID system metrics over 364 days 1,016 ms. No other settings have been measured yet.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#6618, extra memory for the database: every server gets the same settings, with 2 GB or 32 GB. Today the database's cache is 128 MB, and each sort may use 4 MB. Our docs say Nocturne uses about 1.5 GB in all, so a 2 GB server has about 500 MB left for Linux. The API may open 100 connections: one 16 MB sort on each would be 1.6 GB. The gain is not measured yet. What is the most extra memory we may ship, if the measurements show it helps?",
+     "header": "Memory limit",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Cache up to 256 MB (Recommended)",
+       "description": "Takes up to 128 MB more. Sorts stay at 4 MB. Leaves about 370 MB free on a 2 GB server. Some long reports will still read from disk."
+      },
+      {
+       "label": "Also 16 MB, long reports",
+       "description": "Cache up to 256 MB, and the API asks for 16 MB per sort only in the few heavy report reads. May help more, but needs code in those reads and a test that other requests do not get it."
+      },
+      {
+       "label": "Cache up to 512 MB",
+       "description": "Takes up to 384 MB more. May help long reports most, but leaves about 120 MB free on a 2 GB server, so Linux may stop a process at a busy moment."
+      },
+      {
+       "label": "No extra memory",
+       "description": "No new risk on small servers. Only the disk setting, which costs no memory, is then measured. Long reports may gain little."
+      }
+     ]
+    },
+    {
+     "question": "#6618, how the database rates the disk (random_page_cost): today it is 4, which fits a spinning disk. The issue wants to measure 1.1, which fits an SSD. It costs no memory, but makes the database use indexes more often. On a home server with a spinning disk, a year report could then jump around the disk and get slower. The shipped value is the same for all, and Nocturne does not know which disk it has. Which value may we ship if it is faster on an SSD?",
+     "header": "Disk speed",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "1.1 for everyone (Recommended)",
+       "description": "Fits SSDs, which most servers have (a guess, we do not count it). On a spinning disk, long reports may get slower until the operator edits the value."
+      },
+      {
+       "label": "2 as a middle",
+       "description": "Uses indexes more without assuming an SSD. Probably less gain on fast disks and less harm on slow ones. One more value to measure."
+      },
+      {
+       "label": "Leave it at 4",
+       "description": "Nothing changes for anybody. On an SSD the database may keep reading a whole table where an index would be faster."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 6617,
+   "title": "Give the remaining time-indexed tables an index led by the tenant",
+   "why_first": "On a server with several people, one person's quiet history can make the database walk through everybody else's newer rows.",
+   "today": "Pull request #6595 removed the indexes sorted by time alone from 20 tables. Five tables still have one: basal injections and the four schedule tables (src/Infrastructure/Nocturne.Infrastructure.Data/NocturneDbContext.cs:738-756). The state spans table, which holds periods such as overrides, temporary targets and exercise, has two that mix tenants by time (EntityConfigurations/StateSpanEntityConfiguration.cs:13-29). Measured in the issue: with 5 tenants of 20,000 spans each, finding what was active at a past moment read past 18,561 rows of other tenants. Results are right either way; only time is lost. The issue already says how to replace these. It leaves open what to do with other indexes that do not start with the tenant.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#6617, other indexes that mix all tenants: besides the time indexes, there are 8 more. Periods such as overrides have one on kind, one on source and one on \"still running\". The four schedule tables and therapy settings each have one on profile name. Many people call their profile \"Default\", so that index leads to everybody's rows. Each index also slows every write a little. The issue asks what to do with them, except the one on therapy settings, which it does not name. How far should this issue go?",
+     "header": "Other mixed",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Replace two, remove six (Recommended)",
+       "description": "\"Still running\" and the therapy settings name get an index that starts with the tenant. The other 6 go, as similar tenant indexes exist. Tests must first show that no read gets slower."
+      },
+      {
+       "label": "Count use first",
+       "description": "Read the database's own usage counters on a busy server, then remove only unused ones. Safer, but somebody with access must collect the numbers, and it takes a second pull request."
+      },
+      {
+       "label": "Leave them for now",
+       "description": "This issue does only the time indexes. Smallest change, but reads by kind or profile name can still go through other tenants' rows."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 2102,
+   "title": "Legacy profile reads group every therapy_settings row per request; Tandem tenants with pre-#2064 duplicates pay for it",
+   "why_first": "The issue offers two ways out, but only removing the old copies helps both full reads, and that changes stored therapy settings.",
+   "today": "Until #2064 the Tandem connector stored the pump's whole profile on every sync. A pump with 3 profiles that synced 10,000 times left 30,000 settings rows, nearly all the same, and as many rows in each of the four schedule tables. Each /profile/current read groups all settings rows to find the newest profile (src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/TherapySettingsRepository.cs:168-186), then loads a short form of every row to work out which profile applied when (src/API/Nocturne.API/Services/Profiles/ProfileProjectionService.cs:625, Resolvers/ProfileStoreTimeline.cs:79). New copies have stopped; the old rows stay. No other table points at these rows by a database key: profile switches name a profile, and settings and schedules are looked up by name and time. So the first copy after every real change must stay, also after a profile from another source, and a settings row must go together with its four schedules.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#2102, slow profile reads for Tandem users: 10,000 old syncs of a pump with 3 profiles left 30,000 settings rows. Each read of the current profile goes through all of them twice: to find the newest profile, and to work out which profile applied when. The issue guesses about 100 ms per read with 100,000 rows. It asks for one of two ways: remove the copies, or store an indexed profile id. Your later comment gives two more reasons for the id, such as connector syncs that read the whole table. Which one?",
+     "header": "The fix",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Remove the old copies (Recommended)",
+       "description": "Both passes get fast. The first copy of each run stays, so settings A, then B, then A keep all three changes. The mark for the default profile must move to a kept copy. Needs careful tests."
+      },
+      {
+       "label": "Store an indexed id",
+       "description": "No health data is touched. The newest profile and connector syncs get fast, but the second pass still reads all 30,000 rows, so the issue's goal of a limited read is not met."
+      },
+      {
+       "label": "Do both",
+       "description": "Fast reads and one clear rule for which rows belong to a profile. Two pull requests, and a new column that every profile write must fill."
+      }
+     ]
+    },
+    {
+     "question": "#2102, how Tandem copies go, if you remove them: say 29,000 of 30,000 settings rows are extra. The database can mark a row as deleted, which hides it, or erase it. Nocturne keeps marked profile rows for good, because Nightscout apps that ask \"what changed\" must learn of deletes. Erased rows come back only from a backup, and not every self-hoster has one. If the cleanup picks a wrong row, past reports could use the wrong basal rates. How should the copies go?",
+     "header": "Removal",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Mark now, erase later (Recommended)",
+       "description": "A mistake can be undone until the erase. The change time stays as it was, so apps that are up to date get no flood. Space is freed only in a later release, which somebody must remember."
+      },
+      {
+       "label": "Erase at once",
+       "description": "One release, and the space can be reused right away. A mistake can only be fixed from a backup. Copies already sent to a linked Nightscout stay there, and an import from it may bring some back."
+      },
+      {
+       "label": "Mark, never erase",
+       "description": "Nothing is ever lost and reads get faster. The tables keep their size for good, and an app that syncs from the start is sent every deleted copy."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 2500,
+   "title": "Report real free disk space for the database from a probe volume, not a configured budget",
+   "why_first": "The issue's own list of done items and its open question disagree on whether everybody or only the administrator sees the disk.",
+   "today": "Nocturne compares sizes with a number from the settings, 2,048 MB by default, not with the real disk (src/API/Nocturne.API/Configuration/DbSizeOptions.cs:12). It is used twice. Each tenant's dbsize value, which Nightscout apps can read, compares that tenant's data with it (src/API/Nocturne.API/Services/Profiles/PropertiesService.cs:1082). The administrator's view compares the whole database with it (src/API/Nocturne.API/Controllers/V4/PlatformAdmin/DatabaseCapacityController.cs:58-68). Example: a 1.5 GB database on a disk with 400 GB free shows \"75% of 2 GB\", and the same database on a full disk shows the same. The plan is an empty extra volume on the same disk, so the API can ask how much is free without seeing the database files.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#2500, who sees the real disk: every tenant has a dbsize value that Nightscout apps can show. It warns at 60% and is urgent at 75% of a set 2 GB. A person with 300 MB sees 14%. If it followed the disk, everybody on a shared server would see how full the host is, and a disk filled by other files would turn everybody's value urgent. #2475 decided that whole-database figures never reach a tenant, but this issue's done list says dbsize shows the disk. Which holds?",
+     "header": "Who sees it",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Only the administrator (Recommended)",
+       "description": "dbsize stays \"your data against the set limit\". The disk appears in the administrator's view only. Keeps the #2475 rule; the done list here is corrected."
+      },
+      {
+       "label": "Disk when one tenant",
+       "description": "On a server with a single tenant, dbsize follows the disk, as that person usually owns the server. With a second tenant it goes back to the limit, so the number jumps."
+      },
+      {
+       "label": "Everybody sees the disk",
+       "description": "As the done list says. Simple and true, but shows the host's state to every tenant and to apps they connect."
+      }
+     ]
+    },
+    {
+     "question": "#2500, a nearly full disk: when it fills up, the database cannot store new readings. As the issue is written, the free space shows only in the window for creating a new tenant. Somebody who runs Nocturne for one person may never open that window. Nocturne already sends administrators a notice in the app when its encryption keys need attention, and could do the same here. Should a low disk send a notice?",
+     "header": "Low warning",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Yes, under 2 GB (Recommended)",
+       "description": "One notice per administrator, removed when there is room again. 2 GB is a guess: it is a fifth of the smallest disk we name (10 GB), and does not nag on a 4 TB one. Adds a small job and one text."
+      },
+      {
+       "label": "Yes, under 10%",
+       "description": "Warns at 1 GB on a 10 GB disk, which is late. On a 4 TB disk it warns with 400 GB free, which people learn to ignore."
+      },
+      {
+       "label": "No, but show it twice",
+       "description": "No notice. The free space also gets a place on the Administration page, so a one-person server can see it, but only if somebody looks."
+      },
+      {
+       "label": "No, as written",
+       "description": "Smallest change: only the window for a new tenant shows it. For most people a full disk comes as a surprise."
+      }
+     ]
+    },
+    {
+     "question": "#2500, the Home Assistant app: there the database, API and web app run in one container, and the database lives in /data, on Home Assistant's own disk. The extra empty volume planned for other servers is not needed: the API can ask how much is free at /data without opening the database files. The build step that makes the app refuses a new volume on the API until it is taught what to do. What should the app show?",
+     "header": "Home Asst.",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Free space at /data (Recommended)",
+       "description": "Real numbers there too, with one fixed setting made at build time. The text must say that the space is shared with everything else on that disk."
+      },
+      {
+       "label": "Set limit as today",
+       "description": "The app's build only learns to skip the new volume. The app keeps showing a share of 2 GB, even on a small card that is nearly full."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 1569,
    "title": "Stress test Nocturne on low-end hardware (Raspberry Pi, small VPS)",
    "why_first": "Nobody has posted a measurement yet, and the issue does not say how many results are enough.",
@@ -1248,6 +1440,38 @@
       {
        "label": "Title only",
        "description": "For example \"Set DATA_PROTECTION_KEY on the server\". Very short. But a rule notice has the rule's own name as its title, so \"Night low\" alone could look like a real alert."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 114,
+   "title": "TimeScale",
+   "why_first": "Two trials are finished and nothing is being built; the issue only needs a yes or no, with a size.",
+   "today": "Nocturne runs on plain PostgreSQL 17.12 (deploy/docker-compose/docker-compose.yaml:3) and main has no TimescaleDB code. Two trials on made-up data, #4670 and #4716, were closed without merging. The better one keeps the newest 30 days as today and moves older readings to a compressed table. Its projection for the hosted service: 80 GB becomes about 50 GB, and after 24 months 212 to 253 GB instead of 372 to 445 GB. It put the saving at only 5 to 17 EUR a month by month 12 to 24, and said to build it when disk, backup or restore size becomes the limit, not for the money. The cost is slower odd reads: finding the newest value without a time limit took 172 ms instead of 0.03 ms.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#114, TimescaleDB, an add-on that compresses old readings: two trials show it works for the hosted service. It would save an estimated 5 to 17 EUR a month, against a special database image, a job that moves rows and slower odd reads. The trial says to build it only when disk, backup or restore size becomes the limit. It expects the hosted database to grow from 80 GB to 372 to 445 GB in 24 months without it. Should the issue close, and what should bring it back?",
+     "header": "Keep it",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Close, reopen at 500 GB (Recommended)",
+       "description": "The closing note names the size and links both trials. 500 GB is a guess, a little past the trial's two years. Somebody must notice when it is reached."
+      },
+      {
+       "label": "Close, reopen if restore hurts",
+       "description": "Look again when a full restore takes longer than you accept. Closest to the real risk, but only seen if somebody times a restore now and then."
+      },
+      {
+       "label": "Keep open until 500 GB",
+       "description": "The same size is written here, and the issue stays in sight as a reminder. It has nothing to do in it, maybe for years."
+      },
+      {
+       "label": "Close for good",
+       "description": "A larger disk is the answer from now on. The trials stay readable, but nobody watches a size."
       }
      ]
     }
