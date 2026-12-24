@@ -62,10 +62,7 @@ public class Treatment : ProcessableDocumentBase
     [JsonIgnore]
     public Guid? CarbsRecordId { get; set; }
 
-    /// <summary>
-    /// The uuid of the stored bolus calculation a dose is served with, when <see cref="RecordId"/> is that dose. Never
-    /// on the wire.
-    /// </summary>
+    /// <summary>The uuid of the stored bolus calculation the treatment is served with. Never on the wire.</summary>
     [JsonIgnore]
     public Guid? CalculationRecordId { get; set; }
 

@@ -2077,10 +2077,11 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
     /// <summary>
     /// The edit of the meal takes no document of the carbs from clients, and a v1 client drops it, as no legacy client
-    /// was told of the bolus. So the carbs stay in their own document there.
+    /// was told of the bolus. So the carbs stay in their own document there. An edit that does delete that document
+    /// leaves such a client without the carbs, as it does when no write overlaps it.
     /// </summary>
     [Fact]
-    public async Task Carbs_of_a_v4_meal_that_a_legacy_write_edits_before_their_late_event_stay_on_a_v1_client()
+    public async Task Carbs_of_a_v4_meal_whose_legacy_edit_deletes_no_document_before_their_late_event_stay_on_a_v1_client()
     {
         var writer = Writer(new Between(WriteStep.BeforeTheSend, async () =>
         {
