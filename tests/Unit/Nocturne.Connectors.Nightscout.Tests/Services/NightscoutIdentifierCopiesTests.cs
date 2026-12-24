@@ -78,6 +78,24 @@ public class NightscoutIdentifierCopiesTests
         (await harness.PublishedBySyncAsync(type)).Should().NotBeEmpty().And.OnlyContain(id => id == Moved);
     }
 
+    /// <summary>The copies of one dose share its <c>syncIdentifier</c>, by which its other documents are published again.</summary>
+    [Fact]
+    public async Task An_identifier_copy_that_shares_the_sync_identifier_of_its_id_copy_is_left_out()
+    {
+        const string dose = "{\"syncIdentifier\":\"synthetic-dose-1\",";
+        var harness = new Harness
+        {
+            Documents =
+            [
+                Document(SyncDataType.Boluses, Key, null, Now.AddHours(-3), 2).Replace("{", dose),
+                Document(SyncDataType.Boluses, Moved, Key, Now.AddHours(-3).AddMinutes(-1), 5).Replace("{", dose),
+            ],
+            Resumed = true,
+        };
+
+        (await harness.PublishedBySyncAsync(SyncDataType.Boluses)).Should().NotBeEmpty().And.OnlyContain(id => id == Key);
+    }
+
     /// <summary>Write-back sends a record under its key as both, so that copy names nothing but itself.</summary>
     [Fact]
     public async Task A_copy_whose_identifier_is_its_own_id_is_published()
@@ -138,13 +156,16 @@ public class NightscoutIdentifierCopiesTests
 
     private const int PageSize = 100;
 
-    public static TheoryData<SyncDataType, bool> SplitPairs()
+    public static TheoryData<SyncDataType, bool, bool> SplitPairs()
     {
-        var data = new TheoryData<SyncDataType, bool>();
+        var data = new TheoryData<SyncDataType, bool, bool>();
         foreach (var type in new[] { SyncDataType.Glucose, SyncDataType.Boluses, SyncDataType.Activity })
         {
-            data.Add(type, false);
-            data.Add(type, true);
+            foreach (var fullReconcile in new[] { false, true })
+            {
+                data.Add(type, false, fullReconcile);
+                data.Add(type, true, fullReconcile);
+            }
         }
         return data;
     }
@@ -155,9 +176,16 @@ public class NightscoutIdentifierCopiesTests
     /// </summary>
     [Theory]
     [MemberData(nameof(SplitPairs))]
-    public async Task An_identifier_copy_a_page_apart_from_its_id_copy_above_the_crawls_start_is_left_out(SyncDataType type, bool idCopyNewer)
+    public async Task An_identifier_copy_a_page_apart_from_its_id_copy_above_the_crawls_start_is_left_out(
+        SyncDataType type, bool idCopyNewer, bool fullReconcile)
     {
-        var harness = new Harness { Documents = SplitRead(type, Now.AddMinutes(-1), idCopyNewer), MaxCount = PageSize, Resumed = true };
+        var harness = new Harness
+        {
+            Documents = SplitRead(type, Now.AddMinutes(-1), idCopyNewer),
+            MaxCount = PageSize,
+            Resumed = true,
+            FullFirst = fullReconcile,
+        };
 
         foreach (var _ in Enumerable.Range(0, 2))
             (await harness.PublishedBySyncAsync(type)).Should().Contain(Key).And.NotContain(Moved);

@@ -200,21 +200,17 @@ public class NightscoutAuthFailureTests
 
     /// <summary>
     ///     A firewall answering for the site is neither of the above, and the connector already knew
-    ///     to say so. That wording reaches the tenant only if a recorded reason survives the run.
+    ///     to say so. That wording reaches the tenant only if a recorded reason survives the run. A challenge is
+    ///     sent with a 503 too, which alone would read as a site that is down.
     /// </summary>
-    [Fact]
-    public async Task BackgroundSync_WhenAFirewallAnswers_SaysTheFirewallIsBlockingTheSync()
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, "cf-ray", "abc123", "<html>challenge-platform</html>")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "cf-ray", "abc123", "<html>challenge-platform</html>")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "server", "cloudflare", "<html><title>Just a moment...</title></html>")]
+    public async Task BackgroundSync_WhenAFirewallAnswers_SaysTheFirewallIsBlockingTheSync(
+        HttpStatusCode status, string header, string value, string page)
     {
-        var service = NewService(new FakeHttpHandler(_ =>
-        {
-            var response = new HttpResponseMessage(HttpStatusCode.Forbidden)
-            {
-                Content = new StringContent(
-                    "<html>challenge-platform</html>", Encoding.UTF8, "text/html"),
-            };
-            response.Headers.Add("cf-ray", "abc123");
-            return response;
-        }));
+        var service = NewService(Answering(status, header, value, page, "text/html"));
 
         var result = await service.SyncDataAsync(NewConfig(), CancellationToken.None);
 
@@ -222,6 +218,30 @@ public class NightscoutAuthFailureTests
         result.Message.Should().Contain("firewall");
         result.Message.Should().NotContain("API secret");
     }
+
+    /// <summary>The last two are the site's own error, passed on by the proxy in front of it.</summary>
+    [Theory]
+    [InlineData("server", "nginx", "<html>502 Bad Gateway</html>", "text/html")]
+    [InlineData("cf-ray", "abc123", "{}", "application/json")]
+    [InlineData("server", "cloudflare", "{}", "application/json")]
+    public async Task BackgroundSync_WhenAProxyReportsTheSiteDown_DoesNotBlameAFirewall(
+        string header, string value, string body, string mediaType)
+    {
+        var service = NewService(Answering(HttpStatusCode.BadGateway, header, value, body, mediaType));
+
+        var result = await service.SyncDataAsync(NewConfig(), CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+        result.Message.Should().NotContain("firewall");
+    }
+
+    private static FakeHttpHandler Answering(HttpStatusCode status, string header, string value, string body, string mediaType) =>
+        new(_ =>
+        {
+            var response = new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, mediaType) };
+            response.Headers.Add(header, value);
+            return response;
+        });
 
     /// <summary>
     ///     A failure nobody anticipated is the log's business: its text names an internal state,

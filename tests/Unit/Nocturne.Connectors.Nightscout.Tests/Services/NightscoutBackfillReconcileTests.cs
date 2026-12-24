@@ -322,19 +322,16 @@ public class NightscoutBackfillReconcileTests
     }
 
     [Fact]
-    public async Task A_stored_id_that_is_not_an_object_id_is_never_looked_up()
+    public async Task Stored_ids_that_are_no_object_ids_are_not_looked_up_and_do_not_count_as_missing_beside_a_deleted_one()
     {
-        var harness = new Harness
-        {
-            LastFullReconcile = null,
-            Entries = [Sgv(NewId, Now.AddMinutes(-2))],
-            Stored = new() { [NewId] = Now.AddMinutes(-2), ["sgv-legacy"] = Now.AddDays(-2) },
-        };
+        var harness = FullReconcileWithAGoneEntry();
+        for (var i = 0; i < 4; i++)
+            harness.Stored[$"sgv-legacy-{i}"] = Now.AddDays(-2);
 
         await harness.SyncAsync(SyncDataType.Glucose);
 
-        harness.Lookups.Should().BeEmpty();
-        harness.Deleted.Should().BeEmpty();
+        harness.Lookups.Should().Equal(NewId, GoneId);
+        harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([GoneId]);
     }
 
     [Fact]
@@ -352,15 +349,17 @@ public class NightscoutBackfillReconcileTests
     }
 
     [Fact]
-    public async Task An_entry_no_find_by_id_reaches_is_kept_when_the_read_around_it_finds_it()
+    public async Task An_entry_no_find_by_id_reaches_takes_the_time_the_read_around_it_finds_it_at()
     {
         var harness = FullReconcileWithAGoneEntry();
-        harness.RangeOnly[GoneId] = Now.AddDays(-2);
+        harness.RangeOnly[GoneId] = Now.AddDays(-2).AddMinutes(-50);
 
         await harness.SyncAsync(SyncDataType.Glucose);
 
         harness.Lookups.Should().Equal(NewId, GoneId);
         harness.Deleted.Should().BeEmpty();
+        harness.RecentEntries.Should().ContainSingle(e => e.Id == GoneId)
+            .Which.Mills.Should().Be(new DateTimeOffset(Now.AddDays(-2).AddMinutes(-50)).ToUnixTimeMilliseconds());
     }
 
     [Fact]
@@ -485,8 +484,17 @@ public class NightscoutBackfillReconcileTests
         result.Success.Should().BeTrue();
         harness.CrawledStatuses.Select(d => d.Id).Should().Equal("ds-new");
         harness.RecentStatuses.Select(d => d.Id).Should().Equal("ds-late");
+        result.ItemsSynced[SyncDataType.DeviceStatus].Should().Be(2);
         harness.LowerBounds("devicestatus").Should().ContainSingle().Which.Should().Be($"{From.AddHours(-14):o}",
             "the created_at read already reaches past the reconcile window, so it is not extended");
+    }
+
+    [Fact]
+    public async Task A_page_of_device_statuses_the_store_refuses_fails_the_sync()
+    {
+        var harness = new Harness { DeviceStatuses = [Status("ds", Now.AddMinutes(-2))], CrawlWriteFails = true };
+
+        (await harness.SyncAsync(SyncDataType.DeviceStatus)).Success.Should().BeFalse();
     }
 
     private static Harness WithAStoredStatusTheReadLacks(bool lookupFails = false, bool lookupFindsNothing = false, string[]? alsoUpstream = null) => new()
@@ -573,6 +581,23 @@ public class NightscoutBackfillReconcileTests
         result.ItemsSynced[SyncDataType.Activity].Should().Be(2);
         harness.LowerBounds("activity").Should().ContainSingle().Which.Should().Be($"{From.AddHours(-14):o}",
             "the created_at read already reaches past the reconcile window, so it is not extended");
+    }
+
+    [Fact]
+    public async Task An_activity_whose_time_cannot_be_read_does_not_hide_a_late_one_after_it_on_the_page()
+    {
+        var harness = new Harness
+        {
+            Activities =
+            [
+                """{"_id":"act-undated","type":"exercise","duration":30,"created_at":"(unknown)"}""",
+                Workout("act-late", Now.AddHours(-3)),
+            ],
+        };
+
+        await harness.SyncAsync(SyncDataType.Activity);
+
+        harness.RecentActivities.Select(a => a.Id).Should().Equal("act-late");
     }
 
     [Fact]
@@ -773,16 +798,18 @@ public class NightscoutBackfillReconcileTests
     }
 
     [Fact]
-    public async Task An_activity_no_find_by_id_reaches_is_kept_when_the_read_around_it_finds_it()
+    public async Task An_activity_no_find_by_id_reaches_takes_the_time_the_read_around_it_finds_it_at()
     {
         var harness = FullReconcileWithAGoneActivity();
-        harness.RangeOnlyActivities[GoneId] = (Now.AddDays(-2), null);
+        harness.RangeOnlyActivities[GoneId] = (Now.AddDays(-2).AddMinutes(-50), null);
         harness.RangeOnlyActivities["65f1a2b3c4d5e6f7a8b9c0d3"] = (Now.AddDays(-2).AddMinutes(5), null);
 
         await harness.SyncAsync(SyncDataType.Activity);
 
         harness.Lookups.Should().Equal(NewId, GoneId);
         harness.DeletedActivities.Should().BeEmpty();
+        harness.RecentActivities.Should().ContainSingle(a => a.Id == GoneId)
+            .Which.CreatedAt.Should().StartWith($"{Now.AddDays(-2).AddMinutes(-50):yyyy-MM-dd'T'HH:mm}");
     }
 
     [Fact]
@@ -1142,7 +1169,7 @@ public class NightscoutBackfillReconcileTests
                     StatusCrawlPublishes++;
                     CrawledStatuses.AddRange(batch);
                 })
-                .ReturnsAsync(true);
+                .ReturnsAsync(!CrawlWriteFails);
             device
                 .Setup(p => p.PublishRecentDeviceStatusAsync(
                     It.IsAny<IEnumerable<DeviceStatus>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))

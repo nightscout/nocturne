@@ -74,6 +74,56 @@ public class NightscoutTreatmentReconcileTests
         harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([LoopGone]);
     }
 
+    /// <summary>An API v3 client gives each treatment an <c>identifier</c> of its own, which is not the row's key.</summary>
+    [Fact]
+    public async Task A_deleted_treatment_goes_although_one_beside_it_has_an_identifier()
+    {
+        var harness = new Harness
+        {
+            Upstream =
+            [
+                Loop(LoopKept, Now.AddMinutes(-30)),
+                WrittenBack(MongoIdA, "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f", Now.AddMinutes(-30)),
+            ],
+            Stored = [LoopKept, LoopGone],
+        };
+
+        await harness.SyncAsync();
+
+        harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([LoopGone]);
+    }
+
+    /// <summary>The source serves no treatment with a uuid, so nothing shows that its lookup of one can be trusted.</summary>
+    [Fact]
+    public async Task A_deleted_treatment_goes_although_one_whose_lookup_cannot_be_trusted_is_missing_before_it()
+    {
+        var harness = new Harness
+        {
+            Upstream = [Loop(LoopKept, Now.AddMinutes(-30))],
+            Stored = [TrioGone, LoopKept, LoopGone],
+        };
+
+        await harness.SyncAsync();
+
+        harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([LoopGone]);
+    }
+
+    /// <summary>The older document of the dose is offered again after the delete, when the first publish is over.</summary>
+    [Fact]
+    public async Task A_refusal_of_what_is_published_again_after_a_delete_fails_the_sync()
+    {
+        var harness = new Harness
+        {
+            Upstream = [Loop(LoopKept, Now.AddMinutes(-30))],
+            Stored = [LoopKept, LoopGone],
+            RefusesAfterADelete = true,
+        };
+
+        (await harness.SyncAsync()).Success.Should().BeFalse();
+
+        harness.Deleted.Should().ContainSingle();
+    }
+
     private const string UnreadableText = "synthetic text of a document";
 
     /// <summary>A treatment whose <c>eventType</c> is a list, which no treatment can be read with.</summary>
@@ -107,7 +157,7 @@ public class NightscoutTreatmentReconcileTests
 
     /// <summary>The rest of the document is published, and the log names the document and the dose, never what it held.</summary>
     [Fact]
-    public async Task A_treatment_with_a_dose_that_cannot_be_read_is_published_and_counted_once()
+    public async Task Each_treatment_with_a_dose_that_cannot_be_read_is_published_and_counted_once()
     {
         const string amount = "synthetic amount";
         var harness = new Harness
@@ -116,13 +166,14 @@ public class NightscoutTreatmentReconcileTests
             [
                 Loop(LoopKept, Now.AddMinutes(-2)),
                 Loop(LoopGone, Now.AddMinutes(-3)).Replace("\"carbs\":20", $"\"carbs\":\"{amount}\""),
+                Loop(MongoIdA, Now.AddMinutes(-4)).Replace("\"carbs\":20", $"\"carbs\":\"{amount}\""),
             ],
         };
 
         var result = await harness.SyncAsync();
         result.Success.Should().BeTrue();
-        (result.DosesUnreadable, result.ItemsUnreadable).Should().Be((1, 0));
-        harness.CrawledIds.Concat(harness.RepublishedIds).Should().Contain(LoopGone);
+        (result.DosesUnreadable, result.ItemsUnreadable).Should().Be((2, 0));
+        harness.CrawledIds.Concat(harness.RepublishedIds).Should().Contain([LoopGone, MongoIdA]);
         harness.Log.Warnings.Should().Contain(w => w.Contains($"{LoopGone} {nameof(UnreadDoses.Carbs)}"));
         harness.Log.Text.Should().NotContain(t => t.Contains(amount));
     }
@@ -170,6 +221,29 @@ public class NightscoutTreatmentReconcileTests
         harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([KeptId(1)]);
     }
 
+    /// <summary>
+    /// Forgotten sooner, a row would keep its dose for good once the source deletes the document. No later sync looks at
+    /// one whose row and document are both older.
+    /// </summary>
+    [Fact]
+    public async Task A_kept_dose_is_remembered_until_its_document_is_a_week_old()
+    {
+        var harness = new Harness
+        {
+            LastFullReconcile = Now.UtcDateTime.AddMinutes(-20),
+            Upstream = [Loop(LoopKept, Now.AddMinutes(-30))],
+            Stored = [LoopKept],
+            KnownKept = [KeptId(1), KeptId(2)],
+            KnownKeptStoredAt = Now.AddDays(-9),
+            KnownKeptDocumentAge = i => i == 0 ? TimeSpan.FromHours(20) : TimeSpan.FromDays(8),
+        };
+
+        await harness.SyncAsync();
+
+        harness.State.Vendor.Should().ContainKey("KeptDoses").WhoseValue!.AsArray()
+            .Should().ContainSingle().Which!.ToJsonString().Should().Contain(KeptId(1));
+    }
+
     /// <summary>The write renames the treatment as the store does, so its kept dose is known only by the id it is stored under.</summary>
     [Fact]
     public async Task The_sync_that_writes_a_document_records_the_dose_it_keeps_and_so_does_the_next()
@@ -183,6 +257,10 @@ public class NightscoutTreatmentReconcileTests
             ],
             KeepsDose = [LoopGone],
         };
+        // The sync reads this gap after the catch-up, so it reads the document twice.
+        harness.State.Resume["Treatments.Through"] = Now.UtcDateTime.AddMinutes(-5);
+        harness.State.Resume["Treatments.GapFrom"] = Now.UtcDateTime.AddHours(-2);
+        harness.State.Resume["Treatments.GapTo"] = Now.UtcDateTime.AddHours(-1);
 
         for (var sync = 0; sync < 2; sync++)
         {
@@ -190,7 +268,8 @@ public class NightscoutTreatmentReconcileTests
             harness.RepublishedIds.Clear();
             await harness.SyncAsync();
             harness.CrawledIds.Concat(harness.RepublishedIds).Should().Contain(LoopGone);
-            harness.State.Vendor.Should().ContainKey("KeptDoses").WhoseValue!.ToJsonString().Should().Contain(LoopGone);
+            harness.State.Vendor.Should().ContainKey("KeptDoses").WhoseValue!.AsArray()
+                .Should().ContainSingle().Which!.ToJsonString().Should().Contain(LoopGone);
         }
     }
 
@@ -222,18 +301,20 @@ public class NightscoutTreatmentReconcileTests
         harness.State.Vendor.Should().ContainKey("KeptDoses").WhoseValue!.ToJsonString().Should().Contain(KeptId(1));
     }
 
+    /// <summary>The kept doses go round from the oldest document, here that of the last id.</summary>
     [Fact]
     public async Task The_turn_starts_again_from_the_first_kept_dose_after_the_last()
     {
         var harness = WithKeptDoses(5);
+        harness.KnownKeptDocumentAge = i => TimeSpan.FromMinutes(40 + i);
         harness.LookupFailsFor = [.. harness.KnownKept];
 
         await harness.SyncAsync();
-        AskedFor().Should().BeEquivalentTo([KeptId(1), KeptId(2), KeptId(3)]);
+        AskedFor().Should().BeEquivalentTo([KeptId(5), KeptId(4), KeptId(3)]);
 
         harness.LookupUrls.Clear();
         await harness.SyncAsync();
-        AskedFor().Should().BeEquivalentTo([KeptId(4), KeptId(5), KeptId(1)]);
+        AskedFor().Should().BeEquivalentTo([KeptId(2), KeptId(1), KeptId(5)]);
         harness.Deleted.Should().BeEmpty();
 
         IEnumerable<string> AskedFor() => harness.KnownKept.Where(id => harness.LookupUrls.Any(u => u.Contains(id)));
@@ -299,18 +380,21 @@ public class NightscoutTreatmentReconcileTests
     }
 
     /// <summary>With no id to read, the document could be any stored row the read did not return.</summary>
-    [Fact]
-    public async Task A_missing_row_is_not_deleted_while_a_document_near_it_cannot_be_read_and_names_no_id()
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(MongoIdB, true)]
+    public async Task A_missing_row_near_a_document_that_cannot_be_read_is_deleted_only_when_that_has_an_id_of_its_own(
+        string? unreadableId, bool deleted)
     {
         var harness = new Harness
         {
-            Upstream = [Trio(MongoIdA, TrioKept, Now.AddMinutes(-30)), Unreadable(null, Now.AddMinutes(-30))],
+            Upstream = [Trio(MongoIdA, TrioKept, Now.AddMinutes(-30)), Unreadable(unreadableId, Now.AddMinutes(-30))],
             Stored = [TrioKept, TrioGone],
         };
 
         (await harness.SyncAsync()).Success.Should().BeTrue();
 
-        harness.Deleted.Should().BeEmpty();
+        harness.Deleted.SelectMany(ids => ids).Should().Equal(deleted ? [TrioGone] : []);
     }
 
     [Fact]
@@ -442,14 +526,17 @@ public class NightscoutTreatmentReconcileTests
         second.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([TrioGone]);
     }
 
-    [Fact]
-    public async Task A_source_missing_much_of_the_window_deletes_nothing()
+    /// <summary>Five missing are most of a small window, and eleven are too many however large it is.</summary>
+    [Theory]
+    [InlineData(5, 1)]
+    [InlineData(11, 60)]
+    public async Task A_source_missing_much_of_the_window_deletes_nothing(int missing, int held)
     {
-        var missing = Enumerable.Range(0, 5).Select(i => $"cccccccc-cccc-4ccc-8ccc-00000000000{i}").ToList();
+        var kept = Enumerable.Range(0, held).Select(i => $"11111111-1111-4111-8111-{i:x12}").ToList();
         var harness = new Harness
         {
-            Upstream = [Trio(MongoIdA, TrioKept, Now.AddMinutes(-30))],
-            Stored = [TrioKept, .. missing],
+            Upstream = [.. kept.Select((id, i) => Trio($"bbbbbbbbbbbbbbbbbbbb{i:x4}", id, Now.AddMinutes(-30)))],
+            Stored = [.. kept, .. Enumerable.Range(0, missing).Select(i => $"cccccccc-cccc-4ccc-8ccc-{i:x12}")],
         };
 
         var result = await harness.SyncAsync();
@@ -538,6 +625,20 @@ public class NightscoutTreatmentReconcileTests
         SyncDataType.Boluses, SyncDataType.CarbIntake, SyncDataType.ManualBG,
         SyncDataType.BolusCalculations, SyncDataType.Notes, SyncDataType.DeviceEvents,
     ];
+
+    public static TheoryData<SyncDataType> TreatmentTypes => [.. EveryTreatmentType];
+
+    [Theory]
+    [MemberData(nameof(TreatmentTypes))]
+    public async Task Each_treatment_type_alone_reads_the_treatments_and_reports_what_was_synced(SyncDataType type)
+    {
+        var harness = new Harness { Upstream = [Loop(LoopKept, Now.AddMinutes(-2))] };
+
+        var result = await harness.SyncAsync(new SyncRequest { From = Now.UtcDateTime.AddMinutes(-5), DataTypes = [type] });
+
+        harness.CrawledIds.Concat(harness.RepublishedIds).Should().Equal(LoopKept);
+        result.ItemsSynced.Should().Equal(new Dictionary<SyncDataType, int> { [type] = 1 });
+    }
 
     /// <summary>
     /// A reset of every treatment type forgets the last full reconcile, so the catch-up after it
@@ -789,6 +890,9 @@ public class NightscoutTreatmentReconcileTests
         /// <summary>When the rows of <see cref="KnownKept"/> were stored; 30 hours ago when null.</summary>
         public DateTimeOffset? KnownKeptStoredAt { get; set; }
 
+        /// <summary>How long ago an earlier sync last read the document of each of <see cref="KnownKept"/>, by its index there.</summary>
+        public Func<int, TimeSpan> KnownKeptDocumentAge { get; set; } = _ => TimeSpan.FromMinutes(40);
+
         /// <summary>The ids stored with a kept dose, 30 hours ago.</summary>
         public HashSet<string> KeepsDose { get; init; } = [];
 
@@ -797,6 +901,9 @@ public class NightscoutTreatmentReconcileTests
 
         public DateTime? LastFullReconcile { get; init; }
         public int? Written { get; init; }
+
+        /// <summary>Whether the store refuses every recent publish after it deleted a treatment.</summary>
+        public bool RefusesAfterADelete { get; init; }
 
         public List<Treatment> Republished { get; } = [];
 
@@ -833,12 +940,12 @@ public class NightscoutTreatmentReconcileTests
             if (KnownKept.Count > 0)
             {
                 state.Resume["KeptDosesRecorded"] = At.UtcDateTime.AddHours(-1);
-                state.Vendor["KeptDoses"] = JsonSerializer.SerializeToNode(KnownKept.Select(id => new
+                state.Vendor["KeptDoses"] = JsonSerializer.SerializeToNode(KnownKept.Select((id, i) => new
                 {
                     Id = id,
                     SourceId = id,
                     StoredAt = (KnownKeptStoredAt ?? At.AddHours(-30)).UtcDateTime,
-                    DocumentAt = At.UtcDateTime.AddMinutes(-40),
+                    DocumentAt = At.UtcDateTime - KnownKeptDocumentAge(i),
                 }))!;
             }
 
@@ -860,8 +967,10 @@ public class NightscoutTreatmentReconcileTests
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var url = Uri.UnescapeDataString(request.RequestUri!.ToString());
-            if (!url.Contains("/api/v1/treatments.json", StringComparison.Ordinal))
+            if (url.Contains("/api/v1/entries.json", StringComparison.Ordinal))
                 return Task.FromResult(Json([]));
+            if (!url.Contains("/api/v1/treatments.json", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
 
             var lookup = System.Text.RegularExpressions.Regex.Match(url, @"find\[(_id|id)\]=(.+)$");
             var byClientId = System.Text.RegularExpressions.Regex.Matches(url, @"&find\[id\]\[\$in\]\[\d+\]=([^&]+)");
@@ -951,7 +1060,7 @@ public class NightscoutTreatmentReconcileTests
                     RenameAsStored(list);
                 })
                 .ReturnsAsync((IEnumerable<Treatment> batch, string _, WriteOrigin _, CancellationToken _) =>
-                    Written ?? batch.Count());
+                    RefusesAfterADelete && Deleted.Count > 0 ? null : Written ?? batch.Count());
             treatments
                 .Setup(p => p.GetStoredTreatmentIdsAsync(
                     It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
