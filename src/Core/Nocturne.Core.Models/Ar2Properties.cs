@@ -15,9 +15,9 @@ public class Ar2Properties
     public Ar2Forecast? Forecast { get; set; }
 
     /// <summary>
-    /// Alert level based on prediction loss
+    /// Nightscout's alarm level for the prediction loss: 2 for urgent, 1 for a warning, null for none
     /// </summary>
-    public string? Level { get; set; }
+    public int? Level { get; set; }
 
     /// <summary>
     /// Event name for notifications (High, Low, or empty)

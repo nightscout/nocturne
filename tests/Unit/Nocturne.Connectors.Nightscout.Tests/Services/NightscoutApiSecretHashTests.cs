@@ -9,14 +9,19 @@ namespace Nocturne.Connectors.Nightscout.Tests.Services;
 /// </summary>
 public class NightscoutApiSecretHashTests
 {
-    /// <summary>One secret has only hex digits and one has the 40 characters of a hash, but neither has both.</summary>
-    [Theory]
-    [InlineData("secret", "e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4")]
-    [InlineData("123456789012", "8d993ccdf628e26e170a949ee2a3870455dbd8fa")]
-    [InlineData("a feed for the bed side tablet in may 26", "3b4c5a0b2d1c08c33a5200575f9f7aa003a49d10")]
-    public void A_plain_secret_is_sent_as_its_lowercase_sha1(string secret, string sent)
+    [Fact]
+    public void A_plain_secret_is_sent_as_its_lowercase_sha1()
     {
-        NightscoutConnectorService.ComputeApiSecretHash(secret).Should().Be(sent);
+        NightscoutConnectorService.ComputeApiSecretHash("secret")
+            .Should().Be("e5e9fa1ba31ecd1ae84f75caaa474f3a663f05f4");
+    }
+
+    [Theory]
+    [InlineData("forty characters that are not all hex 40", "55bec0ff6fab17b17bf79d151e56dd3d6c009d2f")]
+    [InlineData("abcdef0123456789", "d80e5e55dd4128844827a53d7363045485f08751")]
+    public void A_secret_that_only_looks_like_a_hash_is_hashed(string secret, string hash)
+    {
+        NightscoutConnectorService.ComputeApiSecretHash(secret).Should().Be(hash);
     }
 
     [Fact]

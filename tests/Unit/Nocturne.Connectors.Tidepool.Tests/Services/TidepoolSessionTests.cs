@@ -10,6 +10,7 @@ using Nocturne.Connectors.Tidepool.Configurations;
 using Nocturne.Connectors.Tidepool.Services;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Tidepool.Tests.Services;
@@ -56,15 +57,16 @@ public class TidepoolSessionTests
         tidepool.DataPaths.Should().HaveCount(2);
     }
 
+    /// <summary>The password was changed, so the person is sent to it and not to who may see the data.</summary>
     [Fact]
-    public async Task ASessionThatCannotBeRenewed_IsReportedAsRefusedCredentials()
+    public async Task ADroppedSessionWhoseNewSignInIsRefused_IsReportedAsRefusedCredentials()
     {
         var tidepool = new FakeTidepool();
         var (service, config) = Build(tidepool, Config());
-        await GlucoseSync(service, config);
-
+        (await GlucoseSync(service, config)).Success.Should().BeTrue();
         tidepool.DropSessions();
-        tidepool.RefusesLogins = true;
+        tidepool.RefusesSignIn = true;
+
         var result = await GlucoseSync(service, config);
 
         result.Success.Should().BeFalse();
@@ -165,11 +167,10 @@ public class TidepoolSessionTests
 
         internal string LoginBody { get; init; } = $$"""{"userid":"{{AccountUserId}}"}""";
 
-        /// <summary>Whether a login is answered as one with a wrong password.</summary>
-        internal bool RefusesLogins { get; set; }
-
         internal int Logins { get; private set; }
         internal List<string> DataPaths { get; } = [];
+
+        internal bool RefusesSignIn { get; set; }
 
         internal void DropSessions() => _live = null;
 
@@ -178,11 +179,10 @@ public class TidepoolSessionTests
             var path = request.RequestUri!.AbsolutePath;
             if (path == "/auth/login")
             {
-                Logins++;
-                if (RefusesLogins)
-                    return Task.FromResult(Json(
-                        """{"code":401,"reason":"No user matched the given details"}""", HttpStatusCode.Unauthorized));
+                if (RefusesSignIn)
+                    return Task.FromResult(Json("{}", HttpStatusCode.Unauthorized));
 
+                Logins++;
                 _live = $"session-{Logins}";
                 var login = Json(LoginBody, HttpStatusCode.OK);
                 login.Headers.Add(TidepoolConstants.Headers.SessionToken, _live);

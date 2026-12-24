@@ -232,6 +232,16 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
                 extras = await _extrasRepo.GetByGuidRangeAsync(low, high, ct);
         }
 
+        // Or from a UUID its uploader chose for it.
+        if (aps == null && pump == null && uploader == null && extras == null)
+        {
+            aps = await _apsRepo.GetByLegacyIdUuidPrefixAsync(id, ct);
+            if (aps == null)
+                pump = await _pumpRepo.GetByLegacyIdUuidPrefixAsync(id, ct);
+            if (aps == null && pump == null)
+                uploader = await _uploaderRepo.GetByLegacyIdUuidPrefixAsync(id, ct);
+        }
+
         if (aps == null && pump == null && uploader == null && extras == null)
             return null;
 

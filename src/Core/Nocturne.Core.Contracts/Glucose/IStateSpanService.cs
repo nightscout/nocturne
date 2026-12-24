@@ -213,6 +213,13 @@ public interface IStateSpanService
         DateTime at,
         CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.IsOverrunAtAsync"/>
+    Task<bool> IsOverrunAtAsync(
+        StateSpanCategory category,
+        string? state,
+        DateTime at,
+        CancellationToken cancellationToken = default);
+
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetAllCopiesAsync"/>
     Task<IReadOnlyList<StateSpan>> GetAllCopiesAsync(
         StateSpanCategory category,

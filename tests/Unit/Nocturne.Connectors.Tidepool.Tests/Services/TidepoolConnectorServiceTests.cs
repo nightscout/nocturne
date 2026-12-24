@@ -250,6 +250,7 @@ public class TidepoolConnectorServiceTests
     [Theory]
     [InlineData("""{ "subType": "normal", "normal": 1.5 }""", 1.5, BolusType.Normal, null)]
     [InlineData("""{ "subType": "square", "extended": 3, "duration": 5400000 }""", 3, BolusType.Square, 90)]
+    [InlineData("""{ "normal": 0, "extended": 3, "duration": 5400000 }""", 3, BolusType.Square, 90)]
     [InlineData("""{ "subType": "dual/square", "normal": 2, "extended": 3, "duration": 5400000 }""", 5, BolusType.Dual, 90)]
     [InlineData(
         """{ "subType": "dual/square", "normal": 2, "extended": 0, "expectedExtended": 3, "duration": 0, "expectedDuration": 5400000 }""",

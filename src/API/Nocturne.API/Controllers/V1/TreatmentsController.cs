@@ -12,6 +12,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
 
@@ -422,6 +423,10 @@ public class TreatmentsController : ControllerBase
             // NIGHTSCOUT-COMPAT: as for a refused create, see TreatmentEcho.
             return Ok(TreatmentEcho.Refused(prepared, ex.Message));
         }
+        catch (RecreationBlockedException)
+        {
+            return NothingSaved(prepared.Id);
+        }
     }
 
     private async Task<ActionResult<Treatment>> SavePreparedAsync(
@@ -553,13 +558,7 @@ public class TreatmentsController : ControllerBase
 
         foreach (var treatment in processed.Where(t => string.IsNullOrWhiteSpace(t.EventType)))
         {
-            treatment.EventType = (treatment.Insulin.HasValue, treatment.Carbs.HasValue) switch
-            {
-                (true, true) => TreatmentTypes.MealBolus,
-                (true, false) => TreatmentTypes.CorrectionBolus,
-                (false, true) => TreatmentTypes.CarbCorrection,
-                _ => TreatmentTypes.Note,
-            };
+            treatment.EventType = UntypedTreatment.TypeOf(treatment);
         }
 
         return processed;

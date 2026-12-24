@@ -115,7 +115,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                 await _pumpRepo.DeleteAsync(pump.Id, origin, ct);
             if (group.Uploader is { } uploader && ds.Uploader == null && !ds.UploaderBattery.HasValue)
                 await _uploaderRepo.DeleteAsync(uploader.Id, origin, ct);
-            await _extrasRepo.DeleteByCorrelationIdAsync(group.CorrelationId, ct);
+            if (!StaysAlone(group, ds))
+                await _extrasRepo.DeleteByCorrelationIdAsync(group.CorrelationId, ct);
             await _sensorStateRepo.DeleteByCorrelationIdAsync(group.CorrelationId, origin, ct);
             withdrawn = await RetractOverrideAsync(group, origin, ct);
         }
@@ -134,6 +135,12 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             await EraseReplacedAsync(recordId, ct);
         return result;
     }
+
+    /// <summary>
+    /// Whether the replacement <paramref name="ds"/> writes onto the extras row <paramref name="group"/> is: a status
+    /// that gains a snapshot has that hold its id.
+    /// </summary>
+    private bool StaysAlone(StoredGroup group, DeviceStatus ds) => group.Alone is not null && !HasLegacyKeyedSnapshot(ds);
 
     private async Task EraseReplacedAsync(Guid spanId, CancellationToken ct)
     {
@@ -317,7 +324,11 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         V4Models.ApsSnapshot? Aps,
         V4Models.PumpSnapshot? Pump,
         V4Models.UploaderSnapshot? Uploader,
-        bool OverrideRebuilt = false);
+        bool OverrideRebuilt = false)
+    {
+        /// <summary>The extras of a status that has no snapshot, whose row id is the only id it is addressed by.</summary>
+        public V4Models.DeviceStatusExtras? Alone { get; init; }
+    }
 
     /// <summary>
     /// Resolves <paramref name="storedId"/>, the id a projected status carries (its legacy id, else its
@@ -337,7 +348,15 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         }
 
         if (anchor is null)
-            return null;
+        {
+            return Guid.TryParse(storedId, out var extrasId) && await _extrasRepo.GetByIdAsync(extrasId, ct) is { } extras
+                ? new StoredGroup(
+                    MongoObjectId.FromGuid(extras.Id), extras.CorrelationId, extras.Timestamp, Aps: null, Pump: null, Uploader: null)
+                {
+                    Alone = extras,
+                }
+                : null;
+        }
 
         var correlationId = anchor.CorrelationId is { } stored && stored != Guid.Empty
             ? stored
@@ -435,6 +454,10 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// <returns>The spans withdrawn, without the copies that went with them.</returns>
     private async Task<IReadOnlyList<StateSpan>> RetractOverrideAsync(StoredGroup group, WriteOrigin origin, CancellationToken ct)
     {
+        // One stored before its device was kept names none, so a span that names none would pass for its own
+        if (group.Alone is not null)
+            return [];
+
         var device = group.Aps?.Device ?? group.Pump?.Device ?? group.Uploader?.Device;
         var opened = (await _stateSpanService.GetAllCopiesAsync(
                 StateSpanCategory.Override, group.Timestamp, group.Timestamp, ct))
@@ -1345,6 +1368,20 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                 await WriteOntoStoredAsync(_apsRepo, group.Aps, aps, result, origin, ct);
             foreach (var uploader in uploaderList)
                 await WriteOntoStoredAsync(_uploaderRepo, group.Uploader, uploader, result, origin, ct);
+            if (group.Alone is { } alone && apsList.Count + pumpList.Count + uploaderList.Count == 0)
+            {
+                var replacement = extrasList.SingleOrDefault()
+                    ?? new V4Models.DeviceStatusExtras
+                    {
+                        CorrelationId = alone.CorrelationId, Timestamp = alone.Timestamp, Device = alone.Device, UtcOffset = alone.UtcOffset,
+                    };
+                replacement.Id = alone.Id;
+                if (await _extrasRepo.UpdateAsync(replacement, ct) is { } updated)
+                    result.UpdatedRecords.Add(updated);
+                await BulkCreateAsync(_sensorStateRepo, sensorStates, result, origin, ct);
+                return;
+            }
+
             await WriteExtrasAsync(Unheld(extrasList));
             return;
         }
@@ -1391,8 +1428,10 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             var stored = await _extrasRepo.FindStoredAsync(unkeyed, ct);
             var matched = unkeyed.Zip(stored).Where(m => m.Second is not null).ToList();
             result.UnchangedRecords.AddRange(matched.Select(m => m.Second!));
-            var held = matched.Select(m => m.First).ToHashSet();
-            return [.. extras.Where(e => !held.Contains(e))];
+            foreach (var (sent, held) in matched)
+                (result as GroupedDecomposition)?.RecordOwners.Add(held!, sent.CorrelationId);
+            var resent = matched.Select(m => m.First).ToHashSet();
+            return [.. extras.Where(e => !resent.Contains(e))];
         }
 
         // Extras carry no legacy id, so nothing holds them when a group's snapshots are all withheld;
