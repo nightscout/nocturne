@@ -49,6 +49,8 @@ public partial class DuplicateFlagWriterGuardTests
             "the flag statement: each flag that disagrees with its record's link, set to the link, for a primary move, a link insert or the drift audit's repair",
         [$"{Data}/Services/Deduplication/DuplicateLinker.cs: DuplicateLinker.LinkChunkAsync ({Add})"] =
             "inserts links, then flags the new non-primary ones in the same transaction",
+        [$"{Data}/Services/Deduplication/DuplicateLinker.cs: DuplicateLinker.PlanLinksAsync ({Add})"] =
+            "builds the links LinkChunkAsync inserts and stores none",
         [$"{Data}/Services/Deduplication/LinkedRecordTypes.cs: LinkedRecordTypes.Phase ({Add})"] =
             "builds a pruned singleton's link as the primary of a group of its own: its record stays unflagged",
         [$"{Data}/Services/Deduplication/DuplicateReconciler.cs: DuplicateReconciler.MergePrimariesAsync ({Add})"] =
