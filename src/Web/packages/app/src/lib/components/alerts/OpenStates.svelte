@@ -149,7 +149,9 @@
                 >
                   Cancel
                 </Button>
-                <Button type="submit" size="sm" disabled={saving || reason != null}>Save end</Button>
+                <Button type="submit" size="sm" disabled={saving || reason != null}>
+                  Save end
+                </Button>
               </div>
               <p
                 id="{uid}-end-help"
