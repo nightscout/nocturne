@@ -43,6 +43,13 @@ public class MyFitnessPalReimportTests
         _store.Setup(p => p.GetStoredFoodEntriesAsync(DataSources.MyFitnessPalConnector, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _stored.ToDictionary(
                 e => e.Key, e => new StoredFoodEntry(e.Value, _storedAt.GetValueOrDefault(e.Key, Now.AddDays(-2)))));
+        _store.Setup(p => p.GetFoodEntriesByIdAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), DataSources.MyFitnessPalConnector, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> ids, string _, CancellationToken _) =>
+                [.. _stored.Where(e => ids.Contains(e.Key)).Select(e => new ConnectorFoodEntry
+                {
+                    ExternalEntryId = e.Key, MealName = e.Value, ConsumedAt = _storedAt.GetValueOrDefault(e.Key, Now.AddDays(-2)),
+                })]);
         _store.Setup(p => p.FindMissingConnectorFoodEntriesAsync(
                 It.IsAny<IEnumerable<string>>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<string> present, DateTimeOffset _, DateTimeOffset _, string _, CancellationToken _) =>
@@ -246,14 +253,24 @@ public class MyFitnessPalReimportTests
     }
 
     [Fact]
-    public async Task A_scheduled_run_never_asks_what_is_stored()
+    public async Task A_scheduled_run_asks_only_for_the_entries_with_neither_a_time_nor_a_name_and_uses_the_name_on_another_day()
     {
-        _stored["old"] = "Dinner";
+        foreach (var id in (string[])["moved", "same-day", "named", "timed"])
+            _stored[id] = "Dinner";
+        _storedAt["moved"] = Now.AddDays(-4);
+        var source = MyFitnessPalDiary.Of(
+                [new("moved", "2026-07-18"), new("same-day", "2026-07-18"), new("named", "2026-07-17"), new("timed", "2026-07-16", "09:13:00"),
+                 new("before-the-window", "2026-07-01")])
+            .NamingMeal("2026-07-17", "Breakfast");
 
-        await ScheduledAsync(MyFitnessPalDiary.Of([new("old", "2026-07-18"), Entry("new")]));
+        await ScheduledAsync(source);
 
         StoredReadsShouldBe(Times.Never());
-        _imported.Select(e => (e.ExternalEntryId, e.ConsumedAt.Hour)).Should().Equal(("old", 12), ("new", 12));
+        _store.Verify(p => p.GetFoodEntriesByIdAsync(
+            It.Is<IReadOnlyCollection<string>>(ids => ids.ToHashSet().SetEquals(new[] { "moved", "same-day" })),
+            It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        _imported.Select(e => (e.ExternalEntryId, e.ConsumedAt.Hour, e.MealName, e.StoredMealName)).Should().Equal(
+            ("moved", 18, null, "Dinner"), ("same-day", 12, null, null), ("named", 8, "Breakfast", null), ("timed", 9, null, null));
     }
 
     [Fact]

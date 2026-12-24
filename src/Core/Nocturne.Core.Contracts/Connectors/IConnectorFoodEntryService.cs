@@ -28,6 +28,13 @@ public interface IConnectorFoodEntryService
         CancellationToken cancellationToken = default
     );
 
+    /// <inheritdoc cref="IConnectorFoodEntryRepository.GetBySourceExternalIdsAsync"/>
+    Task<IReadOnlyList<ConnectorFoodEntry>> GetByExternalIdsAsync(
+        string connectorSource,
+        IReadOnlyCollection<string> externalEntryIds,
+        CancellationToken cancellationToken = default
+    );
+
     /// <inheritdoc cref="IConnectorFoodEntryRepository.FindMissingAsync"/>
     Task<IReadOnlyList<string>> FindMissingAsync(
         string connectorSource,

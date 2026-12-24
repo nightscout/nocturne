@@ -131,10 +131,11 @@ public class MyFitnessPalConnectorService
 
         var mealNames = await ResolveMealNamesAsync(read.Entries, clock, from, to, stored, cancellationToken);
         var entries = stored is null ? read.Entries : read.Entries.Where(e => stored.ContainsKey(e.Id));
+        var storedMealNames = stored is null
+            ? await StoredMealNamesOfMovedAsync(read.Entries, clock, from, to, mealNames, cancellationToken)
+            : stored.ToDictionary(e => e.Key, e => e.Value.MealName, StringComparer.Ordinal);
         var withoutCarbs = new List<string>();
-        var foodEntryImports = _mapper.Map(
-            entries, clock, from, to, mealNames,
-            stored?.ToDictionary(e => e.Key, e => e.Value.MealName, StringComparer.Ordinal), withoutCarbs);
+        var foodEntryImports = _mapper.Map(entries, clock, from, to, mealNames, storedMealNames, withoutCarbs);
         if (stored is not null)
         {
             foodEntryImports.ForEach(import => import.IsRecorrection = true);
@@ -574,6 +575,33 @@ public class MyFitnessPalConnectorService
         present.UnionWith(second.Present);
         return await store.ReconcileConnectorFoodEntriesAsync(
             present, from, to, ConnectorSource, WriteOrigin.Live, cancellationToken) is not null;
+    }
+
+    /// <summary>
+    /// The stored meal names of the entries in the window that the diary now has on another day, with neither a time
+    /// nor a meal name. On its stored day such an entry keeps its time, which can be better than the hour of its name.
+    /// </summary>
+    private async Task<Dictionary<string, string>> StoredMealNamesOfMovedAsync(
+        List<MfpFoodDiaryEntryNode> entries,
+        MyFitnessPalClock clock,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        IReadOnlyDictionary<string, string> mealNames,
+        CancellationToken cancellationToken)
+    {
+        var days = entries
+            .Where(e => !mealNames.ContainsKey(e.Id))
+            .Select(e => (Entry: e, Date: ParseEntryDate(e.Date)!.Value))
+            .Where(e => clock.Overlaps(e.Date, from, to)
+                && MyFitnessPalFoodEntryMapper.ResolveConsumedAt(e.Entry, e.Date, mealName: null, clock).IsTimeInferred)
+            .ToDictionary(e => e.Entry.Id, e => e.Date, StringComparer.Ordinal);
+        if (days.Count == 0 || Publisher is not { IsAvailable: true } publisher)
+            return [];
+
+        var stored = await publisher.Metadata.GetFoodEntriesByIdAsync(days.Keys, ConnectorSource, cancellationToken);
+        return stored
+            .Where(e => !clock.Overlaps(days[e.ExternalEntryId], e.ConsumedAt, e.ConsumedAt))
+            .ToDictionary(e => e.ExternalEntryId, e => e.MealName, StringComparer.Ordinal);
     }
 
     /// <summary>

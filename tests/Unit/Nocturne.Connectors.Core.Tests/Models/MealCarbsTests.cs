@@ -5,10 +5,11 @@ using Xunit;
 
 namespace Nocturne.Connectors.Core.Tests.Models;
 
-/// <summary>Ids: <c>e1</c>, <c>e2</c> are entries, <c>b</c> a bolus that names no carbs, <c>n</c> one that names them.</summary>
+/// <summary>Ids: <c>e1</c>, <c>e2</c> are entries, <c>b</c> and <c>b2</c> boluses that name no carbs, <c>n</c> one that names them.</summary>
 public class MealCarbsTests
 {
     private static readonly MealBolus Plain = new("b", NamesCarbs: false, Deleted: false);
+    private static readonly MealBolus Plain2 = Plain with { LegacyId = "b2" };
     private static readonly MealBolus Named = new("n", NamesCarbs: true, Deleted: false);
 
     private readonly Dictionary<string, HeldCarbs> _live = [];
@@ -200,7 +201,7 @@ public class MealCarbsTests
     [Fact]
     public void An_entry_that_is_gone_takes_the_carbs_of_one_bolus_along()
     {
-        GoneEntry("e1", 30, Plain, Plain with { LegacyId = "b2" });
+        GoneEntry("e1", 30, Plain, Plain2);
         _live["e1"] = _live["b"] = _live["b2"] = new HeldCarbs(30, false);
         Expect("", "b");
     }
@@ -251,5 +252,88 @@ public class MealCarbsTests
         NamedCarbs(30);
         _deletedByPerson["e1"] = new HeldCarbs(20, false);
         Expect("e1 e2", "");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Carbs_under_two_boluses_stand_for_two_entries_when_one_entry_is_beside_both(bool deletedByPerson)
+    {
+        Entry("e1", 30, Plain, Plain2);
+        Entry("e2", 30, Plain);
+        _live["b"] = new HeldCarbs(30, false);
+        (deletedByPerson ? _deletedByPerson : _live)["b2"] = new HeldCarbs(30, false);
+        Expect("", "");
+    }
+
+    [Fact]
+    public void Carbs_under_three_boluses_stand_for_a_chain_of_three_entries()
+    {
+        MealBolus plain3 = Plain with { LegacyId = "b3" };
+        Entry("e1", 30, Plain, Plain2);
+        Entry("e2", 30, Plain2, plain3);
+        Entry("e3", 30, Plain);
+        _live["b"] = _live["b2"] = _live["b3"] = new HeldCarbs(30, false);
+        Expect("", "");
+    }
+
+    [Fact]
+    public void Carbs_under_a_bolus_go_to_the_entry_nearest_to_it_when_each_entry_can_have_some()
+    {
+        Entry("e1", 30, Plain2, Plain);
+        Entry("e2", 30, Plain, Plain2);
+        _live["b"] = new HeldCarbs(30, false);
+        Expect("e1", "");
+    }
+
+    [Fact]
+    public void An_entry_keeps_the_carbs_it_got_when_no_other_can_have_the_rest()
+    {
+        Entry("e1", 30, Plain, Plain2);
+        _live["b"] = new HeldCarbs(45, true);
+        _live["b2"] = new HeldCarbs(30, false);
+        Expect("", "");
+    }
+
+    [Fact]
+    public void Carbs_that_fit_an_entry_only_by_their_place_do_not_take_it_across_an_amount_that_differs()
+    {
+        Entry("e1", 30, Plain, Plain2);
+        Entry("e2", 20, Plain);
+        _live["b"] = _live["b2"] = new HeldCarbs(30, false);
+        Expect("e2", "");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Of_two_records_beside_a_stored_entry_one_goes_with_the_entry_that_is_gone(bool goneFirst)
+    {
+        if (goneFirst)
+            GoneEntry("e2", 30, Plain);
+        Entry("e1", 30, Plain, Plain2);
+        if (!goneFirst)
+            GoneEntry("e2", 30, Plain);
+        _live["e1"] = _live["b"] = _live["b2"] = new HeldCarbs(30, false);
+        Expect("e1", "b b2");
+    }
+
+    [Fact]
+    public void A_record_covers_an_unstored_entry_before_it_goes_as_the_copy_of_a_stored_one()
+    {
+        Entry("e1", 30, Plain, Plain2);
+        Entry("e2", 30, Plain);
+        _live["e1"] = _live["b"] = _live["b2"] = new HeldCarbs(30, false);
+        Expect("e1", "b2");
+    }
+
+    [Fact]
+    public void The_record_an_entry_is_left_with_counts_towards_the_bolus_that_names_its_carbs()
+    {
+        Entry("e1", 30, Named, Plain, Plain2);
+        Entry("e2", 30, Plain with { LegacyId = "b3" }, Plain);
+        NamedCarbs(40);
+        _live["b"] = _live["b2"] = new HeldCarbs(30, false);
+        Expect("n", "b2");
     }
 }
