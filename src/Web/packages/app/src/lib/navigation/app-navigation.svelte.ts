@@ -212,6 +212,7 @@ export function buildAppNavigation(viewer: NavViewer): NavItem[] {
         ...getSidebarReportItems({
           grantedScopes: viewer.grantedScopes,
           anonymous: !viewer.user,
+          share: !viewer.user && !viewer.isGuestSession,
         }),
       ],
     },

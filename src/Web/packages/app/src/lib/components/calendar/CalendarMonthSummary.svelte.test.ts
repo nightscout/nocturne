@@ -54,7 +54,7 @@ describe("CalendarMonthSummary", () => {
     });
 
     await expect
-      .element(page.getByText("Not available with your access: Treatments"))
+      .element(page.getByText("Not available with your access: carbs, bolus, basal"))
       .toBeVisible();
     await expect.element(page.getByText("70.0%")).toBeVisible();
     expect(page.getByText(/n\/a|Avg TDD|Avg daily carbs/).elements()).toHaveLength(0);

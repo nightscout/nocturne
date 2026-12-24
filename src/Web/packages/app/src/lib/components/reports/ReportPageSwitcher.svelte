@@ -29,6 +29,7 @@
       ? (visibleReportCategories({
           grantedScopes: page.data.effectivePermissions ?? [],
           anonymous: !page.data.user,
+          share: !!page.data.isShareHost,
         })
           .find((c) => c.id === family.id)
           ?.reports.filter((r) => r.status === "available") ?? [])

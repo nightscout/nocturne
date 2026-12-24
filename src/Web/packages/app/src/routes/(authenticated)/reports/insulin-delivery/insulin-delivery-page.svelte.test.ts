@@ -6,18 +6,16 @@ import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 const hoisted = vi.hoisted(() => ({
   asked: {} as Record<string, unknown[]>,
   dayCount: 14,
+  delivery: {} as Record<string, unknown>,
 }));
 
 vi.mock("#lib/api/reports.remote.js", () => {
   const read = (name: string, served: unknown) => (input: unknown) => {
     (hoisted.asked[name] ??= []).push(input);
-    return remoteQuery(() => served);
+    return remoteQuery(() => (typeof served === "function" ? served() : served));
   };
   return {
-    getInsulinDeliveryReport: read("insulinDelivery", {
-      tdd: 40,
-      manualBolusCount: 3,
-    }),
+    getInsulinDeliveryReport: read("insulinDelivery", () => hoisted.delivery),
     getDailyBasalBolusReport: read("dailyBasalBolus", {}),
     getHourlyDeliveryReport: read("hourlyDelivery", {}),
   };
@@ -46,6 +44,30 @@ describe("insulin delivery report", () => {
   beforeEach(() => {
     hoisted.asked = {};
     hoisted.dayCount = 14;
+    hoisted.delivery = { tdd: 40, manualBolusCount: 3, basalPercent: 48, bolusPercent: 52 };
+  });
+
+  it("shows units and says why, but no split, when a share lacks the basal schedule", async () => {
+    hoisted.delivery = {
+      tdd: 22,
+      totalBasal: 2,
+      manualBolusCount: 3,
+      basalScheduleWithheldHours: 20,
+    };
+    await render(InsulinDeliveryPage);
+
+    await expect.element(page.getByText("22.0", { exact: true })).toBeVisible();
+    await expect.element(page.getByText(/basal schedule is not shared/)).toBeVisible();
+    await expect.element(page.getByText("%", { exact: true })).not.toBeInTheDocument();
+    await expect.element(page.getByText(/^0\s?%/)).not.toBeInTheDocument();
+  });
+
+  it("gives no total for a period with nothing recorded", async () => {
+    hoisted.delivery = { tdd: 0, insulinEventCount: 0, carbCount: 0 };
+    await render(InsulinDeliveryPage);
+
+    await expect.element(page.getByText("No insulin data available")).toBeVisible();
+    await expect.element(page.getByText("Avg TDD")).not.toBeInTheDocument();
   });
 
   it("asks every read for the picked days, leaving the instants to the server's reading of the patient's zone", async () => {

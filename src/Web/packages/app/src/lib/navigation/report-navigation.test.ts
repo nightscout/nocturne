@@ -11,7 +11,7 @@ import {
   reportTitle,
   type ReportViewer,
   withEnglishWords,
-  withheldFromReport,
+  withheldFromShare,
 } from "./report-navigation.svelte";
 
 /** Seed-role grants, as `MemberScopeMiddleware` resolves them. */
@@ -300,16 +300,13 @@ describe("reportDescription", () => {
   });
 });
 
-describe("withheldFromReport", () => {
+describe("withheldFromShare", () => {
   const of = (page: string, ...shared: string[]) =>
-    withheldFromReport(`/reports/${page}`, {
-      grantedScopes: [...shared, "reports.read"],
-      isShare: true,
-    });
+    withheldFromShare(`/reports/${page}`, [...shared, "reports.read"]);
 
   it("leaves a report whole that the share holds every category of", () => {
     for (const href of everyHref) {
-      expect(withheldFromReport(href, { grantedScopes: OWNER, isShare: true })).toEqual({
+      expect(withheldFromShare(href, OWNER)).toEqual({
         scopes: [],
         whole: false,
       });
@@ -336,34 +333,29 @@ describe("withheldFromReport", () => {
     ["comparison", ["glucose.read"], ["treatments.read"]],
     ["year-overview", ["glucose.read"], ["treatments.read"]],
     ["year-overview", ["treatments.read"], ["glucose.read"]],
-    ["day-in-review", ["glucose.read", "treatments.read"], ["devices.read"]],
-    ["steps", ["stepcount.read"], ["glucose.read"]],
   ])("names the part of %s that a share of %j does not hold", (report, shared, scopes) => {
     expect(of(report, ...shared)).toEqual({ scopes, whole: false });
   });
 
   it("says nothing of a page that is no report", () => {
-    expect(withheldFromReport("/reports", { grantedScopes: ["food.read"], isShare: true })).toEqual(
-      {
-        scopes: [],
-        whole: false,
-      }
-    );
+    expect(withheldFromShare("/reports", ["food.read"])).toEqual({
+      scopes: [],
+      whole: false,
+    });
   });
 
   it("leaves out nothing when the viewer's permissions could not be read", () => {
-    expect(
-      withheldFromReport("/reports/hourly-stats", { grantedScopes: [], isShare: true })
-    ).toEqual({ scopes: [], whole: false });
+    expect(withheldFromShare("/reports/hourly-stats", [])).toEqual({ scopes: [], whole: false });
   });
 
-  it("names for a member only what reports.read does not give", () => {
-    const member = { grantedScopes: VIEWER, isShare: false };
-    expect(withheldFromReport("/reports/insulin-delivery", member).scopes).toEqual([]);
-    expect(withheldFromReport("/reports/comparison", member)).toEqual({
-      scopes: ["treatments.read"],
-      whole: false,
-    });
+  it("offers a share no report that is only about data it lacks, and a member every one", () => {
+    const grantedScopes = ["glucose.read", "reports.read"];
+    const shared = hrefs({ grantedScopes, anonymous: true, share: true });
+    expect(shared).toContain("/reports/hourly-stats");
+    expect(shared).toContain("/reports/comparison");
+    expect(shared).not.toContain("/reports/insulin-delivery");
+    expect(shared).not.toContain("/reports/basal-analysis");
+    expect(hrefs({ grantedScopes, anonymous: false })).toContain("/reports/insulin-delivery");
   });
 
   it("knows the categories of every report offered to a share", () => {

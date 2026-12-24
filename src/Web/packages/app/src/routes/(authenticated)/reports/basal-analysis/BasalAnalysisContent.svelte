@@ -166,7 +166,11 @@
       ]}
     />
 
-    <BasalScheduleNote hours={analysisQuery.current?.basalScheduleMissingHours} class="text-sm" />
+    <BasalScheduleNote
+      hours={analysisQuery.current?.basalScheduleMissingHours}
+      withheldHours={analysisQuery.current?.basalScheduleWithheldHours}
+      class="text-sm"
+    />
 
     {#if timeZoneReason}
       <p class="text-sm text-muted-foreground">

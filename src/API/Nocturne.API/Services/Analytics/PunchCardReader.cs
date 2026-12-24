@@ -77,8 +77,11 @@ public sealed class PunchCardReader(
         var glucose = (await glucoseTask).ToList();
         var carbs = (await carbTask).ToList();
 
-        var basal = await insulinDelivery.DeliverAsync(
+        var (basal, _) = await insulinDelivery.DeliverTotalAsync(
             insulin.Basal,
+            insulin.ManualBoluses.Count > 0,
+            insulin.AlgorithmBoluses.Count > 0,
+            carbs.Count > 0,
             startUtc,
             endUtc,
             treatments && schedule ? insulinDelivery.ScheduleOver(startUtc, endUtc) : BasalScheduleAccess.NotReadable,
@@ -104,14 +107,17 @@ public sealed class PunchCardReader(
             {
                 day.IsBasalEstimated = basal.IsEstimatedWithin(day.Timestamp, day.EndTimestamp);
                 day.BasalScheduleMissingHours = basal.ScheduleMissingHoursWithin(day.Timestamp, day.EndTimestamp);
+                day.BasalScheduleWithheldHours = basal.ScheduleWithheldHoursWithin(day.Timestamp, day.EndTimestamp);
             }
 
             var today = LocalSlotBinning.DayStartMills(LocalSlotBinning.LocalDay(timeProvider.GetUtcNow().ToUnixTimeMilliseconds(), timeZone), timeZone);
             foreach (var month in card.Months)
             {
-                if (month.Summary is { Tdd: not null } summary)
-                    summary.BasalScheduleMissingHours = basal.ScheduleMissingHoursWithin(
-                        month.Days.Min(d => d.Timestamp), Math.Min(today, month.Days.Max(d => d.EndTimestamp)));
+                if (month.Summary is not { Tdd: not null } summary)
+                    continue;
+                var (from, to) = (month.Days.Min(d => d.Timestamp), Math.Min(today, month.Days.Max(d => d.EndTimestamp)));
+                summary.BasalScheduleMissingHours = basal.ScheduleMissingHoursWithin(from, to);
+                summary.BasalScheduleWithheldHours = basal.ScheduleWithheldHoursWithin(from, to);
             }
         }
         else

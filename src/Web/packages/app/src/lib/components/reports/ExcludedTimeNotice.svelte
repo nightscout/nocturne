@@ -33,6 +33,7 @@
     visibleReportCategories({
       grantedScopes: page.data.effectivePermissions ?? [],
       anonymous: !page.data.user,
+      share: !!page.data.isShareHost,
     }).some((c) => c.reports.some((r) => r.href === "/reports/data-quality"))
   );
   const reads = $derived(

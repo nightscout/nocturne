@@ -130,7 +130,7 @@ public static class PeriodComparisonCalculator
         TimeInRange = hasData ? period.Analysis.Analysis.TimeInRange.Percentages : null,
     };
 
-    private static double? WhenInsulin(PeriodFigures period, Func<InsulinDeliveryStatistics, double> pick) =>
+    private static double? WhenInsulin(PeriodFigures period, Func<InsulinDeliveryStatistics, double?> pick) =>
         period.Insulin.InsulinEventCount > 0 ? pick(period.Insulin) : null;
 
     private static MetricComparison Compare(Metric metric, double? valueA, double? valueB, GlucoseUnit units)

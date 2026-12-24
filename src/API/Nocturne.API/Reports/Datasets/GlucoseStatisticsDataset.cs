@@ -329,7 +329,7 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
         if (insulinRead)
         {
             row["tdd"] = insulin is null ? null : ScaledRounding.Round(insulin.Tdd, 1);
-            row["basalPercent"] = insulin is null || insulin.TotalInsulin <= 0 ? null : ScaledRounding.Round(insulin.BasalPercent, 1);
+            row["basalPercent"] = insulin is null || insulin.TotalInsulin <= 0 ? null : ScaledRounding.Round(insulin.BasalPercent ?? 0, 1);
             row[BasalEstimatedField.Name] = insulin?.IsBasalEstimated;
             row[BasalScheduleMissingField.Name] = insulin?.BasalScheduleMissingHours;
             row["carbsPerDay"] = insulin is null ? null : ScaledRounding.Round(insulin.CarbsPerDay, 0);

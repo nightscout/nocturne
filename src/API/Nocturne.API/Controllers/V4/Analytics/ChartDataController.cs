@@ -93,7 +93,6 @@ public class ChartDataController : ControllerBase
         var redacted = ChartDataReadScopeGuard.Redact(result, HttpContext.GetGrantedScopes());
         if (!TrackerReadAccess.Allows(HttpContext))
             redacted.TrackerMarkers = [];
-        redacted.StateSpansWithheld = HttpContext.IsShareAccess();
 
         return Ok(redacted);
     }

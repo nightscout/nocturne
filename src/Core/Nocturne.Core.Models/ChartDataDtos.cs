@@ -24,11 +24,6 @@ public class DashboardChartData
     /// </summary>
     public List<string> WithheldCategories { get; set; } = [];
 
-    /// <summary>
-    /// True for a public share, which reads no pump mode, override or temporary target even of a category it holds.
-    /// </summary>
-    public bool StateSpansWithheld { get; set; }
-
     // === Time series ===
 
     /// <summary>Insulin on Board time series (timestamp + IOB value).</summary>

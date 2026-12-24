@@ -464,7 +464,10 @@ public class DataOverviewService : IDataOverviewService
             var (fromMills, toMills) = (LocalSlotBinning.DayStartMills(first, tz), LocalSlotBinning.DayStartMills(end, tz));
             period.IsBasalEstimated = basal?.IsEstimatedWithin(fromMills, toMills) ?? true;
             if (period.TotalDailyDose is not null)
+            {
                 period.BasalScheduleMissingHours = basal?.ScheduleMissingHoursWithin(fromMills, toMills) ?? 0;
+                period.BasalScheduleWithheldHours = basal?.ScheduleWithheldHoursWithin(fromMills, toMills) ?? 0;
+            }
             periods.Add(period);
         }
 
@@ -1202,6 +1205,7 @@ public class DataOverviewService : IDataOverviewService
             var (start, end) = (LocalSlotBinning.DayStartMills(date, tz), LocalSlotBinning.DayStartMills(date.AddDays(1), tz));
             day.IsBasalEstimated = basal?.IsEstimatedWithin(start, end) ?? true;
             day.BasalScheduleMissingHours = basal?.ScheduleMissingHoursWithin(start, end) ?? 0;
+            day.BasalScheduleWithheldHours = basal?.ScheduleWithheldHoursWithin(start, end) ?? 0;
         }
     }
 

@@ -86,9 +86,9 @@ describe("calendar page", () => {
   });
 
   it.each([
-    { parts: ["Treatments"], names: "Treatments" },
+    { parts: ["Treatments"], names: "carbs, bolus, basal" },
     { parts: ["Glucose"], names: "Blood glucose" },
-    { parts: ["Glucose", "Treatments"], names: "Blood glucose, Treatments" },
+    { parts: ["Glucose", "Treatments"], names: "Blood glucose, carbs, bolus, basal" },
   ])("names what the access leaves out: $names", async ({ parts, names }) => {
     withheld.parts = parts;
     try {

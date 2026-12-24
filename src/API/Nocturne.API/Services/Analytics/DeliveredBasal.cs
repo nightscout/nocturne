@@ -21,6 +21,12 @@ public sealed class BasalScheduleAccess
 
     private BasalScheduleAccess(Func<CancellationToken, Task<ProfileBasalSchedule?>> read) => _read = read;
 
+    /// <summary>
+    /// As <see cref="NotReadable"/>, for a public share, which is told how much time was left to the schedule
+    /// (<see cref="DeliveredBasal.ScheduleWithheldHours"/>).
+    /// </summary>
+    public static BasalScheduleAccess Withheld { get; } = From(_ => Task.FromResult<ProfileBasalSchedule?>(null));
+
     /// <summary>The caller may not read the schedule, so the time left to it is uncounted.</summary>
     public static BasalScheduleAccess NotReadable { get; } = From(_ => Task.FromResult<ProfileBasalSchedule?>(null));
 
@@ -114,6 +120,7 @@ public sealed class BasalRecords
             onInjections,
             uncounted.Union(leftToSchedule.Subtract(TimeOf(fill))),
             withoutSchedule,
+            ReferenceEquals(schedule, BasalScheduleAccess.Withheld) ? needsSchedule : IntervalSet.Empty,
             [.. _algorithmBoluses.Select(at => at.ToMills()).Order()],
             [.. Doses().Order()],
             scheduleRead: profile is not null);
@@ -219,6 +226,7 @@ public sealed class DeliveredBasal
     private readonly IntervalSet _onInjections;
     private readonly IntervalSet _uncounted;
     private readonly IntervalSet _withoutSchedule;
+    private readonly IntervalSet _scheduleWithheld;
     private readonly long[] _algorithmBoluses;
     private readonly long[] _doses;
 
@@ -230,6 +238,7 @@ public sealed class DeliveredBasal
         IntervalSet onInjections,
         IntervalSet uncounted,
         IntervalSet withoutSchedule,
+        IntervalSet scheduleWithheld,
         long[] algorithmBoluses,
         long[] doses,
         bool scheduleRead)
@@ -239,6 +248,7 @@ public sealed class DeliveredBasal
         _onInjections = onInjections;
         _uncounted = uncounted;
         _withoutSchedule = withoutSchedule;
+        _scheduleWithheld = scheduleWithheld;
         _algorithmBoluses = algorithmBoluses;
         _doses = doses;
         Fill = fill;
@@ -278,6 +288,16 @@ public sealed class DeliveredBasal
     /// </summary>
     public double ScheduleMissingHoursWithin(long fromMills, long toMills) =>
         HoursOf(_withoutSchedule.Intersect(IntervalSet.Of(fromMills, toMills)));
+
+    /// <summary><see cref="ScheduleWithheldHoursWithin"/> over the whole window.</summary>
+    public double ScheduleWithheldHours => HoursOf(_scheduleWithheld);
+
+    /// <summary>
+    /// How many hours of <c>[fromMills, toMills)</c> had basal only the schedule could tell, for a reader the schedule
+    /// is withheld from, to one decimal. It goes by the records alone, so it does not tell whether there is a schedule.
+    /// </summary>
+    public double ScheduleWithheldHoursWithin(long fromMills, long toMills) =>
+        HoursOf(_scheduleWithheld.Intersect(IntervalSet.Of(fromMills, toMills)));
 
     private static double HoursOf(IntervalSet time) =>
         ScaledRounding.Round(TimeSpan.FromMilliseconds(time.TotalMs).TotalHours, 1);

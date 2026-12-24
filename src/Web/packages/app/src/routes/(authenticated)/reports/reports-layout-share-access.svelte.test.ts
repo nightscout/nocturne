@@ -33,7 +33,7 @@ describe("a report on a public share", () => {
   it("names the part that is not shared above the rest of the report", async () => {
     await open("comparison", true, ["reports.read", "glucose.read"]);
 
-    await expect.element(note).toMatchTextContent(/: Treatments\s*$/);
+    await expect.element(note).toMatchTextContent(/: Insulin, Carbs\s*$/);
     await expect.element(body).toBeInTheDocument();
   });
 

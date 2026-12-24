@@ -7,7 +7,7 @@
     unitsPerTenGrams,
     writesUnitsPerTenGrams,
     wholePercent,
-    percentFigure,
+    percentOrDash,
   } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import {
@@ -17,6 +17,7 @@
     CardHeader,
     CardTitle,
   } from "#lib/components/ui/card/index.js";
+  import { EmptyState } from "#lib/components/shared/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Separator } from "#lib/components/ui/separator/index.js";
   import PieChart from "@lucide/svelte/icons/chart-pie";
@@ -101,12 +102,25 @@
 
   const insulinStats = $derived(insulinResource.current ?? emptyStats);
 
+  /** The period holds no insulin and no carbs, so a total of 0 would say that none was given. */
+  const nothingRecorded = $derived(
+    !insulinStats.tdd && !insulinStats.insulinEventCount && !insulinStats.carbCount
+  );
+
   const startDate = $derived(insulinResource.date.from);
   const endDate = $derived(insulinResource.date.to);
   const dayCount = $derived(insulinResource.date.dayCount);
 </script>
 
-{#if insulinResource.current}
+{#if insulinResource.current && nothingRecorded}
+  <EmptyState
+    art="report-pages"
+    variant="card"
+    title="No insulin data available"
+    headingLevel={2}
+    body="No insulin and no carbs were recorded in this period."
+  />
+{:else if insulinResource.current}
   <div class="@container space-y-8">
     <div class="space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-4 print:hidden">
@@ -175,12 +189,12 @@
         },
         {
           label: "Basal",
-          value: percentFigure(insulinStats.basalPercent ?? 0, 0),
+          value: percentOrDash(insulinStats.basalPercent, 0),
           note: `${(insulinStats.totalBasal ?? 0).toFixed(1)}U total`,
         },
         {
           label: "Bolus",
-          value: percentFigure(insulinStats.bolusPercent ?? 0, 0),
+          value: percentOrDash(insulinStats.bolusPercent, 0),
           note: `${(insulinStats.totalBolus ?? 0).toFixed(1)}U total`,
           // @wc-include
           detail: `manual ${(insulinStats.manualBolus ?? 0).toFixed(1)} U / automatic ${(insulinStats.automaticBolus ?? 0).toFixed(1)} U`,
@@ -202,7 +216,11 @@
       ]}
     />
 
-    <BasalScheduleNote hours={insulinStats.basalScheduleMissingHours} class="text-sm" />
+    <BasalScheduleNote
+      hours={insulinStats.basalScheduleMissingHours}
+      withheldHours={insulinStats.basalScheduleWithheldHours}
+      class="text-sm"
+    />
 
     {#if timeZoneReason}
       <p class="text-sm text-muted-foreground">

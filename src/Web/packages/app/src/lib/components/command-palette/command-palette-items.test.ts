@@ -107,7 +107,7 @@ describe("the reports group", () => {
   it("withholds a report whose scope the viewer lacks", () => {
     const hrefs = paletteReports(GLUCOSE_ONLY).map((i) => i.href);
 
-    expect(hrefs).toContain("/reports/year-overview");
+    expect(hrefs).toContain("/reports/readings");
     expect(hrefs).not.toContain("/reports/treatments");
     expect(hrefs).not.toContain("/reports/battery");
   });

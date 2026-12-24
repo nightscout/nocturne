@@ -8,7 +8,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Analytics;
-using Nocturne.API.Extensions;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Glucose;
@@ -353,10 +352,8 @@ public partial class AnalyticsReadScopeGuardTests
             .RequiredScopes.Should().Equal(Scope.TreatmentsRead);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ChartData_Handler_RedactsTheCategoriesTheCallerLacks(bool share)
+    [Fact]
+    public async Task ChartData_Handler_RedactsTheCategoriesTheCallerLacks()
     {
         var service = new Mock<IChartDataService>();
         service
@@ -369,14 +366,11 @@ public partial class AnalyticsReadScopeGuardTests
             ControllerContext = ContextWith(Granted(Scope.GlucoseRead)),
         };
 
-        if (share)
-            controller.HttpContext.SetShareAccess();
-
         var result = await controller.GetDashboardChartData(startTime: 0, endTime: 1);
 
         var data = result.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<DashboardChartData>().Subject;
-        data.StateSpansWithheld.Should().Be(share);
+        data.WithheldCategories.Should().Contain(Scope.TreatmentsRead);
         data.GlucoseData.Should().HaveCount(1);
         data.IobSeries.Should().BeEmpty();
         data.HeartRateSeries.Should().BeEmpty();
@@ -1469,7 +1463,7 @@ public partial class AnalyticsReadScopeGuardTests
                 period.HasSufficientData = false;
                 period.EntryCount = 0;
             }
-            if (glucose || treatments)
+            if (treatments)
             {
                 period.TreatmentSummary = null;
                 period.InsulinDelivery = null;
@@ -1493,7 +1487,7 @@ public partial class AnalyticsReadScopeGuardTests
     [InlineData(new[] { Scope.GlucoseRead }, new[] { StatisticsPart.Treatments, StatisticsPart.SensorWarmups })]
     [InlineData(new[] { Scope.GlucoseRead, Scope.ReportsRead }, new[] { StatisticsPart.Treatments, StatisticsPart.SensorWarmups })]
     [InlineData(new[] { Scope.ReportsRead }, new[] { StatisticsPart.Glucose, StatisticsPart.Treatments, StatisticsPart.SensorWarmups })]
-    [InlineData(new[] { Scope.ReportsRead, Scope.TreatmentsRead }, new[] { StatisticsPart.Glucose, StatisticsPart.Treatments, StatisticsPart.SensorWarmups })]
+    [InlineData(new[] { Scope.ReportsRead, Scope.TreatmentsRead }, new[] { StatisticsPart.Glucose, StatisticsPart.SensorWarmups })]
     [InlineData(new[] { Scope.ReportsRead, Scope.DevicesRead }, new[] { StatisticsPart.Glucose, StatisticsPart.Treatments })]
     [InlineData(new[] { Scope.GlucoseRead, Scope.TreatmentsRead }, new[] { StatisticsPart.SensorWarmups })]
     public void MultiPeriod_ASharesPeriods_NameTheCategoriesItDoesNotShow(string[] scopes, StatisticsPart[] withheld)

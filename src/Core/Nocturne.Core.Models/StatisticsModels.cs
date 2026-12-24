@@ -877,8 +877,8 @@ public class PeriodStatistics
 
     /// <summary>
     /// What the caller's access left out of this period. Only the access decides it, so it does not tell
-    /// whether a part that is not shared holds data. The insulin and carb figures can be absent without
-    /// being listed here, when the period has too few readings (<see cref="HasSufficientData"/>).
+    /// whether a part that is not shared holds data. <see cref="InsulinDelivery"/> can be absent without being
+    /// listed here, when no insulin and no carbs were recorded in the period.
     /// </summary>
     public List<StatisticsPart> WithheldParts { get; set; } = [];
 }
@@ -1757,14 +1757,15 @@ public class InsulinDeliveryStatistics
     public int InsulinEventCount { get; set; }
 
     /// <summary>
-    /// <see cref="TotalBasal"/> as a percentage of <see cref="TotalInsulin"/> (0-100)
+    /// <see cref="TotalBasal"/> as a percentage of <see cref="TotalInsulin"/> (0-100); null, as
+    /// <see cref="BolusPercent"/> is, when <see cref="BasalScheduleWithheldHours"/> is above 0
     /// </summary>
-    public double BasalPercent { get; set; }
+    public double? BasalPercent { get; set; }
 
     /// <summary>
     /// <see cref="TotalBolus"/>, manual and automatic, as a percentage of <see cref="TotalInsulin"/> (0-100)
     /// </summary>
-    public double BolusPercent { get; set; }
+    public double? BolusPercent { get; set; }
 
     /// <summary>
     /// Average Total Daily Dose (units per day): <see cref="TotalInsulin"/> over <see cref="WindowDays"/>
@@ -1909,6 +1910,12 @@ public class InsulinDeliveryStatistics
     public double BasalScheduleMissingHours { get; set; }
 
     /// <summary>
+    /// Hours whose basal could only come from the basal schedule, which this reader may not read, to one decimal.
+    /// <see cref="TotalBasal"/> leaves them out. Zero for a reader who is no public share.
+    /// </summary>
+    public double BasalScheduleWithheldHours { get; set; }
+
+    /// <summary>
     /// The manual boluses that make up <see cref="ManualBolus"/>, one record per counted bolus.
     /// Filled only when the caller asks for them and holds treatments.read; null otherwise.
     /// </summary>
@@ -1960,12 +1967,12 @@ public class DailyBasalBolusRatioData
     /// <summary>
     /// Basal as percentage of total (0-100)
     /// </summary>
-    public double BasalPercent { get; set; }
+    public double? BasalPercent { get; set; }
 
     /// <summary>
     /// Bolus, manual and automatic, as percentage of total (0-100)
     /// </summary>
-    public double BolusPercent { get; set; }
+    public double? BolusPercent { get; set; }
 
     /// <summary>
     /// Carbohydrates logged that day in grams
@@ -1978,14 +1985,15 @@ public class DailyBasalBolusRatioResponse
     public List<DailyBasalBolusRatioData> DailyData { get; set; } = new();
 
     /// <summary>
-    /// Average basal percentage across all days (0-100)
+    /// Average basal percentage across all days (0-100); null, as every percentage here is, when
+    /// <see cref="BasalScheduleWithheldHours"/> is above 0
     /// </summary>
-    public double AverageBasalPercent { get; set; }
+    public double? AverageBasalPercent { get; set; }
 
     /// <summary>
     /// Average bolus percentage across all days (0-100)
     /// </summary>
-    public double AverageBolusPercent { get; set; }
+    public double? AverageBolusPercent { get; set; }
 
     /// <summary>
     /// Average total daily dose (TDD) in units
@@ -2016,6 +2024,9 @@ public class DailyBasalBolusRatioResponse
 
     /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleMissingHours"/>.</summary>
     public double BasalScheduleMissingHours { get; set; }
+
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleWithheldHours"/>, for the same time.</summary>
+    public double BasalScheduleWithheldHours { get; set; }
 
     /// <summary>Why <see cref="DailyData"/> is empty; null when the tenant's timezone resolved.</summary>
     public TimeZoneUnavailableReason? TimeZoneUnavailableReason { get; set; }
@@ -2149,6 +2160,9 @@ public class BasalAnalysisResponse
 
     /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleMissingHours"/>.</summary>
     public double BasalScheduleMissingHours { get; set; }
+
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleWithheldHours"/>, for the same time.</summary>
+    public double BasalScheduleWithheldHours { get; set; }
 
     /// <summary>
     /// Why <see cref="HourlyPercentiles"/> is empty; null when the tenant's timezone resolved. The
@@ -2294,6 +2308,9 @@ public class HourlyInsulinDeliveryResponse
 
     /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleMissingHours"/>.</summary>
     public double BasalScheduleMissingHours { get; set; }
+
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleWithheldHours"/>, for the same time.</summary>
+    public double BasalScheduleWithheldHours { get; set; }
 
     /// <summary>Why <see cref="Hours"/> is empty; null when the tenant's timezone resolved.</summary>
     public TimeZoneUnavailableReason? TimeZoneUnavailableReason { get; set; }

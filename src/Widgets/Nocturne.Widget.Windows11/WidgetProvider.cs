@@ -729,7 +729,8 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
                         "items": [
                             {
                                 "type": "TextBlock",
-                                "text": "Connection Error",
+                                "text": "${errorTitle}",
+                                "$when": "${errorTitle != ''}",
                                 "size": "Medium",
                                 "weight": "Bolder",
                                 "horizontalAlignment": "Center",
@@ -893,6 +894,18 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
     /// </summary>
     private async Task<(string Template, JsonObject Data)?> BuildAuthenticatedContentAsync(WidgetInfo widgetInfo)
     {
+        try
+        {
+            return await BuildContentAsync(widgetInfo);
+        }
+        catch (Exception ex) when (AccessRefusal.Is(ex))
+        {
+            return AccessRefused();
+        }
+    }
+
+    private async Task<(string Template, JsonObject Data)?> BuildContentAsync(WidgetInfo widgetInfo)
+    {
         return widgetInfo.DefinitionId switch
         {
             WidgetDefinitionIds.Stats => await BuildStatsContentAsync(),
@@ -907,7 +920,15 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
 
     /// <summary>Connection-error card shown when an endpoint can't be reached.</summary>
     private (string, JsonObject) ConnectionError() =>
-        (GetErrorTemplate(), new JsonObject { ["errorMessage"] = "Unable to connect to Nocturne server" });
+        (GetErrorTemplate(), new JsonObject
+        {
+            ["errorTitle"] = "Connection Error",
+            ["errorMessage"] = "Unable to connect to Nocturne server",
+        });
+
+    /// <summary>Card shown when the server refuses the account what the card shows.</summary>
+    private static (string, JsonObject) AccessRefused() =>
+        (GetErrorTemplate(), new JsonObject { ["errorTitle"] = "", ["errorMessage"] = AccessRefusal.Text });
 
     private async Task<(string, JsonObject)?> BuildGlucoseContentAsync(string size)
     {
@@ -918,7 +939,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
 
         if (read.Latest is not { } snapshot)
         {
-            return ConnectionError();
+            return read.Refused ? AccessRefused() : ConnectionError();
         }
 
         var settings = await _settingsStore.GetAsync();
@@ -1027,7 +1048,15 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
     {
         if (!fromKept)
         {
-            await link.ReadLoopPageAsync(widgetInfo.WidgetId, _apiClient.GetLoopStatusAsync);
+            try
+            {
+                await link.ReadLoopPageAsync(widgetInfo.WidgetId, _apiClient.GetLoopStatusAsync);
+            }
+            catch (Exception ex) when (AccessRefusal.Is(ex))
+            {
+                Push(widgetInfo, link, () => AccessRefused());
+                return;
+            }
         }
 
         var settings = await _settingsStore.GetAsync();

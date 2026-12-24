@@ -121,7 +121,7 @@ public class StatisticsServiceReportsTests
     }
 
     [Fact]
-    public void PeriodStatistics_BelowTheReadingMinimumCarriesOnlyItsCounts()
+    public void PeriodStatistics_BelowTheReadingMinimum_HasItsInsulinAndCarbsButNoGlucoseFigure()
     {
         var period = Period(
             9,
@@ -133,7 +133,8 @@ public class StatisticsServiceReportsTests
         period.TreatmentCount.Should().Be(2);
         period.Analytics.Should().BeNull();
         period.Gmi.Should().BeNull();
-        period.InsulinDelivery.Should().BeNull();
+        period.InsulinDelivery!.Tdd.Should().Be(1);
+        period.TreatmentSummary!.Totals.Food.Carbs.Should().Be(10);
         period.PeriodDays.Should().Be(1);
     }
 

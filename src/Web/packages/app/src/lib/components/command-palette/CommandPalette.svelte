@@ -73,6 +73,7 @@
       {
         grantedScopes: page.data.effectivePermissions ?? [],
         anonymous: !page.data.user,
+        share: !!page.data.isShareHost,
       },
       paletteKeywordWords(),
       paletteStatValues(realtimeStore, statusPills(realtimeStore, realtimeStore.nowMinute))

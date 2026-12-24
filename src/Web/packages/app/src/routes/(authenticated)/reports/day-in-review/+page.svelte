@@ -420,7 +420,10 @@
               onBolusClick={openBolusDialog}
             />
           {/key}
-          <BasalScheduleNote hours={delivery?.basalScheduleMissingHours} />
+          <BasalScheduleNote
+            hours={delivery?.basalScheduleMissingHours}
+            withheldHours={delivery?.basalScheduleWithheldHours}
+          />
           <div class="grid grid-cols-2 gap-x-6 gap-y-2 text-sm w-full">
             <div>
               <div class="text-muted-foreground">Total carbs</div>

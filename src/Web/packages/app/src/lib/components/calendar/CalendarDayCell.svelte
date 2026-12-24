@@ -1,7 +1,6 @@
 <script lang="ts">
   import BasalScheduleNote from "#lib/components/reports/BasalScheduleNote.svelte";
   import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
-  import { readScopeName } from "#lib/constants/scope-labels.svelte.js";
   import { cn } from "#lib/utils/index.js";
   import type { AlertLevel } from "#lib/utils/severity-style.js";
   import * as Tooltip from "#lib/components/ui/tooltip/index.js";
@@ -15,7 +14,7 @@
   import TrackerPopoverContent from "#lib/components/calendar/TrackerPopoverContent.svelte";
   import { TrackerCategory } from "#lib/api/index.js";
   import type { TrackerInstanceDto, TrackerDefinitionDto, PunchCardDay } from "#lib/api/index.js";
-  import { notAvailableText } from "#lib/utils/access-text.svelte.js";
+  import { dayTreatments, notAvailableText } from "#lib/utils/access-text.svelte.js";
 
   /** A calendar grid slot: a day with data, a numbered day without, or padding. */
   type CalendarSlot = PunchCardDay | null | { empty: true; dayNumber?: number };
@@ -126,6 +125,7 @@
       totalBolus: day.totalBolus,
       totalBasal: day.totalBasal,
       basalScheduleMissingHours: day.basalScheduleMissingHours,
+      basalScheduleWithheldHours: day.basalScheduleWithheldHours,
       averageGlucose: day.averageGlucose ?? 0,
       outsideSensorRange: day.outsideSensorRange,
       entries: sparklineEntries(day.entries),
@@ -314,7 +314,7 @@
           <div class="border-t pt-1.5 mt-1.5 grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
             {#if treatmentsWithheld}
               <span class="col-span-2 text-muted-foreground">
-                {notAvailableText([readScopeName("treatments.read")])}
+                {notAvailableText(dayTreatments())}
               </span>
             {:else}
               <span class="text-muted-foreground">Carbs:</span>
@@ -330,7 +330,10 @@
               {unitLabel}
             </span>
           </div>
-          <BasalScheduleNote hours={stats.basalScheduleMissingHours} />
+          <BasalScheduleNote
+            hours={stats.basalScheduleMissingHours}
+            withheldHours={stats.basalScheduleWithheldHours}
+          />
           <SensorRangeNote share={stats.outsideSensorRange} />
           <div class="text-xs text-muted-foreground italic pt-1">
             Select to view full day report

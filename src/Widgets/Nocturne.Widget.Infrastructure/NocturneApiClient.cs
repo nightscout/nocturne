@@ -63,7 +63,7 @@ public class NocturneApiClient : INocturneApiClient, ILiveSummarySource
 
     /// <summary>
     /// Issues an authorized GET to <paramref name="path"/> and deserializes the JSON body. Returns default on any
-    /// failure, and when there is no answer within <paramref name="limit"/>.
+    /// failure but a refusal (<see cref="AccessRefusal"/>), which it throws, and when there is no answer within <paramref name="limit"/>.
     /// </summary>
     private async Task<T?> GetJsonAsync<T>(string path, TimeSpan? limit = null)
     {
@@ -74,7 +74,7 @@ public class NocturneApiClient : INocturneApiClient, ILiveSummarySource
             response.EnsureSuccessStatusCode();
             return await response.Content.ReadFromJsonAsync<T>(cut.Token);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!AccessRefusal.Is(ex))
         {
             _logger.LogError(ex, "Error fetching {Path} from Nocturne API", path);
             return default;

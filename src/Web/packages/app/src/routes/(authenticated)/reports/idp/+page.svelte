@@ -222,42 +222,47 @@
           <CardDescription>Daily insulin delivery breakdown</CardDescription>
         </CardHeader>
         <CardContent class="space-y-4">
-          {@const basalPct = insulinStats?.basalPercent ?? 0}
-          {@const bolusPct = insulinStats?.bolusPercent ?? 0}
+          {@const basalPct = insulinStats?.basalPercent}
+          {@const bolusPct = insulinStats?.bolusPercent}
           <div class="space-y-1">
             <div class="flex justify-between text-xs text-muted-foreground">
               <span class="flex items-center gap-1">
                 <TextureSwatch texture="insulin-scheduled-basal" color="var(--basal)" />
-                Basal: {insulinStats?.totalBasalPerDay?.toFixed(1) ?? "--"} U/day ({wholePercent(
-                  basalPct
-                )})
+                Basal: {insulinStats?.totalBasalPerDay?.toFixed(1) ?? "--"} U/day{basalPct == null
+                  ? ""
+                  : ` (${wholePercent(basalPct)})`}
               </span>
               <span class="flex items-center gap-1">
                 <TextureSwatch texture="insulin-bolus" />
-                Bolus: {insulinStats?.totalBolusPerDay?.toFixed(1) ?? "--"} U/day ({wholePercent(
-                  bolusPct
-                )})
+                Bolus: {insulinStats?.totalBolusPerDay?.toFixed(1) ?? "--"} U/day{bolusPct == null
+                  ? ""
+                  : ` (${wholePercent(bolusPct)})`}
               </span>
             </div>
-            <div class="flex h-4 rounded-full overflow-hidden">
-              <div
-                class="w-(--share) bg-basal {bgPatternClass(
-                  'insulin-scheduled-basal'
-                )} transition-all"
-                style:--share="{basalPct}%"
-              ></div>
-              <div
-                class="w-(--share) bg-insulin-bolus {bgPatternClass(
-                  'insulin-bolus'
-                )} transition-all"
-                style:--share="{bolusPct}%"
-              ></div>
-            </div>
+            {#if basalPct != null && bolusPct != null}
+              <div class="flex h-4 rounded-full overflow-hidden">
+                <div
+                  class="w-(--share) bg-basal {bgPatternClass(
+                    'insulin-scheduled-basal'
+                  )} transition-all"
+                  style:--share="{basalPct}%"
+                ></div>
+                <div
+                  class="w-(--share) bg-insulin-bolus {bgPatternClass(
+                    'insulin-bolus'
+                  )} transition-all"
+                  style:--share="{bolusPct}%"
+                ></div>
+              </div>
+            {/if}
             <p class="text-xs text-muted-foreground tabular-nums">
               Bolus total: manual {(insulinStats?.manualBolus ?? 0).toFixed(1)} U / automatic
               {(insulinStats?.automaticBolus ?? 0).toFixed(1)} U
             </p>
-            <BasalScheduleNote hours={insulinStats?.basalScheduleMissingHours} />
+            <BasalScheduleNote
+              hours={insulinStats?.basalScheduleMissingHours}
+              withheldHours={insulinStats?.basalScheduleWithheldHours}
+            />
           </div>
 
           <Separator />

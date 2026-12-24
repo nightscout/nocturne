@@ -62,21 +62,17 @@ describe("ReportGlucoseChart", () => {
     await expect.element(page.getByText("IOB/COB", { exact: true })).not.toBeInTheDocument();
   });
 
-  it.each([
-    { insulin: true, names: "Blood glucose, Treatments" },
-    { insulin: false, names: "Blood glucose" },
-  ])(
-    "names the rows it draws that the access leaves out (insulin: $insulin)",
-    async ({ insulin, names }) => {
-      getChartData.mockImplementation(() =>
-        remoteQuery(() => transformed(["glucose.read", "treatments.read", "devices.read"]))
-      );
+  it.each([true, false])(
+    "says that insulin is left out only where it draws it (insulin: %s)",
+    async (insulin) => {
+      getChartData.mockImplementation(() => remoteQuery(() => transformed(["treatments.read"])));
       try {
         await render(Harness, { props: { from, to, insulin } });
 
+        await expect.element(page.getByTestId("over")).toBeInTheDocument();
         await expect
-          .element(page.getByText(`Not available with your access: ${names}`, { exact: true }))
-          .toBeVisible();
+          .poll(() => page.getByText("Not available with your access: Insulin, Carbs").elements())
+          .toHaveLength(insulin ? 1 : 0);
       } finally {
         getChartData.mockImplementation(() => remoteQuery(() => transformed()));
       }

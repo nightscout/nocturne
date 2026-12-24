@@ -57,11 +57,6 @@ export interface ReportItem {
   needs?: DataCategoryScope[];
   uses?: DataCategoryScope[];
   /**
-   * The report's reads check these categories for a member too. Without it, `reports.read` gives a
-   * member the figures of every category.
-   */
-  checksMembers?: boolean;
-  /**
    * The report reads an endpoint that requires an authenticated caller whatever its scopes (the
    * therapy profile behind IDP), so it is hidden from anonymous share viewers rather than rendered
    * as a guaranteed 401.
@@ -260,7 +255,6 @@ export function reportCategories(
           keywords: reportKeywords("executiveSummary", words),
           scopes: [READ.glucose, READ.reports],
           needs: [READ.glucose],
-          checksMembers: true,
           icon: Gauge,
           status: "available",
         },
@@ -272,7 +266,6 @@ export function reportCategories(
           keywords: reportKeywords("agp", words),
           scopes: [READ.glucose, READ.reports],
           needs: [READ.glucose],
-          checksMembers: true,
           icon: BarChart3,
           status: "available",
         },
@@ -293,7 +286,6 @@ export function reportCategories(
           keywords: reportKeywords("dataQuality", words),
           scopes: [READ.glucose, READ.reports],
           needs: [READ.glucose],
-          checksMembers: true,
           icon: Layers,
           status: "available",
         },
@@ -305,7 +297,6 @@ export function reportCategories(
           keywords: reportKeywords("ehba1c", words),
           scopes: [READ.glucose, READ.reports],
           needs: [READ.glucose],
-          checksMembers: true,
           icon: Activity,
           status: "available",
         },
@@ -345,7 +336,6 @@ export function reportCategories(
           keywords: reportKeywords("readings", words),
           scopes: [READ.glucose],
           needs: [READ.glucose],
-          checksMembers: true,
           icon: Calendar,
           status: "available",
         },
@@ -356,8 +346,6 @@ export function reportCategories(
           keywords: reportKeywords("dayInReview", words),
           scopes: [READ.glucose, READ.treatments, READ.reports],
           needs: [READ.glucose, READ.treatments],
-          uses: [READ.devices],
-          checksMembers: true,
           icon: Clock,
           status: "available",
         },
@@ -379,7 +367,6 @@ export function reportCategories(
           scopes: [READ.reports],
           needs: [READ.glucose],
           uses: [READ.treatments],
-          checksMembers: true,
           icon: ArrowLeftRight,
           status: "available",
         },
@@ -409,8 +396,6 @@ export function reportCategories(
           keywords: reportKeywords("steps", words),
           scopes: [READ.glucose, READ.stepCount],
           needs: [READ.stepCount],
-          uses: [READ.glucose],
-          checksMembers: true,
           icon: Footprints,
           status: "available",
         },
@@ -421,8 +406,6 @@ export function reportCategories(
           keywords: reportKeywords("heartRate", words),
           scopes: [READ.glucose, READ.heartRate],
           needs: [READ.heartRate],
-          uses: [READ.glucose],
-          checksMembers: true,
           icon: HeartPulse,
           status: "available",
         },
@@ -434,7 +417,6 @@ export function reportCategories(
           keywords: reportKeywords("sleep", words),
           scopes: [READ.glucose, READ.sleep],
           needs: [READ.sleep, READ.glucose],
-          checksMembers: true,
           icon: Moon,
           status: "available",
         },
@@ -511,7 +493,6 @@ export function reportCategories(
           keywords: reportKeywords("idp", words),
           scopes: [READ.treatments, READ.reports],
           needs: [READ.treatments],
-          uses: [READ.glucose],
           icon: Syringe,
           status: "available",
           memberOnly: true,
@@ -523,7 +504,6 @@ export function reportCategories(
           keywords: reportKeywords("battery", words),
           scopes: [READ.devices],
           needs: [READ.devices],
-          checksMembers: true,
           icon: BatteryFull,
           status: "available",
         },
@@ -697,12 +677,14 @@ export interface ReportViewer {
   grantedScopes: readonly string[];
   /** Whether the viewer is a public share link rather than a signed-in member. */
   anonymous: boolean;
+  /** Whether the viewer came by a public share link, which reads only the categories it holds. */
+  share?: boolean;
 }
 
 /**
  * Report categories the viewer can actually load: every report whose scopes the viewer holds, minus
- * the member-only ones for an anonymous share. Categories left empty are dropped. A viewer whose
- * scopes are unknown holds none, so nothing is offered.
+ * the member-only ones for an anonymous viewer and those with nothing to show a share. Categories
+ * left empty are dropped. A viewer whose scopes are unknown holds none, so nothing is offered.
  */
 export function visibleReportCategories(viewer: ReportViewer): ReportCategory[] {
   return reportCategories()
@@ -710,28 +692,29 @@ export function visibleReportCategories(viewer: ReportViewer): ReportCategory[] 
       ...c,
       reports: c.reports.filter(
         (r) =>
-          !(viewer.anonymous && r.memberOnly) && satisfiesAllScopes(viewer.grantedScopes, r.scopes)
+          !(viewer.anonymous && r.memberOnly) &&
+          !(viewer.share && withheldFromShare(r.href, viewer.grantedScopes).whole) &&
+          satisfiesAllScopes(viewer.grantedScopes, r.scopes)
       ),
     }))
     .filter((c) => c.reports.length > 0);
 }
 
 /**
- * The categories a report draws that the viewer's access leaves out, and whether the report has
+ * The categories a report draws that a public share does not hold, and whether the report has
  * nothing to show without them. An empty grant is one that could not be read, and leaves out
  * nothing. A page below a report's own follows that report.
  */
-export function withheldFromReport(
+export function withheldFromShare(
   pathname: string,
-  viewer: { grantedScopes: readonly string[]; isShare: boolean }
+  grantedScopes: readonly string[]
 ): { scopes: DataCategoryScope[]; whole: boolean } {
   const report = reportCategories()
     .flatMap((c) => c.reports)
     .find((r) => pathname === r.href || pathname.startsWith(`${r.href}/`));
-  if (!report || viewer.grantedScopes.length === 0 || !(viewer.isShare || report.checksMembers))
-    return { scopes: [], whole: false };
+  if (!report || grantedScopes.length === 0) return { scopes: [], whole: false };
   const missing = (scopes: DataCategoryScope[] = []) =>
-    scopes.filter((scope) => !satisfiesScope(viewer.grantedScopes, scope));
+    scopes.filter((scope) => !satisfiesScope(grantedScopes, scope));
   const needs = missing(report.needs);
   const uses = missing(report.uses);
   return {

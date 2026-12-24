@@ -171,8 +171,6 @@ export interface FluidMarkerDto {
 export interface DashboardChartDataDto {
   /** The read scopes of the categories the viewer's access left out. */
   withheldCategories?: string[];
-  /** The viewer reads no pump mode, override or temporary target, whatever categories they hold. */
-  stateSpansWithheld?: boolean;
   iobSeries?: TimeSeriesPointDto[];
   cobSeries?: TimeSeriesPointDto[];
   basalSeries?: BasalPointDto[];

@@ -309,7 +309,7 @@ describe("CalendarDayCell insulin and carbs", () => {
     await openTooltip(dayWithData(70), true);
 
     await expect
-      .element(page.getByText("Not available with your access: Treatments"))
+      .element(page.getByText("Not available with your access: carbs, bolus, basal"))
       .toBeVisible();
     expect(page.getByText(/^0g$|^0\.0U$|Carbs:|Bolus:|Basal:/).elements()).toHaveLength(0);
   });

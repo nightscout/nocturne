@@ -110,10 +110,9 @@
     {/snippet}
   </GlucoseChartShell>
 </div>
-<ChartAccessNote
-  draws={insulin ? ["glucose.read", "treatments.read"] : ["glucose.read"]}
-  view={engine}
-/>
+{#if insulin}
+  <ChartAccessNote view={engine} />
+{/if}
 {#if engine.invalidGlucoseData.length > 0 || key}
   <div class="flex flex-wrap justify-center gap-x-4 gap-y-1 pt-2 text-xs text-muted-foreground">
     {#if engine.invalidGlucoseData.length > 0}

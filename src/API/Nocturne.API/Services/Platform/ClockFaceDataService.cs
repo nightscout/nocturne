@@ -122,8 +122,11 @@ public sealed class ClockFaceDataService(
     public async Task<ClockFaceChart> ReadChartAsync(
         ClockFaceConfig config, IReadOnlySet<string> held, CancellationToken ct)
     {
-        var chartConfigs = Served(config, held).Where(e => e.Type == "chart")
-            .Select(e => (Hours: Offered(e.Hours, ClockElement.OfferedHours, ClockElement.DefaultHours), Config: e.ChartConfig ?? new ClockChartConfig()))
+        var chartConfigs = config.Rows.SelectMany(r => r.Elements).Where(e => e.Type == "chart")
+            .Select(e => (
+                Hours: Offered(e.Hours, ClockElement.OfferedHours, ClockElement.DefaultHours),
+                Config: ClockFaceReadScopes.ServedChart(e.ChartConfig ?? new ClockChartConfig(), held)!))
+            .Where(c => c.Config is not null)
             .ToList();
         if (chartConfigs.Count == 0)
             return new ClockFaceChart();

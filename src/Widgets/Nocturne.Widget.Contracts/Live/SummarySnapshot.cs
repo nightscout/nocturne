@@ -88,4 +88,5 @@ public sealed record ShownAlarm(V4AlarmState Alarm, string Text);
 /// <summary>The outcome of a read.</summary>
 /// <param name="Latest">The newest summary since the start, which a failed read leaves in place. Null when there is none.</param>
 /// <param name="Succeeded">Whether this read supplied <paramref name="Latest"/>.</param>
-public sealed record SummaryRead(SummarySnapshot? Latest, bool Succeeded);
+/// <param name="Refused">Whether the server refused this read to the account, so that no retry helps.</param>
+public sealed record SummaryRead(SummarySnapshot? Latest, bool Succeeded, bool Refused = false);

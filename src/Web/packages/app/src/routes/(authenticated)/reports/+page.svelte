@@ -50,6 +50,7 @@
   const viewer = $derived({
     grantedScopes,
     anonymous: !page.data.user,
+    share: !!page.data.isShareHost,
   });
   const categories = $derived(visibleReportCategories(viewer));
   const visibleHrefs = $derived(new Set(categories.flatMap((c) => c.reports).map((r) => r.href)));

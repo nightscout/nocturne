@@ -76,6 +76,9 @@ public class PunchCardDay
     /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleMissingHours"/>, for this day.</summary>
     public double BasalScheduleMissingHours { get; set; }
 
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleWithheldHours"/>, for the same time.</summary>
+    public double BasalScheduleWithheldHours { get; set; }
+
     /// <inheritdoc cref="TreatmentSummary.CarbToInsulinRatio"/>
     public double? CarbToInsulinRatio { get; set; }
 
@@ -118,6 +121,9 @@ public class PunchCardMonthSummary
 
     /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleMissingHours"/>, over the days of <see cref="Tdd"/>.</summary>
     public double BasalScheduleMissingHours { get; set; }
+
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleWithheldHours"/>, for the same time.</summary>
+    public double BasalScheduleWithheldHours { get; set; }
 
     /// <summary>
     /// Carbs per calendar day over the same days as <see cref="Tdd"/>, and null as it is.

@@ -21,6 +21,7 @@ export function chartTimeHref(): ((time: Date | undefined) => string) | undefine
   const offered = visibleReportCategories({
     grantedScopes: page.data.effectivePermissions ?? [],
     anonymous: !page.data.user,
+    share: !!page.data.isShareHost,
   }).some((category) => category.reports.some((report) => report.href === PATH));
   return offered ? dayInReviewHref : undefined;
 }

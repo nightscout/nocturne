@@ -4,7 +4,7 @@
   import type { GlucoseUnits } from "#lib/utils/formatting.js";
   import BasalScheduleNote from "#lib/components/reports/BasalScheduleNote.svelte";
   import { NotAvailable } from "#lib/components/shared/index.js";
-  import { readScopeName } from "#lib/constants/scope-labels.svelte.js";
+  import { dayTreatments } from "#lib/utils/access-text.svelte.js";
   import type { PunchCardMonthSummary } from "#lib/api/index.js";
 
   interface Props {
@@ -37,10 +37,7 @@
         <div class="text-sm text-muted-foreground">Avg glucose</div>
       </div>
       {#if treatmentsWithheld}
-        <NotAvailable
-          parts={[readScopeName("treatments.read")]}
-          class="col-span-2 self-center py-0 text-sm"
-        />
+        <NotAvailable parts={dayTreatments()} class="col-span-2 self-center py-0 text-sm" />
       {:else}
         <div class="text-center">
           <div class="text-2xl font-bold">
@@ -57,7 +54,10 @@
               : /* @wc-include */ "n/a"}
           </div>
           <div class="text-sm text-muted-foreground">Avg TDD</div>
-          <BasalScheduleNote hours={monthSummary?.basalScheduleMissingHours} />
+          <BasalScheduleNote
+            hours={monthSummary?.basalScheduleMissingHours}
+            withheldHours={monthSummary?.basalScheduleWithheldHours}
+          />
         </div>
       {/if}
     </div>

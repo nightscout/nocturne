@@ -93,7 +93,11 @@
             </div>
           {/if}
         </div>
-        <BasalScheduleNote hours={delivery?.basalScheduleMissingHours} class="mt-1" />
+        <BasalScheduleNote
+          hours={delivery?.basalScheduleMissingHours}
+          withheldHours={delivery?.basalScheduleWithheldHours}
+          class="mt-1"
+        />
         <ReliabilityBadge
           compact
           reliability={view?.reliability}
@@ -102,9 +106,7 @@
       {:else}
         <div class="flex flex-col items-center justify-center text-muted-foreground py-4">
           <p class="text-center text-xs">
-            {#if view?.hasSufficientData === false}
-              There are too few glucose readings to calculate the total daily dose
-            {:else if showAverage}
+            {#if showAverage}
               No data for 90-day average
             {:else}
               No data in the last 24h

@@ -19,6 +19,7 @@
     type TrackerDefinitionDto,
   } from "#lib/api/index.js";
   import { NotAvailable } from "#lib/components/shared/index.js";
+  import { dayTreatments } from "#lib/utils/access-text.svelte.js";
   import { readScopeName } from "#lib/constants/scope-labels.svelte.js";
   import { reachedUrgency } from "#lib/components/trackers/schedule.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -401,7 +402,7 @@
               <NotAvailable
                 parts={[
                   readScopeName("glucose.read"),
-                  ...(treatmentsWithheld ? [readScopeName("treatments.read")] : []),
+                  ...(treatmentsWithheld ? dayTreatments() : []),
                 ]}
                 class="pt-0 pb-2 text-sm"
               />

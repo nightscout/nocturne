@@ -566,6 +566,62 @@ public class DeliveredBasalTests
     }
 
     [Fact]
+    public async Task AWithheldSchedule_IsToldAsTheTimeLeftToIt_AndHidesTheSplit()
+    {
+        var reader = ReaderAt(1000);
+        var records = new InsulinDeliveryRecords(
+            new InsulinRecords([new Bolus { Timestamp = Start.AddHours(3), Insulin = 4 }], [], Records(temps: [Temp(0, 2, 2.0), Temp(20, 24, 1.0)])), []);
+        var basal = await reader.DeliverAsync(
+            records.Insulin.Basal, Start, Start.AddDays(1), BasalScheduleAccess.Withheld, CancellationToken.None);
+
+        basal.ScheduleWithheldHours.Should().Be(18);
+        basal.ScheduleWithheldHoursWithin(T0, T0 + 4 * Hour).Should().Be(2);
+        basal.ScheduleMissingHours.Should().Be(0, "a schedule that is not shared is not a missing one");
+
+        var statistics = reader.Calculate(records, basal, Start, Start.AddDays(1));
+        statistics.Tdd.Should().Be(12);
+        statistics.BasalScheduleWithheldHours.Should().Be(18);
+        statistics.BasalPercent.Should().BeNull();
+        statistics.BolusPercent.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AWithheldSchedule_MarksNoOtherGap()
+    {
+        var recorded = await DeliverAsync(Records(temps: [Temp(0, 24, 1.0)]), BasalScheduleAccess.Withheld);
+        var onInjections = await DeliverAsync(Records(doses: [Dose(0)]), BasalScheduleAccess.Withheld);
+        var member = await DeliverAsync(Records(temps: [Temp(0, 2, 2.0)]), BasalScheduleAccess.NotReadable);
+        var owner = await DeliverAsync(Records(temps: [Temp(0, 2, 2.0)]), Known());
+
+        new[] { recorded, onInjections, member, owner }.Should().OnlyContain(b => b.ScheduleWithheldHours == 0);
+        owner.ScheduleMissingHours.Should().Be(22);
+    }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public async Task ATotal_CountsTheScheduleBesideAnyRecordOfTheWindow(bool manual, bool algorithm, bool carbs)
+    {
+        var (basal, recorded) = await ReaderAt(1000).DeliverTotalAsync(
+            Records(), manual, algorithm, carbs, Start, Start.AddDays(1), Flat(), CancellationToken.None);
+
+        recorded.Should().BeTrue();
+        Hours(basal.Fill).Should().Equal((0, 24, 1.0));
+    }
+
+    [Fact]
+    public async Task ATotal_OfAWindowWithNothingRecorded_HasNoBasal()
+    {
+        var (basal, recorded) = await ReaderAt(1000).DeliverTotalAsync(
+            Records(48, temps: [Temp(30, 31, 1.0)]), false, false, false, Start, Start.AddDays(1), Flat(), CancellationToken.None);
+
+        recorded.Should().BeFalse("the temp basal is after the window");
+        basal.Pieces.Should().BeEmpty();
+        basal.ScheduleMissingHours.Should().Be(0);
+    }
+
+    [Fact]
     public async Task ARead_ReachesThreeDaysBeforeTheWindow_AndADeliveryWithinItOneDay()
     {
         var temps = new Mock<ITempBasalRepository>();

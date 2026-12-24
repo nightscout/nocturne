@@ -343,7 +343,10 @@
                           {d.totalDailyDose.toFixed(1)} U
                         </span>
                       </div>
-                      <BasalScheduleNote hours={d.basalScheduleMissingHours} />
+                      <BasalScheduleNote
+                        hours={d.basalScheduleMissingHours}
+                        withheldHours={d.basalScheduleWithheldHours}
+                      />
                     {/if}
 
                     {#if d.averageDailyCarbs != null}

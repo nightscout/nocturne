@@ -84,18 +84,6 @@ public partial class StatisticsService
             TreatmentCount = manualBoluses.Count + carbs.Count,
         };
 
-        if (!statistics.HasSufficientData) return statistics;
-
-        var analytics = AnalyzeGlucoseData(
-            entries,
-            manualBoluses,
-            carbs,
-            deviceEvents: deviceEvents,
-            windowDays: periodDays,
-            population: population,
-            timeZone: timeZone);
-
-        statistics.Analytics = analytics;
         statistics.TreatmentSummary = CalculateTreatmentSummary(
             manualBoluses, carbs, dayCount: periodDays,
             deliveredTempBasals: DeliveredTempBasalsWithin(tempBasals, suspensions, startDate, untilMills));
@@ -109,6 +97,19 @@ public partial class StatisticsService
             endDate,
             untilMills,
             basalInjections);
+
+        if (!statistics.HasSufficientData) return statistics;
+
+        var analytics = AnalyzeGlucoseData(
+            entries,
+            manualBoluses,
+            carbs,
+            deviceEvents: deviceEvents,
+            windowDays: periodDays,
+            population: population,
+            timeZone: timeZone);
+
+        statistics.Analytics = analytics;
         statistics.Reliability = analytics.Reliability;
         statistics.Gmi = CalculateGMI(analytics.BasicStats.Mean);
         statistics.Gmi.Reliability = analytics.Reliability;

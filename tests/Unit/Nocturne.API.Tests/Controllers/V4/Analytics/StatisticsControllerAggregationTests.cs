@@ -96,8 +96,8 @@ public partial class StatisticsControllerTests
             .Value.Should().BeOfType<MultiPeriodStatistics>().Subject.LastDay!;
         day.HasSufficientData.Should().BeFalse();
         day.Analytics.Should().BeNull();
-        day.TreatmentSummary.Should().BeNull();
-        day.InsulinDelivery.Should().BeNull();
+        day.TreatmentSummary!.Totals.Food.Carbs.Should().Be(20, "carbs do not depend on the sensor");
+        day.InsulinDelivery!.TotalCarbs.Should().Be(20);
         day.Gmi.Should().BeNull();
         day.Reliability.Should().BeNull();
         day.EntryCount.Should().Be(9);

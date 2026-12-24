@@ -284,11 +284,11 @@ public sealed class LiveSummary : IAsyncDisposable
                 session.Reading = true;
                 session.Cues.TryRead(out _);
                 lastStart = _time.GetTimestamp();
-                var fresh = await ReadAsync(failures > 0, latest, cancellationToken);
+                var (fresh, refused) = await ReadAsync(failures > 0, latest, cancellationToken);
                 session.Reading = false;
                 failures = fresh is null ? failures + 1 : 0;
                 latest = fresh ?? latest;
-                Publish(session, fresh);
+                Publish(session, fresh, refused);
                 if (fresh is not null)
                 {
                     basalEnd?.Dispose();
@@ -371,7 +371,7 @@ public sealed class LiveSummary : IAsyncDisposable
         }
     }
 
-    private async Task<SummarySnapshot?> ReadAsync(
+    private async Task<(SummarySnapshot? Fresh, bool Refused)> ReadAsync(
         bool failing, SummarySnapshot? latest, CancellationToken cancellationToken)
     {
         var askedAt = _time.GetTimestamp();
@@ -385,24 +385,24 @@ public sealed class LiveSummary : IAsyncDisposable
             // Every summary carries the server's time. A body without it is some other document, which would
             // otherwise pass for a summary with no reading.
             return summary is { ServerMills: > 0 }
-                ? new SummarySnapshot(summary, raw, _time, askedAt, latest)
+                ? (new SummarySnapshot(summary, raw, _time, askedAt, latest), false)
                 : throw new JsonException("The answer is not a summary");
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             var expected = failing || cancellationToken.IsCancellationRequested;
             _logger.Log(expected ? LogLevel.Debug : LogLevel.Warning, ex, "The summary could not be read");
-            return null;
+            return (null, AccessRefusal.Is(ex));
         }
     }
 
-    private void Publish(Session session, SummarySnapshot? fresh)
+    private void Publish(Session session, SummarySnapshot? fresh, bool refused)
     {
         lock (_gate)
         {
             if (_session != session)
                 return;
-            var read = new SummaryRead(fresh ?? _lastRead?.Latest, fresh is not null);
+            var read = new SummaryRead(fresh ?? _lastRead?.Latest, fresh is not null, refused);
             _lastRead = read;
             Raise(() => ReadFinished?.Invoke(read));
         }

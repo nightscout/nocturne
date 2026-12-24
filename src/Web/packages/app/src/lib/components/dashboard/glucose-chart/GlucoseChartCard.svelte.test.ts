@@ -17,64 +17,36 @@ import { colorTheme, glucoseUnits } from "#lib/stores/appearance-store.svelte.js
 import Harness from "./DeferredPlotHarness.test.svelte";
 
 describe("GlucoseChartCard access", () => {
-  it.each([
-    {
-      withheldCategories: ["treatments.read", "devices.read", "sleep.read"],
-      shown: /^\s*Not available with your access: Treatments, Device status\s*$/,
-    },
-    {
-      withheldCategories: ["glucose.read"],
-      shown: /^\s*Not available with your access: Blood glucose\s*$/,
-    },
-  ])("names the rows left out for $withheldCategories", async ({ withheldCategories, shown }) => {
-    await render(Harness, {
-      props: { initiallyDeferred: false, withheldCategories, onready: () => {} },
-    });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
 
-    await expect.element(page.getByText(shown)).toBeVisible();
-  });
-
-  it("names a lane that is off by default only once it is shown", async () => {
+  it("names the insulin and carbs left out, and offers no button for them", async () => {
     await render(Harness, {
       props: {
         initiallyDeferred: false,
-        withheldCategories: ["sleep.read", "therapy.read"],
+        withheldCategories: ["treatments.read", "devices.read", "sleep.read"],
         onready: () => {},
       },
     });
 
-    await expect.element(page.getByTestId("glucose-plot")).toBeVisible();
-    await expect.element(page.getByText(/Not available/)).not.toBeInTheDocument();
+    await expect
+      .element(page.getByText("Not available with your access: Insulin, Carbs", { exact: true }))
+      .toBeVisible();
+    for (const name of ["Basal", "IOB", "COB", "Bolus", "Carbs"])
+      await expect.element(button(name)).not.toBeInTheDocument();
   });
 
-  it.each([
-    {
-      withheldCategories: [],
-      shown: "Not available with your access: Temporary targets, Pump mode",
-    },
-    {
-      withheldCategories: ["treatments.read"],
-      shown: "Not available with your access: Treatments, Pump mode",
-    },
-    {
-      withheldCategories: ["treatments.read", "devices.read"],
-      shown: "Not available with your access: Treatments, Device status",
-    },
-  ])(
-    "names the state lanes a share never reads beside $withheldCategories",
-    async ({ withheldCategories, shown }) => {
-      await render(Harness, {
-        props: {
-          initiallyDeferred: false,
-          withheldCategories,
-          stateSpansWithheld: true,
-          onready: () => {},
-        },
-      });
+  it("names nothing else, and keeps the buttons that have data", async () => {
+    await render(Harness, {
+      props: {
+        initiallyDeferred: false,
+        withheldCategories: ["devices.read", "sleep.read", "therapy.read"],
+        onready: () => {},
+      },
+    });
 
-      await expect.element(page.getByText(shown, { exact: true })).toBeVisible();
-    }
-  );
+    await expect.element(button("IOB")).toBeVisible();
+    await expect.element(page.getByText(/Not available/)).not.toBeInTheDocument();
+  });
 });
 
 describe("GlucoseChartCard inspection dialogs", () => {

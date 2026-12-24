@@ -10,6 +10,7 @@
   import ReportPageSwitcher from "#lib/components/reports/ReportPageSwitcher.svelte";
   import { loopAnalysisHeaderMark } from "#lib/components/reports/loop-analysis/loop-analysis-tour.svelte.js";
   import { NotAvailable } from "#lib/components/shared/index.js";
+  import { insulinAndCarbs } from "#lib/utils/access-text.svelte.js";
   import { readScopeName } from "#lib/constants/scope-labels.svelte.js";
   import HistoryLimitNotice from "#lib/components/layout/HistoryLimitNotice.svelte";
   import ExcludedTimeNotice from "#lib/components/reports/ExcludedTimeNotice.svelte";
@@ -26,7 +27,7 @@
     reportDescription,
     reportSubRouteTitle,
     reportTitle,
-    withheldFromReport,
+    withheldFromShare,
   } from "#lib/navigation/report-navigation.svelte.js";
   import Calendar from "@lucide/svelte/icons/calendar";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
@@ -76,10 +77,9 @@
   const useResourceGuard = $derived(page.url.pathname !== "/reports");
 
   const withheld = $derived(
-    withheldFromReport(page.url.pathname, {
-      grantedScopes: page.data.effectivePermissions ?? [],
-      isShare: !!page.data.isShareHost,
-    })
+    page.data.isShareHost
+      ? withheldFromShare(page.url.pathname, page.data.effectivePermissions ?? [])
+      : { scopes: [], whole: false }
   );
 
   const printCtx = createReportPrintContext();
@@ -256,7 +256,12 @@
   {/if}
 
   {#if withheld.scopes.length > 0}
-    <NotAvailable parts={withheld.scopes.map(readScopeName)} class="text-sm" />
+    <NotAvailable
+      parts={withheld.scopes.flatMap((scope) =>
+        scope === "treatments.read" ? insulinAndCarbs() : [readScopeName(scope)]
+      )}
+      class="text-sm"
+    />
   {/if}
 
   <!-- Main Content -->
