@@ -1,0 +1,212 @@
+{
+  "area": "Older pull requests that nobody finishes",
+  "issues": [
+    {
+      "n": 4060,
+      "title": "feat(ehba1c): a timeline chart in line with the other charts",
+      "why_first": "The work is reviewed only by a bot and has one small style-file conflict; what is left is whether you want the new look and a few display choices.",
+      "today": "The Estimated HbA1c report draws one purple line over four shaded zones, with every year of data and no way to zoom (reports/ehba1c/+page.svelte). The zone limits come from the server: 4.0, 5.7, 7.0 and 9.0% (A1cDisplayValue.cs). Example: an estimate of 6.8% is a purple point inside the pale \"Type 1 diabetes target\" zone, 5.7 to 7.0%; a year earlier 7.4% is the same purple inside \"Elevated\". The pull request still takes the limits from the server; the browser only places them on the chart, as today.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#4060 redraws the Estimated HbA1c chart. Today a purple line runs over four shaded zones: 6.8% is purple on the pale target zone. In the pull request the shading is gone: the line itself takes the zone's color, dashed lines mark the limits, such as 7.0%, and buttons (3 months, 6 months, 1 year, All) plus a small strip below pick the period. Only a bot has reviewed it, and one style file conflicts with main by indentation only. What should happen to it?",
+          "header": "Outcome",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Finish the new look (Recommended)",
+              "description": "The colored line, dashed limits and period buttons all arrive. Cost: fix the small conflict, build your answers below, update the guide text, and your own review."
+            },
+            {
+              "label": "Only the period picker",
+              "description": "The purple line and shaded zones stay; people gain the buttons and the strip. Cost: the chart part must be reworked, and its color tests change."
+            },
+            {
+              "label": "Hand back to author",
+              "description": "You post your answers below and the author builds them. No work for you now, but the chart stays as it is until they return."
+            },
+            {
+              "label": "Close it",
+              "description": "The chart stays as it is today: all years at once, no zoom."
+            }
+          ]
+        },
+        {
+          "question": "#4060 adds a period picker to the Estimated HbA1c chart. Above the chart, Highest and Lowest cover all years, each with its date, today and in the pull request. Example: you pick 3 months, the chart runs from 6.4 to 6.8%, but the line above still says \"Highest: 8.1%\" with a date two years ago. A printout then names only the 3 months as its period, next to that 8.1%. What should Highest and Lowest show when a period is picked?",
+          "header": "Figures",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Follow the picked period (Recommended)",
+              "description": "Highest reads 6.8% for those 3 months, on screen and on paper. Cost: small. The page already picks these two from the server's daily values, so it picks from fewer days."
+            },
+            {
+              "label": "All time, and say so",
+              "description": "The labels become \"Highest, all time\" and \"Lowest, all time\". The 8.1% stays in view. Cost: a wording change and its translations."
+            },
+            {
+              "label": "Leave as they are",
+              "description": "Nothing to build. The date next to the 8.1% is the only sign that it lies outside the 3 months on the chart."
+            }
+          ]
+        },
+        {
+          "question": "#4060 colors the HbA1c line by zone. Today the shading has its own HbA1c colors, and the key below the chart borrows those of the Glycemia Risk Index report on purpose, so that good and bad look alike in both. The pull request deletes the HbA1c colors and uses the borrowed ones for the line too. In the Nightscout theme the target zone then becomes a bright lime line. The design guide says a color name has exactly one meaning. Which colors should the line use?",
+          "header": "Colors",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Its own HbA1c colors (Recommended)",
+              "description": "The set stays separate, as solid colors that can be tuned to read well as a thin line. A change to the risk index report never changes this chart. Cost: four colors to define for light and dark."
+            },
+            {
+              "label": "Share the risk index colors",
+              "description": "As the pull request does. Green to red means the same in both reports and follows each theme. Cost: the design guide needs a line that allows this."
+            }
+          ]
+        },
+        {
+          "question": "#4060 removes the shaded zones of the HbA1c chart. Today, on paper or with the setting that always shows patterns, the zones above 5.7% also get dots or stripes, so they can be told apart without color. The pull request drops these patterns. What is left without color is the dashed limits, with the zone name and range written above and below each one, such as \"Type 1 diabetes target\" under 7.0%. Is that enough for black and white prints and color-blind readers?",
+          "header": "Patterns",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Names and dashes are enough (Recommended)",
+              "description": "A gray print shows one gray line, and the written names tell the zones apart. The design guide accepts names as the second sign. Cost: one test that the names print."
+            },
+            {
+              "label": "Bring patterns back there",
+              "description": "On paper and with the setting on, the dotted and striped zones return behind the line. On a normal screen they stay away. Cost: the removed pattern code comes back, plus a test."
+            }
+          ]
+        },
+        {
+          "question": "#4060 lets people pick a period on the HbA1c chart. Today the chart always shows every year with data. The pull request also opens on All, and forgets the choice when you leave the page. Example: with four years of data, somebody who only follows the last 3 months must select \"3 months\" on every visit. What should the chart open on?",
+          "header": "Start view",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "All, every time (Recommended)",
+              "description": "Same first view as today, and the guide text \"all years at once\" stays true for the start. Nothing to build."
+            },
+            {
+              "label": "The last 1 year",
+              "description": "Recent changes are easier to see at first glance; older years are one click away. Cost: a small change and a new guide text. A printout made without a click then covers 1 year."
+            },
+            {
+              "label": "The last choice",
+              "description": "The page opens on the period this browser used last. Cost: a stored setting, and two people can see or print different periods of the same data."
+            }
+          ]
+        },
+        {
+          "question": "#4060 changes a chart that the documentation explains. Today the guide page says \"The shaded zones behind the line show these ranges\", and its video shows the purple line. The pull request changes neither, so both would describe a chart that no longer exists. The text is a few lines. The video must be rendered again and checked by eye. What must be ready before the pull request counts as done?",
+          "header": "Guide, video",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Text now, video later (Recommended)",
+              "description": "The guide text is correct on the day of the change. For a while the video still shows the old chart; a follow-up issue tracks it."
+            },
+            {
+              "label": "Text and video together",
+              "description": "The guide never shows the old chart. Cost: the merge waits for a new render, and every later design change needs another one."
+            },
+            {
+              "label": "Both later",
+              "description": "The pull request merges soonest. Until the follow-up, readers look for shaded zones that are not there."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 3080,
+      "title": "feat(year-overview): color range apart from the focus window, one color row",
+      "why_first": "It merges cleanly and its bot findings are fixed; it waits for your review and for three choices about saved colors, faded days and one button.",
+      "today": "On the Year overview, two handles set a focus window and days outside it fade (ColorFocusRange.svelte, metric-color-focus.ts). For doses, carbs and time in range the same two handles also stretch the colors. Example: total daily dose, biggest day 60 U, window 20 to 50 U: 20 U gets the palest color and 50 U the full one, where 60 U had it before. Average glucose always spreads its colors over 40 to 350 mg/dL. All colors are worked out in the browser; issue #1404 is about the default glucose limits and leaves the colors people pick themselves to #3079.",
+      "blocks": [
+        3079
+      ],
+      "questions": [
+        {
+          "question": "#3080 gives the Year overview a color range apart from the focus window. Today, moving the window for total daily dose to 20 to 50 U both fades the other days and recolors the rest. In the pull request the window only fades, and separate dots set the colors. Average glucose, today spread over 40 to 350 mg/dL, can then also be narrowed, for example to 70 to 180, as issue #3079 asks. It merges cleanly; only a bot reviewed it. What should happen to it?",
+          "header": "Outcome",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Finish it (Recommended)",
+              "description": "People get the separate color range and the single row of controls that #3079 describes. Cost: your own review and building the answers below."
+            },
+            {
+              "label": "Without the glucose range",
+              "description": "Only doses, carbs and time in range get a color range; the default glucose colors keep the same span for everybody. Cost: remove that part and its tests; #3079 is solved only in part."
+            },
+            {
+              "label": "Hand back to author",
+              "description": "You post your answers below and the author builds them. No work for you now; the report stays as it is until then."
+            },
+            {
+              "label": "Close it and #3079",
+              "description": "One pair of handles keeps doing both jobs. Nothing to maintain, and glucose colors stay fixed at 40 to 350 mg/dL."
+            }
+          ]
+        },
+        {
+          "question": "#3080 changes how a colored point blends for average glucose. Say somebody saved one black point at 166 mg/dL. Today only days near it, about 154 to 196, turn dark; 120 stays green and 200 orange. In the pull request black blends straight to both ends: 200 turns almost black, and in the light theme, where the low end is black too, 120 turns black. This also hits points saved before the update, although #3079 asks that saved settings look the same. What should happen to them?",
+          "header": "Saved colors",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "New blend for everyone (Recommended)",
+              "description": "One rule for all, and the straight blend that #3079 asks for. People with a colored glucose point see their year change once; new colors or Reset fix it. Cost: correct the pull request text and add a release note."
+            },
+            {
+              "label": "Old blend until edited",
+              "description": "Saved reports look the same until the person changes a color. Cost: a stored mark, two ways of blending to keep and test, and a sudden change at the first edit."
+            },
+            {
+              "label": "Keep today's blend",
+              "description": "Nobody's colors change. The original colors still show between the picked ones, which #3079 complains about; the rest of the pull request still goes in."
+            }
+          ]
+        },
+        {
+          "question": "#3080 keeps one habit of the focus window for doses and carbs. Say 2026 is loaded and its biggest day is 60 U. Somebody moves only the lower handle to 20 U, to fade small days. Today and in the pull request, the page saves 20 to 60 U, although the upper handle was never touched. Scroll down to 2025 with a day of 90 U: it lies above 60, so it fades almost completely, like the small days. What should an upper handle left at the far end mean?",
+          "header": "Bigger days",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "No upper limit (Recommended)",
+              "description": "The 90 U day stays visible, in the same full color as 60 U. Cost: the saved window needs an open end, in the page and on the server, plus a test. Windows saved earlier keep their number."
+            },
+            {
+              "label": "The number at that moment",
+              "description": "As today. The 90 U day fades until the person moves the upper handle or selects Reset. Nothing to build."
+            },
+            {
+              "label": "No limit, colors follow too",
+              "description": "The 90 U day stays visible and gets the full color, and 60 U becomes paler once 2025 loads. Cost: as the first choice, and the color range needs an open end too."
+            }
+          ]
+        },
+        {
+          "question": "#3080 removes the \"Swap colors\" button from the Year overview. Today it exists for every measure except average glucose: one click makes the low end strong and the high end pale, for example so that days with little time in range stand out. The pull request removes it to fit all controls in one row; people would pick both end colors by hand and match the shades by eye. What should happen to the button?",
+          "header": "Swap colors",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Keep the button (Recommended)",
+              "description": "One click still turns the scale around. Cost: one more control in the row, which can wrap on a phone, and the guide step and its test come back."
+            },
+            {
+              "label": "Remove it",
+              "description": "As the pull request does. A calmer row. Scales that people already swapped stay swapped, but turning one around takes two color picks."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "left_out": []
+}
