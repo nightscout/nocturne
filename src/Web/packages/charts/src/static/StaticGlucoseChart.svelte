@@ -124,8 +124,8 @@
       const x0 = xScale(new Date(point.timestamp ?? 0));
       const x1 = xScale(new Date(until));
       for (const { from, to, fillColor } of basalLayers(point)) {
-        const top = (from / maxRate) * (lane - 4);
-        const bottom = (to / maxRate) * (lane - 4);
+        const top = Math.min(from / maxRate, 1) * (lane - 4);
+        const bottom = Math.min(to / maxRate, 1) * (lane - 4);
         steps.push({
           path: `M${x0},${top} L${x1},${top} L${x1},${bottom} L${x0},${bottom} Z`,
           fill: paint(theme, fillColor),

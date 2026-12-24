@@ -1,3 +1,4 @@
+using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Treatments;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -43,6 +44,28 @@ public class BasalSeriesBuilderTests
 
         result.Should().NotBeEmpty();
         result.Should().AllSatisfy(p => p.Rate.Should().BeApproximately(1.7, 0.001));
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(59, true)]
+    [InlineData(60, false)]
+    [InlineData(null, false)]
+    public async Task BuildAsync_MarksTheRateOfARecordShorterThanAMinute(int? seconds, bool momentary)
+    {
+        var temp = new TempBasal
+        {
+            StartTimestamp = (TestMills + 60_000).ToUtcDateTime(),
+            EndTimestamp = seconds is { } length ? (TestMills + 60_000 + length * 1000).ToUtcDateTime() : null,
+            Rate = 1080,
+        };
+        var builder = new BasalSeriesBuilder(FlatSchedule(1.0).Object, NullLogger<BasalSeriesBuilder>.Instance);
+        var clipped = StatisticsService.ClipOverlappingTempBasals([temp], PumpSuspensions.None, TestMills + 80_000);
+
+        var result = await builder.BuildAsync(clipped, TestMills, TestMills + 600_000, [], CancellationToken.None);
+
+        result.Single(p => p.Rate == 1080).IsMomentary.Should().Be(momentary);
+        result.Where(p => p.Rate != 1080).Should().OnlyContain(p => !p.IsMomentary);
     }
 
     [Fact]

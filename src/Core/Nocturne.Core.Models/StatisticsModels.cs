@@ -2107,7 +2107,7 @@ public class BasalStats
     public double MinRate { get; set; }
 
     /// <summary>
-    /// Maximum basal rate in U/hr
+    /// Maximum basal rate in U/hr, a momentary one (<see cref="TempBasal.IsMomentary"/>) only when no other is above zero
     /// </summary>
     public double MaxRate { get; set; }
 

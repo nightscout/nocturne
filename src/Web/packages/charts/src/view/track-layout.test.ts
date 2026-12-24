@@ -34,6 +34,16 @@ describe("computeTrackLayout IOB track", () => {
   });
 });
 
+describe("computeTrackLayout basal track", () => {
+  it("cuts a rate above the axis at the edge of the lane", () => {
+    const layout = computeTrackLayout(300, 400, 1, 2, { basal: true }, noSwimLanes, 0);
+    const basal = layout.basal!;
+
+    expect(basal.scale(1080)).toBeCloseTo(layout.pixelToGlucoseDomain(basal.bottom));
+    expect(basal.scale(0.55)).toBeCloseTo(layout.pixelToGlucoseDomain(basal.bottom / 2));
+  });
+});
+
 describe("computeTrackLayout with a limit the server has not sent", () => {
   const visible = { basal: true, iob: true, cob: true };
 
@@ -261,6 +271,10 @@ describe("computeNightscoutTrackLayout", () => {
     expect(basal.bottom).toBe(100);
     expect(basal.zero).toBe(layout.pixelToGlucoseDomain(0));
     expect(basal.scale(2.2)).toBeCloseTo(layout.pixelToGlucoseDomain(100));
+  });
+
+  it("cuts a rate above the axis at the edge of the lane", () => {
+    expect(layout.basal!.scale(1080)).toBeCloseTo(layout.pixelToGlucoseDomain(100));
   });
 
   it("has no IOB/COB track or swim lanes", () => {

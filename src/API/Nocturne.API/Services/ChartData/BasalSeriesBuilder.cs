@@ -72,7 +72,9 @@ internal sealed class BasalSeriesBuilder(
                 continue;
             }
 
-            series.Add(PointOf(tbStart, delivered, scheduled.Under(tb, tbStart), tb.Origin.ToDeliveryOrigin()));
+            var point = PointOf(tbStart, delivered, scheduled.Under(tb, tbStart), tb.Origin.ToDeliveryOrigin());
+            point.IsMomentary = tb.IsMomentary;
+            series.Add(point);
 
             currentTime = tbEnd;
         }

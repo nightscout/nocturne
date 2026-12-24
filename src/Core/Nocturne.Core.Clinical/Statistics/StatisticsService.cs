@@ -3082,12 +3082,15 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             }
         }
 
+        var heldRates = ConcurrentRates([.. tempBasalList.Where(tb => !tb.IsMomentary)], injectionPieces).Select(s => s.Rate);
+        var maxRate = heldRates.DefaultIfEmpty().Max() is > 0 and var held ? held : allRates.DefaultIfEmpty().Max();
+
         var basalStats = new BasalStats
         {
             Count = distinct.Of(recordedTempBasals).Count + injectionPieces.Count,
             AvgRate = totalDurationMs > 0 ? ScaledRounding.Round(rateTimeMs / totalDurationMs, 2) : 0,
             MinRate = allRates.Count > 0 ? ScaledRounding.Round(allRates.Min(), 2) : 0,
-            MaxRate = allRates.Count > 0 ? ScaledRounding.Round(allRates.Max(), 2) : 0,
+            MaxRate = ScaledRounding.Round(maxRate, 2),
             TotalDelivered = ScaledRounding.Round(totalDelivered, 2),
             TotalDeliveredPerDay = ScaledRounding.Round(totalDelivered / dayCount, 2),
         };

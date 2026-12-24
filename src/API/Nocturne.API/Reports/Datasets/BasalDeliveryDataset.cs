@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Serialization;
+using Nocturne.API.Services.ChartData;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -135,7 +136,7 @@ internal sealed class BasalDeliveryDataset : ReportDataset<BasalDeliveryParamete
         var facts = new List<ReportFact>
         {
             ReportFacts.Figure("Lowest delivered", rates.Min(), "U/h", "0.##").Of("delivered"),
-            ReportFacts.Figure("Highest delivered", rates.Max(), "U/h", "0.##").Of("delivered"),
+            ReportFacts.Figure("Highest delivered", BasalAxis.HighestDelivered(series)!.Value, "U/h", "0.##").Of("delivered"),
         };
         var scheduled = series.Where(p => p.ScheduledRate is not null).Select(p => p.ScheduledRate!.Value).ToList();
         if (therapy && scheduled.Count > 0)
@@ -167,7 +168,7 @@ internal sealed class BasalDeliveryDataset : ReportDataset<BasalDeliveryParamete
         else
         {
             var rates = series.Select(p => p.Rate).OfType<double>().ToList();
-            lines.Add($"Rate changes: {rates.Count}. Delivered rate from {N(rates.Min())} to {N(rates.Max())} U/h.");
+            lines.Add($"Rate changes: {rates.Count}. Delivered rate from {N(rates.Min())} to {N(BasalAxis.HighestDelivered(series)!.Value)} U/h.");
             var scheduled = series.Where(p => p.ScheduledRate is not null).Select(p => p.ScheduledRate!.Value).ToList();
             if (therapy && scheduled.Count > 0)
             {
