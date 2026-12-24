@@ -107,10 +107,10 @@ export function setupHubItems(): Record<SetupHubItemKey, SetupHubItemView> {
       title: "About",
       description: (voice) =>
         voice.kind === "self"
-          ? "Add your diabetes type and diagnosis date for your reports."
+          ? "Add your name, date of birth and sex for your reports."
           : voice.kind === "named"
-            ? `Add ${voice.name}'s diabetes type and diagnosis date for their reports.`
-            : "Add the diabetes type and diagnosis date for reports.",
+            ? `Add ${voice.name}'s name, date of birth and sex for their reports.`
+            : "Add a name, date of birth and sex for reports.",
     },
     [SetupHubItemKey.TherapySettingsIncomplete]: {
       slug: "therapy-settings-incomplete",
