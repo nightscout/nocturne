@@ -13,33 +13,33 @@ namespace Nocturne.Aspire.Host.Tests.Publishing;
 [Trait("Category", "Guard")]
 public partial class TestRunHangLimitTests
 {
-    [GeneratedRegex(@"^\s*(run:\s*)?dotnet test\b", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^[^#]*\bdotnet test\s", RegexOptions.CultureInvariant)]
     private static partial Regex TestRun();
 
-    [GeneratedRegex(@"^  DOTNET_TEST_HANG: --blame-hang-timeout (?<minutes>\d+)m\b", RegexOptions.CultureInvariant | RegexOptions.Multiline)]
+    [GeneratedRegex(@"^  DOTNET_TEST_HANG: --blame-hang-timeout (?<minutes>\d+)m\b", RegexOptions.CultureInvariant)]
     private static partial Regex Limit();
 
     [Fact]
-    public void EveryTestRunOfTheWorkflowsStopsWhenItHangs()
+    public void EveryTestRunOfTheWorkflowsStopsBeforeItsJobDoesWhenItHangs()
     {
-        var runs = RepoTree.EnumerateFiles(Path.Combine(RepoTree.Root, ".github"), "*.yml")
-            .SelectMany(file => File.ReadAllLines(file)
-                .Select((text, index) => (Text: text, Place: $"{Path.GetFileName(file)}:{index + 1}")))
-            .Where(line => TestRun().IsMatch(line.Text))
+        var workflows = RepoTree.EnumerateFiles(Path.Combine(RepoTree.Root, ".github"), "*.yml")
+            .Select(file => (Name: Path.GetFileName(file), Lines: File.ReadAllLines(file)))
+            .Select(file => (file.Name, file.Lines, Runs: file.Lines.Index().Where(line => TestRun().IsMatch(line.Item)).ToList()))
+            .Where(file => file.Runs.Count > 0)
             .ToList();
 
-        runs.Should().NotBeEmpty();
-        runs.Where(run => !run.Text.Contains(" $DOTNET_TEST_HANG ")).Select(run => run.Place).Should().BeEmpty();
-    }
-
-    [Fact]
-    public void TheLimitIsShorterThanAnyJobThatTests()
-    {
-        var workflow = File.ReadAllText(Path.Combine(RepoTree.Root, ".github/workflows/tests.yml"));
-
-        var limit = Limit().Match(workflow);
-
-        limit.Success.Should().BeTrue();
-        int.Parse(limit.Groups["minutes"].Value).Should().BeInRange(1, 5, "the shortest of those jobs ends after 10 minutes");
+        workflows.Should().NotBeEmpty();
+        workflows.SelectMany(file => file.Runs
+                .Where(run => !run.Item.Contains(" $DOTNET_TEST_HANG "))
+                .Select(run => $"{file.Name}:{run.Index + 1}"))
+            .Should().BeEmpty();
+        foreach (var file in workflows)
+        {
+            var limits = file.Lines.Select(line => Limit().Match(line)).Where(match => match.Success).ToList();
+            limits.Should().ContainSingle($"{file.Name} sets the variable its test runs pass");
+            int.Parse(limits[0].Groups["minutes"].Value).Should()
+                .BeInRange(1, 9, "the shortest job that tests ends after 10 minutes")
+                .And.BeGreaterThan((int)ContainerStart.Limit.TotalMinutes, "a container that does not start is named first");
+        }
     }
 }

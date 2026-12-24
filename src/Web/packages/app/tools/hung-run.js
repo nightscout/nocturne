@@ -70,6 +70,7 @@ export function hungRun({
   }
 
   async function fail() {
+    watchPages();
     const named = (states) => [...files].filter(([, state]) => states(state));
     const started = named((state) => state !== undefined);
     const lines = (started.length > 0 ? started : named(() => true)).map(

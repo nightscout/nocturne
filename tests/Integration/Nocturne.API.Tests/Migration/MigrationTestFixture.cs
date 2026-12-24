@@ -4,6 +4,7 @@ using MongoDB.Bson;
 using MongoDB.Bson.IO;
 using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
+using Nocturne.Tests.Shared.Infrastructure;
 using Testcontainers.MongoDb;
 using Xunit;
 
@@ -92,7 +93,7 @@ public class MigrationTestFixture : IAsyncLifetime
         var started = false;
         try
         {
-            await container.StartAsync();
+            await ContainerStart.WithinLimitAsync("The MongoDB container of the migration tests", container.StartAsync);
             started = true;
             return container;
         }

@@ -1,5 +1,10 @@
+import { spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import browserConfig from "../vitest.browser.config.ts?raw";
 import { hungRun, QUIET_LIMIT_MS } from "./hung-run.js";
 
 const file = (name) => ({ moduleId: `/app/src/${name}` });
@@ -19,7 +24,7 @@ function start({ pages = [], watch = false } = {}) {
   hungRun({ log, exit }).configureVitest({
     vitest: { config: { root: "/app", reporters, watch }, projects: [{ browser: { provider } }] },
   });
-  return { reporter: reporters[0], exit, said: () => log.mock.calls.flat().join("\n") };
+  return { reporter: reporters[0], provider, exit, said: () => log.mock.calls.flat().join("\n") };
 }
 
 const quiet = (ms = QUIET_LIMIT_MS + 10_000) => vi.advanceTimersByTimeAsync(ms);
@@ -106,5 +111,46 @@ describe("a browser run that reports nothing", () => {
     expect(said()).toContain("GET /open");
     expect(said()).not.toMatch(/answered|refused/);
     expect(said()).toContain("the page is frozen");
+  });
+});
+
+it("sees a page that opened after the last report", async () => {
+  vi.useFakeTimers();
+  const { reporter, provider, said } = start();
+  reporter.onTestRunStart([file("a")]);
+  provider.pages.set("late", fakePage({ frozen: true }));
+  await quiet();
+  vi.useRealTimers();
+
+  expect(said()).toContain("the page is frozen");
+});
+
+describe("in Vitest itself", () => {
+  const app = fileURLToPath(new URL("..", import.meta.url));
+
+  it("stops a run whose file never loads, whatever reporter was asked for", () => {
+    const vitest = join(
+      createRequire(import.meta.url).resolve("vitest/package.json"),
+      "..",
+      "vitest.mjs"
+    );
+    const args = [
+      "--run",
+      "--reporter=dot",
+      "--config",
+      "tools/fixtures/hung-run/vitest.config.js",
+    ];
+    const run = spawnSync(process.execPath, [vitest, ...args], {
+      cwd: app,
+      encoding: "utf8",
+      timeout: 25_000,
+    });
+
+    expect(run.stderr).toContain("never-loads.fixture.js: loading the file");
+    expect(run.status).toBe(1);
+  }, 30_000);
+
+  it("guards the browser suite", () => {
+    expect(browserConfig).toMatch(/^ {4}hungRun\(\),$/m);
   });
 });
