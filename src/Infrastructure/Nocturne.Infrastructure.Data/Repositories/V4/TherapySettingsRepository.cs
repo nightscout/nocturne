@@ -453,7 +453,7 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
                     await ctx.Database.ExecuteSqlAsync(
                         $"""
                         SELECT 1 FROM therapy_settings
-                         WHERE tenant_id = {ctx.TenantId} AND deleted_at IS NULL AND (is_default OR id = {id})
+                         WHERE tenant_id = {ctx.TenantId} AND (is_default OR id = {id})
                          FOR UPDATE
                         """, token);
                 var affected = await ctx
