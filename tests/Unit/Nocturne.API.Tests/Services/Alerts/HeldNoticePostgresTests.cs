@@ -569,7 +569,7 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
         await Process(tenant, rule, delivery).Notice.CheckAsync(rules, CancellationToken.None);
         await Process(tenant, rule, delivery).Notice.CheckAsync(rules, CancellationToken.None);
 
-        delivery.Invocations.Select(i => (AlertPayloadKind?)((AlertPayload)i.Arguments[2]).Kind)
+        delivery.Invocations.Select(i => (AlertPayloadKind?)((AlertPayload)i.Arguments[2]!).Kind)
             .Should().Equal(sent is null ? [] : new[] { sent });
     }
 
