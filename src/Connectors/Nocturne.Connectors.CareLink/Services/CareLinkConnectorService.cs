@@ -603,7 +603,7 @@ public class CareLinkConnectorService
             var monitorResponse = await AuthenticatedGetAsync(
                 $"https://{host}{CareLinkConstants.Endpoints.MonitorData}", ct);
             if (monitorResponse.IsSuccessStatusCode)
-                return await DeserializeResponseAsync<CareLinkData>(monitorResponse, ct);
+                return await ReadDataAsync(monitorResponse, ct);
 
             NoteEndpointFailure(ConnectorFaults.ReasonOf(monitorResponse.StatusCode));
         }
@@ -627,6 +627,30 @@ public class CareLinkConnectorService
         if (cause is not null && RequestFailure == ConnectorSyncReason.FetchFailed)
             NoteRequestFailure(cause);
     }
+
+    /// <summary>
+    ///     Reads a data payload without the null elements of its arrays, so <see cref="HasReadings"/> and the
+    ///     mappers see records only.
+    /// </summary>
+    private async Task<CareLinkData?> ReadDataAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        var data = await DeserializeResponseAsync<CareLinkData>(response, ct);
+        if (data is null)
+            return null;
+
+        data.Sgs = NonNull(data.Sgs, "sensor glucose");
+        data.Markers = NonNull(data.Markers, "marker");
+        if (data.NotificationHistory is { } history)
+        {
+            history.ActiveNotifications = NonNull(history.ActiveNotifications, "active notification");
+            history.ClearedNotifications = NonNull(history.ClearedNotifications, "cleared notification");
+        }
+
+        return data;
+    }
+
+    private List<T> NonNull<T>(List<T>? records, string recordType) where T : class =>
+        [.. ConnectorFaults.NonNullRecords(records, _logger, ConnectorSource, recordType)];
 
     private static bool HasReadings(CareLinkData? data) =>
         data?.Sgs?.Count > 0 || data?.LastSG != null;
@@ -675,7 +699,7 @@ public class CareLinkConnectorService
                 return null;
             }
 
-            return await DeserializeResponseAsync<CareLinkData>(response, ct);
+            return await ReadDataAsync(response, ct);
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
         {
@@ -703,7 +727,7 @@ public class CareLinkConnectorService
                 return null;
             }
 
-            return await DeserializeResponseAsync<CareLinkData>(response, ct);
+            return await ReadDataAsync(response, ct);
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
         {
@@ -741,7 +765,7 @@ public class CareLinkConnectorService
                 if (response.IsSuccessStatusCode)
                 {
                     _cachedBleVersion = version;
-                    return await DeserializeResponseAsync<CareLinkData>(response, ct);
+                    return await ReadDataAsync(response, ct);
                 }
 
                 NoteEndpointFailure(ConnectorFaults.ReasonOf(response.StatusCode));
@@ -779,8 +803,9 @@ public class CareLinkConnectorService
                 return null;
             }
 
-            var patients = await DeserializeResponseAsync<List<CareLinkPatientLink>>(response, ct);
-            if (patients == null || patients.Count == 0)
+            var patients = NonNull(
+                await DeserializeResponseAsync<List<CareLinkPatientLink>>(response, ct), "linked patient");
+            if (patients.Count == 0)
             {
                 _logger.LogWarning("[{ConnectorSource}] No linked patients found", ConnectorSource);
                 return null;
