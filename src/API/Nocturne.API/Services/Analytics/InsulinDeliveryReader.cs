@@ -237,6 +237,16 @@ public sealed class InsulinDeliveryReader(
             : BasalScheduleAccess.From(async ct =>
                 await ReadBasalScheduleAsync(StatisticsService.TempBasalReadStart(startUtc), endUtc, ct));
 
+    /// <summary>
+    /// <paramref name="boluses"/> with what each has given by now (<see cref="BolusDelivery.GivenBy"/>), which is what
+    /// a total counts of an extended bolus that still runs, as it does of a temp basal.
+    /// </summary>
+    public List<Bolus> GivenSoFar(IEnumerable<Bolus> boluses)
+    {
+        var now = timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
+        return [.. boluses.Select(b => BolusDelivery.GivenBy(b, now))];
+    }
+
     private long UntilMills(DateTime endUtc) => StatisticsService.UntilMills(endUtc, timeProvider.GetUtcNow());
 
     /// <summary>Reads the profile's basal schedule over the window, as <see cref="IBasalSegmentService"/> gives it.</summary>
@@ -351,8 +361,8 @@ public sealed class InsulinDeliveryReader(
 
         var (basal, algorithmBoluses) = await basalTask;
         return new InsulinRecords(
-            (await manualTask).ToList(),
-            [.. algorithmBoluses.Where(b => b.Timestamp >= from)],
+            GivenSoFar(await manualTask),
+            GivenSoFar(algorithmBoluses.Where(b => b.Timestamp >= from)),
             basal);
     }
 

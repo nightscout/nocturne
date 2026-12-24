@@ -218,6 +218,11 @@ public class TimeSeriesPoint
 
     /// <summary>Null while the value is unknown, which the chart draws as a gap.</summary>
     public double? Value { get; set; }
+
+    /// <summary>
+    /// As <see cref="IobResult.ExtendedBolusCountedWhole"/>; false for carbs, and for insulin a device reported.
+    /// </summary>
+    public bool ExtendedBolusCountedWhole { get; set; }
 }
 
 /// <summary>

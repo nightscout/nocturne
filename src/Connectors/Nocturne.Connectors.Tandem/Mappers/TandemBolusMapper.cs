@@ -40,7 +40,7 @@ public enum BolusPart
 
 /// <summary>
 /// Reassembles Tandem's multi-message bolus events (request messages 1–3, completion, and the
-/// extended <c>BOLEX</c> completion) into <see cref="Bolus"/>, <see cref="CarbIntake"/> and
+/// extended <c>BOLEX</c> activation and completion) into <see cref="Bolus"/>, <see cref="CarbIntake"/> and
 /// <see cref="BolusCalculation"/> records, keyed by the pump's bolus id. Mirrors
 /// <c>tconnectsync</c>'s <c>process_bolus.py</c>.
 /// </summary>
@@ -96,13 +96,14 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
             group.TryGetValue(FirstRequest, out var msg1);
             group.TryGetValue("LID_BOLUS_REQUESTED_MSG2", out var msg2);
             group.TryGetValue("LID_BOLUS_REQUESTED_MSG3", out var msg3);
+            group.TryGetValue("LID_BOLEX_ACTIVATED", out var bolexStart);
             group.TryGetValue("LID_BOLEX_COMPLETED", out var bolex);
 
             var (timestamp, utcOffset) = _clock.Resolve(completed);
             var correlationId = LegacyIds.GroupOf("bolus", bolusKey);
 
             // Record every contributing event's sequence number for provenance, as process_bolus.py does.
-            var seqNums = string.Join(",", new[] { completed, msg1, msg2, msg3, bolex }
+            var seqNums = string.Join(",", new[] { completed, msg1, msg2, msg3, bolexStart, bolex }
                 .Where(e => e != null)
                 .Select(e => e!.SeqNum.ToString()));
 
@@ -114,12 +115,19 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
             // The extended (BOLEX) completion carries the extended portion's own delivered and
             // requested amounts; both totals must include it so a combo bolus whose extended
             // portion was aborted early still shows programmed vs delivered consistently.
-            var delivered = KnownTotal(Amount(completed, "InsulinDelivered"), Amount(bolex, "InsulinDelivered"));
+            var immediate = Amount(completed, "InsulinDelivered");
+            var delivered = KnownTotal(immediate, Amount(bolex, "InsulinDelivered"));
 
-            // Null while any part has no requested amount, also an extended one that still runs: the rest alone
-            // would read as a bolus that is complete.
+            // Until its end is read, the extended part is stored as it was programmed: a reader counts what that
+            // gives by now, so insulin on board and the totals grow as it runs, and the end replaces it.
+            var running = bolex is null && immediate is not null && duration > 0
+                && duration <= Bolus.MaxExtendedDuration.TotalMinutes
+                    ? Amount(bolexStart, "BolexSize")
+                    : null;
+
+            // Null while any part has no requested amount: the rest alone would read as a bolus that is complete.
             var requested = Amount(completed, "InsulinRequested")
-                + (isExtended ? Amount(bolex, "InsulinRequested") : 0);
+                + (isExtended ? running ?? Amount(bolex, "InsulinRequested") : 0);
             var isAutomatic = options is "Automatic Bolus" or "Eating Soon Automatic Bolus";
 
             var bolusType = isExtended ? (standardPercent > 0 ? BolusType.Dual : BolusType.Square) : BolusType.Normal;
@@ -138,18 +146,18 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
                     CorrelationId = correlationId,
                     SyncIdentifier = LegacyIds.Of("bolus", bolusKey),
                     LegacyId = LegacyIds.Of("bolus", bolusKey),
-                    Insulin = TandemMapHelpers.Round2(insulin),
+                    Insulin = TandemMapHelpers.Round2(insulin + (running ?? 0)),
                     Programmed = Rounded(requested),
-                    Delivered = TandemMapHelpers.Round2(insulin),
+                    Delivered = running is null ? TandemMapHelpers.Round2(insulin) : null,
                     BolusType = bolusType,
                     Automatic = isAutomatic,
                     Kind = isAutomatic ? BolusKind.Algorithm : BolusKind.Manual,
                     Duration = Bolus.RanFor(
                         duration > 0 ? duration : null, Amount(bolex, "InsulinDelivered"), Amount(bolex, "InsulinRequested")),
-                    // Left out while the extended part runs: the pump has not said what that part gave, and an
-                    // immediate part equal to the whole would read as a bolus that is complete.
-                    ImmediateInsulin = bolusType is BolusType.Dual && Amount(bolex, "InsulinDelivered") is not null
-                        ? Rounded(Amount(completed, "InsulinDelivered"))
+                    // Left out while neither the size of the extended part nor what it gave is known: an immediate
+                    // part equal to the whole would read as a bolus that is complete.
+                    ImmediateInsulin = bolusType is BolusType.Dual && (running ?? Amount(bolex, "InsulinDelivered")) is not null
+                        ? Rounded(immediate)
                         : null,
                     PumpRecordId = seqNums,
                     AdditionalProperties = BuildNotes(options, msg2),

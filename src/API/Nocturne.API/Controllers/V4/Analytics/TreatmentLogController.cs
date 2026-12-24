@@ -31,7 +31,8 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 [ClientPropertyName("treatmentLog")]
 public class TreatmentLogController(
     TreatmentRecordsReader reader,
-    IStatisticsService statisticsService) : ControllerBase
+    IStatisticsService statisticsService,
+    InsulinDeliveryReader insulinDelivery) : ControllerBase
 {
     /// <summary>Records read per kind: <see cref="TreatmentRecordsReader.RecordLimit"/>.</summary>
     public const int RecordLimit = TreatmentRecordsReader.RecordLimit;
@@ -100,7 +101,7 @@ public class TreatmentLogController(
         {
             Counts = TreatmentLogFilter.Count(records),
             TreatmentSummary = records.Boluses.Count > 0 || records.CarbIntakes.Count > 0
-                ? statisticsService.CalculateTreatmentSummary(records.Boluses, records.CarbIntakes, dayCount: dayCount)
+                ? statisticsService.CalculateTreatmentSummary(insulinDelivery.GivenSoFar(records.Boluses), records.CarbIntakes, dayCount: dayCount)
                 : null,
         });
     }

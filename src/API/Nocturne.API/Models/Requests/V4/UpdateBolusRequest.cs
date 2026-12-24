@@ -70,6 +70,12 @@ public class UpdateBolusRequest : IV4RecordHeader
     public double? Duration { get; set; }
 
     /// <summary>
+    /// For a stored dual bolus, the units of <see cref="Insulin"/> given at once; the rest is given evenly over
+    /// <see cref="Duration"/>. When omitted, the stored value is kept. Not read for any other bolus.
+    /// </summary>
+    public double? ImmediateInsulin { get; set; }
+
+    /// <summary>
     /// Type or brand of insulin used (e.g. "Humalog", "NovoRapid").
     /// </summary>
     public string? InsulinType { get; set; }
