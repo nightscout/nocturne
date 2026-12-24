@@ -428,31 +428,79 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
     {
         await using var lease = await OpenAsync(cancellationToken);
         var db = lease.Context;
-        var at = completedAt ?? _time.GetUtcNow().UtcDateTime;
+        var end = new RunEnd(completedAt ?? _time.GetUtcNow().UtcDateTime, reason, completionNotes, completeTreatmentId);
 
         // Lifted so a clamped member can complete a run at a time before the window. It targets only
         // running instances, which the clamp shows (see ShareDataCategories.HiddenSpanEndColumns), and
         // reads back only the one it completed.
-        var completed = await db.WriteWithHistoryClampLiftedAsync(
-            async token =>
-            {
-                var updated = await db
-                    .TrackerInstances.Where(i => i.Id == instanceId && i.CompletedAt == null)
-                    .ExecuteUpdateAsync(
-                        s => s
-                            .SetProperty(i => i.CompletedAt, at)
-                            .SetProperty(i => i.CompletionReason, reason)
-                            .SetProperty(i => i.CompletionNotes, completionNotes)
-                            .SetProperty(i => i.CompleteTreatmentId, completeTreatmentId),
-                        token
-                    );
-
-                return updated == 0 ? null : await InstanceByIdAsync(db, instanceId, token);
-            },
-            cancellationToken);
+        var completed = await db.ExecuteInTransactionJudgedByCommitAsync(
+            transaction => db.WriteWithHistoryClampLiftedAsync(
+                async token =>
+                    await db.TrackerInstances.FirstOrDefaultAsync(i => i.Id == instanceId && i.CompletedAt == null, token) is { } run
+                    && await SetEndAsync(db, run, end, token)
+                        ? await InstanceByIdAsync(db, instanceId, token)
+                        : null,
+                transaction),
+            standsWithoutCheck: attempt => attempt is null,
+            ct: cancellationToken);
         if (completed is not null)
             await lease.WroteAsync(_changes, typeof(TrackerInstance));
         return completed;
+    }
+
+    /// <summary>How a run ended; <see cref="None"/> for a running one.</summary>
+    private sealed record RunEnd(DateTime? At, CompletionReason? Reason, string? Notes, string? TreatmentId)
+    {
+        public static readonly RunEnd None = new(null, null, null, null);
+    }
+
+    /// <summary>
+    /// Gives the tracked <paramref name="run"/> the end <paramref name="end"/>, audited, in a statement that checks it
+    /// is still running or ended as it was read, since a person's completion or delete takes no lock.
+    /// </summary>
+    /// <returns>Whether the run was still as read.</returns>
+    private static async Task<bool> SetEndAsync(
+        NocturneDbContext db, TrackerInstanceEntity run, RunEnd end, CancellationToken ct)
+    {
+        var at = end.At is { } time ? NocturneDbContext.AtStoredPrecision(time) : (DateTime?)null;
+        var updated = await AsRead(db, run).ExecuteUpdateAsync(
+            s => s
+                .SetProperty(i => i.CompletedAt, at)
+                .SetProperty(i => i.CompletionReason, end.Reason)
+                .SetProperty(i => i.CompletionNotes, end.Notes)
+                .SetProperty(i => i.CompleteTreatmentId, end.TreatmentId),
+            ct);
+        if (updated == 0)
+        {
+            db.Entry(run).State = EntityState.Detached;
+            return false;
+        }
+
+        run.CompletedAt = at;
+        run.CompletionReason = end.Reason;
+        run.CompletionNotes = end.Notes;
+        run.CompleteTreatmentId = end.TreatmentId;
+        await db.AuditAppliedAsync(db.Entry(run), ct);
+        return true;
+    }
+
+    private static IQueryable<TrackerInstanceEntity> AsRead(NocturneDbContext db, TrackerInstanceEntity run)
+    {
+        var (id, completedAt) = (run.Id, run.CompletedAt);
+        return db.TrackerInstances.Where(i => i.Id == id && i.CompletedAt == completedAt);
+    }
+
+    /// <summary>Reopens each of <paramref name="ended"/> that is still ended as it was read.</summary>
+    private static async Task<IReadOnlyList<TrackerInstance>> ReopenAsync(
+        NocturneDbContext db, IQueryable<TrackerInstanceEntity> ended, CancellationToken ct)
+    {
+        List<Guid> reopened = [];
+        foreach (var run in await ended.ToListAsync(ct))
+            if (await SetEndAsync(db, run, RunEnd.None, ct))
+                reopened.Add(run.Id);
+        return reopened.Count == 0
+            ? []
+            : ToDomain(await Runs(db).Where(i => reopened.Contains(i.Id)).ToListAsync(ct));
     }
 
     /// <inheritdoc />
@@ -565,29 +613,19 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
         if (removed == null)
             return null;
 
-        var deleted = await db.TrackerInstances
-            .Where(i => i.Id == removed.Id && i.CompletedAt == completedAt)
-            .ExecuteDeleteAsync(cancellationToken);
-        if (deleted == 0)
+        var run = await db.TrackerInstances.FirstOrDefaultAsync(i => i.Id == removed.Id, cancellationToken);
+        if (run is null || run.CompletedAt != completedAt || await AsRead(db, run).ExecuteDeleteAsync(cancellationToken) == 0)
             return null;
+        var entry = db.Entry(run);
+        entry.State = EntityState.Deleted;
+        await db.AuditAppliedAsync(entry, cancellationToken);
 
-        var replaced = db.TrackerInstances
-            .Where(i => i.DefinitionId == definitionId && i.CompleteTreatmentId == startTreatmentId);
-        var reopenedIds = await replaced.Select(i => i.Id).ToListAsync(cancellationToken);
-        await replaced.ExecuteUpdateAsync(
-            s => s
-                .SetProperty(i => i.CompletedAt, (DateTime?)null)
-                .SetProperty(i => i.CompletionReason, (CompletionReason?)null)
-                .SetProperty(i => i.CompletionNotes, (string?)null)
-                .SetProperty(i => i.CompleteTreatmentId, (string?)null),
-            cancellationToken
-        );
-
-        var reopened = await Runs(db)
-            .Where(i => reopenedIds.Contains(i.Id))
-            .ToListAsync(cancellationToken);
+        var reopened = await ReopenAsync(
+            db,
+            db.TrackerInstances.Where(i => i.DefinitionId == definitionId && i.CompleteTreatmentId == startTreatmentId),
+            cancellationToken);
         await lease.WroteAsync(_changes, typeof(TrackerInstance));
-        return new TrackerStartRevert(TrackerMapper.ToDomain(removed), ToDomain(reopened));
+        return new TrackerStartRevert(TrackerMapper.ToDomain(removed), reopened);
     }
 
     /// <inheritdoc />
@@ -632,23 +670,10 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
             .Where(i => !db.TrackerInstances.Any(
                 later => later.DefinitionId == definitionId && later.Id != i.Id
                     && (later.StartedAt > i.StartedAt || later.CompletedAt == null)));
-        var reopenedIds = await ended.Select(i => i.Id).ToListAsync(cancellationToken);
-        if (reopenedIds.Count == 0)
-            return [];
-
-        await db.TrackerInstances.Where(i => reopenedIds.Contains(i.Id)).ExecuteUpdateAsync(
-            s => s
-                .SetProperty(i => i.CompletedAt, (DateTime?)null)
-                .SetProperty(i => i.CompletionReason, (CompletionReason?)null)
-                .SetProperty(i => i.CompletionNotes, (string?)null)
-                .SetProperty(i => i.CompleteTreatmentId, (string?)null),
-            cancellationToken
-        );
-        await lease.WroteAsync(_changes, typeof(TrackerInstance));
-
-        return ToDomain(await Runs(db)
-            .Where(i => reopenedIds.Contains(i.Id))
-            .ToListAsync(cancellationToken));
+        var reopened = await ReopenAsync(db, ended, cancellationToken);
+        if (reopened.Count > 0)
+            await lease.WroteAsync(_changes, typeof(TrackerInstance));
+        return reopened;
     }
 
     private const int SuccessionLockClass = 0x4E54_524B;

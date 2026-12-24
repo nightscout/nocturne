@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
@@ -949,6 +950,7 @@ public class CreateNotificationThresholdRequest
 public class StartTrackerInstanceRequest
 {
     [Required]
+    [JsonRequired]
     public Guid DefinitionId { get; set; }
     public string? StartNotes { get; set; }
     public string? StartTreatmentId { get; set; }
@@ -974,6 +976,7 @@ public class StartTrackerInstanceRequest
 public class ReplacedRunRequest
 {
     [Required]
+    [JsonRequired]
     public Guid InstanceId { get; set; }
 
     [Required]
@@ -986,6 +989,7 @@ public class ReplacedRunRequest
 public class CorrectTrackerInstanceRequest
 {
     [Required]
+    [JsonRequired]
     public Guid DefinitionId { get; set; }
 
     /// <summary>
@@ -1003,6 +1007,7 @@ public class CorrectTrackerInstanceRequest
 public class CompleteTrackerInstanceRequest
 {
     [Required]
+    [JsonRequired]
     public CompletionReason Reason { get; set; }
     public string? CompletionNotes { get; set; }
     public string? CompleteTreatmentId { get; set; }
@@ -1024,6 +1029,7 @@ public class CreateTrackerPresetRequest
     public string Name { get; set; } = string.Empty;
 
     [Required]
+    [JsonRequired]
     public Guid DefinitionId { get; set; }
     public string? DefaultStartNotes { get; set; }
 }
