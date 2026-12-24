@@ -1849,28 +1849,30 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     }
 
     /// <summary>
-    ///     Detects WAF challenge pages (Cloudflare, Akamai, etc.) that block server-to-server API requests.
-    ///     These return HTML instead of JSON and typically include challenge scripts.
+    ///     Whether a firewall in front of the site (a WAF such as Cloudflare's) answered an API request with a page of
+    ///     its own that blocks it or asks for a challenge.
     /// </summary>
+    /// <remarks>
+    ///     Cloudflare names itself on every answer it passes on, also on a page of the site and on its own page for a
+    ///     site that is down. It can add a script under <c>challenge-platform</c> to any of them. Those come with a 404
+    ///     or a server error, where only what a challenge alone has counts.
+    /// </remarks>
     private static bool IsWafChallengePage(HttpResponseMessage response, string body)
     {
-        // Check for Cloudflare server header
-        if (response.Headers.TryGetValues("server", out var serverValues) &&
-            serverValues.Any(v => v.Contains("cloudflare", StringComparison.OrdinalIgnoreCase)))
-        {
-            // Cloudflare returning non-JSON (challenge page) for an API request
-            var contentType = response.Content.Headers.ContentType?.MediaType ?? "";
-            if (contentType.Contains("html", StringComparison.OrdinalIgnoreCase))
-                return true;
-        }
-
-        // Check for cf-ray header (Cloudflare) with HTML body containing challenge markers
-        if (response.Headers.Contains("cf-ray") &&
-            body.Contains("challenge-platform", StringComparison.OrdinalIgnoreCase))
+        if (HeaderContains(response, "cf-mitigated", "challenge") || body.Contains("_cf_chl_", StringComparison.Ordinal))
             return true;
 
-        return false;
+        if (response.StatusCode is HttpStatusCode.NotFound or >= HttpStatusCode.InternalServerError)
+            return false;
+
+        var isHtml = response.Content.Headers.ContentType?.MediaType?.Contains("html", StringComparison.OrdinalIgnoreCase) == true;
+        return (isHtml && HeaderContains(response, "server", "cloudflare"))
+            || (response.Headers.Contains("cf-ray") && body.Contains("challenge-platform", StringComparison.OrdinalIgnoreCase));
     }
+
+    private static bool HeaderContains(HttpResponseMessage response, string name, string value) =>
+        response.Headers.TryGetValues(name, out var values)
+        && values.Any(v => v.Contains(value, StringComparison.OrdinalIgnoreCase));
 }
 
 /// <summary>

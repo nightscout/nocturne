@@ -13,7 +13,9 @@ namespace Nocturne.Core.Constants;
 /// </remarks>
 public static class NightscoutMessages
 {
-    /// <summary>The site never answered: DNS, a refused connection, dropped packets or a timeout.</summary>
+    /// <summary>
+    /// The site never answered, Nocturne or the proxy in front of it: DNS, a refused connection, dropped packets or a timeout.
+    /// </summary>
     public const string Unreachable =
         "Could not reach your Nightscout server. Check it is online and that it allows connections "
         + "from Nocturne.";
@@ -69,6 +71,8 @@ public static class NightscoutMessages
             HttpStatusCode.Unauthorized => ApiSecretRejected,
             HttpStatusCode.Forbidden => Refused,
             HttpStatusCode.NotFound when read is NightscoutRead.ImportProbe or NightscoutRead.ConnectorProbe => NotNightscout,
+            // Cloudflare's own codes for a site it got no answer from.
+            _ when (int)status is >= 521 and <= 524 or 530 => Unreachable,
             // The number is kept for whoever reads a support thread. The fix is not the tenant's
             // to make, so the sentence says what they can do instead.
             _ when (int)status is >= 500 and <= 599 =>
