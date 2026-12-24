@@ -192,6 +192,20 @@ public class AlertDeliveryServiceRelayFallbackTests
         _relay.Sends.Should().BeEmpty("a send held back never reached the relay");
     }
 
+    /// <summary>The fallback channels carry the alert at the level of the relay channel, so no higher level is reached.</summary>
+    [Fact]
+    public async Task An_opening_whose_level_0_channel_the_relay_holds_does_not_go_to_a_higher_level()
+    {
+        _relay.Health = TestRelayGate.NotReachableSince(DateTimeOffset.UtcNow.AddMinutes(-3));
+        var (instance, excursion) = await SeedAsync();
+        var levelOne = Webhook() with { FromLevel = 1 };
+
+        await Service().DispatchAsync(instance, [Discord(), levelOne], Payload(instance, excursion), CancellationToken.None);
+
+        (await DeliveriesAsync()).Should().NotContain(d => d.AlertRuleChannelId == levelOne.Id);
+        VerifyOwnerTold(Times.Once());
+    }
+
     [Fact]
     public async Task A_relay_channel_while_the_relay_delivers_goes_to_the_relay_and_nothing_falls_back()
     {
