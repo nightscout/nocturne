@@ -4,8 +4,13 @@
     <meta charset="utf-8" />
     <link rel="icon" href="%sveltekit.assets%/logos/nocturne.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <!-- Their source is in head-scripts.ts. -->
+    <!--
+      The placeholders are filled by head-scripts.ts. Zod compiles its schemas with `Function` unless
+      told not to, and even the probe for it is a violation of the content security policy. Both
+      copies of zod in the bundle read this global, which has to be set before either one loads.
+    -->
     <script nonce="%sveltekit.nonce%">
+      globalThis.__zod_globalConfig = { jitless: true };
       %nocturne.theme%
     </script>
     <script nonce="%sveltekit.nonce%">

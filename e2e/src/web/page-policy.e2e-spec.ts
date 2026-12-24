@@ -6,7 +6,7 @@ interface Violation {
   page: string;
   directive: string;
   blocked: string;
-  sample: string;
+  source: string;
 }
 
 /** Collects what the content security policy refuses, or would refuse, in every page of `context`. */
@@ -21,7 +21,7 @@ async function recordViolations(context: BrowserContext): Promise<Violation[]> {
         page: location.pathname,
         directive: event.effectiveDirective,
         blocked: event.blockedURI,
-        sample: event.sourceFile,
+        source: event.sourceFile,
       });
     });
   });
@@ -36,7 +36,7 @@ async function open(page: Page, url: string): Promise<void> {
 }
 
 test.describe("content security policy", () => {
-  test("refuses no script of the pages a member opens", async ({ page, context, seed }) => {
+  test("refuses nothing on the pages a member opens", async ({ page, context, seed }) => {
     const violations = await recordViolations(context);
     const tenant = await seed({ sampleData: true, sampleDataDays: 2 });
 
@@ -46,10 +46,10 @@ test.describe("content security policy", () => {
       await open(page, `${tenant.webUrl}${path}`);
     }
 
-    expect(violations.filter(({ directive }) => directive.startsWith("script-src"))).toEqual([]);
+    expect(violations).toEqual([]);
   });
 
-  test("refuses no script of a public share", async ({ page, context, seed }) => {
+  test("refuses nothing on a public share", async ({ page, context, seed }) => {
     const violations = await recordViolations(context);
     const tenant = await seed();
     await postEntries(tenant.api, sgvSeries({ count: 24, valueAt: () => 120 }));
@@ -57,7 +57,7 @@ test.describe("content security policy", () => {
 
     await open(page, `http://${new URL(link.url).host}/`);
 
-    expect(violations.filter(({ directive }) => directive.startsWith("script-src"))).toEqual([]);
+    expect(violations).toEqual([]);
   });
 
   test("is seen by this test when a page breaks it", async ({ page, context, seed }) => {

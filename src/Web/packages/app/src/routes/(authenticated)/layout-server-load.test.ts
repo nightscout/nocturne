@@ -44,7 +44,7 @@ type UniversalLoadEvent = Parameters<typeof universalLoad>[0];
 const BASE = "nocturne.run";
 
 /** The locals of the last request, which the load writes to. */
-let requestLocals: { prefetchInitialReads?: boolean };
+let requestLocals: Pick<App.Locals, "prefetchInitialReads" | "isShareHost">;
 
 interface Situation {
   /** The request host, classified with the real helpers to produce the layout's `tenantless`. */
