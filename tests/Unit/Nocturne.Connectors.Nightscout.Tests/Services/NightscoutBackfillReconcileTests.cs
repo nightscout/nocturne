@@ -130,6 +130,7 @@ public class NightscoutBackfillReconcileTests
     [Theory]
     [InlineData("sgv", "\"sgv\":120,\"mgdl\":100", 120)]
     [InlineData("mbg", "\"mbg\":130,\"sgv\":90,\"mgdl\":100", 130)]
+    [InlineData("MBG", "\"mbg\":130,\"sgv\":90,\"mgdl\":100", 130)]
     [InlineData("mbg", "\"mgdl\":100", 100)]
     [InlineData("sgv", "\"sgv\":0,\"mgdl\":100", 100)]
     public async Task An_entry_changed_at_the_source_is_read_with_the_value_shown_there(string type, string values, double mgdl)

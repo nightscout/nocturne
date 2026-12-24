@@ -522,9 +522,9 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
 
     /// <inheritdoc />
     public override async Task<BulkWrite<SensorGlucose>> MoveHereAsync(
-        SensorGlucose record, Guid? onto, IReadOnlyList<IRecordRetirement> from, WriteOrigin origin, CancellationToken ct = default)
+        SensorGlucose record, IReadOnlyList<IRecordRetirement> from, WriteOrigin origin, CancellationToken ct = default)
     {
-        var written = await base.MoveHereAsync(record, onto, from, origin, ct);
+        var written = await base.MoveHereAsync(record, from, origin, ct);
         await AdvanceTenantLastReadingAsync([.. written], ct);
         return written;
     }

@@ -395,8 +395,8 @@ internal class EntryService : IEntryService
     /// <inheritdoc />
     /// <returns>The updated <see cref="Entry"/>, or <see langword="null"/> if no entry with the given <paramref name="id"/> exists.</returns>
     /// <remarks>
-    /// Verifies the entry exists via the store, then writes the edit onto the stored reading
-    /// <paramref name="id"/> names, as reads resolve it, through <see cref="IEntryDecomposer.DecomposeAsync"/>.
+    /// Writes the edit through <see cref="IEntryDecomposer.EditAsync"/> onto the stored reading the store resolved
+    /// <paramref name="id"/> to.
     /// The repository chokepoint fires the real-time <c>entries</c> update.
     /// </remarks>
     public async Task<Entry?> UpdateEntryAsync(
@@ -406,9 +406,9 @@ internal class EntryService : IEntryService
     {
         if (await _store.GetForEditAsync(id, cancellationToken) is not { } existing) return null;
 
-        entry.Id = EditedId(id, existing.PrimaryId, existing.Entry.Type, entry.Type);
+        entry.Id = id;
         await UnstorableText.RefuseEditAsync(entry, UnstorableText.ReasonFor, UnstorableText.Of, _rejected);
-        await _decomposer.DecomposeAsync(entry, WriteOrigin.Live, cancellationToken);
+        await _decomposer.EditAsync(entry, existing.StoredFor(entry.Type), WriteOrigin.Live, cancellationToken);
 
         entry.Id = id;
         return entry;
@@ -418,36 +418,26 @@ internal class EntryService : IEntryService
     /// <returns>The patched <see cref="Entry"/>, or <see langword="null"/> if no entry with the given <paramref name="id"/> exists.</returns>
     /// <remarks>
     /// JSON merge-patch: overlays <paramref name="patchData"/> onto the existing entry, then writes it
-    /// through <see cref="IEntryDecomposer.DecomposeAsync"/>, as <see cref="UpdateEntryAsync"/> does. AAPS's NSClientV3 PATCHes rather than PUTs entry updates.
+    /// through <see cref="IEntryDecomposer.EditAsync"/>, as <see cref="UpdateEntryAsync"/> does. AAPS's NSClientV3 PATCHes rather than PUTs entry updates.
     /// </remarks>
     public async Task<Entry?> PatchEntryAsync(
         string id,
         JsonElement patchData,
         CancellationToken cancellationToken = default)
     {
-        if (await _store.GetForEditAsync(id, cancellationToken) is not { Entry: var existing, PrimaryId: var primaryId })
+        if (await _store.GetForEditAsync(id, cancellationToken) is not { } edited)
             return null;
 
-        var storedType = existing.Type;
+        var existing = edited.Entry;
         ApplyJsonPatch(existing, patchData, _processing);
-        existing.Id = EditedId(id, primaryId, storedType, existing.Type);
+        existing.Id = id;
         await UnstorableText.RefuseEditAsync(existing, UnstorableText.ReasonFor, UnstorableText.Of, _rejected);
 
-        await _decomposer.DecomposeAsync(existing, WriteOrigin.Live, cancellationToken);
+        await _decomposer.EditAsync(existing, edited.StoredFor(existing.Type), WriteOrigin.Live, cancellationToken);
 
         existing.Id = id;
         return existing;
     }
-
-    /// <summary>
-    /// The id the decomposer resolves an edit's stored reading by: the one the request named, unless it
-    /// names a duplicate group's identity, whose edit is written onto the group's primary. An edit that
-    /// changes the type moves the named reading alone, and leaves the group's other copies where they are.
-    /// </summary>
-    private static string EditedId(string id, Guid? primaryId, string storedType, string editedType) =>
-        primaryId is { } primary && string.Equals(storedType, editedType, StringComparison.OrdinalIgnoreCase)
-            ? primary.ToString()
-            : id;
 
     private static void ApplyJsonPatch(Entry entry, JsonElement patchData, IDocumentProcessingService processing)
     {

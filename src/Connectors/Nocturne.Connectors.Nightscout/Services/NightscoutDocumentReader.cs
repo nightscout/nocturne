@@ -132,7 +132,7 @@ public sealed class NightscoutDocumentReader<T>
     /// </summary>
     private static void TakeEditedReading(Entry entry)
     {
-        if ((entry.Type == "mbg" ? entry.Mbg : entry.Sgv) is > 0 and var shown && entry.Mgdl != 0)
+        if ((string.Equals(entry.Type, "mbg", StringComparison.OrdinalIgnoreCase) ? entry.Mbg : entry.Sgv) is > 0 and var shown && entry.Mgdl != 0)
             entry.Mgdl = shown;
     }
 }

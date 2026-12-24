@@ -45,6 +45,20 @@ public class V1EntryResendIntegrationTests : ApiIntegrationTestBase
         (await V4SgvsAsync()).Should().Equal(134d);
     }
 
+    [Theory]
+    [InlineData("SGV", "sgv")]
+    [InlineData("MBG", "mbg")]
+    [InlineData("Cal", "slope")]
+    public async Task ResendOfATypeInAnotherCase_StoresOneEntry(string type, string field)
+    {
+        for (var sent = 0; sent < 3; sent++)
+            (await PostAsync($$"""[{"type":"{{type}}","{{field}}":120,"device":"{{Device}}","date":{{Date}}}]""")).Dispose();
+
+        using var stored = JsonDocument.Parse(await AuthenticatedClient.GetStringAsync("/api/v1/entries?count=10"));
+        stored.RootElement.EnumerateArray().Should().ContainSingle()
+            .Which.GetProperty("type").GetString().Should().Be(type.ToLowerInvariant());
+    }
+
     [Fact]
     public async Task ResendOfAReadingStoredUnderAUuidId_UpdatesIt()
     {

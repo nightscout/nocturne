@@ -727,13 +727,16 @@ public class EntriesControllerTests
         VerifyInformationLogged("Refused", Times.Never());
     }
 
-    [Fact]
-    public async Task CreateEntries_EmptyTypeWithNoData_IsStillRefused()
+    [Theory]
+    [InlineData("")]
+    [InlineData("sgv")]
+    [InlineData("SGV")]
+    public async Task CreateEntries_EmptyTypeWithNoData_IsStillRefused(string type)
     {
         // Derived fields are now filled in before the refusal check, and NormalizeEntry defaults an
         // empty type to "sgv". That must not rescue an entry: HasMeaningfulData accepts a type only
         // when it is neither empty nor "sgv", so both forms have to land the same way.
-        await _controller.CreateEntries(new[] { new Entry { Type = "" } });
+        await _controller.CreateEntries(new[] { new Entry { Type = type } });
 
         _mockEntryService.Verify(
             x => x.UpsertUploadAsync(It.IsAny<IReadOnlyList<Entry>>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),

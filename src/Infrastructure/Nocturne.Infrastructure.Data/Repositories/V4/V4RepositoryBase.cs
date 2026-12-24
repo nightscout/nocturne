@@ -2330,7 +2330,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// stamped no earlier than they are: a history client that is sent both must read the reading last.
     /// </remarks>
     public virtual async Task<BulkWrite<TModel>> MoveHereAsync(
-        TModel record, Guid? onto, IReadOnlyList<IRecordRetirement> from, WriteOrigin origin, CancellationToken ct = default)
+        TModel record, IReadOnlyList<IRecordRetirement> from, WriteOrigin origin, CancellationToken ct = default)
     {
         using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
         using var untold = UntoldGroups.Watch(origin);
@@ -2338,7 +2338,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         List<RecordRetirement> retiring = [.. from.Cast<RecordRetirement>()];
         List<Guid> promoted = [];
         var retiredAny = false;
-        var (upserts, update) = await ctx.ExecuteInTransactionJudgedByCommitAsync<(UpsertSplit? Upserts, RowUpdate? Update)>(
+        var upserts = await ctx.ExecuteInTransactionJudgedByCommitAsync<UpsertSplit?>(
             async token =>
             {
                 retiredAny = false;
@@ -2346,19 +2346,11 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                 foreach (var row in retiring)
                 {
                     if (!await row.LockAsync(ctx, token))
-                        return (null, null);
+                        return null;
                 }
 
-                RowUpdate? overStored = null;
-                UpsertSplit? byLegacyId = null;
-                if (onto is { } id)
-                    overStored = await UpdateRowAsync(ctx, id, record, token);
-                else
-                    byLegacyId = await WriteRowsAsync(ctx, [record], updateByLegacyId: true, replaced: [], promoted, dropped: [], token);
-
-                List<TEntity> written = overStored is not null
-                    ? [overStored.Entity]
-                    : [.. byLegacyId!.Value.UpdatedInPlace, .. byLegacyId.Value.Unchanged, .. byLegacyId.Value.ToInsert];
+                var split = await WriteRowsAsync(ctx, [record], updateByLegacyId: true, replaced: [], promoted, dropped: [], token);
+                List<TEntity> written = [.. split.UpdatedInPlace, .. split.Unchanged, .. split.ToInsert];
                 if (written.Count > 0)
                 {
                     foreach (var row in retiring)
@@ -2370,12 +2362,12 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     }
                 }
 
-                return (byLegacyId, overStored);
+                return split;
             },
             standsWithoutCheck: _ => false,
             ct: ct);
 
-        if (update is null && upserts is null)
+        if (upserts is not { } stored)
             return new BulkWrite<TModel>([], skippedDeleted: 1);
 
         // Committed: a client told of a retirement is told of the reading, whatever fails between or cancels.
@@ -2392,7 +2384,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             }
         }
 
-        var written = await AnnounceMovedAsync(ctx, upserts, update, promoted, retiredAny, origin);
+        var written = await AnnounceMovedAsync(ctx, stored, promoted, retiredAny, origin);
         if (failed is not null)
         {
             CommittedWrite.Attach(failed.SourceException, written);
@@ -2407,30 +2399,15 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <paramref name="retired"/>: clients were just told to drop its id.
     /// </summary>
     private async Task<BulkWrite<TModel>> AnnounceMovedAsync(
-        NocturneDbContext ctx, UpsertSplit? upserts, RowUpdate? update, List<Guid> promoted, bool retired, WriteOrigin origin)
+        NocturneDbContext ctx, UpsertSplit upserts, List<Guid> promoted, bool retired, WriteOrigin origin)
     {
-        BulkWrite<TModel> written;
-        List<TEntity> silent;
-        Func<TEntity, TModel> answers = ToDomain;
-        if (upserts is { } byKey)
-        {
-            written = await AnnounceAsync(ctx, byKey, promoted, dropped: [], origin, CancellationToken.None);
-            silent = [.. byKey.Unchanged, .. byKey.UpdatedInPlace.Except(byKey.MateriallyChanged)];
-            answers = e => Answered(byKey, e);
-        }
-        else
-        {
-            var updated = ToDomain(update!.Entity);
-            written = new BulkWrite<TModel>([updated], skippedDeleted: 0) { Updated = [updated] };
-            silent = update.MateriallyChanged ? [] : [update.Entity];
-        }
+        var written = await AnnounceAsync(ctx, upserts, promoted, dropped: [], origin, CancellationToken.None);
+        List<TEntity> silent = [.. upserts.Unchanged, .. upserts.UpdatedInPlace.Except(upserts.MateriallyChanged)];
 
         try
         {
-            if (update is not null)
-                await AnnounceAsync(update, origin, CancellationToken.None);
             if (retired && silent.Count > 0)
-                await RaiseBroadcastAsync([], [.. silent.Select(answers)], [], origin, CancellationToken.None, hidden: HiddenCopies(silent));
+                await RaiseBroadcastAsync([], [.. silent.Select(e => Answered(upserts, e))], [], origin, CancellationToken.None, hidden: HiddenCopies(silent));
         }
         catch (Exception ex)
         {
