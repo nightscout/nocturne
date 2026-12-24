@@ -334,4 +334,30 @@ public class ExtendedBolusIobTests
 
         ticks.Single().Iob.Should().BeGreaterThan(0);
     }
+
+    [Fact]
+    public void Two_extended_boluses_of_unknown_shape_still_say_so() =>
+        _calculator.FromBoluses([Bolus(6, BolusType.Square, null), Bolus(2, BolusType.Dual, null)], Start + 30 * Minute)
+            .ExtendedBolusCountedWhole.Should().BeTrue();
+
+    [Fact]
+    public void The_immediate_part_counts_from_the_tick_it_is_given_at() =>
+        Series([Bolus(6, BolusType.Dual, 240, immediate: 2)], Start, Start + 60 * Minute, Start + 60 * Minute)[0].Iob.Should().Be(2);
+
+    [Fact]
+    public void The_last_bolus_is_the_last_one_with_insulin_given_by_then()
+    {
+        Bolus At(double minutes, double units)
+        {
+            var bolus = Bolus(units, null, null);
+            bolus.Timestamp = bolus.Timestamp.AddMinutes(minutes);
+            return bolus;
+        }
+        var given = At(0, 4);
+
+        var result = _calculator.FromBoluses([given, At(20, 0), At(40, 3)], Start + 30 * Minute);
+
+        result.LastBolus.Should().BeSameAs(given);
+        result.Iob.Should().Be(IobAt(given, 30));
+    }
 }
