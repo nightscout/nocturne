@@ -412,7 +412,7 @@ table. By category:
 | `Illness`, `Travel` | Active until a person or the uploader ends it. An illness may last weeks. |
 | `Exercise` | A new activity or treatment sent with no duration is stored as ended at its start, so it is never active. An activity edit with no duration leaves a running exercise running, and so does an activity upload over a row that is not known to be the uploader's own. A span another source leaves open, such as a pump's exercise mode, is active until it is ended, for its longest run at most. |
 | `PumpConnectivity` | Active until the source sends its end, for its longest run at most. Glooko's length of 0 is an end at the start; no length is no end. |
-| `LoopSuspension` | Active until its end. A loop disabled with no end stays disabled until its uploader sends the next running mode, which may be weeks later. |
+| `LoopSuspension` | Active until its end. A loop disabled with no end stays disabled until the next running mode arrives, whoever uploaded it, which may be weeks later. |
 | `DataExclusion`, `Motion` | Active until its end; a motion state also ends where the next one starts. |
 | `Profile` | Not read from state spans: the profile activation in force at `now`. |
 
@@ -2800,7 +2800,7 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
   evaluates the same selections.
 
 **Where replay differs from live.** Replay steps the ideal host of §5.3. The backend differs in
-these, each by at most its 30 s sweep:
+these, each by at most its 30 s sweep where the point does not say otherwise:
 
 - **The sweep's phase.** Replay closes a hysteresis window exactly at its end, and sees a change
   with the clock exactly where it falls; the backend's sweep lands up to 30 s later. So a
@@ -2825,7 +2825,7 @@ these, each by at most its 30 s sweep:
 - **A `for_minutes` as long as a longest run.** Replay evaluates a `state_span_active` leaf at the
   instant its `for_minutes` is met, with the facts of the last tick. With 24 hours, or a time that ends
   before the next tick, an open exercise or connection problem is still active there, so replay shows an
-  opening that the backend, which reads the span again, does not make (§3).
+  opening that the backend, which reads the span again, never makes (§3).
 - **A reading's trend.** Replay derives it from the readings before the reading by timestamp,
   among them any stored after the reading's arrival; live derives it from those stored by then.
   This moves `rate_of_change` and `trend` only where uploads interleave out of order.

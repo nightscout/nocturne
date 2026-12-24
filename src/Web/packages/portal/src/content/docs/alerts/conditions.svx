@@ -427,10 +427,11 @@ particular value, and optionally for how long.
   end stays active for 24 hours at most. After that, Nocturne does not know
   whether it still runs. The rule then does what you set in **When data is
   missing**, both for "is active" and for "is not active". With **Wait**, a rule
-  that also needs this condition does not start an alert during that time. This
-  ends when the end arrives, or when Nocturne receives a later record of the same
-  type of state. If you set a time of 24 hours or more, a state with no recorded
-  end does not make the condition true.
+  that also needs this condition does not start an alert during that time. If the
+  other conditions of the rule are often false, Nocturne does not send a message
+  about this. The condition works again when the end arrives, or when Nocturne
+  receives a later record of the same type of state. If you set a time of 24
+  hours or more, a state with no recorded end does not make the condition true.
 - **Temporary target:** the target is active until its planned end, until it is
   canceled, or until the next target starts. The earliest of these ends it.
 - **Exercise:** an exercise that an app sends without a duration ends at its
