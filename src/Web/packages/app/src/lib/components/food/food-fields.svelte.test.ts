@@ -6,6 +6,7 @@ import Composer from "#routes/(authenticated)/food/Composer.svelte";
 import InlineEditor from "#routes/(authenticated)/food/InlineEditor.svelte";
 import FoodStateHost from "#lib/test-stubs/FoodStateHost.test-stub.svelte";
 import AddFoodDialog from "./AddFoodDialog.svelte";
+import { renderDialog } from "#lib/test-utils/overlay-focus.js";
 import { energyUnit } from "#lib/stores/appearance-store.svelte.js";
 
 const remote = vi.hoisted(() => ({
@@ -209,7 +210,7 @@ describe("add food dialog", () => {
 
   it("renders the food fields once and updates an existing food in kilojoules", async () => {
     energyUnit.current = "kcal";
-    await render(AddFoodDialog, {
+    await renderDialog(AddFoodDialog, {
       open: true,
       onOpenChange: vi.fn(),
       initialFood: { ...food, energy: 418.4 },
@@ -235,7 +236,7 @@ describe("add food dialog", () => {
   });
 
   it("creates a new food", async () => {
-    await render(AddFoodDialog, {
+    await renderDialog(AddFoodDialog, {
       open: true,
       onOpenChange: vi.fn(),
       categories: {},

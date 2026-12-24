@@ -103,6 +103,22 @@ public class NightscoutIdentifierCopiesTests
         (await harness.PublishedBySyncAsync(SyncDataType.Boluses)).Should().Equal(UuidKey);
     }
 
+    /// <summary>An activity's <c>_id</c> is read in the case it was sent in.</summary>
+    [Fact]
+    public async Task An_activity_under_an_upper_case_uuid_leaves_out_the_copy_that_names_it_in_lower_case()
+    {
+        var harness = new Harness
+        {
+            Documents =
+            [
+                Document(SyncDataType.Activity, Moved, UuidKey, Now.AddMinutes(-3), 3),
+                Document(SyncDataType.Activity, UuidKey.ToUpperInvariant(), null, Now.AddMinutes(-2), 1),
+            ],
+        };
+
+        (await harness.PublishedBySyncAsync(SyncDataType.Activity)).Should().ContainSingle().Which.Should().BeEquivalentTo(UuidKey);
+    }
+
     /// <summary>
     /// A read of more documents than a page holds, with the pair's copies on two pages of it: the
     /// <c>_id</c> copy is <paramref name="newer"/> or older than the other, with a page of documents between.
