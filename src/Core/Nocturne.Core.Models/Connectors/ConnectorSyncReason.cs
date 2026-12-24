@@ -65,8 +65,7 @@ public enum ConnectorSyncReason
     SignInAccountActionRequired,
 
     /// <summary>
-    /// The source refused the sign-in on the configured server, and its own lookup names another
-    /// server for the account.
+    /// The source did not sign the account in on the configured server, and names another server for it.
     /// </summary>
     SignInWrongServer,
 
