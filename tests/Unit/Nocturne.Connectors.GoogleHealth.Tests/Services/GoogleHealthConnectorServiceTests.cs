@@ -1702,7 +1702,7 @@ public class GoogleHealthConnectorServiceTests
     }
 
     [Fact]
-    public async Task History_is_read_in_shorter_steps_to_the_end_of_the_failed_month_then_by_whole_months_to_its_start()
+    public async Task A_shorter_step_is_kept_to_the_start_of_its_month_and_history_then_goes_by_whole_months_to_the_import_start()
     {
         var fixture = new Fixture(request => request.RequestUri!.AbsolutePath == "/token"
             ? MetricsToken()
