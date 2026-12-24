@@ -742,20 +742,25 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         var joined = write.Joined.SelectMany(ids => ids)
             .Except(deletes.Select(d => d.Left?.Id).OfType<Guid>()).ToHashSet();
         var unfilled = deletes.Where(d => d.Unfilled).Select(d => (Guid?)d.Shown.Id).ToHashSet();
+        var changedGroups = regrouped.Select(r => ((IV4Record)r.Record).CorrelationId).Concat(leftGroup.Values).OfType<Guid>().ToHashSet();
         // Of the records a treatment is served from, only a calculation can move without changing which they are.
-        var changedGroups = regrouped.Where(r => r.Record is BolusCalculation)
+        var recalculated = regrouped.Where(r => r.Record is BolusCalculation)
             .SelectMany(r => new[] { ((IV4Record)r.Record).CorrelationId, leftGroup[r.Id] }).OfType<Guid>().ToHashSet();
-        var touched = now.Where(r => r.Record is IV4Record { CorrelationId: { } group } && changedGroups.Contains(group)).Select(RecordId).ToHashSet();
+        var touched = now.Where(r => r.Record is IV4Record { CorrelationId: { } group } && changedGroups.Contains(group))
+            .ToDictionary(RecordId, r => recalculated.Contains(((IV4Record)r.Record).CorrelationId!.Value));
         var changes = new List<ServedChange>();
         foreach (var treatment in after)
         {
             if (heldAs.TryGetValue(treatment.Id!, out var records))
             {
-                if (records != (treatment.RecordId, treatment.CarbsRecordId)
-                    || (treatment.RecordId is { } led && touched.Contains(led))
+                var gives = false;
+                var stamped = treatment.RecordId is { } led && touched.TryGetValue(led, out gives);
+                if (gives || records != (treatment.RecordId, treatment.CarbsRecordId)
                     || IsResized(treatment.RecordId) || IsResized(treatment.CarbsRecordId)
                     || unfilled.Contains(treatment.RecordId) || unfilled.Contains(treatment.CarbsRecordId))
                     changes.Add(new ServedChange(treatment, Created: false));
+                else if (stamped)
+                    changes.Add(new ServedChange(treatment, Created: false) { OnlyStamped = true });
             }
             else if (treatment.RecordId is not { } lead || !joined.Contains(lead))
             {

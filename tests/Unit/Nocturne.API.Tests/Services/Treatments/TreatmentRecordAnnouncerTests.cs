@@ -315,10 +315,11 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
     [Fact]
     public async Task A_note_stored_by_the_retry_of_a_sync_reaches_the_dose_clients_hold()
     {
-        await SyncAsync(scope => scope.Boluses.BulkCreateAsync([Legacy(Bolus(Now, source: Source), "dose")], WriteOrigin.Backfill));
+        var written = Guid.NewGuid();
+        await SyncAsync(scope => scope.Boluses.BulkCreateAsync([Legacy(Bolus(Now, written, source: Source), "dose")], WriteOrigin.Backfill));
 
         await SyncAsync(scope => scope.Notes.BulkCreateAsync(
-            [new Note { Timestamp = Now, Text = "lunch", LegacyId = "dose", DataSource = Source }], WriteOrigin.Backfill));
+            [new Note { Timestamp = Now, CorrelationId = written, Text = "lunch", LegacyId = "dose", DataSource = Source }], WriteOrigin.Backfill));
 
         (await new Scope(this).Service.GetTreatmentsAsync(find: null, count: 100)).Should().ContainSingle().Which.Notes.Should().Be("lunch");
         await HoldsWhatReadsServeAsync(1);
