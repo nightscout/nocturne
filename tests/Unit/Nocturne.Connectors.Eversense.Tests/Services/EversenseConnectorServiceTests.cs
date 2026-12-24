@@ -1188,6 +1188,37 @@ public class EversenseConnectorServiceTests
             .Should().Equal(2, 1, 1);
     }
 
+    /// <summary>A day of readings a minute apart is one answer. None of it is left out, since nothing asks for it again.</summary>
+    [Fact]
+    public async Task SyncDataAsync_ALongAnswerOfTheHistory_IsStoredWhole()
+    {
+        var start = new DateTime(2026, 10, 15, 0, 0, 0, DateTimeKind.Utc);
+        var readings = Enumerable.Range(0, 1440).Select(minute => new EversenseUserEvent
+        {
+            EventTypeId = 1, Value = 110, EventDate = start.AddMinutes(minute).ToString("yyyy-MM-ddTHH:mm:ss"),
+        }).ToList();
+        var stored = new List<SensorGlucose>();
+        var fixture = new ServiceFixture(
+            httpResponses: new()
+            {
+                [EversenseConstants.Endpoints.GetFollowingPatientList] = CreateJsonResponse(new List<EversensePatientDatum>
+                {
+                    CreateFollowedPatient(userId: 42, glucose: 0, cgTime: "0001-01-01T00:00:00"),
+                }),
+            },
+            historyAnswers: [CreateJsonResponse(readings)],
+            publisher: CreatePublisher(records => stored.AddRange(records)).Object,
+            clock: new FakeTimeProvider(new DateTimeOffset(start.AddDays(1), TimeSpan.Zero)));
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { From = start, To = start.AddDays(1), DataTypes = [SyncDataType.Glucose] },
+            fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
+        stored.Select(reading => reading.Timestamp).Should().BeEquivalentTo(
+            Enumerable.Range(0, 1440).Select(minute => start.AddMinutes(minute)));
+    }
+
     /// <summary>
     /// A range that reads everything since the newest stored reading pays nothing off of older history that is
     /// owed, which the next scheduled run still asks for.

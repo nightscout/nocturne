@@ -1,5 +1,7 @@
 using FluentAssertions;
-using Nocturne.Connectors.Core.Services;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Dexcom.Configurations;
 using Xunit;
 
@@ -11,15 +13,14 @@ namespace Nocturne.Connectors.Dexcom.Tests.Services;
 /// </summary>
 public class DexcomServerResolutionTests
 {
-    private readonly ConnectorServerResolver<DexcomConnectorConfiguration> _resolver = new(
-        new Dictionary<string, string>
-        {
-            ["US"] = DexcomConstants.Servers.Us,
-            ["EU"] = DexcomConstants.Servers.Ous,
-            ["OUS"] = DexcomConstants.Servers.Ous
-        },
-        config => ((DexcomConnectorConfiguration)config).Server,
-        null);
+    private readonly IConnectorServerResolver<DexcomConnectorConfiguration> _resolver = Installed();
+
+    private static IConnectorServerResolver<DexcomConnectorConfiguration> Installed()
+    {
+        var services = new ServiceCollection();
+        new DexcomConnectorInstaller().Install(services, new ConfigurationBuilder().Build());
+        return services.BuildServiceProvider().GetRequiredService<IConnectorServerResolver<DexcomConnectorConfiguration>>();
+    }
 
     [Fact]
     public void Resolve_WithEuConfig_ReturnsEuServer()

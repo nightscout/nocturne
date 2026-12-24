@@ -1,8 +1,10 @@
+using System.Net;
 using System.Text.Json;
 using FluentAssertions;
 using Nocturne.Connectors.CareLink.Configurations;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
@@ -66,6 +68,20 @@ public partial class CareLinkConnectorServiceTests
 
         result.Success.Should().BeTrue();
         fixture.PublishedGlucose.Should().ContainSingle().Which.Mgdl.Should().Be(120);
+    }
+
+    /// <summary>The periodic endpoint is the one with the data of a modern pump, so its cause is the one to show.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenThePeriodicEndpointLimitsTheRate_SaysSo_ThoughTheFallbacksAreMissing()
+    {
+        var service = Account("PATIENT")
+            .On("/patient/countries/settings", _ => FakeHttpHandler.Json("""{ "blePereodicDataEndpoint": "https://periodic.example/data" }"""))
+            .On("https://periodic.example/data", _ => FakeHttpHandler.Status(HttpStatusCode.TooManyRequests))
+            .On("/patient/monitor/data", _ => FakeHttpHandler.Json("{}"));
+
+        var (_, result) = await SyncGlucoseAsync(service);
+
+        result.Reason.Should().Be(ConnectorSyncReason.RateLimited);
     }
 
     [Fact]
