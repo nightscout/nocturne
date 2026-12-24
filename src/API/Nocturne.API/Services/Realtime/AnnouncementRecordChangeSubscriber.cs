@@ -15,7 +15,8 @@ namespace Nocturne.API.Services.Realtime;
 /// NIGHTSCOUT-COMPAT: Nightscout's <c>treatmentnotify</c> plugin sends the announcements of the last ten
 /// minutes, and none a loop entered itself. It checks again on every data load, so one stamped slightly ahead
 /// is sent once its time comes; here a write is seen once, so one within <see cref="DeviceClockSkew"/> is sent
-/// at once.
+/// at once. Nightscout also sends one that carries a glucose value out of range as an alarm; here it stays an
+/// announcement, since the alert rules raise the alarm for a low or a high.
 /// </remarks>
 internal sealed class AnnouncementRecordChangeSubscriber(ISignalRBroadcastService broadcast, TimeProvider time)
     : IRecordChangeSubscriber
