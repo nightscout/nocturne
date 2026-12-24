@@ -159,6 +159,8 @@ public class ConnectorFoodLoggedSizeTests : IDisposable
         await ImportAsync(Rice("f", 25, 0), Rice("g", 1, 0, unit: "piece"));
         (await PortionsAsync("f")).Should().Be(0.25m);
         (await PortionsAsync("g")).Should().Be(1);
+        await ImportAsync(Rice("h", 50, 0, unit: null));
+        (await PortionsAsync("h")).Should().Be(0.5m, "no unit is grams");
     }
 
     [Fact]

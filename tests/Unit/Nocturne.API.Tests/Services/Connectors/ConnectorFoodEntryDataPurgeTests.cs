@@ -195,7 +195,7 @@ public sealed class ConnectorFoodEntryDataPurgeTests : IDisposable
     }
 
     [Fact]
-    public async Task What_is_left_of_a_matched_entry_holds_none_of_its_data()
+    public async Task What_is_left_of_a_matched_entry_is_no_more_than_what_finds_its_line()
     {
         await MatchedMealAsync(await ImportAsync(Rice("a")), carbs: 40);
 
@@ -204,7 +204,7 @@ public sealed class ConnectorFoodEntryDataPurgeTests : IDisposable
         var row = await _context.ConnectorFoodEntries.SingleAsync();
         row.Status.Should().Be(ConnectorFoodEntryStatus.Deleted);
         (row.Carbs, row.Fat, row.Servings, row.MealName, row.ExternalFoodId, row.FoodId, row.ConsumedAt)
-            .Should().Be((0m, 0m, 0m, "", "", null, DateTimeOffset.UnixEpoch));
+            .Should().Be((40m, 0m, 0m, "", "", null, Lunch));
     }
 
     [Theory]
@@ -232,10 +232,10 @@ public sealed class ConnectorFoodEntryDataPurgeTests : IDisposable
         await DeleteAsync("MyFitnessPal", allowReimport: true, expected: 0);
 
         (await ImportAsync(Rice("a"))).MatchedCarbIntakeId.Should().Be(intakeId);
-        (await ReimportFromAsync("MyFitnessPal")).Should().Be(DateTime.UnixEpoch, "a block does not say when its entry was eaten");
+        (await ReimportFromAsync("MyFitnessPal")).Should().Be(Lunch.UtcDateTime);
     }
 
-    public static TheoryData<string> Changes() => ["carbs", "food", "line gone", "line edited", "meal gone"];
+    public static TheoryData<string> Changes() => ["carbs", "amount", "food", "line gone", "line edited", "meal gone"];
 
     [Theory]
     [MemberData(nameof(Changes))]
@@ -253,6 +253,7 @@ public sealed class ConnectorFoodEntryDataPurgeTests : IDisposable
         var again = await _entries.UpsertAsync([change switch
         {
             "carbs" => Rice("a", carbs: 50),
+            "amount" => Rice("a", carbs: 60, servings: 3),
             "food" => Rice("a", food: "bread"),
             _ => Rice("a"),
         }]);
@@ -289,7 +290,51 @@ public sealed class ConnectorFoodEntryDataPurgeTests : IDisposable
 
         await ImportAsync(Rice("new"));
         await DeleteAsync("MyFitnessPal", allowReimport: false, expected: 1);
-        (await ReimportFromAsync("MyFitnessPal")).Should().BeNull();
+        (await ReimportFromAsync("MyFitnessPal")).Should().BeNull("nothing comes back");
+
+        await DeleteAsync("MyFitnessPal", allowReimport: true, expected: 0);
+        (await ReimportFromAsync("MyFitnessPal")).Should().Be(Lunch.AddYears(-1).UtcDateTime);
+    }
+
+    [Fact]
+    public async Task One_line_is_not_the_line_of_two_entries()
+    {
+        var first = await ImportAsync(Rice("a"));
+        var second = await ImportAsync(Rice("b"));
+        var intakeId = await MatchedMealAsync(first, carbs: 40);
+        await _context.ConnectorFoodEntries.Where(e => e.Id == second.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(e => e.Status, ConnectorFoodEntryStatus.Matched).SetProperty(e => e.MatchedCarbIntakeId, intakeId));
+        await DeleteAsync("MyFitnessPal", allowReimport: true, expected: 2);
+
+        var again = await _entries.UpsertAsync([Rice("a"), Rice("b")]);
+
+        again.Entries.Select(e => e.Status).Should().Equal(ConnectorFoodEntryStatus.Matched, ConnectorFoodEntryStatus.Pending);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // its carbs changed, so it is not matched again
+    public async Task Old_history_that_comes_back_waits_for_a_match_and_raises_no_suggestion(bool wasMatched)
+    {
+        var entry = await ImportAsync(Rice("a"));
+        if (wasMatched)
+            await MatchedMealAsync(entry, carbs: 40);
+        await DeleteAsync("MyFitnessPal", allowReimport: true, expected: 1);
+        var import = Rice("a", carbs: 50);
+        import.IsHistory = true;
+
+        var again = await _entries.UpsertAsync([import]);
+
+        again.Entries.Should().ContainSingle().Which.Status.Should().Be(ConnectorFoodEntryStatus.Pending);
+        again.EntriesToMatch.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_source_with_only_planned_meals_was_not_seen_yet()
+    {
+        await ImportAsync(Rice("planned", at: Now.AddHours(8)));
+
+        (await Service().GetActiveDataSourcesAsync()).Should().ContainSingle().Which.LastSeen.Should().BeNull();
     }
 
     [Fact]

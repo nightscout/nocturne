@@ -98,7 +98,8 @@ public class MyFitnessPalConnectorService
         // scheduled one included, reads the diary's own window. The request carries UTC instants;
         // pin the kind so the window is not reinterpreted as local.
         var owedFrom = await ResumeStampAsync(ConnectorReimport.FromStamp, cancellationToken);
-        var from = AsUtc(request.From ?? Earliest(Clock.GetUtcNow().UtcDateTime.AddDays(-config.LookbackDays), owedFrom));
+        var lookbackStart = Clock.GetUtcNow().UtcDateTime.AddDays(-config.LookbackDays);
+        var from = AsUtc(request.From ?? TimeBounds.Earlier(lookbackStart, owedFrom));
 
         // A background sync leaves the end open on purpose: clamping to "now" would discard
         // entries pre-logged for later today, whose resolved time is still in the future. The
@@ -156,6 +157,11 @@ public class MyFitnessPalConnectorService
                 "[{ConnectorSource}] Left out {Count} food entries that came with no id", ConnectorSource, read.Unreadable);
         }
 
+        // A bound the caller named is a request for that range, suggestions included.
+        if (owedFrom is not null && request.IsCatchUp)
+            foreach (var import in foodEntryImports.Where(import => import.ConsumedAt < AsUtc(lookbackStart)))
+                import.IsHistory = true;
+
         if (withoutCarbs.Count > 0)
         {
             result.ItemsUnreadable += withoutCarbs.Count;
@@ -180,7 +186,7 @@ public class MyFitnessPalConnectorService
         }
 
         // A read that stopped at the page limit would stop there again.
-        if (stored is null && owedFrom is not null && request.To is null && result.Success && !read.LostCursor
+        if (stored is null && owedFrom is { } owed && from <= AsUtc(owed) && request.To is null && result.Success && !read.LostCursor
             && Publisher is { IsAvailable: true })
             await SetResumeStampAsync(ConnectorReimport.FromStamp, null, cancellationToken);
 
@@ -223,8 +229,6 @@ public class MyFitnessPalConnectorService
         await RememberTimeZoneAsync(clock.InUseAt(Clock.GetUtcNow().UtcDateTime), cancellationToken);
         return clock;
     }
-
-    private static DateTime Earliest(DateTime from, DateTime? owedFrom) => owedFrom < from ? owedFrom.Value : from;
 
     private static DateTimeOffset AsUtc(DateTime value) =>
         new(DateTime.SpecifyKind(value, DateTimeKind.Utc));

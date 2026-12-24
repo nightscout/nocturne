@@ -58,6 +58,7 @@ public class GlookoMealTotalTests
     [InlineData(50.4, 20, 4)]
     [InlineData(null, 20, 4)]
     [InlineData(70.0, 20, 4)] // fits neither
+    [InlineData(89.0, 20, 4)]
     [InlineData(90.0, 40, 8)] // 40 g for each serving, and 10 g of bread
     [InlineData(90.4, 40, 8)]
     public void The_total_of_the_meal_tells_what_one_portion_holds(double? total, double carbs, double fat)

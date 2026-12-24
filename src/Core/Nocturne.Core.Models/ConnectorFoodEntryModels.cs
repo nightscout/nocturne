@@ -148,7 +148,7 @@ public class ConnectorFoodEntry
     [JsonPropertyName("status")]
     public ConnectorFoodEntryStatus Status { get; set; } = ConnectorFoodEntryStatus.Pending;
 
-    /// <summary>The carb intake the entry is a food line of, while <see cref="Status"/> is Matched; null otherwise or when not recorded</summary>
+    /// <summary>The carb intake the entry is a food line of, while <see cref="Status"/> is Matched, or was before a delete of the connector's data; null otherwise or when not recorded</summary>
     [JsonPropertyName("matchedCarbIntakeId")]
     public Guid? MatchedCarbIntakeId { get; set; }
 
@@ -247,6 +247,13 @@ public class ConnectorFoodEntryImport
     /// </summary>
     [JsonIgnore]
     public bool IsRecorrection { get; set; }
+
+    /// <summary>
+    /// Whether the entry is older than a scheduled run reads, and is read again after a delete. Stored as new, it
+    /// waits for a match and raises no suggestion of its own: the suggestions of years would push out today's.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsHistory { get; set; }
 
     /// <summary>
     /// Optional food details for upsert/deduplication of the food item in the Nocturne food database.

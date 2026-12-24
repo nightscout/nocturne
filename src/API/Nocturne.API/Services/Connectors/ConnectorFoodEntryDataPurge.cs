@@ -6,6 +6,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 
 namespace Nocturne.API.Services.Connectors;
 
@@ -34,8 +35,7 @@ internal class ConnectorFoodEntryDataPurge<TConfig>(
     public async Task<IReadOnlyDictionary<string, long>> PurgeAsync(
         bool allowReimport, IAuditContext auditContext, CancellationToken ct)
     {
-        if (allowReimport)
-            await BeforeReimportAsync(ct);
+        await BeforePurgeAsync(allowReimport, ct);
 
         var deleted = await entryService.PurgeSourceAsync(
             await owners.GetOwnerSubjectIdAsync(tenant.TenantId, ct), Registration.DataSourceId, keepOut: !allowReimport, ct);
@@ -44,13 +44,13 @@ internal class ConnectorFoodEntryDataPurge<TConfig>(
             : new Dictionary<string, long>();
     }
 
-    /// <summary>Runs before the entries are erased by a delete that lets them come back.</summary>
-    protected virtual Task BeforeReimportAsync(CancellationToken ct) => Task.CompletedTask;
+    /// <summary>Runs before the entries are erased.</summary>
+    protected virtual Task BeforePurgeAsync(bool allowReimport, CancellationToken ct) => Task.CompletedTask;
 }
 
 /// <summary>
 /// A scheduled sync of MyFitnessPal reads only its lookback, so the delete records how far back the entries it erases
-/// go (<see cref="ConnectorReimport.FromStamp"/>).
+/// go (<see cref="ConnectorReimport"/>).
 /// </summary>
 internal sealed class MyFitnessPalFoodEntryDataPurge(
     IConnectorFoodEntryRepository entries,
@@ -62,17 +62,25 @@ internal sealed class MyFitnessPalFoodEntryDataPurge(
 {
     private readonly IConnectorFoodEntryRepository _entries = entries;
 
-    protected override async Task BeforeReimportAsync(CancellationToken ct)
+    protected override async Task BeforePurgeAsync(bool allowReimport, CancellationToken ct)
     {
-        if (await _entries.ReimportStartAsync(Registration.DataSourceId, ct) is not { } start)
-            return;
+        var stamps = await configurations.GetResumeStateAsync(ConnectorName, ct);
+        DateTime? Stamp(string key) => stamps.TryGetValue(key, out var at) ? at : null;
 
-        var from = start.UtcDateTime;
-        if ((await configurations.GetResumeStateAsync(ConnectorName, ct)).TryGetValue(ConnectorReimport.FromStamp, out var owed)
-            && owed <= from)
+        var stored = await _entries.DescribeSourceAsync(Registration.DataSourceId, null, DateTime.UnixEpoch, ct);
+        var from = TimeBounds.Earlier(
+            stored?.Oldest,
+            TimeBounds.Earlier(Stamp(ConnectorReimport.FromStamp), Stamp(ConnectorReimport.KeptOutFromStamp)));
+        if (from is null)
             return;
 
         await configurations.SetResumeStateAsync(
-            ConnectorName, new Dictionary<string, DateTime?> { [ConnectorReimport.FromStamp] = from }, ct);
+            ConnectorName,
+            new Dictionary<string, DateTime?>
+            {
+                [ConnectorReimport.FromStamp] = allowReimport ? from : null,
+                [ConnectorReimport.KeptOutFromStamp] = allowReimport ? null : from,
+            },
+            ct);
     }
 }

@@ -53,7 +53,7 @@ public class MyFitnessPalWithdrawalTests
             });
     }
 
-    private async Task<SyncResult> SyncAsync(FakeHttpHandler source)
+    private async Task<SyncResult> SyncAsync(FakeHttpHandler source, DateTime? from = null)
     {
         var publisher = new Mock<IConnectorPublisher>();
         publisher.Setup(p => p.IsAvailable).Returns(true);
@@ -61,7 +61,7 @@ public class MyFitnessPalWithdrawalTests
         publisher.Setup(p => p.State).Returns(_state);
         var fixture = new MyFitnessPalClockTests.Fixture(new FakeTimeProvider(Now), [], publisher.Object, source);
         return await fixture.Service.SyncDataAsync(
-            new SyncRequest { DataTypes = [SyncDataType.Food] }, fixture.Config, CancellationToken.None);
+            new SyncRequest { From = from, DataTypes = [SyncDataType.Food] }, fixture.Config, CancellationToken.None);
     }
 
     private bool FullReadRecorded => _state.Resume.ContainsKey(MyFitnessPalConstants.FullWalkStamp);
@@ -325,12 +325,22 @@ public class MyFitnessPalWithdrawalTests
 
         await SyncAsync(MyFitnessPalDiary.Of(diary));
 
-        _imported.Select(e => e.ExternalEntryId).Should().Equal("kept", "deleted");
+        _imported.Select(e => (e.ExternalEntryId, e.IsHistory)).Should().Equal(("kept", false), ("deleted", true));
         _state.Resume.Should().NotContainKey(ConnectorReimport.FromStamp);
 
         _imported.Clear();
         await SyncAsync(MyFitnessPalDiary.Of(diary));
         _imported.Select(e => e.ExternalEntryId).Should().Equal("kept");
+    }
+
+    [Fact]
+    public async Task A_run_from_a_later_time_a_caller_named_leaves_the_deleted_entries_owed()
+    {
+        _state.Resume[ConnectorReimport.FromStamp] = LongAgo;
+
+        await SyncAsync(MyFitnessPalDiary.Of(Entry("kept")), from: Now.UtcDateTime.AddDays(-4));
+
+        _state.Resume[ConnectorReimport.FromStamp].Should().Be(LongAgo);
     }
 
     [Fact]

@@ -347,7 +347,7 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
                                 .SetProperty(line => line.SysUpdatedAt, now.UtcDateTime),
                             token);
                     return await ctx.ConnectorFoodEntries
-                        .Where(entry => entry.Status == ConnectorFoodEntryStatus.Matched && entry.MatchedCarbIntakeId == servedId)
+                        .Where(entry => entry.MatchedCarbIntakeId == servedId)
                         .ExecuteUpdateAsync(
                             s => s.SetProperty(entry => entry.MatchedCarbIntakeId, heldId)
                                 .SetProperty(entry => entry.ResolvedAt, now)

@@ -127,7 +127,7 @@
 
     {#if recordCounts.some(([type]) => type === SyncDataType.Food)}
       <p class="text-muted-foreground">
-        Your food list keeps the foods from {name}. The carb entries that you logged keep their
+        Your food list keeps the foods from {name}. Carb entries from other sources keep their
         food.
       </p>
     {/if}
