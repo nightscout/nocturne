@@ -288,8 +288,9 @@ public record CollectionProgress
 
     /// <summary>
     /// Why this collection stopped short or lost documents that a new import can store, or
-    /// <see langword="null"/> when it did neither. A collection can end complete and failed at the same time: <see cref="IsComplete"/> only means nothing
-    /// more will be attempted for it. The text of the failure is in the server log, not here.
+    /// <see langword="null"/> when it did neither. A collection can end complete and failed at the
+    /// same time: <see cref="IsComplete"/> only means nothing more will be attempted for it. The
+    /// text of the failure is in the server log, not here.
     /// </summary>
     public MigrationFailureCause? FailureCause { get; init; }
 
