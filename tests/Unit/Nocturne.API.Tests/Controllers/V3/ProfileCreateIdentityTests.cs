@@ -87,7 +87,7 @@ public class ProfileCreateIdentityTests
     }
 
     [Fact]
-    public async Task A_food_without_an_identifier_gets_a_fresh_object_id()
+    public async Task The_same_food_gets_the_same_identifier_and_another_name_or_date_its_own()
     {
         var written = new List<Food>();
         var repository = new Mock<IFoodRepository>();
@@ -109,11 +109,13 @@ public class ProfileCreateIdentityTests
         };
 
         await controller.CreateFood(Json("""{"name":"Apple","carbs":12,"date":1727654400000}"""));
-        await controller.CreateFood(Json("""{"name":"Apple","carbs":12,"date":1727654400000}"""));
+        await controller.CreateFood(Json("""{"name":"Apple","carbs":14,"date":1727654400000}"""));
+        await controller.CreateFood(Json("""{"name":"Pear","carbs":12,"date":1727654400000}"""));
+        await controller.CreateFood(Json("""{"name":"Apple","carbs":12,"date":1727654401000}"""));
 
-        written.Should().HaveCount(2);
-        written.Should().OnlyContain(f => MongoObjectId.IsObjectId(f.Id));
-        written[0].Id.Should().NotBe(written[1].Id);
+        written.Should().HaveCount(4).And.OnlyContain(f => MongoObjectId.IsObjectId(f.Id));
+        written[1].Id.Should().Be(written[0].Id);
+        written.Select(f => f.Id).Distinct().Should().HaveCount(3);
     }
 
     private static async Task<string?> StoredIdAsync(string body)

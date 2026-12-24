@@ -2,10 +2,12 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Filters;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
@@ -151,19 +153,14 @@ public class EntriesController : BaseV3Controller<Entry>
     }
 
     /// <summary>
-    /// Create a new entry via V3 API.
-    /// An entry with the same device, type and timestamp as a stored one is not duplicated: the response is 200 with <c>isDeduplication: true</c>.
+    /// Create a new entry via V3 API, or replace the stored one it is of: the one its <c>identifier</c> names, or the one
+    /// of the same device, type and time. The response to a replace is 200 with <c>isDeduplication: true</c>.
     /// </summary>
     /// <param name="entry">The <see cref="Entry"/> to create.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The <see cref="V3CreateResponse"/> for the created or already stored entry.</returns>
-    /// <remarks>
-    /// Supports AAPS deduplication: if an entry with the same device, type and timestamp already
-    /// exists, returns a 200 response with <c>isDeduplication: true</c> instead of creating a
-    /// duplicate.
-    /// </remarks>
     /// <response code="201">Entry created successfully.</response>
-    /// <response code="200">Duplicate entry detected (deduplication response for AAPS).</response>
+    /// <response code="200">Entry replaced the stored one.</response>
     /// <response code="400">Invalid entry data.</response>
     /// <response code="500">Internal server error.</response>
     [HttpPost]
@@ -189,31 +186,44 @@ public class EntriesController : BaseV3Controller<Entry>
             return CreateV3ErrorResponse(400, "Entry data is required");
         }
 
+        if (UnstoredTypeRefusal(entry) is { } unstored)
+            return unstored;
+
+        var sent = await SentBodyAsync(cancellationToken);
+        entry.Id = NightscoutJsonBody.IdentifierOf(sent) ?? entry.Id;
+
         // A create with isValid: false is not a duplicate of the entry its id names: it deletes
         // it, when the write names it (InvalidUploads in Services/V4).
-        Entry? existingEntry = null;
-        if (entry.IsValid == false)
+        var existingEntry = string.IsNullOrEmpty(entry.Id) ? null : await _entryService.GetEntryByIdAsync(entry.Id, cancellationToken);
+        var named = existingEntry is not null;
+        if (!named && await IsErasedAsync(V3Collection.Entries, entry.Id, cancellationToken))
+            return V3Deduplicated(entry.Id, srvModified: null);
+
+        if (entry.IsValid != false)
         {
-            if (!string.IsNullOrEmpty(entry.Id))
-                existingEntry = await _entryService.GetEntryByIdAsync(entry.Id, cancellationToken);
-        }
-        else if (entry.Mills > 0)
-        {
-            existingEntry = await _entryService.CheckForDuplicateEntryAsync(
-                entry.Device,
-                entry.Type,
-                entry.Mills,
-                cancellationToken
-            );
+            if (existingEntry is null && entry.Mills > 0)
+            {
+                existingEntry = await _entryService.CheckForDuplicateEntryAsync(
+                    entry.Device, entry.Type, entry.Mills, cancellationToken);
+            }
+
             if (existingEntry is { Id: { } existingId })
             {
                 if (UnwrittenUpdateAnswer(
-                        V3Collection.Entries, await SentBodyAsync(cancellationToken),
-                        ToV3Document(existingEntry.ToV3Response(), existingId), existingId,
+                        V3Collection.Entries, sent, ToV3Document(existingEntry.ToV3Response(), existingId), existingId,
                         replace: true, deduplication: true) is { } refused)
                     return refused;
 
-                return V3Deduplicated(existingId, existingEntry.SrvModified);
+                // As in a v1 upload, a reading stored without an id of an uploader is not an uploader's to change
+                // (IEntryService.UpsertUploadAsync), unless the create names it. Nor is one of a device the create
+                // does not name, which a create with no device is matched to.
+                if (!named
+                    && (existingId == existingEntry.RecordId?.ToString()
+                        || (!string.IsNullOrEmpty(existingEntry.Device) && existingEntry.Device != ColumnText.DeviceOrApp(entry.Device))))
+                    return V3Deduplicated(existingId, existingEntry.SrvModified);
+
+                await _entryService.UpdateEntryAsync(existingId, ProcessEntry(entry), cancellationToken);
+                return V3Deduplicated(existingId, srvModified: null);
             }
         }
 
@@ -315,7 +325,7 @@ public class EntriesController : BaseV3Controller<Entry>
     [NightscoutEndpoint("/api/v3/entries/:id")]
     [ProducesResponseType(200)]
     [ProducesResponseType(412)]
-    [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(typeof(V3CreateResponse), 201)]
     [ProducesResponseType(410)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(500)]
@@ -332,6 +342,9 @@ public class EntriesController : BaseV3Controller<Entry>
         {
             return CreateV3ErrorResponse(400, "Entry data is required");
         }
+
+        if (UnstoredTypeRefusal(entry) is { } unstored)
+            return unstored;
 
         var sent = await SentBodyAsync(cancellationToken);
         if (EmptyBodyRefusal(sent) is { } empty)
@@ -361,7 +374,7 @@ public class EntriesController : BaseV3Controller<Entry>
         );
 
         if (updatedEntry == null)
-            return await EntryMissingAsync(id, cancellationToken);
+            return await CreateMissingAsync(id, processedEntry, sent, cancellationToken);
 
         _logger.LogDebug("Successfully updated V3 entry {Id}", id);
 
@@ -452,6 +465,34 @@ public class EntriesController : BaseV3Controller<Entry>
             "Entry not found",
             $"No entry found with ID: {id}",
             cancellationToken);
+
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout stores an entry of any type. Nocturne has a table for each it knows, and a client
+    /// that is told so stops sending the entry again.
+    /// </remarks>
+    private ActionResult? UnstoredTypeRefusal(Entry entry) =>
+        LegacyEntryTypes.All.Contains(entry.Type, StringComparer.OrdinalIgnoreCase)
+            ? null
+            : CreateV3ErrorResponse(
+                400, "Bad or missing type field", $"Entries are stored of the types {string.Join(", ", LegacyEntryTypes.All)}.");
+
+    /// <summary>Stores a replace of a document that is not there under the id its path names, as Nightscout does.</summary>
+    private async Task<ActionResult> CreateMissingAsync(string id, Entry entry, JsonElement sent, CancellationToken ct)
+    {
+        if (await IsErasedAsync(V3Collection.Entries, id, ct)
+            || (await _entryService.GetEntryTombstonesAsync(id, ct)).Count > 0)
+            return await EntryMissingAsync(id, ct);
+
+        if (UndatedReplaceRefusal(sent) is { } undated)
+            return undated;
+
+        entry.Id = id;
+        var created = await _entryService.CreateEntriesAsync([entry], cancellationToken: ct);
+        if (created.Rejected is [{ Reason: var reason }])
+            return CreateV3ErrorResponse(400, reason);
+
+        return V3Created(nameof(GetEntry), id);
+    }
 
     private Task<ActionResult> EntryMissingAsync(string id, CancellationToken ct) =>
         V3MissingAsync(_entryService.GetEntryTombstonesAsync(id, ct), "Entry not found", $"No entry found with ID: {id}");

@@ -113,7 +113,7 @@ describe("MobileHeader", () => {
     ["Below", 39, "LOW"],
     ["Above", 401, "HIGH"],
   ])(
-    "shows a reading %s the range of the sensor as the word, not the number",
+    "shows a reading %s the range of the sensor as the word, with no number and no flat arrow",
     async (outsideSensorRange, sgv, word) => {
       store.currentBG = sgv;
       store.currentEntry = { mills: store.now, sgv, outsideSensorRange };
@@ -122,6 +122,7 @@ describe("MobileHeader", () => {
 
       await expect.element(page.getByText(word, { exact: true })).toBeVisible();
       expect(page.getByText(String(sgv)).elements()).toHaveLength(0);
+      expect(arrows()).toEqual([]);
     }
   );
 

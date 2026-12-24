@@ -310,6 +310,14 @@ public class StateSpanService : IStateSpanService
     }
 
     /// <inheritdoc />
+    public Task<bool> IsOverrunAtAsync(
+        StateSpanCategory category,
+        string? state,
+        DateTime at,
+        CancellationToken cancellationToken = default) =>
+        _repository.IsOverrunAtAsync(category, state, at, cancellationToken);
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<StateSpan>> GetAllCopiesAsync(
         StateSpanCategory category,
         DateTime from,

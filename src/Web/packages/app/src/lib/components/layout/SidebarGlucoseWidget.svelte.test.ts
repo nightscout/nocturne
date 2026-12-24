@@ -78,16 +78,18 @@ describe("SidebarGlucoseWidget", () => {
     ["Below", 39, "LOW"],
     ["Above", 401, "HIGH"],
   ])(
-    "shows a reading %s the range of the sensor as the word, expanded and collapsed",
+    "shows a reading %s the range of the sensor as the word with no flat arrow, expanded and collapsed",
     async (outsideSensorRange, sgv, word) => {
       reading(sgv);
       store.currentEntry = { ...store.currentEntry!, outsideSensorRange };
+      store.direction = "Flat";
 
-      await render(SidebarGlucoseWidget);
+      const { container } = await render(SidebarGlucoseWidget);
 
       await expect.element(page.getByText(word, { exact: true }).first()).toBeInTheDocument();
       expect(page.getByText(word, { exact: true }).elements()).toHaveLength(2);
       expect(page.getByText(String(sgv)).elements()).toHaveLength(0);
+      expect(container.querySelectorAll(".lucide-arrow-right")).toHaveLength(0);
     }
   );
 

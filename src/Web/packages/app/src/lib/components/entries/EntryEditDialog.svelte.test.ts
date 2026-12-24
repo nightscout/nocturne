@@ -24,7 +24,13 @@ vi.mock("$app/navigation", async (importOriginal) => ({
 // What each form's handler received once its schema accepted the post, keyed by record kind and
 // `create` or `update`.
 const handlers = vi.hoisted(() => {
-  type Saved = { id: string; correlationId?: string; duration?: number; insulin?: number };
+  type Saved = {
+    id: string;
+    correlationId?: string;
+    duration?: number;
+    insulin?: number;
+    insulinType?: string;
+  };
   const names = ["bolus", "carbs", "bgCheck", "note", "deviceEvent", "basalInjection"];
   return Object.fromEntries(
     names.flatMap((name) => [
@@ -162,6 +168,8 @@ import { create as createBolus } from "#lib/api/generated/bolus.generated.remote
 import { create as createCarbs } from "#lib/api/generated/carbIntakes.generated.remote.js";
 import { updatedBy } from "#lib/test-stubs/remote-resource.js";
 import EntryEditDialog from "./EntryEditDialog.svelte";
+import { NOT_SENT } from "./entry-update-request";
+import { ENTRY_KINDS, STORED_ENTRIES, storedValues } from "./stored-entry-fixtures";
 
 const at = Date.UTC(2026, 9, 27, 7, 30);
 const id = (n: number) => `0192f0e4-0000-7000-8000-00000000000${n}`;
@@ -1664,43 +1672,8 @@ describe("EntryEditDialog saves", () => {
       expect(received("bolus.create")).not.toHaveProperty("duration");
     });
 
-    it("is not sent with a stored Normal bolus", async () => {
-      const onClose = vi.fn();
-      const entry: EntryRecord = { kind: "bolus", data: { id: id(1), mills: at, insulin: 2 } };
-      await render(EntryEditDialog, { open: true, entry, onClose });
-
-      await chooseBolusType("Square wave");
-      await page.getByLabelText("Duration (min)").fill("60");
-      await chooseBolusType("Normal");
-      await page.getByRole("button", { name: "Save changes" }).click();
-
-      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-      expect(received("bolus.update")).toMatchObject({ request: { insulin: 2 } });
-      expect(received("bolus.update")).not.toHaveProperty("request.duration");
-    });
-
-    it.each(["6e", "90"])(
-      "leaves a stored Square bolus its own when %s was typed over it",
-      async (typed) => {
-        const onClose = vi.fn();
-        const entry: EntryRecord = {
-          kind: "bolus",
-          data: { id: id(1), mills: at, insulin: 2, bolusType: BolusType.Square, duration: 60 },
-        };
-        await render(EntryEditDialog, { open: true, entry, onClose });
-
-        await page.getByLabelText("Duration (min)").fill("");
-        await typeInto("Duration (min)", typed);
-        await chooseBolusType("Normal");
-        await page.getByRole("button", { name: "Save changes" }).click();
-
-        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-        expect(received("bolus.update")).toMatchObject({ request: { duration: 60 } });
-      }
-    );
-
-    it("leaves a Square bolus saved in this dialog the one it was saved with", async () => {
-      handlers["bolus.create"].mockResolvedValueOnce({ id: id(1), duration: 60 });
+    it("is not sent with the second save of a Normal bolus", async () => {
+      handlers["bolus.create"].mockResolvedValueOnce({ id: id(1) });
       handlers["carbs.create"].mockRejectedValueOnce({ status: 500 });
       const onClose = vi.fn();
       await render(EntryEditDialog, { open: true, entry: null, onClose });
@@ -1708,13 +1681,162 @@ describe("EntryEditDialog saves", () => {
       await enterMeal();
       await chooseBolusType("Square wave");
       await page.getByLabelText("Duration (min)").fill("60");
+      await chooseBolusType("Normal");
       await saveButton().click();
       await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
-      await chooseBolusType("Normal");
+      await page.getByLabelText("Insulin (U)").fill("3");
       await saveButton().click();
 
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-      expect(received("bolus.update")).toMatchObject({ request: { duration: 60 } });
+      expect(received("bolus.update")).toMatchObject({ request: { insulin: 3 } });
+      expect(received("bolus.update")).not.toHaveProperty("request.duration");
+    });
+  });
+
+  it.each([
+    ["Device event", "deviceEvent", "Notes", { eventType: DeviceEventType.SiteChange }],
+    ["BG check", "bgCheck", "Glucose", { units: "MgDl", glucoseType: "Finger" }],
+  ] as const)(
+    "sends what the fields of an added %s show with its second save",
+    async (section, kind, field, shown) => {
+      handlers[`${kind}.create`].mockResolvedValueOnce({ id: id(3) });
+      handlers["carbs.create"].mockRejectedValueOnce({ status: 500 });
+      const onClose = vi.fn();
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
+
+      await enterMeal();
+      await addSection(section);
+      await page.getByLabelText(field).fill("100");
+      await saveButton().click();
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+      await page.getByLabelText(field).fill("110");
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(received(`${kind}.update`)).toMatchObject({ request: shown });
+    }
+  );
+
+  describe("the type of a stored bolus", () => {
+    const reason = page.getByText("Nocturne cannot save a new type for a stored bolus.");
+
+    it("is shown and cannot be changed, and its duration can", async () => {
+      const onClose = vi.fn();
+      const entry: EntryRecord = {
+        kind: "bolus",
+        data: { id: id(1), mills: at, insulin: 2, bolusType: BolusType.Square, duration: 60 },
+      };
+      await render(EntryEditDialog, { open: true, entry, onClose });
+
+      await expect.element(page.getByLabelText("Bolus type")).toHaveTextContent("Square wave");
+      await expect.element(page.getByLabelText("Bolus type")).toBeDisabled();
+      await expect.element(reason).toBeVisible();
+
+      await page.getByLabelText("Duration (min)").fill("90");
+      await page.getByRole("button", { name: "Save changes" }).click();
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(received("bolus.update")).toMatchObject({ request: { duration: 90 } });
+    });
+
+    it("can be chosen until the bolus is stored", async () => {
+      handlers["bolus.create"].mockResolvedValueOnce({ id: id(1) });
+      handlers["carbs.create"].mockRejectedValueOnce({ status: 500 });
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+
+      await expect.element(page.getByLabelText("Bolus type")).toBeEnabled();
+      await expect.element(reason).not.toBeInTheDocument();
+      await enterMeal();
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+      await expect.element(page.getByLabelText("Bolus type")).toBeDisabled();
+      await expect.element(reason).toBeVisible();
+    });
+  });
+
+  describe("an edit of a stored record", () => {
+    async function save(entry: EntryRecord, change: () => Promise<void> = async () => {}) {
+      const onClose = vi.fn();
+      await render(EntryEditDialog, { open: true, entry, onClose });
+      await change();
+      await page.getByRole("button", { name: "Save changes" }).click();
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      const { request } = received(`${entry.kind}.update`) as { request: Record<string, unknown> };
+      return request;
+    }
+
+    it.each(ENTRY_KINDS)("posts every field of a %s that its request takes", async (kind) => {
+      const { record, schema } = STORED_ENTRIES[kind];
+      const request = await save(record);
+
+      const kept: readonly string[] = NOT_SENT[kind];
+      const taken = Object.keys(schema.shape).filter((field) => !kept.includes(field));
+      expect(Object.keys(request).sort()).toEqual(taken.sort());
+      expect(request).toEqual(storedValues(kind));
+    });
+
+    it("changes only the amount the person typed", async () => {
+      const request = await save(STORED_ENTRIES.carbs.record, () =>
+        page.getByLabelText("Carbs (g)").fill("45")
+      );
+      expect(request).toEqual({ ...storedValues("carbs"), carbs: 45 });
+    });
+
+    it("clears a field the person emptied, and only that one", async () => {
+      const request = await save(STORED_ENTRIES.bolus.record, async () => {
+        await page.getByRole("button", { name: "Advanced" }).click();
+        await page.getByLabelText("Unabsorbed (U)").fill("");
+      });
+      const { unabsorbed: _cleared, ...rest } = storedValues("bolus");
+      expect(request).toEqual(rest);
+    });
+
+    const goes = page.getByText("insulin on board uses the action time in the profile");
+
+    it("drops the stored insulin when the person names another one, and says so", async () => {
+      const request = await save(STORED_ENTRIES.bolus.record, async () => {
+        await page.getByRole("button", { name: "Advanced" }).click();
+        await expect.element(goes).not.toBeInTheDocument();
+        await page.getByLabelText("Insulin type").fill("Humalog");
+        await expect.element(goes).toBeVisible();
+      });
+      const { patientInsulinId: _dropped, ...rest } = storedValues("bolus");
+      expect(request).toEqual({ ...rest, insulinType: "Humalog" });
+    });
+
+    it("keeps the stored insulin when its name is spelled another way", async () => {
+      const request = await save(STORED_ENTRIES.bolus.record, async () => {
+        await page.getByRole("button", { name: "Advanced" }).click();
+        await page.getByLabelText("Insulin type").fill("fiasp ");
+        await expect.element(goes).not.toBeInTheDocument();
+      });
+      expect(request).toEqual({ ...storedValues("bolus"), insulinType: "fiasp " });
+    });
+
+    it("sends the insulin a first save stored with the second one", async () => {
+      handlers["bolus.update"].mockResolvedValueOnce({
+        id: STORED_ENTRIES.bolus.record.data.id,
+        insulinType: "Humalog",
+      });
+      handlers["carbs.update"].mockRejectedValueOnce({ status: 500 });
+      const onClose = vi.fn();
+      await render(EntryEditDialog, {
+        open: true,
+        entry: STORED_ENTRIES.bolus.record,
+        correlatedRecords: [STORED_ENTRIES.carbs.record],
+        onClose,
+      });
+      await page.getByRole("button", { name: "Advanced" }).click();
+      await page.getByLabelText("Insulin type").fill("Humalog");
+      await page.getByRole("button", { name: "Save changes" }).click();
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+      await page.getByLabelText("Unabsorbed (U)").fill("1");
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      const { request } = received("bolus.update", 1) as { request: object };
+      expect(request).toMatchObject({ insulinType: "Humalog", unabsorbed: 1 });
+      expect(request).not.toHaveProperty("patientInsulinId");
     });
   });
 

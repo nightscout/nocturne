@@ -230,7 +230,7 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
     {
         var text = Long('t');
         await PostAsync("/api/v3/settings",
-            new { key = "long-text", value = "kept", app = text, device = text, enteredBy = text, notes = text },
+            new { key = "long-text", date = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), value = "kept", app = text, device = text, enteredBy = text, notes = text },
             HttpStatusCode.Created);
 
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
