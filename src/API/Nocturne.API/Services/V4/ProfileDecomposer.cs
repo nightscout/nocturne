@@ -864,9 +864,10 @@ public class ProfileDecomposer : DecomposerBase, IProfileDecomposer
         var toMgdl = V4Models.GlucoseUnits.Parse(units) == V4Models.GlucoseUnit.Mmol
             ? (Func<double, double>)(value => Math.Round(value * GlucoseConstants.MgdlPerMmol))
             : value => value;
-        var highLookup = highs.ToDictionary(h => h.Time, h => h.Value);
+        // Of two values at one time the last holds, as the later entry of a schedule does when it is read.
+        var highLookup = highs.GroupBy(h => h.Time).ToDictionary(time => time.Key, time => time.Last().Value);
 
-        return lows.Select(low =>
+        return lows.GroupBy(low => low.Time).Select(time => time.Last()).Select(low =>
         {
             low.EnsureTimeAsSeconds();
             return new V4Models.TargetRangeEntry

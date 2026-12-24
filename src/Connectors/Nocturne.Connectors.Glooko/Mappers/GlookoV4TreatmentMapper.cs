@@ -369,6 +369,35 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             ? LegacyIds.Of("v3meal", mealGuid)
             : LegacyIds.Hashed("v3meal_raw", rawTimestamp.Ticks, $"carbs:{totalCarbs}");
 
+    /// <summary>
+    /// The legacy id of the carb intake a point of the graph series carbAll is stored under. For the time and carbs of
+    /// a history meal it is the id that meal has when it was stored from the graph instead. The graph counts whole
+    /// seconds, so a fraction of one is dropped.
+    /// </summary>
+    public static string GraphCarbIntakeLegacyId(DateTime rawTimestamp, double carbs) =>
+        LegacyIds.Hashed("v3_carball", rawTimestamp.Ticks - (rawTimestamp.Ticks % TimeSpan.TicksPerSecond), $"carbs:{carbs}");
+
+    /// <summary>
+    /// Whether two carb intakes stored at one time with the same carbs are one history meal, stored under
+    /// <paramref name="mealLegacyId"/>, and its point of the graph, stored under <paramref name="graphLegacyId"/>.
+    /// </summary>
+    /// <remarks>
+    /// The ids hold the wall clock Glooko sent and the rows hold the instant, so every offset a time zone can have is
+    /// tried. A bolus or a food of the same time and carbs has an id of another kind, which no offset gives.
+    /// </remarks>
+    public static bool IsMealAndItsGraphPoint(string mealLegacyId, string graphLegacyId, DateTime timestamp, double carbs)
+    {
+        for (var offset = TimeSpan.FromHours(-12); offset <= TimeSpan.FromHours(14); offset += TimeSpan.FromMinutes(15))
+        {
+            var raw = timestamp + offset;
+            if (GraphCarbIntakeLegacyId(raw, carbs) == graphLegacyId)
+                return LegacyIds.KeyAfter("v3meal", mealLegacyId) is not null
+                    || MealCarbIntakeLegacyId(null, raw, carbs) == mealLegacyId;
+        }
+
+        return false;
+    }
+
     private IReadOnlyList<T> Records<T>(IEnumerable<T?>? records, string recordType) where T : class =>
         ConnectorFaults.NonNullRecords(records, _logger, _connectorSource, recordType);
 
@@ -655,7 +684,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                 carbs.Add(new CarbIntake
                 {
                     Timestamp = correctedTimestamp,
-                    LegacyId = LegacyIds.Hashed("v3_carball", rawTimestamp.Ticks, $"carbs:{carbValue}"),
+                    LegacyId = GraphCarbIntakeLegacyId(rawTimestamp, carbValue),
                     Device = _connectorSource,
                     Carbs = carbValue,
                 });
@@ -742,13 +771,50 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
     }
 
     /// <summary>
+    /// The carbs of a live meal: its total, or the sum of its live foods when Glooko sent no total. Null when neither
+    /// is known.
+    /// </summary>
+    private static double? MealCarbs(GlookoV3HistoryMeal meal)
+    {
+        if (meal.Carbs is not null)
+            return meal.Carbs;
+
+        var known = LiveFoods(meal).Select(food => food.Carbs).OfType<double>().ToList();
+        return known.Count == 0 ? null : (double)known.Sum(carbs => carbs.ToDecimal());
+    }
+
+    private static IEnumerable<GlookoV3HistoryFood> LiveFoods(GlookoV3HistoryMeal meal) =>
+        (meal.Foods ?? []).OfType<GlookoV3HistoryFood>().Where(food => food.SoftDeleted != true);
+
+    /// <summary>Whether a live meal of <paramref name="historiesData"/> has a live food.</summary>
+    public static bool HasFoods(GlookoV3HistoriesResponse historiesData) =>
+        ExtractMeals(historiesData).Any(meal => meal.SoftDeleted != true && LiveFoods(meal).Any());
+
+    /// <summary>
+    /// The live meals of <paramref name="historiesData"/> with no total whose foods do not give all of the carbs, so
+    /// that <see cref="MapV3HistoryMealsToCarbIntakes"/> stores too few or none.
+    /// </summary>
+    public static int MealsWithoutCarbs(GlookoV3HistoriesResponse historiesData) =>
+        ExtractMeals(historiesData).Count(meal =>
+            meal is { SoftDeleted: not true, Carbs: null }
+            && UploaderTimestamp.TryParse(meal.Timestamp, out _)
+            && !(LiveFoods(meal).Any() && LiveFoods(meal).All(food => food.Carbs is not null)));
+
+    /// <summary>
     /// Maps V3 history meals to CarbIntake records.
-    /// Each meal becomes one CarbIntake using the meal-level totals.
+    /// Each meal becomes one CarbIntake with the carbs of the whole meal (<see cref="MealCarbs"/>).
     /// Uses the meal guid for stable LegacyId correlation with food entries.
     /// </summary>
-    public List<CarbIntake> MapV3HistoryMealsToCarbIntakes(GlookoV3HistoriesResponse historiesData)
+    public List<CarbIntake> MapV3HistoryMealsToCarbIntakes(GlookoV3HistoriesResponse historiesData) =>
+        [.. MapV3HistoryMeals(historiesData).Select(meal => meal.Carbs)];
+
+    /// <summary>
+    /// As <see cref="MapV3HistoryMealsToCarbIntakes"/>, each with the id the meal has when it was stored from the graph
+    /// (<see cref="GraphCarbIntakeLegacyId"/>).
+    /// </summary>
+    public List<(CarbIntake Carbs, string GraphLegacyId)> MapV3HistoryMeals(GlookoV3HistoriesResponse historiesData)
     {
-        var carbs = new List<CarbIntake>();
+        var carbs = new List<(CarbIntake Carbs, string GraphLegacyId)>();
         if (historiesData?.Histories == null) return carbs;
 
         foreach (var meal in ExtractMeals(historiesData))
@@ -757,18 +823,19 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             {
                 if (meal.SoftDeleted == true) continue;
 
-                var totalCarbs = meal.Carbs ?? 0;
-                if (totalCarbs <= 0) continue;
+                if (MealCarbs(meal) is not ({ } totalCarbs and > 0)) continue;
 
                 if (ParseRawHistoryTimestamp(meal.Timestamp) is not { } rawTimestamp) continue;
 
-                carbs.Add(new CarbIntake
-                {
-                    Timestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp),
-                    LegacyId = MealCarbIntakeLegacyId(meal.Guid, rawTimestamp, totalCarbs),
-                    Device = _connectorSource,
-                    Carbs = totalCarbs,
-                });
+                carbs.Add((
+                    new CarbIntake
+                    {
+                        Timestamp = _timeMapper.GetCorrectedGlookoTime(rawTimestamp),
+                        LegacyId = MealCarbIntakeLegacyId(meal.Guid, rawTimestamp, totalCarbs),
+                        Device = _connectorSource,
+                        Carbs = totalCarbs,
+                    },
+                    GraphCarbIntakeLegacyId(rawTimestamp, totalCarbs)));
             }
             catch (Exception ex) when (ConnectorFaults.IsMalformedRecord(ex))
             {
@@ -821,7 +888,9 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
                 var mealLabel = meal.MealType ?? "Meal";
                 var consumedAt = new DateTimeOffset(_timeMapper.GetCorrectedGlookoTime(rawTimestamp), TimeSpan.Zero);
-                var mealCarbLegacyId = MealCarbIntakeLegacyId(meal.Guid, rawTimestamp, meal.Carbs ?? 0);
+                var totalCarbs = MealCarbs(meal) ?? 0;
+                var mealCarbLegacyId = MealCarbIntakeLegacyId(meal.Guid, rawTimestamp, totalCarbs);
+                var graphCarbLegacyId = GraphCarbIntakeLegacyId(rawTimestamp, totalCarbs);
 
                 var liveFoods = Records(meal.Foods, "V3 history food").Where(f => f.SoftDeleted != true).ToList();
                 var occurrences = Occurrences(
@@ -863,7 +932,8 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                                 ServingDescription = ServingDescriptionOf(food.ServingQuantity, food.ServingUnit, food.NumberOfServings),
                                 Food = BuildMergedFoodImport(food, v2Match, externalFoodId, carbValue),
                             },
-                            mealCarbLegacyId));
+                            mealCarbLegacyId,
+                            graphCarbLegacyId));
                     }
                     catch (Exception ex) when (ConnectorFaults.IsMalformedRecord(ex))
                     {

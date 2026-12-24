@@ -31,6 +31,7 @@ using Nocturne.API.Services.ChartData;
 using Nocturne.API.Services.ChartData.Stages;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Connectors;
+using Nocturne.API.Services.Connectors.Glooko;
 using Nocturne.API.Services.Connectors.Tandem;
 using Nocturne.API.Services.Demo;
 using Nocturne.API.Services.Devices;
@@ -1151,6 +1152,7 @@ public static class ServiceRegistrationExtensions
         // Stryker disable once Statement : registration is read by the integration ServiceProviderValidationTests, which Stryker.NET does not run
         services.AddSingleton<SkippedTreatmentMemo>();
         services.AddScheduledJob<RetireInvalidTreatmentsJob>();
+        services.AddScheduledJob<RetireGlookoGraphCarbsJob>();
         services.AddScheduledJob<RepairBatchCorrelationIdsJob>();
         services.AddScheduledJob<AapsIcfgInsulinRepairJob>();
         services.AddScheduledJob<LegacyIdCaseBackfillJob>();
