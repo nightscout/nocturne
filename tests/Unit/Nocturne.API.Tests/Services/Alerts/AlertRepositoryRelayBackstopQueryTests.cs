@@ -18,6 +18,8 @@ public class AlertRepositoryRelayBackstopQueryTests
     private static readonly Guid Tenant = Guid.CreateVersion7();
     private static readonly DateTime Now = new(2026, 12, 15, 9, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime Since = Now.AddHours(-1);
+    private static readonly RuleScope Scope = new(
+        RuleScopeClass.Undirected, AlertConditionType.GlucoseChange, """{"schema_version":2,"operator":"<=","value":-30,"window_minutes":15}""");
 
     private readonly IDbContextFactory<NocturneDbContext> _factory =
         TestDbContextFactory.ForInMemoryDatabase($"relay_backstop_queries_{Guid.NewGuid()}", Tenant);
@@ -27,7 +29,8 @@ public class AlertRepositoryRelayBackstopQueryTests
     private async Task<Guid> SeedAlertAsync(bool resolved = false, bool acknowledged = false)
     {
         await using var db = await _factory.CreateDbContextAsync();
-        var rule = new AlertRuleEntity { Id = Guid.NewGuid(), TenantId = Tenant, Name = "Urgent low", Severity = AlertRuleSeverity.Critical };
+        var rule = new AlertRuleEntity { Id = Guid.NewGuid(), TenantId = Tenant, Name = "Urgent low", Severity = AlertRuleSeverity.Critical,
+            ScopeClass = Scope.ScopeClass, ConditionType = Scope.ConditionType, ConditionParams = Scope.ConditionParams };
         var excursion = new AlertExcursionEntity
         {
             Id = Guid.NewGuid(),
@@ -112,7 +115,16 @@ public class AlertRepositoryRelayBackstopQueryTests
             d.CreatedAt = Now.AddSeconds(-30);
         });
 
-        (await OwingAsync()).Should().ContainSingle().Which.Should().Match<RelaySendOwingFallback>(o => o.DeliveryId == late.Id && o.Pending);
+        (await OwingAsync()).Should().ContainSingle().Which.Should().Match<RelaySendOwingFallback>(o => o.DeliveryId == late.Id && o.Pending && o.Rule == Scope);
+    }
+
+    [Fact]
+    public async Task The_scope_of_an_alerts_rule_is_read_with_the_body_it_came_from()
+    {
+        var rules = new AlertRuleRepository(_factory.AsNocturneFactory(), TimeProvider.System);
+
+        (await rules.GetScopeOfInstanceAsync(await SeedAlertAsync(), CancellationToken.None)).Should().Be(Scope);
+        (await rules.GetScopeOfInstanceAsync(Guid.NewGuid(), CancellationToken.None)).Should().BeNull();
     }
 
     [Fact]

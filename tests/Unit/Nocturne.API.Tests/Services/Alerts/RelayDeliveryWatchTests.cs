@@ -56,8 +56,10 @@ public class RelayDeliveryWatchTests
         Watch().IsWatched(severity, new RuleScope(scope, AlertConditionType.Threshold, "{}")).Should().Be(watched);
     }
 
-    [Fact]
-    public void An_undirected_alert_with_a_low_condition_is_watched()
+    [Theory]
+    [InlineData(RuleScopeClass.Undirected)]
+    [InlineData((RuleScopeClass)(-1))]
+    public void An_alert_with_a_low_condition_is_watched_when_its_class_is_undirected_or_unreadable(RuleScopeClass scope)
     {
         const string LowOrFastFall = """
             {"schema_version":2,"operator":"or","conditions":[
@@ -65,7 +67,7 @@ public class RelayDeliveryWatchTests
              {"type":"rate_of_change","rate_of_change":{"operator":"<=","value":-3}}]}
             """;
 
-        Watch().IsWatched(AlertRuleSeverity.Warning, new RuleScope(RuleScopeClass.Undirected, AlertConditionType.Composite, LowOrFastFall))
+        Watch().IsWatched(AlertRuleSeverity.Warning, new RuleScope(scope, AlertConditionType.Composite, LowOrFastFall))
             .Should().BeTrue();
     }
 

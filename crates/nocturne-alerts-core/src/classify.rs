@@ -63,7 +63,7 @@ pub fn classify(condition_type: &str, condition_params: &Value) -> ScopeClass {
 /// on a low although no mute of lows silences it.
 #[must_use]
 pub fn alerts_on_low(condition_type: &str, condition_params: &Value) -> bool {
-    sides(condition_type, condition_params).low
+    sides(condition_type, condition_params).low_level
 }
 
 fn sides(condition_type: &str, condition_params: &Value) -> Acc {
@@ -85,11 +85,18 @@ enum Side {
 #[derive(Default)]
 struct Acc {
     low: bool,
+    low_level: bool,
     high: bool,
     undirected: bool,
 }
 
 impl Acc {
+    /// Marks a leaf that says where glucose is, not how it moves.
+    fn mark_level(&mut self, side: Option<Side>, under_not: bool) {
+        self.low_level |= side == Some(Side::Low) && !under_not;
+        self.mark(side, under_not);
+    }
+
     fn mark(&mut self, side: Option<Side>, under_not: bool) {
         match side {
             None => {}
@@ -122,16 +129,19 @@ fn walk(node: &Node, under_not: bool, guarded: bool, acc: &mut Acc) {
     }
     match node.payload() {
         _ if is_movement(node) && !guarded => acc.undirected = true,
-        Payload::Threshold(p) => acc.mark(operator_side(p.operator), under_not),
+        Payload::Threshold(p) => acc.mark_level(operator_side(p.operator), under_not),
         Payload::RateOfChange(p) => acc.mark(operator_side(p.operator), under_not),
-        Payload::Predicted(p) => acc.mark(operator_side(p.operator), under_not),
+        Payload::Predicted(p) if is_relative(node) => {
+            acc.mark(operator_side(p.operator), under_not);
+        }
+        Payload::Predicted(p) => acc.mark_level(operator_side(p.operator), under_not),
         Payload::GlucoseBucket(p) => {
             for &bucket in &p.buckets {
-                acc.mark(bucket_side(bucket), under_not);
+                acc.mark_level(bucket_side(bucket), under_not);
             }
         }
-        Payload::GlucoseExtreme(p) => acc.mark(extreme_side(p.of, p.operator), under_not),
-        Payload::GlucoseCount(p) => acc.mark(operator_side(p.reading.operator), under_not),
+        Payload::GlucoseExtreme(p) => acc.mark_level(extreme_side(p.of, p.operator), under_not),
+        Payload::GlucoseCount(p) => acc.mark_level(operator_side(p.reading.operator), under_not),
         _ => {}
     }
 }
@@ -353,6 +363,7 @@ mod tests {
     #[test]
     fn a_rule_alerts_on_low_by_its_low_conditions_whatever_its_class() {
         let or = |conditions: Vec<Value>| composite("or", conditions);
+        let and = |conditions: Vec<Value>| json!({ "type": "composite", "composite": composite("and", conditions) });
         for (condition_type, mut params, expected) in [
             ("threshold", threshold("<")["threshold"].clone(), true),
             ("threshold", threshold(">")["threshold"].clone(), false),
@@ -360,6 +371,21 @@ mod tests {
             ("composite", or(vec![threshold("<"), change("<")]), true),
             ("composite", or(vec![threshold("<"), rate("<")]), true),
             ("composite", or(vec![threshold(">"), rate("<")]), false),
+            (
+                "composite",
+                or(vec![and(vec![threshold("<"), rate("<")]), change("<")]),
+                true,
+            ),
+            (
+                "composite",
+                or(vec![and(vec![threshold(">"), rate("<")]), change("<")]),
+                false,
+            ),
+            (
+                "composite",
+                or(vec![and(vec![threshold(">"), relative("<")]), change("<")]),
+                false,
+            ),
             ("rate_of_change", rate("<")["rate_of_change"].clone(), false),
             (
                 "glucose_change",

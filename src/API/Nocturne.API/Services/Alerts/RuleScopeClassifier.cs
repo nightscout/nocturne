@@ -40,7 +40,7 @@ public static class RuleScopeClassifierExtensions
     public static bool AlertsOnLow(
         this IRuleScopeClassifier classifier, RuleScopeClass scope, AlertConditionType conditionType, string conditionParamsJson) =>
         scope is RuleScopeClass.Low or RuleScopeClass.Composite
-        || (scope == RuleScopeClass.Undirected && classifier.HasLowCondition(conditionType, conditionParamsJson));
+        || (scope != RuleScopeClass.High && classifier.HasLowCondition(conditionType, conditionParamsJson));
 
     /// <inheritdoc cref="AlertsOnLow(IRuleScopeClassifier, RuleScopeClass, AlertConditionType, string)"/>
     public static bool AlertsOnLow(this IRuleScopeClassifier classifier, AlertRuleSnapshot rule) =>
