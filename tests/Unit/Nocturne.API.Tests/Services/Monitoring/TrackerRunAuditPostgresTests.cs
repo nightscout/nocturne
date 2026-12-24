@@ -38,7 +38,10 @@ public sealed class TrackerRunAuditPostgresTests(TrackerRunAuditPostgresTests.Da
         await using var db = Context(system: true);
         db.TrackerDefinitions.Add(new TrackerDefinitionEntity
         {
-            Id = _definition, TenantId = _tenant, Name = "Sensor", Mode = TrackerMode.Duration,
+            Id = _definition,
+            TenantId = _tenant,
+            Name = "Sensor",
+            Mode = TrackerMode.Duration,
         });
         await db.SaveChangesAsync();
     }
