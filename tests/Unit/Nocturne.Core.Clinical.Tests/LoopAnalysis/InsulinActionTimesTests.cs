@@ -74,7 +74,7 @@ public class InsulinActionTimesTests
     [Fact]
     public void RecordsOutsideTheRange_AndBolusesWithNoInsulin_AreNotCounted()
     {
-        var action = Of(boluses: [Bolus(-1, null), Bolus(48, null), Bolus(1, null, units: 0), Bolus(2, null)]);
+        var action = Of(boluses: [Bolus(-1, null), Bolus(48, null), Bolus(1, null, units: 0), Bolus(0, null)]);
 
         action.SettingsDiaBoluses.Should().Be(1);
 
@@ -108,7 +108,7 @@ public class InsulinActionTimesTests
     [Fact]
     public void SettingsDias_JoinNeighbouringSegmentsWithTheSameDia_AndClipToTheRange()
     {
-        var timeline = new TherapyTimeline([Segment(-48, 10, 5.0), Segment(10, 20, 5.0), Segment(20, 30, 6.0), Segment(30, 100, null)]);
+        var timeline = new TherapyTimeline([Segment(-48, -3, 7.0), Segment(-3, 10, 5.0), Segment(10, 20, 5.0), Segment(20, 30, 6.0), Segment(30, 100, null)]);
 
         Of(timeline: timeline).SettingsDias.Select(s => (s.From, s.To, s.Hours)).Should().Equal(
             ((From).ToUtcDateTime(), (From + 20 * Hour).ToUtcDateTime(), (double?)5.0),

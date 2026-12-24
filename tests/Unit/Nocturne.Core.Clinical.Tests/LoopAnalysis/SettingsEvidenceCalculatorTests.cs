@@ -369,6 +369,7 @@ public class SettingsEvidenceCalculatorTests
         public double Dia { get; init; } = 4;
         public double? CarbRatio { get; init; } = 10;
         public double Scheduled { get; init; } = 1;
+        public Func<long, double>? ScheduledAt { get; init; }
 
         public long At(int day, int hour, int minute = 0) => From + day * Day + hour * Hour + minute * Minute;
 
@@ -425,13 +426,17 @@ public class SettingsEvidenceCalculatorTests
             {
                 Zone = Sydney,
                 Glucose = glucose,
-                Insulin = new NetInsulinAboveSchedule(delivered, [new RateSegment(start, end, Scheduled)], Doses),
+                Insulin = new NetInsulinAboveSchedule(delivered, Schedule(start, end), Doses),
                 Carbs = Carbs,
                 IobCob = ticks,
                 CalculatedIobCobTime = IntervalSet.Of(start, end),
                 TargetAt = Target,
             };
         }
+
+        private List<RateSegment> Schedule(long start, long end) => ScheduledAt is not { } at
+            ? [new RateSegment(start, end, Scheduled)]
+            : [.. Enumerable.Range(0, (int)((end - start) / Hour)).Select(h => new RateSegment(start + h * Hour, start + (h + 1) * Hour, at(start + h * Hour)))];
 
         private double DoseIob(long t) =>
             Doses.Where(d => d.Mills <= t).Sum(d => d.Units * Math.Max(0, 1 - (t - d.Mills) / (4.0 * Hour)));
@@ -1671,16 +1676,177 @@ public class SettingsEvidenceCalculatorTests
         Isf(week.Run(), SettingsEvidenceBlock.Midday).ConfidenceReasons.Should().NotContain(SettingsEvidenceConfidenceReason.ResidualIob);
     }
 
-    [Fact]
-    public void FewerThanHalfTheMealsNotIsolated_IsNoReason()
+    [Theory]
+    [InlineData(4)]
+    [InlineData(7)]
+    public void UpToHalfTheMealsNotIsolated_IsNoReason(int notIsolated)
     {
         var week = Meals(days: 14);
-        week.Doses.AddRange(Enumerable.Range(0, 4).Select(d => new InsulinDose(week.At(d, 10), 1, Automatic: false)));
+        week.Doses.AddRange(Enumerable.Range(0, notIsolated).Select(d => new InsulinDose(week.At(d, 10), 1, Automatic: false)));
 
         var morning = CarbRatio(week.Run(), SettingsEvidenceBlock.Morning);
 
-        Rejected(morning, SettingsEvidenceRule.NotIsolated).Should().Be(4);
+        Rejected(morning, SettingsEvidenceRule.NotIsolated).Should().Be(notIsolated);
         morning.ConfidenceReasons.Should().NotContain(SettingsEvidenceConfidenceReason.MostNotIsolated);
+    }
+
+    #endregion
+
+    #region The edges of a range, a block and a window
+
+    [Fact]
+    public void TheBlockThatEndsTheRange_AndCarbsAtTheEndOfABlock_DoNotKeepItFromBeingFasting()
+    {
+        var week = new Week();
+        for (var d = 0; d < 7; d++)
+            week.Carbs.Add(new CarbEvent(week.At(d, 8), 30));
+
+        var range = week.Run();
+
+        BasalBlock(range, 22).N.Should().Be(7);
+        BasalBlock(range, 6).N.Should().Be(7, "breakfast at 08:00 comes after it");
+        BasalBlock(range, 8).N.Should().Be(0);
+    }
+
+    [Fact]
+    public void ReadingsThatStopWithTheRange_AreReadToTheirEnd()
+    {
+        var week = Corrections();
+        var rise = week.At(6, 19);
+        var glucose = week.Glucose;
+        week.Glucose = t => t < rise ? glucose(t) : 120 + 80 * Math.Min(1, (t - rise) / (45.0 * Minute));
+        week.Reading = t => t <= rise + Hour;
+
+        var range = week.Run();
+
+        Isf(range, SettingsEvidenceBlock.Midday).N.Should().Be(7);
+        BasalBlock(range, 20).N.Should().Be(6, "glucose was still climbing, and nothing read it after 20:00");
+    }
+
+    [Fact]
+    public void ALunchBeforeACorrection_DoesNotMoveTheEndThatDinnerSets()
+    {
+        var week = Corrections();
+        var bolus = week.At(3, 14);
+        week.Carbs.AddRange([new CarbEvent(bolus - 2 * Hour, 30), new CarbEvent(bolus + 3 * Hour + 30 * Minute, 30)]);
+
+        var episode = Isf(week.Run(), SettingsEvidenceBlock.Midday).Episodes.Single(e => e.Date == "2024-06-06");
+
+        (episode.End - episode.At).Should().Be(TimeSpan.FromMinutes(210));
+    }
+
+    /// <summary>
+    /// IOB is 0.2 before an automatic bolus at 07:10, 1.0 as the meal's window starts at 07:45, 0.9 just before the
+    /// meal at 08:00 and 1.3 as the window ends at 12:00.
+    /// </summary>
+    /// <param name="bolusMinutes">When the meal's own bolus is given, after the meal.</param>
+    [Theory]
+    [InlineData(0, 0.4)]
+    [InlineData(9, 0.3)]
+    public void WhatWasOnBoardBeforeAMeal_IsReadJustBeforeItsBolus_AndForALateBolusAtTheWindowsStart(int bolusMinutes, double residual)
+    {
+        var week = Meals();
+        var meal = week.At(3, 8);
+        week.Doses.RemoveAll(d => d.Mills == meal);
+        week.Doses.AddRange([new InsulinDose(meal - 50 * Minute, 0.1, Automatic: true), new InsulinDose(meal + bolusMinutes * Minute, 4, Automatic: false)]);
+        week.Iob = t => ((t - meal) / Minute) switch
+        {
+            < -50 and > -120 => 0.2,
+            >= -50 and <= -15 => 1.0,
+            > -15 and < 0 => 0.9,
+            240 => 1.3,
+            _ => null,
+        };
+
+        CarbRatio(week.Run(), SettingsEvidenceBlock.Morning).Episodes.Single(e => e.Date == "2024-06-06").ResidualIob.Should().Be(residual);
+    }
+
+    [Fact]
+    public void ABlockTheScheduleGivesNothingIn_LendsNoRatio()
+    {
+        var week = new Week { Days = 14, ScheduledAt = t => LocalSlotBinning.LocalTime(t, Sydney).Hour < 2 ? 0 : 1 };
+        week.Basal = t => (LocalSlotBinning.LocalTime(t, Sydney).Hour < 2 ? 0.1 : 1, BasalDeliveryOrigin.Algorithm);
+        var corrections = Corrections(days: 14);
+        week.Doses.AddRange(corrections.Doses);
+        week.Glucose = corrections.Glucose;
+
+        var range = week.Run();
+
+        BasalBlock(range, 0).Observed.Should().Be(0.1);
+        Isf(range, SettingsEvidenceBlock.Midday).Episodes.Should().HaveCount(14).And.OnlyContain(e => e.BasalExcess == 0);
+    }
+
+    #endregion
+
+    #region The stated limits, at the limit
+
+    [Fact]
+    public void AtEachLimit_AFigureKeepsWhatTheLimitSays()
+    {
+        SettingsEvidenceCalculator.Stable(185, 200).Should().BeTrue("15 mg/dL in 15 minutes is 1 a minute");
+        SettingsEvidenceCalculator.Stable(184, 200).Should().BeFalse();
+        SettingsEvidenceCalculator.Material([0.15]).Should().BeTrue();
+        SettingsEvidenceCalculator.Material([0.149]).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(6, false)]
+    [InlineData(5, true)]
+    public void AFifthOfTheDaysWithCarbs_IsEnoughToReadFastingOff(int carbDays, bool unverifiable)
+    {
+        var week = new Week { Days = 30 };
+        week.Carbs.AddRange(Enumerable.Range(0, carbDays).Select(d => new CarbEvent(week.At(d, 12), 30)));
+
+        BasalBlock(week.Run(), 2).ConfidenceReasons.Contains(SettingsEvidenceConfidenceReason.FastingUnverifiable).Should().Be(unverifiable);
+    }
+
+    [Theory]
+    [InlineData(7, true)]
+    [InlineData(6, false)]
+    public void SevenDaysOfTenWithOneSign_AreConsistent(int up, bool consistent)
+    {
+        var week = new Week { Days = 10 };
+        week.Basal = t => ((t - week.From) / Day < up ? 1.3 : 0.7, BasalDeliveryOrigin.Algorithm);
+
+        (BasalBlock(week.Run(), 2).UnavailableReason is null).Should().Be(consistent);
+    }
+
+    [Fact]
+    public void ThreeTenthsOfTheInsulinLeft_AndATrendOfOneAMinute_AreNoReason()
+    {
+        var week = Corrections();
+        var glucose = week.Glucose;
+        week.Iob = t => LocalSlotBinning.LocalTime(t, Sydney) is { Hour: 18, Minute: 0 } ? 0.6 : null;
+        week.Glucose = t => LocalSlotBinning.LocalTime(t, Sydney) is { Hour: 17, Minute: 30 } ? 150 : glucose(t);
+
+        var midday = Isf(week.Run(), SettingsEvidenceBlock.Midday);
+
+        midday.Episodes.Should().OnlyContain(e => e.ResidualIob == 0.6 && e.InsulinActed == 1.4 && e.EndTrend == -1);
+        midday.ConfidenceReasons.Should().Equal(SettingsEvidenceConfidenceReason.FewEpisodes, SettingsEvidenceConfidenceReason.BasalDependent);
+    }
+
+    [Theory]
+    [InlineData(7, 1, false)]
+    [InlineData(17, 3, true)]
+    public void CorrectionsThatWentLow_AreAReasonFromFifteenPercentOn(int kept, int low, bool reason)
+    {
+        var week = Corrections(days: kept + low);
+        var glucose = week.Glucose;
+        week.Glucose = t => (t - week.From) / Day < low && LocalSlotBinning.LocalTime(t, Sydney) is { Hour: 16, Minute: 0 } ? 65 : glucose(t);
+
+        var midday = Isf(week.Run(), SettingsEvidenceBlock.Midday);
+
+        (midday.N, Rejected(midday, SettingsEvidenceRule.WentLow)).Should().Be((kept, low));
+        midday.ConfidenceReasons.Contains(SettingsEvidenceConfidenceReason.ManyWentLow).Should().Be(reason);
+    }
+
+    [Fact]
+    public void AMealThatStartsAtTheLowestTarget_Counts()
+    {
+        var week = Meals();
+        week.Glucose = _ => 70;
+
+        CarbRatio(week.Run(), SettingsEvidenceBlock.Morning).N.Should().Be(7);
     }
 
     #endregion

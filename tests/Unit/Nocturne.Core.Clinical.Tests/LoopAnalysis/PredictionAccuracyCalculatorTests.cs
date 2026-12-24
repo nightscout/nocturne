@@ -572,7 +572,14 @@ public class PredictionAccuracyCalculatorTests
 
         known.Horizons.Should().OnlyContain(h => h.Error!.N == 1 && h.Interrupted == 0);
         known.ByContext.Single(c => c.Context == PredictionContext.PostMeal).Horizons.Should().OnlyContain(h => h.Error!.N == 1);
-        after.Horizons.Select(h => h.Interrupted).Should().Equal(0, 1, 1, 1);
+        after.Horizons.Select(h => (h.Interrupted, h.Unmatched)).Should().Equal((0, 0), (1, 0), (1, 0), (1, 0));
+    }
+
+    [Fact]
+    public void WhatIsReadPastTheRange_ReachesTheLastHorizonOfItsLastPrediction()
+    {
+        PredictionAccuracyCalculator.TreatmentsAfterRangeMs.Should().Be(2 * Hour);
+        PredictionAccuracyCalculator.ReadingsAfterRangeMs.Should().Be(2 * Hour + PredictionAccuracyCalculator.MatchToleranceMs);
     }
 
     [Fact]
