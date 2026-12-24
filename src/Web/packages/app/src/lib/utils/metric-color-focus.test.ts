@@ -296,7 +296,9 @@ describe("glucoseScale", () => {
       GLUCOSE_COLOR_MAX,
     ]);
   });
+});
 
+describe("intensityScale", () => {
   it("keeps an intensity ramp on its color range when the window narrows", () => {
     const scale = intensityScale("--insulin", [0, Infinity], 50, [10, 20], null, 90, {}, [5, 40]);
     expect(scale.domain).toEqual([5, 40]);
@@ -308,6 +310,11 @@ describe("glucoseScale", () => {
       10, 20,
     ]);
     expect(intensityScale("--insulin", [0, Infinity], 50, null, null, 90).domain).toEqual([0, 50]);
+  });
+
+  it("adds a boundary on the color range when the window lies outside it", () => {
+    const scale = intensityScale("--insulin", [0, Infinity], 50, [35, 45], null, 90, {}, [10, 30]);
+    expect(addColorBoundary(scale)!.map((b) => b.value)).toEqual([20]);
   });
 
   it("adds a boundary while kept boundaries lie outside the color range", () => {

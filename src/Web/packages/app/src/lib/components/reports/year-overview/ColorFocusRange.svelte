@@ -33,7 +33,7 @@
     glucose = false,
     units = "mg/dl",
     unit = "",
-    windowEditable = true,
+    editable = true,
     onWindowChange,
     onRangeChange,
     onBoundariesChange,
@@ -51,7 +51,8 @@
     glucose?: boolean;
     units?: GlucoseUnits;
     unit?: string;
-    windowEditable?: boolean;
+    /** False locks the window, the color range and the boundaries; the end colors stay free. */
+    editable?: boolean;
     onWindowChange: (window: ColorFocusRange | null) => void;
     /** Moves the ramp's ends, apart from the dimming window. */
     onRangeChange: (range: ColorFocusRange | null) => void;
@@ -240,7 +241,7 @@
     variant="outline"
     size="xs"
     title="Add a color boundary here"
-    disabled={!added}
+    disabled={!editable || !added}
     onclick={() => added && onBoundariesChange(added)}
   >
     <Plus />
@@ -261,6 +262,7 @@
       index === 0 ? `${metricLabel} low color position` : `${metricLabel} high color position`
     }
     aria-invalid={invalid === "range"}
+    disabled={!editable}
     size="xs"
     class="w-20 tabular-nums"
   />
@@ -322,7 +324,7 @@
               typeWindow(index, event)
             }
             aria-label={focusLabel(index)}
-            disabled={!windowEditable}
+            disabled={!editable}
             aria-invalid={invalid === "window"}
             size="xs"
             class={[
@@ -345,7 +347,7 @@
           step={sliderSteps}
           autoSort={false}
           thumbPositioning="exact"
-          disabled={!windowEditable}
+          disabled={!editable}
           bind:value={() => [...windowValues], moveWindow}
           class="pointer-events-none absolute inset-x-0 top-0 flex h-10 touch-none select-none items-center"
           aria-label={`${metricLabel} focus window`}
@@ -370,6 +372,7 @@
           step={sliderSteps}
           autoSort={false}
           thumbPositioning="exact"
+          disabled={!editable}
           bind:value={() => [...colorValues], moveColors}
           class="pointer-events-none absolute inset-x-0 top-10 flex h-10 w-full touch-none select-none items-center"
           aria-label={`${metricLabel} color scale`}
@@ -481,6 +484,7 @@
                 }
                 aria-label={`${metricLabel} color boundary ${index + 1}`}
                 aria-invalid={invalid === "boundary"}
+                disabled={!editable}
                 size="xs"
                 class="w-16 tabular-nums"
               />

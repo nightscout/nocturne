@@ -154,6 +154,9 @@ describe("year overview page color focus integration", () => {
     await expect.element(minimum()).toBeDisabled();
     await expect.element(maximum()).toBeDisabled();
     await expect.element(page.getByTestId("focus-slider")).toHaveAttribute("data-disabled");
+    await expect.element(rangeLow()).toBeDisabled();
+    await expect.element(rangeHigh()).toBeDisabled();
+    await expect.element(addBoundary()).toBeDisabled();
     expect(collectPreferences().yearOverviewColors ?? {}).toEqual({});
   });
 
@@ -175,7 +178,8 @@ describe("year overview page color focus integration", () => {
     await expect.element(cell("2026-01-02")).toMatchTextContent("--insulin");
     const colorBefore = cell("2026-01-02").element().textContent;
     await setWindow(10, 70);
-    await expect.element(cell("2026-01-02")).toHaveTextContent(colorBefore ?? "");
+    await expect.poll(() => stored()).toEqual({ tddBand: [10, 70], tddColorRange: [0, 500] });
+    expect(cell("2026-01-02").element().textContent).toBe(colorBefore);
 
     await selectMetric("Bolus");
     await setWindow(2, 25, "Bolus");
@@ -331,7 +335,7 @@ describe("year overview page color focus integration", () => {
       tddBand: [10, 70],
       tddColorRange: [0, 500],
     });
-    await expect.element(cell("2026-01-02")).toHaveTextContent(colorBefore ?? "");
+    expect(cell("2026-01-02").element().textContent).toBe(colorBefore);
   });
 
   it("dims glucose outside its window without moving its colors, which the color range moves", async () => {

@@ -329,8 +329,8 @@ export function scaleGradient(scale: MetricScale): string {
 
 /**
  * Pins the color currently drawn at the middle of the widest gap between the ends of the range the
- * window and domain share and the boundaries inside it, so adding a boundary leaves the scale
- * unchanged until it moves.
+ * window and domain share, or of the whole domain when the window lies outside it, and the
+ * boundaries inside it, so adding a boundary leaves the scale unchanged until it moves.
  */
 export function addColorBoundary(
   scale: MetricScale,
@@ -338,8 +338,9 @@ export function addColorBoundary(
 ): ColorBoundary[] | null {
   const { boundaries, domain } = scale;
   if (boundaries.length >= MAX_COLOR_BOUNDARIES) return null;
-  const low = Math.max(scale.window[0], domain[0]);
-  const high = Math.min(scale.window[1], domain[1]);
+  const overlaps = scale.window[0] < domain[1] && scale.window[1] > domain[0];
+  const low = overlaps ? Math.max(scale.window[0], domain[0]) : domain[0];
+  const high = overlaps ? Math.min(scale.window[1], domain[1]) : domain[1];
   if (!(low < high)) return null;
   const edges = [low, ...boundaries.map((b) => b.value).filter((v) => v > low && v < high), high];
   let gap = 0;

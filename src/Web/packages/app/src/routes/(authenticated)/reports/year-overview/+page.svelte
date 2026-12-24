@@ -214,8 +214,8 @@
     yearOverviewColors.current = next;
   }
 
-  /** Without data, a saved window or range, a window would pin a range from a placeholder axis. */
-  const windowEditable = $derived(
+  /** Without data, a saved window or range, the axis is a placeholder, and nothing set on it holds. */
+  const scaleEditable = $derived(
     Number.isFinite(scaleLimits[1]) ||
       metricMax > 0 ||
       !!colorPreferences[scaleKeys.range] ||
@@ -227,7 +227,7 @@
    * move of the window pins the range where it is and the colors stay put.
    */
   function setScaleWindow(focusWindow: ColorFocusRange | null) {
-    if (!windowEditable) return;
+    if (!scaleEditable) return;
     saveColorPreferences((next) => {
       if (selectedMetric !== "avgGlucose" && !next[scaleKeys.range])
         next[scaleKeys.range] = [...scale.domain];
@@ -237,6 +237,7 @@
   }
 
   function setScaleRange(range: ColorFocusRange | null) {
+    if (!scaleEditable) return;
     saveColorPreferences((next) => {
       if (range) next[scaleKeys.range] = [...range];
       else delete next[scaleKeys.range];
@@ -244,6 +245,7 @@
   }
 
   function setScaleBoundaries(boundaries: ColorBoundary[] | null) {
+    if (!scaleEditable) return;
     saveColorPreferences((next) => {
       if (boundaries?.length) next[scaleKeys.boundaries] = boundaries.map((b) => ({ ...b }));
       else delete next[scaleKeys.boundaries];
@@ -678,7 +680,7 @@
       unit={METRIC_UNITS[selectedMetric]}
       {scale}
       limits={scaleLimits}
-      {windowEditable}
+      editable={scaleEditable}
       onWindowChange={setScaleWindow}
       onRangeChange={setScaleRange}
       onBoundariesChange={setScaleBoundaries}

@@ -62,6 +62,12 @@ public class YearOverviewColorPreferencesTests
     public void Invalid_ranges_are_rejected(double[] values) =>
         new UserDisplayPreferences { YearOverviewColors = new() { TddBand = values } }.Validate().Should().NotBeNull();
 
+    [Theory]
+    [MemberData(nameof(InvalidRanges))]
+    public void Invalid_color_ranges_are_rejected_under_their_own_name(double[] values) =>
+        new YearOverviewColorPreferences { TddColorRange = values }.Validate()
+            .Should().Be("yearOverviewColors.tddColorRange: invalid_color_range");
+
     [Fact]
     public void Tir_and_glucose_windows_are_bounded_but_doses_are_not()
     {
@@ -72,6 +78,8 @@ public class YearOverviewColorPreferencesTests
         new YearOverviewColorPreferences { TirBand = [70, 100], TddBand = [0, 1000], AvgGlucoseBand = [40, 350] }.Validate().Should().BeNull();
         new YearOverviewColorPreferences { AvgGlucoseColorRange = [39, 180] }.Validate().Should().NotBeNull();
         new YearOverviewColorPreferences { TirColorRange = [80, 70] }.Validate().Should().NotBeNull();
+        new YearOverviewColorPreferences { TirColorRange = [0, 101] }.Validate()
+            .Should().Be("yearOverviewColors.tirColorRange: invalid_color_range");
         new YearOverviewColorPreferences { AvgGlucoseColorRange = [70, 180], AvgGlucoseBand = [40, 350] }.Validate().Should().BeNull();
     }
 
