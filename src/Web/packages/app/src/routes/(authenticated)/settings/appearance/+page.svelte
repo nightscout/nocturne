@@ -30,7 +30,6 @@
   import {
     glucoseUnits,
     energyUnit,
-    getEnergyUnit,
     a1cName,
     a1cUnits,
     timeFormat,
@@ -635,19 +634,24 @@
             <Label for="energy-unit">Food energy units</Label>
             <Select
               type="single"
-              value={getEnergyUnit()}
+              value={energyUnit.current}
               onValueChange={(value) => {
                 if (isStringEnumMember(EnergyUnitPreference, value)) energyUnit.current = value;
               }}
             >
               <SelectTrigger id="energy-unit">
                 <span>
-                  {getEnergyUnit() === EnergyUnitPreference.Kilojoules
-                    ? "Kilojoules (kJ)"
-                    : "Calories (kcal)"}
+                  {energyUnit.current === EnergyUnitPreference.FollowRegion
+                    ? "Automatic (from region)"
+                    : energyUnit.current === EnergyUnitPreference.Kilojoules
+                      ? "Kilojoules (kJ)"
+                      : "Calories (kcal)"}
                 </span>
               </SelectTrigger>
               <SelectContent>
+                <SelectItem value={EnergyUnitPreference.FollowRegion}>
+                  Automatic (from region)
+                </SelectItem>
                 <SelectItem value={EnergyUnitPreference.Kilojoules}>Kilojoules (kJ)</SelectItem>
                 <SelectItem value={EnergyUnitPreference.Kilocalories}>Calories (kcal)</SelectItem>
               </SelectContent>

@@ -133,6 +133,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     [ProducesResponseType(typeof(ProfileSummary), StatusCodes.Status200OK)]
     public async Task<ActionResult<ProfileSummary>> GetProfileSummary(
         [FromServices] IActiveProfileResolver activeProfiles,
+        [FromServices] ITherapySettingsResolver settingsResolver,
         [FromServices] TimeProvider time,
         [FromQuery] DateTime? from = null,
         [FromQuery] DateTime? to = null,
@@ -181,12 +182,14 @@ public class ProfileController : ControllerBase, IWriteScopedController
             ct
         );
 
+        var now = time.GetUtcNow().ToUnixTimeMilliseconds();
         var summary = new ProfileSummary
         {
             // The resolver names an implicit "Default" when nothing is stored.
             DefaultProfileName = therapySettings.Count == 0
                 ? null
-                : await activeProfiles.GetDefaultProfileNameAsync(time.GetUtcNow().ToUnixTimeMilliseconds(), ct),
+                : await activeProfiles.GetDefaultProfileNameAsync(now, ct),
+            ActionTime = await settingsResolver.GetActionTimeAsync(now, ct: ct),
             Origins = (await _origins.ReadAllAsync(ct)).Values.OrderBy(o => o.ProfileName, StringComparer.Ordinal).ToList(),
             TherapySettings = therapySettings,
             BasalSchedules = basalSchedules,
@@ -360,7 +363,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
 
     /// <summary>
     /// Change the values of a profile that was entered by hand. The change is a complete new version from now, with
-    /// the settings and all schedules, so the past keeps the old values. A schedule left out stays as it is. A
+    /// the settings and all schedules, so the past keeps the old values. A value left out stays as it is. A
     /// profile that an app uploaded or an import brought is refused.
     /// </summary>
     [HttpPost("edit")]
@@ -376,7 +379,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
             request.ProfileName,
             new ProfileEdit(
                 request.VersionId, request.GlucoseUnits, request.Basal, request.CarbRatio, request.Sensitivity,
-                request.TargetRange),
+                request.TargetRange, request.Dia),
             ct) is { } version
             ? Ok(version)
             : NotFound();
@@ -1165,7 +1168,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     }
 }
 
-/// <summary>A change of a hand-entered profile. A schedule left out stays as it is.</summary>
+/// <summary>A change of a hand-entered profile. A value left out stays as it is.</summary>
 public record EditProfileRequest
 {
     [JsonRequired]
@@ -1187,6 +1190,9 @@ public record EditProfileRequest
     public List<TherapyEntryInput>? Sensitivity { get; init; }
 
     public List<TargetEntryInput>? TargetRange { get; init; }
+
+    /// <summary>The duration of insulin action in hours, greater than 0 and at most 48.</summary>
+    public double? Dia { get; init; }
 }
 
 /// <summary>A copy of an uploaded or imported profile, which can be changed in Nocturne.</summary>

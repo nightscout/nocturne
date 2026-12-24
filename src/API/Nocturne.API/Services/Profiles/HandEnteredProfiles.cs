@@ -23,8 +23,9 @@ public sealed record ProfileSchedules(
     List<TargetRangeEntry>? TargetRange);
 
 /// <summary>
-/// What a person changed of the profile version whose settings row is <paramref name="VersionId"/>. A schedule
-/// that is null stays as it is; sensitivity and targets are in <paramref name="GlucoseUnits"/>.
+/// What a person changed of the profile version whose settings row is <paramref name="VersionId"/>. A value that is
+/// null stays as it is; sensitivity and targets are in <paramref name="GlucoseUnits"/>, and <paramref name="Dia"/> is
+/// in hours.
 /// </summary>
 public sealed record ProfileEdit(
     Guid VersionId,
@@ -32,7 +33,8 @@ public sealed record ProfileEdit(
     IReadOnlyList<TherapyEntryInput>? Basal,
     IReadOnlyList<TherapyEntryInput>? CarbRatio,
     IReadOnlyList<TherapyEntryInput>? Sensitivity,
-    IReadOnlyList<TargetEntryInput>? TargetRange);
+    IReadOnlyList<TargetEntryInput>? TargetRange,
+    double? Dia = null);
 
 /// <summary>The profiles a person enters in Nocturne: the first one, an edit, and a copy of an uploaded one.</summary>
 public interface IHandEnteredProfiles
@@ -139,6 +141,7 @@ internal sealed class HandEnteredProfiles(
             var now = Now();
             var kept = await SchedulesAsync(db, profileName, now, token);
             var edited = Edited(edit, kept);
+            stored.Dia = edit.Dia ?? stored.Dia;
             return await AddAsync(
                 db, stored, edited, now > stored.Timestamp ? now : stored.Timestamp.AddMilliseconds(1),
                 makeDefault: false, token);
@@ -265,7 +268,7 @@ internal sealed class HandEnteredProfiles(
             ProfileName = name,
             Units = StoredUnits,
             Timezone = from.Timezone,
-            Dia = from.Dia,
+            Dia = from.Dia > 0 ? from.Dia : 0,
             CarbsHr = from.CarbsHr,
             Delay = from.Delay,
             PerGIValues = from.PerGIValues,
@@ -348,8 +351,11 @@ internal sealed class HandEnteredProfiles(
         var carbRatio = Entered(edit.CarbRatio is not null, () => ScheduleInput.CarbRatio(edit.CarbRatio!));
         var sensitivity = Entered(edit.Sensitivity is not null, () => ScheduleInput.Sensitivity(edit.Sensitivity!, edit.GlucoseUnits));
         var targetRange = Entered(edit.TargetRange is not null, () => ScheduleInput.Targets(edit.TargetRange!, edit.GlucoseUnits));
-        if (basal is null && carbRatio is null && sensitivity is null && targetRange is null)
-            throw new InputRefusedException("Enter at least one schedule.");
+        if (edit.Dia is not (null or > 0 and <= InsulinActionTime.MaxEnteredHours))
+            throw new InputRefusedException(
+                $"The insulin action time must be greater than zero, and {InsulinActionTime.MaxEnteredHours:0} hours or less.");
+        if (basal is null && carbRatio is null && sensitivity is null && targetRange is null && edit.Dia is null)
+            throw new InputRefusedException("Enter at least one value to change.");
 
         if (sensitivity is not null)
             KeepUnchanged(sensitivity, edit, stored.Sensitivity);
