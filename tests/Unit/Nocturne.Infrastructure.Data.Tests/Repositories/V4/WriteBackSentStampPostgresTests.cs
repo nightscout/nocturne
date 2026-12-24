@@ -354,6 +354,75 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
     }
 
     [Fact]
+    public async Task A_half_sent_without_its_meal_leaves_nothing_on_the_other_half()
+    {
+        var group = Guid.CreateVersion7();
+        var bolus = Row("bolus", "bolus");
+        ((BolusEntity)bolus).LegacyId = null;
+        ((BolusEntity)bolus).CorrelationId = group;
+        var carbs = new CarbIntakeEntity { Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Carbs = 30, CorrelationId = group };
+        await StoreAsync(bolus, carbs);
+
+        await Keys("bolus").RecordSentAsync([new WriteBackSentRecord(null, bolus.Id, [Sent]) { Rows = [bolus.Id] }]);
+
+        (await KeptAsync("bolus", bolus)).Should().Be(Sent);
+        (await KeptAsync("carbs", carbs)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_send_is_kept_on_each_row_it_carried_whatever_its_legacy_id()
+    {
+        var bolus = Row("bolus", "bolus");
+        var carbs = new CarbIntakeEntity { Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Carbs = 30, LegacyId = "carbs" };
+        await StoreAsync(bolus, carbs);
+
+        await Keys("bolus").RecordSentAsync([new WriteBackSentRecord("bolus", bolus.Id, [Sent]) { Rows = [bolus.Id, carbs.Id] }]);
+
+        (await KeptAsync("bolus", bolus)).Should().Be(Sent);
+        (await KeptAsync("carbs", carbs)).Should().Be(Sent);
+    }
+
+    /// <summary>The source of a half added to a connector's treatment is the connector's too.</summary>
+    [Fact]
+    public async Task A_connectors_own_dose_is_one_no_one_else_wrote_changed_or_sent()
+    {
+        BolusEntity Of(string id, Action<BolusEntity>? change = null)
+        {
+            var bolus = (BolusEntity)Row("bolus", id);
+            bolus.DataSource = "pump-connector";
+            change?.Invoke(bolus);
+            return bolus;
+        }
+
+        var own = Of("own");
+        var refused = Of("refused", b => b.WriteBackSentFingerprint = WriteBackFingerprint.NoSendAccepted + Sent);
+        BolusEntity[] others =
+        [
+            Of("sent", b => b.WriteBackSentFingerprint = Sent),
+            Of("edited", b => b.EditedFields = [nameof(BolusEntity.Insulin)]),
+            Of("app", b => b.DataSource = "app"),
+            Of("pulled", b => b.DataSource = DataSources.NightscoutConnector),
+        ];
+        var carbs = new CarbIntakeEntity { Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Carbs = 30, DataSource = "pump-connector" };
+        BolusCalculationEntity Calculation(string? sent) =>
+            new() { Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, DataSource = "pump-connector", WriteBackSentFingerprint = sent };
+        var (calculation, sentCalculation, grantedCalculation) = (Calculation(null), Calculation(Sent), Calculation(null));
+        var granted = Of("granted");
+        await StoreAsync([own, refused, .. others, carbs, calculation, sentCalculation, grantedCalculation, granted]);
+        await using (var db = await Contexts().CreateAsync())
+        {
+            await db.Boluses.Where(b => b.Id == granted.Id).ExecuteUpdateAsync(u => u.SetProperty(b => b.WriterGrantId, Guid.CreateVersion7()));
+            await db.BolusCalculations.Where(c => c.Id == grantedCalculation.Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.WriterGrantId, Guid.CreateVersion7()));
+        }
+
+        var answered = await new DecomposedTreatmentKeys(Contexts(), _time)
+            .GetConnectorsOwnRowsAsync([own.Id, refused.Id, carbs.Id, calculation.Id, sentCalculation.Id, grantedCalculation.Id, granted.Id, .. others.Select(o => o.Id)]);
+
+        answered.Should().BeEquivalentTo([own.Id, refused.Id, carbs.Id, calculation.Id]);
+    }
+
+    [Fact]
     public async Task A_treatment_span_keeps_its_send()
     {
         var span = new StateSpanEntity

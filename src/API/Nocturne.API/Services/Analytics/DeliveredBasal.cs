@@ -121,10 +121,12 @@ public sealed class BasalRecords
 
     /// <summary>
     /// Whether a record read shows a pump: a person on none has no basal schedule to miss. <see cref="Suspensions"/>
-    /// can hold those of a longer read (<see cref="Within"/>).
+    /// can hold those of a longer read (<see cref="Within"/>), so one counts when it changed or ran from
+    /// <see cref="ReadStart"/> to the window's end.
     /// </summary>
-    private bool HoldsAPumpRecord =>
-        _temps.Count > 0 || _algorithmBoluses.Count > 0 || SuspensionChanges(To.ToMills() + 1).Any();
+    internal bool HoldsAPumpRecord =>
+        _temps.Count > 0 || _algorithmBoluses.Count > 0 || SuspensionChanges(To.ToMills() + 1).Any()
+        || Suspensions.Until(To.ToMills()).Any(s => s.EndMills > ReadStart(From).ToMills());
 
     private IEnumerable<long> SuspensionChanges(long beforeMills)
     {

@@ -408,7 +408,31 @@ public class OwnIdAdoptionGoldenTests(V4GoldenFixture fx)
         var resolved = await repo.ResolveKeyedOwnIdsAsync(
             [MongoObjectId.FromGuid(keyed.Id), MongoObjectId.FromGuid(unkeyed.Id), keyed.Id.ToString()], CancellationToken.None);
 
-        resolved.Should().Equal(new WireLegacyId(MongoObjectId.FromGuid(keyed.Id), "65a1b2c3d4e5f60718293a4b"));
+        resolved.Should().BeEquivalentTo(new[]
+        {
+            new WireLegacyId(MongoObjectId.FromGuid(keyed.Id), "65a1b2c3d4e5f60718293a4b"),
+            new WireLegacyId(keyed.Id.ToString(), "65a1b2c3d4e5f60718293a4b"),
+        });
+    }
+
+    /// <summary>A record is found under each of its names, whichever comes first, and takes one of them.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnkeyedOwnIds_AreFoundUnderTheUuidAndUnderItsPrefix(bool uuidFirst)
+    {
+        var tenant = Guid.NewGuid();
+        using var scope = await fx.BeginTenantScopeAsync(tenant);
+        var repo = scope.ServiceProvider.GetRequiredService<ISensorGlucoseRepository>();
+        var reading = await repo.CreateAsync(Reading(null), WriteOrigin.Live, CancellationToken.None);
+        string[] names = [reading.Id.ToString(), MongoObjectId.FromGuid(reading.Id)];
+        if (!uuidFirst)
+            Array.Reverse(names);
+
+        var found = await repo.FindUnkeyedOwnIdsAsync(names, "nightscout-connector", CancellationToken.None);
+
+        found.Select(f => f.WireId).Should().BeEquivalentTo(names);
+        (await repo.AdoptOwnIdsAsync(names, CancellationToken.None)).Should().ContainSingle().Which.LegacyId.Should().BeOneOf(names);
     }
 
     /// <summary>

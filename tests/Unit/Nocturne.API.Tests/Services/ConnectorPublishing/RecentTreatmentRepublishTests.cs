@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Tests.Services.Treatments;
 using Nocturne.API.Tests.Services.V4;
@@ -109,6 +110,32 @@ public class RecentTreatmentRepublishTests : IDisposable
         (await StoredCarbsAsync()).Should().Be(50, "the source changed the record, so the source wins");
         (await PublishAsync(50)).Should().Be(0);
     }
+
+    [Fact]
+    public async Task A_change_at_the_source_of_only_a_kept_field_is_applied()
+    {
+        await CrawlAsync(35);
+
+        (await PublishAsync(35, madeUp: 1)).Should().Be(1);
+
+        (await StoredMadeUpAsync()).Should().Contain("\"madeUp\":1");
+        (await PublishAsync(35, madeUp: 1)).Should().Be(0);
+    }
+
+    /// <summary>A row stamped before kept fields counted says nothing of them, so what was edited here is not written over.</summary>
+    [Fact]
+    public async Task A_kept_field_on_a_row_stamped_before_they_counted_is_no_change()
+    {
+        await CrawlAsync(35);
+        await _context.CarbIntakes.ExecuteUpdateAsync(u => u.SetProperty(
+            c => c.UpstreamFingerprint, KeptFieldsFingerprint.Without(TreatmentDecomposer.UpstreamFingerprint(Treatment(35)))));
+
+        (await PublishAsync(35, madeUp: 1)).Should().Be(0);
+        (await PublishAsync(50, madeUp: 1)).Should().Be(1);
+    }
+
+    private async Task<string?> StoredMadeUpAsync() =>
+        (await _context.CarbIntakes.AsNoTracking().SingleAsync(c => c.LegacyId == "t-1")).AdditionalPropertiesJson;
 
     /// <summary>
     /// The uploader's restatement reaches the source too, so the copy the source serves next is the record as
@@ -556,6 +583,13 @@ public class RecentTreatmentRepublishTests : IDisposable
 
     private Task<int?> PublishAsync(double carbs) => PublishAsync(Treatment(carbs));
 
+    private Task<int?> PublishAsync(double carbs, int madeUp)
+    {
+        var treatment = Treatment(carbs);
+        treatment.AdditionalProperties = new() { ["madeUp"] = madeUp };
+        return PublishAsync(treatment);
+    }
+
     private Task<int?> PublishAsync(Treatment treatment) =>
         _publisher.PublishRecentTreatmentsAsync([treatment], Source, WriteOrigin.Live);
 
@@ -573,7 +607,7 @@ public class RecentTreatmentRepublishTests : IDisposable
     private TreatmentPublisher NewPublisher()
     {
         var ctxFactory = new TestNocturneDbContextFactory(_context);
-        var audit = new TestAuditActor();
+        var audit = new AuditContext();
         var dedup = Mock.Of<IDuplicateLinker>();
         var bolus = new BolusRepository(ctxFactory, dedup, audit, NullLogger<BolusRepository>.Instance);
         var carbs = _carbIntakes = new CarbIntakeRepository(ctxFactory, dedup, audit, NullLogger<CarbIntakeRepository>.Instance);

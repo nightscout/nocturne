@@ -102,6 +102,37 @@ public class DeliveredBasalTests
             .BeApproximately(3.0 + 2.0 + 0.5 + 1.5, 1e-9, "the total covers only what is known");
     }
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(3, true)]
+    [InlineData(-71, true)]
+    [InlineData(-73, false)]
+    public async Task APumpStatus_ShowsAPumpToTheChart_AndAddsNoHoursToATotal(int? atHours, bool shown)
+    {
+        var statuses = new Mock<IPumpSnapshotRepository>();
+        statuses
+            .Setup(r => r.GetLatestFromPumpAsync(Start.AddHours(6), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(atHours is { } at ? new PumpSnapshot { Timestamp = Start.AddHours(at) } : null);
+        var reader = InsulinDeliveryReaders.Over(
+            time: new FakeTimeProvider(new DateTimeOffset(Start.AddHours(1000))), pumpSnapshots: statuses.Object);
+
+        (await reader.ShowsAPumpAsync(Start, Start.AddHours(6), CancellationToken.None)).Should().Be(shown);
+        statuses.Invocations.Clear();
+
+        var basal = await reader.DeliverAsync(Records(6), Start, Start.AddHours(6), Known(), CancellationToken.None);
+
+        basal.ScheduleMissingHours.Should().Be(0);
+        statuses.Invocations.Should().BeEmpty("the figures are served without the devices scope");
+    }
+
+    [Theory]
+    [InlineData(-100, 200, true)]
+    [InlineData(-71, -70, true)]
+    [InlineData(-75, -73, false)]
+    [InlineData(-100, null, false)]
+    public void ASuspension_IsAPumpRecordWhenItRanInTheWindowOrShortlyBeforeIt(int from, int? to, bool shown) =>
+        Records(6, suspensions: PumpSuspensions.Of([Suspension(from, to)])).HoldsAPumpRecord.Should().Be(shown);
+
     [Fact]
     public async Task ATempWhoseRateIsNotKnown_WithNoSchedule_IsMissingScheduleThoughNoGapIsLeft()
     {

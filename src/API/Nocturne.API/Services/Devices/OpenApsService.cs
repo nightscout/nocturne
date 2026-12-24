@@ -23,7 +23,7 @@ public class OpenApsService : IOpenApsService
             {
                 // In milliseconds: AAPS sends a length with no end that is past the last DateTime.
                 var start = (double)treatment.Mills;
-                var end = start + (treatment.Duration ?? 0) * 60_000;
+                var end = start + treatment.LengthInMilliseconds;
                 return start <= now && end >= now;
             })
             .OrderByDescending(treatment => treatment.Mills)

@@ -9,12 +9,9 @@ namespace Nocturne.Core.Contracts.Health;
 public interface IHeartRateService
 {
     /// <summary>
-    /// Get heart rate records with optional pagination, newest first
+    /// Get heart rate records with optional pagination, newest first. <paramref name="from"/> and
+    /// <paramref name="to"/> are inclusive bounds on the timestamp, or null for none.
     /// </summary>
-    /// <param name="count">Maximum number of records to return</param>
-    /// <param name="skip">Number of records to skip for pagination</param>
-    /// <param name="from">Inclusive lower bound on the timestamp, or <see langword="null"/> for none</param>
-    /// <param name="to">Inclusive upper bound on the timestamp, or <see langword="null"/> for none</param>
     Task<IEnumerable<HeartRate>> GetHeartRatesAsync(
         int count = 10,
         int skip = 0,
@@ -23,11 +20,11 @@ public interface IHeartRateService
         CancellationToken cancellationToken = default
     );
 
-    /// <param name="from">Start of date range (inclusive)</param>
-    /// <param name="to">End of date range (exclusive)</param>
-    /// <param name="count">Maximum number of records to return; <see langword="null"/> for every record in the range</param>
-    /// <param name="skip">Number of records to skip for pagination</param>
-    /// <returns>Collection of heart rate records ordered by timestamp ascending</returns>
+    /// <returns>
+    /// The heart rate records from <paramref name="from"/> (inclusive) to <paramref name="to"/>
+    /// (exclusive), ordered by timestamp ascending; every one of them when <paramref name="count"/> is
+    /// null.
+    /// </returns>
     Task<IEnumerable<HeartRate>> GetHeartRatesByDateRangeAsync(
         DateTime from,
         DateTime to,
@@ -37,15 +34,14 @@ public interface IHeartRateService
     );
 
     /// <summary>
-    /// Get one averaged reading per UTC minute within a date range.
+    /// Get one averaged reading per UTC minute from <paramref name="from"/> (inclusive) to
+    /// <paramref name="to"/> (exclusive).
     /// </summary>
     /// <remarks>
     /// This is a presentation query for high-volume reports. It never changes or deletes the
     /// raw heart-rate records; callers that need the original measurements should use
     /// <see cref="GetHeartRatesByDateRangeAsync"/> instead.
     /// </remarks>
-    /// <param name="from">Start of date range (inclusive)</param>
-    /// <param name="to">End of date range (exclusive)</param>
     /// <returns>Chronologically ordered minute averages</returns>
     Task<IEnumerable<HeartRate>> GetHeartRateMinuteAveragesByDateRangeAsync(
         DateTime from,
@@ -54,12 +50,10 @@ public interface IHeartRateService
     );
 
     /// <summary>
-    /// Returns the latest heart rate timestamp written by <paramref name="source"/> (a connector's
-    /// resume watermark), or <c>null</c> when that source has written none at or before
-    /// <paramref name="notAfter"/>.
+    /// Returns the latest heart rate timestamp written by <paramref name="source"/> (a connector's resume
+    /// watermark), or <c>null</c> when that source has written none at or before
+    /// <paramref name="notAfter"/> (<see cref="DeviceClockSkew.LatestCredible"/>).
     /// </summary>
-    /// <param name="source">The data source to scope to.</param>
-    /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     Task<DateTime?> GetLatestTimestampAsync(
         string source,
         DateTime notAfter,
@@ -83,7 +77,6 @@ public interface IHeartRateService
     /// <summary>
     /// Update an existing heart rate record with WebSocket broadcasting
     /// </summary>
-    /// <param name="heartRate">Updated heart rate data</param>
     /// <returns>Updated record if successful, null otherwise</returns>
     Task<HeartRate?> UpdateHeartRateAsync(
         string id,

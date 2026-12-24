@@ -1,15 +1,22 @@
 <script lang="ts">
-  import { Button } from '@nocturne/ui/ui/button';
-  import { EdraEditor, EdraToolBar, EdraDragHandleExtended } from '../lib/components/edra/shadcn/index.ts';
-  import type { Editor } from '@tiptap/core';
-  import type { ContentTypeConfig, EditorCallbacks, ContentItem } from './types.ts';
-  import { SvelteComponentExtension, type ComponentDefinition } from './extensions/svelte-component.ts';
-  import MetadataPanel from './MetadataPanel.svelte';
-  import ContentSidebar from './ContentSidebar.svelte';
-  import PreviewPane from './PreviewPane.svelte';
-  import ComponentPropsEditor from './ComponentPropsEditor.svelte';
+  import { Button } from "@nocturne/ui/ui/button";
+  import {
+    EdraEditor,
+    EdraToolBar,
+    EdraDragHandleExtended,
+  } from "../lib/components/edra/shadcn/index.ts";
+  import type { Editor } from "@tiptap/core";
+  import type { ContentTypeConfig, EditorCallbacks, ContentItem } from "./types.ts";
+  import {
+    SvelteComponentExtension,
+    type ComponentDefinition,
+  } from "./extensions/svelte-component.ts";
+  import MetadataPanel from "./MetadataPanel.svelte";
+  import ContentSidebar from "./ContentSidebar.svelte";
+  import PreviewPane from "./PreviewPane.svelte";
+  import ComponentPropsEditor from "./ComponentPropsEditor.svelte";
 
-  import type { Component } from 'svelte';
+  import type { Component } from "svelte";
 
   let {
     config,
@@ -30,7 +37,7 @@
   let items = $state<ContentItem[]>([]);
   let selectedId = $state<string>();
   let metadata = $state<Record<string, unknown>>({});
-  let previewHtml = $state('');
+  let previewHtml = $state("");
   let saving = $state(false);
 
   $effect(() => {
@@ -56,10 +63,10 @@
   async function handleCreate() {
     const defaultMeta: Record<string, unknown> = {};
     for (const field of config.metadataFields) {
-      if (field.type === 'date') defaultMeta[field.key] = new Date().toISOString().split('T')[0];
-      else if (field.type === 'toggle') defaultMeta[field.key] = false;
-      else if (field.type === 'tags') defaultMeta[field.key] = [];
-      else defaultMeta[field.key] = '';
+      if (field.type === "date") defaultMeta[field.key] = new Date().toISOString().split("T")[0];
+      else if (field.type === "toggle") defaultMeta[field.key] = false;
+      else if (field.type === "tags") defaultMeta[field.key] = [];
+      else defaultMeta[field.key] = "";
     }
     const id = await callbacks.create(defaultMeta);
     selectedId = id;
@@ -103,10 +110,7 @@
       </div>
     {/if}
 
-    <MetadataPanel
-      fields={config.metadataFields}
-      bind:metadata
-    />
+    <MetadataPanel fields={config.metadataFields} bind:metadata />
 
     <div class="relative flex-1 overflow-y-auto p-4">
       {#if editor}
@@ -131,9 +135,7 @@
       <Button variant="secondary" size="sm" onclick={handleSave} disabled={!selectedId || saving}>
         Save draft
       </Button>
-      <Button size="sm" onclick={handlePublish} disabled={!selectedId}>
-        Publish
-      </Button>
+      <Button size="sm" onclick={handlePublish} disabled={!selectedId}>Publish</Button>
     </div>
   </div>
 

@@ -1298,4 +1298,54 @@ public class IobCobComputeStageTests
         Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(TestMills - 5 * Minute).UtcDateTime,
         Carbs = 30,
     };
+
+    [Theory]
+    [InlineData("end")]
+    [InlineData("rate")]
+    public async Task ExecuteAsync_AnEditOfWhatATempDelivered_InvalidatesCachedSeries(string edited)
+    {
+        BasalIobIs(pieces => pieces.Sum(p => p.Rate!.Value * (p.EndMills!.Value - p.StartMills) / Minute));
+        ChartDataContext Window(int minutes, double rate) =>
+            WindowOf(temps: [Temp(TestMills - 120 * Minute, TestMills - (120 - minutes) * Minute, rate)]);
+
+        var (first, second) = await TwoRuns(
+            Window(30, 0.5), edited == "end" ? Window(120, 0.5) : Window(30, 3), OnlyIob);
+
+        (first, second).Should().Be((15.0, edited == "end" ? 60.0 : 90.0));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_BolusInsulinPeakChange_InvalidatesCachedSeries()
+    {
+        _mockIobCalculator
+            .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>(), It.IsAny<long>()))
+            .Returns((List<Bolus> boluses, TherapySnapshot _, long _, long _) => new IobResult { Iob = boluses[0].InsulinContext!.Peak });
+        Bolus WithPeak(int peak) => new()
+        {
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(TestMills - 5 * Minute).UtcDateTime,
+            Insulin = 1.0,
+            InsulinContext = new TreatmentInsulinContext { Dia = 5, Peak = peak },
+        };
+
+        var (first, second) = await TwoRuns(WindowOf(boluses: [WithPeak(75)]), WindowOf(boluses: [WithPeak(55)]), OnlyIob);
+
+        (first, second).Should().Be((75.0, 55.0));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_TicksAtTheIntervalAskedFor_AndTheAxisReachesACobThatIsGoneByTheLastTick()
+    {
+        var eaten = TestMills + 10 * Minute;
+        _mockCobCalculator
+            .Setup(s => s.FromCarbIntakes(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<TherapySnapshot>(), It.IsAny<Func<TempBasal, long, double?>>(), It.IsAny<long>(), It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>()))
+            .Returns((List<CarbIntake> _, List<Bolus>? _, List<TempBasal>? _, TherapySnapshot _, Func<TempBasal, long, double?> _, long time, Action<IReadOnlyList<MissingTherapySetting>>? _) =>
+                new CobResult { Cob = time == TestMills + 15 * Minute ? 60 : 0 });
+        var context = WindowOf(carbs: [new CarbIntake { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(eaten).UtcDateTime, Carbs = 60 }])
+            with { EndTime = TestMills + 45 * Minute, IntervalMinutes = 15 };
+
+        var result = await _stage.ExecuteAsync(context, CancellationToken.None);
+
+        result.CobSeries.Select(p => ((p.Timestamp - TestMills) / Minute, p.Value)).Should().Equal((0L, 0.0), (15L, 60.0), (30L, 0.0), (45L, 0.0));
+        result.MaxCob.Should().Be(60);
+    }
 }

@@ -13,17 +13,11 @@ namespace Nocturne.Core.Contracts.Repositories;
 public interface ISleepSessionRepository
 {
     /// <summary>
-    /// Queries sleep sessions with optional filtering by time range, type, and source.
+    /// A page of the sleep sessions that end at or after <paramref name="from"/> and start at or before
+    /// <paramref name="to"/>, null for no bound, by start time, newest first when <paramref name="descending"/> is
+    /// <c>true</c>. A null <paramref name="type"/> or <paramref name="source"/> filters nothing.
+    /// <see cref="SleepSession.Stages"/> is populated only when <paramref name="includeStages"/> is <c>true</c>.
     /// </summary>
-    /// <param name="from">Optional start of the time range (inclusive).</param>
-    /// <param name="to">Optional end of the time range (inclusive).</param>
-    /// <param name="type">Optional <see cref="SleepSessionType"/> filter.</param>
-    /// <param name="source">Optional <see cref="SleepSource"/> filter.</param>
-    /// <param name="limit">Maximum number of records to return.</param>
-    /// <param name="offset">Number of records to skip for pagination.</param>
-    /// <param name="descending">When <c>true</c>, orders by start time descending.</param>
-    /// <param name="includeStages">When <c>true</c>, populates <see cref="SleepSession.Stages"/> on each record.</param>
-    /// <returns>A collection of matching <see cref="SleepSession"/> records.</returns>
     Task<IEnumerable<SleepSession>> GetSessionsAsync(
         DateTime? from = null,
         DateTime? to = null,
@@ -35,14 +29,7 @@ public interface ISleepSessionRepository
         bool includeStages = false,
         CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// Counts sleep sessions matching the specified filters.
-    /// </summary>
-    /// <param name="from">Optional start of the time range (inclusive).</param>
-    /// <param name="to">Optional end of the time range (inclusive).</param>
-    /// <param name="type">Optional <see cref="SleepSessionType"/> filter.</param>
-    /// <param name="source">Optional <see cref="SleepSource"/> filter.</param>
-    /// <returns>The total number of matching records.</returns>
+    /// <summary>Counts the sleep sessions <see cref="GetSessionsAsync"/> pages through for the same filters.</summary>
     Task<int> CountSessionsAsync(
         DateTime? from = null,
         DateTime? to = null,
@@ -89,8 +76,6 @@ public interface ISleepSessionRepository
     /// <summary>
     /// Creates or updates a sleep session, matched by its identifier or original ID.
     /// </summary>
-    /// <param name="session">The <see cref="SleepSession"/> to upsert.</param>
-    /// <returns>The persisted <see cref="SleepSession"/>.</returns>
     /// <exception cref="V4.Repositories.RecreationBlockedException">
     /// The session matches one the user deleted, which a re-upload never brings back.
     /// </exception>

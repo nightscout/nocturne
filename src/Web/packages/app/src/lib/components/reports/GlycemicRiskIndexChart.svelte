@@ -5,6 +5,7 @@
   import { formatMonthYear, getUnitLabel, bgText } from "#lib/utils/formatting.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { patternClass, type TextureKey } from "@nocturne/charts/core";
+  import BasalScheduleNote from "#lib/components/reports/BasalScheduleNote.svelte";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
 
   interface Props {
@@ -342,6 +343,7 @@
                           {d.totalDailyDose.toFixed(1)} U
                         </span>
                       </div>
+                      <BasalScheduleNote hours={d.basalScheduleMissingHours} />
                     {/if}
 
                     {#if d.averageDailyCarbs != null}

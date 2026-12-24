@@ -1583,6 +1583,21 @@ public class IobCalculatorTests
     }
 
     [Fact]
+    public async Task NetBasalSteps_MeasureALongExtendedBolusAgainstTheRateItBeganOn()
+    {
+        // It began at 09:10 on 1 U/h, before the time asked for, and the schedule rose at 10:00.
+        var schedule = MockBasalSegments.Of(
+            new ScheduleEntry { TimeAsSeconds = 0, Value = 1 }, new ScheduleEntry { TimeAsSeconds = 10 * 3600, Value = 2 });
+        var temp = Temp(Now - 360 * Minute, end: null, rate: 1.5, origin: TempBasalOrigin.ExtendedBolus);
+
+        var steps = await CalculatorWithDia(3.0, schedule).NetBasalStepsAsync(
+            [temp], PumpSuspensions.None, Now, since: Now - 180 * Minute);
+
+        Assert.Equal(36, steps.Count);
+        Assert.All(steps, s => Assert.Equal(0.5, s.AboveSchedule));
+    }
+
+    [Fact]
     public async Task ASecondReading_ReadsTheScheduleUnderItsOwnTemps_AndUpToItsOwnTime()
     {
         var calculator = CalculatorWithDia(3.0);

@@ -12,11 +12,8 @@ namespace Nocturne.Core.Contracts.Treatments;
 public interface ITreatmentService
 {
     /// <summary>
-    /// Get treatments with optional filtering and pagination
+    /// Get a page of treatments, of those the MongoDB query <paramref name="find"/> selects when it is given
     /// </summary>
-    /// <param name="find">Optional MongoDB query filter</param>
-    /// <param name="count">Maximum number of treatments to return</param>
-    /// <param name="skip">Number of treatments to skip for pagination</param>
     Task<IEnumerable<Treatment>> GetTreatmentsAsync(
         string? find = null,
         int? count = null,
@@ -24,8 +21,7 @@ public interface ITreatmentService
         CancellationToken cancellationToken = default
     );
 
-    /// <param name="count">Maximum number of treatments to return</param>
-    /// <param name="skip">Number of treatments to skip for pagination</param>
+    /// <summary>As <see cref="GetTreatmentsAsync(string, int?, int?, CancellationToken)"/> without a filter</summary>
     Task<IEnumerable<Treatment>> GetTreatmentsAsync(
         int count,
         int skip = 0,
@@ -58,10 +54,9 @@ public interface ITreatmentService
     Task<Treatment?> GetTreatmentToEditAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Whether <paramref name="id"/> names a treatment the user deleted, so a save under it must not
-    /// bring the treatment back
+    /// Whether <paramref name="id"/>, as the client sent it, names a treatment the user deleted, so a save under it
+    /// must not bring the treatment back
     /// </summary>
-    /// <param name="id">Treatment ID as the client sent it</param>
     Task<bool> IsTreatmentDeletedByUserAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -81,8 +76,6 @@ public interface ITreatmentService
     /// point-in-time evaluation needing a stable window that is independent of how many
     /// newer treatments exist for the tenant.
     /// </summary>
-    /// <param name="fromMills">Inclusive lower bound of the time window (Unix ms).</param>
-    /// <param name="toMills">Inclusive upper bound of the time window (Unix ms).</param>
     /// <returns>Treatments within the range, newest-first.</returns>
     Task<IReadOnlyList<Treatment>> GetTreatmentsByRangeAsync(
         long fromMills,
@@ -121,12 +114,9 @@ public interface ITreatmentService
         Treatment treatment, bool upload, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Get treatments modified since a given timestamp, including StateSpan-derived temp basals.
+    /// Get treatments modified after <paramref name="lastModifiedMills"/>, including StateSpan-derived temp basals.
     /// Used by the v3 incremental sync endpoint.
     /// </summary>
-    /// <param name="lastModifiedMills">Unix millisecond cutoff; only treatments modified after this are returned.</param>
-    /// <param name="limit">Maximum number of treatments to return.</param>
-    /// <returns>Collection of recently modified treatments.</returns>
     Task<IEnumerable<Treatment>> GetTreatmentsModifiedSinceAsync(
         long lastModifiedMills,
         int limit = 500,
@@ -139,12 +129,9 @@ public interface ITreatmentService
     /// <remarks>
     /// Each treatment that created or changed a record is announced as reads serve it, under the id
     /// reads serve. One already stored as sent is returned as served but not announced, and one the
-    /// user had deleted, which is not written again, is not announced.
+    /// user had deleted, which is not written again, is not announced. A <see cref="WriteOrigin.Backfill"/>
+    /// <paramref name="origin"/> announces no create: no real-time broadcast and no write-back.
     /// </remarks>
-    /// <param name="origin">
-    /// Write origin for the decomposed records. A <see cref="WriteOrigin.Backfill"/> announces no
-    /// create: no real-time broadcast and no write-back.
-    /// </param>
     /// <returns>
     /// Created treatments with assigned IDs, carrying how many of their records were not written
     /// because the user had deleted them.
@@ -187,8 +174,10 @@ public interface ITreatmentService
         CancellationToken cancellationToken = default
     );
 
-    /// <summary>Counts treatments matching the optional filter.</summary>
-    /// <param name="find">Optional Nightscout-compatible find query.</param>
+    /// <summary>
+    /// Counts the treatments the Nightscout-compatible query <paramref name="find"/> selects, or all when it is
+    /// null.
+    /// </summary>
     Task<long> CountTreatmentsAsync(string? find = null, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -280,7 +269,6 @@ public interface ITreatmentService
     /// <summary>
     /// Update an existing treatment with WebSocket broadcasting
     /// </summary>
-    /// <param name="treatment">Updated treatment data</param>
     /// <returns>Updated treatment if successful, null otherwise</returns>
     Task<Treatment?> UpdateTreatmentAsync(
         string id,
@@ -294,6 +282,16 @@ public interface ITreatmentService
     /// stored record <paramref name="id"/> names, so a re-send replaces both halves. Returns the bolus.
     /// </summary>
     Task<Treatment?> UpdateV1TreatmentAsync(
+        string id,
+        Treatment treatment,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// <see cref="UpdateTreatmentAsync"/> for a v3 POST that replaces a stored treatment: an upload, so it claims as
+    /// <see cref="ReplaceV1TreatmentAsync"/> does.
+    /// </summary>
+    Task<Treatment?> ReplaceTreatmentAsync(
         string id,
         Treatment treatment,
         CancellationToken cancellationToken = default
@@ -316,7 +314,6 @@ public interface ITreatmentService
     /// Only a <c>created_at</c> the patch names moves the treatment, as a classic socket update moves
     /// it; a <c>mills</c> the patch sends gives no time.
     /// </summary>
-    /// <param name="patchData">JSON merge-patch data</param>
     /// <returns>Patched treatment if successful, null otherwise</returns>
     /// <exception cref="System.Text.Json.JsonException">
     /// The patch is not an object, or a field it names cannot be read as that field.
@@ -385,10 +382,7 @@ public interface ITreatmentService
     /// </summary>
     Task MovePumpSuspensionsAsync(IReadOnlyCollection<DeviceEvent> redated, WriteOrigin origin, CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// Delete multiple treatments with optional filtering
-    /// </summary>
-    /// <param name="find">Optional MongoDB query filter</param>
+    /// <summary>Delete the treatments the optional MongoDB query <paramref name="find"/> selects</summary>
     /// <returns>Number of treatments deleted</returns>
     Task<long> DeleteTreatmentsAsync(
         string? find = null,

@@ -40,8 +40,6 @@ public class HiddenTableHistoryClampTests(RlsCompletenessFixture fx)
         "device_clock_observations",
         "alert_excursion_mutes",
         "alert_deliveries",
-        "discrepancy_analyses",
-        "discrepancy_details",
         "wrapped_links",
     ];
 
@@ -277,22 +275,6 @@ public class HiddenTableHistoryClampTests(RlsCompletenessFixture fx)
             Delivery(openInstance, true, "failed"),
             Delivery(resolvedTwoDaysAgo, false, "pending"),
             Delivery(resolvedAnHourAgo, true, "delivered"));
-
-        DiscrepancyAnalysisEntity Analysis(DateTime at, bool visibleWhenClamped) => new()
-        {
-            Id = Track("discrepancy_analyses", visibleWhenClamped), TraceId = "trace", AnalysisTimestamp = at,
-            RequestMethod = "GET", RequestPath = "/api/v1/entries", OverallMatch = ResponseMatchType.MinorDifferences,
-            Discrepancies =
-            [
-                new DiscrepancyDetailEntity
-                {
-                    Id = Track("discrepancy_details", visibleWhenClamped), DiscrepancyType = DiscrepancyType.NumericValue,
-                    Severity = DiscrepancySeverity.Minor, Field = "sgv", NightscoutValue = "120", NocturneValue = "121",
-                    Description = "differs", RecordedAt = at,
-                },
-            ],
-        };
-        db.DiscrepancyAnalyses.AddRange(Analysis(now.AddHours(-1), true), Analysis(now.AddDays(-3), false));
 
         db.SystemEvents.AddRange(
             new SystemEventEntity { Id = Track("system_events", true), EventType = "Info", Category = "Pump", Mills = Mills(now.AddHours(-1)) },

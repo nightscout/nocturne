@@ -6,11 +6,7 @@ import { withAlertSend } from "../lib/alert-send.js";
 import { RelayDiscordError } from "../adapters/relay-discord.js";
 import { createLogger } from "../lib/logger.js";
 import { errorMessage, fitFailureError } from "../lib/error-message.js";
-import {
-  WINDOW_CLOSED_REASON,
-  WhatsAppWindow,
-  isWindowClosedError,
-} from "../whatsapp/window.js";
+import { WINDOW_CLOSED_REASON, WhatsAppWindow, isWindowClosedError } from "../whatsapp/window.js";
 import { alertTemplateMessage } from "../whatsapp/alert-template.js";
 import { NocturneWhatsAppAdapter } from "../adapters/nocturne-whatsapp.js";
 import { channelTarget } from "../platforms/registry.js";
@@ -24,7 +20,7 @@ const logger = createLogger();
 export class AlertDeliveryHandler {
   constructor(
     private bot: Chat,
-    private api: BotApiClient,
+    private api: BotApiClient
   ) {}
 
   /** The thread or channel an alert goes to; see {@link channelTarget}. */
@@ -62,7 +58,9 @@ export class AlertDeliveryHandler {
 
       const sentAt = Date.now();
       const card = AlertCard({ payload, recipient });
-      const sent = await withAlertSend(() => withAlertAccent(payload.severity, () => target.post(card)));
+      const sent = await withAlertSend(() =>
+        withAlertAccent(payload.severity, () => target.post(card))
+      );
 
       if (window && sent?.id) {
         const template = this.whatsapp()?.alertTemplate;
@@ -110,7 +108,12 @@ export class AlertDeliveryHandler {
         await this.sendTemplateOrFail(event, window, threadId);
         return;
       }
-      await this.fail(deliveryId, errorMessage(err), undefined, err instanceof RelayDiscordError ? err : undefined);
+      await this.fail(
+        deliveryId,
+        errorMessage(err),
+        undefined,
+        err instanceof RelayDiscordError ? err : undefined
+      );
     }
   }
 
@@ -144,10 +147,12 @@ export class AlertDeliveryHandler {
     event: ChatAlertDispatch,
     window: WhatsAppWindow,
     threadId: string,
-    failedCardId?: string,
+    failedCardId?: string
   ): Promise<void> {
     const adapter = this.whatsapp();
-    const message = adapter?.alertTemplate ? alertTemplateMessage(adapter.alertTemplate, event.payload) : null;
+    const message = adapter?.alertTemplate
+      ? alertTemplateMessage(adapter.alertTemplate, event.payload)
+      : null;
     if (!adapter || !message) {
       await this.fail(event.deliveryId, WINDOW_CLOSED_REASON, failedCardId);
       return;
@@ -174,7 +179,12 @@ export class AlertDeliveryHandler {
       return;
     }
     const early = await window
-      .rememberSent(sentId, { deliveryId: event.deliveryId, tenantSlug: event.tenantSlug, threadId, sentAt })
+      .rememberSent(sentId, {
+        deliveryId: event.deliveryId,
+        tenantSlug: event.tenantSlug,
+        threadId,
+        sentAt,
+      })
       .then(() => window.takeEarlyFailure(sentId))
       .catch((e: unknown) => {
         logger.error("Failed to remember a sent WhatsApp alert:", e);
@@ -186,7 +196,9 @@ export class AlertDeliveryHandler {
     }
     await this.api.alerts
       .markDelivered(event.deliveryId, { platformMessageId: sentId })
-      .catch((e: unknown) => logger.error("Failed to record a WhatsApp alert template as sent:", e));
+      .catch((e: unknown) =>
+        logger.error("Failed to record a WhatsApp alert template as sent:", e)
+      );
     logger.info(`Alert delivered via whatsapp_dm as the template ${message.name}`);
   }
 
@@ -194,7 +206,12 @@ export class AlertDeliveryHandler {
    * `relay`: Nocturne Relay refused the send. Its code goes to the API, and a refusal that is the
    * relay's fault, not its destination's, makes the alert fall back.
    */
-  private async fail(deliveryId: string, error: string, platformMessageId?: string, relay?: RelayDiscordError): Promise<void> {
+  private async fail(
+    deliveryId: string,
+    error: string,
+    platformMessageId?: string,
+    relay?: RelayDiscordError
+  ): Promise<void> {
     await this.api.alerts
       .markFailed(deliveryId, {
         error: fitFailureError(error),

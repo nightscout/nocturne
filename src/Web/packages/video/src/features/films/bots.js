@@ -1,6 +1,12 @@
-/** The cards are the bot's own (src/Web/packages/bot/src/cards); the /bg reading comes from src/fixtures/features/clocks.json. */
+/**
+ * The cards are the bot's own (src/Web/packages/bot/src/cards); the /bg reading comes from
+ * src/fixtures/features/clocks.json.
+ */
 export default {
-  intro: { title: "Chat bot", line: "Your glucose and your alerts, in the chat app your family already uses." },
+  intro: {
+    title: "Chat bot",
+    line: "Your glucose and your alerts, in the chat app your family already uses.",
+  },
   scenes: [
     {
       selector: '[data-film="platforms"]',

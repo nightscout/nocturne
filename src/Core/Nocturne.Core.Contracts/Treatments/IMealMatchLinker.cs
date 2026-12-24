@@ -18,6 +18,7 @@ public interface IMealMatchLinker
     /// <param name="carbIntakeId">The carb intake to link the food to.</param>
     /// <param name="carbs">The carb amount (may be adjusted from original).</param>
     /// <param name="timeOffsetMinutes">Minutes offset from the carb intake time (0 = ate at bolus time).</param>
+    /// <param name="ct">Stops the write.</param>
     /// <returns>
     /// What the accept did. Only <see cref="AcceptMatchOutcome.Linked"/> wrote a row, so a caller
     /// counting links counts that outcome alone. See <see cref="IConnectorFoodEntryRepository.AcceptMatchAsync"/>

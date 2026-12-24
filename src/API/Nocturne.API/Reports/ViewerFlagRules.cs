@@ -84,8 +84,10 @@ internal sealed class ViewerFlagRules(
             held.Add(new HeldRule(rule, condition, team, people));
     }
 
-    /// <summary>The reason a rule gives for a judgement: a match, or too little data that matched; else none.</summary>
-    /// <param name="team">The team that holds the rule; null for the viewer's own.</param>
+    /// <summary>
+    /// The reason a rule gives for a judgement: a match, or too little data that matched; else none.
+    /// <paramref name="team"/> is the team that holds the rule; null for the viewer's own.
+    /// </summary>
     internal static TenantOverviewAttention? ReasonOf(
         FlagRule rule, TenantOverviewRuleTeam? team, FlagFactCondition condition, FlagJudgement judgement)
     {
@@ -138,10 +140,16 @@ internal sealed class ViewerFlagRules(
         TenantOverviewRuleReason reason) =>
         (reason.Dataset, reason.Field, reason.Days, reason.Comparison, reason.RuleValue);
 
-    /// <param name="People">The sites the rule applies to; null for the viewer's own rule, which applies to everyone.</param>
+    /// <summary>
+    /// A rule to judge people by, and the sites it applies to. <paramref name="Team"/> and <paramref name="People"/> are
+    /// null for the viewer's own rule, which applies to everyone.
+    /// </summary>
     private sealed record HeldRule(FlagRule Rule, FlagFactCondition Condition, TenantOverviewRuleTeam? Team, IReadOnlySet<Guid>? People);
 
-    /// <param name="filters">The condition of each fact filter, in order; null for one whose fact no longer checks.</param>
+    /// <summary>
+    /// One read's rules and filters. <paramref name="filters"/> has the condition of each fact filter, in order; null for
+    /// one whose fact no longer checks.
+    /// </summary>
     private sealed class Run(
         IReadOnlyList<HeldRule> held,
         IReadOnlyList<FlagFactCondition?> filters,
