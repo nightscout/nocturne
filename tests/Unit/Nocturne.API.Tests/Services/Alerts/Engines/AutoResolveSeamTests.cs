@@ -137,8 +137,12 @@ public class AutoResolveSeamTests
         (await engine.HoldsAsync(Snapshot(rule), At(60), CancellationToken.None)).Should().BeTrue();
         (await engine.EvaluateAutoResolveAsync(Snapshot(rule), At(100), CancellationToken.None))
             .Type.Should().Be(ExcursionTransitionType.None, "no part of the tree is used");
-        (await engine.EvaluateRuleAsync(Snapshot(rule), At(60), AlertEngineOptions.Default, CancellationToken.None))
-            .Transition.Type.Should().Be(ExcursionTransitionType.ExcursionContinues);
+        foreach (var unread in new[] { false, true })
+        {
+            var evaluated = await engine.EvaluateRuleAsync(
+                Snapshot(rule), At(60) with { DeletedAlertRulesUnread = unread }, AlertEngineOptions.Default, CancellationToken.None);
+            (evaluated.Transition.Type, evaluated.AutoResolved).Should().Be((ExcursionTransitionType.ExcursionContinues, false));
+        }
     }
 
     [NativeTheory]
@@ -158,18 +162,24 @@ public class AutoResolveSeamTests
         holds.Should().Be(!deleted);
     }
 
-    [NativeFact]
-    public async Task A_rule_that_waits_for_its_re_arm_opens_nothing_when_the_deleted_rules_cannot_be_read()
+    /// <summary>
+    /// The deleted rule reads as not firing for ever, so a tree that still counted would keep the rule from
+    /// alerting again. A failed read is no proof that it was deleted.
+    /// </summary>
+    [NativeTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_rule_that_waits_for_its_re_arm_alerts_again_only_when_the_rule_its_tree_reads_is_known_to_be_deleted(bool unread)
     {
         var rule = ReadingOther();
         var (engine, repository) = Build(rule);
         (await engine.EvaluateRuleAsync(Snapshot(rule), Glucose(60), AlertEngineOptions.Default, CancellationToken.None))
             .AutoResolved.Should().BeTrue();
-        var unread = Glucose(60) with { DeletedAlertRules = new HashSet<Guid> { Other }, DeletedAlertRulesUnread = true };
+        var context = Glucose(60) with { DeletedAlertRules = new HashSet<Guid> { Other }, DeletedAlertRulesUnread = unread };
 
-        var evaluated = await engine.EvaluateRuleAsync(Snapshot(rule), unread, AlertEngineOptions.Default, CancellationToken.None);
+        var evaluated = await engine.EvaluateRuleAsync(Snapshot(rule), context, AlertEngineOptions.Default, CancellationToken.None);
 
-        evaluated.Transition.Type.Should().Be(ExcursionTransitionType.None);
-        (await repository.GetTrackerStateAsync(RuleId))!.AwaitingRearm.Should().BeTrue();
+        evaluated.Transition.Type.Should().Be(unread ? ExcursionTransitionType.None : ExcursionTransitionType.ExcursionOpened);
+        (await repository.GetTrackerStateAsync(RuleId))!.AwaitingRearm.Should().Be(unread);
     }
 }
