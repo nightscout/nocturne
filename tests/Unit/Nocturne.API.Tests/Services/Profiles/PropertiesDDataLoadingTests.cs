@@ -82,6 +82,9 @@ public class PropertiesDDataLoadingTests
         _iobCob
             .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Reading());
+        _iobCob
+            .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Reading());
         StoreData();
     }
 
@@ -239,14 +242,33 @@ public class PropertiesDDataLoadingTests
     }
 
     [Fact]
-    public async Task Bgnow_IsAReadingDatedFourMinutesAhead()
+    public async Task BgnowDeltaAndDirection_AreOfTheNewestReadingThatIsNotDatedAhead()
     {
         var mills = Now.ToUnixTimeMilliseconds();
-        StoreSgvs((150, "Flat", mills + 4 * 60_000L), (130, "Flat", mills - 5 * 60_000L));
+        StoreSgvs(
+            (150, "DoubleUp", mills + 3 * 60_000L), (100, "Flat", mills - 2 * 60_000L), (95, "Flat", mills - 7 * 60_000L));
 
-        var properties = await Properties(DDataService()).GetPropertiesAsync(["bgnow"]);
+        var properties = await Properties(DDataService()).GetPropertiesAsync(["bgnow", "delta", "direction"]);
 
-        ((Dictionary<string, object>)properties["bgnow"])["mgdl"].Should().Be(150d);
+        var bgnow = (Dictionary<string, object>)properties["bgnow"];
+        bgnow["mgdl"].Should().Be(100d);
+        bgnow["last"].Should().Be(100d);
+        ((Dictionary<string, object>)properties["delta"])["mgdl"].Should().Be(5);
+        ((Dictionary<string, object?>)properties["direction"])["value"].Should().Be("Flat");
+    }
+
+    [Theory]
+    [InlineData("iob", 1)]
+    [InlineData("cob", 1)]
+    [InlineData("bwp", 1)]
+    [InlineData("bgnow", 0)]
+    [InlineData("upbat", 0)]
+    public async Task TheOnBoardTotals_AreCalculatedOnlyForAPropertyBuiltFromThem(string name, int calculations)
+    {
+        await Properties(DDataService()).GetPropertiesAsync([name]);
+
+        _iobCob.Verify(r => r.ReadFreshTotalAsync(Now.ToUnixTimeMilliseconds(), It.IsAny<CancellationToken>()), Times.Exactly(calculations));
+        _iobCob.Verify(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     private async Task<Dictionary<string, object>> FromEveryCollectionAsync()

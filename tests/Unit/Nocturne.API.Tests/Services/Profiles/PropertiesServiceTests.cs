@@ -980,7 +980,7 @@ public class PropertiesServiceTests
     {
         var reader = new Mock<IIobCobReader>();
         reader
-            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new IobCobReading(iob, cob, new IobCobInputs([], [], [], PumpSuspensions.None)));
         _mockDDataService
             .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
@@ -1427,7 +1427,7 @@ public class PropertiesServiceTests
             .ReturnsAsync(hasTargets ? (lowTarget, highTarget) : null);
         var reader = new Mock<IIobCobReader>();
         reader
-            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new IobCobReading(new IobResult { Iob = iob }, new CobResult(), new IobCobInputs([], [], [], PumpSuspensions.None)));
         var service = new PropertiesService(
             _mockDDataService.Object,

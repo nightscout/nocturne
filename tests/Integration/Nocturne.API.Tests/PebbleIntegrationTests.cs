@@ -1,0 +1,82 @@
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using FluentAssertions;
+using Nocturne.API.Tests.Integration.Infrastructure;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Nocturne.API.Tests.Integration;
+
+/// <summary>What <c>/pebble</c> and <c>/api/v2/properties</c> answer from uploads, as Nightscout answers it.</summary>
+[Collection(ApiIntegrationShards.Four)]
+[Trait("Category", "Integration")]
+public class PebbleIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
+    : ApiIntegrationTestBase(fixture, output)
+{
+    private readonly DateTimeOffset _now = DateTimeOffset.UtcNow;
+
+    private string Iso(double minutesAgo) => _now.AddMinutes(-minutesAgo).ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+
+    private async Task PostAsync(string url, object body)
+    {
+        var response = await AuthenticatedClient.PostAsJsonAsync(url, body);
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+    }
+
+    private Task PostReadingAsync(double minutesAgo, string? direction) => PostAsync("/api/v1/entries", new[]
+    {
+        new
+        {
+            type = "sgv", sgv = 150, direction, dateString = Iso(minutesAgo),
+            date = _now.AddMinutes(-minutesAgo).ToUnixTimeMilliseconds(),
+        },
+    });
+
+    private async Task<JsonNode> GetAsync(string url) =>
+        JsonNode.Parse(await AuthenticatedClient.GetStringAsync(url))!;
+
+    [Fact]
+    public async Task ADose_IsOnBoardInTheNextRead()
+    {
+        await SetPrimaryBolusInsulinAsync();
+        await PostReadingAsync(1, "Flat");
+        async Task<(double Pebble, double Property)> IobAsync() => (
+            double.Parse((await GetAsync("/pebble"))["bgs"]![0]!["iob"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture),
+            (await GetAsync("/api/v2/properties/iob"))["iob"]!["iob"]!.GetValue<double>());
+        (await IobAsync()).Should().Be((0d, 0d));
+
+        await PostAsync("/api/v1/treatments", new[]
+        {
+            new { eventType = "Correction Bolus", insulin = 3.0, created_at = Iso(0), enteredBy = "integration" },
+        });
+
+        var (pebble, property) = await IobAsync();
+        pebble.Should().BeInRange(2.9, 3);
+        property.Should().BeInRange(2.9, 3);
+    }
+
+    [Fact]
+    public async Task ADirectionNocturneDoesNotModel_IsServedAsUploaded_AndAMissingOneIsLeftOut()
+    {
+        await PostReadingAsync(6, null);
+        await PostReadingAsync(1, "CGM ERROR");
+
+        var bgs = (await GetAsync("/pebble?count=2"))["bgs"]!;
+        bgs[0]!["direction"]!.GetValue<string>().Should().Be("CGM ERROR");
+        bgs[0]!["trend"]!.GetValue<int>().Should().Be(8);
+        bgs[1]!.AsObject().ContainsKey("direction").Should().BeFalse();
+        (await GetAsync("/api/v1/entries.json?count=1"))[0]!["direction"]!.GetValue<string>().Should().Be("CGM ERROR");
+    }
+
+    [Fact]
+    public async Task OfBothBatteries_TheFlattenedOneIsServed()
+    {
+        await PostReadingAsync(1, "Flat");
+        await PostAsync("/api/v1/devicestatus", new
+        {
+            device = "phone", created_at = Iso(1), uploader = new { battery = 60 }, uploaderBattery = 40,
+        });
+
+        (await GetAsync("/pebble"))["bgs"]![0]!["battery"]!.GetValue<string>().Should().Be("40");
+    }
+}

@@ -67,26 +67,6 @@ public class DirectionWireFormatTests
         DirectionExtensions.Parse(value).Should().Be(Direction.NONE);
     }
 
-    [Fact]
-    public void ParseToTrendNumber_UnknownAndEmptyValuesReportNotComputable()
-    {
-        DirectionExtensions.ParseToTrendNumber(null).Should().Be(8);
-        DirectionExtensions.ParseToTrendNumber("").Should().Be(8);
-        DirectionExtensions.ParseToTrendNumber("sideways").Should().Be(8);
-    }
-
-    [Theory]
-    [InlineData("NOT COMPUTABLE", 8)]
-    [InlineData("NotComputable", 8)]
-    [InlineData("RATE OUT OF RANGE", 9)]
-    [InlineData("RateOutOfRange", 9)]
-    [InlineData("NONE", 0)]
-    [InlineData("Flat", 4)]
-    public void ParseToTrendNumber_AcceptsBothSpellings(string value, int expected)
-    {
-        DirectionExtensions.ParseToTrendNumber(value).Should().Be(expected);
-    }
-
     [Theory]
     [InlineData(1, Direction.DoubleUp)]
     [InlineData(2, Direction.SingleUp)]

@@ -64,6 +64,27 @@ public class DeviceStatusDecomposerReplacementSourceTests : IDisposable
         _context.UploaderSnapshots.AsNoTracking().Single().DataSource.Should().Be("carelink-connector");
     }
 
+    /// <summary>The document an edit writes back holds the stored battery under both keys.</summary>
+    [Theory]
+    [InlineData(40, 50, 50)]
+    [InlineData(30, 40, 30)]
+    [InlineData(40, 40, 40)]
+    public async Task AReplacementWithBothBatteries_TakesTheOneThatWasEdited(int flattened, int nested, int expected)
+    {
+        static DeviceStatus Status(int flattened, int nested) => new()
+        {
+            Id = CareLinkStatusId, Mills = At, Device = "phone",
+            UploaderBattery = flattened, Uploader = new UploaderStatus { Battery = nested },
+        };
+        var decomposer = Decomposer();
+        await decomposer.DecomposeBatchAsync([Status(40, 60)], null, WriteOrigin.Live);
+        _context.UploaderSnapshots.AsNoTracking().Single().Battery.Should().Be(40);
+
+        await decomposer.ReplaceAsync(CareLinkStatusId, Status(flattened, nested), WriteOrigin.Live);
+
+        _context.UploaderSnapshots.AsNoTracking().Single().Battery.Should().Be(expected);
+    }
+
     [Fact]
     public async Task AReplacementThatResolvesNoDevice_LeavesThePumpLinkedToTheDeviceItHad()
     {

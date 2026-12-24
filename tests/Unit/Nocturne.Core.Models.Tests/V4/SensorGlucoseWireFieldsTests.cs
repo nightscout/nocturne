@@ -98,8 +98,8 @@ public class SensorGlucoseWireFieldsTests
     {
         var kept = SensorGlucoseWireFields.Keep(new Entry { Quality = "bad", SensorStatus = new string('s', 70) }, null);
 
-        var afterFirst = SensorGlucoseWireFields.Settled(kept, SensorGlucoseQuality.Valid, "X", null);
-        var afterSecond = SensorGlucoseWireFields.Settled(afterFirst, null, new string('s', 64), null);
+        var afterFirst = SensorGlucoseWireFields.Settled(kept, null, SensorGlucoseQuality.Valid, "X", null);
+        var afterSecond = SensorGlucoseWireFields.Settled(afterFirst, null, null, new string('s', 64), null);
 
         afterFirst.Should().BeNull();
         var served = EntryProjection.FromSensorGlucose(new SensorGlucose
@@ -117,7 +117,7 @@ public class SensorGlucoseWireFieldsTests
     {
         var kept = SensorGlucoseWireFields.Keep(new Entry { Quality = "invalid" }, new() { ["units"] = "mg/dl" });
 
-        SensorGlucoseWireFields.Settled(kept, SensorGlucoseQuality.Invalid, null, null).Should().BeSameAs(kept);
+        SensorGlucoseWireFields.Settled(kept, null, SensorGlucoseQuality.Invalid, null, null).Should().BeSameAs(kept);
     }
 
     [Fact]
@@ -150,7 +150,38 @@ public class SensorGlucoseWireFieldsTests
         side.Should().Be(read);
         EntryProjection.FromSensorGlucose(new SensorGlucose { Mgdl = 401, OutsideSensorRange = side, AdditionalProperties = kept })
             .OutsideSensorRange.Should().Be(served);
-        SensorGlucoseWireFields.Settled(kept, null, null, side).Should().BeSameAs(kept);
+        SensorGlucoseWireFields.Settled(kept, null, null, null, side).Should().BeSameAs(kept);
+    }
+
+    [Theory]
+    [InlineData("Flat", GlucoseDirection.Flat, false)]
+    [InlineData("NOT COMPUTABLE", GlucoseDirection.NotComputable, false)]
+    [InlineData("NotComputable", GlucoseDirection.NotComputable, true)]
+    [InlineData("flat", GlucoseDirection.Flat, true)]
+    [InlineData("CGM ERROR", null, true)]
+    [InlineData("TripleUp", null, true)]
+    [InlineData("sideways", null, true)]
+    [InlineData(null, null, false)]
+    public void TheDirectionIsServedAsSent(string? sent, GlucoseDirection? read, bool besideTheColumn)
+    {
+        var kept = SensorGlucoseWireFields.Keep(new Entry { Direction = sent }, null);
+        var direction = SensorGlucoseWireFields.ParseDirection(sent);
+
+        direction.Should().Be(read);
+        (kept is not null).Should().Be(besideTheColumn);
+        EntryProjection.FromSensorGlucose(new SensorGlucose { Mgdl = 120, Direction = direction, AdditionalProperties = kept })
+            .Direction.Should().Be(sent);
+        SensorGlucoseWireFields.Settled(kept, direction, null, null, null).Should().BeSameAs(kept);
+    }
+
+    [Fact]
+    public void ADirectionALaterWriteChanged_WinsOverTheKeptUpload()
+    {
+        var kept = SensorGlucoseWireFields.Keep(new Entry { Direction = "CGM ERROR" }, null);
+
+        SensorGlucoseWireFields.Settled(kept, GlucoseDirection.Flat, null, null, null).Should().BeNull();
+        EntryProjection.FromSensorGlucose(new SensorGlucose { Mgdl = 120, Direction = GlucoseDirection.Flat, AdditionalProperties = kept })
+            .Direction.Should().Be("Flat");
     }
 
     [Fact]
@@ -158,7 +189,7 @@ public class SensorGlucoseWireFieldsTests
     {
         var kept = SensorGlucoseWireFields.Keep(new Entry { OutsideSensorRange = "above" }, null);
 
-        SensorGlucoseWireFields.Settled(kept, null, null, null).Should().BeNull();
+        SensorGlucoseWireFields.Settled(kept, null, null, null, null).Should().BeNull();
         EntryProjection.FromSensorGlucose(new SensorGlucose { Mgdl = 150, AdditionalProperties = kept })
             .OutsideSensorRange.Should().BeNull();
     }

@@ -8,6 +8,7 @@ using Nocturne.API.Helpers;
 using Nocturne.API.Services.BolusWizard;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Glucose;
+using Nocturne.API.Services.Platform;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
@@ -44,6 +45,7 @@ public class PebbleController : ControllerBase
     private readonly ITenantGlucoseUnits _glucoseUnits;
     private readonly IBolusWizardPreviewReader _bolusWizardPreview;
     private readonly TimeProvider _time;
+    private readonly IConfiguration _configuration;
     private readonly ILogger<PebbleController> _logger;
 
     /// <summary>
@@ -71,6 +73,7 @@ public class PebbleController : ControllerBase
     /// <param name="glucoseUnits">Resolver of the tenant's glucose units, for the default units.</param>
     /// <param name="bolusWizardPreview">Reader of the bolus wizard preview, for <c>bwp</c> and <c>bwpo</c>.</param>
     /// <param name="time">Clock the response and the bolus wizard preview are read at.</param>
+    /// <param name="configuration">Configuration, for whether the instance has <c>rawbg</c> enabled.</param>
     /// <param name="logger">Logger instance.</param>
     public PebbleController(
         IEntryService entryService,
@@ -79,6 +82,7 @@ public class PebbleController : ControllerBase
         ITenantGlucoseUnits glucoseUnits,
         IBolusWizardPreviewReader bolusWizardPreview,
         TimeProvider time,
+        IConfiguration configuration,
         ILogger<PebbleController> logger
     )
     {
@@ -88,6 +92,7 @@ public class PebbleController : ControllerBase
         _glucoseUnits = glucoseUnits;
         _bolusWizardPreview = bolusWizardPreview;
         _time = time;
+        _configuration = configuration;
         _logger = logger;
     }
 
@@ -130,9 +135,11 @@ public class PebbleController : ControllerBase
             var entriesTask = _entryService.QueryEntriesAsync(
                 new EntryQuery { Type = "sgv", Count = Math.Max(readings, DeltaReadings), ToMills = latestCredible },
                 cancellationToken);
-            var calsTask = _entryService.QueryEntriesAsync(
-                new EntryQuery { Type = "cal", Count = readings, ToMills = latestCredible },
-                cancellationToken);
+            var calsTask = EnabledFeatures.IsEnabled(_configuration, EnabledFeatures.RawBg)
+                ? _entryService.QueryEntriesAsync(
+                    new EntryQuery { Type = "cal", Count = readings, ToMills = latestCredible },
+                    cancellationToken)
+                : Task.FromResult<IEnumerable<Entry>>([]);
             var iobCobTask = ReadIobCobAsync(cancellationToken);
             var batteryTask = ReadBatteryAsync(cancellationToken);
 
@@ -154,15 +161,22 @@ public class PebbleController : ControllerBase
                 var bg = new PebbleBg
                 {
                     Sgv = FormatGlucose(entry.GlucoseMgdl(), useMmol),
-                    Trend = entry.Trend ?? DirectionExtensions.ParseToTrendNumber(entry.Direction),
-                    Direction = entry.Direction ?? "NONE",
+                    Trend = entry.Trend ?? (int)GlucoseTrend.NotComputable,
+                    Direction = entry.Direction,
                     Datetime = entry.Mills
                 };
+                if (cals.Length > 0)
+                {
+                    bg.Filtered = entry.Filtered;
+                    bg.Unfiltered = entry.Unfiltered;
+                    bg.Noise = entry.Noise;
+                }
 
                 // Add extra data to first entry (legacy compatibility)
                 if (i == 0)
                 {
-                    var delta = DirectionService.CalculateDelta(entries, useMmol ? GlucoseUnitDefaults.Mmol : GlucoseUnitDefaults.MgDl);
+                    var delta = DirectionService.CalculateDelta(
+                        entries, _time.GetUtcNow().ToUnixTimeMilliseconds(), useMmol ? GlucoseUnitDefaults.Mmol : GlucoseUnitDefaults.MgDl);
                     bg.Bgdelta = new PebbleBgdelta(
                         (useMmol ? delta?.Scaled : delta?.Mgdl) ?? 0,
                         useMmol
@@ -170,6 +184,7 @@ public class PebbleController : ControllerBase
 
                     bg.Battery = battery;
                     // NIGHTSCOUT-COMPAT: an unknown IOB is left out; see <see cref="IobResult.Iob"/>. An unknown COB (no carb ratio or no carbs/hr) is left out where Nightscout sends 0.
+                    // With no treatments loaded and no device IOB, Nightscout sends the number 0; here it is the text "0".
                     bg.Iob = iobCob?.Iob.Display;
                     bg.Cob = iobCob?.Cob?.Display;
 
@@ -229,8 +244,8 @@ public class PebbleController : ControllerBase
     {
         try
         {
-            return await _iobCobReader.ReadTotalAsync(
-                _time.GetUtcNow().ToUnixTimeMilliseconds(), live: true, cancellationToken);
+            return await _iobCobReader.ReadFreshTotalAsync(
+                _time.GetUtcNow().ToUnixTimeMilliseconds(), cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -327,7 +342,7 @@ public class PebbleResponse
     public List<PebbleBg> Bgs { get; set; } = new();
 
     /// <summary>
-    /// Calibration readings array
+    /// Calibration readings array; empty unless the instance has <c>rawbg</c> enabled
     /// </summary>
     public List<PebbleCal> Cals { get; set; } = new();
 }
@@ -359,14 +374,34 @@ public class PebbleBg
     public int Trend { get; set; }
 
     /// <summary>
-    /// Direction string (Flat, SingleUp, etc.)
+    /// Direction as it was uploaded (Flat, SingleUp, etc.); left out for a reading without one
     /// </summary>
-    public string Direction { get; set; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Direction { get; set; }
 
     /// <summary>
     /// Timestamp in milliseconds since epoch
     /// </summary>
     public long Datetime { get; set; }
+
+    /// <summary>
+    /// Filtered raw sensor count. Like <see cref="Unfiltered"/> and <see cref="Noise"/>, sent only while the
+    /// instance has <c>rawbg</c> enabled and a calibration is stored
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Filtered { get; set; }
+
+    /// <summary>
+    /// Unfiltered raw sensor count
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Unfiltered { get; set; }
+
+    /// <summary>
+    /// Noise level the sensor or uploader reported
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Noise { get; set; }
 
     /// <summary>
     /// Delta from <see cref="DirectionService.CalculateDelta"/>; a JSON number in mg/dL and a

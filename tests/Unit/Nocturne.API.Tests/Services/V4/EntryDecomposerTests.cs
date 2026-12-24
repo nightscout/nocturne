@@ -847,15 +847,15 @@ public class EntryDecomposerTests : IDisposable
     [InlineData("FLAT", GlucoseDirection.Flat)]
     [InlineData("singleup", GlucoseDirection.SingleUp)]
     [InlineData("SINGLEDOWN", GlucoseDirection.SingleDown)]
-    public void MapDirection_CaseInsensitive_MapsCorrectly(string input, GlucoseDirection expected)
+    public void ParseDirection_CaseInsensitive_MapsCorrectly(string input, GlucoseDirection expected)
     {
-        EntryDecomposer.MapDirection(input).Should().Be(expected);
+        SensorGlucoseWireFields.ParseDirection(input).Should().Be(expected);
     }
 
     [Fact]
-    public void MapDirection_WhitespaceOnly_ReturnsNull()
+    public void ParseDirection_WhitespaceOnly_ReturnsNull()
     {
-        EntryDecomposer.MapDirection("   ").Should().BeNull();
+        SensorGlucoseWireFields.ParseDirection("   ").Should().BeNull();
     }
 
     #endregion
@@ -1045,36 +1045,36 @@ public class EntryDecomposerTests : IDisposable
     [InlineData("NotComputable", GlucoseDirection.NotComputable)]
     [InlineData("RateOutOfRange", GlucoseDirection.RateOutOfRange)]
     [InlineData("None", GlucoseDirection.None)]
-    public void MapDirection_KnownValues_MapsCorrectly(string input, GlucoseDirection expected)
+    public void ParseDirection_KnownValues_MapsCorrectly(string input, GlucoseDirection expected)
     {
-        EntryDecomposer.MapDirection(input).Should().Be(expected);
+        SensorGlucoseWireFields.ParseDirection(input).Should().Be(expected);
     }
 
     [Theory]
     [InlineData("TripleUp")]
     [InlineData("TripleDown")]
     [InlineData("CGM ERROR")]
-    public void MapDirection_LegacyOnlyValues_ReturnNull(string input)
+    public void ParseDirection_LegacyOnlyValues_ReturnNull(string input)
     {
-        EntryDecomposer.MapDirection(input).Should().BeNull();
+        SensorGlucoseWireFields.ParseDirection(input).Should().BeNull();
     }
 
     [Fact]
-    public void MapDirection_Null_ReturnsNull()
+    public void ParseDirection_Null_ReturnsNull()
     {
-        EntryDecomposer.MapDirection(null).Should().BeNull();
+        SensorGlucoseWireFields.ParseDirection(null).Should().BeNull();
     }
 
     [Fact]
-    public void MapDirection_EmptyString_ReturnsNull()
+    public void ParseDirection_EmptyString_ReturnsNull()
     {
-        EntryDecomposer.MapDirection("").Should().BeNull();
+        SensorGlucoseWireFields.ParseDirection("").Should().BeNull();
     }
 
     [Fact]
-    public void MapDirection_UnknownValue_ReturnsNull()
+    public void ParseDirection_UnknownValue_ReturnsNull()
     {
-        EntryDecomposer.MapDirection("INVALID_DIRECTION").Should().BeNull();
+        SensorGlucoseWireFields.ParseDirection("INVALID_DIRECTION").Should().BeNull();
     }
 
     #endregion

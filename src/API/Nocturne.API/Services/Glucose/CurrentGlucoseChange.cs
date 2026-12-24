@@ -31,7 +31,7 @@ internal static class CurrentGlucoseChange
             var stream = await canonical.GetStreamSeriesAsync(latest, latest.Timestamp - ReadingTrend.MaxGap, ct);
             var series = RecentReadings.Of(latest, stream);
             var buckets = DirectionService.BuildBuckets(
-                series.Select(p => new Entry { Mills = p.At.ToMills(), Mgdl = (double)p.Mgdl }));
+                series.Select(p => new Entry { Mills = p.At.ToMills(), Mgdl = (double)p.Mgdl }), latest.Mills);
 
             // An error-code reading is not in its bucket's valid readings, so a change would end at an older one.
             if (buckets[0].Last?.Mills != latest.Mills

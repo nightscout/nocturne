@@ -47,6 +47,9 @@ public class PropertiesService : IPropertiesService
     private static readonly HashSet<string> DeviceAgeProperties =
         new(StringComparer.OrdinalIgnoreCase) { "cage", "sage", "iage", "bage" };
 
+    // The properties built from the insulin and carbs on board, which every read calculates.
+    private static readonly string[] OnBoardProperties = ["iob", "cob", "bwp"];
+
     // Properties that should be filtered out for security
     private static readonly string[] SecureProperties =
     {
@@ -101,7 +104,7 @@ public class PropertiesService : IPropertiesService
         {
             var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
             var ddata = await _ddataService.GetDDataAsync(now, PropertyDDataSources.EveryProperty, cancellationToken);
-            return await GetAllPropertiesAsync(ddata, await ReadIobCobAsync(now), cancellationToken);
+            return await GetAllPropertiesAsync(ddata, await ReadIobCobAsync(now, cancellationToken), cancellationToken);
         }
         catch (Exception ex)
         {
@@ -141,8 +144,10 @@ public class PropertiesService : IPropertiesService
             var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
             var ddata = await _ddataService.GetDDataAsync(
                 now, PropertyDDataSources.For(requested), cancellationToken);
-            var allProperties = await BuildSandboxPropertiesAsync(
-                ddata, await ReadIobCobAsync(now), cancellationToken, requested);
+            var iobCob = requested.Any(OnBoardProperties.Contains)
+                ? await ReadIobCobAsync(now, cancellationToken)
+                : null;
+            var allProperties = await BuildSandboxPropertiesAsync(ddata, iobCob, cancellationToken, requested);
             var filteredProperties = new Dictionary<string, object>();
 
             foreach (var propertyName in requested)
@@ -222,9 +227,12 @@ public class PropertiesService : IPropertiesService
         {
             // Build properties that would be set by plugins
 
+            var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
+
             // BGNow properties (most recent glucose entry)
-            var buckets = DirectionService.BuildBuckets(ddata.Sgvs ?? []);
-            SetBgNowPropertiesAsync(properties, ddata, buckets);
+            var buckets = DirectionService.BuildBuckets(ddata.Sgvs ?? [], now);
+            var current = DirectionService.NewestReading(ddata.Sgvs ?? [], now);
+            SetBgNowPropertiesAsync(properties, current, buckets);
 
             SetBucketsProperties(properties, buckets);
 
@@ -232,9 +240,8 @@ public class PropertiesService : IPropertiesService
             SetDeltaProperties(properties, ddata, buckets);
 
             // Direction properties
-            SetDirectionProperties(properties, ddata);
+            SetDirectionProperties(properties, current);
 
-            var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
             if (iobCob is not null)
             {
                 // NIGHTSCOUT-COMPAT: an unknown IOB is left out; see <see cref="IobResult.Iob"/>.
@@ -313,9 +320,8 @@ public class PropertiesService : IPropertiesService
     /// <c>mean</c>, <c>last</c> or <c>mills</c>, and so no delta or forecast follows it.
     /// </summary>
     private void SetBgNowPropertiesAsync(
-        Dictionary<string, object> properties, DData ddata, IReadOnlyList<BgNowBucket> buckets)
+        Dictionary<string, object> properties, Entry? currentSgv, IReadOnlyList<BgNowBucket> buckets)
     {
-        var currentSgv = ddata.Sgvs?.OrderByDescending(s => s.Mills).FirstOrDefault();
         if (currentSgv == null)
         {
             properties["bgnow"] = new Dictionary<string, object>();
@@ -413,9 +419,8 @@ public class PropertiesService : IPropertiesService
     /// <summary>
     /// Set direction properties showing trend - exact legacy algorithm
     /// </summary>
-    private void SetDirectionProperties(Dictionary<string, object> properties, DData ddata)
+    private void SetDirectionProperties(Dictionary<string, object> properties, Entry? currentEntry)
     {
-        var currentEntry = ddata.Sgvs?.OrderByDescending(s => s.Mills).FirstOrDefault();
         if (currentEntry == null)
             return;
 
@@ -431,11 +436,11 @@ public class PropertiesService : IPropertiesService
         };
     }
 
-    private async Task<IobCobReading?> ReadIobCobAsync(long now)
+    private async Task<IobCobReading?> ReadIobCobAsync(long now, CancellationToken cancellationToken)
     {
         try
         {
-            return await _iobCobReader.ReadTotalAsync(now, live: true);
+            return await _iobCobReader.ReadFreshTotalAsync(now, cancellationToken);
         }
         catch (Exception ex)
         {

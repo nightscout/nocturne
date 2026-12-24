@@ -70,19 +70,28 @@ public static class DirectionService
     }
 
     /// <summary>
-    /// The change <see cref="CalculateBucketDelta"/> finds in <paramref name="entries"/>, or null when it finds none.
+    /// The change <see cref="CalculateBucketDelta"/> finds in <paramref name="entries"/> at <paramref name="now"/>, or
+    /// null when it finds none.
     /// </summary>
-    public static Core.Models.DeltaInfo? CalculateDelta(IEnumerable<Entry> entries, string units) =>
-        CalculateBucketDelta(BuildBuckets(entries), units)?.Info;
+    public static Core.Models.DeltaInfo? CalculateDelta(IEnumerable<Entry> entries, long now, string units) =>
+        CalculateBucketDelta(BuildBuckets(entries, now), units)?.Info;
 
     /// <summary>
-    /// Builds the 5 minute buckets <c>bgnow.js</c> reads, newest first. The newest reading anchors
+    /// The newest of <paramref name="entries"/> that is not dated after <paramref name="now"/>, as Nightscout's
+    /// <c>sandbox.lastSGVEntry</c> takes it.
+    /// </summary>
+    public static Entry? NewestReading(IEnumerable<Entry> entries, long now) =>
+        entries.Where(e => e.Mills <= now).MaxBy(e => e.Mills);
+
+    /// <summary>
+    /// Builds the 5 minute buckets <c>bgnow.js</c> reads, newest first, from the readings not dated after
+    /// <paramref name="now"/>. The newest of them anchors
     /// bucket 0 at 2.5 minutes either side of it, and each older bucket sits 5 minutes earlier. With
     /// no readings the buckets are empty and have no window.
     /// </summary>
-    public static IReadOnlyList<BgNowBucket> BuildBuckets(IEnumerable<Entry> entries)
+    public static IReadOnlyList<BgNowBucket> BuildBuckets(IEnumerable<Entry> entries, long now)
     {
-        var sorted = entries.OrderBy(e => e.Mills).ToList();
+        var sorted = entries.Where(e => e.Mills <= now).OrderBy(e => e.Mills).ToList();
         long? last = sorted.Count == 0 ? null : sorted[^1].Mills;
         var buckets = new List<BgNowBucket>(BucketCount);
         for (var i = 0; i < BucketCount; i++)

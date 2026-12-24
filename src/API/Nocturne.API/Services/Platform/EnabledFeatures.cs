@@ -11,6 +11,9 @@ public static class EnabledFeatures
     /// <summary>Opens the legacy API to any origin. See <see cref="Multitenancy.LegacyApiCorsPolicy"/>.</summary>
     public const string Cors = "cors";
 
+    /// <summary>Sends the raw sensor counts and the calibrations on <c>/pebble</c>.</summary>
+    public const string RawBg = "rawbg";
+
     private static readonly string[] Defaults =
     [
         "careportal", "basal", "iob", "cob", "bwp", "cage", "sage", "iage", "bage",
