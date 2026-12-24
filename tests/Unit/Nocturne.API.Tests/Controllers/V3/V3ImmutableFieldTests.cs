@@ -91,7 +91,7 @@ public class V3ImmutableFieldTests
 
     private TreatmentsController Treatments(Treatment? stored, string? body = null, string contentType = "application/json")
     {
-        _treatments.Setup(s => s.GetTreatmentByIdAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        _treatments.Setup(s => s.GetTreatmentToEditAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _treatments.Setup(s => s.GetTreatmentTombstonesAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _treatments.Setup(s => s.PatchTreatmentAsync(Id, It.IsAny<JsonElement>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(stored);
@@ -252,7 +252,7 @@ public class V3ImmutableFieldTests
     public async Task A_treatment_patch_compares_its_event_type_as_purified()
     {
         var processing = new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance);
-        _treatments.Setup(s => s.GetTreatmentByIdAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(TheStoredTreatment());
+        _treatments.Setup(s => s.GetTreatmentToEditAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(TheStoredTreatment());
         _treatments.Setup(s => s.PatchTreatmentAsync(Id, It.IsAny<JsonElement>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(TheStoredTreatment());
         var controller = WithRequest(new TreatmentsController(processing, _treatments.Object, NullLogger<TreatmentsController>.Instance));

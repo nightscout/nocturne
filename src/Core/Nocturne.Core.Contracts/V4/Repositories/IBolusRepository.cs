@@ -15,7 +15,7 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="IBolusCalculationRepository"/>
 /// <seealso cref="IV4Repository{T}"/>
 public interface IBolusRepository
-    : ILegacyKeyedRepository<Bolus>, IDeviceAttributedRepository<Bolus>, ISyncKeyedRepository<Bolus>, IRepeatableCreateRepository<Bolus>
+    : ILegacyKeyedRepository<Bolus>, IDeviceAttributedRepository<Bolus>, ISyncKeyedRepository<Bolus>, IRepeatableCreateRepository<Bolus>, IPersonEditedRepository
 {
     /// <summary>
     /// Retrieve a page of <see cref="Bolus"/> records filtered by time range, device, source, origin, and kind.
@@ -76,9 +76,13 @@ public interface IBolusRepository
     Task<int> WithdrawBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
-    /// Retrieve the timestamp of the most recently stored <see cref="Bolus"/>, optionally scoped to a data source.
+    /// Retrieve the timestamp of the most recently stored <see cref="Bolus"/> whose time no person changed, optionally
+    /// scoped to a data source.
     /// </summary>
-    /// <remarks>Used by connectors to resume per-source sync without re-fetching already-stored data.</remarks>
+    /// <remarks>
+    /// Used by connectors to resume per-source sync without re-fetching already-stored data. When a person moved
+    /// every record of the source, <see cref="IPersonEditedRepository.GetMovedResumePointAsync"/> stands in.
+    /// </remarks>
     /// <param name="source">Optional data source filter. Pass <c>null</c> to search across all sources.</param>
     /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     /// <param name="ct">Cancels the read.</param>

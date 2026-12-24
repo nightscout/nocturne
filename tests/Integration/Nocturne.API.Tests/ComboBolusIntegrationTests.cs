@@ -268,6 +268,51 @@ public class ComboBolusIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         (await V4Async("insulin/boluses")).Should().ContainSingle();
     }
 
+    /// <summary>Reads serve the carbs and the extended part with the bolus a person added, and their app still names them.</summary>
+    [Theory]
+    [InlineData("v3 patch")]
+    [InlineData("v3 patch of the notes")]
+    [InlineData("v3 put")]
+    [InlineData("v1 post")]
+    [InlineData("delete")]
+    public async Task A_write_of_carbs_with_an_extended_part_leaves_a_bolus_added_since(string write)
+    {
+        await UploadAsync("v1", With(WithCarbs, "_id", Id));
+        var carbs = (await V4Async("nutrition/carbs")).Single();
+        await SendAsync(HttpMethod.Post, "/api/v4/insulin/boluses", new
+        {
+            timestamp = Iso(At), insulin = 3, correlationId = carbs["correlationId"]!.GetValue<string>(),
+        });
+        var meal = (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Subject;
+        (meal["insulin"]!.GetValue<double>(), meal["relative"]!.GetValue<double>()).Should().Be((3, 1));
+
+        Task written = write switch
+        {
+            "v3 patch" => SendAsync(HttpMethod.Patch, $"/api/v3/treatments/{Id}", new { carbs = 50 }),
+            "v3 patch of the notes" => SendAsync(HttpMethod.Patch, $"/api/v3/treatments/{Id}", new { notes = "pizza" }),
+            "v3 put" => SendAsync(HttpMethod.Put, $"/api/v3/treatments/{Id}", With(WithCarbs, "carbs", 50)),
+            "v1 post" => UploadAsync("v1", With(With(WithCarbs, "_id", Id).ToJsonString(), "carbs", 50)),
+            _ => SendAsync(HttpMethod.Delete, $"/api/v1/treatments/{Id}"),
+        };
+        await written;
+
+        (await V4Async("insulin/boluses")).Select(b => b["insulin"]!.GetValue<double>()).Should().Equal(3);
+        var left = (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Subject;
+        left["insulin"]!.GetValue<double>().Should().Be(3);
+        var extended = await V4Async("insulin/temp-basals");
+        if (write == "delete")
+        {
+            extended.Should().BeEmpty();
+            left["carbs"].Should().BeNull();
+            left["relative"].Should().BeNull();
+            return;
+        }
+
+        extended.Should().ContainSingle().Subject["extendedBolusRate"]!.GetValue<double>().Should().Be(1);
+        (left["carbs"]!.GetValue<double>(), left["relative"]!.GetValue<double>(), left["duration"]!.GetValue<double>())
+            .Should().Be((write == "v3 patch of the notes" ? 40 : 50, 1, 120));
+    }
+
     [Fact]
     public async Task An_edit_of_a_part_in_the_app_is_served_to_v1_and_v3()
     {

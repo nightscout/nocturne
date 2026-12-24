@@ -1765,13 +1765,8 @@ internal static class LegacyTreatmentTables
             .GroupBy(note => note.LegacyId!, StringComparer.Ordinal)
             .ToDictionary(same => same.Key, same => same.First().Text, StringComparer.Ordinal);
         return Assemble(
-            [
-                .. written.Where(record => record is Bolus or CarbIntake || (apart && record is Note)
-                        || (!hasDose && record is TempBasal { ExtendedBolusRate: not null }))
-                    .Select(record => new FetchedRecord(
-                        ByServedPrecedence.First(table => table.Model == record.GetType()),
-                        record, record.Id, record.CreatedAt, record.ModifiedAt)),
-            ],
+            Fetched(written.Where(record => record is Bolus or CarbIntake || (apart && record is Note)
+                || (!hasDose && record is TempBasal { ExtendedBolusRate: not null }))),
             CarbFoodIndex.Empty,
             notes,
             parts:
@@ -1854,6 +1849,14 @@ internal static class LegacyTreatmentTables
         UploadedBolusCalc.Restore(treatment, calculation.AdditionalProperties);
         ServeCalculation(treatment, calculation);
     }
+
+    /// <summary>The live <paramref name="records"/> as a read of their tables fetches them.</summary>
+    internal static List<FetchedRecord> Fetched(IEnumerable<IV4Record> records) =>
+    [
+        .. records.Select(record => new FetchedRecord(
+            ByServedPrecedence.First(table => table.Model == record.GetType()),
+            record, record.Id, record.CreatedAt, record.ModifiedAt)),
+    ];
 
     /// <remarks>A deleted treatment is served with the text of its deleted Note when no live Note holds one.</remarks>
     private static Treatment WithNotes(

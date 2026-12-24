@@ -129,7 +129,7 @@ public static class WriteBackFingerprint
             Text(activity.EnergyUnits),
             Text(activity.Name),
             .. (activity.AdditionalProperties ?? [])
-                .Where(p => !StampedByNightscout.Contains(p.Key))
+                .Where(p => !StampedByNightscout.Contains(p.Key) && !XDripStepKeys.IsRepeated(activity, p.Key))
                 .OrderBy(p => p.Key, StringComparer.Ordinal)
                 .Select(p => (p.Key, Value: Canonical(JsonSerializer.SerializeToNode(p.Value))))
                 .Where(p => p.Value is not null)

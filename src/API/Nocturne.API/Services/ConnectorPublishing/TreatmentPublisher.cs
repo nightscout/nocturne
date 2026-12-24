@@ -129,6 +129,69 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         WriteOrigin origin, CancellationToken cancellationToken = default)
         => PublishAsync(records, _repositories.CarbIntakes, source, origin, cancellationToken);
 
+    /// <inheritdoc />
+    public async Task<bool> PublishMealCarbsAsync(
+        IEnumerable<CarbIntake> records,
+        IReadOnlyList<MealEntry> entries,
+        string source,
+        WriteOrigin origin, CancellationToken cancellationToken = default)
+    {
+        var list = records.ToList();
+        if (entries.Count == 0)
+            return await PublishCarbIntakesAsync(list, source, origin, cancellationToken);
+
+        try
+        {
+            var ids = entries.SelectMany(entry => entry.Boluses.Select(bolus => bolus.LegacyId).Append(entry.LegacyId))
+                .ToHashSet(StringComparer.Ordinal);
+            var stored = await StoredRedate.ReadAsync(_repositories.CarbIntakes, ids, source, cancellationToken);
+            var settled = MealCarbs.Settle(
+                list,
+                entries,
+                stored.ToDictionary(row => row.Key, row => Held(row.Value)),
+                await DeletedByPersonAsync(ids, list, source, cancellationToken),
+                await _repositories.CarbIntakes.GetDeletedLegacyIdsAsync(ids, cancellationToken));
+
+            if (!await PublishCarbIntakesAsync(settled.Write, source, origin, cancellationToken))
+                return false;
+
+            // Read again, for what a person changed since.
+            var surplus = (await StoredRedate.ReadAsync(_repositories.CarbIntakes, settled.Delete, source, cancellationToken))
+                .Where(row => !Held(row.Value).Edited).Select(row => row.Key).ToList();
+            using (PushSystemAudit())
+                await _repositories.CarbIntakes.DeleteFromSourceAsync(source, surplus, origin, cancellationToken);
+            return true;
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            LogPublishFailure(ex, list, source);
+            return false;
+        }
+    }
+
+    private static HeldCarbs Held(CarbIntake row) => new(row.Carbs, row.EditedFields is { Length: > 0 });
+
+    /// <summary>
+    /// The carbs a person deleted from <paramref name="ids"/>. The amount is read around the times of
+    /// <paramref name="records"/>, and is unknown for a record that lay further away.
+    /// </summary>
+    private async Task<Dictionary<string, HeldCarbs>> DeletedByPersonAsync(
+        IReadOnlyCollection<string> ids, List<CarbIntake> records, string source, CancellationToken ct)
+    {
+        var deleted = (await _repositories.CarbIntakes.GetHeldLegacyIdsAsync(ids, ct)).DeletedByUser
+            .ToDictionary(id => id, _ => new HeldCarbs(null, false), StringComparer.Ordinal);
+        if (deleted.Count == 0 || records.Count == 0)
+            return deleted;
+
+        var margin = TimeSpan.FromHours(1);
+        var rows = await _repositories.CarbIntakes.GetIncludingDeletedAsync(
+            records.Min(record => record.Timestamp) - margin, records.Max(record => record.Timestamp) + margin,
+            source, int.MaxValue, descending: false, ct);
+        foreach (var row in rows.Where(row => row is { Deleted: true, Record.LegacyId: { } id } && deleted.ContainsKey(id)))
+            deleted[row.Record.LegacyId!] = Held(row.Record);
+        return deleted;
+    }
+
     public Task<bool> PublishBGChecksAsync(
         IEnumerable<BGCheck> records,
         string source,
@@ -410,6 +473,31 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Not a treatment type."),
         };
 
+    /// <inheritdoc />
+    public async Task<DateTime?> GetMovedTreatmentPointAsync(
+        SyncDataType? type, string source, CancellationToken cancellationToken = default)
+    {
+        IPersonEditedRepository[] repositories = type switch
+        {
+            null => [_repositories.Boluses, _repositories.CarbIntakes, _repositories.BGChecks, _repositories.DeviceEvents],
+            SyncDataType.Boluses => [_repositories.Boluses],
+            SyncDataType.CarbIntake => [_repositories.CarbIntakes],
+            SyncDataType.ManualBG or SyncDataType.BGChecks => [_repositories.BGChecks],
+            SyncDataType.DeviceEvents => [_repositories.DeviceEvents],
+            _ => [],
+        };
+
+        DateTime? earliest = null;
+        foreach (var repository in repositories)
+        {
+            if (await repository.GetMovedResumePointAsync(source, cancellationToken) is { } point
+                && (earliest is null || point < earliest))
+                earliest = point;
+        }
+
+        return earliest;
+    }
+
     /// <summary>
     /// The treatments with their durations taken as Nocturne's own (<see cref="Treatment.DisownDuration"/>):
     /// a connector copies another server's record, so it serves whole, adding no fraction to what AAPS reads.
@@ -519,6 +607,15 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     {
         using (PushSystemAudit())
             return await _treatmentService.DeleteFromSourceAsync(source, legacyIds, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<int> DeleteBolusesAsync(
+        string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default)
+    {
+        using (PushSystemAudit())
+            return await _repositories.Boluses.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken)
+                + await _repositories.BolusCalculations.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken);
     }
 
     // ── Patient Insulin resolution helpers ──────────────────────────────

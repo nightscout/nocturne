@@ -701,7 +701,7 @@ public class TimeQueryServiceTests
             "entries",
             fieldName,
             null,
-            cancellationToken
+            cancellationToken: cancellationToken
         );
 
         // Assert
@@ -750,7 +750,7 @@ public class TimeQueryServiceTests
             prefix,
             regex,
             null,
-            cancellationToken
+            cancellationToken: cancellationToken
         );
 
         // Assert

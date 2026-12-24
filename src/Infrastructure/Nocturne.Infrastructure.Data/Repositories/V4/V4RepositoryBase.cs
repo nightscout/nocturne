@@ -108,6 +108,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         IReadOnlyCollection<Guid> hidden,
         IReadOnlyCollection<Guid> joined,
         IReadOnlyCollection<Guid> deletedCopies,
+        IReadOnlyList<TModel> vacated,
         WriteOrigin origin,
         CancellationToken ct,
         bool reannounced = false) =>
@@ -116,7 +117,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             [
                 new RecordTypeChange(typeof(TModel), origin, created, updated, deleted)
                 {
-                    Hidden = hidden, Joined = joined, DeletedCopies = deletedCopies, Reannounced = reannounced,
+                    Hidden = hidden, Joined = joined, DeletedCopies = deletedCopies, Vacated = vacated,
+                    Reannounced = reannounced,
                 },
             ]), ct)
         ?? Task.CompletedTask;
@@ -146,9 +148,9 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// write that broadcasts routes through here; a write that does not (an update the material gate
     /// does not count, a collapsed bulk delete, or a subclass's own bulk statement) calls
     /// <see cref="ReportWrittenAsync"/> itself.
-    /// <c>vacated</c> holds the stored state of updated records before the write, read only by
-    /// <see cref="RaiseEntriesWrittenAsync"/>: it is not a record any more, so the V4 broadcast and the
-    /// legacy projection never see it. It may name a row the history clamp hides from the writer
+    /// <c>vacated</c> holds the stored state of updated records before the write, for
+    /// <see cref="RaiseEntriesWrittenAsync"/> and <see cref="RecordTypeChange.Vacated"/>: it is not a record any more, so
+    /// the V4 broadcast and the legacy projection never send it. It may name a row the history clamp hides from the writer
     /// (<see cref="AsSent"/>), so it reaches only internal sinks and never a client.
     /// <c>promoted</c> holds the copies a delete promoted in place of <c>deleted</c>
     /// (<see cref="RaiseLiveDeleteAsync"/>).
@@ -171,7 +173,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         IReadOnlyCollection<Guid>? joined = null,
         IReadOnlyCollection<Guid>? deletedCopies = null)
     {
-        await PublishAsync(created, updated, deleted, hidden ?? [], joined ?? [], deletedCopies ?? [], origin, ct, reannounced);
+        await PublishAsync(created, updated, deleted, hidden ?? [], joined ?? [], deletedCopies ?? [], vacated ?? [], origin, ct, reannounced);
         await RaiseEntriesWrittenAsync(created, updated, deleted, vacated ?? [], ct);
         await RaiseEntriesProjectionAsync(created, updated, deleted, origin, reannounced, ct);
         await RaiseLiveCreatedAsync(created, origin, ct);
@@ -1073,7 +1075,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// with the history clamp lifted. The unique legacy-id index spans the tenant, so a row the clamp hides
     /// holds its id against an insert as any other row does, and the insert would fail with 23505.
     /// </summary>
-    private static Task<RecreationBlocks<string>> BlockingLegacyIdsAsync(
+    protected static Task<RecreationBlocks<string>> BlockingLegacyIdsAsync(
         NocturneDbContext ctx, IEnumerable<TEntity> incoming, CancellationToken ct) =>
         ctx.WriteWithHistoryClampLiftedAsync(token => ctx.GetBlockingLegacyIdsAsync(incoming, token), ct);
 
@@ -1613,15 +1615,32 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
     /// <summary>
     /// The newest stored record timestamp at or before <paramref name="notAfter"/>, optionally scoped
-    /// to a data source (connector watermark).
+    /// to a data source (connector watermark). A time a person set says nothing of what the source gave, so
+    /// those records are left out.
     /// </summary>
     public async Task<DateTime?> GetLatestTimestampAsync(string? source, DateTime notAfter, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var query = ctx.Set<TEntity>().AsNoTracking().Where(e => e.Timestamp <= notAfter);
         if (source != null) query = query.Where(e => e.DataSource == source);
+        if (IsPersonEdited) query = query.Where(PersonEdits.IsMoved<TEntity>(false));
         return await query.MaxAsync(e => (DateTime?)e.Timestamp, ct);
     }
+
+    /// <inheritdoc cref="IPersonEditedRepository.GetMovedResumePointAsync" />
+    public async Task<DateTime?> GetMovedResumePointAsync(string source, CancellationToken ct = default)
+    {
+        if (!IsPersonEdited)
+            return null;
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await ctx.Set<TEntity>().AsNoTracking()
+            .Where(e => e.DataSource == source)
+            .Where(PersonEdits.IsMoved<TEntity>(true))
+            .MinAsync(e => (DateTime?)(e.Timestamp < e.SysCreatedAt ? e.Timestamp : e.SysCreatedAt), ct);
+    }
+
+    private static readonly bool IsPersonEdited = typeof(IPersonEditedEntity).IsAssignableFrom(typeof(TEntity));
 
     /// <summary>Oldest stored record timestamp, optionally scoped to a data source.</summary>
     public async Task<DateTime?> GetOldestTimestampAsync(string? source = null, CancellationToken ct = default)
@@ -1958,7 +1977,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         }
 
         await PublishAsync(
-            [], shown, [.. deleted.Select(ToDomain)], hidden: [], joined: [], [.. dropped.SelectMany(d => d.Copies)], origin,
+            [], shown, [.. deleted.Select(ToDomain)], hidden: [], joined: [], [.. dropped.SelectMany(d => d.Copies)], [], origin,
             CancellationToken.None);
     }
 
