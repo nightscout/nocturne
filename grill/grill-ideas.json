@@ -32,25 +32,6 @@
      ]
     },
     {
-     "question": "#6603, how an app learns that the server went back: today it can only compare lists. Deleted doses and carbs stay on the server in a list of deleted records, but a deleted alert rule or tracker run is erased, and only the change log knows of it. If you build the sign: which way should it work?",
-     "header": "Method",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Automatic history mark (Recommended)",
-       "description": "Each start stores a random id and the write count. An app sends back the last pair it saw. It works without anybody remembering anything. A database swapped under a running server is only seen by a lower count."
-      },
-      {
-       "label": "A command after restore",
-       "description": "The restore guide tells the owner to run one command, which gives the server a new id. Very small, and no counter. If the owner forgets it, apps delete as today."
-      },
-      {
-       "label": "Apps trust deletion lists",
-       "description": "A record is gone only if the server lists it as deleted. Rules and tracker runs need such a list too, and apps that only read must be allowed to see it. An alert limit that went back to its old value is still not noticed."
-      }
-     ]
-    },
-    {
      "question": "#6603, which writes the history mark counts: say the backup is from 12:00 and a low alert rule is added at 12:01, before the next glucose reading. If only doses and glucose are counted, the rule does not raise the count, and an app that last asked at 12:02 loses the rule without a sign. If you build the automatic mark: what should count as a write?",
      "header": "What counts",
      "multiSelect": false,
@@ -70,59 +51,6 @@
      ]
     },
     {
-     "question": "#6603, how exact the write count is: a site with a CGM, a loop and a phone stores several records each minute, some of them at the same moment. An exact count means that each write also updates one number of that person, so two uploads at the same moment wait for each other briefly. If you build the automatic mark: how exact must it be?",
-     "header": "Exactness",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Exact, with each write (Recommended)",
-       "description": "The count is stored together with the record, so a backup always holds a matching pair and even one lost dose is noticed. Cost: writes wait for each other. A large import can hold up a new reading until its batch is stored, so this must be measured."
-      },
-      {
-       "label": "One mark per minute",
-       "description": "Much cheaper. At most once a minute a new mark is stored if something changed. A dose stored in the last seconds before the problem can be lost without a sign."
-      },
-      {
-       "label": "Fast database counter",
-       "description": "Nearly free and no waiting. But a backup can hold a counter value that is newer than the records in it, so a loss around the time of the backup can go unnoticed."
-      }
-     ]
-    },
-    {
-     "question": "#6603, where the mark is in an answer: dose lists have a wrapper with page details, but the lists of alert rules and tracker runs are plain lists with no place for extra fields. The v1 to v3 answers stay as Nightscout sends them. If you build the automatic mark: where in v4 should apps read it?",
-     "header": "Where",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Header on v4 lists (Recommended)",
-       "description": "Works for each list, also the plain ones, and an app that does not know the header sees nothing new. App makers have to look at headers, which the docs must say."
-      },
-      {
-       "label": "Own small endpoint",
-       "description": "Simple to document and to test. An app must ask before and after it reads a list, or it can miss a restore in between."
-      },
-      {
-       "label": "Field in the answer",
-       "description": "Easy to find in the generated client. The plain lists of rules and trackers have to change their shape, which breaks apps that read them today."
-      }
-     ]
-    },
-    {
-     "question": "#6603, what the server does when an app sends a mark that is newer than its own: say a phone saw write 5210 and the restored server is at 4890. If you build the sign: should the phone still get its data?",
-     "header": "Mismatch",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Send data and a warning (Recommended)",
-       "description": "The answer is normal and also says that the history went back. Glucose keeps coming, also on a follower's phone. An app that ignores the warning can still delete its copies."
-      },
-      {
-       "label": "Refuse until confirmed",
-       "description": "The list is refused until the app confirms that it saw the message. No app can miss it, but a phone with a weak app shows no new glucose until somebody updates it."
-      }
-     ]
-    },
-    {
      "question": "#6603, who is told that data is gone: a low alert rule added after the backup is missing on the restored server, and nobody is told. The server cannot see this alone, only when an app sends a newer mark. If you build the sign: should the owner of the site hear of it too?",
      "header": "Tell owner",
      "multiSelect": false,
@@ -134,25 +62,6 @@
       {
        "label": "Only the app is told",
        "description": "Smaller. The app asks its own user. If that is a follower and not the owner, the owner can go on without the low rule and not know it."
-      }
-     ]
-    },
-    {
-     "question": "#6603, which records can be sent back safely: a create that refuses to overwrite needs a key that the app knows. Doses, carbs, notes, BG checks and CGM readings can have one. Tracker runs and alert rules always get a new id from the server, so an app that sends a lost rule twice makes two rules. If you build the safe create: how far should it go?",
-     "header": "Safe create",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Records with a key first (Recommended)",
-       "description": "Covers the types that update by sync identifier today, one by one and in a batch. Rules and tracker runs follow in an issue of their own. Until then an app asks the person to add them again."
-      },
-      {
-       "label": "Rules and trackers too",
-       "description": "All that the issue names can be put back in one go. Larger: rules and tracker runs must accept an id from the app, and a rule can point to another rule or tracker that is gone too."
-      },
-      {
-       "label": "Doses and carbs only",
-       "description": "The smallest step, for the records that change insulin on board. Notes, BG checks and CGM readings keep the risk that an old copy overwrites a correction."
       }
      ]
     }
@@ -208,40 +117,6 @@
      ]
     },
     {
-     "question": "#1142, extended carbs on watches and older apps: one COB calculation serves the dashboard, alerts, the v2 properties and the Pebble watch answer. Nightscout counts all 40 g at the start, and v1 to v3 should match it. This matters only while the loop sends no COB of its own. If COB spreads extended carbs: where does the new figure apply?",
-     "header": "Old clients",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Everywhere (Recommended)",
-       "description": "A watch and the dashboard always show the same COB. The v2 and Pebble answers then differ from Nightscout for extended carbs only, noted in the code as a deliberate difference. The carb entry itself is served as now."
-      },
-      {
-       "label": "Only v4 and the app",
-       "description": "Old clients keep the exact Nightscout figure. At 18:05 a watch could say 40 g while the dashboard says 3 g, and the server has to keep two calculations."
-      }
-     ]
-    },
-    {
-     "question": "#1142, how the chart draws extended carbs: today 40 g over 4 hours is one marker with '40 g' at 18:00, the same as a meal eaten at once. If you build the chart part: how should it look?",
-     "header": "Chart look",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Marker with a bar (Recommended)",
-       "description": "The '40 g' marker stays at 18:00 and a thin bar runs from it to 22:00. One entry stays one thing to tap, and the full amount stays readable."
-      },
-      {
-       "label": "Many small markers",
-       "description": "As the issue describes AAPS: the 40 g in equal small markers, for example 2.5 g each 15 minutes. Shows the spread best, but crowds the chart and hides the total and nearby meals."
-      },
-      {
-       "label": "Flat area only",
-       "description": "A low band from 18:00 to 22:00, its height the grams per hour. Matches how carbs arrive, but is easy to miss next to normal carb markers."
-      }
-     ]
-    },
-    {
      "question": "#1142, carbs that lie in the future: the live chart loads treatments up to now, so carbs entered for 30 minutes ahead stay invisible until their time comes, even when the chart shows a forecast to the right of now. If you build the chart part: what should show there?",
      "header": "Future part",
      "multiSelect": false,
@@ -257,25 +132,6 @@
       {
        "label": "Nothing after now",
        "description": "The bar grows until it reaches 22:00. Least work, and the chart holds only what has happened, but the planned carbs the request asks for stay hidden."
-      }
-     ]
-    },
-    {
-     "question": "#1142, extended carbs in Nocturne's own entry form: for 40 g over 4 hours from AAPS the form shows 40 g and no length. Somebody who changes 40 g to 20 g keeps the 4 hours without seeing them. Entries made in Nocturne can also reach a loop app through sync, which may dose for them. If you build this: what should the form do?",
-     "header": "Entering",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Show it, read only (Recommended)",
-       "description": "The form says 'Eaten over 4 hours', so nobody edits 40 g blindly. A change of the length stays in AAPS. Small."
-      },
-      {
-       "label": "Show and change existing",
-       "description": "The length of an uploaded entry can be corrected or removed in Nocturne. AAPS may take the change over by sync, so its COB and its dosing can change too. Needs limits and tests."
-      },
-      {
-       "label": "Also enter new ones",
-       "description": "People without AAPS can log 40 g over 4 hours. More risk: a loop that syncs from Nocturne may act on it, so limits and tests are needed."
       }
      ]
     }
@@ -650,97 +506,6 @@
      ]
     },
     {
-     "question": "#2886, calendar days on travel days: CareLink or Glooko can write a first line in the Timezone history, such as \"Berlin, from the beginning\". A person who later moves to New York and changes the patient time zone gets no new line there. If the calendar then trusts the history, all days shift to Berlin midnights, 18:00 in New York. If you build it: when does the history win over the patient time zone?",
-     "header": "Which zone",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Once a dated line exists (Recommended)",
-       "description": "With only the automatic first line, the patient time zone counts, as today. Once a person or Glooko adds a dated line, the whole history counts. The calendar then has another rule than device dates."
-      },
-      {
-       "label": "The history always wins",
-       "description": "One simple rule, as for device dates today, and the plain reading of the issue. A person who moved and has only the old automatic line sees all days shift until they correct the history."
-      },
-      {
-       "label": "Keep the two in step",
-       "description": "When a person changes the patient time zone, Nocturne asks from which date and writes the line. The two can no longer differ. More work: a new step on the patient page and a check of old data."
-      }
-     ]
-    },
-    {
-     "question": "#2886, calendar days on travel days: a person leaves Los Angeles on 10 November and lands in Sydney on 12 November at 08:00. Landing is 13:00 on 11 November in Los Angeles. Device dates today look up the zone at each midnight, which would make 11 November 24 hours and 12 November 5 hours, starting at 19:00 in Sydney. If you build it: where does the old day end?",
-     "header": "Zone change",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "At the landing (Recommended)",
-       "description": "11 November has 13 hours and 12 November has 16, from landing to midnight. A breakfast in Sydney at 09:00 stands under 12 November. Needs a new rule beside the one for device dates."
-      },
-      {
-       "label": "As device dates do",
-       "description": "11 November has 24 hours and 12 November has 5, always from midnight to midnight, as the issue text says. One rule and less code, but the first 11 hours in Sydney stand under the day before."
-      }
-     ]
-    },
-    {
-     "question": "#2886, calendar days on travel days: a person flies from Sydney to Los Angeles on 10 November and lands on the same date. Their clock goes back 19 hours, so from midnight in Sydney to the next midnight in Los Angeles is 43 hours. The calendar has one cell for each date. If you build it: what does the cell of 10 November show?",
-     "header": "Double date",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "One long day (Recommended)",
-       "description": "One cell of 43 hours, as the issue proposes. Time in range, mean and insulin cover all of it. The month average counts it as one date, as it does today. No reading is lost or counted twice."
-      },
-      {
-       "label": "Two cells for the date",
-       "description": "Both parts of 10 November are shown apart. The month grid, the link to a day and the daily report must all learn that a date can come twice."
-      }
-     ]
-    },
-    {
-     "question": "#2886, calendar days on travel days: a cell says nothing about its length. A day of 43 hours with 70 units would look like a day with very much insulin, and a day of 13 hours like one with very little. People with a public share link can open the calendar too. If you build it: how does a person see that the day was longer or shorter?",
-     "header": "Mark on cell",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Mark and text (Recommended)",
-       "description": "A small icon on the cell, and in its popup: \"This day has 43 hours. The time zone changed.\" No place is named, because a share shows it too."
-      },
-      {
-       "label": "Text in popup only",
-       "description": "The grid stays quiet. A person who only looks at the month can still misread the cell."
-      },
-      {
-       "label": "Mark with the places",
-       "description": "The popup also says \"Sydney to Los Angeles\". Clearer for the person, but everybody with the share link reads where they were."
-      },
-      {
-       "label": "No mark",
-       "description": "Least work. Long and short days look like normal days."
-      }
-     ]
-    },
-    {
-     "question": "#2886, calendar days on travel days: a click on a cell opens Day in Review for that date. That page works out its own midnights in the web app from the patient time zone. After the change, a cell of 43 hours would open a page of 24 hours with another time in range and another insulin total. If you build it: what happens with that page?",
-     "header": "Day page",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Same change (Recommended)",
-       "description": "The backend gives the start and end of the day, and Day in Review uses them. The cell and the page always agree. More to build and test in one go."
-      },
-      {
-       "label": "A second PR",
-       "description": "The calendar comes first and the page follows. Until then, the two show different figures for a travel day."
-      },
-      {
-       "label": "Leave it",
-       "description": "Day in Review keeps the patient time zone for good, with a line that says so on travel days."
-      }
-     ]
-    },
-    {
      "question": "#2886, calendar days on travel days: a trip counts only when it is on the Timezone history page. That page tells people to fill it in for sources that record local clock time. A person with Loop or AAPS has no reason to do so, and usually has no line there. Glooko can add a line by itself when its account changes zone. If you build it: how do trips get in?",
      "header": "Trip entry",
      "multiSelect": false,
@@ -938,67 +703,6 @@
      ]
     },
     {
-     "question": "#5189, how a range choice should look: 80% in 70 to 180 can be 50% in 70 to 140 for the same days. Today the big number is always the first one, and the tight range is a stripe inside the bar. If you build the range choice: what does a person get?",
-     "header": "Range choice",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Choose the main figure (Recommended)",
-       "description": "A setting: TIR, TITR or TING. The big number changes and always shows its name and limits, such as \"TITR, 70 to 140 mg/dL\". Ordinary TIR stays visible in second place."
-      },
-      {
-       "label": "Show all three",
-       "description": "No setting. TITR and TING stand beside TIR for everybody. No risk of mixing them up, but more numbers on each screen."
-      },
-      {
-       "label": "Free limits",
-       "description": "Each person types a lower and an upper limit. Most flexible, but it is close to the own range already in the profile, and results cannot be compared between people."
-      }
-     ]
-    },
-    {
-     "question": "#5189, where a chosen range applies: time in range is on the dashboard tile, the Reports overview, Executive summary, Day in review, calendar, clock faces, year overview, Comparison and in goals. Places you leave out keep plain TIR, and the AGP report always keeps 70 to 180. If you build the range choice: where must it work in the first version?",
-     "header": "Where",
-     "multiSelect": true,
-     "options": [
-      {
-       "label": "Dashboard and main reports (Recommended)",
-       "description": "The Time in range tile, Reports overview, Executive summary and Day in review follow the choice."
-      },
-      {
-       "label": "Comparison, goals, custom reports (Recommended)",
-       "description": "TITR and TING become extra figures there, so somebody can compare two weeks or set a goal on TITR. The API serves them; plain TIR stays."
-      },
-      {
-       "label": "Calendar, clock, year overview",
-       "description": "Small spaces with little room for the name and limits. The daily figures there must be served for the new ranges too."
-      },
-      {
-       "label": "People page",
-       "description": "The review of many people follows it. If each viewer chooses, two staff members can sort the same list by different ranges."
-      }
-     ]
-    },
-    {
-     "question": "#5189, a reading between 63 and 70 mg/dL: TING counts 66 as in range. For most adults the bar and the low episodes treat 66 as low. So with TING chosen, one reading can be both \"in range\" in the number and \"low\" in the bar. If you add TING: what should the bar do?",
-     "header": "TING lows",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Bar stays as it is (Recommended)",
-       "description": "The bar keeps low below 70. Only the TING figure uses 63 to 140, with its limits beside it. Low time never looks smaller because of a display choice."
-      },
-      {
-       "label": "Bar follows the choice",
-       "description": "With TING, the in range part runs from 63 to 140, and 66 is no longer drawn as low. Number and bar agree, but time from 63 to 70 vanishes from the low part."
-      },
-      {
-       "label": "Offer only TIR and TITR",
-       "description": "TITR starts at 70, so it never calls a low reading in range, and its figure is already computed. The TING part of the request is declined."
-      }
-     ]
-    },
-    {
      "question": "#5189, goals next to another range: \"Target: ≥70%\" belongs to 70 to 180 mg/dL. If somebody makes TITR the main figure and has 50%, that same text would make it look like a miss. If you build the range choice: which target may stand under a TITR or TING figure?",
      "header": "Range goal",
      "multiSelect": false,
@@ -1014,63 +718,6 @@
       {
        "label": "A published target",
        "description": "You choose the source and the percentage for each range and target group. It adds more of the comments that this issue asks to hide."
-      }
-     ]
-    },
-    {
-     "question": "#5189, what the switch hides: Executive summary shows \"Target not met\", captions like \"Target: ≥70%\", and a card \"What your data is telling us\". The AGP report prints the goals of the AGP standard and \"Each 5% increase gives a clinical benefit.\" Figures, range colors, alerts and the flags on the People page always stay. If you build the switch: what disappears?",
-     "header": "Hides what",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "All, except in AGP (Recommended)",
-       "description": "The marks, the captions and the card go. Goals that the person set stay. AGP keeps its goals because clinics expect that standard page."
-      },
-      {
-       "label": "All, also in AGP",
-       "description": "The same, and the AGP page loses its goal texts and the clinical benefit sentence. Closest to the request, but the page is no longer the standard one."
-      },
-      {
-       "label": "Only verdicts and card",
-       "description": "\"Target met\", \"Target not met\" and the card go. Neutral captions such as \"Target: ≥70%\" stay under the figures."
-      }
-     ]
-    },
-    {
-     "question": "#5189, start state of the comments: your product rule says \"data, not advice\", yet everybody sees \"Target not met\" on the Executive summary today. If you build the switch: what do people see before they touch it?",
-     "header": "Default",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Shown, can be hidden (Recommended)",
-       "description": "Nothing changes on update. Whoever minds the comments turns them off once."
-      },
-      {
-       "label": "Hidden, can be shown",
-       "description": "Everybody loses the marks and captions on update, and can bring them back. Closest to your product rule. The release notes must say it."
-      },
-      {
-       "label": "Remove verdicts for all",
-       "description": "\"Target met\", \"Target not met\" and the insight card are deleted, with no switch for them. Least code to keep. The switch then covers only the target captions."
-      }
-     ]
-    },
-    {
-     "question": "#5189, whose choice it is: glucose units and A1c names are settings of the viewer and follow them to every site. The target group belongs to the person with diabetes, so everybody sees the same. Example: a parent hides comments; does the clinic see them on the same site? If you build either part: who decides?",
-     "header": "Whose choice",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Each viewer, for both (Recommended)",
-       "description": "Both settings go in Appearance. The parent sees no comments; the clinic still does. A public share follows its owner. Two people can see different main figures, so name and limits must always show."
-      },
-      {
-       "label": "The site, for both",
-       "description": "The owner decides for everybody who looks. One shared picture, but a care team cannot bring the targets back for itself."
-      },
-      {
-       "label": "Range site, comments viewer",
-       "description": "Everybody talks about the same main figure, while each person hides comments for themselves. Two places to look for settings."
       }
      ]
     }
@@ -1107,74 +754,6 @@
      ]
     },
     {
-     "question": "#63, a person who also comes in through a team: a member can hold access directly, through a team such as a diabetes camp, or both. An owner can already stop and allow again one person's access through all teams. That stop does not touch direct access. Example: Robin is a member and also camp staff. If you build it: what does pausing Robin stop?",
-     "header": "Teams",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Everything on this site (Recommended)",
-       "description": "Robin sees nothing, whichever way the access comes. One switch, no surprise. Only owners may pause someone who also comes through a team, as only they decide about teams today."
-      },
-      {
-       "label": "Only direct access",
-       "description": "Robin still reads everything as camp staff. The member list must say so, or the pause looks like it works when it does not."
-      }
-     ]
-    },
-    {
-     "question": "#63, links and keys the paused person made: Robin's own sign-in, apps and API tokens stop with a pause, as they need live access. Three things do not depend on Robin: guest links and public year review links they handed out, and upload keys they made for the site's own devices. If you build it: which of these should also stop while Robin is paused, and work again after?",
-     "header": "Made by them",
-     "multiSelect": true,
-     "options": [
-      {
-       "label": "Guest links (Recommended)",
-       "description": "A link Robin gave to a new partner stops too, so the pause cannot be walked around. A teacher who got one from Robin also sees nothing in that time."
-      },
-      {
-       "label": "Year review links (Recommended)",
-       "description": "Public year review pages that Robin shared answer 'not found' until the resume. They show totals of a past year, not today's glucose."
-      },
-      {
-       "label": "Device upload keys",
-       "description": "If Robin set up the child's phone, new glucose stops arriving and so do all glucose alerts for everybody. Choose this only if that is really wanted."
-      }
-     ]
-    },
-    {
-     "question": "#63, alert addresses the paused person typed: alerts to Robin in the app or in a linked chat stop when access stops. A webhook or email address that Robin typed into a rule does not: it sends until its own stop date. Today such an address even goes on after Robin is removed, if Robin had no end date. If you build it: what does a pause do to it?",
-     "header": "Typed alerts",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Keep sending, show it (Recommended)",
-       "description": "It may be the family's only alert, so it goes on. The reply to the pause call and the member row say which typed addresses still send. Robin may go on getting alerts by email."
-      },
-      {
-       "label": "Stop while paused",
-       "description": "No alert leaves through anything Robin typed, and it works again after the resume. If that was the only low alert, nobody is warned of a low."
-      }
-     ]
-    },
-    {
-     "question": "#63, when a pause leaves an alert with nobody: each alert channel that does not send gives every owner a notice today, within minutes. With a pause every custody week, owners would get and lose the same notices each time. Example: the rule 'Urgent low' goes only to Robin, who is paused on Monday. If you build it: what should owners hear?",
-     "header": "Alert notice",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Only if nobody is left (Recommended)",
-       "description": "No notice for each quiet channel of a paused person. But if an enabled rule then reaches nobody at all, owners are told by name of the rule. The pause still happens."
-      },
-      {
-       "label": "Every quiet channel",
-       "description": "As today. Nothing new to build, but it is noise twice a week, and owners may learn to ignore the notice that matters."
-      },
-      {
-       "label": "Refuse the pause",
-       "description": "The call fails while Robin is the only one a rule reaches. Safest for alerts, but a phone automation does not see the error, and Robin keeps access."
-      }
-     ]
-    },
-    {
      "question": "#63, a pause that nobody ends: an automation can fail. Example: the phone that should resume Robin on Friday at 17:00 is off, so Robin has no data and no alerts all weekend with the child. If you build it: should a pause be able to end by itself?",
      "header": "Auto resume",
      "multiSelect": false,
@@ -1190,63 +769,6 @@
       {
        "label": "Always with an end",
        "description": "Every pause must have a time, at most 30 days. Nobody is forgotten, but the simplest tools must work out a date."
-      }
-     ]
-    },
-    {
-     "question": "#63, which key the automation uses: managing members cannot be chosen for an API token. So only a token with full access could pause somebody, and only a person with full access, normally an owner, can make one. That token sits in a phone app and can also read, change and delete all data and give access to others. If you build it: what should an automation use?",
-     "header": "Token",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "A new pause-only right (Recommended)",
-       "description": "A token that can list members, pause and resume, and nothing else. Only a person who may manage members can make it. If it leaks, someone could at worst switch people off or on."
-      },
-      {
-       "label": "Allow 'manage members'",
-       "description": "The right that exists becomes choosable. Less to build, but a leaked token can also remove members and give roles."
-      },
-      {
-       "label": "Full access token",
-       "description": "No change. The guide says to guard it well. A leaked token opens everything on the site."
-      }
-     ]
-    },
-    {
-     "question": "#63, pausing one app instead of a person: the issue first asked for switching an OAuth client off and on. Today a person can revoke their own app, which then has to be connected again. A manager cannot touch the apps of another member. Example: Robin's watch app reads data all day, also at school. If you build it: should a first version pause a single app too?",
-     "header": "Apps",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "People only (Recommended)",
-       "description": "A paused person's apps all stop with them, which covers custody and school days. Smaller first version. A single app can still be revoked."
-      },
-      {
-       "label": "Your own apps too",
-       "description": "You can also pause and resume an app that you connected yourself, without connecting it again. More screens and rules."
-      },
-      {
-       "label": "Any member's apps",
-       "description": "A manager can pause Robin's watch app and leave Robin's own access. This shows managers the read-only apps of others, which their list of connections leaves out today."
-      }
-     ]
-    },
-    {
-     "question": "#63, what a paused person sees: a person whose access has ended is told at sign-in that Nocturne has no member with this sign-in, and to ask the owner for an invite link. For a paused person that is not true, and a new invite would not help. But 'paused' also tells them that somebody did it on purpose. If you build it: what should they read?",
-     "header": "Message",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Say it is paused (Recommended)",
-       "description": "'Your access to this site is paused.' With the end time if there is one, and no name of who did it. Clear for Robin, who then knows that alerts do not come either."
-      },
-      {
-       "label": "A neutral message",
-       "description": "'You have no access to this site at the moment.' Avoids a quarrel, but Robin may think it is a fault and search for it."
-      },
-      {
-       "label": "The message of today",
-       "description": "Nothing to build. Robin reads that there is no such member and asks for an invite that cannot help."
       }
      ]
     }
@@ -1362,82 +884,6 @@
      ]
     },
     {
-     "question": "#137, Twilio keys: #4332 asks the admin for the account's Auth Token. Whoever gets that token controls the whole account. A comment asks for a restricted API key for sending and a separate shared key that proves a message came from Twilio. The adapter expects the Auth Token, but lets us replace both the sign-in and the check with our own code. If you build it: which keys does the admin enter?",
-     "header": "Twilio keys",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "API key and shared key (Recommended)",
-       "description": "A leaked key can only do what it was allowed to do. We write and test two small pieces around the adapter, and the guide gets more steps. Needs a trial with a real account first."
-      },
-      {
-       "label": "API key, token for checks",
-       "description": "Sending uses the restricted key, but the Auth Token is still stored to check incoming texts. Less to try out, but a leak still opens the whole account."
-      },
-      {
-       "label": "Auth Token only",
-       "description": "The shortest setup and what the adapter does by itself. A leaked token lets somebody send texts and change the account at the admin's cost."
-      }
-     ]
-    },
-    {
-     "question": "#137, linking a phone: on WhatsApp anybody can send /connect, and the bot answers with a link to sign in. #4332 plans the same for SMS, but #137 also says that only linked numbers get messages, and a new number is not linked yet. Each answer costs the admin money. Example: a stranger sends /connect 300 times and gets 300 paid replies. If you build two-way SMS: how does a person link a phone?",
-     "header": "Link a phone",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Code from the app (Recommended)",
-       "description": "The person signs in, sees a code such as 482913, and texts it. Only a text with a valid code gets a reply, so a stranger causes no paid replies. Needs a small new screen and changes the plan in #4332."
-      },
-      {
-       "label": "/connect with a limit",
-       "description": "Works as on WhatsApp. An unlinked number gets at most 3 replies a day, and there is a limit for all strangers together. Strangers can use up that limit and block a real person."
-      },
-      {
-       "label": "Type the number in",
-       "description": "The person enters the number in the app and gets a code by text to confirm it. Familiar, but any member can make the server text a number that is not theirs, so it needs limits too."
-      }
-     ]
-    },
-    {
-     "question": "#137, spending limit: a rule can repeat an alert every 5 minutes until somebody answers. From 22:00 to 06:00 that is about 96 texts to each phone. It is decided that each site gets a limit, but not what happens to an alert when the limit is reached. If you build it: what happens then?",
-     "header": "Text limit",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Urgent texts still go (Recommended)",
-       "description": "Info and warning texts stop at a daily limit that the admin sets. Critical alerts go on up to a second, higher limit. The admin gets a notice at the first limit. Two limits to explain."
-      },
-      {
-       "label": "Everything stops",
-       "description": "One limit and a sure maximum cost. A critical low after the limit sends no text. The delivery is shown as failed and the admin gets a notice."
-      },
-      {
-       "label": "Repeats stop first",
-       "description": "After the limit, each alert still sends its first text, but no repeats. Easy to explain, but many new alerts can still cost more, and a sleeping person gets no second text."
-      }
-     ]
-    },
-    {
-     "question": "#137, what an alert text says: SMS is not encrypted and often shows on a locked screen. Today's chat card has the rule name, the person's name, the glucose value with trend, the time, the rate of change and why the rule fired. A long text is also billed as two or more. If you build it: how much goes in the text?",
-     "header": "Text content",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Name, value, time, reply (Recommended)",
-       "description": "Example: 'Urgent low: Mia 58 mg/dL, falling fast, 02:10. Reply ack.' Enough to act and usually one billed text. A person who sees the phone can read a name and a glucose value."
-      },
-      {
-       "label": "No health values",
-       "description": "Example: 'Nocturne: urgent alert for M. Open the app.' More private, but the person must have internet to learn if it is a low or a high."
-      },
-      {
-       "label": "Each person chooses",
-       "description": "The full short text is normal, and a person can turn values off for their own phone. Suits both, but adds a setting, a second text form and more tests."
-      }
-     ]
-    },
-    {
      "question": "#137, ack with two open alerts: on Discord each button belongs to one alert. In a text the person only writes 'ack'. A triage note on #4333 says it answers the newest alert. Example: at 02:10 a text says Mia is low, at 02:11 one says Leo is high. Father read only the first and replies ack. Leo's alert is stopped, and Mia's goes on. If you build it: which alert does 'ack' answer?",
      "header": "Which alert",
      "multiSelect": false,
@@ -1453,25 +899,6 @@
       {
        "label": "All open alerts",
        "description": "One word stops every open alert sent to that phone. Quick at night, but it can also stop an alert that the person has not read."
-      }
-     ]
-    },
-    {
-     "question": "#137, 'mute 30': the app can snooze an alert for a set time, which quiets it for everybody. Acknowledge by a member who may not manage alerts quiets it only for them, with no end time. A timed mute for one person does not exist. Example: Mother, who may manage alerts, texts 'mute 30' for Mia's low. Does Father still get the next repeat? If you build it: what does 'mute 30' do?",
-     "header": "mute 30",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Snooze for everybody (Recommended)",
-       "description": "Same as Snooze in the app: Father gets nothing for 30 minutes either, and the reply says so. The rule's limit on snoozes counts too. Only for people who may manage alerts; others are told to use ack. Little new code."
-      },
-      {
-       "label": "Only for that person",
-       "description": "Father is still alerted, Mother is quiet for 30 minutes. No one person can quiet the others, but it needs a new kind of mute in the database and in the send rules, also useful for the app."
-      },
-      {
-       "label": "Leave mute out",
-       "description": "The first version knows only ack and STOP. A person who needs quiet time opens the app. Least to build and to explain."
       }
      ]
     },
@@ -2036,44 +1463,6 @@
      ]
     },
     {
-     "question": "#5132, which settings to keep: the AAPS 4.0 document holds all preferences that AAPS syncs, not only the running plugins. Example: beside active_plugin_aps it may hold screen preferences, and the document also lists paired clients. Nocturne keeps that document as it came, but only the newest copy. If you build the history: which parts does a row keep, given that each change to a kept part starts a new row?",
-     "header": "Fields",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Named list of therapy settings (Recommended)",
-       "description": "Plugins, version, pump, and a reviewed list of dosing settings, such as limits and SMB switches. A new AAPS setting is missing until it is on the list, and its past values cannot be added."
-      },
-      {
-       "label": "Plugins, version and pump only",
-       "description": "The smallest and safest row. It says that SMB ran, but not with which limits. Later additions cannot be filled in for the past."
-      },
-      {
-       "label": "Everything AAPS sends",
-       "description": "Nothing is lost, but the history also keeps preferences that no report needs, perhaps private ones, for years. A change of a screen preference also makes a row."
-      }
-     ]
-    },
-    {
-     "question": "#5132, where people see the history: the issue asks only for a read-only v4 endpoint. No page shows an AAPS setup today; the Loop analysis report shows what the loop did, not which plugins ran. Example: a clinic compares March with April and cannot see that SMB was turned on between them. If you build the history: where does the first version show it?",
-     "header": "On screen",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Loop analysis lists the changes (Recommended)",
-       "description": "The report lists the setup at the start of the range and each change in it, as plain facts with dates. Needs a second, small web PR."
-      },
-      {
-       "label": "Endpoint only",
-       "description": "Only apps and scripts can read it. The quickest version; people in Nocturne see nothing new yet."
-      },
-      {
-       "label": "Loop analysis and Comparison",
-       "description": "As the first choice, and the comparison also shows the setup of each period side by side. Best for clinics, and the most web work."
-      }
-     ]
-    },
-    {
      "question": "#5132, AAPS 4.0 behind a Nightscout site: some people let AAPS upload to Nightscout, and Nocturne pulls from there. The connector reads the v1 API with the API secret and never asks for settings. So device statuses from AAPS 3.4 bring their setup along, but an AAPS 4.0 setup never reaches Nocturne that way. If you build the history: what about these people?",
      "header": "Via NS",
      "multiSelect": false,
@@ -2085,25 +1474,6 @@
       {
        "label": "Connector also pulls it",
        "description": "Each sync also reads the aaps document over v3. It covers everyone, but may need an access token that the connector has no field for, and changes between two syncs are missed."
-      }
-     ]
-    },
-    {
-     "question": "#5132, who may read the history: a device status, with an AAPS 3.4 setup inside, needs the devices permission, and a public share can be given that. One settings document, as AAPS 4.0 sends it, needs the therapy permission, which a share link can never get. Example: a school has a share link with device data. If you build the history: who sees it?",
-     "header": "Access",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Therapy permission, never shares (Recommended)",
-       "description": "It sits with profiles, because it holds dosing limits. A share link never shows it. A follower needs the therapy permission."
-      },
-      {
-       "label": "Devices permission, shares too",
-       "description": "The same rule as device statuses. The school's link would show which algorithm runs and with which limits."
-      },
-      {
-       "label": "Devices permission, never shares",
-       "description": "Members who see pump and phone status see it. Share links do not."
       }
      ]
     },
@@ -2759,151 +2129,6 @@
        "description": "Comparison, Goals and Wrapped are enough. Nobody gets a reminder to look back."
       }
      ]
-    },
-    {
-     "question": "#40, how the review reaches people: Nocturne has notifications in the app, where each member can turn a type off. Alerts can also go out by chat bot or email, but nothing is sent there on a schedule. Browser push does not work today. If you build it: where does the review arrive?",
-     "header": "Channel",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Notification plus page (Recommended)",
-       "description": "A quiet notification in the app opens the review page. People who never open Nocturne will not see it."
-      },
-      {
-       "label": "Page only",
-       "description": "A \"Your week\" page under Reports, with no message. Simplest, but it does not remind anybody."
-      },
-      {
-       "label": "Also chat bot or email",
-       "description": "It is also sent by Discord, Telegram or email. Health figures then go to another company each week, and it needs a schedule, an opt in and a server with the bot or email set up."
-      },
-      {
-       "label": "Dashboard card",
-       "description": "A card on the dashboard on the first days of the week, no notification. Seen by all who look at the dashboard, also on a wall screen."
-      }
-     ]
-    },
-    {
-     "question": "#40, which period: the issue says week or month. A week is 7 days, so one birthday party moves the figures. A month is steadier but comes 12 times a year. If you build it: what should the first version cover?",
-     "header": "Period",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Calendar week (Recommended)",
-       "description": "Ready on the morning after the week ends, compared with the week before. Weeks start on Sunday or Monday, by the person's regional format, as in the sleep report."
-      },
-      {
-       "label": "Calendar month",
-       "description": "Ready on the first of the month, compared with the month before. Fewer messages, and one odd day matters less. Months differ in length, so totals are shown per day."
-      },
-      {
-       "label": "Both",
-       "description": "A week and a month review, each with its own switch. Twice the texts and tests. On some days both arrive."
-      },
-      {
-       "label": "Any last 7 days",
-       "description": "No fixed week: the page always shows the last 7 days up to yesterday. A notification then needs its own chosen weekday."
-      }
-     ]
-    },
-    {
-     "question": "#40, a week with missing data: the sensor was off for three days, so this week has 4 days and the last one 7. Today the People page shows no change in time in range when the earlier period lacks days, and reports show a badge such as \"Based on 4 days of data\". What should the review do then?",
-     "header": "Little data",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Figures, but no change (Recommended)",
-       "description": "The review shows this week's figures and \"4 of 7 days\". It compares only when both weeks have readings on all 7 days, the rule of the People page, so a gap cannot look like progress."
-      },
-      {
-       "label": "Skip that week",
-       "description": "No notification and an empty page with the reason. Clean, but people with frequent gaps rarely get a review."
-      },
-      {
-       "label": "Compare anyway",
-       "description": "The change always shows, with the number of days beside it. A person can still read a sensor gap as a better or worse week."
-      }
-     ]
-    },
-    {
-     "question": "#40, which facts go in: your examples were time in range, the rise after breakfast, early cannula changes, calibrations and insulin per day. The rule \"data, not advice\" allows \"Insulin per day: 35.5 U, 34.1 U the week before\", but not \"Try to calibrate regularly\". Which groups belong in the first version?",
-     "header": "Facts",
-     "multiSelect": true,
-     "options": [
-      {
-       "label": "Glucose (Recommended)",
-       "description": "Time in range, low and high time, average and variability, each with the week before. All are served today by the comparison."
-      },
-      {
-       "label": "Insulin and carbs (Recommended)",
-       "description": "Insulin per day, basal share and carbs per day with the week before. Also served today. Shown only to people who may read treatments."
-      },
-      {
-       "label": "Sites and sensors",
-       "description": "How many site and sensor changes, how many before their planned time, and calibrations. Needs new figures, and a tracker that knows the planned time."
-      },
-      {
-       "label": "Meals",
-       "description": "The rise after breakfast against other weeks. No such weekly figure exists; steady meals are the nearest. It depends on carbs being logged."
-      }
-     ]
-    },
-    {
-     "question": "#40, a changed setting: you wrote \"You adjusted your ISF two weeks ago and saw a 4% increase in time in range since then\". That reads as cause and effect. The profile history already shows neutral figures, \"7 days before\" and \"7 days after\", beside each change. What may the review say?",
-     "header": "Settings",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Name the change only (Recommended)",
-       "description": "\"Your ISF changed on Tuesday\", with a link to the profile history. The before and after figures stay one tap away, and nobody reads a cause into them."
-      },
-      {
-       "label": "Change plus figures",
-       "description": "The line also shows the 7 days before and after, without a word on the cause. Closer to your wish, but the second week is often not complete yet."
-      },
-      {
-       "label": "Leave it out",
-       "description": "No word about settings. Smallest version. Somebody who forgot about the change can puzzle over the figures."
-      }
-     ]
-    },
-    {
-     "question": "#40, the text of the notification: it can say \"Your week is ready\", or already hold figures such as \"66% in range, +2\". Its text is stored and can stay in the list for weeks, while the page always reads current data. A late upload can still change last week. If you send one: what does it say?",
-     "header": "Notice text",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Only that it is ready (Recommended)",
-       "description": "No figures. The page shows what this person may read, always up to date. The notification is less inviting."
-      },
-      {
-       "label": "One figure and change",
-       "description": "People see the result without opening it. The number can later differ from the page, and people who may not read glucose need another text."
-      },
-      {
-       "label": "All facts inside",
-       "description": "No page needed. The text is a snapshot that never changes, long, and hard to show well in a small list."
-      }
-     ]
-    },
-    {
-     "question": "#40, who gets it: a site can have an owner, a co-parent, a grandparent who only follows alerts, and a clinic with many patients. A clinic member of 40 sites could get 40 notifications each Monday. Each member can turn a type off. If you send one: who gets it, and is it on from the start?",
-     "header": "Who",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Owners, on (Recommended)",
-       "description": "Only owners get it, from the first week on, and can turn it off. Other members with access can open the page. No flood for clinics."
-      },
-      {
-       "label": "Owners, off at first",
-       "description": "The same people, but only after they turn it on. Nobody is surprised after an update, but few will find it."
-      },
-      {
-       "label": "Each member can choose",
-       "description": "Off for all; whoever may read reports can turn it on per site. Good for a co-parent who is not an owner. Needs an opt-in switch, which does not exist yet."
-      }
-     ]
     }
    ]
   },
@@ -3313,61 +2538,6 @@
      ]
     }
    ]
-  },
-  {
-   "n": 114,
-   "title": "TimeScale",
-   "why_first": "Two trials are done and only your decision is missing; the glucose table grows with each person, and a rushed move of it later risks lost readings.",
-   "today": "Nocturne runs on plain PostgreSQL 17, and no table is split by time. sensor_glucose is one table with about eleven indexes, two of which stop double readings. Nocturne keeps all history. Trial #4670 found that 17 GB of glucose on the hosted service would become 3 to 4 GB. Trial #4716 kept 30 days as they are and compressed older rows: that needs almost no change here, but it would save only 5 to 17 euros a month by month 12 to 24.",
-   "blocks": [],
-   "questions": [
-    {
-     "question": "#114, TimescaleDB, an add-on for PostgreSQL: it could pack the glucose table of the hosted service from 17 GB to 3 or 4 GB. Two trials on made-up data worked, but the better one (#4716) would save only 5 to 17 euros a month one to two years from now, and a larger disk is simpler. What do you want from this issue?",
-     "header": "Goal",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Close until it pays (Recommended)",
-       "description": "The issue closes with the results and the number that brings it back. Nothing changes. The hosted service adds disk space when it needs it."
-      },
-      {
-       "label": "Keep it open, waiting",
-       "description": "The same, but it stays on the list with the number in its text."
-      },
-      {
-       "label": "Build it now",
-       "description": "The hosted service gets the design of #4716: new rows as today, rows older than 30 days compressed. Other servers stay on plain PostgreSQL. Careful work with live data for a small saving."
-      },
-      {
-       "label": "Drop it for good",
-       "description": "No more trials. If space gets short, you add disk or store data in a leaner way, as #2137 did for loop data."
-      }
-     ]
-    },
-    {
-     "question": "#114, TimescaleDB: trial #4716 expects the hosted database to grow from 80 GB to between 372 and 445 GB in 24 months, or 212 to 253 GB with compression. The issue asks for the size at which the topic comes back. No number is agreed: those below are proposals. If it waits: what brings it back?",
-     "header": "Trigger",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Database over 250 GB (Recommended)",
-       "description": "Easy to measure and to put an alarm on. By that forecast it comes after about a year, with time left to prepare."
-      },
-      {
-       "label": "Saving over 50 euros",
-       "description": "Looks only at money: the monthly cost that compression would save. Somebody must work it out from time to time."
-      },
-      {
-       "label": "Backup or restore too slow",
-       "description": "For example a restore that takes over two hours. Closer to what hurts in a crisis, but somebody must measure it on a regular basis."
-      },
-      {
-       "label": "Check once a year",
-       "description": "No number. A date brings the topic back, also if nothing has grown."
-      }
-     ]
-    }
-   ]
   }
  ],
  "left_out": [
@@ -3461,7 +2631,7 @@
   },
   {
    "n": 4845,
-   "why": "The access session asks the questions on changed keys, length of access, alerts and rollout. #4852 here asks only for the direction, the staff rule and the People page."
+   "why": "The access session asks its questions. #4852 here asks only for the direction, the staff rule and the People page."
   },
   {
    "n": 4847,
@@ -3482,6 +2652,14 @@
   {
    "n": 2142,
    "why": "Covered by the connectors session; #2055 here only asks if Apple data must wait for it."
+  },
+  {
+   "n": 114,
+   "why": "The server session asks if it closes and what brings it back."
+  },
+  {
+   "n": 4333,
+   "why": "The alerts session asks what mute does and what a text says. #137 here asks which alert a reply answers."
   }
  ]
 }
