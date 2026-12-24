@@ -688,7 +688,7 @@ public class NightscoutMovedEntryTests
         public Harness(string kind, string version = "15.0.8")
         {
             _kind = kind;
-            Upstream = new FakeNightscoutTreatments(version, IsEntry ? "entries" : kind) { Now = Now };
+            Upstream = new FakeNightscoutTreatments(version, IsEntry ? "entries" : IsActivity ? "activity" : kind) { Now = Now };
             foreach (var key in new[] { "EntriesFullReconcile", "ActivityFullReconcile" })
                 State.Resume[key] = Now.UtcDateTime.AddMinutes(-20);
             Upstream.Add(Canary, Now.AddMinutes(-10), Fill);
