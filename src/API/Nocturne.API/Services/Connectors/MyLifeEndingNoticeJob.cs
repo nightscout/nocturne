@@ -1,5 +1,6 @@
 using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.Notifications;
+using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Jobs;
@@ -21,6 +22,7 @@ public class MyLifeEndingNoticeJob(
     IServiceProvider serviceProvider,
     OwnerNotices notices,
     ActiveTenantSnapshot activeTenants,
+    IConfiguration configuration,
     ILogger<MyLifeEndingNoticeJob> logger) : IScheduledJob
 {
     internal const string JobName = "mylife-ending-notice";
@@ -57,7 +59,8 @@ public class MyLifeEndingNoticeJob(
 
     public async Task<JobOutcome> RunAsync(JobRun run, CancellationToken ct)
     {
-        foreach (var tenant in await activeTenants.GetAsync(ct))
+        var turnedOffHere = configuration.ConnectorEnabled("MyLife") == false;
+        foreach (var tenant in turnedOffHere ? [] : await activeTenants.GetAsync(ct))
         {
             try
             {
@@ -65,7 +68,7 @@ public class MyLifeEndingNoticeJob(
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                logger.LogError(ex, "Could not tell the owners of tenant {TenantId} that mylife Cloud ends", tenant.Id);
+                logger.LogError(ex, "Could not check whether tenant {TenantId} uses mylife", tenant.Id);
             }
         }
 
@@ -85,6 +88,15 @@ public class MyLifeEndingNoticeJob(
             return;
 
         foreach (var owner in await services.GetRequiredService<ITenantOwnerResolver>().GetOwnerSubjectIdsAsync(tenant.Id, ct))
-            await notices.ReconcileAsync(services, tenant.Id, owner, Notice, clear: false, ct);
+        {
+            try
+            {
+                await notices.ReconcileAsync(services, tenant.Id, owner, Notice, clear: false, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex, "Could not tell an owner of tenant {TenantId} that mylife Cloud ends", tenant.Id);
+            }
+        }
     }
 }

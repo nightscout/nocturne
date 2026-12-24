@@ -84,8 +84,8 @@
      * users.
      */
     showEnvVarHints?: boolean;
-    /** The id of the card that downloads past data again, on a page that has it. */
-    historyCardId?: string;
+    /** See the `historyCardId` of the mylife notice. */
+    historyCardId?: string | null;
     /** See the config form's `saveLabel`. */
     saveLabel?: string;
     /** `setup` is the form inside a setup or migration step. See the config form's `variant`. */

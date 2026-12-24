@@ -768,7 +768,7 @@ describe("ConnectorSetup", () => {
   });
 
   describe("the end of mylife Cloud", () => {
-    const setup = (props: { connectorId: string; historyCardId?: string }) =>
+    const setup = (props: { connectorId: string; historyCardId?: string | null }) =>
       render(ConnectorSetup, { props: { primaryAction: "save-only", ...props } });
 
     it("is on the mylife page, with the link to the missing history and the way on", async () => {
@@ -778,20 +778,31 @@ describe("ConnectorSetup", () => {
       await expect.element(notice).toMatchTextContent(/December 31, 2026/);
       await expect.element(notice).toMatchTextContent(/use the Glooko connector/);
       await expect.element(notice).toMatchTextContent(/about 2 hours late/);
-      await expect.element(notice).toMatchTextContent(/the reservoir or the pump battery/);
+      await expect
+        .element(notice)
+        .toMatchTextContent(/in the reservoir, or the level of the pump battery/);
       await expect.element(notice).toMatchTextContent(/Include CGM backfill/);
       await expect
         .element(notice.getByRole("link", { name: "Fill in missing history" }))
         .toHaveAttribute("href", "#history");
     });
 
-    it("names the history without a link where the page has no such card", async () => {
+    it("says during setup where the history is after the person connects", async () => {
       await setup({ connectorId: "mylife" });
 
       const notice = page.getByTestId("mylife-ending");
-      await expect.element(notice).toMatchTextContent(/"Fill in missing history"/);
+      await expect.element(notice).toMatchTextContent(/After you connect, open mylife/);
       expect(notice.getByRole("link").elements()).toHaveLength(0);
       await expect.element(page.getByRole("textbox").first()).toBeVisible();
+    });
+
+    it("sends a reader who does not get the card to an owner", async () => {
+      await setup({ connectorId: "mylife", historyCardId: null });
+
+      const notice = page.getByTestId("mylife-ending");
+      await expect.element(notice).toMatchTextContent(/Ask an owner of this site/);
+      await expect.element(notice).not.toMatchTextContent(/After you connect/);
+      expect(notice.getByRole("link").elements()).toHaveLength(0);
     });
 
     it("is on no other connector", async () => {

@@ -1,3 +1,4 @@
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
 using Nocturne.API.Models;
 using System.Reflection;
@@ -54,14 +55,14 @@ public class ServicesControllerSyncStatusTests
     {
         var health = new Mock<IConnectorHealthService>();
         health.Setup(h => h.GetConnectorStatusesAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new ConnectorStatusDto { Id = "dexcom", Name = "dexcom", Status = ConnectionStatus.Quiet }]);
+            .ReturnsAsync([new ConnectorStatusDto { Id = "dexcom", Name = "dexcom", Status = ConnectionStatus.Quiet, SourceEnd = ConnectorSourceEnd.MyLifeCloud }]);
 
         var result = await CreateController(Mock.Of<IDataSourceService>(), health.Object)
             .GetConnectorSyncStatus("dexcom", CancellationToken.None);
 
         result.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<ConnectorSyncStatus>()
-            .Which.Status.Should().Be(ConnectionStatus.Quiet);
+            .Which.Should().Match<ConnectorSyncStatus>(s => s.Status == ConnectionStatus.Quiet && s.SourceEnd == ConnectorSourceEnd.MyLifeCloud);
     }
 
     [Fact]

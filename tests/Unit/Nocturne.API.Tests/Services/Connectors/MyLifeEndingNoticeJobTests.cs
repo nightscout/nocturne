@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -113,18 +114,30 @@ public sealed class MyLifeEndingNoticeJobTests : IDisposable
     {
         await ConfigureAsync();
         await SaveAsync(TurnedOff, "mylife", enabled: true);
-        var failing = _owners[OnMyLife][1];
+        var failing = _owners[OnMyLife][0];
         _failing.Add(failing);
 
         await RunAsync();
 
-        _sent.Select(s => s.UserId).Should().BeEquivalentTo([_owners[OnMyLife][0], .. _owners[TurnedOff]]);
+        _sent.Select(s => s.UserId).Should().BeEquivalentTo([_owners[OnMyLife][1], .. _owners[TurnedOff]]);
 
         _failing.Clear();
         _sent.Clear();
         await RunAsync();
 
         _sent.Should().ContainSingle().Which.UserId.Should().Be(failing);
+    }
+
+    [Theory]
+    [InlineData("false", 0)]
+    [InlineData("true", 2)]
+    public async Task Nobody_is_told_while_the_server_has_mylife_turned_off(string enabledOnServer, int told)
+    {
+        await ConfigureAsync();
+
+        await RunAsync(enabledOnServer);
+
+        _sent.Should().HaveCount(told);
     }
 
     [Fact]
@@ -148,7 +161,7 @@ public sealed class MyLifeEndingNoticeJobTests : IDisposable
             .SetActiveAsync(connector, enabled, null, CancellationToken.None);
     }
 
-    private Task<JobOutcome> RunAsync()
+    private Task<JobOutcome> RunAsync(string? enabledOnServer = null)
     {
         var contexts = _provider.GetRequiredService<INocturneDbContextFactory>();
         var job = new MyLifeEndingNoticeJob(
@@ -158,6 +171,9 @@ public sealed class MyLifeEndingNoticeJobTests : IDisposable
                 NullLogger<OwnerNotices>.Instance),
             new ActiveTenantSnapshot(
                 new TenantRepository(contexts), TimeProvider.System, NullLogger<ActiveTenantSnapshot>.Instance),
+            new ConfigurationBuilder()
+                .AddInMemoryCollection([new KeyValuePair<string, string?>("Connectors:MyLife:Enabled", enabledOnServer)])
+                .Build(),
             NullLogger<MyLifeEndingNoticeJob>.Instance);
         return job.RunAsync(JobRuns.Platform(_provider, StartedAt), CancellationToken.None);
     }

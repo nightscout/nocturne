@@ -91,6 +91,7 @@ describe("connector sync reasons", () => {
     expect(text).toContain("mylife Cloud ends");
     expect(text).toContain("already in Nocturne stays");
     expect(text).toContain("use the Glooko connector");
+    expect(text).toContain("about 2 hours late");
   });
 
   it.each([null, undefined, "NotAnEnd" as ConnectorSourceEnd])("adds nothing for %j", (end) => {

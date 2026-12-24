@@ -34,10 +34,11 @@ describe("the link to Fill in missing history", () => {
     expect(target).toBe(browser.getByTestId("repull-history").element());
   });
 
-  it("is not there for a reader who does not get the card", async () => {
+  it("is an owner to ask for a reader who does not get the card", async () => {
     await openPage(["glucose.read"]);
 
     await expect.element(browser.getByRole("link", { name: "Back to connectors" })).toBeVisible();
+    await expect.element(browser.getByText("history needs an owner")).toBeVisible();
     expect(browser.getByRole("link", { name: "history link" }).elements()).toHaveLength(0);
     expect(browser.getByTestId("repull-history").elements()).toHaveLength(0);
   });

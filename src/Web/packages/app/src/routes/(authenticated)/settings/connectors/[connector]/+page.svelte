@@ -62,7 +62,7 @@
     showCapabilities={!isOura}
     primaryAction="save-only"
     historyCardId={
-      canRepullHistory(page.data.effectivePermissions ?? []) ? REPULL_HISTORY_ID : undefined
+      canRepullHistory(page.data.effectivePermissions ?? []) ? REPULL_HISTORY_ID : null
     }
     showEnvVarHints={page.data.isPlatformAdmin === true}
     onCancel={() => goto(resolve("settings/connectors"))}

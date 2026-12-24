@@ -143,7 +143,7 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
 
 const sourceEndMessages: Record<ConnectorSourceEnd, string> = {
   [ConnectorSourceEnd.MyLifeCloud]:
-    "mylife Cloud ends, so mylife syncs can fail permanently. The data that is already in Nocturne stays. To get new data from CamAPS FX, use the Glooko connector.",
+    "mylife Cloud ends, so mylife syncs can fail permanently. The data that is already in Nocturne stays. To get new data from CamAPS FX, use the Glooko connector. That data arrives about 2 hours late, so alerts on it are late too. The page of the mylife connector tells you more.",
 };
 
 /**
