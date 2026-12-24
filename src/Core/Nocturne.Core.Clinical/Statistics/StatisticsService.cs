@@ -2795,7 +2795,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 counted.Add(tb);
         }
 
-        var temps = DistinctTempBasals.Of(counted, tempBasals);
+        var temps = new DistinctTempBasals(tempBasals).Of(counted);
         var extendedBolusCount = temps.Count(pieces =>
             pieces.Any(tb => tb.Origin == TempBasalOrigin.ExtendedBolus && DeliveredPieceSplit.Of(tb).Known));
 
@@ -3061,11 +3061,14 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                 DistributeAcrossHourOfDay(segment.Start, segment.End, segment.Rate, userTimeZone, hourlyRates);
         }
 
-        var temps = DistinctTempBasals.Of(recordedTempBasals.Where(tb =>
+        var distinct = new DistinctTempBasals(tempBasals);
+        var temps = distinct.Of(recordedTempBasals.Where(tb =>
             tb.DeliveredRate() is not null
-            && tb.Origin is not (TempBasalOrigin.Scheduled or TempBasalOrigin.Inferred or TempBasalOrigin.ExtendedBolus)),
-            tempBasals);
-        foreach (var temp in temps.Select(pieces => pieces.MaxBy(tb => tb.EndMills - tb.StartMills)!))
+            && tb.Origin is not (TempBasalOrigin.Scheduled or TempBasalOrigin.Inferred or TempBasalOrigin.ExtendedBolus)));
+        foreach (var temp in temps.Select(pieces => pieces
+            .OrderByDescending(tb => tb.ScheduledRate.HasValue)
+            .ThenByDescending(tb => tb.EndMills - tb.StartMills)
+            .First()))
         {
             var rate = temp.DeliveredRate()!.Value;
             if (rate == 0)
@@ -3081,7 +3084,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
 
         var basalStats = new BasalStats
         {
-            Count = DistinctTempBasals.Of(recordedTempBasals, tempBasals).Count + injectionPieces.Count,
+            Count = distinct.Of(recordedTempBasals).Count + injectionPieces.Count,
             AvgRate = totalDurationMs > 0 ? ScaledRounding.Round(rateTimeMs / totalDurationMs, 2) : 0,
             MinRate = allRates.Count > 0 ? ScaledRounding.Round(allRates.Min(), 2) : 0,
             MaxRate = allRates.Count > 0 ? ScaledRounding.Round(allRates.Max(), 2) : 0,
@@ -3221,7 +3224,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
                     tb.StartMills, tb.EndMills!.Value, split.Bolus / spanHours, tz, manualBolus, bolusDays);
         }
 
-        var countedStarts = DistinctTempBasals.Of(pumpPieces.Where(tb => tb.DeliveredRate() is not null), tempBasals)
+        var countedStarts = new DistinctTempBasals(tempBasals).Of(pumpPieces.Where(tb => tb.DeliveredRate() is not null))
             .Select(pieces => pieces.Min(tb => tb.StartMills))
             .Concat(injectionPieces.Select(tb => tb.StartMills));
         foreach (var start in countedStarts)

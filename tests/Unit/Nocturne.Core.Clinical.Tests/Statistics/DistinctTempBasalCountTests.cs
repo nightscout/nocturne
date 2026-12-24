@@ -182,10 +182,16 @@ public class DistinctTempBasalCountTests
     public void TheNextTempsOfADevice_WhoseCopyIsWhollyCovered_CountApart() =>
         ShouldCount([Temp("loop", 30, 35), Temp("copy", 30, 35), Temp("copy", 35, 40), Temp("copy", 40, 45), .. Later()], 6);
 
-    [Fact]
-    public void ATempOnlyTheCopyingDeviceHolds_TakesNoPlaceOfTheNextOne() =>
+    [Theory]
+    [InlineData(45)]
+    [InlineData(46)]
+    public void ATempOnlyTheCopyingDeviceHolds_TakesNoPlaceOfTheNextOne(int lastCopyEnds) =>
         ShouldCount(
-            [Temp("loop", 30, 35), Temp("copy", 30, 35), Temp("copy", 35, 40), Temp("loop", 40, 45), Temp("copy", 40, 46), .. Later()], 6);
+            [Temp("loop", 30, 35), Temp("copy", 30, 35), Temp("copy", 35, 40), Temp("loop", 40, 45), Temp("copy", 40, lastCopyEnds), .. Later()], 6);
+
+    [Fact]
+    public void TempsOfThreeDevices_AreNotChainedPastTheSkew() =>
+        ShouldCount([Temp("loop", 30, 33), Temp("second", 38, 45), Temp("third", 46, 60), .. Later()], 5);
 
     [Fact]
     public void AZeroTempAfterACoveredCopy_IsStillReported()
@@ -203,8 +209,25 @@ public class DistinctTempBasalCountTests
             .TempBasalInfo.ZeroTemps.Should().Be(1);
 
     [Fact]
-    public void ACancelBesideATemp_TakesNoPlaceOfItsCopy() =>
-        ShouldCount([Temp("loop", 30, 30), Temp("loop", 30, 60), Temp("copy", 30, 66), .. Later()], 4);
+    public void ACancelBeforeAZeroTemp_TakesNoPlaceOfItsCopy() =>
+        Analysis([Temp("loop", 30, 30, rate: 0), Temp("loop", 32, 60, rate: 0), Temp("copy", 31, 66, rate: 0), .. Later()])
+            .TempBasalInfo.ZeroTemps.Should().Be(1);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATempThatOneDeviceStoredTwice_AndAnotherCopied_CountsOnceInAnyOrder(bool reversed)
+    {
+        TempBasal[] twice = [Temp("loop", 30, 60), Temp("loop", 30, 60)];
+        (twice[0].Id, twice[1].Id) = (new Guid(1, 0, 0, new byte[8]), new Guid(2, 0, 0, new byte[8]));
+
+        ShouldCount([.. reversed ? twice.Reverse() : twice, Temp("copy", 30, 66), .. Later()], 4);
+    }
+
+    [Fact]
+    public void ATempWhoseLongerCopyHasNoSchedule_IsStillClassified() =>
+        Analysis([Temp("loop", 30, 36), Temp("copy", 30, 66, scheduled: null), .. Later()])
+            .TempBasalInfo.HighTemps.Should().Be(4);
 
     [Theory]
     [InlineData(24)]

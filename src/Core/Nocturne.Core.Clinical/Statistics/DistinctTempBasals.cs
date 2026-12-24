@@ -14,25 +14,28 @@ namespace Nocturne.Core.Clinical.Statistics;
 /// first, and two of one stream never are. They are matched as recorded, not as delivered: a copy that clipping left
 /// no piece of would otherwise free its place for the next temp of its device.
 /// </remarks>
-internal static class DistinctTempBasals
+internal sealed class DistinctTempBasals
 {
     private enum Kind { Temp, NoDelivery, Schedule, ScheduleFill, ExtendedBolus }
 
-    private readonly record struct RecordKey(Guid Id, long Start, string Stream);
+    // No id: clipping leaves one of two records of a stream with one start, and which one depends on their order.
+    private readonly record struct RecordKey(Kind Kind, long Start, string Stream);
 
-    /// <summary>The pieces of each temp basal, never empty.</summary>
-    /// <param name="pieces">The delivered pieces to count. One of no record given, as a suspension's, is its own.</param>
-    /// <param name="records">The records the pieces were clipped from.</param>
-    public static List<List<TempBasal>> Of(IEnumerable<TempBasal> pieces, IEnumerable<TempBasal> records)
+    private readonly Dictionary<RecordKey, RecordKey> _firstCopy = [];
+
+    /// <param name="records">The records whose delivered pieces are counted.</param>
+    public DistinctTempBasals(IEnumerable<TempBasal> records)
     {
-        var firstCopy = new Dictionary<RecordKey, RecordKey>();
-        foreach (var kind in records.Where(t => t.EndMills != t.StartMills).GroupBy(KindOf))
-            Match([.. kind.Select(KeyOf).Distinct().OrderBy(r => r.Start).ThenBy(r => r.Stream, StringComparer.Ordinal).ThenBy(r => r.Id)], firstCopy);
-
-        return [.. pieces.GroupBy(p => firstCopy.GetValueOrDefault(KeyOf(p), KeyOf(p))).Select(g => g.ToList())];
+        foreach (var kind in records.Where(t => t.EndMills != t.StartMills).Select(KeyOf).Distinct().GroupBy(r => r.Kind))
+            Match([.. kind.OrderBy(r => r.Start).ThenBy(r => r.Stream, StringComparer.Ordinal)]);
     }
 
-    private static void Match(List<RecordKey> records, Dictionary<RecordKey, RecordKey> firstCopy)
+    /// <summary>The pieces of each temp basal, never empty.</summary>
+    /// <param name="pieces">Pieces of the records. One of no record, as a suspension's, is its own.</param>
+    public List<List<TempBasal>> Of(IEnumerable<TempBasal> pieces) =>
+        [.. pieces.GroupBy(p => _firstCopy.GetValueOrDefault(KeyOf(p), KeyOf(p))).Select(g => g.ToList())];
+
+    private void Match(List<RecordKey> records)
     {
         var tolerance = (long)StatisticsService.MirrorSkewTolerance.TotalMilliseconds;
         var pairs = new List<(long Skew, int Earlier, int Later)>();
@@ -59,11 +62,11 @@ internal static class DistinctTempBasals
         }
 
         for (var i = 0; i < records.Count; i++)
-            firstCopy[records[i]] = records[copies[i].Min()];
+            _firstCopy[records[i]] = records[copies[i].Min()];
     }
 
     private static RecordKey KeyOf(TempBasal temp) =>
-        new(temp.Id, temp.RecordStartMills, StatisticsService.TempBasalStreamKey(temp));
+        new(KindOf(temp), temp.RecordStartMills, StatisticsService.TempBasalStreamKey(temp));
 
     private static Kind KindOf(TempBasal record) => record.Origin switch
     {

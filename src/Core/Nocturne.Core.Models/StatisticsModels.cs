@@ -2207,7 +2207,8 @@ public class HourlyInsulinDeliveryPoint
     public double Total { get; set; }
 
     /// <summary>
-    /// Number of basal deliveries and boluses that start in this hour
+    /// Number of boluses and stretches of basal that begin in this hour of the period, zero rates and the schedule
+    /// read into gaps included
     /// </summary>
     public int Count { get; set; }
 

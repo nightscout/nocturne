@@ -148,8 +148,8 @@ public sealed class NetInsulinAboveSchedule
     public IReadOnlyList<long> ExtendedBolusStarts => _extendedBolusStarts;
 
     private long[] StartsOf(IEnumerable<TempBasal> temps, IEnumerable<TempBasal> records) =>
-        [.. DistinctTempBasals
-            .Of(temps.Where(t => t.Origin == TempBasalOrigin.ExtendedBolus && GaveBolus(t.StartMills, t.EndMills!.Value)), records)
+        [.. new DistinctTempBasals(records)
+            .Of(temps.Where(t => t.Origin == TempBasalOrigin.ExtendedBolus && GaveBolus(t.StartMills, t.EndMills!.Value)))
             .Select(pieces => pieces.Min(t => t.StartMills))
             .Order()];
 
