@@ -80,6 +80,7 @@ import { isRecord } from "#lib/utils/type-guards.js";
 import { SyncPhase, type GlucoseStatus, type V4SummaryResponse } from "@nocturne/api-client";
 import { NightscoutEventType } from "#lib/constants/nightscout-event-types.js";
 import { toIsoString } from "#lib/utils/api-date.js";
+import { isRefusal } from "#lib/forms/submit-error.js";
 import { singleFlightWithRerun } from "#lib/utils/single-flight.js";
 import { resolveChartThresholds, type ChartThresholds } from "@nocturne/charts/core";
 
@@ -143,8 +144,8 @@ const DEVICE_STATUS_CAP = 100;
 
 const REALTIME_STORE_KEY = "nocturne:app:realtime-store";
 
-/** How a list's first read ended: with a list (possibly empty), or with an error. */
-export type ListRead = "loaded" | "failed";
+/** How a list's first read ended: with a list (possibly empty), with an error, or refused. */
+export type ListRead = "loaded" | "failed" | "refused";
 
 /**
  * The reads a page can draw an empty state from. `trackers` is the definitions and the running
@@ -170,13 +171,20 @@ function createLists() {
   const care = <T extends { id?: string; mills?: number }>(
     name: string,
     client: () => {
-      getAll(from: string, to: string, limit: number): Promise<{ data?: T[] }>;
+      getAll(
+        from: string,
+        to: string,
+        limit: number
+      ): Promise<{ data?: T[]; withheld?: boolean }>;
     }
   ) =>
     new RecordList<T>({
       name,
       cap: CARE_RECORD_CAP,
-      read: (from, to, limit) => client().getAll(from, to, limit).then(pageRows),
+      read: async (from, to, limit) => {
+        const page = await client().getAll(from, to, limit);
+        return page.withheld ? "refused" : pageRows(page);
+      },
     });
   return {
     glucose: new GlucoseList({
@@ -278,6 +286,16 @@ export class RealtimeStore {
     const held: Partial<Record<ReadList, { readonly failed: boolean }>> = this.lists;
     const others: Partial<Record<ReadList, boolean>> = this.failed;
     return lists.some((list) => held[list]?.failed ?? others[list]);
+  }
+
+  private trackersWithheld = $state(false);
+
+  /**
+   * True when the server says the reader may not see this list, so that it is empty whether or not
+   * there are rows. The server's answer decides it, never the reader's scopes.
+   */
+  readRefused(list: RowList | "trackers"): boolean {
+    return list === "trackers" ? this.trackersWithheld : this.lists[list].refused;
   }
 
   /**
@@ -1069,8 +1087,9 @@ export class RealtimeStore {
   }
 
   /**
-   * Reads the legacy fallbacks and applies them unless a read started later was applied first. A
-   * failed read applies nothing and holds back no other read. Never rejects.
+   * Reads the legacy fallbacks, and whether the reader may see trackers, and applies them unless a
+   * read started later was applied first. A failed read applies nothing and holds back no other
+   * read. Never rejects.
    */
   private async readLegacyFallbacks(): Promise<void> {
     const read = ++this.legacyFallbacksStarted;
@@ -1078,13 +1097,17 @@ export class RealtimeStore {
     try {
       found = await trackerLegacyFallbacksClient().getLegacyFallbacks();
     } catch (error) {
-      console.error("Failed to read legacy fallbacks:", error);
-      return;
+      if (!isRefusal(error)) {
+        console.error("Failed to read legacy fallbacks:", error);
+        return;
+      }
+      found = { trackersWithheld: true };
     }
     if (read <= this.legacyFallbacksApplied) return;
     this.legacyFallbacksApplied = read;
     this.legacyFallbacks = found.fallbacks ?? [];
     this.legacyCoverage = found.covered ?? [];
+    this.trackersWithheld = found.trackersWithheld ?? false;
   }
 
   /** A connector sync writes device events in bursts; a pending refresh absorbs the burst. */

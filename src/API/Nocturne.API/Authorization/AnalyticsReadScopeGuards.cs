@@ -562,10 +562,16 @@ internal static class CurrentTherapyStateReadScopeGuard
 /// <remarks>
 /// Insulin and carb aggregates need <c>reports.read</c> or <c>treatments.read</c>; a list of
 /// individual treatment records needs <c>treatments.read</c>, as <c>insulin-delivery-stats</c> does
-/// for <c>ManualBoluses</c>. A share without the treatments category has no rows to aggregate.
+/// for <c>ManualBoluses</c>.
 /// <c>GET /periods</c> is served from <see cref="Nocturne.API.Services.Caching.ITenantCache"/>,
 /// whose value holds every category; <see cref="Redact"/> narrows a copy and never the cached
-/// instance. The treatment and device narrowings are independent.
+/// instance.
+/// <para>
+/// Row level security leaves a share no rows of a category it does not hold, whatever else it holds,
+/// so for a share the figures of such a category are zeros or absent and are withheld here. The
+/// insulin and carb figures of a period are computed only when it has enough readings, so a share
+/// needs <c>glucose.read</c> for them too.
+/// </para>
 /// </remarks>
 /// <seealso cref="AnalyticsReadScopes"/>
 internal static class StatisticsReadScopeGuard
@@ -585,39 +591,75 @@ internal static class StatisticsReadScopeGuard
 
     public static MultiPeriodStatistics Redact(
         MultiPeriodStatistics data,
-        IReadOnlySet<string> grantedScopes)
+        IReadOnlySet<string> grantedScopes,
+        bool isShare)
     {
-        var treatments = AllowsTreatmentAggregates(grantedScopes);
+        var glucose = !isShare || AnalyticsReadScopes.Allows(grantedScopes, Scope.GlucoseRead);
+        var treatments = isShare
+            ? glucose && AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead)
+            : AllowsTreatmentAggregates(grantedScopes);
         var devices = AllowsDevices(grantedScopes);
 
-        if (treatments && devices)
+        if (!isShare && treatments && devices)
             return data;
+
+        PeriodStatistics Narrow(PeriodStatistics period) =>
+            StatisticsReadScopeGuard.Narrow(period, WithheldParts(period, glucose, treatments, devices, isShare));
 
         return new MultiPeriodStatistics
         {
-            LastDay = Narrow(data.LastDay, treatments, devices),
-            Last3Days = Narrow(data.Last3Days, treatments, devices),
-            LastWeek = Narrow(data.LastWeek, treatments, devices),
-            LastMonth = Narrow(data.LastMonth, treatments, devices),
-            Last90Days = Narrow(data.Last90Days, treatments, devices),
+            LastDay = Narrow(data.LastDay),
+            Last3Days = Narrow(data.Last3Days),
+            LastWeek = Narrow(data.LastWeek),
+            LastMonth = Narrow(data.LastMonth),
+            Last90Days = Narrow(data.Last90Days),
             LastUpdated = data.LastUpdated,
         };
     }
 
-    private static PeriodStatistics Narrow(PeriodStatistics period, bool treatments, bool devices) => new()
+    /// <summary>
+    /// A share may never read the basal schedule, so its basal is whole only when records cover the
+    /// period. <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/> tells that from the
+    /// treatments the share does read.
+    /// </summary>
+    private static List<StatisticsPart> WithheldParts(
+        PeriodStatistics period, bool glucose, bool treatments, bool devices, bool isShare)
     {
-        PeriodDays = period.PeriodDays,
-        StartDate = period.StartDate,
-        EndDate = period.EndDate,
-        Analytics = devices ? period.Analytics : WithoutSensorWarmups(period.Analytics),
-        TreatmentSummary = treatments ? period.TreatmentSummary : null,
-        InsulinDelivery = treatments ? period.InsulinDelivery : null,
-        HasSufficientData = period.HasSufficientData,
-        Gmi = period.Gmi,
-        Reliability = period.Reliability,
-        EntryCount = period.EntryCount,
-        TreatmentCount = treatments ? period.TreatmentCount : null,
-    };
+        List<StatisticsPart> withheld = [];
+        if (!glucose)
+            withheld.Add(StatisticsPart.Glucose);
+        if (!treatments)
+            withheld.Add(StatisticsPart.Treatments);
+        else if (isShare && period.InsulinDelivery is { IsBasalEstimated: true })
+            withheld.Add(StatisticsPart.Basal);
+        if (!devices)
+            withheld.Add(StatisticsPart.SensorWarmups);
+        return withheld;
+    }
+
+    private static PeriodStatistics Narrow(PeriodStatistics period, List<StatisticsPart> withheld)
+    {
+        var glucose = !withheld.Contains(StatisticsPart.Glucose);
+        var treatments = !withheld.Contains(StatisticsPart.Treatments);
+        var devices = !withheld.Contains(StatisticsPart.SensorWarmups);
+        var analytics = glucose ? period.Analytics : null;
+
+        return new PeriodStatistics
+        {
+            PeriodDays = period.PeriodDays,
+            StartDate = period.StartDate,
+            EndDate = period.EndDate,
+            Analytics = devices ? analytics : WithoutSensorWarmups(analytics),
+            TreatmentSummary = treatments ? period.TreatmentSummary : null,
+            InsulinDelivery = treatments ? period.InsulinDelivery : null,
+            HasSufficientData = glucose && period.HasSufficientData,
+            Gmi = glucose ? period.Gmi : null,
+            Reliability = glucose ? period.Reliability : null,
+            EntryCount = glucose ? period.EntryCount : null,
+            TreatmentCount = treatments ? period.TreatmentCount : null,
+            WithheldParts = withheld,
+        };
+    }
 
     private static GlucoseAnalytics? WithoutSensorWarmups(GlucoseAnalytics? analytics) =>
         analytics is null

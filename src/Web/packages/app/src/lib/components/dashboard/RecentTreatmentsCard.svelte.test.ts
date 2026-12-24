@@ -39,6 +39,41 @@ describe("RecentTreatmentsCard", () => {
     expect(page.getByText(FAILED).elements()).toHaveLength(0);
   });
 
+  describe("for a viewer who may not read every list", () => {
+    const ALL = ["boluses", "carbIntakes", "bgChecks", "notes", "deviceEvents"] as const;
+    const REFUSED = "Not available with your access";
+
+    it.each([
+      ["glucose", ["bgChecks"], "Insulin, Carbs, Notes, Device events"],
+      ["treatments", ["boluses", "carbIntakes"], "BG checks, Notes, Device events"],
+      ["devices", ["deviceEvents"], "Insulin, Carbs, BG checks, Notes"],
+    ])("names what a share of only %s leaves out", async (_share, shared, names) => {
+      render(Harness, { refused: ALL.filter((list) => !shared.includes(list)) });
+
+      await expect
+        .element(page.getByText(`${REFUSED}: ${names}`, { exact: true }))
+        .toBeVisible();
+      await expect.element(page.getByText("No recent entries")).toBeVisible();
+    });
+
+    it("says only that nothing is available when no list is shared, as with only reports", async () => {
+      render(Harness, { refused: ALL });
+
+      await expect.element(page.getByText(REFUSED, { exact: true })).toBeVisible();
+      expect(page.getByText("No recent entries").elements()).toHaveLength(0);
+    });
+
+    it("names what is left out below the rows it lists", async () => {
+      render(Harness, {
+        refused: ["bgChecks"],
+        boluses: [{ id: "bolus-1", insulin: 2, mills: Date.now() - 60_000 }],
+      });
+
+      await expect.element(page.getByRole("listitem")).toBeVisible();
+      await expect.element(page.getByText(`${REFUSED}: BG checks`)).toBeVisible();
+    });
+  });
+
   it("lists the entries it is given even when the store's read failed", async () => {
     render(Harness, {
       failed: "carbIntakes",

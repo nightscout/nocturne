@@ -27,8 +27,12 @@ const { now, store, settings } = vi.hoisted(() => {
       timeSinceReading: Symbol("derived sentinel"),
       noteTreatmentWrite: () => {},
       glucoseFailed: false,
+      glucoseRefused: false,
       readFailed(...lists: string[]) {
         return this.glucoseFailed && lists.includes("glucose");
+      },
+      readRefused(list: string) {
+        return this.glucoseRefused && list === "glucose";
       },
     },
     settings: { features: { trackerPills: { enabled: false } } },

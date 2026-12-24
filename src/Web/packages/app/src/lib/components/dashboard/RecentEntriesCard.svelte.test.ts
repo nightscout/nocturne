@@ -16,6 +16,14 @@ describe("RecentEntriesCard", () => {
     expect(page.getByText("No recent entries").elements()).toHaveLength(0);
   });
 
+  it("says the readings are not available, not that there are none, when they are not shared", async () => {
+    render(Harness, { refused: true });
+
+    await expect.element(page.getByText("Not available with your access")).toBeVisible();
+    expect(page.getByText("No recent entries").elements()).toHaveLength(0);
+    expect(page.getByRole("status").elements()).toHaveLength(0);
+  });
+
   it("shows the empty state when the readings loaded with none", async () => {
     render(Harness, {});
 

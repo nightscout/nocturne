@@ -6,6 +6,8 @@
   import { tileStatistics } from "../tile-statistics.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
+  import { NotAvailable } from "#lib/components/shared/index.js";
+  import { StatisticsPart } from "#lib/api/index.js";
   import StatisticsReadFailed from "./StatisticsReadFailed.svelte";
 
   // Toggle between the last 24 hours and the 90-day average
@@ -38,8 +40,11 @@
       {@const basal = delivery?.totalBasalPerDay ?? 0}
       {@const total = delivery?.tdd ?? 0}
       {@const carbs = view?.treatmentSummary?.dailyCarbs ?? 0}
+      {@const lacksBasal = view?.withheldParts?.includes(StatisticsPart.Basal) ?? false}
 
-      {#if total > 0 || carbs > 0}
+      {#if view?.withheldParts?.includes(StatisticsPart.Treatments)}
+        <NotAvailable />
+      {:else if lacksBasal || total > 0 || carbs > 0}
         {@const segmentData = [
           { key: "Bolus", value: bolus, color: "var(--iob-bolus)" },
           { key: "Auto", value: auto, color: "var(--iob-temporary)" },
@@ -48,7 +53,9 @@
 
         <div class="flex items-center justify-between gap-4">
           <div class="min-w-0">
-            {#if total > 0}
+            {#if lacksBasal}
+              <NotAvailable class="py-0 text-left" parts={["Total", "Basal"]} />
+            {:else if total > 0}
               <p class="flex items-baseline gap-1">
                 <span class="text-xl font-semibold tabular-nums">{total.toFixed(1)}</span>
                 <span class="text-xs text-muted-foreground">U</span>
@@ -70,7 +77,7 @@
               <dt class="flex items-center gap-1.5 text-muted-foreground">
                 <span class="size-2 rounded-full bg-basal"></span>Basal
               </dt>
-              <dd class="m-0 text-right">{basal.toFixed(1)} U</dd>
+              <dd class="m-0 text-right">{lacksBasal ? "---" : basal.toFixed(1)} U</dd>
               <dt class="flex items-center gap-1.5 text-muted-foreground">
                 <span class="size-2 rounded-full bg-carbs"></span>Carbs
               </dt>
@@ -82,7 +89,7 @@
               {/if}
             </dl>
           </div>
-          {#if total > 0}
+          {#if total > 0 && !lacksBasal}
             <div class="size-16 shrink-0" aria-hidden="true">
               <LateHydration component={TddRing} props={{ segments: segmentData }} />
             </div>

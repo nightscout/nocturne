@@ -13,8 +13,12 @@ const store = vi.hoisted(() => {
     timeSinceReading: "2m ago",
     connectionUnavailable: false,
     glucoseFailed: false,
+    glucoseRefused: false,
     readFailed(...lists: string[]) {
       return this.glucoseFailed && lists.includes("glucose");
+    },
+    readRefused(list: string) {
+      return this.glucoseRefused && list === "glucose";
     },
   };
 });
@@ -31,6 +35,7 @@ describe("CommandPaletteVitals", () => {
     store.currentBG = 123;
     store.connectionUnavailable = false;
     store.glucoseFailed = false;
+    store.glucoseRefused = false;
   });
 
   it("shows the time since the last reading while connected", async () => {
@@ -55,6 +60,16 @@ describe("CommandPaletteVitals", () => {
     render(CommandPaletteVitals);
 
     await expect.element(page.getByText("No data")).toBeVisible();
+  });
+
+  it("says the readings are not available, not that there is no data, when they are not shared", async () => {
+    store.currentBG = 0;
+    store.glucoseRefused = true;
+
+    render(CommandPaletteVitals);
+
+    await expect.element(page.getByText("Not available with your access")).toBeVisible();
+    expect(page.getByText("No data").elements()).toHaveLength(0);
   });
 
   it("says the readings did not load, not that there is no data, when their read failed", async () => {

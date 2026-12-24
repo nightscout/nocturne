@@ -55,8 +55,12 @@ const store = $state({
   direction: "Flat",
   currentReadingLoaded: true,
   glucoseFailed: false,
+  glucoseRefused: false,
   readFailed(...lists: string[]) {
     return this.glucoseFailed && lists.includes("glucose");
+  },
+  readRefused(list: string) {
+    return this.glucoseRefused && list === "glucose";
   },
 });
 mocked.store = store;

@@ -2,7 +2,12 @@
   import WidgetCard from "./WidgetCard.svelte";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
-  import { EmptyState, ReadFailed, ReadGapNote } from "#lib/components/shared/index.js";
+  import {
+    EmptyState,
+    NotAvailable,
+    ReadFailed,
+    ReadGapNote,
+  } from "#lib/components/shared/index.js";
   import { hasShown, reachedUrgency } from "#lib/components/trackers/schedule.js";
   import { severityStyle } from "#lib/utils/severity-style.js";
 
@@ -62,6 +67,8 @@
         {/if}
       {/each}
     </div>
+  {:else if realtimeStore.readRefused("trackers")}
+    <NotAvailable />
   {:else if readFailed}
     <ReadFailed compact message="Could not load the trackers. Reload the page to try again." />
   {:else}

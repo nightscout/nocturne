@@ -32,6 +32,7 @@ const store = reactiveFields({
   currentLinkBatteryVoltage: null as number | null,
   isReady: false,
   readFailed: () => false,
+  readRefused: () => false,
 });
 
 vi.mock("#lib/stores/realtime-store.svelte.js", () => ({

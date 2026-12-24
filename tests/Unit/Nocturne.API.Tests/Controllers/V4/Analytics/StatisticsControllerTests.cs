@@ -3588,6 +3588,44 @@ public partial class StatisticsControllerTests
     }
 
     [Fact]
+    public async Task GetMultiPeriodStatistics_FromOneCachedValue_TellsEachCallerOnlyWhatTheirAccessLeavesOut()
+    {
+        var start = DefaultNow.UtcDateTime.AddDays(-1);
+        SetupMultiPeriodWithProfile(
+            [new BasalSegment(Mills(start), Mills(start.AddDays(1)), 1.0, 1.0, "Default")]);
+        var cache = TestTenantCache.Create();
+        var statistics = new StatisticsService(TimeProvider.System);
+
+        async Task<PeriodStatistics> LastDayFor(bool isShare, params string[] scopes)
+        {
+            var controller = CreateController(statisticsService: statistics, cache: cache);
+            controller.HttpContext.Items[AuthContextKeys.GrantedScopes] = new HashSet<string>(scopes);
+            if (isShare)
+                controller.HttpContext.SetShareAccess();
+            var result = await controller.GetMultiPeriodStatistics();
+            return result.Result.Should().BeOfType<OkObjectResult>().Subject
+                .Value.Should().BeOfType<MultiPeriodStatistics>().Subject.LastDay;
+        }
+
+        var share = await LastDayFor(isShare: true, Scope.ReportsRead);
+        var owner = await LastDayFor(isShare: false, Scope.FullAccess);
+        var glucoseMember = await LastDayFor(isShare: false, Scope.GlucoseRead);
+        var ownerAgain = await LastDayFor(isShare: false, Scope.FullAccess);
+
+        share.WithheldParts.Should().Equal(StatisticsPart.Glucose, StatisticsPart.Treatments, StatisticsPart.SensorWarmups);
+        share.EntryCount.Should().BeNull();
+        glucoseMember.WithheldParts.Should().Equal(StatisticsPart.Treatments, StatisticsPart.SensorWarmups);
+        glucoseMember.EntryCount.Should().Be(12);
+        glucoseMember.InsulinDelivery.Should().BeNull();
+        foreach (var full in new[] { owner, ownerAgain })
+        {
+            full.WithheldParts.Should().BeEmpty();
+            full.EntryCount.Should().Be(12);
+            full.InsulinDelivery.Should().NotBeNull();
+        }
+    }
+
+    [Fact]
     public async Task GetMultiPeriodStatistics_ServesTheTenantCache()
     {
         var cached = new MultiPeriodStatistics();

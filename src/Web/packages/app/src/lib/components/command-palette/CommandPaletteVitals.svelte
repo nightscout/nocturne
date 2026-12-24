@@ -49,6 +49,11 @@
       {statusText}
     </span>
   {:else}
-    <GlucoseUnavailable class="text-muted-foreground" failed={glucose.readFailed} empty="No data" />
+    <GlucoseUnavailable
+      class="text-muted-foreground"
+      refused={glucose.readRefused}
+      failed={glucose.readFailed}
+      empty="No data"
+    />
   {/if}
 </div>

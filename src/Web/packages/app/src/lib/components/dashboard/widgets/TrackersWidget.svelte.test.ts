@@ -10,6 +10,8 @@ const store = reactiveFields({
   trackerDefinitions: [] as unknown[],
   trackerInstances: [] as unknown[],
   failedLists: [] as string[],
+  refused: false,
+  readRefused: (list: string) => list === "trackers" && store.refused,
   readFailed: (...lists: string[]) => lists.some((list) => store.failedLists.includes(list)),
 });
 
@@ -77,6 +79,17 @@ describe("TrackersWidget", () => {
     await vi.waitFor(() =>
       expect(page.getByText("Could not load all data.").elements()).toHaveLength(0)
     );
+  });
+
+  it("says the trackers are not available, not that there are none, when they are withheld", async () => {
+    store.trackerDefinitions = [];
+    store.trackerInstances = [];
+    store.refused = true;
+    renderWidget();
+
+    await expect.element(page.getByText("Not available with your access")).toBeVisible();
+    expect(page.getByText("No active trackers").elements()).toHaveLength(0);
+    store.refused = false;
   });
 
   it("shows the empty state when the trackers loaded with none", async () => {
