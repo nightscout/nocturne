@@ -101,12 +101,276 @@
      ]
     }
    ]
+  },
+  {
+   "n": 7169,
+   "title": "Enforce the web app's script-src Content-Security-Policy",
+   "why_first": "Until this is enforced, a script that gets injected into a page still runs.",
+   "today": "The web app sends its page policy as report-only (KIT_CSP in src/Web/packages/app/src/lib/server/content-security-policy.ts). Example: a page gets an injected inline script; the browser runs it and sends a report to /api/otel/errors. The app's own pages were cleaned in #7186, merged on 2026-12-24, so the latest release (v0.4.1, 2026-12-12) does not hold that fix. #7186 opened 118 pages in Chromium with no violation; Firefox and Safari were not tried. You decided on 2026-11-17 to enforce when the reports are clean.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7169, when to enforce the page policy. You decided to enforce it when the reports are clean, but not what counts as clean. No release holds the cleanup of #7186 yet. A report says only what was refused, for example \"inline\", not on which page or by which script, so one from a browser extension looks like one from the app. By default a self-hosted server sends its reports nowhere. What must be true before a refused script really stops?",
+     "header": "When",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "After one release (Recommended)",
+       "description": "The next release still only reports, and a report also names the kind of script source where the browser tells it. After 7 days with none from the app, the release after it enforces. Slowest. Needs a server whose telemetry you check."
+      },
+      {
+       "label": "After three browsers",
+       "description": "The main pages of a production build are opened in Chromium, Firefox and Safari's engine. If all are clean, the next release enforces. Faster, but no real server or proxy has tried it, and reports from real use are not looked at first."
+      },
+      {
+       "label": "In the next release",
+       "description": "Enforce on the evidence of #7186: 118 pages in Chromium. Protection comes first here. A page that breaks only in Safari or Firefox is found by the people who use it."
+      }
+     ]
+    },
+    {
+     "question": "#7169, if the enforced policy breaks a page. Some servers sit behind a proxy that adds its own scripts to each page. Example: such a script loads the app's code, the browser refuses it, and the dashboard stays empty. The policy is built into the web image, so the person who runs the server could only go back to an older image, or remove the header in a proxy they control. Should there be a setting that puts the policy back to report-only?",
+     "header": "Off switch",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Yes, a server setting (Recommended)",
+       "description": "One environment variable for the web app, off by default. The dashboard is back after a restart, without a new image. Costs a small code path, a test and a line in the docs. A server that uses it is not protected."
+      },
+      {
+       "label": "No setting",
+       "description": "Every server is protected in the same way and there is less to maintain. A person with a broken page must go back to an older image, or change their proxy, until a fix is released."
+      }
+     ]
+    },
+    {
+     "question": "#7169, the public Wrapped pages (a shared yearly review on its own host). Today that host sends no page policy at all: it was report-only, and those pages send the app no report of any kind, so the header is removed. An enforced policy would protect them, but could report a refused script only if that rule changes. What should these pages send?",
+     "header": "Wrapped host",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Enforce, no reports (Recommended)",
+       "description": "An injected script is refused and the pages still send nothing about their viewers. A script that is refused by mistake shows up only when somebody tells you or a test opens the page, so one page test is added."
+      },
+      {
+       "label": "Enforce, with reports",
+       "description": "The same protection, and you see refused scripts. The browser of a viewer who only opened a shared link then sends a report to the server, which these pages avoid today."
+      },
+      {
+       "label": "Leave without policy",
+       "description": "Nothing changes there. An injected script on a shared Wrapped page would still run. The host serves no account pages, so less can be reached from it."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 6523,
+   "title": "Only a person who can change alerts gets the address of an alert channel",
+   "why_first": "Safety: if the Prelude phone app reads alert rules with view-only access, it may no longer know which alarms are meant for it.",
+   "today": "A caller with only alerts.read gets each channel's type, label, state and, for a device channel, the actions, but no destination (AlertRuleResponses.ChannelFor, #7185, merged 2026-12-24, in no release yet). For a device channel the destination is only the word prelude or companion. The server sends Prelude no push, because the comments here say that it raises alarms from its own synced rules (DeviceActionProvider). Example: a rule \"Low, 70 mg/dL\" has two device channels with the action \"notify\", one for Prelude and one for the desktop app. A clinician's phone gets both without the word. Any other action gives the kind away, because only one of the two apps has it. The list of permissions Prelude is known to ask for has none for alerts, so it is not certain that it reads the rules this way.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#6523, the word \"prelude\" or \"companion\" on a device alert channel. You settled that a person who can only view alerts gets no address, for any channel type. This word is no address, but #7185 hides it too (not released yet). The code here says that the Prelude phone app raises alarms from its synced rules, so the server sends it no push. If a channel's only action is \"notify\", nothing then says which app it is for. Prelude's code was not read: it may not read rules with view-only access, or not need the word. Send the word again?",
+     "header": "Device kind",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Send that word (Recommended)",
+       "description": "A viewer sees \"prelude\" or \"companion\" again, on the rule page too. Addresses stay hidden: the API accepts only these two words there. A small API change, and the tests that expect nothing for every channel type change with it."
+      },
+      {
+       "label": "Check Prelude first",
+       "description": "You, or a session that may read Prelude's code, looks if it needs the word. Nothing changes until then. If it does need it and the next release comes first, the phone of a person with view-only access might not sound."
+      },
+      {
+       "label": "Keep it hidden",
+       "description": "No change: one rule for every channel type, as #6523 was written. Safe if you know that Prelude does not need the word. If it does, a local alarm might not sound for people who can only view alerts."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7086,
+   "title": "The app asks its own questions in place of the browser's confirm()",
+   "why_first": "Merged with a note that asks you to look at the wording; these words decide if somebody locks out members by mistake.",
+   "today": "Settings > Administration asks 'Delete provider \"Keycloak\"?' with no further text. If members would be locked out, a second dialog says 'Continue anyway?' with 'Some members sign in only through \"Keycloak\". They will be locked out until an administrator gives them a recovery code.' and the button Continue (lockout-override.svelte.ts). The same second dialog comes when you disable a provider, or save it with Enabled off. The API sends the number of people, counted over all sites of the server (affectedUserCount), but the web app drops it before it reaches the page. #5302 already settles the order for a delete: a provider in use is refused and the page offers Disable, so that is not asked here.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7086, the question when members would be locked out. You disable the sign-in provider \"Keycloak\", and 2 people have no other way in. Today the dialog has the title \"Continue anyway?\", the text \"Some members sign in only through \"Keycloak\". They will be locked out until an administrator gives them a recovery code.\" and the button Continue. The API sends the number (over all sites of the server), but the page does not get it. The questions about Nocturne Relay show such a number. Which wording?",
+     "header": "Lockout text",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Name action and number (Recommended)",
+       "description": "Title: Disable \"Keycloak\"? Text: People who can sign in only through it: 2. They cannot sign in until you enable it again or an administrator gives them a recovery code. Button: Disable. Costs new translations and passing the number to the page."
+      },
+      {
+       "label": "Only add the number",
+       "description": "Title and button stay \"Continue anyway?\" and Continue. The text says how many people it is. The number must still be passed to the page, and the title still does not say what you are about to do."
+      },
+      {
+       "label": "Keep the words",
+       "description": "Nothing to build. The warning is correct today, but you cannot tell if it is 1 person or 40."
+      }
+     ]
+    },
+    {
+     "question": "#7086, the question before a sign-in provider is deleted. Today it is only the title 'Delete provider \"Keycloak\"?' with Delete and Cancel. Removing the credentials of a chat platform on the same page adds \"This cannot be undone.\" After #5302 only a provider that no account uses can be deleted, so what is lost is its setup, with the client secret, which the page never shows again after it is saved. Should the dialog say so?",
+     "header": "Delete text",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Say what is lost (Recommended)",
+       "description": "Adds: Its settings, including the client secret, are also deleted. This cannot be undone. The reader knows to have their own copy first. New text to translate. It is built together with #5302."
+      },
+      {
+       "label": "Only \"cannot be undone\"",
+       "description": "Adds the sentence the page already uses for chat platforms. Already translated. Does not say what is lost."
+      },
+      {
+       "label": "Keep the title only",
+       "description": "Nothing to build. Shortest dialog, but it is the only deletion on that page with no warning text."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 4885,
+   "title": "OAuth: a missing authorize or device-info parameter gets the MVC validation 400, not an OAuth error",
+   "why_first": "App makers get two different error formats from the same sign-in endpoints.",
+   "today": "OAuthController answers its own refusals as {\"error\":\"invalid_request\",\"error_description\":\"...\"}. A parameter that is missing is refused earlier, by ASP.NET, as a general validation answer with title and errors. Example: /api/oauth/authorize without scope gets {\"title\":\"One or more validation errors occurred.\",\"errors\":{\"scope\":[...]}}, but an unknown scope gets {\"error\":\"invalid_scope\"}. The same happens for client_id on /device and token on /revoke and /introspect. For the v3 API, NightscoutV3Errors already replaces that ASP.NET answer for a whole group of addresses.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#4885, sign-in for apps (OAuth): a missing parameter. An app that starts a device sign-in without client_id gets the web framework's general answer {\"title\":\"One or more validation errors occurred.\"}. With an unknown client_id it gets the OAuth answer {\"error\":\"invalid_client\"}. Both are status 400, but an OAuth library looks for \"error\". The issue names two endpoints, authorize and device-info; starting a device sign-in, revoking and checking a token do the same. What should a missing parameter get?",
+     "header": "Error format",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "OAuth error, all endpoints (Recommended)",
+       "description": "One place turns the ASP.NET answer into invalid_request for every OAuth endpoint that apps call, as is done for v3. The API document still marks the parameters as required. An app that reads the old format would notice; none is known."
+      },
+      {
+       "label": "OAuth error, two endpoints",
+       "description": "Only authorize and device-info, by making their parameters optional in code. The API document then calls them optional, although they are not, and the other endpoints keep the ASP.NET answer."
+      },
+      {
+       "label": "Keep and document",
+       "description": "No change in behavior. The API document says that a missing parameter gets the ASP.NET format. App makers must handle two formats."
+      }
+     ]
+    },
+    {
+     "question": "#4885, who sees a faulty sign-in request. An app opens /api/oauth/authorize in the browser with, for example, an unknown scope. Today the person sees raw text such as {\"error\":\"invalid_scope\"} and the app hears nothing. The OAuth standard says to send the error back to the app when the app and its return address are known. But anybody can register an app here without an account, so such a link could send a person to any https site before they sign in or agree. What should happen?",
+     "header": "Where shown",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep it in the browser (Recommended)",
+       "description": "Nothing changes and nobody is sent on before they sign in. The person sees raw text, and the app waits until it gives up. Mostly app makers meet this while they build."
+      },
+      {
+       "label": "Show a readable page",
+       "description": "The browser shows a page that says the app asked in a wrong way, with the error code. The person understands it and is not sent on. Costs a web page and its translations; the app still hears nothing."
+      },
+      {
+       "label": "Send it to the app",
+       "description": "As the standard says: the app can show its own message. The checks must change order, and a crafted link can pass a person through your site to another one."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7167,
+   "title": "Log lines name a credential directly: device user codes, webhook addresses",
+   "why_first": "Anybody who reads the server's log can read a live device code or a webhook address that lets them send messages.",
+   "today": "WebhookRequestSender writes the full address when a webhook is refused, fails or times out. Example: \"Webhook delivery failed for https://chat.example.com/hooks/T01/abc123 with status NotFound\"; the last part is the secret. One alert channel can hold several addresses, separated by commas. The next log line gives the alert's id and how many failed, not which. Device codes and the CareLink address have a clear fix in the issue, so they are not asked here.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7167, webhook addresses in the server log. When a webhook fails, the log holds its full address, for example https://chat.example.com/hooks/T01/abc123. For many services that address is the secret. The issue suggests to log only https://chat.example.com. But one alert channel can hold several addresses, and with two on the same host the log would not say which one failed. What should the line hold?",
+     "header": "Webhook log",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Host and position (Recommended)",
+       "description": "For example: https://chat.example.com, address 2 of 3, status NotFound. The person who runs the server finds the right one on the rule page. No part of the secret is logged."
+      },
+      {
+       "label": "Host only",
+       "description": "As the issue suggests, and the smallest change. With two addresses on one host you must test each one to find the broken one."
+      },
+      {
+       "label": "Host and last characters",
+       "description": "For example: https://chat.example.com/...c123. Easy to match to what you typed, but a part of the secret stays in the log, and a short secret is shown almost whole."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7176,
+   "title": "Log redaction misses credentials nested in query values and a few rare record shapes",
+   "why_first": "Decides if this list is work to do or a known limit to write down.",
+   "today": "The API replaces credentials in log text, for example ?token=abc becomes ?token={token}. The first item, return addresses, was fixed by #7191. Five are left. Two are text: a query whose & is written as \\u0026, as in logged JSON, and a path in a list after a quoted query. Two are unusual ways to log: a plain text as a log scope, and a list of addresses that are not text. The last hides too much: src/clock/readme.md becomes src/clock/{id}. The issue knows of no code that logs the last three.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7176, rare shapes in which a credential stays in the log. Example: a logged JSON text with \"?count=1\\u0026token=abc\" keeps abc, because the & is written as \\u0026. Five shapes are left. Two are plain text that a library or an error message could hold. For the other three (a plain text as a log scope, a list of non-text addresses, and a file name that is hidden too much) no code here is known to log them. How far should this go?",
+     "header": "How far",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "The two text shapes (Recommended)",
+       "description": "Fix the escaped & and the path in a list, each with a test. Write the other three at the redaction code as known limits, then close. Every log line passes this code, so less is added to it."
+      },
+      {
+       "label": "All five",
+       "description": "Nothing on the list stays open. More code runs for each log line, for shapes nobody is known to log. Letting src/clock/readme.md through also risks letting a real address through."
+      },
+      {
+       "label": "None, close it",
+       "description": "Write all five down as known limits. No work, but the escaped & can come up as soon as somebody logs a JSON text with an address in it."
+      }
+     ]
+    }
+   ]
   }
  ],
  "left_out": [
   {
+   "n": 2174,
+   "why": "Closed. The last open choice, if state is also hidden in logged addresses, was made when #7191 was merged, and a test pins it. A side effect: the state filter of the list of pump modes reads ...&state={state} in the log, the category stays readable. Nothing needs to be decided."
+  },
+  {
+   "n": 4107,
+   "why": "The claim holds on main: an account that is joining cannot hold an authenticator, tests pin that and what happens if a code were owed anyway, and the comments on both actions say so. The second option of the acceptance is met. No decision left, it can be closed."
+  },
+  {
+   "n": 5302,
+   "why": "Already has recorded owner decisions: a provider in use cannot be deleted, and the page offers Disable. That also settles the order of the dialogs that #7086 asked about. Ready to build."
+  },
+  {
+   "n": 6558,
+   "why": "The batch question is answered: #7096 deletes expired tokens in batches of 10,000 and skips rows in use, with tests. #7168 did the other two items. All three points of the list are done, it can be closed."
+  },
+  {
    "n": 7116,
    "why": "Not asked: whether an import ends when its starter is removed. Issue #5964 asked for the refusal to be the end of the run, the code does that, and you merged #7116 on 23 Dec 2026, which lists this under \"What to look at\"."
+  },
+  {
+   "n": 7179,
+   "why": "Merged. CodeQL alert 1796 could not be read from this session (403), so no question is made of it; the report on #2174 calls it a false positive in a test and recommends to dismiss it."
+  },
+  {
+   "n": 7185,
+   "why": "Merged. Its one open point is asked under #6523."
   }
  ]
 }
