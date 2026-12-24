@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models;
@@ -14,8 +15,7 @@ namespace Nocturne.Core.Models;
 /// each treatment served from them has the fields once and deleting one record loses none.
 /// <para>
 /// A field that says again what a column holds is not kept, or an edit of the column would leave it saying the
-/// old value: <c>sysTime</c> (the time), <c>icfg</c> (the insulin's action), a temp basal's <c>amount</c> and
-/// <c>durationInMilliseconds</c>, and those Nocturne adds to a temp basal itself. One that spells out the dose in a form no column has
+/// old value: <c>sysTime</c> (the time), <c>icfg</c> (the insulin's action), a temp basal's <c>amount</c>, and those Nocturne adds to a temp basal itself. One that spells out the dose in a form no column has
 /// (<see cref="RestatesDose"/>) is kept with the dose it was sent with, and served only while the record still
 /// has that dose. An <c>isSMB</c> of true is served only while the bolus is still automatic, which it makes it.
 /// <c>programmed</c> has a column and restates nothing: it is what the pump was asked for, whatever it delivered.
@@ -36,6 +36,12 @@ public static class UploadedRest
     public const string Type = "type";
     public const string IsBasalInsulin = "isBasalInsulin";
     private const string BolusCalculatorResult = "bolusCalculatorResult";
+    private const string Glucose = "glucose";
+    private const string GlucoseType = "glucoseType";
+    public const string Units = "units";
+
+    /// <summary>The fields a BG check holds itself.</summary>
+    public static readonly IReadOnlyCollection<string> FingerstickFields = [Glucose, GlucoseType, Units];
 
     private static readonly HashSet<string> HeldElsewhere = new(StringComparer.Ordinal)
     {
@@ -103,6 +109,14 @@ public static class UploadedRest
         Read(Type, treatment.BolusType);
         Read(IsBasalInsulin, treatment.IsBasalInsulin);
         Read(BolusCalculatorResult, treatment.BolusCalculatorResult);
+        // The BG check of the treatment serves them, and a second record with them would be a second fingerstick.
+        if (!string.Equals(treatment.EventType, TreatmentTypes.BgCheck, StringComparison.OrdinalIgnoreCase))
+        {
+            Read(Glucose, treatment.Glucose);
+            Read(GlucoseType, treatment.GlucoseType);
+            Read(Units, treatment.Units);
+        }
+
         if (rest is null && !treatment.KeepsUploadedRest)
             return record;
 
@@ -134,6 +148,9 @@ public static class UploadedRest
         treatment.BolusType ??= KeptField.String(rest, Type);
         treatment.IsBasalInsulin ??= KeptField.Bool(rest, IsBasalInsulin);
         treatment.BolusCalculatorResult ??= KeptField.String(rest, BolusCalculatorResult);
+        treatment.Glucose ??= KeptField.Double(rest, Glucose);
+        treatment.GlucoseType ??= KeptField.String(rest, GlucoseType);
+        treatment.Units ??= KeptField.String(rest, Units);
         RestoreUnread(treatment, rest);
     }
 
@@ -172,14 +189,14 @@ public static class UploadedRest
 
     /// <summary>What <see cref="Keep"/> keeps, in the metadata of the span or activation a treatment is stored as.</summary>
     public static void KeepInMetadata(IDictionary<string, object> metadata, Treatment treatment) =>
-        KeptField.CopyInto(metadata, Keep(null, treatment, [InsulinType]));
+        KeptField.CopyInto(metadata, Keep(null, treatment, [InsulinType, Units]));
 
     public static void RestoreFromMetadata(Treatment treatment, IDictionary<string, object>? metadata) =>
         Restore(treatment, KeptField.OfMetadata(metadata));
 
     private static readonly HashSet<string> ReadByTheModel = new(StringComparer.Ordinal)
     {
-        InsulinType, Automatic, Type, IsBasalInsulin, BolusCalculatorResult,
+        InsulinType, Automatic, Type, IsBasalInsulin, BolusCalculatorResult, Glucose, GlucoseType, Units,
     };
 
     private static void RestoreUnread(Treatment treatment, IReadOnlyDictionary<string, object?> rest)

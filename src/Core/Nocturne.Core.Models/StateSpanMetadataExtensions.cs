@@ -70,12 +70,9 @@ public static class StateSpanMetadataExtensions
     public static double? UploadedDurationOf(Treatment treatment) =>
         treatment.DurationIsSent || treatment.DurationIsUploaded ? treatment.Duration : null;
 
-    /// <summary>Writes <see cref="UploadedDurationOf"/> under <see cref="UploadedDurationKey"/>, when there is one.</summary>
-    public static void KeepUploadedDuration(this IDictionary<string, object> metadata, Treatment treatment)
-    {
-        if (UploadedDurationOf(treatment) is { } duration)
-            metadata[UploadedDurationKey] = duration;
-    }
+    /// <summary>Writes the length <see cref="UploadedLength.Keep"/> keeps.</summary>
+    public static void KeepUploadedLength(this IDictionary<string, object> metadata, Treatment treatment) =>
+        KeptField.CopyInto(metadata, UploadedLength.Keep(null, treatment));
 
     /// <summary>
     /// Reads <paramref name="key"/> as a <see cref="decimal"/>; returns <see langword="null"/>

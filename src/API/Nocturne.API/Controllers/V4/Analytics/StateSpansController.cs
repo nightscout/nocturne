@@ -472,7 +472,7 @@ public class StateSpansController : ControllerBase
             return;
 
         updated.Metadata = updated.Metadata?
-            .Where(field => field.Key != StateSpanMetadataExtensions.UploadedDurationKey)
+            .Where(field => field.Key is not (StateSpanMetadataExtensions.UploadedDurationKey or UploadedLength.ExactKey))
             .ToDictionary(field => field.Key, field => field.Value);
     }
 
