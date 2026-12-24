@@ -220,6 +220,9 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
         VerifyNoticeSent(harness, Times.Once(), "Legacy type", AlertRuleSeverity.Warning);
         harness.Delivery.Verify(d => d.DispatchAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
             It.IsAny<AlertPayload>(), It.IsAny<CancellationToken>()), Times.Once, "the readable rule is not told");
+        harness.Resolution.Verify(h => h.HandleClosedAsync(
+            It.IsAny<ExcursionTransition>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never,
+            "the notice stands while the rule cannot be read");
         (await harness.Repository.GetStandingUnevaluableNoticesAsync(null, CancellationToken.None))
             .Should().ContainSingle().Which.AlertRuleId.Should().NotBe(readable);
     }

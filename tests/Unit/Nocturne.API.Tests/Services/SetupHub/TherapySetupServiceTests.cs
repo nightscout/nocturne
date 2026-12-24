@@ -568,4 +568,23 @@ public class TherapySetupServiceTests : IDisposable
         var confirm = () => controller.ConfirmTherapySettings(new ConfirmTherapySettingsRequest(), CancellationToken.None);
         await confirm.Should().ThrowAsync<ConflictRefusedException>("an entered profile needs no confirming");
     }
+
+    [Fact]
+    public async Task CarbsHrBesideAProfile_IsRefused_AndLeavesTheRateAsItWas()
+    {
+        await Service().EnterAsync("mg/dl", One(0.8), [], [], [], 25, CancellationToken.None);
+
+        var enter = () => Service().EnterAsync("mg/dl", [], [], [], [], 30, CancellationToken.None);
+
+        await enter.Should().ThrowAsync<ConflictRefusedException>();
+        (await Patients.GetCarbAbsorptionRateAsync()).Should().Be(25);
+    }
+
+    [Fact]
+    public async Task ATargetOfOneValue_IsAccepted()
+    {
+        var review = await Service().EnterAsync("mg/dl", [], [], [], [new("00:00", 100, 100)], null, CancellationToken.None);
+
+        review.TargetRange!.Entries.Select(e => (e.Low, e.High)).Should().Equal((100, 100));
+    }
 }
