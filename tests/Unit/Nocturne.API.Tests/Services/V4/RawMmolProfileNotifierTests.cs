@@ -9,6 +9,7 @@ using Nocturne.API.Services.NotificationTemplates;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.API.Services.V4;
+using Nocturne.API.Tests.Services.Notifications;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
@@ -64,6 +65,7 @@ public class RawMmolProfileNotifierTests : IDisposable
                     sp.GetRequiredService<IInAppNotificationRepository>(),
                     Mock.Of<ISignalRBroadcastService>(),
                     NullLogger<NotificationBell>.Instance),
+                DeviceText.New(),
                 new NotificationActionHandlerTable([]),
                 NullLogger<InAppNotificationService>.Instance))
             .BuildServiceProvider();

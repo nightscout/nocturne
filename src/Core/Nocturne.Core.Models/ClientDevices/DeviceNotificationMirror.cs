@@ -18,7 +18,7 @@ public class DeviceNotificationMirror
     public InAppNotificationDto Notification { get; set; } = new();
 
     /// <summary>
-    /// Whether an in-app notification should mirror to devices: never one whose type is not mirrored
+    /// Whether an in-app notification, in the text a device is sent, should mirror to devices: never one whose type is not mirrored
     /// (<paramref name="typeMirrored"/>, see <see cref="NotificationTemplate.MirroredToDevices"/>), never one whose title or subtitle is a label key (see <see cref="IsLabelKey"/>),
     /// and only when it's worth interrupting: urgency <see cref="NotificationUrgency.Warn"/>+
     /// or an <see cref="NotificationCategory.Alert"/>/<see cref="NotificationCategory.ActionRequired"/> category.

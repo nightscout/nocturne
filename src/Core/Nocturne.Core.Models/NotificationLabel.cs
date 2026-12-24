@@ -6,7 +6,8 @@ namespace Nocturne.Core.Models;
 /// <summary>
 /// A title, subtitle or action label of an in-app notification that the backend names and the web
 /// app words. The backend has no copy layer, so it stores the wire value and the web app maps it
-/// to text; a value that is not a member renders as it is.
+/// to text; a value that is not a member renders as it is. A label worded with values takes them from
+/// the notification's metadata (<see cref="NotificationParameters"/>).
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<NotificationLabel>))]
 public enum NotificationLabel
@@ -175,6 +176,18 @@ public enum NotificationLabel
 
     [EnumMember(Value = "membership_denied"), JsonStringEnumMemberName("membership_denied")]
     MembershipDenied,
+
+    [EnumMember(Value = "membership_requested"), JsonStringEnumMemberName("membership_requested")]
+    MembershipRequested,
+
+    [EnumMember(Value = "meal_match_suggested"), JsonStringEnumMemberName("meal_match_suggested")]
+    MealMatchSuggested,
+
+    [EnumMember(Value = "meal_match_suggested_subtitle"), JsonStringEnumMemberName("meal_match_suggested_subtitle")]
+    MealMatchSuggestedSubtitle,
+
+    [EnumMember(Value = "alert_resolved_after_subtitle"), JsonStringEnumMemberName("alert_resolved_after_subtitle")]
+    AlertResolvedAfterSubtitle,
 }
 
 public static class NotificationLabelExtensions

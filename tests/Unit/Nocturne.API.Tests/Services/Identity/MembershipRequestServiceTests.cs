@@ -196,11 +196,11 @@ public class MembershipRequestServiceTests : IDisposable
         _notificationService.Verify(n => n.CreateNotificationUnlessActiveAsync(
             _adminSubjectId.ToString(),
             InAppNotificationType.MembershipRequested,
-            It.Is<string>(s => s.Contains("Requester User")),
+            "membership_requested",
             request.Id.ToString(),
             It.IsAny<NotificationCategory?>(), It.IsAny<string?>(),
             "Hello",
-            It.IsAny<Dictionary<string, object>?>(),
+            It.Is<Dictionary<string, object>?>(m => m!["requesterName"].Equals("Requester User")),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 

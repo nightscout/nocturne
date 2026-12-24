@@ -1,13 +1,12 @@
+import { NotificationUrgency, type InAppNotificationDto } from "@nocturne/api-client";
 import {
-  InAppNotificationType,
-  NotificationUrgency,
-  type InAppNotificationDto,
-} from "@nocturne/api-client";
-import { resolveNotificationLabel } from "@nocturne/app/utils/notification-labels.svelte";
+  isExternalNotice,
+  notificationSubtitle,
+  notificationTitle,
+  resolveNotificationLabel,
+} from "@nocturne/app/utils/notification-labels.svelte";
 import type { Settings } from "../lib/settings";
 import type { NotificationFeatures } from "../lib/target";
-
-const EXTERNAL_TYPES = new Set<string>([InAppNotificationType.ExternalOperator, InAppNotificationType.ExternalApp]);
 
 /** Chrome shows two buttons at most; Firefox shows none. */
 const MAX_BUTTONS = 2;
@@ -45,7 +44,7 @@ export function toastFor(
   const alert = isAlertNotification(notification);
   if (alert ? !settings.alertNotifications : !settings.otherNotifications || !notification.shownInBell) return null;
 
-  const external = EXTERNAL_TYPES.has(notification.type ?? "");
+  const external = isExternalNotice(notification);
   const senderName = notification.metadata?.["senderName"]?.toString();
   const buttons = (notification.actions ?? [])
     .filter((action) => action.actionId)
@@ -56,10 +55,8 @@ export function toastFor(
     options: {
       type: chrome.notifications.TemplateType.BASIC,
       iconUrl,
-      title: external
-        ? (notification.title ?? "")
-        : resolveNotificationLabel(notification.title) || "Notification",
-      message: external ? (notification.subtitle ?? "") : resolveNotificationLabel(notification.subtitle),
+      title: notificationTitle(notification),
+      message: notificationSubtitle(notification),
       contextMessage: external && senderName ? `From ${senderName}` : undefined,
       priority: PRIORITY[notification.urgency ?? NotificationUrgency.Info] ?? 0,
       ...(features.stayOnScreen && {

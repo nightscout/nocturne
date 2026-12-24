@@ -16,7 +16,12 @@
   import { isStringEnumMember } from "#lib/utils/type-guards.js";
   import ForecastOffNote from "#lib/components/shared/ForecastOffNote.svelte";
   import { resolveNotificationIcon } from "#lib/utils/notification-icons.js";
-  import { resolveNotificationLabel } from "#lib/utils/notification-labels.svelte.js";
+  import {
+    isExternalNotice,
+    notificationSubtitle,
+    notificationTitle,
+    resolveNotificationLabel,
+  } from "#lib/utils/notification-labels.svelte.js";
   import { channelNoticeSubtitle } from "#lib/components/alerts/channelState.svelte.js";
   import AlertMetBy from "#lib/components/alerts/AlertMetBy.svelte";
   import { metPointsOf } from "#lib/components/alerts/metByText.svelte.js";
@@ -64,7 +69,7 @@
   const canOpenRule = $derived(satisfiesScope(page.data.effectivePermissions ?? [], "alerts.read"));
   const subtitle = $derived(
     (channelNotice ? channelNoticeSubtitle(notification.metadata) : null) ??
-      resolveNotificationLabel(notification.subtitle, page.data.effectivePermissions)
+      notificationSubtitle(notification, page.data.effectivePermissions)
   );
   const forecastOffSetting = $derived.by(() => {
     const setting = notification.metadata?.["missingSetting"]?.toString();
@@ -73,20 +78,12 @@
       ? setting
       : undefined;
   });
-  const releaseVersion = $derived(notification.metadata?.["Version"]?.toString());
-  const renamedFrom = $derived(notification.metadata?.["oldName"]?.toString());
-  const renamedTo = $derived(notification.metadata?.["newName"]?.toString());
   const staffWaiting = $derived(notification.type === InAppNotificationType.TeamStaffWaiting);
   const staffJoined = $derived(notification.type === InAppNotificationType.TeamStaffJoined);
   const staffTeam = $derived(notification.metadata?.["team"]?.toString());
   const staffTeamId = $derived(notification.metadata?.["teamId"]?.toString());
   const staffCount = $derived(Number(notification.metadata?.["count"]) || 0);
-  // A notice from outside Nocturne: its title and body are the sender's own plain text, shown
-  // as written, under the sender's name.
-  const external = $derived(
-    notification.type === InAppNotificationType.ExternalOperator ||
-      notification.type === InAppNotificationType.ExternalApp
-  );
+  const external = $derived(isExternalNotice(notification));
   const senderName = $derived(notification.metadata?.["senderName"]?.toString());
   const linkUrl = $derived.by(() => {
     const url = notification.metadata?.["linkUrl"]?.toString();
@@ -120,23 +117,7 @@
   <div class="flex-1 min-w-0">
     <div class="flex items-center justify-between gap-2">
       <span class={cn("text-sm truncate", isRead ? "font-normal" : "font-semibold")}>
-        {#if external}
-          {notification.title}
-        {:else if
-          notification.type === InAppNotificationType.SystemUpdateAvailable && releaseVersion
-        }
-          Nocturne {releaseVersion} is available
-        {:else if
-          notification.type === InAppNotificationType.SystemReleaseInstalled && releaseVersion
-        }
-          Nocturne is now on version {releaseVersion}
-        {:else if
-          notification.type === InAppNotificationType.TeamRenamed && renamedFrom && renamedTo
-        }
-          The team {renamedFrom} is now named {renamedTo}.
-        {:else}
-          {resolveNotificationLabel(notification.title) || "Notification"}
-        {/if}
+        {notificationTitle(notification)}
       </span>
       <span class="text-xs opacity-75 whitespace-nowrap">
         {relativeAge(notification.createdAt)}

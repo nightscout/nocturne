@@ -321,7 +321,7 @@ public class MembershipRequestService : IMembershipRequestService
     {
         try
         {
-            var subjectName = (await _subjects.GetManyAsync([subjectId], CancellationToken.None)).SingleOrDefault()?.Name ?? "Someone";
+            var subjectName = (await _subjects.GetManyAsync([subjectId], CancellationToken.None)).SingleOrDefault()?.Name;
 
             var membersToNotify = (await _members.ListLivePeopleAsync(tenantId, _time.GetUtcNow().UtcDateTime, CancellationToken.None))
                 .Where(m => m.Holds(Scope.MembersManage))
@@ -334,9 +334,12 @@ public class MembershipRequestService : IMembershipRequestService
                 await _notificationService.CreateNotificationUnlessActiveAsync(
                     recipientSubjectId.ToString(),
                     InAppNotificationType.MembershipRequested,
-                    $"Membership request from {subjectName}",
+                    NotificationLabel.MembershipRequested.ToWireString(),
                     requestId.ToString(),
                     subtitle: message,
+                    metadata: subjectName is null
+                        ? null
+                        : new Dictionary<string, object> { [NotificationParameters.RequesterName] = subjectName },
                     cancellationToken: CancellationToken.None);
             }
         }

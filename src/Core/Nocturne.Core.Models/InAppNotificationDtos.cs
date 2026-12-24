@@ -91,6 +91,15 @@ public class InAppNotificationDto
         copy.Actions = [];
         return copy;
     }
+
+    /// <summary>A copy with another title and subtitle.</summary>
+    public InAppNotificationDto WithText(string title, string? subtitle)
+    {
+        var copy = (InAppNotificationDto)MemberwiseClone();
+        copy.Title = title;
+        copy.Subtitle = subtitle;
+        return copy;
+    }
 }
 
 /// <summary>
