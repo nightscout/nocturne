@@ -66,10 +66,14 @@ internal static class WritingTreatmentService
             new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
 
+        events ??= Mock.Of<IDataEventSink<Treatment>>();
         return new TreatmentService(
-            store, decomposer, Mock.Of<ITreatmentCache>(), events ?? Mock.Of<IDataEventSink<Treatment>>(),
+            store, decomposer, Mock.Of<ITreatmentCache>(), events,
             NullLogger<TreatmentService>.Instance,
             new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
-            hiddenCopies: hiddenCopies);
+            hiddenCopies: hiddenCopies,
+            rowChanges: contexts is null
+                ? null
+                : new ServedRowChanges(projection, events, Mock.Of<IServiceProvider>(), NullLogger<ServedRowChanges>.Instance));
     }
 }

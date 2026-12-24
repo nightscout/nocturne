@@ -16,7 +16,7 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="Calibration"/>
 /// <seealso cref="IBGCheckRepository"/>
 /// <seealso cref="IV4Repository{T}"/>
-public interface ICalibrationRepository : ILegacyKeyedRepository<Calibration>
+public interface ICalibrationRepository : ILegacyKeyedRepository<Calibration>, IMovableRecordRepository<Calibration>
 {
     /// <summary>Retrieve a page of <see cref="Calibration"/> records filtered by time range, device, and source.</summary>
     /// <param name="from">Inclusive start of the time window, or <c>null</c> for no lower bound.</param>
