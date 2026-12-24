@@ -889,28 +889,29 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
     /// made there. One that is made there later is followed.
     /// </summary>
     [Theory]
-    [InlineData(null)]
-    [InlineData(4400)]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait("Compatibility", "TrioSync")]
-    public async Task A_Trio_override_a_person_ended_stays_ended_until_the_source_changes_it(int? later)
+    public async Task A_Trio_override_a_person_ended_stays_ended_until_the_source_changes_it(bool changes)
     {
+        var length = Math.Floor((DateTimeOffset.UtcNow - _started).TotalMinutes) - 1;
         var id = AddTrioOverride(_started, 43200);
         AddRecentCarbs();
         await ImportAsync();
         await CatchUpAsync();
         var ended = await AuthenticatedClient.PutAsJsonAsync(
-            $"/api/v4/state-spans/{id}", new { endMills = _started.AddMinutes(4200).ToUnixTimeMilliseconds() });
+            $"/api/v4/state-spans/{id}", new { endMills = _started.AddMinutes(length).ToUnixTimeMilliseconds() });
         ended.StatusCode.Should().Be(HttpStatusCode.OK, await ended.Content.ReadAsStringAsync());
 
         await CatchUpAsync();
         await CatchUpAsync();
-        (await ServedAtStartAsync()).Should().ContainSingle().Which["duration"]!.GetValue<double>().Should().BeApproximately(4200, 0.01);
+        (await ServedAtStartAsync()).Should().ContainSingle().Which["duration"]!.GetValue<double>().Should().BeApproximately(length, 0.01);
 
-        if (later is null)
+        if (!changes)
             return;
-        _upstream.Edit(id, t => t["duration"] = later);
+        _upstream.Edit(id, t => t["duration"] = 3000);
         await CatchUpAsync();
-        (await ServedAtStartAsync()).Should().ContainSingle().Which["duration"]!.GetValue<double>().Should().BeApproximately(4400, 0.01);
+        (await ServedAtStartAsync()).Should().ContainSingle().Which["duration"]!.GetValue<double>().Should().BeApproximately(3000, 0.01);
     }
 
     [Fact]

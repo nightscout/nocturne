@@ -1144,7 +1144,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         var source = goneUpstream(publisher);
         var stillHeld = new HashSet<string>(StringComparer.Ordinal);
         var gone = await DeleteGoneUpstreamAsync(
-            source, recent.WindowStart, recent.Served, recent.Unreadable, kept, stillHeld, cancellationToken);
+            source, recent.WindowStart, recent.Served, recent.Unreadable, kept, stillHeld, recent.Full, cancellationToken);
 
         string[] named = [.. stillHeld, .. kept.Where(k => stillHeld.Contains(k.Id)).Select(k => k.SourceId)];
         var found = FoundUpstream(source, named, recent);
@@ -1204,6 +1204,12 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         ///     (<see cref="FoundUpstream{T}"/>).
         /// </summary>
         public required List<ProcessableDocumentBase> Found { get; init; }
+
+        /// <summary>
+        ///     Each a find, at any date, of a list of ids by a field other than <c>_id</c>, for
+        ///     <see cref="FindMovedAsync"/>. None of these fields is indexed, so only a collection small enough has them.
+        /// </summary>
+        public IReadOnlyList<Func<string[], string>> ClientKeyFinds { get; init; } = [];
     }
 
     /// <summary>Adds what a lookup served to <paramref name="found"/>.</summary>
@@ -1234,6 +1240,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             FindOnceAsync<Treatment>)
         {
             Found = found,
+            ClientKeyFinds = [ids => FindAny("id", [.. ids.SelectMany(LegacyIdCase.UpstreamForms)]), FindIdentifiers],
         };
     }
 
@@ -1387,6 +1394,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     ///     <see cref="KeptDoseLookupsPerSync"/> and not towards the limits on missing records.
     /// </param>
     /// <param name="held">Takes the ids a lookup did not find gone, also when a later lookup fails.</param>
+    /// <param name="full">Whether this is the full reconcile (<see cref="RecentRecords{T}.Full"/>).</param>
+    /// <param name="cancellationToken">Cancels the lookups.</param>
     /// <returns>The ids confirmed gone, whose rows are deleted.</returns>
     private async Task<IReadOnlySet<string>> DeleteGoneUpstreamAsync(
         GoneUpstream gone,
@@ -1395,6 +1404,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         IReadOnlySet<string> unreadable,
         IReadOnlyList<KeptDose> kept,
         ISet<string> held,
+        bool full,
         CancellationToken cancellationToken)
     {
         var none = new HashSet<string>();
@@ -1422,7 +1432,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             _logger.LogWarning(
                 "[{ConnectorSource}] {Missing} of {Stored} stored {Collection} since {Since:u} are missing from the source; deleting none",
                 ConnectorSource, candidates.Count, judged, gone.Collection, windowStart);
-            await FindMovedAsync(gone, candidates, held, cancellationToken);
+            await FindMovedAsync(gone, candidates, held, full, cancellationToken);
             return none;
         }
 

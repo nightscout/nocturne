@@ -8,7 +8,7 @@ namespace Nocturne.Connectors.Nightscout.Services;
 
 public partial class NightscoutConnectorServiceBase<TConfig>
 {
-    /// <summary>The most documents a find of one treatment by an id asks for: the copies one id can have.</summary>
+    /// <summary>The documents a find by an id first asks for: more copies than an id nearly always has.</summary>
     private const int CopiesPerId = 10;
 
     /// <summary>
@@ -142,11 +142,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                     var holding = Holding.None;
                     foreach (var find in lists)
                     {
-                        holding = Stronger(holding, HoldingOf(
-                            await FetchDocumentsAsync<Treatment>(
-                                BuildCreatedAtUrl("treatments", DateTime.UnixEpoch, null, CopiesPerId) + find,
-                                "FindStoredRecord", limited, maxAttempts: 1),
-                            record));
+                        holding = Stronger(holding, await FindHoldingAsync(record, find, limited));
                         if (holding is Holding.Held)
                             return true;
                     }
@@ -165,6 +161,27 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         }
 
         return false;
+    }
+
+    /// <summary>
+    ///     What the source serves of the record by <paramref name="find"/>. A meal of many boluses can be in more
+    ///     documents than <see cref="CopiesPerId"/>, so a full answer that lacks the record is asked for whole. One that
+    ///     is full again can still have left it out, and counts as held.
+    /// </summary>
+    private async Task<Holding> FindHoldingAsync(StoredRecord record, string find, CancellationToken cancellationToken)
+    {
+        var holding = Holding.None;
+        foreach (var count in new[] { CopiesPerId, _currentConfig.MaxCount })
+        {
+            var served = await FetchDocumentsAsync<Treatment>(
+                BuildCreatedAtUrl("treatments", DateTime.UnixEpoch, null, count) + find,
+                "FindStoredRecord", cancellationToken, maxAttempts: 1);
+            holding = HoldingOf(served, record);
+            if (holding is not Holding.Gone || served.Count < count)
+                return holding;
+        }
+
+        return Holding.Held;
     }
 
     /// <summary>
