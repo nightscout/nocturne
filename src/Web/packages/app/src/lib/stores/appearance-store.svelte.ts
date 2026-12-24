@@ -134,7 +134,7 @@ const PREFERENCES_CONTEXT_KEY = "nocturne:app:display-preferences";
 export interface RequestPreferences {
   layers: UserDisplayPreferences[];
   language?: SupportedLocale;
-  regionEnergyUnits?: readonly RegionEnergyUnit[] | null;
+  regionEnergyUnits: readonly RegionEnergyUnit[] | null;
 }
 
 /**
