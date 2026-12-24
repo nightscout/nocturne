@@ -1768,6 +1768,8 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         await run.CheckAsync(run.Process(), Enabled(rule), CancellationToken.None);
         await run.CheckAsync(run.Process(), Enabled(rule), CancellationToken.None);
         VerifySent(Times.Never());
+        (await run.ExcursionsAsync()).Should().ContainSingle()
+            .Which.OpenedOwedAt.Should().NotBeNull("a send that dies after its first channel is then finished by the next run");
 
         run.Dnd = new HashSet<DndScope>();
         await run.CheckAsync(run.Process(), Enabled(rule), CancellationToken.None);
@@ -1775,6 +1777,25 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
 
         VerifySent(Times.Once());
         (await run.InstancesAsync()).Should().ContainSingle();
+        (await run.ExcursionsAsync()).Should().ContainSingle().Which.OpenedOwedAt.Should().BeNull();
+    }
+
+    [NativeFact]
+    public async Task A_failed_read_of_one_state_leaves_the_notice_of_the_other()
+    {
+        var run = await SeedAsync();
+        run.Overrun(StateSpanCategory.Exercise);
+        run.Overrun(StateSpanCategory.PumpConnectivity);
+        var rule = run.Reading(Joined("or", State("Exercise", active: true), State("PumpConnectivity", active: true)));
+        await run.CheckAsync(run.Process(), Enabled(rule), CancellationToken.None);
+
+        run.States.Setup(s => s.IsOverrunAtAsync(StateSpanCategory.PumpConnectivity, null, Now, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Microsoft.EntityFrameworkCore.Storage.RetryLimitExceededException());
+        await run.CheckAsync(run.Process(), Enabled(rule), CancellationToken.None);
+
+        run.VerifySentOpenState(Times.Exactly(2));
+        run.VerifySentOpenState(Times.Never(), AlertRuleSeverity.Info);
+        (await run.StandingAsync()).Should().HaveCount(2);
     }
 
     [NativeFact]

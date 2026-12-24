@@ -84,7 +84,7 @@ function partToChangeSentence(part: RulePart): string {
     case "conditions":
       return "You cannot save this rule until you change its conditions, because the conditions on this page are possibly not the stored conditions.";
     case "threshold":
-      return "You cannot save this rule until each glucose threshold is 40 mg/dL or more.";
+      return "You cannot save this rule until you correct each glucose threshold that is missing or too low.";
     case "auto_resolve":
       return "You cannot save this rule until you change its auto-resolve conditions, because the conditions on this page are possibly not the stored conditions.";
     case "snooze":

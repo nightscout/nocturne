@@ -576,7 +576,7 @@ describe("alert rule editor", () => {
       await expect
         .element(blocked())
         .toMatchTextContent(
-          "You cannot save this rule until each glucose threshold is 40 mg/dL or more."
+          "You cannot save this rule until you correct each glucose threshold that is missing or too low."
         );
 
       await value().fill("70");

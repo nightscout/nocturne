@@ -473,8 +473,8 @@ internal sealed class UnevaluableRuleNotice(
     /// <summary>
     /// Sends <see cref="AlertPayloadKind.OpenState"/> for each rule in <paramref name="rules"/> and category it
     /// reads a state of that is past its longest run, and resolves the <paramref name="standing"/> notice of each
-    /// that no longer does. A category whose states cannot be read, and a rule whose trees cannot,
-    /// keep their notices until the next run.
+    /// that no longer does. A rule whose trees, or any state it reads, cannot be read keeps its notices until the
+    /// next run: whether it can alert depends on all of them.
     /// </summary>
     private async Task CheckOpenStatesAsync(
         IReadOnlyList<AlertRuleSnapshot> rules,
@@ -507,12 +507,10 @@ internal sealed class UnevaluableRuleNotice(
 
         foreach (var (rule, keys) in reads)
         {
-            if (keys is null)
+            if (keys is null || keys.Any(key => unread.Contains(key.Category)))
                 continue;
             foreach (var category in Enum.GetValues<StateSpanCategory>().Where(c => StateSpanLongestRun.Of(c) is not null))
             {
-                if (unread.Contains(category))
-                    continue;
                 var unknown = overrun.Where(key => key.Category == category && keys.Contains(key)).ToHashSet();
                 var state = new AlertOpenState(category, unknown.Count > 0 && RuleOpenStates.Silence(rule, overrun));
                 var version = OpenStateVersion(state);
