@@ -135,7 +135,8 @@ public partial class NocturneRemoteConnectorService
             if (active.SetEquals(ResolveActiveTypes(new SyncRequest(), config)))
             {
                 await CompareWindowAsync(crawled, active, publisher, config, result, now, ct);
-                if (!BackfillBudgetSpent && await ResumeStampAsync(HeldMonthKey, ct) is null)
+                if (!BackfillBudgetSpent
+                    && await ResumeStampAsync(HeldMonthKey, ct) is null && await ResumeStampAsync(HeldRecentKey, ct) is null)
                     await CompareHistoryAsync(crawled, active, publisher, config, result, now, ct);
             }
         }
@@ -164,8 +165,8 @@ public partial class NocturneRemoteConnectorService
     /// <remarks>
     ///     The hourly stamp is written before the comparison, so a remote that fails each one is asked once an hour. The
     ///     daily one is written after it. While the month lacks too many records the hourly comparison deletes nothing:
-    ///     what it finds missing is a part of them. A month that did not compare every type ends that only after
-    ///     <see cref="HoldPatience"/>, since the one left out can be the one that lacks them.
+    ///     what it finds missing is a part of them. A comparison that left out a type neither deletes nor ends a hold
+    ///     before <see cref="HoldPatience"/>, since that type can be the one that lacks them.
     /// </remarks>
     private async Task CompareWindowAsync(
         IReadOnlyCollection<CrawledType> crawled, IReadOnlySet<SyncDataType> active, IConnectorPublisher publisher,
@@ -184,18 +185,20 @@ public partial class NocturneRemoteConnectorService
         if (types.Count == 0)
             return;
 
-        var heldBefore = await ResumeStampAsync(HeldMonthKey, ct);
-        if (!month && heldBefore is not null)
+        var monthHeld = await ResumeStampAsync(HeldMonthKey, ct);
+        var recentHeld = await ResumeStampAsync(HeldRecentKey, ct);
+        var whole = types.Count == compared.Count
+            && Compared.Where(active.Contains).All(type => crawled.Any(done => done.Type == type));
+        if ((!month && monthHeld is not null)
+            || (!whole && (now - monthHeld < HoldPatience || now - recentHeld < HoldPatience)))
         {
             await SettleAsync(types, limit: 0, ct);
+            if (month)
+                await SetResumeStampAsync(ComparedMonthKey, now, ct);
             return;
         }
 
         DateTime? held = await SettleAsync(types, MaxDeletes, ct) is null ? now : null;
-        var whole = types.Count == compared.Count
-            && Compared.Where(active.Contains).All(type => crawled.Any(done => done.Type == type));
-        if (month && !whole && now - heldBefore < HoldPatience)
-            held ??= heldBefore;
         await SetResumeStampsAsync(
             month
                 ? new Dictionary<string, DateTime?> { [ComparedMonthKey] = now, [HeldMonthKey] = held, [HeldRecentKey] = null }

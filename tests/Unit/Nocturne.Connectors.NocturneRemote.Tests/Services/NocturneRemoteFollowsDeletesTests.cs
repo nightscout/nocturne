@@ -560,12 +560,39 @@ public class NocturneRemoteFollowsDeletesTests
 
         await mirror.SyncAsync(SyncDataType.Boluses);
         mirror.IsHeld("DeletesHeldMonth").Should().BeTrue();
+        mirror.Deleted.Should().BeEmpty();
 
         if (answersLater)
             mirror.Remote.FailingLists.Clear();
         mirror.Time.Advance(TimeSpan.FromDays(answersLater ? 1 : 7));
         await mirror.SyncAsync(SyncDataType.Boluses);
         mirror.IsHeld("DeletesHeldMonth").Should().BeFalse();
+        mirror.Deleted.Should().Equal(gone);
+    }
+
+    /// <summary>The hours that hold may see only the types that lack few. The history waits with them.</summary>
+    [Fact]
+    public async Task AnHourThatDidNotCompareEveryType_EndsNoHold()
+    {
+        var mirror = new Mirror(Boluses) { AlsoOn = [SyncDataType.Notes] };
+        mirror.Both(Now.AddDays(-29));
+        var gone = mirror.OnlyHere(Now.AddDays(-1));
+        mirror.Both(Now.AddHours(-2));
+        mirror.Holds("DeletesHeldRecent");
+        mirror.Holds("ComparedMonth");
+        mirror.Remote.FailingLists.Add(NocturneRemoteConstants.Notes);
+
+        for (var i = 0; i < 3; i++)
+        {
+            (await mirror.SyncAsync(SyncDataType.Boluses)).Success.Should().BeFalse();
+            mirror.Time.Advance(TimeSpan.FromHours(1));
+        }
+
+        mirror.Deleted.Should().BeEmpty();
+        mirror.IsHeld("DeletesHeldRecent").Should().BeTrue();
+
+        mirror.Remote.FailingLists.Clear();
+        (await mirror.SyncAsync(SyncDataType.Boluses)).Success.Should().BeTrue();
         mirror.Deleted.Should().Equal(gone);
     }
 
