@@ -433,6 +433,32 @@ public class AlertAcknowledgementServiceTests
             Times.Once);
     }
 
+    /// <summary>A device test fire is resolved as it is made.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Acknowledging_LeavesTheStatusOfAResolvedInstance(bool all)
+    {
+        var (excursionId, instanceId) = await SeedActiveExcursionAsync(
+            endedAt: DateTime.UtcNow.Add(AlertDeliveryService.DeviceActionTestFireWindow), isTest: true);
+        await using (var seed = NewUnfilteredContext())
+        {
+            var instance = await seed.AlertInstances.IgnoreQueryFilters().SingleAsync(i => i.Id == instanceId);
+            (instance.Status, instance.ResolvedAt) = ("test", DateTime.UtcNow);
+            await seed.SaveChangesAsync();
+        }
+
+        if (all)
+            await _service.AcknowledgeAllAsync(_tenantId, "user:alice", CancellationToken.None);
+        else
+            await _service.AcknowledgeExcursionAsync(
+                _tenantId, excursionId, "user:alice", AlertAcknowledgementAuthority.System, broadcast: true, CancellationToken.None);
+
+        await using var db = NewUnfilteredContext();
+        (await db.AlertExcursions.IgnoreQueryFilters().SingleAsync()).AcknowledgedAt.Should().NotBeNull();
+        (await db.AlertInstances.IgnoreQueryFilters().SingleAsync()).Status.Should().Be("test");
+    }
+
     [Fact]
     public async Task AcknowledgeExcursion_NotFound_NoOp()
     {

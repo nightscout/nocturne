@@ -105,6 +105,7 @@ public class AlertSnoozeServiceTests
         bool inHysteresis = false,
         bool ended = false,
         string? renotify = null,
+        int renotifyCount = 0,
         bool isTest = false)
     {
         await using var db = await _factory.CreateDbContextAsync();
@@ -139,6 +140,7 @@ public class AlertSnoozeServiceTests
             ResolvedAt = ended ? Now.AddMinutes(-1) : null,
             SnoozedUntil = snoozedUntil ?? (lapsed ? Lapsed : null),
             SnoozeCount = snoozeCount,
+            RenotifyCount = renotifyCount,
             IsTest = isTest,
         };
         db.AlertRules.Add(rule);
@@ -296,6 +298,18 @@ public class AlertSnoozeServiceTests
         outcome.Result.Should().Be(SnoozeResult.NotFound);
     }
 
+    [Fact]
+    public async Task Snoozing_several_instances_snoozes_none_when_one_is_unknown()
+    {
+        var seeded = await SeedAsync();
+
+        (await CreateService().SnoozeTogetherAsync(
+                [seeded.InstanceId, Guid.NewGuid()], 30, actingFor: null, at: null, CancellationToken.None))
+            .Result.Should().Be(SnoozeResult.NotFound);
+
+        (await InstanceAsync(seeded.InstanceId)).SnoozedUntil.Should().BeNull();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -411,6 +425,23 @@ public class AlertSnoozeServiceTests
 
         _repository.Verify(r => r.EndLapsedSnoozeAsync(
             seeded.InstanceId, Lapsed, It.IsAny<DateTime?>(), Now, 0, Now, It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>A snooze is attention, so it neither advances the escalation nor starts it again.</summary>
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(2, 1)]
+    [InlineData(5, 3)]
+    public async Task Resume_sends_an_alert_that_had_escalated_at_the_level_it_had_reached(int repeats, int level)
+    {
+        var seeded = await SeedAsync(
+            lapsed: true, renotifyCount: repeats,
+            renotify: """{"interval_minutes":10,"steps":[{"after":2,"level":1},{"after":4,"level":3}]}""");
+
+        (await CreateService().ResumeAsync(seeded.InstanceId, CancellationToken.None)).Should().BeTrue();
+
+        _repository.Verify(r => r.EndLapsedSnoozeAsync(
+            seeded.InstanceId, Lapsed, It.IsAny<DateTime?>(), Now, level, Now, It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

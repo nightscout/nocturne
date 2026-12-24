@@ -419,6 +419,24 @@ describe("ack_alert action", () => {
     expect(postedText(post)).not.toContain("Sam Tester");
   });
 
+  it("credits the name the API recorded for a new acknowledgement", async () => {
+    const ctx = createContext([HOME, WORK]);
+    const { event, post } = createActionEvent(cardValue(WORK_TENANT, EXCURSION));
+    await runWithContext(ctx.context, async () => {
+      ctx.scopedApiFactory("work-clinic");
+      ctx.alertsBySlug.get("work-clinic")!.acknowledgeAsLinkedMember.mockResolvedValue({
+        outcome: "acknowledged",
+        acknowledgedBy: "Alex Owner",
+      });
+      await handler(event);
+    });
+
+    expect(cardTitle(post.mock.calls[0]?.[0])).toBe("Alert acknowledged");
+    expect(postedText(post)).toContain(
+      "Acknowledged for everyone by Alex Owner. Any other active alerts are untouched."
+    );
+  });
+
   it("says an alert that already ended had nothing to acknowledge", async () => {
     const ctx = createContext([HOME, WORK]);
     const { event, post } = createActionEvent(cardValue(WORK_TENANT, EXCURSION));

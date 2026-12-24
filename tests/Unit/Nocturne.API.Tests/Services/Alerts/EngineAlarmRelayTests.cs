@@ -258,6 +258,18 @@ public class EngineAlarmRelayTests
     }
 
     [Fact]
+    public async Task A_new_subscriber_reads_glucose_in_the_tenants_units()
+    {
+        _tenant.Units("mmol");
+        await _tenant.SeedAsync();
+        _tenant.LatestReading(mgdl: 54);
+
+        var alarm = await _tenant.Relay().HighestAlarmingAsync(CancellationToken.None);
+
+        alarm!.Notify.Message.Should().Be("BG Now: 3.0 mmol/L");
+    }
+
+    [Fact]
     public async Task A_rule_holding_a_severity_no_member_has_sounds_and_ranks_as_critical()
     {
         await _tenant.SeedAsync(AlertRuleSeverity.Critical, "Urgent low", triggeredAt: AlarmTestTenant.Now.AddMinutes(-40));

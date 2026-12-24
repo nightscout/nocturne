@@ -72,12 +72,14 @@ public class ChatBotProviderTests
             logger);
     }
 
-    [Fact]
-    public async Task SendAsync_PostsToCorrectUrl()
+    [Theory]
+    [InlineData("https://web.example.com")]
+    [InlineData("https://web.example.com/")]
+    public async Task SendAsync_PostsToCorrectUrl(string webUrl)
     {
         // Arrange
         var handler = new MockHttpMessageHandler(HttpStatusCode.OK);
-        var provider = CreateProvider(handler, "https://web.example.com");
+        var provider = CreateProvider(handler, webUrl);
 
         // Act
         await provider.SendAsync(Guid.NewGuid(), ChannelType.DiscordDm, "user-1", CreateTestPayload(), ChatAlertRecipient.Unknown, CancellationToken.None);
