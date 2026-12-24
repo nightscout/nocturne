@@ -112,7 +112,11 @@ public class NotificationV2ServiceTests
     private Task<NotificationV2Response> RaiseAsync(int level, string? group = "default", bool announcement = false, bool clear = false) =>
         _service.ProcessNotificationAsync(new NotificationBase
         {
-            Title = "Alarm", Level = level, Group = group!, IsAnnouncement = announcement, Clear = clear,
+            Title = "Alarm",
+            Level = level,
+            Group = group!,
+            IsAnnouncement = announcement,
+            Clear = clear,
         });
 
     private Task AckAsync(int level, string group = "default") =>

@@ -474,9 +474,9 @@ acknowledged, and optionally for how long.
 - **Use "delivered" for a backup:** "firing" is also true for an alert that
   Do not disturb silenced. A rule "low, unless Low is firing" then stays quiet, and
   nobody hears either alert. Use "unless Low is delivered" instead. "Delivered" means
-  that the alert is firing and that at least one service outside the app, such as a
-  chat message, an email or a webhook, accepted it. A notice in the app alone does not
-  count, and neither does an action on a device.
+  that the alert is firing and that at least one channel outside the app accepted it: a
+  chat message, an email, a webhook or Home Assistant. A notice in the app alone does
+  not count, and neither does an action on a device.
 - **Good to know:** "unacknowledged" means firing and not yet acknowledged.
   Snoozing an alert does not acknowledge it, so a snoozed alert still counts as
   unacknowledged. If a long gap in the data ends an acknowledgement, the time

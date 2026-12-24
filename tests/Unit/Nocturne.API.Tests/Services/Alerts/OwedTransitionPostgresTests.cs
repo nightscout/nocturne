@@ -354,7 +354,11 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
             var own = Channels.Select(c => c with { Id = Guid.CreateVersion7(), AlertRuleId = higher }).ToList();
             db.AlertRuleChannels.AddRange(own.Select(c => new AlertRuleChannelEntity
             {
-                Id = c.Id, TenantId = Id, AlertRuleId = higher, ChannelType = c.ChannelType, Destination = c.Destination,
+                Id = c.Id,
+                TenantId = Id,
+                AlertRuleId = higher,
+                ChannelType = c.ChannelType,
+                Destination = c.Destination,
                 SortOrder = c.SortOrder,
             }));
             ChannelsOf[higher] = own;
@@ -887,15 +891,25 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         {
             db.AlertRules.Add(new AlertRuleEntity
             {
-                Id = backup.Id, TenantId = tenant.Id, Name = backup.Name, ConditionType = backup.ConditionType,
-                ConditionParams = backup.ConditionParams, Severity = backup.Severity, ScopeClass = RuleScopeClass.Low,
-                IsEnabled = true, CreatedAt = Opened, UpdatedAt = Opened,
+                Id = backup.Id,
+                TenantId = tenant.Id,
+                Name = backup.Name,
+                ConditionType = backup.ConditionType,
+                ConditionParams = backup.ConditionParams,
+                Severity = backup.Severity,
+                ScopeClass = RuleScopeClass.Low,
+                IsEnabled = true,
+                CreatedAt = Opened,
+                UpdatedAt = Opened,
             });
             await db.SaveChangesAsync();
         }
         var context = new SensorContext
         {
-            LatestValue = 52, LatestTimestamp = Opened, LastReadingAt = Opened, TrendRate = null,
+            LatestValue = 52,
+            LatestTimestamp = Opened,
+            LastReadingAt = Opened,
+            TrendRate = null,
             ActiveAlerts = await tenant.Repository().GetActiveAlertSnapshotsAsync(CancellationToken.None),
         };
 
