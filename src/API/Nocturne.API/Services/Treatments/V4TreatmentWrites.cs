@@ -193,11 +193,19 @@ internal sealed class V4TreatmentWrites(
         var unsure = new List<Row>();
         foreach (var part in parts)
         {
+            bool IsJoined(Row r) =>
+                r.Key != part.Key && !changes.Created.ContainsKey(r.Id) && (r.Model == typeof(CarbIntake) || IsExtended(r));
+
+            // Without a dose that stays, the rows are hidden copies of the one served, and there is nothing to part them from.
+            if (!part.Rows.Any(r => (r.Model == typeof(Bolus) || r.Model == typeof(CarbIntake)) && !IsJoined(r)))
+            {
+                result.Add(part);
+                continue;
+            }
+
             var kept = part;
             var apart = new List<Part>();
-            foreach (var joined in part.Rows
-                .Where(r => r.Key != part.Key && !changes.Created.ContainsKey(r.Id) && (r.Model == typeof(CarbIntake) || IsExtended(r)))
-                .GroupBy(r => r.Key, StringComparer.Ordinal))
+            foreach (var joined in part.Rows.Where(IsJoined).GroupBy(r => r.Key, StringComparer.Ordinal))
             {
                 Row[] rows = [.. joined];
                 var shared = parts.Any(other => other != part && other.Key == joined.Key)
