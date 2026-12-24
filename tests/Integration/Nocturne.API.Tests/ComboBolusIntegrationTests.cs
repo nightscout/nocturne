@@ -4,8 +4,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
-using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Xunit;
@@ -415,11 +416,12 @@ public class ComboBolusIntegrationTests(ApiIntegrationTestFixture fixture, ITest
     {
         var document = JsonSerializer.Deserialize<Treatment>(With(sent, "_id", Id))!;
         document.DataSource = "nightscout-connector";
-        await WithTenantScopeAsync(async services =>
+        (await WithTenantScopeAsync(async services =>
         {
-            using var pull = Nocturne.Core.Contracts.Events.NightscoutPull.Begin();
-            return await services.GetRequiredService<ITreatmentDecomposer>().DecomposeBatchAsync([document], WriteOrigin.Backfill);
-        });
+            using var pull = NightscoutPull.Begin();
+            return await services.GetRequiredService<IConnectorPublisher>().Treatments
+                .PublishTreatmentsAsync([document], document.DataSource, WriteOrigin.Backfill);
+        })).Should().BeTrue();
 
         BeTheUpload((await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Subject, sent);
         var part = (await V4Async("insulin/temp-basals")).Should().ContainSingle().Subject;

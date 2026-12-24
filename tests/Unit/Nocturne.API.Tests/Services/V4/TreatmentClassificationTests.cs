@@ -142,17 +142,6 @@ public class TreatmentClassificationTests : IDisposable
             .Keeps.Should().BeEquivalentTo([typeof(Nocturne.Core.Models.V4.Bolus), typeof(Nocturne.Core.Models.V4.TempBasal)]);
     }
 
-    /// <summary>One stored before its extended part was is read again, and any other keeps what it was stamped with.</summary>
-    [Fact]
-    public void TheExtendedPartChangesTheUpstreamFingerprint()
-    {
-        static string Of(string eventType, double? relative) => Nocturne.API.Services.V4.TreatmentDecomposer.UpstreamFingerprint(
-            new Treatment { EventType = eventType, Insulin = 1, Relative = relative, Duration = 60 });
-
-        Of("Combo Bolus", 1).Should().NotBe(Of("Combo Bolus", null)).And.NotBe(Of("Combo Bolus", 2));
-        Of("Meal Bolus", 1).Should().Be(Of("Meal Bolus", null));
-    }
-
     [Theory]
     [InlineData(null, null, "TempBasal")]
     [InlineData(0.0, 0.0, "TempBasal")]

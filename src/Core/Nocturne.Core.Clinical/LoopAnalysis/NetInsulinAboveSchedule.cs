@@ -68,7 +68,7 @@ public readonly record struct BasalPiece(
 
     /// <summary>
     /// The part of <see cref="Delivered"/> that is bolus insulin, U/h, by the rule of <see cref="DeliveredPieceSplit"/>:
-    /// what an extended bolus gave above the schedule, and none where no schedule is known.
+    /// its own rate where that is known, else what an extended bolus gave above the schedule, and none where no schedule is known.
     /// </summary>
     public double Bolus => Origin != NetInsulinOrigin.ManualBolus || Delivered is not { } delivered ? 0
         : ExtendedBolusRate is { } own ? Math.Min(own, delivered)
@@ -266,6 +266,8 @@ public sealed class NetInsulinAboveSchedule
         foreach (var tb in clipped)
         {
             tb.OriginEvidence = TempBasalOriginProvenance.EvidenceOf(tb);
+            if (tb.Beside is { Temp: var beside })
+                beside.OriginEvidence = TempBasalOriginProvenance.EvidenceOf(beside);
             recorded.Add(new MillsInterval(tb.StartMills, tb.EndMills!.Value));
             if (tb.DeliveredRate() is null)
                 unknown.Add(new MillsInterval(tb.StartMills, tb.EndMills!.Value));
