@@ -342,32 +342,34 @@
           {/if}
         </div>
       </div>
-      <div class="flex shrink-0 items-center gap-2 print:hidden">
-        <span class="text-sm text-muted-foreground">Status:</span>
-        <Select
-          type="single"
-          value={statusFilter}
-          onValueChange={(value) => {
-            statusFilter = value;
-            activeSuggestion = null;
-            selectedSuggestions = new Set();
-            suggestionDetail = null;
-            lastClickedIndex = -1;
-          }}
-        >
-          <SelectTrigger class="w-32">
-            {statusFilter === "all"
-              ? "All"
-              : statusFilter.charAt(0).toUpperCase() + statusFilter.slice(1)}
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All</SelectItem>
-            <SelectItem value="pending">Pending</SelectItem>
-            <SelectItem value="accepted">Accepted</SelectItem>
-            <SelectItem value="dismissed">Dismissed</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
+      {#if !page.data.isShareHost}
+        <div class="flex shrink-0 items-center gap-2 print:hidden">
+          <span class="text-sm text-muted-foreground">Status:</span>
+          <Select
+            type="single"
+            value={statusFilter}
+            onValueChange={(value) => {
+              statusFilter = value;
+              activeSuggestion = null;
+              selectedSuggestions = new Set();
+              suggestionDetail = null;
+              lastClickedIndex = -1;
+            }}
+          >
+            <SelectTrigger class="w-32">
+              {statusFilter === "all"
+                ? "All"
+                : statusFilter.charAt(0).toUpperCase() + statusFilter.slice(1)}
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All</SelectItem>
+              <SelectItem value="pending">Pending</SelectItem>
+              <SelectItem value="accepted">Accepted</SelectItem>
+              <SelectItem value="dismissed">Dismissed</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      {/if}
     </div>
 
     {#if page.data.isShareHost}

@@ -83,7 +83,7 @@ describe("visibleReportCategories", () => {
       anonymous: true,
     });
 
-    expect(visible).toEqual(["/reports/year-overview", "/reports/readings"]);
+    expect(visible).toEqual(["/reports/readings"]);
   });
 
   it("still withholds member-only reports from a share holding their scopes", () => {
@@ -326,6 +326,7 @@ describe("withheldFromReport", () => {
     ["comparison", [], ["glucose.read", "treatments.read"]],
     ["year-overview", [], ["glucose.read", "treatments.read"]],
     ["battery", ["glucose.read"], ["devices.read"]],
+    ["sleep", ["sleep.read"], ["glucose.read"]],
     ["data-quality/sensor-integrity", ["treatments.read"], ["glucose.read"]],
   ])("withholds all of %s from a share of %j", (report, shared, scopes) => {
     expect(of(report, ...shared)).toEqual({ scopes, whole: true });

@@ -34,7 +34,9 @@ describe("data quality page", () => {
 
     await expect.element(page.getByRole("link", { name: "Signal integrity" })).toBeVisible();
     await expect.element(erroneousReadings()).not.toBeInTheDocument();
-    await expect.element(page.getByText("Not available with your access")).toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: "Compression lows" }))
+      .toMatchTextContent(/Not available with your access/);
     await expect
       .element(page.getByText(/Pending review|0 events|Run detection/))
       .not.toBeInTheDocument();

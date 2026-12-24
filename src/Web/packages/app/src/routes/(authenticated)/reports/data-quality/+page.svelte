@@ -105,6 +105,9 @@
           { label: "Dismissed", value: String(dismissedCount) },
         ]}
       />
+    {:else}
+      <!-- The list below says it on screen, and is not printed. -->
+      <p class="hidden text-sm print:block">{notAvailableText()}</p>
     {/if}
 
     <section class="print:hidden" aria-labelledby="data-quality-categories">

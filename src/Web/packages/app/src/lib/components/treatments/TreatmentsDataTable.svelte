@@ -330,16 +330,20 @@
     },
   ];
 
+  // The table memoizes on this array's identity, so it is made once per change of the handlers.
+  const offeredColumns = $derived(
+    columns.filter(
+      (column) => (onBulkDelete || column.id !== "select") && (onDelete || column.id !== "actions")
+    )
+  );
+
   // Create the table
   const table = createSvelteTable({
     get data() {
       return rows;
     },
     get columns() {
-      return columns.filter(
-        (column) =>
-          (onBulkDelete || column.id !== "select") && (onDelete || column.id !== "actions")
-      );
+      return offeredColumns;
     },
     getRowId: (row) => row.data.id ?? "",
     getCoreRowModel: getCoreRowModel(),
