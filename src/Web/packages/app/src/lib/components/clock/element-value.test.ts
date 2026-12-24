@@ -184,6 +184,13 @@ describe("renderClockElementValue", () => {
     ).toBe(text);
   });
 
+  it.each([
+    ["insulin on board", "iob", { iob: 0 }, "0U"],
+    ["basal rate", "basal", { basal: { rate: 0 } }, "0 U/h"],
+  ])("renders a known %s of 0 as 0, not as unknown", (_name, type, data, text) => {
+    expect(render(el({ type }), mgdl12, glucose, data)).toBe(text);
+  });
+
   it("renders a forecast in the face's units, at the minutes ahead the element names", () => {
     expect(render(el({ type: "forecast", minutesAhead: 30 }), mgdl12, glucose, faceData)).toBe(
       "150 mg/dL"

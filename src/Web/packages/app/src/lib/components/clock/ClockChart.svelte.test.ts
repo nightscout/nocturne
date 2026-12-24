@@ -17,6 +17,7 @@ const shell = vi.hoisted(() => ({
   props: undefined as undefined | ShellProps,
   glucoseTrack: undefined as undefined | { lineColorMode: string; lineColor: string },
   predictionTracks: 0,
+  doseTracks: 0,
 }));
 
 vi.mock("#lib/components/dashboard/glucose-chart/GlucoseChartShell.svelte", () => ({
@@ -29,7 +30,9 @@ vi.mock("@nocturne/charts", async (original) => ({
   ...(await original<object>()),
   BasalTrack: () => {},
   ThresholdRules: () => {},
-  IobCobTrack: () => {},
+  IobCobTrack: () => {
+    shell.doseTracks++;
+  },
   DeviceEventMarkers: () => {},
   TrackerMarkers: () => {},
   GlucoseTrack: (_anchor: unknown, props: { lineColorMode: string; lineColor: string }) => {
@@ -89,6 +92,7 @@ describe("ClockChart", () => {
     shell.props = undefined;
     shell.glucoseTrack = undefined;
     shell.predictionTracks = 0;
+    shell.doseTracks = 0;
     predictionMinutes.current = 30;
     predictionDisplayMode.current = "cone";
     chartLineColorMode.current = "continuous";
@@ -194,6 +198,22 @@ describe("ClockChart", () => {
       expect(shell.glucoseTrack!.lineColorMode).toBe("threshold");
       expect(shell.props!.predictions.displayMode).toBe("lines");
     });
+  });
+
+  it.each([
+    ["only boluses on", { showBolus: true }, 1],
+    ["only carbs on", { showCarbs: true }, 1],
+    ["none of boluses, carbs, IOB and COB on", {}, 0],
+  ])("draws the track that holds the doses %s", async (_name, on, tracks) => {
+    await renderWith({
+      showBolus: false,
+      showCarbs: false,
+      showIob: false,
+      showCob: false,
+      ...on,
+    });
+
+    expect(shell.doseTracks).toBe(tracks);
   });
 
   it("moves the window's end on to each new minute, checking every thirty seconds", async () => {

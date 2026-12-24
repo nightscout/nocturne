@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page as browserPage, userEvent } from "vitest/browser";
 import { page } from "$app/state";
@@ -6,7 +6,7 @@ import { createQueryResource, remoteQuery } from "#lib/test-stubs/remote-resourc
 
 const navigation = vi.hoisted(() => ({ goto: vi.fn(async () => {}) }));
 const face = vi.hoisted(() => ({ settings: {} as Record<string, unknown> }));
-const store = vi.hoisted(() => ({ alerts: [] as unknown[], missing: false }));
+const store = $state({ alerts: [] as unknown[], missing: false });
 const audio = vi.hoisted(() => ({
   unlockAlarmAudio: vi.fn(async () => true),
   startAlarmSound: vi.fn((id: string | null, _options?: unknown) => ({
@@ -48,7 +48,6 @@ vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
   };
 });
 vi.mock("#lib/components/clock/ClockFaceRenderer.svelte", () => ({ default: () => {} }));
-vi.mock("#lib/components/clock/ClockAlertBand.svelte", () => ({ default: () => {} }));
 const remote = vi.hoisted(() => ({ getById: vi.fn() }));
 vi.mock("#lib/api/generated/clockFaces.generated.remote.js", () => remote);
 
@@ -94,6 +93,10 @@ describe("clock face view", () => {
     page.url = new URL("http://localhost/clock/11111111-1111-1111-1111-111111111111");
     audio.startAlarmSound.mockClear();
     localStorage.removeItem("nocturne:clock-sound-on");
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   const tap = (target: Element) => {
@@ -197,6 +200,45 @@ describe("clock face view", () => {
         expect.objectContaining({ urgency: AlarmUrgency.Urgent })
       )
     );
+  });
+
+  it("stops the sound when the last alarm clears", async () => {
+    page.data.effectivePermissions = ["glucose.read"];
+    face.settings = { showAlerts: true };
+    store.alerts = [{ id: "a", ruleName: "Low", sounding: true, sound: "urgent" }];
+    const stop = vi.fn();
+    const playback = (done: Promise<void>, stopped = () => {}) => ({
+      done,
+      stop: stopped,
+      stopUpTo: () => {},
+    });
+    audio.startAlarmSound
+      .mockReturnValueOnce(playback(Promise.resolve()))
+      .mockReturnValueOnce(playback(new Promise(() => {}), stop));
+    await render(ClockFaceView);
+    await browserPage.getByRole("button", { name: /Sound on this screen/ }).click();
+    await vi.waitFor(() => expect(audio.startAlarmSound).toHaveBeenCalledTimes(2));
+    expect(stop).not.toHaveBeenCalled();
+
+    store.alerts = [];
+
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce());
+  });
+
+  it("counts up an alarm's age while the polls bring the same alarm", async () => {
+    page.data.effectivePermissions = ["glucose.read"];
+    face.settings = { showAlerts: true };
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.setSystemTime(new Date("2026-11-30T10:02:00Z"));
+    store.alerts = [
+      { id: "a", ruleName: "Low", severity: "critical", startedAt: "2026-11-30T10:00:00Z" },
+    ];
+    await render(ClockFaceView);
+    await expect.element(browserPage.getByText("2m ago", { exact: true })).toBeVisible();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    await expect.element(browserPage.getByText("3m ago", { exact: true })).toBeVisible();
   });
 
   it("says the clock cannot be found, in place of the face, and lets the screen sleep", async () => {
