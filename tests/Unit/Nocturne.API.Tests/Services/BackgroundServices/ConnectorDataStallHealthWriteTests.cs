@@ -1,3 +1,4 @@
+using Nocturne.Tests.Shared.Connectors;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -151,6 +152,7 @@ public class ConnectorDataStallHealthWriteTests
         await using var services = new ServiceCollection()
             .AddSingleton<IConnectorTokenCache>(new ConnectorTokenCache(TimeProvider.System))
             .AddSingleton(configurations.Object)
+            .AddSingleton(new StoredSignInHolds().Open())
             .AddSingleton(publisher.Object)
             .AddSingleton<IConnectorConfigurationLoader<TConfig>>(new EnabledLoader<TConfig>(intervalMinutes))
             .BuildServiceProvider();
