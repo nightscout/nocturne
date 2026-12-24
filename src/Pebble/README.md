@@ -118,7 +118,7 @@ sides check the numbers.
 | 10019 | ServerUrl | settings only | The Nocturne server (Clay) |
 | 10020 | Units     | settings only | `Server`, `Mmol` or `MgDl` |
 | 10021 | SignOut   | settings only | Sign out when the settings are saved |
-| 10022 | Forget    | phone > watch | A Source: drop the held reading and graph if that feeder sent them; one another feeder sent stays. Every feeder sends its own Source on a sign-out or a new server, or the old account's reading stays on the face. PebbleKit JS does |
+| 10022 | Forget    | phone > watch | A Source: drop the held reading and graph if that feeder sent them; one another feeder sent stays. Every feeder should send its own Source on a sign-out or a new server, or the old account's reading stays on the face. PebbleKit JS sends it |
 
 The watch persists the last reading and graph, so the face shows them, aged, after a restart.
 
@@ -130,8 +130,9 @@ Prelude's `:wear:pebble` module (its ADR 0015) sends the keys above to this app'
 server category, else Prelude's fixed bands), `RangeLow` and `RangeHigh` are its chart's target
 band, and its stale window gives `StaleAfter`. `LoopText` carries IOB and COB from a fresh forecast.
 Warning and urgent alerts map to `AlertLevel`. Prelude sends no info alerts and never clears one, so
-an alert leaves the footer when it lapses, ten minutes after it arrived. Change the contract on both
-sides at once.
+an alert leaves the footer when it lapses, ten minutes after it arrived. It is not
+confirmed that Prelude sends `Forget`; until it does, its last reading stays on the face after a
+sign-out there. Change the contract on both sides at once.
 
 ## Why not the Rust SDK
 
