@@ -11,10 +11,14 @@ namespace Nocturne.API.Services.Treatments;
 /// <param name="Joined">Those it inserted into a stored duplicate group (<see cref="RecordTypeChange.Joined"/>), by model.</param>
 /// <param name="Inserted">Those it inserted, by model.</param>
 /// <param name="Deleted">Those it deleted, by model.</param>
+/// <param name="Resized">
+/// The boluses and carb intakes of a correlation as they were before it changed their amount, which decides the two that
+/// are served as its Meal Bolus (<see cref="LegacyTreatmentTables.MealHalf{T}"/>).
+/// </param>
 /// <param name="DeletedCopies">Those of <paramref name="Deleted"/> reads already hid (<see cref="RecordTypeChange.DeletedCopies"/>).</param>
 internal sealed record LinkedCopies(
     ILookup<Type, Guid> Hidden, ILookup<Type, Guid> Joined, ILookup<Type, Guid> Inserted, ILookup<Type, Guid> Deleted,
-    IReadOnlySet<Guid> DeletedCopies)
+    IReadOnlySet<Guid> DeletedCopies, IReadOnlyList<IV4Record> Resized)
 {
     public static LinkedCopies None { get; } = new HiddenTreatmentCopies().Take();
 }
@@ -30,6 +34,7 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
     private readonly ConcurrentQueue<(Type Model, Guid Id)> _inserted = new();
     private readonly ConcurrentQueue<(Type Model, Guid Id)> _deleted = new();
     private readonly ConcurrentQueue<(Type Model, Guid Id)> _deletedCopies = new();
+    private readonly ConcurrentQueue<IV4Record> _resized = new();
 
     public RecordChangeStage Stage => RecordChangeStage.Invalidate;
 
@@ -44,6 +49,12 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
             Keep(_inserted, change.Created.Select(RowOf).OfType<Guid>());
             Keep(_deleted, change.Deleted.Select(RowOf).OfType<Guid>());
             Keep(_deletedCopies, change.DeletedCopies);
+            var updated = change.Updated.OfType<IV4Record>().ToLookup(record => record.Id);
+            foreach (var before in change.Vacated.OfType<IV4Record>())
+            {
+                if (before.CorrelationId is not null && updated[before.Id].Any(after => AmountOf(after) != AmountOf(before)))
+                    _resized.Enqueue(before);
+            }
 
             void Keep(ConcurrentQueue<(Type Model, Guid Id)> kept, IEnumerable<Guid> ids)
             {
@@ -57,7 +68,24 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
 
     /// <summary>The records kept since the last call.</summary>
     public LinkedCopies Take() => new(
-        ByModel(Drain(_hidden)), ByModel(Drain(_joined)), ByModel(Drain(_inserted)), ByModel(Drain(_deleted)), Ids(Drain(_deletedCopies)));
+        ByModel(Drain(_hidden)), ByModel(Drain(_joined)), ByModel(Drain(_inserted)), ByModel(Drain(_deleted)), Ids(Drain(_deletedCopies)),
+        DrainResized());
+
+    /// <summary>The first state of each row, which is what clients hold.</summary>
+    private List<IV4Record> DrainResized()
+    {
+        var first = new Dictionary<Guid, IV4Record>();
+        while (_resized.TryDequeue(out var record))
+            first.TryAdd(record.Id, record);
+        return [.. first.Values];
+    }
+
+    private static double? AmountOf(IV4Record record) => record switch
+    {
+        Bolus bolus => bolus.Insulin,
+        CarbIntake carbs => carbs.Carbs,
+        _ => null,
+    };
 
     private static Guid? RowOf(object record) => record switch
     {

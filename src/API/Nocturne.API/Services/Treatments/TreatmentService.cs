@@ -130,6 +130,10 @@ internal class TreatmentService : ITreatmentService
     }
 
     /// <inheritdoc />
+    public Task<Treatment?> GetTreatmentToEditAsync(string id, CancellationToken cancellationToken = default) =>
+        _store.GetToEditAsync(id, cancellationToken);
+
+    /// <inheritdoc />
     public Task<Treatment?> GetLatestTreatmentOfTypeAsync(
         string eventType, long fromMills, long toMills, CancellationToken cancellationToken = default) =>
         _store.GetLatestOfTypeAsync(eventType, fromMills, toMills, cancellationToken);
@@ -452,7 +456,7 @@ internal class TreatmentService : ITreatmentService
         var told = linked is null || (linked.Hidden.Count == 0 && linked.Joined.Count == 0 && unshown.Count == 0)
             ? new ToldChanges([.. written.DistinctBy(change => change.Served.Id)])
             : await ServedChangesAsync(stored, written, linked, unshown);
-        await AnnounceServedAsync(
+        var reshaped = await AnnounceServedAsync(
             told, deleted, linked, began, besideStored, stored.SelectMany(s => s.InsertedRows.Concat(s.UpdatedRows)));
 
         foreach (var treatment in deleted)
@@ -461,7 +465,10 @@ internal class TreatmentService : ITreatmentService
         if (inserted.Count > 0)
             await _events.OnCreatedAsync(inserted, CancellationToken.None);
         foreach (var reupload in reuploads)
-            await _events.OnUpdatedAsync(reupload, CancellationToken.None);
+            await SendUpdatedUpstreamAsync(reupload, CancellationToken.None);
+        if (stored.Any(s => s.Records.Any(r => r is Core.Models.V4.Bolus && s.InsertedRows.Contains(r.Id))
+                && s.Records.Any(r => r is Core.Models.V4.CarbIntake && !s.InsertedRows.Contains(r.Id))))
+            await SendMealsLeftUpstreamAsync(reshaped, distinct.Select(t => t.Id).ToHashSet());
     }
 
     /// <summary>Forgets what earlier writes of the scope did, so <see cref="WrittenCopies"/> answers for the write that follows.</summary>
@@ -477,8 +484,8 @@ internal class TreatmentService : ITreatmentService
 
     /// <summary>
     /// Tells clients what a write changed of the treatments reads serve, each once: <paramref name="written"/>, what
-    /// it changed by storing records, and what the records it deleted, and those of <paramref name="besideStored"/> it
-    /// inserted for a treatment that keeps a stored record, changed of the others. A treatment of
+    /// it changed by storing records, and what the records it deleted or resized, and those of
+    /// <paramref name="besideStored"/> it inserted for a treatment that keeps a stored record, changed of the others. A treatment of
     /// <paramref name="deleted"/> that is still served, because only a part of it went or a copy took its place, is
     /// not deleted for them.
     /// </summary>
@@ -488,12 +495,13 @@ internal class TreatmentService : ITreatmentService
     /// <param name="began"><see cref="BeginAnnouncedWrite"/> of the write.</param>
     /// <param name="besideStored">The rows it inserted for a treatment that keeps a stored record.</param>
     /// <param name="rows">The rows it stored, beside those <paramref name="written"/> names.</param>
-    private async Task AnnounceServedAsync(
+    /// <returns>What the write changed of the treatments beside those it wrote.</returns>
+    private async Task<ServedReshape> AnnounceServedAsync(
         ToldChanges written, IReadOnlyList<Treatment> deleted, LinkedCopies? copies, long began,
         IReadOnlySet<Guid>? besideStored = null, IEnumerable<Guid>? rows = null)
     {
         var reshaped = ServedReshape.None;
-        if (copies is not null && copies.Deleted.Count + (besideStored?.Count ?? 0) > 0)
+        if (copies is not null && copies.Deleted.Count + copies.Resized.Count + (besideStored?.Count ?? 0) > 0)
         {
             try
             {
@@ -517,6 +525,7 @@ internal class TreatmentService : ITreatmentService
         await _told.TellAsync(
             written with { Changes = changes, Removed = removed },
             [.. (rows ?? []).Concat(copies?.Deleted.SelectMany(ids => ids) ?? [])], began);
+        return reshaped;
     }
 
     /// <summary>
@@ -783,8 +792,38 @@ internal class TreatmentService : ITreatmentService
         }
 
         var inserted = copies?.Inserted.SelectMany(ids => ids).ToHashSet();
-        await AnnounceServedAsync(await ServedAfterEditAsync(written, copies), [], copies, began, inserted, inserted);
-        await _events.OnUpdatedAsync(written, ct);
+        var reshaped = await AnnounceServedAsync(await ServedAfterEditAsync(written, copies), [], copies, began, inserted, inserted);
+        await SendUpdatedUpstreamAsync(written, ct);
+        if (written.RecordId is { } lead && inserted?.Contains(lead) == true)
+            await SendMealsLeftUpstreamAsync(reshaped, new HashSet<string?> { written.Id });
+    }
+
+    /// <remarks>The write has committed, so a failed read sends the treatment as it was written.</remarks>
+    private async Task SendUpdatedUpstreamAsync(Treatment written, CancellationToken ct)
+    {
+        var document = written;
+        try
+        {
+            if (await _store.GetUpstreamDocumentAsync(written, CancellationToken.None) is { } upstream)
+                document = upstream.Treatment;
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            _logger.LogWarning(ex, "The document upstream holds of treatment {Id} could not be read", written.Id);
+        }
+
+        if (document is not null)
+            await _events.OnUpdatedAsync(document, ct);
+    }
+
+    /// <summary>
+    /// Sends upstream the meals a dose that carbs of theirs were sent with changed. Upstream holds such a meal as one
+    /// document, and the carbs, which are in the document of the dose now, would count twice.
+    /// </summary>
+    private async Task SendMealsLeftUpstreamAsync(ServedReshape reshaped, IReadOnlySet<string?> written)
+    {
+        foreach (var left in reshaped.Changes.Where(change => !change.Created && !written.Contains(change.Served.Id)))
+            await SendUpdatedUpstreamAsync(left.Served, CancellationToken.None);
     }
 
     /// <summary>
@@ -858,6 +897,9 @@ internal class TreatmentService : ITreatmentService
         await _events.OnDeletedAsync(deletion.Served, cancellationToken);
         if (deletion.UpstreamLegacyIds.Count > 0 && _upstreamDeletion is not null)
             await _upstreamDeletion.DeleteUpstreamAsync(deletion.Served, deletion.UpstreamLegacyIds, cancellationToken);
+        // Upstream holds a meal as one document, which has the deleted carbs until it is sent again.
+        if (deletion.LeftId is { } leftId && await _store.GetByIdAsync(leftId, cancellationToken) is { } left)
+            await _events.OnUpdatedAsync(left, cancellationToken);
 
         return true;
     }

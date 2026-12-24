@@ -155,6 +155,10 @@ internal class TreatmentReadService : ITreatmentStore
         await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.ReadAsync(ct) : null;
 
     /// <inheritdoc />
+    public async Task<Treatment?> GetToEditAsync(string id, CancellationToken ct = default) =>
+        await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.ReadNamedAsync(ct) : null;
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default) =>
         _store.GetTombstonesAsync(id, ct);
 
@@ -399,6 +403,10 @@ internal class TreatmentReadService : ITreatmentStore
     public Task<TreatmentReadBack> ReadBackAsync(
         IReadOnlyList<StoredTreatment> stored, CancellationToken ct = default) =>
         _store.ReadBackAsync(stored, ct);
+
+    /// <inheritdoc />
+    public Task<UpstreamDocument> GetUpstreamDocumentAsync(Treatment written, CancellationToken ct = default) =>
+        _store.GetUpstreamDocumentAsync(written, ct);
 
     /// <inheritdoc />
     public Task<ServedCopies> ReadServedCopiesAsync(CopyWrite write, CancellationToken ct = default) =>

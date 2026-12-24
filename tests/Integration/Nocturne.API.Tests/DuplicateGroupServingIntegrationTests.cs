@@ -442,6 +442,26 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         history.Should().ContainSingle(t => t.IsValid == false).Which.Id.Should().Be(device.Id.ToString());
     }
 
+    [Fact]
+    public async Task The_last_delete_of_a_temporary_target_names_the_id_it_had_after_its_first_copy_was_deleted()
+    {
+        var (relay, device) = await SeedSpansAsync();
+        await DeleteSpanAloneAsync(relay);
+        (await ServedSpansAsync()).Should().ContainSingle().Which.Id.Should().Be(device.Id.ToString());
+
+        await DeleteSpanAloneAsync(device);
+
+        (await InScopeAsync(s => s.GetRequiredService<ITreatmentService>().GetTreatmentsModifiedSinceAsync(0)))
+            .Should().Contain(t => t.Id == device.Id.ToString() && t.IsValid == false,
+                "a client that holds the target under this id must be told that it ended");
+    }
+
+    private async Task DeleteSpanAloneAsync(StateSpanEntity span)
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.AuditedSoftDeleteAsync(db.StateSpans.Where(s => s.Id == span.Id), auditContext: null, "test")).Should().Be(1);
+    }
+
     /// <summary>
     /// A device status's override leads a group of two copies the Nightscout connector pulled, which a
     /// second sync wrote under another id. The override table serves not the device status's span but

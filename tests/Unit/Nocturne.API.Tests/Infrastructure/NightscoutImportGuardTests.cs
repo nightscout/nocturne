@@ -4,7 +4,8 @@ using Nocturne.Core.Contracts.Events;
 namespace Nocturne.API.Tests.Infrastructure;
 
 /// <summary>
-/// Only the migration job says that a write is an import, and only the decomposers' shared base asks. A write
+/// Only the migration job says that a write is an import. Only the decomposers' shared base asks, and
+/// <see cref="NightscoutDocuments"/>, which does not tell an import from a pull. A write
 /// marked so is matched against what write-back sent and leaves out empty doses, which an upload must never be.
 /// </summary>
 [Trait("Category", "Unit")]
@@ -26,8 +27,11 @@ public class NightscoutImportGuardTests
             "a client's upload marked as an import would lose the empty doses and the invalidations it sends");
 
     [Fact]
-    public void OnlyTheDecomposersSharedBaseAsksWhetherAWriteIsAnImport() =>
+    public void OnlyTheDecomposersSharedBaseTellsAnImportFromAPull() =>
         FilesNaming(nameof(NightscoutImport.IsUnderWay)).Should().BeEquivalentTo(
-            ["src/API/Nocturne.API/Services/V4/DecomposerBase.cs"],
+            [
+                "src/API/Nocturne.API/Services/V4/DecomposerBase.cs",
+                "src/Core/Nocturne.Core.Contracts/Events/NightscoutDocuments.cs",
+            ],
             "what an import does differently is decided in one place");
 }
