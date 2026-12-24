@@ -860,6 +860,37 @@ public class StateSpanRepositoryTests : IDisposable
         (await ReadLimitedAsync(category, "B")).Should().Be(((string?)null, false));
     }
 
+    private async Task<string> ReadOpenAsync(StateSpanCategory category) =>
+        string.Join(',', (await _repository.GetOpenAtAsync(category, LimitedAt)).Select(s => s.State));
+
+    [Fact]
+    public async Task TheOpenSpansAreThoseWithinTheLongestRunAndAnOlderOneNothingFollowed()
+    {
+        await StoreLimitedAsync(StateSpanCategory.Exercise, ("old", 100, null), ("newest", 30, null));
+        await StoreLimitedAsync(StateSpanCategory.PumpConnectivity, ("other", 1, null));
+        (await ReadOpenAsync(StateSpanCategory.Exercise)).Should().Be("newest");
+
+        await StoreLimitedAsync(StateSpanCategory.Exercise, ("ended", 25, 24.5));
+        (await ReadOpenAsync(StateSpanCategory.Exercise)).Should().BeEmpty("a later exercise ended");
+
+        await StoreLimitedAsync(
+            StateSpanCategory.Exercise, ("day", 24, null), ("short", 2, null), ("done", 1, 0.5), ("ahead", -1, null));
+        (await ReadOpenAsync(StateSpanCategory.Exercise)).Should().Be("short,day");
+    }
+
+    [Fact]
+    public async Task AnEndGivenToAnOverrunSpanMakesItKnown()
+    {
+        await StoreLimitedAsync(StateSpanCategory.Exercise, ("A", 30, null));
+        var span = (await _repository.GetOpenAtAsync(StateSpanCategory.Exercise, LimitedAt)).Single();
+        span.EndTimestamp = LimitedAt.AddHours(-29);
+
+        await _repository.UpdateStateSpanAsync(span.Id!, span, WriteOrigin.Live);
+
+        (await ReadLimitedAsync(StateSpanCategory.Exercise)).Should().Be(((string?)null, false));
+        (await ReadOpenAsync(StateSpanCategory.Exercise)).Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(StateSpanCategory.Illness)]
     [InlineData(StateSpanCategory.Travel)]

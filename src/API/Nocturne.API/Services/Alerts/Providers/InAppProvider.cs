@@ -48,7 +48,7 @@ internal sealed class InAppProvider(
     private static InAppNotificationType NotificationTypeFor(AlertPayloadKind kind) => kind switch
     {
         AlertPayloadKind.Unevaluable or AlertPayloadKind.PartlyUnevaluable or AlertPayloadKind.RepeatUnevaluable
-            or AlertPayloadKind.NoLevelZeroChannel or AlertPayloadKind.ForecastOff => InAppNotificationType.AlertUnevaluable,
+            or AlertPayloadKind.NoLevelZeroChannel or AlertPayloadKind.ForecastOff or AlertPayloadKind.OpenState => InAppNotificationType.AlertUnevaluable,
         AlertPayloadKind.Held or AlertPayloadKind.HeldClosed => InAppNotificationType.AlertHeld,
         _ => InAppNotificationType.AlertFiring,
     };
@@ -61,6 +61,7 @@ internal sealed class InAppProvider(
         AlertPayloadKind.NoLevelZeroChannel => NotificationLabel.AlertNoLevelZeroChannelSubtitle.ToWireString(),
         AlertPayloadKind.Held => NotificationLabel.AlertHeldSubtitle.ToWireString(),
         AlertPayloadKind.HeldClosed => NotificationLabel.AlertHeldClosedSubtitle.ToWireString(),
+        AlertPayloadKind.OpenState => NotificationLabel.AlertOpenStateSubtitle.ToWireString(),
         AlertPayloadKind.ForecastOff => NotificationLabel.AlertForecastOffSubtitle.ToWireString(),
         _ => null,
     };

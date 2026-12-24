@@ -36,6 +36,9 @@ export function AlertCard(props: {
   if (payload.kind === AlertPayloadKind.NoLevelZeroChannel) {
     return UnevaluableCard({ payload, text: ruleNoticeText("noLevelZeroChannel", recipient) });
   }
+  if (payload.kind === AlertPayloadKind.OpenState) {
+    return UnevaluableCard({ payload, text: ruleNoticeText("openState", recipient) });
+  }
   if (payload.kind === AlertPayloadKind.ForecastOff) {
     return UnevaluableCard({ payload, text: forecastOffText(payload.missingSetting, recipient) });
   }

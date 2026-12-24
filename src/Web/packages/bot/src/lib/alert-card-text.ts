@@ -10,6 +10,8 @@ export const CARD_TEXT = {
     "No level 0 channel of this rule sends, so the first alert goes to the next level that has a channel that sends.",
   forecastOff:
     "This rule uses the glucose forecast, but there is no forecast because a therapy setting is not set.",
+  openState:
+    "This rule uses an exercise or a pump connection problem that has no recorded end. It started more than 24 hours ago, so Nocturne does not know if it is still active. The rule possibly does not send alerts.",
   held: "This rule has waited 24 hours for usable data, so it cannot send alerts until usable data comes back.",
   heldClosed:
     "This alert had no usable data for 24 hours, so Nocturne closes the alert. The rule cannot send alerts until usable data comes back.",
@@ -23,6 +25,7 @@ const RULE_INSTRUCTIONS = {
   partlyUnevaluable: CHECK_SETTINGS,
   repeatUnevaluable: CHECK_SETTINGS,
   noLevelZeroChannel: "Open the rule and check its channels.",
+  openState: "Open the rule to set the end.",
   forecastOff: "Open the rule to see which setting.",
 } satisfies Partial<Record<keyof typeof CARD_TEXT, string>>;
 

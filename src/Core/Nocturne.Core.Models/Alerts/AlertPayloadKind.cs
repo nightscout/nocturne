@@ -68,6 +68,15 @@ public enum AlertPayloadKind
     /// </summary>
     [EnumMember(Value = "forecast_off"), JsonStringEnumMemberName("forecast_off")]
     ForecastOff,
+
+    /// <summary>
+    /// The rule reads a state, such as an exercise, that has no recorded end and is past its
+    /// <see cref="StateSpanLongestRun"/>, so it is not known whether the state is still active and the
+    /// rule can stay silent. Sent once per rule and category of the state, and taken back once the state
+    /// is known or the rule no longer reads it.
+    /// </summary>
+    [EnumMember(Value = "open_state"), JsonStringEnumMemberName("open_state")]
+    OpenState,
 }
 
 /// <summary>Which payload kinds are notices rather than excursions.</summary>

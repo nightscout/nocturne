@@ -30,6 +30,7 @@ describe("resolveNotificationLabel", () => {
       [NotificationLabel.AlertPartlyUnevaluableSubtitle, checkSettings],
       [NotificationLabel.AlertRepeatUnevaluableSubtitle, checkSettings],
       [NotificationLabel.AlertNoLevelZeroChannelSubtitle, " Open the rule and check its channels."],
+      [NotificationLabel.AlertOpenStateSubtitle, " Open the rule to set the end."],
       [NotificationLabel.AlertHeldSubtitle, " Open the rule to see the cause."],
     ] as const;
 

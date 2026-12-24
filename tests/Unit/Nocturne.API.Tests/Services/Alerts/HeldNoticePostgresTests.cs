@@ -481,4 +481,26 @@ public class HeldNoticePostgresTests(HeldNoticePostgresTests.Database database)
 
         (await Instance(tenant).GetStandingHeldNoticesAsync(rule, CancellationToken.None)).Should().ContainSingle();
     }
+
+    [Theory]
+    [InlineData("state_spans:absent", true, false, false)]
+    [InlineData("state_spans:absent", false, true, true)]
+    [InlineData("state_spans:absent,predictions:absent", true, false, true)]
+    [InlineData("state_spans:absent,predictions:absent", true, true, false)]
+    [InlineData("state_spans:absent,glucose:stale", true, true, true)]
+    public async Task A_hold_is_sent_unless_a_standing_notice_names_the_cause_of_each_fact_it_waits_for(
+        string heldFacts, bool toldOfTheOpenState, bool toldTheForecastIsOff, bool sent)
+    {
+        var (tenant, rule) = await SeedAsync(heldFacts: heldFacts);
+        if (toldTheForecastIsOff)
+            await ToldTheForecastIsOffAsync(tenant, rule);
+        if (toldOfTheOpenState)
+            (await Instance(tenant).RecordUnevaluableNoticeAsync(
+                Snapshot(tenant, rule), UnevaluableRuleNotice.OpenStateVersion(StateSpanCategory.Exercise),
+                HeldSince, CancellationToken.None)).Should().NotBeNull();
+
+        await Process(tenant, rule).Notice.CheckAsync([Snapshot(tenant, rule)], CancellationToken.None);
+
+        (await Instance(tenant).GetStandingHeldNoticesAsync(rule, CancellationToken.None)).Should().HaveCount(sent ? 1 : 0);
+    }
 }

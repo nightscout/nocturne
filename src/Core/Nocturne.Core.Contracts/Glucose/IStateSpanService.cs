@@ -220,6 +220,12 @@ public interface IStateSpanService
         DateTime at,
         CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetOpenAtAsync"/>
+    Task<IReadOnlyList<StateSpan>> GetOpenAtAsync(
+        StateSpanCategory category,
+        DateTime at,
+        CancellationToken cancellationToken = default);
+
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetAllCopiesAsync"/>
     Task<IReadOnlyList<StateSpan>> GetAllCopiesAsync(
         StateSpanCategory category,

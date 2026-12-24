@@ -293,6 +293,7 @@ public class InAppProviderTests
     [InlineData(AlertPayloadKind.Unevaluable, InAppNotificationType.AlertUnevaluable, NotificationLabel.AlertUnevaluableSubtitle)]
     [InlineData(AlertPayloadKind.RepeatUnevaluable, InAppNotificationType.AlertUnevaluable, NotificationLabel.AlertRepeatUnevaluableSubtitle)]
     [InlineData(AlertPayloadKind.NoLevelZeroChannel, InAppNotificationType.AlertUnevaluable, NotificationLabel.AlertNoLevelZeroChannelSubtitle)]
+    [InlineData(AlertPayloadKind.OpenState, InAppNotificationType.AlertUnevaluable, NotificationLabel.AlertOpenStateSubtitle)]
     [InlineData(AlertPayloadKind.Held, InAppNotificationType.AlertHeld, NotificationLabel.AlertHeldSubtitle)]
     [InlineData(AlertPayloadKind.HeldClosed, InAppNotificationType.AlertHeld, NotificationLabel.AlertHeldClosedSubtitle)]
     public async Task SendAsync_ANotice_SaysWhatItIsAbout(

@@ -80,6 +80,8 @@
   import ReplayPanel from "#lib/components/alerts/ReplayPanel.svelte";
   import HistoryCheck from "#lib/components/alerts/HistoryCheck.svelte";
   import OpenOnlyWarning from "#lib/components/alerts/OpenOnlyWarning.svelte";
+  import OpenStates from "#lib/components/alerts/OpenStates.svelte";
+  import { stateCategories } from "#lib/components/alerts/ruleTree.js";
   import AlertFallbacks from "#lib/components/alerts/AlertFallbacks.svelte";
   import AlertMetBy from "#lib/components/alerts/AlertMetBy.svelte";
   import AlertTimeline from "#lib/components/alerts/AlertTimeline.svelte";
@@ -183,6 +185,14 @@
   const canSave = $derived(
     unchangedParts.length === 0 &&
       (isDirty || toChange.length > 0 || reviewAllowsUnchangedSave(storedRule))
+  );
+
+  const statesRead = $derived(
+    stateCategories([
+      editor.condition,
+      editor.autoResolveCondition,
+      ...editor.clientConfig.snooze.conditions,
+    ])
   );
 
   // Replay dialog state — opened either by the "Test alert" button (no preset)
@@ -486,6 +496,10 @@
         {/each}
       </div>
     </div>
+  {/if}
+
+  {#if statesRead.size > 0}
+    <OpenStates categories={statesRead} />
   {/if}
 
   <div class="grid grid-cols-1 gap-6 @3xl:grid-cols-[minmax(0,1fr)_320px] @3xl:items-start">

@@ -1,4 +1,4 @@
-import { defaultPayload, type ConditionNode } from "./types";
+import { childrenOf, defaultPayload, type ConditionNode, type StateSpanCategory } from "./types";
 import type { LeafKind } from "./factCatalog";
 
 // All mutations operate in place on the Svelte 5 deep-proxy state passed in by
@@ -105,4 +105,18 @@ export function rowLeafNode(c: ConditionNode): ConditionNode {
 export function eyebrow(index: number, op: "and" | "or"): string {
   if (index === 0) return "IF";
   return op === "and" ? "AND" : "OR";
+}
+
+/** The categories of state that the "State active" conditions of `trees` read. */
+export function stateCategories(
+  trees: readonly (ConditionNode | null | undefined)[]
+): Set<StateSpanCategory> {
+  const found = new Set<StateSpanCategory>();
+  const visit = (node: ConditionNode): void => {
+    const category = node.state_span_active?.category;
+    if (node.type === "state_span_active" && category) found.add(category);
+    childrenOf(node).forEach(visit);
+  };
+  for (const tree of trees) if (tree) visit(tree);
+  return found;
 }

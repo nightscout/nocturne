@@ -38,6 +38,9 @@ const lastCover = {
 const stored = new SvelteMap<string, AlertRuleResponse>();
 const rules = [rule];
 let settingOptions = ALERT_SETTING_OPTIONS;
+const openStates = new (class {
+  current = $state.raw<unknown[]>([]);
+})();
 const history = { items: [], totalCount: 0 };
 
 const refusal = vi.hoisted(() => ({
@@ -69,6 +72,11 @@ vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
   checkAutoResolveOverlap: remoteCommand(() => Promise.resolve({ overlaps: false })),
   classifyForecastUse: remoteCommand(() => Promise.resolve({ forecastUse: "none" })),
   classifyRelayChannelRequirement: remoteCommand(() => Promise.resolve({ requirement: "none" })),
+}));
+
+vi.mock("#lib/api/generated/stateSpans.generated.remote.js", () => ({
+  getOpenStateSpans: () => remoteQuery(() => openStates.current),
+  updateStateSpan: remoteCommand((input) => refusal.update(input)),
 }));
 
 vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
@@ -126,6 +134,7 @@ describe("alert rule editor", () => {
     rule = original;
     otherRule = originalOther;
     stored.clear();
+    openStates.current = [];
     settingOptions = ALERT_SETTING_OPTIONS;
   });
 
@@ -686,6 +695,102 @@ describe("alert rule editor", () => {
 
       await expect.element(page.getByLabelText("Name")).toHaveValue("Other rule");
       expect(page.getByTestId("rule-review").elements()).toHaveLength(0);
+    });
+  });
+
+  describe("a state with no recorded end", () => {
+    const start = Date.now() - 30 * 3_600_000;
+    const exercise = {
+      id: "span-1",
+      category: "Exercise",
+      startMills: start,
+      endUnknown: true,
+      canEnd: true,
+    };
+    const region = () => page.getByRole("region", { name: "States with no recorded end" });
+
+    function openRuleReading(category: string) {
+      stored.set(RULE_ID, {
+        ...original,
+        conditionType: "composite",
+        conditionParams: {
+          schema_version: 2,
+          operator: "and",
+          conditions: [
+            { type: "threshold", threshold: { operator: "<", value: 70 } },
+            {
+              type: "not",
+              not: {
+                child: {
+                  type: "state_span_active",
+                  state_span_active: { category, is_active: true },
+                },
+              },
+            },
+          ],
+        },
+      } as unknown as AlertRuleResponse);
+      openRule(RULE_ID);
+    }
+
+    const localInput = (mills: number) => {
+      const at = new Date(mills);
+      return new Date(mills - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+    };
+
+    it("gets an end on the page of a rule that reads it", async () => {
+      openStates.current = [exercise];
+      const update = vi.fn(async (_input: unknown) => {
+        openStates.current = [];
+      });
+      refusal.update = update;
+      openRuleReading("Exercise");
+
+      render(RuleEditorPage, {});
+
+      await expect
+        .element(region())
+        .toMatchTextContent("Nocturne does not know if this state is still active");
+      await region()
+        .getByRole("button", { name: /^Set an end for Exercise/ })
+        .click();
+      const field = page.getByLabelText("End of the state");
+      const save = page.getByRole("button", { name: "Save end" });
+      await expect.element(save).toBeDisabled();
+      await field.fill(localInput(start - 3_600_000));
+      await expect.element(field).toHaveAccessibleDescription("The end must be after the start.");
+      await field.fill(localInput(Date.now() + 3_600_000));
+      await expect.element(save).toBeDisabled();
+
+      const end = localInput(start + 3_600_000);
+      await field.fill(end);
+      await save.click();
+
+      await expect.element(page.getByTestId("open-states")).not.toBeInTheDocument();
+      expect(update).toHaveBeenCalledExactlyOnceWith({
+        id: "span-1",
+        request: { endMills: new Date(end).getTime() },
+      });
+    });
+
+    it("names the permission to a reader who cannot end it", async () => {
+      openStates.current = [{ ...exercise, canEnd: false }];
+      openRuleReading("Exercise");
+
+      render(RuleEditorPage, {});
+
+      await expect.element(region()).toMatchTextContent("treatments.readwrite");
+      expect(page.getByRole("button", { name: /Set an end/ }).elements()).toHaveLength(0);
+    });
+
+    it("is not shown for a rule that reads another category", async () => {
+      openStates.current = [exercise];
+      openRuleReading("PumpConnectivity");
+
+      render(RuleEditorPage, {});
+
+      await expect.element(page.getByLabelText("Name")).toHaveValue("Nighttime low");
+      expect(page.getByTestId("open-states").elements()).toHaveLength(0);
     });
   });
 

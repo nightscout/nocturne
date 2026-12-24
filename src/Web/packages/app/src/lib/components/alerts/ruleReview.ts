@@ -1,7 +1,7 @@
 import type { AlertRuleResponse, AlertRuleSettingOptionsResponse } from "@nocturne/api-client";
 import { storedConditionIssuesMessage } from "./conditionIssues.svelte";
 import { reasonsNeedOnlyACheck, reviewReasonsMessage } from "./reviewReason.svelte";
-import { buildBody, type ConditionNode, type RuleEditorState } from "./types";
+import { buildBody, childrenOf, type ConditionNode, type RuleEditorState } from "./types";
 
 type ReviewedRule = Pick<AlertRuleResponse, "reviewReasons" | "conditionIssues">;
 
@@ -56,8 +56,7 @@ function thresholdLimits(node: ConditionNode | null | undefined): string[] {
   if (!node) return [];
   if (node.type === "threshold")
     return [JSON.stringify([node.threshold?.value, node.threshold?.value_from])];
-  const children = [...(node.composite?.conditions ?? []), node.not?.child, node.sustained?.child];
-  return children.flatMap(thresholdLimits);
+  return childrenOf(node).flatMap(thresholdLimits);
 }
 
 type PartValues = Record<Exclude<RulePart, "threshold">, string> & { threshold: string[] };

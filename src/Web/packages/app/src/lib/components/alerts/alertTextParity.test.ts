@@ -230,6 +230,9 @@ describe("the app's and the bot's alert text", () => {
     expect(ruleNoticeText("noLevelZeroChannel", recipient)).toBe(
       app(NotificationLabel.AlertNoLevelZeroChannelSubtitle)
     );
+    expect(ruleNoticeText("openState", recipient)).toBe(
+      app(NotificationLabel.AlertOpenStateSubtitle)
+    );
     expect(forecastOffText(undefined, recipient)).toBe(
       app(NotificationLabel.AlertForecastOffSubtitle)
     );

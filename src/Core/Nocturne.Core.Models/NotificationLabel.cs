@@ -81,6 +81,9 @@ public enum NotificationLabel
     [EnumMember(Value = "alert_forecast_off_subtitle"), JsonStringEnumMemberName("alert_forecast_off_subtitle")]
     AlertForecastOffSubtitle,
 
+    [EnumMember(Value = "alert_open_state_subtitle"), JsonStringEnumMemberName("alert_open_state_subtitle")]
+    AlertOpenStateSubtitle,
+
     [EnumMember(Value = "alert_channel_stopped"), JsonStringEnumMemberName("alert_channel_stopped")]
     AlertChannelStopped,
 

@@ -35,6 +35,8 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
     "This alert had no usable data for 24 hours, so Nocturne closes the alert. The rule cannot send alerts until usable data comes back.",
   [NotificationLabel.AlertForecastOffSubtitle]:
     "This rule uses the glucose forecast, but there is no forecast because a therapy setting is not set.",
+  [NotificationLabel.AlertOpenStateSubtitle]:
+    "This rule uses an exercise or a pump connection problem that has no recorded end. It started more than 24 hours ago, so Nocturne does not know if it is still active. The rule possibly does not send alerts.",
   [NotificationLabel.AlertChannelStopped]: "An alert channel stopped",
   [NotificationLabel.AlertChannelStoppedSubtitle]: "An alert channel stopped.",
   [NotificationLabel.AlertChannelNoRecipient]: "An alert channel has no recipient",
@@ -90,6 +92,7 @@ const ruleInstructions = (): Readonly<Record<string, string>> => ({
   [NotificationLabel.AlertRepeatUnevaluableSubtitle]: checkSettings(),
   [NotificationLabel.AlertNoLevelZeroChannelSubtitle]: "Open the rule and check its channels.",
   [NotificationLabel.AlertHeldSubtitle]: "Open the rule to see the cause.",
+  [NotificationLabel.AlertOpenStateSubtitle]: "Open the rule to set the end.",
   [NotificationLabel.AlertForecastOffSubtitle]: "Open the rule to see which setting.",
 });
 

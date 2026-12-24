@@ -48,6 +48,11 @@ vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
   getAlertHistory: () => remoteQuery(() => ({ items: [], totalCount: 0 })),
 }));
 
+vi.mock("#lib/api/generated/stateSpans.generated.remote.js", () => ({
+  getOpenStateSpans: () => remoteQuery(() => []),
+  updateStateSpan: remoteCommand(() => Promise.resolve()),
+}));
+
 vi.mock("#lib/api/generated/alertReplays.generated.remote.js", () => ({
   replay: remoteCommand(() => Promise.resolve({})),
   replayDryRun: remoteCommand(() => Promise.resolve({})),

@@ -9,6 +9,7 @@ using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.API.Services.Glucose;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Alerts.Native;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
@@ -96,6 +97,7 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         public Mock<IAlertRuleConditionValidator> Validator { get; } = new();
         public Mock<ISensorContextEnricher> Enricher { get; } = new();
         public Mock<IPredictionService> Predictions { get; } = new();
+        public Mock<IStateSpanService> States { get; } = new();
         public IReadOnlySet<DndScope> Dnd { get; set; } = new HashSet<DndScope>();
 
         /// <summary>
@@ -226,6 +228,7 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
                 Resolution.Object,
                 log ?? new ConditionVersionLog(),
                 Validator.Object,
+                States.Object,
                 new FakeTimeProvider(new DateTimeOffset(Now)),
                 Log,
                 forecastRegistered ? Predictions.Object : null);
@@ -246,6 +249,23 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
                     It.Is<IReadOnlyList<AlertRuleChannelSnapshot>>(c => c.Single().AlertRuleId == RuleId),
                     It.Is<AlertPayload>(p => p.Kind == AlertPayloadKind.ForecastOff && p.MissingSetting == missing
                                              && p.Severity == severity && p.GlucoseValue == null),
+                    It.IsAny<CancellationToken>()),
+                times);
+
+        /// <summary>Whether the states of <paramref name="category"/> are past their longest run from now on.</summary>
+        public void Overrun(StateSpanCategory category, bool overrun = true, string? state = null) =>
+            States.Setup(s => s.IsOverrunAtAsync(category, state, Now, It.IsAny<CancellationToken>())).ReturnsAsync(overrun);
+
+        public AlertRuleSnapshot Reading(string body, AlertRuleSeverity severity = AlertRuleSeverity.Critical) =>
+            new(RuleId, Tenant, "Urgent Low", AlertConditionType.Composite, body, severity, "{}", 0, false, null)
+            { AllowThroughDnd = true };
+
+        public void VerifySentOpenState(Times times, AlertRuleSeverity severity = AlertRuleSeverity.Critical) =>
+            Delivery.Verify(d => d.DispatchAsync(
+                    It.IsAny<Guid>(),
+                    It.Is<IReadOnlyList<AlertRuleChannelSnapshot>>(c => c.Single().AlertRuleId == RuleId),
+                    It.Is<AlertPayload>(p => p.Kind == AlertPayloadKind.OpenState && p.Severity == severity
+                                             && p.GlucoseValue == null),
                     It.IsAny<CancellationToken>()),
                 times);
 
@@ -973,6 +993,7 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
             Mock.Of<IExcursionResolutionHandler>(MockBehavior.Strict),
             log,
             run.Validator.Object,
+            Mock.Of<IStateSpanService>(MockBehavior.Strict),
             new FakeTimeProvider(new DateTimeOffset(Now)),
             logger);
 
@@ -1529,5 +1550,189 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         (await run.StandingAsync()).Should().Equal(notice);
         run.Resolution.Verify(h => h.HandleClosedAsync(It.IsAny<ExcursionTransition>(), run.Tenant, It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    private const string Low = """{"type":"threshold","threshold":{"operator":"<","value":70}}""";
+
+    private static string State(string category, bool active, string? state = null) =>
+        $$$"""{"type":"state_span_active","state_span_active":{"category":"{{{category}}}","is_active":{{{(active ? "true" : "false")}}}{{{(state is null ? "" : $",\"state\":\"{state}\"")}}}}}""";
+
+    private static string Joined(string op, params string[] conditions) =>
+        $$"""{"schema_version":2,"operator":"{{op}}","conditions":[{{string.Join(',', conditions)}}]}""";
+
+    private static readonly string LowAndNoExercise = Joined("and", Low, State("Exercise", active: false));
+
+    [NativeFact]
+    public async Task A_rule_that_needs_a_state_past_its_longest_run_is_told_once_at_its_severity()
+    {
+        var run = await SeedAsync();
+        run.Overrun(StateSpanCategory.Exercise);
+
+        await run.CheckAsync(run.Process(), Enabled(run.Reading(LowAndNoExercise)), CancellationToken.None);
+        await run.CheckAsync(run.Process(), Enabled(run.Reading(LowAndNoExercise)), CancellationToken.None);
+
+        run.VerifySentOpenState(Times.Once());
+        (await run.ExcursionsAsync()).Should().ContainSingle()
+            .Which.UnevaluableConditionVersion.Should().Be("open_state:Exercise");
+    }
+
+    [NativeFact]
+    public async Task A_state_that_is_known_again_resolves_the_notice_and_the_next_overrun_is_told_again()
+    {
+        var run = await SeedAsync();
+        run.Overrun(StateSpanCategory.Exercise);
+        await run.CheckAsync(run.Process(), Enabled(run.Reading(LowAndNoExercise)), CancellationToken.None);
+        var notice = (await run.StandingAsync()).Should().ContainSingle().Subject;
+
+        run.Overrun(StateSpanCategory.Exercise, overrun: false);
+        await run.CheckAsync(run.Process(), Enabled(run.Reading(LowAndNoExercise)), CancellationToken.None);
+
+        run.VerifyResolved(notice, ExcursionCloseReason.Manual);
+        (await run.StandingAsync()).Should().BeEmpty();
+
+        run.Overrun(StateSpanCategory.Exercise);
+        await run.CheckAsync(run.Process(), Enabled(run.Reading(LowAndNoExercise)), CancellationToken.None);
+        run.VerifySentOpenState(Times.Exactly(2));
+    }
+
+    [NativeFact]
+    public async Task An_active_state_beside_one_past_its_longest_run_sends_nothing()
+    {
+        var run = await SeedAsync();
+        run.Overrun(StateSpanCategory.Exercise);
+        run.States
+            .Setup(s => s.GetActiveAtAsync(StateSpanCategory.Exercise, null, Now, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StateSpan { Category = StateSpanCategory.Exercise });
+
+        await run.CheckAsync(run.Process(), Enabled(run.Reading(LowAndNoExercise)), CancellationToken.None);
+
+        run.VerifySentOpenState(Times.Never());
+    }
+
+    public static TheoryData<string, string> RulesThatStillAlert => new()
+    {
+        { Joined("or", Low, State("Exercise", active: true)), AlertRuleOnUnknown.Hold },
+        { LowAndNoExercise, AlertRuleOnUnknown.Met },
+    };
+
+    [NativeTheory]
+    [MemberData(nameof(RulesThatStillAlert))]
+    public async Task A_rule_that_can_still_alert_is_told_at_info(string body, string onUnknown)
+    {
+        var run = await SeedAsync();
+        run.Overrun(StateSpanCategory.Exercise);
+
+        await run.CheckAsync(
+            run.Process(), Enabled(run.Reading(body) with { OnUnknown = onUnknown }), CancellationToken.None);
+
+        run.VerifySentOpenState(Times.Once(), AlertRuleSeverity.Info);
+    }
+
+    [NativeFact]
+    public async Task A_rule_silent_only_because_both_its_states_are_unknown_is_told_of_each_at_its_severity()
+    {
+        var run = await SeedAsync();
+        run.Overrun(StateSpanCategory.Exercise);
+        run.Overrun(StateSpanCategory.PumpConnectivity);
+        var body = Joined("or", State("Exercise", active: true), State("PumpConnectivity", active: true));
+
+        await run.CheckAsync(run.Process(), Enabled(run.Reading(body)), CancellationToken.None);
+
+        run.VerifySentOpenState(Times.Exactly(2));
+    }
+
+    [NativeFact]
+    public async Task The_end_of_one_state_leaves_the_notice_for_the_other_category()
+    {
+        var run = await SeedAsync();
+        run.Overrun(StateSpanCategory.Exercise);
+        run.Overrun(StateSpanCategory.PumpConnectivity);
+        var rule = run.Reading(Joined("and", Low, State("Exercise", active: false), State("PumpConnectivity", active: false)));
+        await run.CheckAsync(run.Process(), Enabled(rule), CancellationToken.None);
+
+        run.Overrun(StateSpanCategory.Exercise, overrun: false);
+        await run.CheckAsync(run.Process(), Enabled(rule), CancellationToken.None);
+
+        run.VerifySentOpenState(Times.Exactly(2));
+        var standing = (await run.StandingAsync()).Should().ContainSingle().Subject;
+        (await run.ExcursionsAsync()).Single(e => e.Id == standing)
+            .UnevaluableConditionVersion.Should().Be("open_state:PumpConnectivity");
+    }
+
+    [NativeFact]
+    public async Task A_rule_that_reads_the_state_only_to_close_its_alert_or_extend_its_snooze_is_told_at_info()
+    {
+        var exercise = State("Exercise", active: true)[1..];
+        var snooze = $$$"""{"snooze":{"smartSnooze":true,"conditions":[{"schema_version":2,{{{exercise}}}]}}""";
+        foreach (var part in new Func<AlertRuleSnapshot, AlertRuleSnapshot>[]
+                 {
+                     r => r with { AutoResolveEnabled = true, AutoResolveParams = $$"""{"schema_version":2,{{exercise}}""" },
+                     r => r with { ClientConfiguration = snooze },
+                 })
+        {
+            var run = await SeedAsync();
+            run.Overrun(StateSpanCategory.Exercise);
+
+            await run.CheckAsync(
+                run.Process(), Enabled(part(run.Rule(Valid, AlertRuleSeverity.Critical))), CancellationToken.None);
+
+            run.VerifySentOpenState(Times.Once(), AlertRuleSeverity.Info);
+        }
+    }
+
+    [NativeFact]
+    public async Task A_smart_snooze_condition_that_is_not_in_use_sends_nothing()
+    {
+        var run = await SeedAsync();
+        run.Overrun(StateSpanCategory.Exercise);
+        var snooze = $$$"""{"snooze":{"smartSnooze":false,"conditions":[{"schema_version":2,{{{State("Exercise", active: true)[1..]}}}]}}""";
+
+        await run.CheckAsync(
+            run.Process(), Enabled(run.Rule(Valid) with { ClientConfiguration = snooze }), CancellationToken.None);
+
+        run.VerifySentOpenState(Times.Never(), AlertRuleSeverity.Info);
+    }
+
+    [NativeFact]
+    public async Task Only_the_state_the_rule_names_is_asked_about_and_a_state_with_no_longest_run_never_is()
+    {
+        var run = await SeedAsync();
+        run.Overrun(StateSpanCategory.Exercise);
+        run.Overrun(StateSpanCategory.Illness);
+        var body = Joined("and", State("Exercise", active: false, "Running"), State("Illness", active: false));
+
+        await run.CheckAsync(run.Process(), Enabled(run.Reading(body)), CancellationToken.None);
+
+        run.VerifySentOpenState(Times.Never());
+        run.States.Verify(s => s.IsOverrunAtAsync(
+            StateSpanCategory.Exercise, "Running", Now, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [NativeFact]
+    public async Task An_edit_that_drops_the_state_resolves_the_notice()
+    {
+        var run = await SeedAsync();
+        run.Overrun(StateSpanCategory.Exercise);
+        await run.CheckAsync(run.Process(), Enabled(run.Reading(LowAndNoExercise)), CancellationToken.None);
+        var notice = (await run.StandingAsync()).Should().ContainSingle().Subject;
+
+        await run.CheckAsync(run.Process(), Enabled(run.Rule(Valid)), CancellationToken.None);
+
+        run.VerifyResolved(notice, ExcursionCloseReason.Manual);
+    }
+
+    [NativeFact]
+    public async Task States_that_cannot_be_read_leave_the_notice_and_are_asked_about_again()
+    {
+        var run = await SeedAsync();
+        run.Overrun(StateSpanCategory.Exercise);
+        await run.CheckAsync(run.Process(), Enabled(run.Reading(LowAndNoExercise)), CancellationToken.None);
+
+        run.States.Setup(s => s.IsOverrunAtAsync(StateSpanCategory.Exercise, null, Now, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Microsoft.EntityFrameworkCore.Storage.RetryLimitExceededException());
+        await run.CheckAsync(run.Process(), Enabled(run.Reading(LowAndNoExercise)), CancellationToken.None);
+
+        (await run.StandingAsync()).Should().ContainSingle();
+        run.VerifySentOpenState(Times.Once());
     }
 }

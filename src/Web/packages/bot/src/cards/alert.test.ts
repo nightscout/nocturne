@@ -149,6 +149,7 @@ describe("AlertCard for a rule that cannot run", () => {
     expect(text("no_level_zero_channel")).toEqual([
       "No level 0 channel of this rule sends, so the first alert goes to the next level that has a channel that sends.",
     ]);
+    expect(text("open_state")).toEqual([CARD_TEXT.openState]);
     expect(text("forecast_off")).toEqual([CARD_TEXT.forecastOff]);
   });
 
