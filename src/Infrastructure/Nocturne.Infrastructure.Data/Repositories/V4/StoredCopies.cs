@@ -139,8 +139,8 @@ public static class StoredCopies
         var changes = await PersonChangesAsync<T>(db, [.. pairs.SelectMany(p => new[] { p.Kept.Id, p.Copy.Id })], ct);
         foreach (var (kept, copy) in pairs)
         {
-            var ofKept = changes.GetValueOrDefault(kept.Id) ?? [];
-            var ofCopy = changes.GetValueOrDefault(copy.Id) ?? [];
+            var ofKept = StandingIn(db.Entry(kept), changes[kept.Id], name => corrections.Values.ContainsKey((kept.Id, name)));
+            var ofCopy = StandingIn(db.Entry(copy), changes[copy.Id], _ => false);
             bool KeptIsLater(IReadOnlyList<string> properties) =>
                 properties.Max(p => LastAt(ofKept, p)) is { } keptAt
                 && (properties.Max(p => LastAt(ofCopy, p)) is not { } copyAt || keptAt > copyAt);
@@ -239,8 +239,11 @@ public static class StoredCopies
         var settlement = new StateSpanSettlement(db, rows, await db.SupersedersAsync(rows, ct));
         foreach (var row in rows)
         {
-            (row.StartTimestamp, row.EndTimestamp) = corrections.Spans[row.Id];
-            settlement.Take(row, StateSpanMapper.ToDomainModel(row), SpanEndBy.Person);
+            var (start, end) = corrections.Spans[row.Id];
+            row.StartTimestamp = start;
+            var corrected = StateSpanMapper.ToDomainModel(row);
+            corrected.EndTimestamp = end;
+            settlement.Take(row, corrected, SpanEndBy.Person);
         }
 
         await settlement.SaveAsync(ct);
@@ -289,16 +292,40 @@ public static class StoredCopies
     /// What persons changed on each of <paramref name="rows"/> by the audit log, and when each property was last. Only a
     /// few tables mark on the row what a person changed (<see cref="IPersonEditedEntity"/>), and none says when.
     /// </summary>
-    private static async Task<Dictionary<Guid, Dictionary<string, DateTime>>> PersonChangesAsync<T>(
+    private static async Task<ILookup<Guid, PersonChange>> PersonChangesAsync<T>(
         NocturneDbContext db, Guid[] rows, CancellationToken ct)
         where T : class =>
         (await PersonWritesAsync<T>(db, rows, ct))
             .Where(a => a.ChangesJson is not null)
-            .GroupBy(a => a.EntityId!.Value)
-            .ToDictionary(g => g.Key, g => g
-                .SelectMany(a => PropertiesIn<T>(db, a.ChangesJson!).Select(name => (Name: name, a.CreatedAt)))
-                .GroupBy(c => c.Name, StringComparer.Ordinal)
-                .ToDictionary(c => c.Key, c => c.Max(x => x.CreatedAt), StringComparer.Ordinal));
+            .SelectMany(a => ChangesIn<T>(db, a.ChangesJson!).Select(c => (Row: a.EntityId!.Value, Change: new PersonChange(c.Name, c.New, a.CreatedAt))))
+            .ToLookup(c => c.Row, c => c.Change);
+
+    private sealed record PersonChange(string Property, JsonElement? New, DateTime At);
+
+    /// <summary>
+    /// When each property of <paramref name="row"/> was last corrected, of those that still hold what the person gave them:
+    /// the source may have written over it since. A property <paramref name="taken"/> before the document was written stands
+    /// whatever the row holds now, and a table that marks edits says itself what stands.
+    /// </summary>
+    private static Dictionary<string, DateTime> StandingIn(
+        EntityEntry row, IEnumerable<PersonChange> changes, Func<string, bool> taken) =>
+        changes.GroupBy(c => c.Property, StringComparer.Ordinal)
+            .Select(g => g.MaxBy(c => c.At)!)
+            .Where(c => row.Entity is IPersonEditedEntity || taken(c.Property) || Holds(row.Property(c.Property), c.New))
+            .ToDictionary(c => c.Property, c => c.At, StringComparer.Ordinal);
+
+    private static bool Holds(PropertyEntry property, JsonElement? given)
+    {
+        if (given is not { } value)
+            return false;
+        var type = Nullable.GetUnderlyingType(property.Metadata.ClrType) ?? property.Metadata.ClrType;
+        // The store keeps a time to the microsecond, the audit log as it was written.
+        if (type == typeof(DateTime) && property.CurrentValue is DateTime at)
+            return value.ValueKind == JsonValueKind.String && value.TryGetDateTime(out var then)
+                && (at.ToUniversalTime() - then.ToUniversalTime()).Duration() < TimeSpan.FromMilliseconds(1);
+        return JsonSerializer.Serialize(property.CurrentValue, property.Metadata.ClrType) == JsonSerializer.Serialize(value)
+            || (property.CurrentValue is null && value.ValueKind == JsonValueKind.Null);
+    }
 
     /// <summary>The creates and updates of <paramref name="rows"/> the audit log holds of persons.</summary>
     private static async Task<List<MutationAuditLogEntity>> PersonWritesAsync<T>(NocturneDbContext db, Guid[] rows, CancellationToken ct)
@@ -316,16 +343,18 @@ public static class StoredCopies
     /// The properties a change to a row lists that are a person's to change. What says which record a row is, who wrote
     /// it, or which other row it belongs to follows the row.
     /// </summary>
-    private static List<string> PropertiesIn<T>(NocturneDbContext db, string changesJson)
+    private static List<(string Name, JsonElement? New)> ChangesIn<T>(NocturneDbContext db, string changesJson)
     {
         var entity = db.Model.FindEntityType(typeof(T))!;
         using var changes = JsonDocument.Parse(changesJson);
         return
         [
-            .. changes.RootElement.EnumerateObject().Select(p => p.Name)
-                .Where(name => !Provenance.Contains(name)
-                    && entity.FindProperty(name) is { } property
-                    && (Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType) != typeof(Guid)),
+            .. changes.RootElement.EnumerateObject()
+                .Where(p => !Provenance.Contains(p.Name)
+                    && entity.FindProperty(p.Name) is { } property
+                    && (Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType) != typeof(Guid))
+                .Select(p => (p.Name, p.Value.ValueKind == JsonValueKind.Object && p.Value.TryGetProperty("new", out var given)
+                    ? given.Clone() : (JsonElement?)null)),
         ];
     }
 

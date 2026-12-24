@@ -1202,6 +1202,7 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
     [InlineData("Temp Basal", true, false)]
     [InlineData("Temp Basal", true, true)]
     [InlineData("Temporary Override", false, false)]
+    [InlineData("Temporary Override", false, true)]
     [InlineData("Temporary Override", true, false)]
     [InlineData("Temporary Override", true, true)]
     public async Task An_interval_a_person_corrected_keeps_a_length_a_person_gave_it(string eventType, bool onCopy, bool startToo)
@@ -1230,6 +1231,35 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         var kept = (await IntervalsAsync()).Should().ContainSingle().Subject;
         kept.LegacyId.Should().Be(HashedKey);
         (kept.Start, kept.End).Should().Be(startToo ? (start, end) : (at.UtcDateTime, at.UtcDateTime.AddMinutes(10)));
+    }
+
+    /// <summary>The source moved the temp basal again after the correction, which the audit log still holds.</summary>
+    [Fact]
+    public async Task A_correction_the_source_wrote_over_does_not_hold_back_a_later_move()
+    {
+        var id = MongoObjectId.NewObjectId();
+        var at = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeMilliseconds());
+        _upstream.Add(id, at, t =>
+        {
+            t["eventType"] = "Temp Basal";
+            t["duration"] = 30;
+            t["absolute"] = 1.5;
+            t["identifier"] = MongoObjectId.Coerce(HashedKey);
+        });
+        Treatment BasalOf(string key, DateTimeOffset when) => new()
+        {
+            Id = key, EventType = "Temp Basal", Duration = 30, Absolute = 1.5, CreatedAt = when.ToString("O"), DataSource = NightscoutSource,
+        };
+        await PublishAsync(BasalOf(HashedKey, _started));
+        var stored = (await IntervalsAsync()).Single();
+        await CorrectAsPersonAsync("TempBasal", stored.Id, stored.Start.AddMinutes(5), stored.Start.AddMinutes(20));
+        await PublishAsync(BasalOf(HashedKey, _started.AddHours(2)));
+        await PublishAsync(BasalOf(id, at));
+
+        await ReadLastHoursAsync();
+
+        (await IntervalsAsync()).Should().ContainSingle().Which.Should().Match<(Guid Id, string? LegacyId, DateTime Start, DateTime? End)>(
+            i => i.Start == at.UtcDateTime && i.End == at.UtcDateTime.AddMinutes(30));
     }
 
     private async Task<List<(Guid Id, string? LegacyId, DateTime Start, DateTime? End)>> IntervalsAsync()

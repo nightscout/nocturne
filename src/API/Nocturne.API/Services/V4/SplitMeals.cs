@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
-using Nocturne.Infrastructure.Data.Mappers.V4;
 
 namespace Nocturne.API.Services.V4;
 
