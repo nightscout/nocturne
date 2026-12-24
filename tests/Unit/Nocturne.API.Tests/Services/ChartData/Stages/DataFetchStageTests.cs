@@ -71,6 +71,7 @@ public class DataFetchStageTests
             _mockApsSnapshotRepo.Object,
             _mockPumpSnapshotRepo.Object,
             _mockStateSpanRepo.Object,
+            Nocturne.Tests.Shared.Mocks.MockBasalSegments.None().Object,
             _mockProfileActivations.Object,
             _mockSystemEventRepo.Object,
             _mockTrackerRepo.Object,

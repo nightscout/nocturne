@@ -203,6 +203,7 @@ public class TempBasalRepositoryTests : IDisposable
         var temp = some.Should().ContainSingle().Subject;
         (temp.Id, temp.StartTimestamp, temp.EndTimestamp).Should().Be((ids[1], from.AddHours(1), (DateTime?)from.AddHours(2)));
         (temp.Origin, temp.ScheduledRate, temp.Device).Should().Be((TempBasalOrigin.Manual, (double?)0.8, (string?)"pump"));
+        temp.DataSource.Should().Be("a");
         temp.DeviceId.Should().Be(device.Id);
         temp.App.Should().Be("uploader");
         temp.LegacyId.Should().Be("legacy-1");

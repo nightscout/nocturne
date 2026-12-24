@@ -1,6 +1,5 @@
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Statistics;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -96,7 +95,7 @@ public static class ExtendedBolusCopies
                 continue;
 
             // Each source reports a bolus once, so two like temp basals of one source need two boluses.
-            var source = temp.DataSource!.ToUpperInvariant();
+            var source = SourceOf(temp.DataSource).ToUpperInvariant();
             var copy = byStart.Find(b => MayBeOne(temp, b)
                 && PumpStep.Same(units, BolusDelivery.ExtendedUnits(b)!.Value)
                 && !taken.Contains((b, source)));
@@ -110,18 +109,16 @@ public static class ExtendedBolusCopies
     }
 
     private static bool IsExtendedBolus(TempBasal temp) =>
-        temp is { Origin: TempBasalOrigin.ExtendedBolus, Rate: > 0, EndMills: not null } && NamesOneSource(temp.DataSource);
+        temp is { Origin: TempBasalOrigin.ExtendedBolus, Rate: > 0, EndMills: not null };
 
     /// <summary>Whether the two can be one delivery, by their sources and starts alone.</summary>
     private static bool MayBeOne(TempBasal temp, Bolus bolus) =>
         BolusDelivery.ExtendedUnits(bolus) is > 0
-        && NamesOneSource(bolus.DataSource)
-        && !string.Equals(temp.DataSource, bolus.DataSource, StringComparison.OrdinalIgnoreCase)
+        && !string.Equals(SourceOf(temp.DataSource), SourceOf(bolus.DataSource), StringComparison.OrdinalIgnoreCase)
         && Math.Abs(temp.StartMills - bolus.Mills) <= StatisticsService.MirrorSkewTolerance.TotalMilliseconds;
 
-    private static bool NamesOneSource(string? dataSource) =>
-        DataSources.NamesOneUploader(dataSource)
-        && !string.Equals(dataSource, DataSources.Unknown, StringComparison.OrdinalIgnoreCase);
+    /// <summary>A record with no source is a direct upload, as AAPS sends its own, and those count as one source.</summary>
+    private static string SourceOf(string? dataSource) => dataSource ?? DeduplicationInput.UnknownDataSource;
 
     /// <summary>
     /// How long a record ran: to its own end, or to the next record of its stream, which ends it

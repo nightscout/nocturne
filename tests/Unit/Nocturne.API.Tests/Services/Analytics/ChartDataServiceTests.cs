@@ -1780,6 +1780,7 @@ public class ChartDataServiceTests
                 repository,
                 boluses ?? Mock.Of<IBolusRepository>(),
                 stateSpans ?? NoOverrides(),
+                segments ?? MockBasalSegments.None().Object,
                 InsulinDeliveryReaders.Over(repository, boluses: boluses, stateSpans: stateSpans, pumpSnapshots: pumpSnapshots),
                 timeProvider,
                 NullLogger<ChartDataService>.Instance);
@@ -1831,6 +1832,7 @@ public class ChartDataServiceTests
                 repository.Object,
                 Mock.Of<IBolusRepository>(),
                 NoOverrides(),
+                MockBasalSegments.None().Object,
                 InsulinDeliveryReaders.Over(),
                 new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(End)),
                 NullLogger<ChartDataService>.Instance);
