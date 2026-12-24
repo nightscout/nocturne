@@ -1,0 +1,124 @@
+{
+  "area": "insulin and pump delivery",
+  "issues": [
+    {
+      "n": 5183,
+      "title": "Basal/bolus split of FAKE_EXTENDED temp basals differs by page, and between the owner and a share link",
+      "why_first": "The same insulin shows as bolus on one page and as basal on another, and a share link can show another split than the owner sees.",
+      "today": "AAPS can send an extended bolus as a temp basal marked FAKE_EXTENDED. The part above the scheduled rate is bolus, but AAPS sends no scheduled rate, so the server looks it up in the profile (InsulinDeliveryReader.FillMissingScheduledRatesAsync). Only the insulin delivery figures, the period comparison, the period statistics and the basal analysis do that lookup. Example: a FAKE_EXTENDED temp basal of 2 U/h runs for 2 hours over a 1 U/h schedule, 4 U in all. The insulin page counts 2 U as basal and 2 U as bolus; the daily ratios, the calendar and the report panels count 4 U as basal and 0 U as bolus. A share link cannot read the schedule, so it gets 4 U and 0 U on every page.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#5183, extended bolus sent as a temp basal: AAPS sends a FAKE_EXTENDED temp basal of 2 U/h for 2 hours over a 1 U/h schedule, 4 U in all. The insulin page counts 2 U as basal and 2 U as bolus. The daily ratio chart, the calendar and the report panels count all 4 U as basal, because they do not look up the scheduled rate. A share link shows 4 U basal on every page, because it may not read the schedule. How should all pages and all readers get the same numbers?",
+          "header": "Split source",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Save rate with the dose (Recommended)",
+              "description": "Every page and share link shows 2 U and 2 U. The rate is stored on each temp basal (#5131 plans this for AAPS), so a link that shows treatments can read it there. Needs a repair of old rows and an update after a profile change."
+            },
+            {
+              "label": "Look it up each time",
+              "description": "Same 2 U and 2 U everywhere, and old data is right at once. The link gets only the split, but the server must read the hidden schedule for each link request, a new exception to the sharing rules."
+            },
+            {
+              "label": "No split without access",
+              "description": "The owner sees 2 U and 2 U on all pages. A reader with no access to therapy settings sees only the total, with no basal and bolus amounts, for a period with such a dose. Every page needs a text for the missing split."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7264,
+      "title": "The total daily dose is missing when the sensor has few readings, and a share's total can lack scheduled basal",
+      "why_first": "A share link can show a total daily dose that is 10 U too low and not say so.",
+      "today": "The total daily dose tile gets no insulin figures when the period has fewer than 10 glucose readings (StatisticsService.Reports.cs, MinimumPeriodReadings), although the doses are stored. A share link never reads the basal schedule (InsulinDeliveryReader.ScheduleOver), so hours for which the pump sent no rate count as 0 U. Example: 20 U of boluses, 16.8 U of recorded basal over the first 14 hours, then 10 hours with no record at a scheduled 1 U/h. The owner sees 46.8 U, the link sees 36.8 U, and the link shows no note.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7264, total daily dose on a share link: a pump reports 16.8 U basal in the first 14 hours of a day, then nothing for 10 hours, while it runs its 1 U/h schedule. Boluses are 20 U. The owner sees 46.8 U. A share link may not read the schedule, so it sees 36.8 U, and nothing says that 10 hours are missing. What should the link show when its basal is not complete?",
+          "header": "Link total",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Total with a note (Recommended)",
+              "description": "The link shows 36.8 U and a note such as \"Basal not known for 10 h\". The number stays lower than the owner's, so the reader must read the note. No hidden setting is used."
+            },
+            {
+              "label": "No total",
+              "description": "The link shows the boluses and carbs, and \"Not available with your access\" for basal and the total. AAPS often sends no temp basal while the schedule runs, so many links would lose the total."
+            },
+            {
+              "label": "Full total from the schedule",
+              "description": "The link shows 46.8 U, as the owner does. For hours with no pump record the link then shows the schedule itself, for example in the basal by hour, although therapy settings are not shared."
+            }
+          ]
+        },
+        {
+          "question": "#7264, basal and bolus percentages on a share link: in the same example (36.8 U on the link, 46.8 U for the owner), the link says 46% basal and the owner sees 57%. This matters if you let a link show a total with missing basal hours. With basal missing, the total and the basal percentage are too low, and the bolus percentage is too high. Should the link show the percentages when basal hours are missing?",
+          "header": "Link percent",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Hide them (Recommended)",
+              "description": "The link shows units and the note, but no percentages. It never shows a split that differs from the owner's. Links to AAPS data will often have no percentages."
+            },
+            {
+              "label": "Show them with the note",
+              "description": "The link shows 46% basal beside the note. Nothing disappears, but the owner and the link show different percentages for the same day."
+            }
+          ]
+        },
+        {
+          "question": "#7264, a period with no insulin record: the total daily dose tile will no longer need glucose readings. Say the phone is off for 24 hours: no readings, boluses, carbs or pump records, and the schedule is 1 U/h. The tile would then say 24.0 U, all of it assumed. The insulin page and the daily summary panel do this today. The glucose statistics panel and the year overview show no insulin for such a day. What should they all show?",
+          "header": "Empty period",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "No total (Recommended)",
+              "description": "All say that there is no data. A person whose pump runs only its schedule and sends no records then gets no total for a day without boluses and carbs. The insulin page gives one today."
+            },
+            {
+              "label": "Total from the schedule",
+              "description": "All say 24.0 U. This is right for a pump that runs its schedule and sends no records, but it looks the same when the phone is off or the pump is not worn."
+            },
+            {
+              "label": "Only with a pump status",
+              "description": "24.0 U shows when the pump sent a status in the period, and \"no data\" when it did not. Readers without access to devices see \"no data\". It needs one more check in each place."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6858,
+      "title": "Some insulin averages leave out time with no basal schedule and do not say so",
+      "why_first": "The last open choice of this issue: the chart and the totals disagree on who has a pump.",
+      "today": "PR #7046 added the note \"Basal schedule missing for N h\" to the month average, the risk index chart and the report panels, and the basal lane to the sleep chart. One difference is left. When no schedule is found, the totals count missing hours only after a temp basal, an automatic bolus or a suspension (BasalRecords.HoldsAPumpRecord). The charts also accept a pump status (InsulinDeliveryReader.ShowsAPumpAsync). Example: a pump sends its status all day, there is no schedule and no temp basal. The chart draws a 24 hour gap, and the total has no note.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6858, hours without a basal schedule: a pump sends its status all day (battery, reservoir), but no temp basal, and no basal schedule is stored. The glucose chart and sleep chart mark 24 hours with no known basal. The total daily dose leaves the same 24 hours out and prints no note, because it does not accept a status as a sign of a pump. Should a pump status alone be enough for the note \"Basal schedule missing for 24 h\"?",
+          "header": "Pump sign",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, with device access (Recommended)",
+              "description": "Readers who may see devices get the note in the same cases as the charts. Others see the total without it, as now. The server must keep both versions of the period totals."
+            },
+            {
+              "label": "No, as now",
+              "description": "The chart shows the gap and the total stays silent. Nothing to build. A person with this setup can read a total of boluses alone as the full dose."
+            },
+            {
+              "label": "Yes, for every reader",
+              "description": "Everybody who sees the total sees the note, so no total is silently low. A reader without access to devices can learn from it that the person uses a pump."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "left_out": []
+}
