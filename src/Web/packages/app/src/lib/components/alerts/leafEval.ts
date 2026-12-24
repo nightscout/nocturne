@@ -123,8 +123,7 @@ export interface RuleTruthsOptions {
 /**
  * The truth of every condition of every rule over a replay, NOT, groups and "for at least"
  * included, by the rules of docs/alerts/engine-semantics.md §2.4 and §3. The replay sends the truth
- * of each leaf; the rest is worked out here and not by the server, so that a person can switch a
- * rule off and see the rules that read it change without another replay.
+ * of each leaf only, and always of all the rules, so a rule switched off here is left out here.
  *
  * The replay does not say when it evaluated a rule, only when a leaf changed. So "for at least" is
  * true from the exact end of its time, also in a gap between readings, where the engine evaluates
