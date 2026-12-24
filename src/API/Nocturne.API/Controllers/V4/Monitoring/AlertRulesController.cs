@@ -528,8 +528,7 @@ public class AlertRulesController : ControllerBase
 
             // AlertRuleRetirement's remarks: a delete closes first. An abort here leaves the rule in
             // place with its excursion closed.
-            if (rule.IsEnabled)
-                await _retirement.CloseAsync([id], _tenantAccessor.TenantId, token);
+            await _retirement.CloseAsync([id], _tenantAccessor.TenantId, token);
 
             if (!await rules.DeleteAsync(id, token))
                 return NotFound();

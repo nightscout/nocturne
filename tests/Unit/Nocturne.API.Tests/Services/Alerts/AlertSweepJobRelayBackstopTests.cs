@@ -123,6 +123,26 @@ public class AlertSweepJobRelayBackstopTests
     }
 
     [Fact]
+    public async Task One_fallback_that_fails_does_not_hold_back_the_others()
+    {
+        var sends = new[] { Send(TimeSpan.FromMinutes(3), pending: false), Send(TimeSpan.FromMinutes(3), pending: false) };
+        _owing.AddRange(sends);
+        _unsent.AddRange([Guid.NewGuid(), Guid.NewGuid()]);
+        _deliveries
+            .Setup(d => d.FallBackAsync(sends[0].DeliveryId, It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("no payload"));
+        _deliveries
+            .Setup(d => d.DispatchFallbackAsync(_unsent[0], It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("no payload"));
+
+        await SweepAsync();
+
+        _deliveries.Verify(d => d.FallBackAsync(
+            sends[1].DeliveryId, It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Once);
+        _deliveries.Verify(d => d.DispatchFallbackAsync(_unsent[1], It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task With_nothing_owed_in_the_last_hour_nothing_is_sent()
     {
         await SweepAsync();

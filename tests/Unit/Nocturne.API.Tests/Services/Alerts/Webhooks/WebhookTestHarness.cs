@@ -61,6 +61,8 @@ internal static class WebhookTestHarness
     {
         public string? CapturedBody { get; private set; }
 
+        public int Requests { get; private set; }
+
         public Dictionary<string, string> CapturedHeaders { get; } = [];
 
         public string? Signature =>
@@ -71,6 +73,7 @@ internal static class WebhookTestHarness
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            Requests++;
             // Read inside the handler: the sender disposes its StringContent once the send returns.
             CapturedBody = await request.Content!.ReadAsStringAsync(cancellationToken);
             foreach (var (name, values) in request.Content.Headers)

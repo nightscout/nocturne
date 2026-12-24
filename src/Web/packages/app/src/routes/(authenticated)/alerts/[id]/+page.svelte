@@ -620,6 +620,7 @@
               bind:channels={editor.channels}
               severity={editor.severity}
               condition={editor.condition}
+              renotify={editor.renotify}
               {ruleId}
               busy={saving}
             />

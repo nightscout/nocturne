@@ -31,6 +31,7 @@
     RelayChannelRequirement,
   } from "@nocturne/api-client";
   import type {
+    AlertRenotify,
     AlertRuleChannelResponse,
     ChannelStatusEntry,
     DeviceCapabilityCatalog,
@@ -45,6 +46,7 @@
     currentChannelState,
     isDestinationWithheld,
     isStoredChannel,
+    savedLevel,
     type ChannelDef,
     type ConditionNode,
   } from "./types";
@@ -79,6 +81,8 @@
      * Nocturne Relay, and the menu shows that before a channel is picked.
      */
     condition?: ConditionNode | null;
+    /** The rule's repeat settings, which say at which level each channel starts. */
+    renotify?: AlertRenotify | null;
     /**
      * What the rules these channels go to need of channels on Nocturne Relay, when the server gave
      * it already. The server is asked about the condition when this is omitted.
@@ -94,6 +98,7 @@
     onKeep,
     busy = false,
     condition = null,
+    renotify = null,
     requirement,
   }: Props = $props();
 
@@ -156,12 +161,28 @@
   const hasNonRelayChannel = $derived(channels.some((c) => !isRelayed(c.channelType)));
   const allOnRelay = $derived(channels.length > 0 && !hasNonRelayChannel);
 
-  /** A relayed kind waits for a channel off the relay on a rule that needs one first. */
+  /**
+   * The server refuses a rule that needs a channel off the relay first when every channel at the
+   * lowest level uses the relay.
+   */
+  function firstLevelOnRelay(of: Pick<ChannelDef, "channelType" | "fromLevel">[]): boolean {
+    const levels = of.map((c) => savedLevel(c, renotify));
+    const lowest = Math.min(...levels);
+    return of.every((c, i) => levels[i] > lowest || isRelayed(c.channelType));
+  }
+
+  const lacksNonRelayFirst = $derived(
+    relayRequirement === RelayChannelRequirement.NonRelayFirst && firstLevelOnRelay(channels)
+  );
+
+  /**
+   * A relayed kind waits while the rule, with it added at level 0, would still lack a channel off
+   * the relay.
+   */
   function needsNonRelayFirst(type: ChannelType): boolean {
     return (
       relayRequirement === RelayChannelRequirement.NonRelayFirst &&
-      isRelayed(type) &&
-      !hasNonRelayChannel
+      firstLevelOnRelay([...channels, { channelType: type }])
     );
   }
 
@@ -551,7 +572,7 @@
     </div>
   {/each}
 
-  {#if relayRequirement === RelayChannelRequirement.NonRelayFirst && !hasNonRelayChannel}
+  {#if lacksNonRelayFirst}
     <p
       class="flex items-start gap-1.5 text-xs text-status-warning"
       data-testid="relay-non-relay-first"
@@ -559,7 +580,9 @@
       <TriangleAlert class="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
       <span>
         An urgent low alert needs a channel that does not use Nocturne Relay.
-        {#if canEdit}
+        {#if canEdit && hasNonRelayChannel}
+          Under Repeat, set a channel that does not use Nocturne Relay to level 0, or add one here.
+        {:else if canEdit}
           Add a channel that does not use Nocturne Relay first.
         {/if}
       </span>
@@ -660,7 +683,11 @@
             </span>
             {#if waitsForNonRelay}
               <span class="text-xs text-status-warning leading-tight">
-                Add a channel that does not use Nocturne Relay first.
+                {#if hasNonRelayChannel}
+                  Under Repeat, set a channel that does not use Nocturne Relay to level 0 first.
+                {:else}
+                  Add a channel that does not use Nocturne Relay first.
+                {/if}
               </span>
             {/if}
           </span>
