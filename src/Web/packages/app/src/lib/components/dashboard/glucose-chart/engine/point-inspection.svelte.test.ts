@@ -490,7 +490,7 @@ describe("createPointInspection on a chart", () => {
 
     expect(inspection.glucosePoint).toBeNull();
     expect(inspection.context).toMatchObject({ iob: 1.5, previousGlucoseValue: undefined });
-    expect(preview(inspection, "glucose")).toBe("No glucose reading");
+    expect(preview(inspection, "glucose")).toBe("No glucose reading at this time");
     expect(inspection.activeDialog).toBe("glucose");
   });
 
@@ -506,7 +506,7 @@ describe("createPointInspection on a chart", () => {
     inspection.inspectFromTrack(date(300));
     expect(inspection.glucosePoint).toBeNull();
     expect(inspection.context?.previousGlucoseValue).toBeUndefined();
-    expect(preview(inspection, "glucose")).toBe("No glucose reading");
+    expect(preview(inspection, "glucose")).toBe("No glucose reading at this time");
 
     inspection.inspect(date(300), { sgv: 0, color: "" });
     expect(inspection.glucosePoint).toBeNull();
@@ -549,7 +549,13 @@ describe("createPointInspection on a chart", () => {
     expect(inspection.context?.previousGlucoseValue).toBeUndefined();
 
     inspection.inspect(date(245), { sgv: 225, color: "" });
-    expect(inspection.context?.previousGlucoseValue).toBe(220);
+    expect(inspection.context).toMatchObject({
+      previousGlucoseValue: 220,
+      minutesSincePrevious: 5,
+    });
+
+    inspection.inspectFromTrack(date(248));
+    expect(inspection.context?.minutesSincePrevious).toBe(5);
   });
 
   it("gives the rate and the mode that start at the time", () => {

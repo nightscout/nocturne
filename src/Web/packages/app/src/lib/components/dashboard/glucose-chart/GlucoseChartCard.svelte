@@ -463,6 +463,7 @@
       invalid={inspection.glucosePoint?.invalid}
       direction={inspection.glucosePoint?.direction}
       previousGlucoseValue={inspection.context.previousGlucoseValue}
+      minutesSincePrevious={inspection.context.minutesSincePrevious}
       dataSource={inspection.context.dataSource}
       glucoseData={engine.glucoseData}
       thresholds={engine.thresholds}

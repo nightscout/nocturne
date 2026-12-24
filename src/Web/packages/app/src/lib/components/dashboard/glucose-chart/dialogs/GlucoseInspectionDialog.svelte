@@ -36,6 +36,7 @@
     invalid?: boolean;
     direction?: string;
     previousGlucoseValue?: number;
+    minutesSincePrevious?: number;
     dataSource?: string;
     glucoseData: {
       time: Date;
@@ -73,6 +74,7 @@
     invalid = false,
     direction,
     previousGlucoseValue,
+    minutesSincePrevious,
     dataSource,
     glucoseData,
     thresholds,
@@ -138,7 +140,7 @@
     <Dialog.Header>
       <Dialog.Title class="flex items-center gap-3">
         {#if glucoseValue === undefined}
-          <span class="text-muted-foreground">No glucose reading</span>
+          <span class="text-muted-foreground">No glucose reading at this time</span>
         {:else if invalid}
           <span class="text-3xl font-bold text-muted-foreground">
             {bgText(glucoseValue, glucoseUnits)}
@@ -188,7 +190,11 @@
       {#if delta != null}
         <span class="text-muted-foreground">Delta</span>
         <span class="font-medium">
-          {bgDelta(delta, true, glucoseUnits)} {bgLabel(glucoseUnits)}
+          {bgDelta(delta, true, glucoseUnits)}
+          {bgLabel(glucoseUnits)}
+          {#if minutesSincePrevious !== undefined}
+            in {minutesSincePrevious} min
+          {/if}
         </span>
       {/if}
 

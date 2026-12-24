@@ -56,13 +56,14 @@ describe("inspection dialogs in the chart's units", () => {
       glucoseValue: 120,
       glucoseColor: "green",
       previousGlucoseValue: 102,
+      minutesSincePrevious: 15,
       hasDeliveryContext: false,
       hasTreatmentContext: false,
     });
 
     const dialog = page.getByRole("dialog");
     await expect.element(dialog.getByText("6.7", { exact: true })).toBeVisible();
-    await expect.element(dialog.getByText("+1.0 mmol/L")).toBeVisible();
+    await expect.element(dialog.getByText("+1.0 mmol/L in 15 min")).toBeVisible();
     await expect.element(dialog.getByText("mg/dL")).not.toBeInTheDocument();
   });
 
@@ -75,7 +76,7 @@ describe("inspection dialogs in the chart's units", () => {
     });
 
     const dialog = page.getByRole("dialog");
-    await expect.element(dialog.getByText("No glucose reading")).toBeVisible();
+    await expect.element(dialog.getByText("No glucose reading at this time")).toBeVisible();
     await expect.element(dialog.getByText("1.5 U")).toBeVisible();
     await expect.element(dialog.getByText("mg/dL")).not.toBeInTheDocument();
     await expect.element(dialog.getByText(/^(Low|High|In range)$/)).not.toBeInTheDocument();

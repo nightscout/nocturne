@@ -49,6 +49,8 @@ export interface InspectionContext {
     glucose: number;
   };
   previousGlucoseValue?: number;
+  /** Whole minutes from the reading before to this one. */
+  minutesSincePrevious?: number;
   dataSource?: string;
 }
 
@@ -120,7 +122,7 @@ export function createPointInspection(
     opts.push({
       type: "glucose",
       label: "Glucose",
-      preview: glucosePoint ? readingPreview(glucosePoint) : "No glucose reading",
+      preview: glucosePoint ? readingPreview(glucosePoint) : "No glucose reading at this time",
     });
 
     if (context.basalRate != null) {
@@ -226,6 +228,9 @@ export function createPointInspection(
         prevPoint?.outsideSensorRange
           ? undefined
           : (measuredMgdl(prevPoint?.sgv) ?? undefined),
+      minutesSincePrevious: prevPoint
+        ? Math.max(1, Math.round((readingTime.getTime() - prevPoint.time.getTime()) / 60_000))
+        : undefined,
       dataSource,
     };
 
