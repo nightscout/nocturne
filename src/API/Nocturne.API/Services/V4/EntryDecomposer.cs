@@ -277,7 +277,8 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     /// <summary>
     /// The legacy id <paramref name="edited"/> takes in <paramref name="to"/>, whose write is an upsert by it: its own,
     /// unless another reading holds that one there. A reading of the same time is its own copy, which an earlier edit
-    /// of the type left. Otherwise it takes a form of its row id that no reading holds, the one it is served by first.
+    /// of the type left. Otherwise it takes a form of its row id that no reading holds, the one it is served by first,
+    /// or else a new id.
     /// </summary>
     private static async Task<string> MovedLegacyIdAsync(
         IV4Record edited, IEntryTable to, IEnumerable<IEntryTable> tables, CancellationToken ct)
@@ -289,7 +290,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         var held = new HashSet<string>(StringComparer.Ordinal);
         foreach (var table in tables)
             held.UnionWith(await table.HeldAsync(forms, ct));
-        return forms.FirstOrDefault(form => !held.Contains(form)) ?? forms[0];
+        return forms.FirstOrDefault(form => !held.Contains(form)) ?? MongoObjectId.NewObjectId();
     }
 
     /// <summary>

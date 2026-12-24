@@ -191,6 +191,21 @@ public class EntryDecomposerRetypeTests
         _mgWritten.Should().ContainSingle().Which.LegacyId.Should().Be(stored.Id.ToString());
     }
 
+    [Fact]
+    public async Task A_move_whose_every_id_another_reading_holds_takes_a_new_one()
+    {
+        var stored = new SensorGlucose { Id = Guid.CreateVersion7() };
+        string[] forms = [MongoObjectId.FromGuid(stored.Id), stored.Id.ToString()];
+        _mg.Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HeldLegacyIds(forms.ToHashSet(), new HashSet<string>()));
+
+        await _decomposer.EditAsync(Mbg(stored.Id.ToString()), stored, WriteOrigin.Live);
+
+        var written = _mgWritten.Should().ContainSingle().Subject.LegacyId;
+        MongoObjectId.IsObjectId(written).Should().BeTrue();
+        forms.Should().NotContain(written);
+    }
+
     [Theory]
     [InlineData(0, true)]
     [InlineData(5, false)]
