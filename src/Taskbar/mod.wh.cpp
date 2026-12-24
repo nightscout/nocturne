@@ -949,7 +949,7 @@ static void ApplyWidget(const GlucoseSnapshot& s) {
             cv.Foreground(MakeBrush(s.ok ? StateColor(s.current, rLo, rHi) : tc));
         }
         if (auto ta = root.FindName(L"TrendArrow").try_as<Controls::TextBlock>()) {
-            bool show = g_settings.showTrendArrow && s.ok && !s.trend.empty();
+            bool show = g_settings.showTrendArrow && !stale && !s.trend.empty();
             ta.Visibility(show ? Visibility::Visible : Visibility::Collapsed);
             // Arrow + signed five-minute change (e.g. "→  -0.2"). The summary
             // sometimes omits delta (null) — show only the arrow then, not a misleading "+0.0".

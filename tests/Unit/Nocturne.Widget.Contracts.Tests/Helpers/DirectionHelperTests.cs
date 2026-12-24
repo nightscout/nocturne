@@ -112,6 +112,17 @@ public class DirectionHelperTests
 
         GlucoseFormatHelper.FormatReading(reading, GlucoseUnit.MgDl).Should().Be(value);
         GlucoseFormatHelper.FormatReadingUnit(reading, GlucoseUnit.MgDl).Should().Be(unit);
-        DirectionHelper.ShownDirection(reading).Should().Be(drawn);
+        DirectionHelper.ShownDirection(reading, stale: false).Should().Be(drawn);
+    }
+
+    [Theory]
+    [InlineData(false, "SingleUp", 5.0)]
+    [InlineData(true, null, null)]
+    public void A_stale_reading_has_no_direction_and_no_change(bool stale, string? direction, double? delta)
+    {
+        var reading = new V4GlucoseReading { Sgv = 120, Direction = Direction.SingleUp, Delta = 5 };
+
+        DirectionHelper.ShownDirection(reading, stale).Should().Be(direction);
+        DirectionHelper.ShownDelta(reading, stale).Should().Be(delta);
     }
 }

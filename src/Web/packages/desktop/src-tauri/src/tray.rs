@@ -120,16 +120,31 @@ fn direction_arrow(direction: Option<&str>) -> &'static str {
     }
 }
 
+fn now_millis() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// For a summary from a server that does not send `staleAfterMills`.
+const DEFAULT_STALE_AFTER_MILLS: i64 = 12 * 60 * 1000;
+
+/// Whether the reading is too old to show as current. One with no time has no age to judge.
+fn is_stale(c: &CurrentBg) -> bool {
+    let limit = c
+        .stale_after_mills
+        .filter(|&served| served > 0)
+        .unwrap_or(DEFAULT_STALE_AFTER_MILLS);
+    c.mills > 0 && now_millis() - c.mills > limit
+}
+
 /// Human "N ago" from an epoch-millis reading time. Empty if `mills` is unset/in the future.
 fn age_label(mills: i64) -> String {
     if mills <= 0 {
         return String::new();
     }
-    let now_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0);
-    let secs = (now_ms - mills) / 1000;
+    let secs = (now_millis() - mills) / 1000;
     if secs < 0 {
         String::new()
     } else if secs < 60 {
@@ -152,7 +167,9 @@ fn tooltip_text(current: Option<&CurrentBg>) -> String {
                 s.push_str(TRAY_UNIT);
             }
             // A flat arrow beside LOW or HIGH would say that glucose holds still, which the sensor cannot know.
+            // A stale reading has no arrow: its trend is not the trend now.
             let arrow = match c.direction.as_deref() {
+                _ if is_stale(c) => "",
                 Some("Flat") if past_range.is_some() => "",
                 direction => direction_arrow(direction),
             };
@@ -651,6 +668,23 @@ mod tests {
         let t = tooltip_text(Some(&bg));
         assert!(t.starts_with("5.5 mmol/L"));
         assert!(t.contains('\u{2197}'));
+    }
+
+    #[test]
+    fn tooltip_leaves_out_the_arrow_of_a_stale_reading() {
+        let aged = |minutes: i64, stale_after_mills: Option<i64>| CurrentBg {
+            direction: Some("SingleUp".to_string()),
+            mills: now_millis() - minutes * 60 * 1000 - 1000,
+            stale_after_mills,
+            ..reading(100.0)
+        };
+        let has_arrow = |bg: CurrentBg| tooltip_text(Some(&bg)).contains('\u{2191}');
+
+        assert!(has_arrow(aged(11, None)));
+        assert!(!has_arrow(aged(12, None)));
+        assert!(has_arrow(aged(19, Some(20 * 60 * 1000))));
+        assert!(!has_arrow(aged(20, Some(20 * 60 * 1000))));
+        assert!(tooltip_text(Some(&aged(40, None))).contains("40m ago"));
     }
 
     fn past(side: &str, direction: &str) -> CurrentBg {

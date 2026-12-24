@@ -40,10 +40,14 @@ public static class DirectionHelper
 
     /// <summary>
     /// The direction to draw beside <paramref name="reading"/>, or null for the flat one beside LOW or HIGH
-    /// (<see cref="Nocturne.Core.Models.V4.SensorRangeSide"/>).
+    /// (<see cref="Nocturne.Core.Models.V4.SensorRangeSide"/>) and for a stale reading, whose trend is no longer
+    /// the trend now.
     /// </summary>
-    public static string? ShownDirection(V4GlucoseReading reading) =>
-        reading is { OutsideSensorRange: not null, Direction: Direction.Flat } ? null : reading.Direction.ToString();
+    public static string? ShownDirection(V4GlucoseReading reading, bool stale) =>
+        stale || reading is { OutsideSensorRange: not null, Direction: Direction.Flat } ? null : reading.Direction.ToString();
+
+    /// <summary>The change to write beside <paramref name="reading"/>, in mg/dL; null for a stale one, as its direction is.</summary>
+    public static double? ShownDelta(V4GlucoseReading reading, bool stale) => stale ? null : reading.Delta;
 
     /// <summary>
     /// Returns a Unicode arrow character for the given direction string.
