@@ -522,6 +522,10 @@ mod tests {
                     ScopeClass::Undirected
                 };
                 assert_eq!(class("composite", params.clone()), expected, "{params}");
+                let mut stored = params;
+                stored["schema_version"] = json!(2);
+                let on = alerts_on("composite", &stored);
+                assert_eq!(on.low, needs_a_reading, "{stored}");
             }
         }
     }
