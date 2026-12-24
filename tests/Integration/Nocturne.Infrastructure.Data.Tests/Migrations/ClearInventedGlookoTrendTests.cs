@@ -12,6 +12,9 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 /// </summary>
 public class ClearInventedGlookoTrendFixture : IAsyncLifetime
 {
+    /// <summary>The migration under test, and no later one, which could change the rest of a row.</summary>
+    private const string Migration = "20261223222205_ClearInventedGlookoTrend";
+
     internal const string Previous = "20261223200158_RetireScopeClassBackfillJobV2";
 
     internal static readonly Guid TenantA = Guid.Parse("a1111111-1111-7111-8111-111111117016");
@@ -58,16 +61,16 @@ public class ClearInventedGlookoTrendFixture : IAsyncLifetime
 
         await SeedAsync();
         await ReadAsync(Before);
-        await MigrateToAsync(null);
+        await MigrateToAsync(Migration);
         await ReadAsync(AfterUp);
         await MigrateToAsync(Previous);
-        await MigrateToAsync(null);
+        await MigrateToAsync(Migration);
         await ReadAsync(AfterSecondUp);
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
 
-    private async Task MigrateToAsync(string? target)
+    private async Task MigrateToAsync(string target)
     {
         await using var context = new NocturneDbContext(TestContexts.MigrationsOptions(Migrator));
         await context.GetService<IMigrator>().MigrateAsync(target);
