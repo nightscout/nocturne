@@ -249,7 +249,7 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
     {
         var text = Long('t');
         await PostAsync("/api/v3/settings",
-            new { key = "long-text", value = "kept", app = text, device = text, enteredBy = text, notes = text },
+            new { key = "long-text", date = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), value = "kept", app = text, device = text, enteredBy = text, notes = text },
             HttpStatusCode.Created);
 
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
@@ -407,7 +407,7 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
         { "devicestatus", new { _id = Long('i', 300), date = MillsAt(10), device = "rig", app = "app", @override = new { active = true, name = "Run", timestamp = At(10) } }, "_id" },
         { "food", new { type = "food", name = "Rice", date = MillsAt(10), data_source = Long('s', 51), app = "app" }, "data_source" },
         { "settings", new { key = Long('k', 501), date = MillsAt(10), app = "app", value = "x" }, "key" },
-        { "settings", new { key = "k", date = MillsAt(10), created_at = Long('c', 51), app = "app", value = "x" }, "created_at" },
+        { "settings", new[] { new { key = "k", date = MillsAt(10), created_at = Long('c', 51), app = "app", value = "x" } }, "created_at" },
     };
 
     [Theory]
@@ -420,6 +420,20 @@ public class LongTextUploadIntegrationTests(ApiIntegrationTestFixture fixture, I
         var body = await response.Content.ReadAsStringAsync();
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
         body.Should().Contain($"The {field} is longer than");
+    }
+
+    /// <summary>A v3 document alone is stored under the text of its date (<see cref="Filters.V3UploadDateAttribute"/>), so nothing long is left to refuse.</summary>
+    [Fact]
+    public async Task A_v3_settings_document_with_a_long_created_at_is_stored_with_its_date()
+    {
+        var date = MillsAt(10);
+
+        await PostAsync(
+            "/api/v3/settings", new { key = "k", date, created_at = Long('c', 51), app = "app", value = "x" }, HttpStatusCode.Created);
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Settings.SingleAsync(s => s.Key == "k")).CreatedAt
+            .Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(date).ToString("yyyy-MM-ddTHH:mm:ss.fffZ"));
     }
 
     [Fact]

@@ -75,6 +75,10 @@ Set **All health data** to **Read & write**. The dialog opens with this setting.
 That covers every area these apps upload.
 This page does not yet give a narrower list for these apps.
 
+When you end an override early in Trio, Trio asks Nocturne to delete the old record.
+This key does not allow that request, so the old override can stay active until its planned end.
+To remove it, open the [Treatment log](/docs/reports/treatments), select **Overrides**, and delete it.
+
 ## All permissions
 
 Do not set **All permissions** on a key for an app.

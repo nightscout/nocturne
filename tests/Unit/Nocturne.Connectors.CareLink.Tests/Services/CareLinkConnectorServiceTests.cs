@@ -468,6 +468,7 @@ public partial class CareLinkConnectorServiceTests
             [SyncDataType.Glucose] = 0,
         });
         fixture.PublishedGlucose.Should().BeEmpty("stale readings are deliberately not published");
+        result.Success.Should().BeTrue("a pump that is out of reach is no failure of the connector");
     }
 
     /// <summary>

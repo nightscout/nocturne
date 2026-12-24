@@ -952,7 +952,8 @@ public partial class SensorContextEnricherTests
     /// <summary>
     /// Stores <paramref name="spans"/>, read as the repository reads them: a range read keeps a span that
     /// ends at or after <c>from</c> and starts at or before <c>to</c>, and an at-read one that contains the instant,
-    /// for a temporary target by <see cref="TemporaryTargetRuns"/>.
+    /// for a temporary target by <see cref="TemporaryTargetRuns"/> and for an open span by
+    /// <see cref="StateSpanLongestRun"/>.
     /// The suspensions are read from the same spans as the repository reads them.
     /// </summary>
     private void SpansStored(params StateSpan[] spans)
@@ -995,9 +996,20 @@ public partial class SensorContextEnricherTests
                 : spans.Where(s => s.Category == category
                                  && (state is null || s.State == state)
                                  && s.StartTimestamp <= at
-                                 && (s.EndTimestamp is null || s.EndTimestamp > at))
+                                 && (s.EndTimestamp > at || (s.EndTimestamp is null && !PastLongestRun(s, at))))
                     .MaxBy(s => s.StartTimestamp));
+        _stateSpanService.Setup(s => s.IsOverrunAtAsync(
+                It.IsAny<StateSpanCategory>(), It.IsAny<string?>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((StateSpanCategory category, string? state, DateTime at, CancellationToken _) =>
+                spans.Where(s => s.Category == category && s.StartTimestamp <= at)
+                    .GroupBy(s => s.StartTimestamp)
+                    .MaxBy(g => g.Key)
+                    ?.Any(s => s.EndTimestamp is null && PastLongestRun(s, at) && (state is null || s.State == state))
+                ?? false);
     }
+
+    private static bool PastLongestRun(StateSpan span, DateTime at) =>
+        at - span.StartTimestamp > StateSpanLongestRun.Of(span.Category);
 
     private async Task<IReadOnlyList<PumpModeSnapshot>> PumpModesFor(string ruleMode)
     {

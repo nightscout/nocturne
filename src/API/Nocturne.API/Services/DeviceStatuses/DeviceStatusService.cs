@@ -1,3 +1,4 @@
+using Nocturne.API.Helpers;
 using Nocturne.API.Services.Uploads;
 using Nocturne.Core.Contracts;
 using Nocturne.Core.Contracts.DeviceStatuses;
@@ -249,7 +250,9 @@ internal sealed class DeviceStatusService(
         var wrote = result.Wrote;
         for (var i = 0; i < statuses.Count; i++)
         {
-            var read = await ReadBackAsync(statuses[i]) ?? statuses[i];
+            var read = await ReadBackAsync(statuses[i].Id)
+                ?? await ReadBackAsync(result.ExtrasIdOf(i))
+                ?? statuses[i];
             served.Add(read);
             if (wrote.Count != statuses.Count || !wrote[i])
                 continue;
@@ -319,18 +322,18 @@ internal sealed class DeviceStatusService(
     /// The status as stored, or <see langword="null"/> when it has no id or could not be read back; the
     /// caller then serves it as given.
     /// </returns>
-    private async Task<DeviceStatus?> ReadBackAsync(DeviceStatus status)
+    private async Task<DeviceStatus?> ReadBackAsync(string? id)
     {
-        if (string.IsNullOrEmpty(status.Id))
+        if (string.IsNullOrEmpty(id))
             return null;
 
         try
         {
-            return await store.GetByIdAsync(status.Id, CancellationToken.None);
+            return await store.GetByIdAsync(id, CancellationToken.None);
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Created device status {Id} could not be read back", status.Id);
+            logger.LogWarning(ex, "Created device status {Id} could not be read back", LogText.Sanitize(id));
             return null;
         }
     }
