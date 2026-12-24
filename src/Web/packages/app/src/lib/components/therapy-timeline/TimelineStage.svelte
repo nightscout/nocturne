@@ -29,9 +29,11 @@
     bgText,
   } from "#lib/utils/formatting.js";
   import {
+    dotScale,
     glucoseAxisMax,
-    glucoseMarks,
     highestGlucose,
+    loneRunPoints,
+    withRunBreaks,
     type GlucoseThresholds,
     type RunPoint,
   } from "@nocturne/charts/core";
@@ -160,7 +162,7 @@
       startsRun: p.startsRun,
     }))
   );
-  const loopMarks = $derived(glucoseMarks(sensitivityLoop, false));
+  const sensitivityLine = $derived(withRunBreaks(sensitivityLoop));
   const sensitivityDomain = $derived(
     domain(
       [...sensitivityScheduled, ...sensitivityLoop].map((p) => p.v),
@@ -191,7 +193,12 @@
   );
 
   const trace = $derived(tracePoints(glucose?.points ?? null));
-  const traceMarks = $derived(glucoseMarks(trace, false));
+  const traceLine = $derived(withRunBreaks(trace));
+
+  let plotWidth = $state(0);
+  const dots = $derived(dotScale(from, to, plotWidth, DOT_RADIUS));
+  const sensitivityDots = $derived(loneRunPoints(sensitivityLoop, (p) => p.v, dots));
+  const traceDots = $derived(loneRunPoints(trace, (p) => p.v, dots));
 
   const glucoseMax = $derived(glucoseAxisMax(highestGlucose(trace.map((p) => p.high))));
 
@@ -255,13 +262,12 @@
     pointedAt !== null && pointedAt >= from && pointedAt <= to ? pointedAt : null
   );
   /** How far from a dot's middle the pointer is still on it. */
-  let dotReachMs = $state(0);
+  const dotReachMs = $derived(dots.radius * dots.msPerPixel);
 
-  /** The time under the pointer, or null off the plot, and how many milliseconds a pixel spans. */
-  function timeUnder(event: PointerEvent, box: DOMRect) {
-    const msPerPixel = (to - from) / box.width;
-    const at = from + (event.clientX - box.left) * msPerPixel;
-    return { at: at >= from && at <= to ? at : null, msPerPixel };
+  /** The time under the pointer, or null off the plot. */
+  function timeUnder(event: PointerEvent, box: DOMRect): number | null {
+    const at = from + ((event.clientX - box.left) / box.width) * (to - from);
+    return at >= from && at <= to ? at : null;
   }
 
   /** Whether the pointer reads by pressing: a finger, or a pen, which can also hover. */
@@ -271,9 +277,7 @@
   function onPointerMove(event: PointerEvent) {
     const hovering = event.pointerType !== "touch" && !(taps(event) && event.buttons > 0);
     if (!plot || !hovering) return;
-    const { at, msPerPixel } = timeUnder(event, plot.getBoundingClientRect());
-    dotReachMs = DOT_RADIUS * msPerPixel;
-    pointedAt = at;
+    pointedAt = timeUnder(event, plot.getBoundingClientRect());
   }
 
   let readoutBox = $state<HTMLDivElement | null>(null);
@@ -291,9 +295,9 @@
     if (!plot || !pressed || !taps(event)) return;
     if (event.target instanceof Node && readoutBox?.contains(event.target)) return;
     if (Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > TAP_SLOP) return;
-    const { at, msPerPixel } = timeUnder(event, plot.getBoundingClientRect());
-    dotReachMs = DOT_RADIUS * msPerPixel;
-    const dot = at === null ? null : nearestDot(dotsUnder(event), at, FINGER_REACH * msPerPixel);
+    const at = timeUnder(event, plot.getBoundingClientRect());
+    const dot =
+      at === null ? null : nearestDot(dotsUnder(event), at, FINGER_REACH * dots.msPerPixel);
     pointedAt = dot?.time.getTime() ?? at;
   }
 
@@ -301,14 +305,14 @@
     if (!taps(event)) pointedAt = null;
   }
 
-  /** The points of the lane under the pointer that can be drawn as dots. */
+  /** The points drawn as dots in the lane under the pointer. */
   function dotsUnder({ target }: PointerEvent): RunPoint[] {
     const lane = target instanceof Element && target.closest<HTMLElement>("[data-lane]");
     switch (lane && lane.dataset.lane) {
       case "sensitivity":
-        return sensitivityLoop;
+        return sensitivityDots;
       case "glucose":
-        return trace;
+        return traceDots;
       default:
         return [];
     }
@@ -353,7 +357,7 @@
         }
         case "sensitivity": {
           const sensitivity = stepAt(lanes?.sensitivity, at);
-          const loop = drawnPointAt(sensitivityLoop, at, dotReachMs);
+          const loop = drawnPointAt(sensitivityLoop, sensitivityDots, at, dotReachMs);
           const unit = attributeUnit(ProfileAttribute.Sensitivity);
           return {
             key,
@@ -386,7 +390,7 @@
           };
         }
         case "glucose": {
-          const average = drawnPointAt(trace, at, dotReachMs);
+          const average = drawnPointAt(trace, traceDots, at, dotReachMs);
           return {
             key,
             label: "Glucose",
@@ -488,8 +492,8 @@
           lines={[
             {
               key: "loop",
-              points: loopMarks.line,
-              dots: { points: loopMarks.dots, class: "fill-insulin" },
+              points: sensitivityLine,
+              dots: { points: sensitivityDots, class: "fill-insulin" },
               class: "stroke-insulin stroke-1",
             },
             {
@@ -565,16 +569,16 @@
               : []),
             {
               key: "spread",
-              points: traceMarks.line,
+              points: traceLine,
               class: thresholds ? "fill-glucose-in-range/25" : "fill-muted-foreground/25",
             },
           ]}
           lines={[
             {
               key: "average",
-              points: traceMarks.line,
+              points: traceLine,
               dots: {
-                points: traceMarks.dots,
+                points: traceDots,
                 class: thresholds ? "fill-glucose-in-range" : "fill-muted-foreground",
               },
               class: thresholds
@@ -635,6 +639,7 @@
     <!-- The plot column, over every lane: the change marks and the pointer's rule. -->
     <div
       bind:this={plot}
+      bind:clientWidth={plotWidth}
       class="pointer-events-none absolute inset-y-0 right-(--tl-axis) left-(--tl-label)"
     >
       {#each visibleChanges as change (change.mills)}

@@ -1,7 +1,8 @@
-import { drawnSegmentEnd, loneRunPoints, type RunPoint } from "@nocturne/charts/core";
+import { least } from "d3";
+import { drawnSegmentEnd, type RunPoint } from "@nocturne/charts/core";
 import type { GlucoseTracePoint } from "#lib/api/index.js";
 
-/** The radius, in pixels, of the dot drawn for a run too short for a line. */
+/** The radius, in pixels, of a dot in a run too short for a line. */
 export const DOT_RADIUS = 2;
 
 export interface TracePoint extends RunPoint {
@@ -24,33 +25,32 @@ export function tracePoints(trace: GlucoseTracePoint[] | null): TracePoint[] {
 }
 
 /**
- * The point to read at `mills`, or null where nothing is drawn: the nearer end of the line segment
- * drawn there, else the nearest point drawn as a dot, no more than `dotReachMs` away.
+ * The point to read at `mills`, or null where nothing is drawn: the nearest of `dots`, the points
+ * drawn as one, no more than `dotReachMs` away, else the nearer end of the line segment drawn
+ * there. The dots go first, so a run drawn as dots never reads a point that has none.
  */
 export function drawnPointAt<T extends RunPoint>(
   points: T[],
+  dots: T[],
   mills: number,
   dotReachMs: number
 ): T | null {
+  const dot = nearestDot(dots, mills, dotReachMs);
+  if (dot !== null) return dot;
   const end = drawnSegmentEnd(points, mills);
-  if (end !== null) {
-    const [before, after] = [points[end - 1], points[end]];
-    return distance(before, mills) < distance(after, mills) ? before : after;
-  }
-  return nearestDot(points, mills, dotReachMs);
+  if (end === null) return null;
+  const [before, after] = [points[end - 1], points[end]];
+  return distance(before, mills) < distance(after, mills) ? before : after;
 }
 
 const distance = (point: RunPoint, mills: number) => Math.abs(point.time.getTime() - mills);
 
-/** The nearest of `points` drawn as a dot, no more than `reachMs` from `mills`. */
+/** The nearest of `dots`, no more than `reachMs` from `mills`. */
 export function nearestDot<T extends RunPoint>(
-  points: T[],
+  dots: T[],
   mills: number,
   reachMs: number
 ): T | null {
-  let nearest: T | null = null;
-  for (const point of loneRunPoints(points)) {
-    if (nearest === null || distance(point, mills) < distance(nearest, mills)) nearest = point;
-  }
-  return nearest !== null && distance(nearest, mills) <= reachMs ? nearest : null;
+  const nearest = least(dots, (dot) => distance(dot, mills));
+  return nearest !== undefined && distance(nearest, mills) <= reachMs ? nearest : null;
 }
