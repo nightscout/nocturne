@@ -459,6 +459,10 @@ mod tests {
                     threshold(level),
                     json!({ "type": "iob", "iob": { "operator": ">", "value": 1 } }),
                 ]) }),
+                json!({ "type": "composite", "composite": composite("or", vec![
+                    threshold(level),
+                    extreme_leaf(of, level),
+                ]) }),
             ] {
                 for (movement, expected) in [
                     (relative(forecast), expected),
