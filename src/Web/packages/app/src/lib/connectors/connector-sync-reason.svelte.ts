@@ -77,6 +77,8 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "Nobody shares Twiist data with this account. In the Twiist app, share the data with this account, or use the account that already gets the data. Then sync again.",
   [ConnectorSyncReason.TwiistFollowsSeveral]:
     "This account gets Twiist data from more than one person, and Nocturne cannot choose one. Use an account that gets data only from the person whose data you want.",
+  [ConnectorSyncReason.MyLifePatientUnknown]:
+    "Nocturne does not know whose data to use from this mylife account, so it stored no data. In the connector settings, set Patient ID to the email address or the mylife patient ID of the person whose data you want.",
   [ConnectorSyncReason.GoogleHealthNotConnected]: "Connect Google Health first.",
   [ConnectorSyncReason.GoogleHealthNoClient]:
     "Google Health is not enabled on this Nocturne server.",

@@ -167,6 +167,9 @@ public enum ConnectorSyncReason
     /// <summary>The account follows several people, and the web app offers no way to name one.</summary>
     TwiistFollowsSeveral,
 
+    /// <summary>The account sees several people and no patient ID is set, or the one set does not name one of them.</summary>
+    MyLifePatientUnknown,
+
     GoogleHealthNotConnected,
     GoogleHealthNoClient,
     GoogleHealthClientChanged,

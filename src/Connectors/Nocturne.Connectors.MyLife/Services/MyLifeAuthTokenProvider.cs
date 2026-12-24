@@ -5,6 +5,7 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyLife.Configurations;
 using Nocturne.Connectors.MyLife.Models;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Connectors;
 
 namespace Nocturne.Connectors.MyLife.Services;
 
@@ -141,8 +142,9 @@ public class MyLifeAuthTokenProvider(
             if (patient == null)
             {
                 _logger.LogWarning(
-                    "MyLife auth failed: configured patient not found among {Count} patient(s)",
+                    "MyLife auth failed: the patient ID setting does not name one of the {Count} patient(s)",
                     patients.Count);
+                RecordLoginAnswer(ConnectorSyncReason.MyLifePatientUnknown);
                 return (null, false);
             }
 
@@ -167,16 +169,21 @@ public class MyLifeAuthTokenProvider(
         }
     }
 
+    /// <summary>
+    ///     The one person the setting names, or the only one there is when it is empty. Null when that is nobody or
+    ///     more than one: mylife can send the list in any order, so the first would not always be the same person.
+    /// </summary>
     private static MyLifePatient? ResolvePatient(
         IReadOnlyList<MyLifePatient> patients,
         string configuredPatientId)
     {
-        if (string.IsNullOrWhiteSpace(configuredPatientId))
-            return patients.FirstOrDefault();
+        var configured = configuredPatientId.Trim();
+        var people = patients.DistinctBy(p => p.OnlinePatientId).ToList();
+        if (configured.Length > 0)
+            people = people.Where(p => p.OnlinePatientId == configured).ToList() is { Count: > 0 } byId
+                ? byId
+                : [.. people.Where(p => string.Equals(p.Email, configured, StringComparison.OrdinalIgnoreCase))];
 
-        // Match by OnlinePatientId first, then fall back to email
-        return patients.FirstOrDefault(p => p.OnlinePatientId == configuredPatientId)
-            ?? patients.FirstOrDefault(p =>
-                string.Equals(p.Email, configuredPatientId, StringComparison.OrdinalIgnoreCase));
+        return people.Count == 1 ? people[0] : null;
     }
 }

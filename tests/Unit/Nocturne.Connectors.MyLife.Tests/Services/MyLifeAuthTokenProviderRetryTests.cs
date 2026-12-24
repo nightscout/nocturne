@@ -152,6 +152,55 @@ public class MyLifeAuthTokenProviderRetryTests
         provider.SignInFailureReason.Should().Be(ConnectorSyncReason.SignInUnavailable);
     }
 
+    private const string Two =
+        """[{"OnlinePatientId":"p1","EmailNewPatient":"one@example.com"},{"OnlinePatientId":"p2","EmailNewPatient":"two@example.com"}]""";
+
+    private const string TwoTheOtherWay =
+        """[{"OnlinePatientId":"p2","EmailNewPatient":"two@example.com"},{"OnlinePatientId":"p1","EmailNewPatient":"one@example.com"}]""";
+
+    /// <summary>mylife can send the people in any order, so none of them may be taken for being first.</summary>
+    [Theory]
+    [InlineData(Two, "")]
+    [InlineData(TwoTheOtherWay, "")]
+    [InlineData(Two, " ")]
+    [InlineData(Two, "p3")]
+    [InlineData("""[{"OnlinePatientId":"p1"}]""", "p3")]
+    [InlineData("""[{"OnlinePatientId":"p1","EmailNewPatient":"same@example.com"},{"OnlinePatientId":"p2","EmailNewPatient":"same@example.com"}]""", "same@example.com")]
+    public async Task ASettingThatDoesNotNameOnePerson_SignsInOnceAndAsksForThePatientId(string patients, string patientId)
+    {
+        var handler = new SoapHandler { PatientsJson = patients };
+        using var httpClient = new HttpClient(handler);
+        var sessions = new MyLifeSessionCache();
+        var provider = ProviderFor(httpClient, serviceUrl: "", maxRetryAttempts: 3, out var config, sessions: sessions);
+        config.PatientId = patientId;
+
+        var token = await provider.GetValidTokenAsync(config, CancellationToken.None);
+
+        token.Should().BeNull();
+        provider.SignInFailureReason.Should().Be(ConnectorSyncReason.MyLifePatientUnknown);
+        handler.LoginAttempts.Should().Be(1);
+        sessions.Get(ResolvedTenant.Accessor().TenantId).Should().BeNull("a sync reads the person the session names");
+    }
+
+    [Theory]
+    [InlineData("""[{"OnlinePatientId":"p1"}]""", "", "p1")]
+    [InlineData("""[{"OnlinePatientId":"p1"},{"OnlinePatientId":"p1"}]""", "", "p1")]
+    [InlineData(Two, "p2", "p2")]
+    [InlineData(TwoTheOtherWay, "p1", "p1")]
+    [InlineData(Two, "TWO@example.com", "p2")]
+    [InlineData(Two, " p2 ", "p2")]
+    public async Task OnePerson_IsTheOneWhoseDataIsRead(string patients, string patientId, string expected)
+    {
+        using var httpClient = new HttpClient(new SoapHandler { PatientsJson = patients });
+        var sessions = new MyLifeSessionCache();
+        var provider = ProviderFor(httpClient, serviceUrl: "", maxRetryAttempts: 3, out var config, sessions: sessions);
+        config.PatientId = patientId;
+
+        (await provider.GetValidTokenAsync(config, CancellationToken.None)).Should().Be("auth-token-1");
+
+        sessions.Get(ResolvedTenant.Accessor().TenantId)!.PatientId.Should().Be(expected);
+    }
+
     private static async Task<string?> AuthenticateAsync(
         SoapHandler handler, string serviceUrl = "", int maxRetryAttempts = 3,
         ILogger<MyLifeAuthTokenProvider>? logger = null)
@@ -164,7 +213,7 @@ public class MyLifeAuthTokenProviderRetryTests
 
     private static MyLifeAuthTokenProvider ProviderFor(
         HttpClient httpClient, string serviceUrl, int maxRetryAttempts, out MyLifeConnectorConfiguration config,
-        ILogger<MyLifeAuthTokenProvider>? logger = null)
+        ILogger<MyLifeAuthTokenProvider>? logger = null, IMyLifeSessionCache? sessions = null)
     {
         var tenantAccessor = ResolvedTenant.Accessor();
 
@@ -185,7 +234,7 @@ public class MyLifeAuthTokenProviderRetryTests
             new ConnectorServerResolver<MyLifeConnectorConfiguration>(null, null, null),
             tenantAccessor,
             new MyLifeSoapClient(httpClient, NullLogger<MyLifeSoapClient>.Instance),
-            new MyLifeSessionCache(),
+            sessions ?? new MyLifeSessionCache(),
             logger ?? NullLogger<MyLifeAuthTokenProvider>.Instance,
             retryDelay.Object, timeProvider: TimeProvider.System);
     }
@@ -198,6 +247,8 @@ public class MyLifeAuthTokenProviderRetryTests
         public Exception? FailFirstUserLocationWith { get; init; }
         public HttpStatusCode LoginStatus { get; init; } = HttpStatusCode.OK;
         public string LoginResultJson { get; init; } = "{\"AuthToken\":\"auth-token-1\",\"UserId\":\"u1\"}";
+
+        public string PatientsJson { get; init; } = "[{\"OnlinePatientId\":\"p1\"}]";
 
         /// <summary>Each login attempt opens with a GetUser20 call, so these count attempts.</summary>
         public int LoginAttempts { get; private set; }
@@ -228,7 +279,7 @@ public class MyLifeAuthTokenProviderRetryTests
 
             if (action == MyLifeConstants.SoapActions.SyncPatientList)
                 return Task.FromResult(Envelope(
-                    HttpStatusCode.OK, "SyncPatientListResult", "[{\"OnlinePatientId\":\"p1\"}]"));
+                    HttpStatusCode.OK, "SyncPatientListResult", PatientsJson));
 
             throw new InvalidOperationException($"Unexpected SOAP action: {action}");
         }
