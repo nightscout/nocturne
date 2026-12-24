@@ -29,7 +29,7 @@ public sealed class ExternalNotificationServiceTests : IDisposable
     private static readonly Guid Viewer = Guid.NewGuid();
 
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 11, 26, 12, 0, 0, TimeSpan.Zero));
-    private readonly SqliteTestDatabase _database = TestDbContextFactory.CreateSqlite();
+    private readonly SqliteTestDatabase _database = TestDbContextFactory.CreateSqliteWithTenant(Tenant, "site");
     private readonly Mock<IInAppNotificationService> _notifications = new();
     private readonly Mock<ITenantMembershipRepository> _memberships = new();
     private readonly List<TenantMemberRecord> _people = [];
@@ -47,7 +47,12 @@ public sealed class ExternalNotificationServiceTests : IDisposable
 
     public ExternalNotificationServiceTests()
     {
-        _database.SeedTenant(Tenant, "site");
+        using (var db = _database.CreateContext())
+        {
+            db.Subjects.AddRange(new[] { Owner, Admin, Viewer }.Select(id => new SubjectEntity { Id = id, Name = "Member" }));
+            db.SaveChanges();
+        }
+
         _people.Add(Member(Owner, RoleSeeds.Owner));
         _people.Add(Member(Admin, RoleSeeds.Admin));
         _people.Add(Member(Viewer, RoleSeeds.Viewer));
