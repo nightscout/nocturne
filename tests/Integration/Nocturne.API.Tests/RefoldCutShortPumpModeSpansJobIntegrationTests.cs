@@ -754,7 +754,8 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
 
     /// <summary>
     /// A resume that arrives once the rebuild has passed the record of the covered suspend opens that suspend's span,
-    /// which no upload still to fold names. The rebuild carries it before it keeps the ends.
+    /// which no upload still to fold names. The rebuild carries it before it keeps the ends. The resume at 60 minutes is
+    /// folded after the one at 61, which had not arrived when it did, so it does not move the end that one gave.
     /// </summary>
     [Fact]
     public async Task A_span_an_upload_opens_for_a_record_already_folded_is_carried()
@@ -773,7 +774,7 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
 
         failedFrom!.At.Should().Be(new DateTimeOffset(Cut0.AddMinutes(122)), "the covered suspend is behind the cursor");
         (await CarriedAsync(tenant)).Should().Equal(
-            new CarriedRow(Cut0, Cut0.AddMinutes(60), Cut0.AddMinutes(1), null, null),
+            new CarriedRow(Cut0, Cut0.AddMinutes(61), Cut0.AddMinutes(1), null, null),
             new CarriedRow(Cut0.AddMinutes(90), Cut0.AddMinutes(120), Cut0.AddMinutes(122), "site change", "left"));
     }
 
@@ -808,6 +809,7 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
         await StoreStatusesAsync(tenant, Status("before", At(-60), suspended: true));
         await StoreStatusesAsync(tenant, Status("inside", At(0), suspended: true));
         var plain = PumpEvent("plain", "Pump Suspend", At(40));
+        var plainId = plain.Id!;
         await StoreTreatmentsAsync(tenant, plain);
         await StoreTreatmentsAsync(tenant, PumpEvent("event", "Pump Suspend", At(60)));
         await StoreTreatmentsAsync(tenant, PumpEvent("span", "Pump Suspend", At(80)));
@@ -836,7 +838,7 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
             (PumpSuspensionSpanKeys.OfStatus(snapshots[0]), Suspended, -60),
             (PumpSuspensionSpanKeys.OfStatus(snapshots[1]), Suspended, 0),
             (PumpModeSpanKeys.Of(snapshots[1]), nameof(PumpModeState.Manual), 20),
-            (PumpSuspensionSpanKeys.OfDeviceEvent(plain.Id!), Suspended, 40),
+            (PumpSuspensionSpanKeys.OfDeviceEvent(plainId), Suspended, 40),
             (PumpSuspensionSpanKeys.OfDeviceEvent(upperEvent), Suspended, 60),
             (PumpSuspensionSpanKeys.OfDeviceEvent(upperSpan), Suspended, 80),
         ];

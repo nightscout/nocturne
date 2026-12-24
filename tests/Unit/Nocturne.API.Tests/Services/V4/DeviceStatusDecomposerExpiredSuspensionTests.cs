@@ -82,6 +82,7 @@ public class DeviceStatusDecomposerExpiredSuspensionTests
         (await pump.RebuiltAsync()).Should().Be(expected, "a rebuild gives what the live fold gave");
     }
 
+    private const string ExpiredByADelivering = "0 S0 | 10 U10 | 34:30 D34:30";
     private const string ExpiredAtItsLimit = "0 S0 | 5 S5 | 15 S15 | 44:05 U44:05";
 
     public static TheoryData<string, string> LateStatuses
@@ -90,7 +91,11 @@ public class DeviceStatusDecomposerExpiredSuspensionTests
         {
             var data = new TheoryData<string, string>();
             foreach (var late in AfterTheEnd)
+            {
                 data.Add(Expired, late);
+                data.Add(ExpiredByADelivering, late);
+            }
+
             foreach (var late in AroundTheLimit)
                 data.Add(ExpiredAtItsLimit, late);
             return data;
@@ -125,7 +130,7 @@ public class DeviceStatusDecomposerExpiredSuspensionTests
     public async Task LateStatuses_InEveryOrder_SuspendNoTimeAStatusSaysThePumpDelivered(string stored, string late)
     {
         var statuses = late.Split(' ');
-        var all = statuses.Concat(stored.Split(' ').Where(s => s[0] == 'S')).ToList();
+        var all = statuses.Concat(stored.Split(' ').Where(s => s[0] is 'S' or 'D')).ToList();
         var orders = Permutations(statuses)
             .Select(order => string.Join(" | ", order.Select((s, i) => $"{50 + i} {s}")))
             .Append($"50 {late}");
@@ -155,6 +160,29 @@ public class DeviceStatusDecomposerExpiredSuspensionTests
             await pump.RebuiltAsync();
             Pump.Joined(await pump.SpansAsync()).Should().Be(suspended, "a rebuild gives what the live fold gave for {0}", order);
         }
+    }
+
+    /// <summary>
+    /// A suspension that expired before an expired end was marked (<see cref="StateSpanMetadataExtensions.ExpiredEndKey"/>)
+    /// is known by the statuses around its end.
+    /// </summary>
+    [Theory]
+    [InlineData(Expired, "27 D3", "0-3")]
+    [InlineData(Expired, "27 S5", "0-10")]
+    [InlineData(Expired, "27 S11", "0-10 11-open")]
+    [InlineData(Expired, "27 U8", "0-8")]
+    [InlineData("0 S0 | 72 U72", "73 U10", "0-10")]
+    [InlineData("0 S0 | 72 U72", "73 D10", "0-10")]
+    [InlineData(ExpiredAtItsLimit, "50 D7", "0-7 15-24")]
+    public async Task AnUnmarkedEndOfAnExpiry_IsCorrectedAsAMarkedOne(string stored, string late, string expected)
+    {
+        using var pump = new Pump();
+        await pump.ArriveAsync(stored);
+        await pump.ForgetMarksAsync();
+
+        await pump.ArriveAsync(late);
+
+        (await pump.SuspensionsAsync()).Should().Be(expected);
     }
 
     /// <summary>A person deleted or ended the suspension the late statuses opened, so those after it open none.</summary>
@@ -287,6 +315,13 @@ public class DeviceStatusDecomposerExpiredSuspensionTests
 
             span.EndTimestamp = T.AddMinutes(endedAt);
             (await _spans.UpdateStateSpanAsync(span.Id!, span, WriteOrigin.Live)).Should().NotBeNull();
+        }
+
+        public async Task ForgetMarksAsync()
+        {
+            (await _context.StateSpans.Where(s => s.MetadataJson != null)
+                .ExecuteUpdateAsync(set => set.SetProperty(s => s.MetadataJson, (string?)null))).Should().BePositive();
+            _context.ChangeTracker.Clear();
         }
 
         public async Task<IReadOnlyList<(int Start, int? End)>> SpansAsync() =>

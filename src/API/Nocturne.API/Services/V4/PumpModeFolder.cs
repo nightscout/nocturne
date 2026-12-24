@@ -179,10 +179,15 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         var expired = new ExpiredSuspensions(pumpSnapshots, stateSpans, storedBy);
         folds = await WithSuspendsAfterAnExpiryAsync(folds, expired, spans, openers, successors.ContainsKey, ct);
         await ReadGuardedSpansAsync(folds, spans, ct);
-        // A suspension that expired can have ended long before the batch, at an end none of its transitions gives.
+        // A suspension that expired can have ended long before the batch, at an end none of its transitions gives. It may
+        // have before a resume whose suspend arrived after it, or with a snapshot between the two that does not say.
+        bool MayHaveExpired(PumpTransition.Resume resume, PumpTransition.Suspend prior) =>
+            prior.Clock.ArrivedAt > resume.Clock.ArrivedAt
+            || timeline.Any(p => p.Timestamp > prior.Clock.SentAt && p.Timestamp < resume.Clock.SentAt);
         await expired.ReadAroundAsync(
             [.. reported.Expiries.Select(e => TransitionOf(e.Status))
-                .Concat(folds.Select(f => f.Suspension).OfType<PumpTransition.Resume>().Select(r => r.Prior?.Clock).OfType<PumpModeSpanClock.Transition>())
+                .Concat(folds.Select(f => f.Suspension).OfType<PumpTransition.Resume>()
+                    .Where(r => r.Prior is { } prior && MayHaveExpired(r, prior)).Select(r => r.Prior!.Clock))
                 .Where(t => !HoldsASuspensionAt(spans, SuspendedAt(t)))],
             spans[StateSpanCategory.PumpMode], ct);
         folds = await WithoutCountedPriorsAsync(folds, expired, spans, openers, ct);

@@ -315,6 +315,30 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
         (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(10))]);
     }
 
+    /// <summary>
+    /// No status came for longer than a day before the delivering one, so the suspension expired: it ends at the first
+    /// status after the last suspended one, or a day after its start.
+    /// </summary>
+    [Theory]
+    [InlineData(null, 24 * 60)]
+    [InlineData(300, 300)]
+    public async Task Deleting_a_resume_ends_a_suspension_that_no_status_confirmed_for_a_day_at_its_limit(int? silent, int end)
+    {
+        await SendAsync(Status(At(-5), suspended: false));
+        await SendAsync(Status(At(0), suspended: true));
+        var resume = PumpEvent("Pump Resume", At(7));
+        await SendAsync(resume);
+        if (silent is { } at)
+            await SendAsync(Status(At(at), suspended: null));
+        await SendAsync(Status(At(30 * 60), suspended: false));
+
+        await DeleteAsync(resume, Delete.V1);
+
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(end))]);
+        (await SpansAsync("metadata", read => read.GetString(0))).Should().ContainSingle()
+            .Which.Should().Contain(StateSpanMetadataExtensions.ExpiredEndKey);
+    }
+
     [Fact]
     public async Task Deleting_a_resume_does_not_end_its_suspension_at_a_status_that_repeats_that_the_pump_delivers()
     {
