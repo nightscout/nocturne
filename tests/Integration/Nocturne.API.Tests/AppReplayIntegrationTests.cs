@@ -100,6 +100,21 @@ public class AppReplayIntegrationTests : ApiIntegrationTestBase
             .Should().BeEquivalentTo(dates.Except(thinned));
     }
 
+    [Fact]
+    public async Task NightguardSignsInWithTheWholeTokenOfItsLinkAndReadsV3()
+    {
+        var created = await CreateAuthenticatedClient().PostAsJsonAsync(
+            "/api/v2/authorization/subjects", new { name = "nightguard", roles = new[] { "readable" } });
+        created.IsSuccessStatusCode.Should().BeTrue(await created.Content.ReadAsStringAsync());
+        var token = (await created.Content.ReadFromJsonAsync<JsonNode>())!["accessToken"]!.GetValue<string>();
+
+        var signIn = await GetAsync(ApiClient, $"/api/v2/authorization/request/token={token}");
+
+        using var read = new HttpRequestMessage(HttpMethod.Get, "/api/v3/entries");
+        read.Headers.Authorization = new("Bearer", signIn["token"]!.GetValue<string>());
+        (await ApiClient.SendAsync(read)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
     private static async Task<double> DurationAsync(HttpClient client, string identifier) =>
         (await GetAsync(client, $"/api/v3/treatments/{identifier}"))["result"]!["duration"]!.GetValue<double>();
 
