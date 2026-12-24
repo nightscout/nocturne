@@ -1,16 +1,18 @@
+import type {} from "@vitest/browser-playwright";
 import { tick } from "svelte";
 import { overlayFocused, renderDialog as render } from "#lib/test-utils/overlay-focus.js";
-import { page, userEvent } from "vitest/browser";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cdp, page, userEvent } from "vitest/browser";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import { BolusType, DataSourceKind, DeviceEventType } from "#lib/api/index.js";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 
 const toastError = vi.hoisted(() => vi.fn());
+const toastSuccess = vi.hoisted(() => vi.fn());
 type ToastOptions = { action: { label: string; onClick: () => Promise<void> } };
 const toastSaid = vi.hoisted(() => vi.fn((_message: string, _options: ToastOptions) => {}));
 vi.mock("svelte-sonner", () => ({
-  toast: Object.assign(toastSaid, { success: vi.fn(), error: toastError }),
+  toast: Object.assign(toastSaid, { success: toastSuccess, error: toastError }),
 }));
 
 const refreshAll = vi.hoisted(() => vi.fn(async () => {}));
@@ -136,10 +138,16 @@ vi.mock("#lib/api/generated/basalInjections.generated.remote.js", async (importO
     ),
   };
 });
+const insulins = vi.hoisted(() => ({ current: [] as unknown[] }));
 vi.mock("#lib/api/generated/patientRecords.generated.remote.js", async () => {
   const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
-  return { getInsulins: () => remoteQuery(() => []) };
+  return { getInsulins: () => remoteQuery(() => insulins.current) };
 });
+const addCarbIntakeFood = vi.hoisted(() => vi.fn(async (_request: unknown) => ({})));
+vi.mock("#lib/api/generated/nutritions.generated.remote.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  addCarbIntakeFood,
+}));
 
 // Closing the dialog steps browser history back, which in the test runner leaves the test page.
 // The Back button runs the callback the dialog gave the hook.
@@ -196,7 +204,10 @@ describe("EntryEditDialog saves", () => {
     for (const mock of [...Object.values(handlers), ...Object.values(commands)]) mock.mockClear();
     toastError.mockClear();
     toastSaid.mockClear();
+    toastSuccess.mockClear();
+    addCarbIntakeFood.mockClear();
     refreshAll.mockClear();
+    insulins.current = [];
     pageState.data = { effectivePermissions: ["*"] };
   });
 
@@ -211,6 +222,126 @@ describe("EntryEditDialog saves", () => {
       expect(handlers["carbs.create"]).toHaveBeenCalledOnce();
     });
     expect(handlers["bolus.create"].mock.calls[0][0]).not.toHaveProperty("mills");
+  });
+
+  it("sends what was typed and chosen in each section, also amounts between the steps of a field", async () => {
+    const longActing = { isCurrent: true, role: "Basal", insulinCategory: "LongActing" };
+    insulins.current = [
+      { ...longActing, id: id(6), name: "Lantus" },
+      { ...longActing, id: id(7), name: "Tresiba" },
+    ];
+    await render(EntryEditDialog, { open: true, entry: null, initialMills: at, onClose: () => {} });
+    const choose = async (label: string, option: string) => {
+      await page.getByLabelText(label, { exact: true }).click();
+      await page.getByRole("option", { name: option }).click();
+    };
+
+    await page.getByLabelText("Insulin (U)").fill("2.03");
+    await chooseBolusType("Square wave");
+    await page.getByLabelText("Duration (min)").fill("90");
+    await page.getByRole("button", { name: "Advanced" }).click();
+    await page.getByLabelText("Programmed (U)").fill("2.5");
+    await page.getByLabelText("Delivered (U)").fill("1.5");
+    await page.getByLabelText("Insulin type").fill("Fiasp");
+    await page.getByLabelText("Unabsorbed (U)").fill("0.4");
+    await page.getByLabelText("Carbs (g)").fill("12.5");
+    await addSection("BG checks");
+    await page.getByLabelText("Glucose").fill("5.5");
+    await choose("Type", "Sensor");
+    await choose("Units", "mmol/L");
+    await addSection("Device events");
+    await choose("Event type", "Sensor start");
+    await page.getByLabelText("Notes").fill("Left arm");
+    await addSection("Long-acting injection");
+    await page.getByText("Select insulin...").click();
+    await page.getByRole("option", { name: "Tresiba" }).click();
+    await page.getByLabelText("Units (U)").fill("18.3");
+
+    await expect.element(saveButton()).toBeEnabled();
+    await saveButton().click();
+
+    await vi.waitFor(() => expect(handlers["basalInjection.create"]).toHaveBeenCalledOnce());
+    const sent = {
+      timestamp: "2026-10-27T07:30:00.000Z",
+      recordId: expect.any(String),
+      isRepeat: false,
+      // The key of the form, which the framework posts with a keyed form that has no id field.
+      id: expect.any(String),
+    };
+    expect(received("bolus.create")).toEqual({
+      ...sent,
+      insulin: 2.03,
+      bolusType: "Square",
+      duration: 90,
+      programmed: 2.5,
+      delivered: 1.5,
+      insulinType: "Fiasp",
+      unabsorbed: 0.4,
+    });
+    expect(received("carbs.create")).toEqual({ ...sent, carbs: 12.5 });
+    expect(received("bgCheck.create")).toEqual({
+      ...sent,
+      glucose: 5.5,
+      units: "Mmol",
+      glucoseType: "Sensor",
+    });
+    expect(received("deviceEvent.create")).toEqual({
+      ...sent,
+      eventType: "SensorStart",
+      notes: "Left arm",
+    });
+    expect(received("basalInjection.create")).toEqual({
+      ...sent,
+      patientInsulinId: id(7),
+      units: 18.3,
+    });
+  });
+
+  describe("the date and time, read in the zone of the browser", () => {
+    beforeEach(async () => {
+      await cdp().send("Emulation.setTimezoneOverride", { timezoneId: "Asia/Kolkata" });
+    });
+    afterEach(async () => {
+      await cdp().send("Emulation.setTimezoneOverride", { timezoneId: "" });
+    });
+    const time = page.getByLabelText("Date & time");
+
+    it("is the one of a new section too, and a cleared field keeps the last one", async () => {
+      const entry: EntryRecord = { kind: "note", data: { id: id(4), mills: at, text: "Lunch" } };
+      await render(EntryEditDialog, { open: true, entry, onClose: () => {} });
+      await expect.element(time).toHaveValue("2026-10-27T13:00");
+
+      await addSection("Carbs");
+      await page.getByLabelText("Carbs (g)").fill("30");
+      await time.fill("2026-10-27T13:10");
+      await time.fill("");
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      await vi.waitFor(() => expect(handlers["note.update"]).toHaveBeenCalledOnce());
+      const typed = "2026-10-27T07:40:00.000Z";
+      expect(received("carbs.create")).toMatchObject({ timestamp: typed });
+      expect(received("note.update")).toMatchObject({ request: { timestamp: typed } });
+    });
+
+    it("moves a section that an earlier save stored, when only the time changed since", async () => {
+      handlers["bolus.create"].mockResolvedValueOnce({ id: id(1), correlationId: GROUP });
+      handlers["carbs.create"].mockRejectedValueOnce({ status: 500 });
+      const onClose = vi.fn();
+      await render(EntryEditDialog, { open: true, entry: null, initialMills: at, onClose });
+
+      await enterMeal();
+      await saveButton().click();
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+      await time.fill("2026-10-27T13:10");
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(handlers["bolus.update"]).toHaveBeenCalledOnce();
+      expect(received("bolus.update")).toMatchObject({
+        id: id(1),
+        request: { timestamp: "2026-10-27T07:40:00.000Z" },
+      });
+    });
   });
 
   it("starts a new entry at the time it is given", async () => {
@@ -668,6 +799,21 @@ describe("EntryEditDialog saves", () => {
       expect(received("carbs.create", 1)).toMatchObject({ carbs: 30, correlationId: GROUP });
     });
 
+    it("offers no removal of the section that is stored", async () => {
+      handlers["bolus.create"].mockResolvedValueOnce({ id: id(1), correlationId: GROUP });
+      handlers["carbs.create"].mockRejectedValueOnce({ status: 500 });
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+      const remove = (name: string) => page.getByRole("button", { name: `Remove ${name}` });
+
+      await enterMeal();
+      await expect.element(remove("insulin")).toBeVisible();
+      await saveButton().click();
+      await expect.element(page.getByText("Nocturne saved some of these sections.")).toBeVisible();
+
+      await expect.element(remove("insulin")).not.toBeInTheDocument();
+      await expect.element(remove("carbs")).toBeVisible();
+    });
+
     it("updates the saved bolus on the second save when it was changed since", async () => {
       handlers["bolus.create"].mockResolvedValueOnce({ id: id(1), correlationId: GROUP });
       handlers["carbs.create"].mockRejectedValueOnce({ status: 500 });
@@ -1031,13 +1177,41 @@ describe("EntryEditDialog saves", () => {
 
         await deleteButton.click();
         await vi.waitFor(() => expect(toastSaid).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(refreshAll).toHaveBeenCalledOnce());
         await toastSaid.mock.calls[0][1].action.onClick();
 
+        expect(refreshAll).toHaveBeenCalledTimes(2);
+        expect(toastSuccess).not.toHaveBeenCalled();
         const [message, { action }] = toastError.mock.calls[0];
         expect(message).toBe("Nocturne did not restore 45 g. Try again.");
         await action.onClick();
         expect(commands["carbs.restore"]).toHaveBeenCalledTimes(2);
         expect(commands["bolus.restore"]).toHaveBeenCalledOnce();
+        expect(toastSuccess.mock.calls).toEqual([["Entry restored"]]);
+      });
+
+      it("tells a long-acting injection from the bolus, stored before or by this dialog", async () => {
+        const injection: EntryRecord = {
+          kind: "basalInjection",
+          data: { id: id(6), mills: at, units: 18, correlationId: GROUP },
+        };
+        const message = "Deleted 4 U and 18 U of long-acting insulin";
+        const onClose = await open([injection]);
+        await deleteButton.click();
+        await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        expect(toastSaid.mock.calls[0][0]).toBe(message);
+        await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+
+        handlers["basalInjection.create"].mockResolvedValueOnce({ id: id(6), units: 18 } as never);
+        handlers["bolus.update"].mockRejectedValueOnce({ status: 500 });
+        await open([]);
+        await addSection("Long-acting injection");
+        await page.getByLabelText("Units (U)").fill("18");
+        await save.click();
+        await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+        await deleteButton.click();
+        await vi.waitFor(() => expect(toastSaid).toHaveBeenCalledTimes(2));
+        expect(toastSaid.mock.calls[1][0]).toBe(message);
       });
 
       it("takes the carbs this dialog created, with the amounts that are stored", async () => {
@@ -1192,16 +1366,20 @@ describe("EntryEditDialog saves", () => {
       expect(handlers["carbs.create"]).not.toHaveBeenCalled();
     });
 
-    it("is saved when a 0 is typed", async () => {
+    it.each([
+      { insulin: "2", carbs: "0" },
+      { insulin: "0", carbs: "30" },
+    ])("is saved when a 0 is typed: $insulin U and $carbs g", async ({ insulin, carbs }) => {
       const onClose = vi.fn();
       await render(EntryEditDialog, { open: true, entry: null, onClose });
 
-      await page.getByLabelText("Insulin (U)").fill("2");
-      await page.getByLabelText("Carbs (g)").fill("0");
+      await page.getByLabelText("Insulin (U)").fill(insulin);
+      await page.getByLabelText("Carbs (g)").fill(carbs);
       await saveButton().click();
 
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-      expect(received("carbs.create")).toMatchObject({ carbs: 0 });
+      expect(received("bolus.create")).toMatchObject({ insulin: Number(insulin) });
+      expect(received("carbs.create")).toMatchObject({ carbs: Number(carbs) });
     });
 
     it("leaves nothing to save when no section has one", async () => {
@@ -1211,7 +1389,16 @@ describe("EntryEditDialog saves", () => {
       await expect.element(page.getByText("Enter an amount to save.")).toBeVisible();
     });
 
-    it("holds the save and says why when something else was typed in it", async () => {
+    const typeAdvanced = async (label: string) => {
+      await page.getByRole("button", { name: "Advanced" }).click();
+      await page.getByLabelText(label).fill("2.5");
+      await userEvent.tab();
+    };
+    it.each([
+      { what: "a programmed amount", enter: () => typeAdvanced("Programmed (U)") },
+      { what: "a delivered amount", enter: () => typeAdvanced("Delivered (U)") },
+      { what: "another bolus type", enter: () => chooseBolusType("Square wave") },
+    ])("holds the save and says why when it has $what", async ({ enter }) => {
       await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
       const reason = page.getByText(
         "Enter the insulin for this bolus. You cannot save it without an amount."
@@ -1219,9 +1406,7 @@ describe("EntryEditDialog saves", () => {
 
       await page.getByLabelText("Carbs (g)").fill("30");
       await expect.element(saveButton()).toBeEnabled();
-      await page.getByRole("button", { name: "Advanced" }).click();
-      await page.getByLabelText("Programmed (U)").fill("2.5");
-      await userEvent.tab();
+      await enter();
 
       await expect.element(reason).toBeVisible();
       await expect.element(saveButton()).toBeDisabled();
@@ -1229,6 +1414,58 @@ describe("EntryEditDialog saves", () => {
       await page.getByLabelText("Insulin (U)").fill("2");
       await expect.element(reason).not.toBeInTheDocument();
       await expect.element(saveButton()).toBeEnabled();
+    });
+  });
+
+  describe("foods linked to new carbs", () => {
+    async function link(name: string, carbs: string) {
+      await page.getByRole("button", { name: /^Add (a )?food/ }).click();
+      const foods = page.getByRole("dialog", { name: "Add food" });
+      await expect.element(foods).toBeVisible();
+      await overlayFocused();
+      await foods.getByPlaceholder("Search foods...").fill(name);
+      await foods.getByRole("option", { name: "Log without saving food" }).click();
+      await foods.getByLabelText("Carbs (g)").fill(carbs);
+      await foods.getByRole("button", { name: "Log carbs" }).click();
+      await expect.element(foods).not.toBeInTheDocument();
+    }
+
+    it("are all added to the record, without the one that was removed", async () => {
+      handlers["carbs.create"].mockResolvedValueOnce({ id: id(2) });
+      const onClose = vi.fn();
+      await render(EntryEditDialog, { open: true, entry: null, onClose });
+
+      await page.getByLabelText("Carbs (g)").fill("40");
+      await link("Rice", "10");
+      await link("Apple", "20");
+      await link("Bread", "5");
+      await expect.element(page.getByText("Attributed 35g")).toBeVisible();
+      await expect.element(page.getByText("Unspecified 5g")).toBeVisible();
+
+      document.querySelector("button svg.lucide-trash-2")!.closest("button")!.click();
+      await expect.element(page.getByText("Rice")).not.toBeInTheDocument();
+      await expect.element(page.getByText("Attributed 25g")).toBeVisible();
+      await saveButton().click();
+
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      expect(addCarbIntakeFood.mock.calls).toEqual([
+        [{ id: id(2), request: expect.objectContaining({ note: "Apple", carbs: 20 }) }],
+        [{ id: id(2), request: expect.objectContaining({ note: "Bread", carbs: 5 }) }],
+      ]);
+    });
+
+    it("hold the save and say why while the carbs have no amount", async () => {
+      await render(EntryEditDialog, { open: true, entry: null, onClose: () => {} });
+
+      await page.getByLabelText("Insulin (U)").fill("2");
+      await link("Rice", "10");
+
+      await expect
+        .element(
+          page.getByText("Enter the carbs for these foods. You cannot save them without an amount.")
+        )
+        .toBeVisible();
+      await expect.element(saveButton()).toBeDisabled();
     });
   });
 
