@@ -1,0 +1,406 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using FluentAssertions;
+using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Tests.Shared.Infrastructure;
+using Npgsql;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Nocturne.API.Tests.Integration;
+
+/// <summary>
+/// An app and a pump report one dose, and the two records are one duplicate group: reads show the pump's record under
+/// the id of the app's, which arrived first. An upload sent again, or taken back with <c>isValid: false</c>, is of the
+/// record its own app stored. An edit is of the record the client saw.
+/// </summary>
+[Collection(ApiIntegrationShards.Six)]
+[Trait("Category", "Integration")]
+public class RepeatedUploadBesideCopyIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
+    : ApiIntegrationTestBase(fixture, output)
+{
+    private const string App = DataSources.TidepoolConnector;
+    private const string Pump = DataSources.MyLifeConnector;
+    private const double AppAmount = 2.0;
+    private const double PumpAmount = 2.05;
+    private const double Changed = 2.5;
+
+    private static readonly Dictionary<string, (string EventType, string Field, string Table, string Column)> Kinds = new()
+    {
+        ["bolus"] = ("Correction Bolus", "insulin", "boluses", "insulin"),
+        ["carbs"] = ("Carb Correction", "carbs", "carb_intakes", "carbs"),
+        ["tempBasal"] = ("Temp Basal", "absolute", "temp_basals", "rate"),
+        ["target"] = ("Temporary Target", "targetTop", "state_spans", "(metadata->>'targetTop')::float8"),
+    };
+
+    private readonly DateTimeOffset _at = DateTimeOffset.UtcNow.AddMinutes(-20);
+
+    private JsonObject Document(string kind, double amount, string? id, string app, int secondsLater = 0)
+    {
+        var at = _at.AddSeconds(secondsLater);
+        var document = new JsonObject
+        {
+            ["eventType"] = Kinds[kind].EventType,
+            [Kinds[kind].Field] = AmountOnWire(kind, amount),
+            ["created_at"] = at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+            ["date"] = at.ToUnixTimeMilliseconds(),
+            ["utcOffset"] = 0,
+            ["app"] = app,
+            ["device"] = app,
+            ["enteredBy"] = app,
+            ["data_source"] = app,
+        };
+        if (kind is "tempBasal" or "target")
+            document["duration"] = 30;
+        if (kind == "target")
+            (document["targetBottom"], document["units"]) = (100, "mg/dl");
+        if (id is not null)
+            document["_id"] = id;
+        return document;
+    }
+
+    /// <summary>A target is told apart by 10 mg/dL for each unit, and carbs by 10 g, so the copies of each kind still match.</summary>
+    private static double AmountOnWire(string kind, double amount) => kind switch
+    {
+        "carbs" => amount * 10,
+        "target" => 100 + amount * 10,
+        _ => amount,
+    };
+
+    private static string NewId() => MongoObjectId.NewObjectId();
+
+    private async Task<JsonNode> SendAsync(HttpMethod method, string path, JsonNode body, HttpStatusCode? expected = null)
+    {
+        using var request = new HttpRequestMessage(method, path) { Content = JsonContent.Create(body) };
+        var response = await AuthenticatedClient.SendAsync(request);
+        var text = await response.Content.ReadAsStringAsync();
+        if (expected is { } status)
+            response.StatusCode.Should().Be(status, text);
+        else
+            response.IsSuccessStatusCode.Should().BeTrue("{0} {1} answered {2}", method, path, text);
+        return JsonNode.Parse(text)!;
+    }
+
+    private Task<JsonNode> PostV1Async(JsonObject document) =>
+        SendAsync(HttpMethod.Post, "/api/v1/treatments", new JsonArray(document));
+
+    private async Task<string> PostV3Async(JsonObject document, HttpStatusCode expected)
+    {
+        if (document["_id"] is { } id)
+        {
+            document.Remove("_id");
+            document["identifier"] = id.DeepClone();
+        }
+
+        return (await SendAsync(HttpMethod.Post, "/api/v3/treatments", document, expected))["identifier"]!.GetValue<string>();
+    }
+
+    private async Task<string> SocketAsync(string id, JsonObject data) =>
+        (await SendAsync(HttpMethod.Post, "/api/v4/legacy-socket", new JsonObject
+        {
+            ["event"] = "dbUpdate",
+            ["message"] = new JsonObject { ["collection"] = "treatments", ["_id"] = id, ["data"] = data },
+            ["authorized"] = true,
+        })).ToJsonString();
+
+    /// <summary>The app's record, then the pump's a few seconds later, which reads show in its place.</summary>
+    private async Task<(string AppId, string PumpId, string Answered)> StoreBothAsync(string kind, int secondsLater = 5)
+    {
+        var (appId, pumpId) = (NewId(), NewId());
+        var answered = await PostV3Async(Document(kind, AppAmount, appId, App), HttpStatusCode.Created);
+        await PostV1Async(Document(kind, PumpAmount, pumpId, Pump, secondsLater));
+
+        (await StoredAsync(kind)).Should().Equal((App, AppAmount), (Pump, PumpAmount));
+        await ShouldShowAsync(kind, PumpAmount);
+        MongoObjectId.Coerce((await ServedAsync()).Single()!["_id"]!.GetValue<string>()).Should().Be(
+            await ServedIdOfAsync(kind, appId), "the app's record arrived first");
+        return (appId, pumpId, answered);
+    }
+
+    private async Task<string> ServedIdOfAsync(string kind, string legacyId) =>
+        kind == "tempBasal" ? legacyId : MongoObjectId.FromGuid(await RowAsync(kind, legacyId));
+
+    private async Task<Guid> RowAsync(string kind, string legacyId) =>
+        (await ColumnAsync<Guid>($"SELECT id FROM {Kinds[kind].Table} WHERE legacy_id = @key", legacyId)).Should().ContainSingle().Subject;
+
+    private async Task<string> IdAsync(string kind, string legacyId, string form) => form switch
+    {
+        "sent" => legacyId,
+        "served" => MongoObjectId.FromGuid(await RowAsync(kind, legacyId)),
+        _ => (await RowAsync(kind, legacyId)).ToString(),
+    };
+
+    /// <summary>The live rows, by the amounts the tests write.</summary>
+    private async Task<List<(string Source, double Amount)>> StoredAsync(string kind)
+    {
+        var (_, _, table, column) = Kinds[kind];
+        var source = kind == "target" ? "source" : "data_source";
+        await using var conn = await TenantConnectionAsync();
+        var rows = await conn.QueryAsync(
+            $"SELECT {source}, {column} FROM {table} WHERE tenant_id = @key AND deleted_at IS NULL ORDER BY {source} DESC, {column}",
+            r => (r.GetString(0), Convert.ToDouble(r.GetValue(1))), ("key", Fixture.TenantId));
+        return [.. rows.Select(r => (r.Item1, kind switch
+        {
+            "carbs" => r.Item2 / 10,
+            "target" => (r.Item2 - 100) / 10,
+            _ => r.Item2,
+        }))];
+    }
+
+    private async Task<JsonArray> ServedAsync() =>
+        JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v1/treatments?count=100"))!.AsArray();
+
+    private async Task ShouldShowAsync(string kind, double amount) =>
+        (await ServedAsync()).Should().ContainSingle()
+            .Which![Kinds[kind].Field]!.GetValue<double>().Should().BeApproximately(AmountOnWire(kind, amount), 0.0001);
+
+    public static TheoryData<string, string, string> Repeats()
+    {
+        var data = new TheoryData<string, string, string>();
+        foreach (var kind in Kinds.Keys)
+        {
+            foreach (var form in new[] { "sent", "served", "uuid" })
+                data.Add(kind, "v3", form);
+            foreach (var form in new[] { "sent", "served" })
+                data.Add(kind, "v1", form);
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(Repeats))]
+    public async Task An_upload_sent_again_changes_the_record_of_its_app_alone(string kind, string version, string form)
+    {
+        var (appId, _, answered) = await StoreBothAsync(kind);
+        var repeat = Document(kind, Changed, await IdAsync(kind, appId, form), App);
+
+        var again = version == "v3"
+            ? await PostV3Async(repeat, HttpStatusCode.OK)
+            : MongoObjectId.Coerce((await PostV1Async(repeat))[0]!["_id"]!.GetValue<string>());
+
+        again.Should().Be(answered, "the app holds its own record under the id the first upload was answered with");
+        (await StoredAsync(kind)).Should().Equal((App, Changed), (Pump, PumpAmount));
+        await ShouldShowAsync(kind, PumpAmount);
+    }
+
+    [Theory]
+    [InlineData("bolus")]
+    [InlineData("carbs")]
+    [InlineData("tempBasal")]
+    public async Task The_record_reads_show_is_changed_by_a_repeat_of_its_own_app_and_answered_with_its_own_id(string kind)
+    {
+        var (appId, pumpId, _) = await StoreBothAsync(kind);
+
+        var again = await PostV3Async(Document(kind, Changed, pumpId, Pump, secondsLater: 5), HttpStatusCode.OK);
+
+        again.Should().Be(await ServedIdOfAsync(kind, pumpId)).And.NotBe(await ServedIdOfAsync(kind, appId));
+        (await StoredAsync(kind)).Should().Equal((App, AppAmount), (Pump, Changed));
+        await ShouldShowAsync(kind, Changed);
+    }
+
+    /// <summary>The group is served under the id of the pump's record, which reads show, so no list has the id of the app's.</summary>
+    [Theory]
+    [InlineData("bolus")]
+    [InlineData("carbs")]
+    [InlineData("tempBasal")]
+    public async Task A_hidden_record_that_does_not_name_its_group_is_changed_by_its_repeat(string kind)
+    {
+        var (appId, pumpId) = (NewId(), NewId());
+        await PostV1Async(Document(kind, PumpAmount, pumpId, Pump, secondsLater: 5));
+        var answered = await PostV3Async(Document(kind, AppAmount, appId, App), HttpStatusCode.Created);
+
+        var again = await PostV3Async(Document(kind, Changed, await IdAsync(kind, appId, "served"), App), HttpStatusCode.OK);
+
+        again.Should().Be(answered);
+        (await StoredAsync(kind)).Should().Equal((App, Changed), (Pump, PumpAmount));
+        await ShouldShowAsync(kind, PumpAmount);
+    }
+
+    [Theory]
+    [InlineData("v1")]
+    [InlineData("v3")]
+    public async Task A_repeat_by_the_served_id_of_a_record_with_no_legacy_id_adds_no_dose(string version)
+    {
+        var (appId, _, _) = await StoreBothAsync("bolus");
+        var served = await IdAsync("bolus", appId, "served");
+        await ExecuteAsync("UPDATE boluses SET legacy_id = NULL WHERE legacy_id = @key", appId);
+        var repeat = Document("bolus", Changed, served, App);
+
+        if (version == "v3")
+            (await PostV3Async(repeat, HttpStatusCode.OK)).Should().Be(served);
+        else
+            await PostV1Async(repeat);
+
+        (await StoredAsync("bolus")).Should().Equal((App, Changed), (Pump, PumpAmount));
+        await ShouldShowAsync("bolus", PumpAmount);
+    }
+
+    public static TheoryData<string, string, string> TakenBack()
+    {
+        var data = new TheoryData<string, string, string>();
+        foreach (var kind in Kinds.Keys)
+        {
+            foreach (var write in new[] { "v1 post", "v3 post", "v1 put", "dbUpdate" })
+            {
+                data.Add(kind, write, "sent");
+                data.Add(kind, write, "served");
+            }
+
+            data.Add(kind, "v1 put", "uuid");
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(TakenBack))]
+    public async Task An_upload_taken_back_deletes_the_record_of_its_app_and_leaves_the_other(string kind, string write, string form)
+    {
+        var (appId, _, _) = await StoreBothAsync(kind);
+        var id = await IdAsync(kind, appId, form);
+        var invalid = Document(kind, AppAmount, id, App);
+        invalid["isValid"] = false;
+
+        if (write == "dbUpdate")
+            await SocketAsync(id, new JsonObject { ["isValid"] = false });
+        else if (write == "v3 post")
+            await PostV3Async(invalid, HttpStatusCode.Created);
+        else if (write == "v1 post")
+            await PostV1Async(invalid);
+        else
+            await SendAsync(HttpMethod.Put, "/api/v1/treatments", invalid);
+
+        (await StoredAsync(kind)).Should().Equal((Pump, PumpAmount));
+        await ShouldShowAsync(kind, PumpAmount);
+    }
+
+    [Theory]
+    [InlineData("bolus", "v1 put")]
+    [InlineData("bolus", "v3 put")]
+    [InlineData("bolus", "patch")]
+    [InlineData("bolus", "dbUpdate")]
+    [InlineData("carbs", "v1 put")]
+    [InlineData("carbs", "patch")]
+    [InlineData("tempBasal", "v1 put")]
+    [InlineData("tempBasal", "patch")]
+    [InlineData("target", "v1 put")]
+    [InlineData("target", "patch")]
+    public async Task An_edit_by_the_served_id_changes_the_record_reads_show(string kind, string write)
+    {
+        var (appId, _, _) = await StoreBothAsync(kind, secondsLater: 0);
+        var id = await ServedIdOfAsync(kind, appId);
+        var change = new JsonObject { [Kinds[kind].Field] = AmountOnWire(kind, Changed) };
+
+        var edited = Document(kind, Changed, id, Pump);
+        if (write == "patch")
+            await SendAsync(HttpMethod.Patch, $"/api/v3/treatments/{id}", change);
+        else if (write == "dbUpdate")
+            await SocketAsync(id, change);
+        else if (write == "v1 put")
+            await SendAsync(HttpMethod.Put, "/api/v1/treatments", edited);
+        else
+        {
+            edited.Remove("_id");
+            await SendAsync(HttpMethod.Put, $"/api/v3/treatments/{id}", edited);
+        }
+
+        (await StoredAsync(kind)).Should().Equal((App, AppAmount), (Pump, Changed));
+        await ShouldShowAsync(kind, Changed);
+    }
+
+    /// <summary>An upload that names no record is matched by its time and type, and here also by its app.</summary>
+    [Theory]
+    [InlineData("v1", 0)]
+    [InlineData("v1", 5)]
+    [InlineData("v3", 0)]
+    [InlineData("v3", 5)]
+    public async Task An_upload_without_an_id_sent_again_changes_the_record_of_its_app_alone(string version, int secondsLater)
+    {
+        var first = Document("bolus", AppAmount, id: null, App);
+        await SendFirstAsync(first);
+        await PostV1Async(Document("bolus", secondsLater == 0 ? AppAmount : PumpAmount, NewId(), Pump, secondsLater));
+        var pump = secondsLater == 0 ? AppAmount : PumpAmount;
+        (await StoredAsync("bolus")).Should().Equal((App, AppAmount), (Pump, pump));
+        await ShouldShowAsync("bolus", pump);
+
+        // Without an id, v1 tells a repeat from another dose by its amount, and v3 by its app.
+        var repeat = Document("bolus", version == "v1" ? AppAmount : Changed, id: null, App);
+        repeat["notes"] = "sent again";
+        if (version == "v1")
+            await PostV1Async(repeat);
+        else
+            await PostV3Async(repeat, HttpStatusCode.OK);
+
+        (await StoredAsync("bolus")).Should().Equal((App, version == "v1" ? AppAmount : Changed), (Pump, pump));
+        (await ColumnAsync<string>("SELECT device FROM boluses WHERE data_source = @key AND deleted_at IS NULL", Pump)).Should().Equal(Pump);
+
+        Task SendFirstAsync(JsonObject document) =>
+            version == "v1" ? PostV1Async(document) : PostV3Async(document, HttpStatusCode.Created);
+    }
+
+    /// <summary>The pump's own upload names no record either, and is the one reads show, under the id of the other.</summary>
+    [Fact]
+    public async Task A_shown_record_uploaded_without_an_id_is_changed_by_its_repeat()
+    {
+        await PostV3Async(Document("bolus", AppAmount, NewId(), App), HttpStatusCode.Created);
+        await PostV3Async(Document("bolus", PumpAmount, id: null, Pump, secondsLater: 5), HttpStatusCode.Created);
+        await ShouldShowAsync("bolus", PumpAmount);
+
+        await PostV3Async(Document("bolus", Changed, id: null, Pump, secondsLater: 5), HttpStatusCode.OK);
+
+        (await StoredAsync("bolus")).Should().Equal((App, AppAmount), (Pump, Changed));
+    }
+
+    /// <summary>The bolus of the app's meal is hidden behind the pump's, and its carbs are shown.</summary>
+    [Theory]
+    [InlineData("v1")]
+    [InlineData("v3")]
+    public async Task A_meal_sent_again_changes_its_own_bolus_and_carbs(string version)
+    {
+        var id = NewId();
+        await PostV3Async(Meal(AppAmount, 30), HttpStatusCode.Created);
+        await PostV1Async(Document("bolus", PumpAmount, NewId(), Pump, secondsLater: 5));
+
+        if (version == "v3")
+            await PostV3Async(Meal(Changed, 40), HttpStatusCode.OK);
+        else
+            await PostV1Async(Meal(Changed, 40));
+
+        (await StoredAsync("bolus")).Should().Equal((App, Changed), (Pump, PumpAmount));
+        (await StoredAsync("carbs")).Should().Equal((App, 4));
+        var served = await ServedAsync();
+        served.Sum(t => t!["insulin"]?.GetValue<double>() ?? 0).Should().BeApproximately(PumpAmount, 0.0001);
+        served.Sum(t => t!["carbs"]?.GetValue<double>() ?? 0).Should().Be(40);
+
+        JsonObject Meal(double insulin, double carbs)
+        {
+            var meal = Document("bolus", insulin, id, App);
+            (meal["eventType"], meal["carbs"]) = ("Meal Bolus", carbs);
+            return meal;
+        }
+    }
+
+    private async Task<List<T>> ColumnAsync<T>(string sql, object key)
+    {
+        await using var conn = await TenantConnectionAsync();
+        return await conn.QueryAsync(sql, reader => reader.GetFieldValue<T>(0), ("key", key));
+    }
+
+    private async Task ExecuteAsync(string sql, object key)
+    {
+        await using var conn = await TenantConnectionAsync();
+        await conn.ExecuteAsync(sql, ("key", key));
+    }
+
+    private async Task<NpgsqlConnection> TenantConnectionAsync()
+    {
+        var conn = await OpenPostgresAsync();
+        await conn.PinTenantAsync(Fixture.TenantId);
+        return conn;
+    }
+}
