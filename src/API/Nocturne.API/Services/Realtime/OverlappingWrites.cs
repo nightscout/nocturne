@@ -32,7 +32,7 @@ internal sealed class OverlappingWrites(
     /// <param name="rows">The copies of the record.</param>
     /// <param name="document">The id of the document the write is to send it in.</param>
     /// <param name="sent">The documents the write sends together.</param>
-    /// <param name="creates">Whether the write creates the document.</param>
+    /// <param name="creates">As <see cref="RecentWrites.Tell"/> has it.</param>
     /// <param name="began">The write's <see cref="Begin"/>; the start of the scope when it has none.</param>
     public Telling Tell(
         IReadOnlyCollection<Guid> rows, string document, IReadOnlySet<string> sent, bool creates, long? began = null) =>

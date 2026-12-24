@@ -62,6 +62,10 @@ public class Treatment : ProcessableDocumentBase
     [JsonIgnore]
     public Guid? CarbsRecordId { get; set; }
 
+    /// <summary>The uuid of the stored bolus calculation the treatment is served with. Never on the wire.</summary>
+    [JsonIgnore]
+    public Guid? CalculationRecordId { get; set; }
+
     /// <summary>
     /// The carbs a meal is served with that were not sent in one document with its insulin: a person or another upload
     /// put the two together. Null for a meal sent as one. Never on the wire.
