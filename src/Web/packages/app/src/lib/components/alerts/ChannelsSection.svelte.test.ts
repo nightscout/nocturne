@@ -1186,6 +1186,66 @@ describe("ChannelsSection", () => {
       await expect.element(line()).not.toMatchTextContent("Add a channel");
     });
 
+    const levelOne = { steps: [{ after: 1, level: 1 }] };
+
+    it.each([
+      {
+        is: "a relay channel starts below the only channel off the relay",
+        channels: () => [discord(), { ...webhook(), fromLevel: 1 }],
+        renotify: levelOne,
+        warns: true,
+      },
+      {
+        is: "a channel off the relay starts beside the relay channel",
+        channels: () => [discord(), webhook()],
+        renotify: levelOne,
+        warns: false,
+      },
+      {
+        is: "only the relay channel starts at a later level",
+        channels: () => [{ ...discord(), fromLevel: 1 }, webhook()],
+        renotify: levelOne,
+        warns: false,
+      },
+      {
+        is: "no step reaches the level of the channel off the relay",
+        channels: () => [discord(), { ...webhook(), fromLevel: 1 }],
+        renotify: null,
+        warns: false,
+      },
+    ])("warns of a save the server refuses: $is", async ({ channels, renotify, warns }) => {
+      await render(ChannelsSection, {
+        channels: channels(),
+        severity: AlertRuleSeverity.Critical,
+        requirement: RelayChannelRequirement.NonRelayFirst,
+        renotify,
+      });
+
+      await expect.element(page.getByTestId("channel-via-relay")).toBeVisible();
+      const warning = page.getByTestId("relay-non-relay-first");
+      expect(warning.elements()).toHaveLength(warns ? 1 : 0);
+      if (warns)
+        await expect
+          .element(warning)
+          .toMatchTextContent(
+            "Under Repeat, set a channel that does not use Nocturne Relay to level 0, or add one here."
+          );
+    });
+
+    it("holds back a relay channel that would start below the only channel off the relay", async () => {
+      await render(ChannelsSection, {
+        channels: [{ ...webhook(), fromLevel: 1 }],
+        severity: AlertRuleSeverity.Critical,
+        requirement: RelayChannelRequirement.NonRelayFirst,
+        renotify: levelOne,
+      });
+
+      await page.getByRole("button", { name: "Add channel" }).click();
+      await expect
+        .element(page.getByRole("menuitem", { name: /Post to a Discord channel/i }))
+        .toHaveAttribute("aria-disabled", "true");
+    });
+
     it("warns a low rule whose every channel goes through the relay", async () => {
       classifyRelayChannelRequirement.mockResolvedValue({ requirement: "warn" });
       const channels = $state<ChannelDef[]>([discord()]);

@@ -11,7 +11,13 @@
   import { channelLabel } from "./channelText.svelte";
   import { isNotSending } from "./channelState.svelte";
   import { findChannelMeta } from "./channelMeta";
-  import { currentChannelState, highestLevel, wholeWithin, type ChannelDef } from "./types";
+  import {
+    currentChannelState,
+    highestLevel,
+    savedLevel,
+    wholeWithin,
+    type ChannelDef,
+  } from "./types";
 
   interface Props {
     /** How often the open alert is sent again, and its escalation steps; null sends it once. */
@@ -69,9 +75,7 @@
         : "Use a whole number."
       : intervalRefusal
   );
-  const effectiveLevels = $derived(
-    channels.map((c) => ((c.fromLevel ?? 0) <= highest ? (c.fromLevel ?? 0) : 0))
-  );
+  const effectiveLevels = $derived(channels.map((c) => savedLevel(c, renotify)));
   const firstAlertChannels = $derived(effectiveLevels.filter((l) => l === 0).length);
   const notSending = $derived(channels.map((c) => isNotSending(currentChannelState(c))));
   const firstAlertFallsBack = $derived(
