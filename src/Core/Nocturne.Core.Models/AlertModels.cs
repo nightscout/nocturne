@@ -483,8 +483,13 @@ public enum TrendBucket
 /// <param name="UnacknowledgedSince">
 /// When a long gap ended its last acknowledgement (docs/alerts/engine-semantics.md §6.5.8), or null.
 /// </param>
+/// <param name="DeliveredAt">
+/// When it first reached somebody outside the app (<see cref="ChannelDestinations.ReachesOutsideApp"/>), or
+/// null while it has not.
+/// </param>
 public record ActiveAlertSnapshot(
-    string State, DateTime TriggeredAt, DateTime? AcknowledgedAt, DateTime? UnacknowledgedSince = null);
+    string State, DateTime TriggeredAt, DateTime? AcknowledgedAt, DateTime? UnacknowledgedSince = null,
+    DateTime? DeliveredAt = null);
 
 // ----- Condition parameter records (deserialized from JSONB) -----
 
@@ -713,8 +718,8 @@ public record SensorAgeCondition(string Operator, int Minutes);
 /// Cross-alert state condition. True when the referenced alert is in the given state, optionally for at least <paramref name="ForMinutes"/>.
 /// </summary>
 /// <param name="AlertId">The alert (rule) id to inspect.</param>
-/// <param name="State">One of "firing", "unacknowledged", "acknowledged".</param>
-/// <param name="ForMinutes">When non-null, the condition is true only if the referenced alert has been in the matching state for at least this many minutes — i.e. now - TriggeredAt &gt;= ForMinutes for "firing"/"unacknowledged", or now - AcknowledgedAt &gt;= ForMinutes for "acknowledged".</param>
+/// <param name="State">One of "firing", "delivered", "unacknowledged", "acknowledged".</param>
+/// <param name="ForMinutes">When non-null, the condition is true only if the referenced alert has been in the matching state for at least this many minutes — i.e. now - TriggeredAt &gt;= ForMinutes for "firing"/"unacknowledged", now - DeliveredAt &gt;= ForMinutes for "delivered", or now - AcknowledgedAt &gt;= ForMinutes for "acknowledged".</param>
 public record AlertStateCondition(
     [property: JsonPropertyName("alert_id")] Guid AlertId,
     string State,

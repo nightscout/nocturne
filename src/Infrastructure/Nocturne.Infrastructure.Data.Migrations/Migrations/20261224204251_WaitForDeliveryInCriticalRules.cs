@@ -1,0 +1,99 @@
+using Microsoft.EntityFrameworkCore.Migrations;
+
+#nullable disable
+
+namespace Nocturne.Infrastructure.Data.Migrations
+{
+    /// <summary>
+    /// Has every Critical rule that waits while another alert is <c>firing</c> wait while it is <c>delivered</c>
+    /// (docs/alerts/engine-semantics.md §4), so an alert that Do Not Disturb muted no longer holds it back.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A rule waits on an <c>alert_state</c> under an odd number of <c>not</c>s. <c>delivered</c> is never true where
+    /// <c>firing</c> is false, so such a rule can only become true more often. Anywhere else, an escalation that
+    /// asks for the other alert to be firing, the same rewrite would make it quieter, so it is left as it is, and so
+    /// are the auto-resolve tree and the snooze conditions, which hold no rule back from opening.
+    /// </para>
+    /// <para>
+    /// FORCE ROW LEVEL SECURITY hides a tenant's rows from the migrator until its tenant is set. Running it again
+    /// changes nothing.
+    /// </para>
+    /// </remarks>
+    [NotOverlapSafe("Rewrites the conditions of stored Critical alert rules to a state an older version cannot read. An older version still serving would skip those rules until it stops.")]
+    public partial class WaitForDeliveryInCriticalRules : Migration
+    {
+        internal const string RewriteSql = """
+            DO $$
+            DECLARE
+                t RECORD;
+                r RECORD;
+                leaf RECORD;
+                body jsonb;
+                rules bigint;
+            BEGIN
+                FOR t IN SELECT id FROM tenants ORDER BY id LOOP
+                    PERFORM set_config('app.current_tenant_id', t.id::text, true);
+                    rules := 0;
+
+                    FOR r IN
+                        SELECT id, condition_type, condition_params
+                        FROM alert_rules
+                        WHERE tenant_id = t.id AND severity = 'critical'
+                    LOOP
+                        body := r.condition_params;
+                        FOR leaf IN
+                            WITH RECURSIVE node(path, kind, payload, negated) AS (
+                                SELECT ARRAY[]::text[], r.condition_type::text, r.condition_params, false
+                                UNION ALL
+                                SELECT node.path || child.step || (child.item ->> 'type'),
+                                       child.item ->> 'type',
+                                       child.item -> (child.item ->> 'type'),
+                                       node.negated <> (node.kind = 'not')
+                                FROM node
+                                CROSS JOIN LATERAL (
+                                    SELECT ARRAY['conditions', (position - 1)::text], item
+                                    FROM jsonb_array_elements(
+                                        CASE WHEN node.kind = 'composite'
+                                                  AND jsonb_typeof(node.payload -> 'conditions') = 'array'
+                                             THEN node.payload -> 'conditions'
+                                             ELSE '[]'::jsonb
+                                        END) WITH ORDINALITY AS listed(item, position)
+                                    UNION ALL
+                                    SELECT ARRAY['child'], node.payload -> 'child'
+                                    WHERE node.kind IN ('not', 'sustained')
+                                ) AS child(step, item)
+                                WHERE child.item ->> 'type' IS NOT NULL
+                            )
+                            SELECT path
+                            FROM node
+                            WHERE kind = 'alert_state' AND negated AND payload ->> 'state' = 'firing'
+                        LOOP
+                            body := jsonb_set(body, leaf.path || 'state'::text, '"delivered"');
+                        END LOOP;
+
+                        IF body <> r.condition_params THEN
+                            UPDATE alert_rules SET condition_params = body WHERE tenant_id = t.id AND id = r.id;
+                            rules := rules + 1;
+                        END IF;
+                    END LOOP;
+
+                    IF rules > 0 THEN
+                        RAISE NOTICE 'Critical alert rules that now wait for a delivered alert in tenant %: % rows', t.id, rules;
+                    END IF;
+                END LOOP;
+            END $$;
+            """;
+
+        /// <inheritdoc />
+        protected override void Up(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.Sql(RewriteSql);
+        }
+
+        /// <inheritdoc />
+        protected override void Down(MigrationBuilder migrationBuilder)
+        {
+        }
+    }
+}

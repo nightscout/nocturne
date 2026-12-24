@@ -703,7 +703,7 @@ describe("summarizeCondition", () => {
         pump_state: { mode, is_active },
       }))
     );
-    const alertStates = ["firing", "unacknowledged", "acknowledged", "other"].map(
+    const alertStates = ["firing", "delivered", "unacknowledged", "acknowledged", "other"].map(
       (state): ConditionNode => ({
         type: "alert_state",
         alert_state: { alert_id: "abc-123", state },

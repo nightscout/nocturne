@@ -369,7 +369,7 @@ as false or true.
 | `reservoir` | `operator`, `value` (units) | `ReservoirUnits`, `ReservoirIsLowerBound`, `ReservoirIsUpperBound`, `ReservoirFloor` | `Compare`; a lower-bound reading `b` ("50+") means the reservoir holds at least `b`, so it decides a comparison only where every amount from `b` up gives the same answer; an upper-bound reading `b` (an estimate that left basal uncounted) means it holds at most `b` and at least the floor `f` the host sends (`ReservoirFloor`, zero when it sends none), so it decides only where every amount from `f` to `b` does (tables below) | null ⇒ **unknown**; a lower-bound or upper-bound reading that does not decide the comparison ⇒ **unknown** |
 | `site_age` | `operator`, `minutes` | `LastSiteChangeAt`, now | `Compare(now − anchor, op, minutes)` | null ⇒ **unknown** |
 | `sensor_age` | `operator`, `minutes` | `LastSensorStartAt`, now | `Compare(now − anchor, op, minutes)` | null ⇒ **unknown** |
-| `alert_state` | `alert_id` (Guid), `state`, `for_minutes?` | `ActiveAlerts[alert_id]`, now | `firing`: snapshot.State == "firing" (ci). `unacknowledged`: State == "firing" **and** AcknowledgedAt null. `acknowledged`: AcknowledgedAt non-null (State irrelevant). Then if `for_minutes` set: elapsed since anchor `>= for_minutes`; anchor = AcknowledgedAt for `acknowledged`, UnacknowledgedSince for `unacknowledged` when present (§6.5.8), TriggeredAt otherwise | no snapshot for id ⇒ false (the other alert is not firing), unless `ActiveAlertsUnknown` ⇒ **unknown** (§4, unread facts) |
+| `alert_state` | `alert_id` (Guid), `state`, `for_minutes?` | `ActiveAlerts[alert_id]`, now | `firing`: snapshot.State == "firing" (ci). `delivered`: State == "firing" **and** DeliveredAt non-null (§4). `unacknowledged`: State == "firing" **and** AcknowledgedAt null. `acknowledged`: AcknowledgedAt non-null (State irrelevant). Then if `for_minutes` set: elapsed since anchor `>= for_minutes`; anchor = AcknowledgedAt for `acknowledged`, DeliveredAt for `delivered`, UnacknowledgedSince for `unacknowledged` when present (§6.5.8), TriggeredAt otherwise | no snapshot for id ⇒ false (the other alert is not firing), unless `ActiveAlertsUnknown` ⇒ **unknown** (§4, unread facts) |
 | `loop_stale` | `operator`, `minutes` | `LastApsCycleAt`, `HasEverApsCycled`, now | `Compare(now − cycle, op, minutes)` | `HasEverApsCycled` false ⇒ **unknown**; `LastApsCycleAt` null ⇒ **unknown** (no infinity convention here) |
 | `loop_enaction_stale` | `operator`, `minutes` | `LastApsEnactedAt`, now | same as `loop_stale` against the enacted timestamp | `LastApsEnactedAt` null ⇒ **unknown**; no `HasEverApsCycled` guard, since the enacted timestamp is the last enactment ever, not one within a look-back |
 | `pump_suspended` | `is_active`, `for_minutes?` | `ActivePumpSuspension`, `ActivePumpSuspensionUnknown`, `HasEverPumpSnapshot`, now | `(suspension != null) == is_active`; then if `for_minutes` set **and** `is_active` true: `now − StartedAt >= for_minutes`; `for_minutes` with `is_active:false` is a no-op (true) | `HasEverPumpSnapshot` false ⇒ **unknown** (`pump`); no suspension and `ActivePumpSuspensionUnknown` ⇒ **unknown** (`state_spans`, `absent`) |
@@ -862,7 +862,7 @@ starts the run later, never earlier.
 | the same kinds with `<`, `<=` or `==` | nothing: they hold before a bound, not from one |
 | `threshold` against `target_low` or `target_high`, and `predicted` against either | nothing: the target can move at a schedule boundary after the reading |
 | `threshold`, `rate_of_change`, `trend`, `glucose_bucket`, `predicted` otherwise, `glucose_change`, `glucose_count`, `glucose_extreme` | `LatestTimestamp`, the newest reading's time, read as the leaf reads its reading (§3 glucose freshness, §4 selection); nothing without one. `predicted` reports it too, although its points are not facts of the reading (§3) |
-| `alert_state`, with or without `for_minutes` | nothing: the other alert's trigger and acknowledgement are its excursion's, not a run of the facts this rule reads |
+| `alert_state`, with or without `for_minutes` | nothing: the other alert's trigger, delivery and acknowledgement are its excursion's, not a run of the facts this rule reads |
 | `iob`, `cob`, `reservoir`, `pump_battery`, `uploader_battery`, `transmitter_battery`, `sensitivity_ratio`, `eventual_glucose`, `carbs_required`, `time_of_day`, `day_of_week`, `sleep_session_active` | nothing |
 | `composite` `and` | the latest of its children's instants when every child reports one, else nothing |
 | `composite` `or` | the earliest instant among its true children that report one, else nothing. That child alone has held the `or` true since then, and a child that read false at the node's last evaluation cannot pull a start back past it: the `sustained` bound covers that evaluation |
@@ -1139,10 +1139,21 @@ in §3 plus:
   at its own end, at a cancel or at a later record leaves no temp and no flag, so its rules read
   false. An unknown temp follows the rule's `on_unknown`: under `hold` it opens nothing, and an open
   excursion is held up to the hold bound (§6.4).
-- `ActiveAlerts`: `Dictionary<Guid, {State, TriggeredAt, AcknowledgedAt, UnacknowledgedSince}>` — live state
+- `ActiveAlerts`: `Dictionary<Guid, {State, TriggeredAt, AcknowledgedAt, UnacknowledgedSince, DeliveredAt}>` — live state
   of *other* rules, for `alert_state`. State strings observed: `"firing"` (open
   excursion); `AcknowledgedAt` non-null marks acknowledged. `UnacknowledgedSince` is when a long
   gap ended the excursion's last acknowledgement (§6.5.8), absent when none did.
+  `DeliveredAt` is when the alert first reached somebody outside the app, absent while it has not.
+  An alert that Do Not Disturb muted is `firing` and not delivered, so a rule that must sound when
+  nobody heard the other alert asks for `delivered`, not `firing`. It stays delivered when it is
+  acknowledged or snoozed, or when Do Not Disturb begins, since somebody was told.
+  **Host.** The engine knows no channels. The backend sends the earliest `delivered` delivery of the
+  open excursion, of an instance not marked as muted, through a channel that reaches somebody
+  outside the app (`ChannelDestinations.ReachesOutsideApp`): a chat platform, an email, a webhook or
+  Home Assistant. An `in_app` notice alone does not count, nor does a `device_action`, which is
+  recorded as delivered with no device connected. A delivery still pending, or one the platform
+  later reports as failed, does not count, so a rule may open in the seconds before the platform
+  answers. A host that sends no `DeliveredAt` reads `delivered` as false, which holds nothing back.
 - Timezone resolution order (where applicable): per-rule condition timezone → tenant
   timezone (`TenantTimeZoneId`, IANA id) → UTC.
 - **Which ids resolve** is itself normative, because it decides whether a rule fires at
@@ -1186,7 +1197,7 @@ still: it measures elapsed time against an anchor that a reading does not move.
 | `site_age`, `sensor_age`, `tracker_age` | site change, sensor start, tracker start or schedule |
 | `time_since_last_carb`, `time_since_last_bolus` | last treatment |
 | `time_since_last_fluid` | last fluid intake |
-| `alert_state` | the other alert's trigger or acknowledgement (`for_minutes`) |
+| `alert_state` | the other alert's trigger, delivery or acknowledgement (`for_minutes`) |
 | `pump_suspended`, `override_active`, `do_not_disturb`, `pump_state`, `state_span_active` | start of the span (`for_minutes`) |
 | `sensor_state` | the state's `since` (`for_minutes`) |
 
@@ -2721,7 +2732,11 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
 - **Active alerts.** One map for the whole call replaces each tick context's
   `ActiveAlerts`, and a tick's `ActiveAlertsUnknown` is not read. A rule enters it as `ActiveAlertSnapshot("firing", instant, null)` when an
   excursion opens and leaves it when the excursion closes, by hysteresis or auto-resolve, so a
-  parent's change is visible to rules later in the order at the same instant. The open set of
+  parent's change is visible to rules later in the order at the same instant. It is delivered at
+  that instant when its opening is `fired`, unless the host names the rule in
+  `undelivered_rule_ids`: the backend names each rule whose opening goes to no channel outside the
+  app, by the channels it has now. An opening that is `suppressed_by_dnd` or `superseded` is never
+  delivered in a replay, which reports no later send. The open set of
   §6.5.6 follows the same openings and closes, with the relation read from each rule's
   `supersedes` and its `severity`. An excursion whose opening was `suppressed_by_dnd` is muted
   until it closes, since replay reports neither a re-notification nor the end of Do Not Disturb (§7)
@@ -2775,7 +2790,7 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
   and a repeat is delivery, not a change in what the rule found.
 - **Delivery.** Channels, retries, escalation and info auto-ack: replay reports that an excursion
   opened, not who was told or how. It knows no channel's state then, so a rule whose channels did not
-  work silences others in a replay (§6.5.6).
+  work silences others in a replay (§6.5.6) and counts as `delivered` to `alert_state`.
 - **Manual and rule-disabled closes** (§6.2). The only force-close replay makes is auto-resolve.
 - **Scheduled Do Not Disturb.** A schedule keeps no history, so only Do Not Disturb windows
   suppress, as received by the tick.

@@ -23,11 +23,16 @@ public interface IAlertReplayEngine
 /// <param name="Until">
 /// The end of the window: the rules are stepped on past the last tick up to, not including, it.
 /// </param>
+/// <param name="UndeliveredRuleIds">
+/// The rules whose alerts reach nobody outside the app, so are never <c>delivered</c> to an
+/// <c>alert_state</c> condition; null for none.
+/// </param>
 public sealed record AlertReplayInput(
     IReadOnlyList<AlertRuleSnapshot> Rules,
     IReadOnlyList<AlertReplayTick> Ticks,
     bool IncludeTicks = false,
-    DateTime? Until = null);
+    DateTime? Until = null,
+    IReadOnlySet<Guid>? UndeliveredRuleIds = null);
 
 /// <param name="At">The tick instant, UTC.</param>
 /// <param name="Context">
