@@ -136,32 +136,30 @@ public static class CareLinkTreatmentMapper
 
         var deviceName = DeviceName(data);
 
-        // Resolve each marker's timestamp up front and order chronologically so each micro-bolus
-        // can be bounded by the next one's start when that falls within its cycle.
+        // One group for each start, because the start is the key: the deliveries of one instant are one record.
         var basals = data.Markers
             .Where(m => IsType(m, AutoBasalMarker))
             .Select(m => (Marker: m, Timestamp: CareLinkTimestampParser.ParseSgTimestamp(m.DateTime, pumpOffsetMs)))
             .Where(x => x.Timestamp != null)
-            .OrderBy(x => x.Timestamp!.Value)
+            .GroupBy(x => x.Timestamp!.Value, x => x.Marker)
+            .OrderBy(x => x.Key)
             .ToList();
 
         var results = new List<TempBasal>(basals.Count);
 
         for (var i = 0; i < basals.Count; i++)
         {
-            var (marker, timestamp) = basals[i];
-            if (marker.BolusAmount is not { } deliveredUnits)
+            var start = basals[i].Key;
+            if (DeliveredUnits(basals[i]) is not { } deliveredUnits)
                 continue;
 
-            var start = timestamp!.Value;
-            var next = i + 1 < basals.Count ? basals[i + 1].Timestamp!.Value : (DateTime?)null;
+            var next = i + 1 < basals.Count ? basals[i + 1].Key : (DateTime?)null;
             var end = next is { } following && (following - start).TotalMinutes <= MaxAutoBasalIntervalMinutes
                 ? following
                 : start.AddMinutes(DefaultAutoBasalIntervalMinutes);
-            var intervalMinutes = Math.Max((end - start).TotalMinutes, 1);
 
-            // bolusAmount is the units delivered over the interval; express as an hourly rate.
-            var rate = deliveredUnits * 60.0 / intervalMinutes;
+            // Over the length stored, however short: a reader takes the dose as rate times length.
+            var rate = deliveredUnits * 60.0 / (end - start).TotalMinutes;
             var key = AutoBasalKey(start);
 
             results.Add(new TempBasal
@@ -177,6 +175,20 @@ public static class CareLinkTreatmentMapper
         }
 
         return results;
+    }
+
+    /// <summary>
+    /// The units of the deliveries of one instant, or null when none has an amount. A marker sent twice, by
+    /// its id or by its amount when it has none, counts once.
+    /// </summary>
+    private static double? DeliveredUnits(IEnumerable<CareLinkMarker> deliveries)
+    {
+        var amounts = deliveries
+            .Where(m => m.BolusAmount is not null)
+            .DistinctBy(m => (m.Id, Amount: m.Id is null ? m.BolusAmount : null))
+            .Select(m => m.BolusAmount!.Value)
+            .ToList();
+        return amounts.Count > 0 ? amounts.Sum() : null;
     }
 
     /// <summary>
