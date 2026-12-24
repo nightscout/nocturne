@@ -252,8 +252,32 @@ describe("POST /api/otel/errors", () => {
         "csp.blocked_uri": "inline",
         "csp.violated_directive": "script-src-elem",
         "csp.effective_directive": "script-src-elem",
+        "csp.source_kind": "",
       });
       expect(setStatus).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["https://tok3n.share.nocturne.run/_app/a.js", "self"],
+      ["chrome-extension://abcdef/content.js", "extension"],
+      ["moz-extension", "extension"],
+      ["safari-web-extension://abcdef/a.js", "extension"],
+      ["webkit-masked-url://hidden/", "extension"],
+      ["https://cdn.test/chrome-extension.js?session=secret", "other"],
+      ["", ""],
+      [undefined, ""],
+    ])("names the kind of the script at %s as %j and nothing else of it", async (source, kind) => {
+      await post(
+        cspRequest({
+          "document-uri": "https://tok3n.share.nocturne.run/",
+          "blocked-uri": "eval",
+          "effective-directive": "script-src",
+          "source-file": source,
+        })
+      );
+
+      expect(attributes()["csp.source_kind"]).toBe(kind);
+      expect(JSON.stringify(attributes())).not.toMatch(/tok3n|abcdef|secret|cdn/);
     });
 
     it("keeps no share token from a share host in any attribute", async () => {

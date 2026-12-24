@@ -16,6 +16,7 @@ export const variables = defineEnvVars({
   INSTANCE_KEY: optional,
   MARKETING_URL: optional,
   ALLOWED_FRAME_ANCESTORS: optional,
+  CONTENT_SECURITY_POLICY_REPORT_ONLY: { schema: (value: string | undefined) => value === "true" },
   NOCTURNE_DEV_AUTO_LOGIN: optional,
   DISCORD_APPLICATION_ID: optional,
   DISCORD_CLIENT_SECRET: optional,

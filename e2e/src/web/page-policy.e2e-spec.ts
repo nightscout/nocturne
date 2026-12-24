@@ -1,5 +1,6 @@
 import type { BrowserContext, Page } from "@playwright/test";
 import { postEntries, sgvSeries } from "../helpers/data.ts";
+import { env } from "../helpers/env.ts";
 import { expect, signIn, test } from "./fixtures.ts";
 
 interface Violation {
@@ -34,6 +35,16 @@ async function open(page: Page, url: string): Promise<void> {
   expect(response?.headers()["content-security-policy"]).toMatch(/script-src [^;]*'nonce-/);
   await expect(page.locator("html[data-hydrated]")).toBeAttached();
   await page.waitForLoadState("networkidle");
+}
+
+/** Adds an inline handler and an inline script to the page, as an injection would. */
+async function injectScripts(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML("beforeend", '<img src="data:," onerror="window.injectedRan = true">');
+    const script = document.createElement("script");
+    script.textContent = "window.injectedRan = true";
+    document.body.append(script);
+  });
 }
 
 test.describe("content security policy", () => {
@@ -94,6 +105,27 @@ test.describe("content security policy", () => {
     expect(violations).toEqual([]);
   });
 
+  test("protects the public year in review host, whose pages report nothing", async ({ page, context }) => {
+    const violations = await recordViolations(context);
+    const reports: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/api/otel/")) reports.push(request.url());
+    });
+
+    // Links can be made only around the new year, so this is the page of a link that does not exist.
+    const response = await page.goto(`http://wrapped.${env.baseDomain}/0123456789abcdef`);
+    const policy = response?.headers()["content-security-policy"];
+    expect(policy).toMatch(/script-src [^;]*'nonce-/);
+    expect(policy).not.toContain("report-uri");
+    await expect(page.locator("html[data-hydrated]")).toBeAttached();
+    expect(violations).toEqual([]);
+
+    await injectScripts(page);
+    await expect.poll(() => violations.length).toBe(2);
+    expect(await page.evaluate(() => "injectedRan" in window)).toBe(false);
+    expect(reports).toEqual([]);
+  });
+
   test("a page outside the shell starts none of the realtime store's reads", async ({ page, seed }) => {
     const tenant = await seed();
     await signIn(page, tenant);
@@ -111,12 +143,7 @@ test.describe("content security policy", () => {
     await open(page, `${tenant.webUrl}/auth/login`);
 
     const report = page.waitForResponse((response) => response.url().endsWith("/api/otel/errors"));
-    await page.evaluate(() => {
-      document.body.insertAdjacentHTML("beforeend", '<img src="data:," onerror="window.injectedRan = true">');
-      const script = document.createElement("script");
-      script.textContent = "window.injectedRan = true";
-      document.body.append(script);
-    });
+    await injectScripts(page);
 
     await expect
       .poll(() => violations.map(({ directive }) => directive).sort())

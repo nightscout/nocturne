@@ -56,6 +56,10 @@ export function parseFrameAncestors(raw: string | undefined): string[] {
  * The wrapped host sends no referrer either, so a referral link's site never sees the token, and
  * asks not to be indexed or archived. It is not framed, and its policy names no address for
  * violations: its pages send the app no report of any kind.
+ *
+ * `reportOnly` (`CONTENT_SECURITY_POLICY_REPORT_ONLY`) is an operator's way out when the policy
+ * refuses something the app needs. It never lifts the frame ancestors, and leaves the wrapped host,
+ * which reports nothing, without a policy.
  */
 export function applySecurityHeaders(
   headers: Headers,
@@ -64,16 +68,29 @@ export function applySecurityHeaders(
     isWrappedHost = false,
     pathname,
     frameAncestors = [],
-  }: { isShareHost: boolean; isWrappedHost?: boolean; pathname: string; frameAncestors?: string[] }
+    reportOnly = false,
+  }: {
+    isShareHost: boolean;
+    isWrappedHost?: boolean;
+    pathname: string;
+    frameAncestors?: string[];
+    reportOnly?: boolean;
+  }
 ): void {
   headers.set("X-Content-Type-Options", "nosniff");
+
+  const policy = headers.get("Content-Security-Policy");
+  if (reportOnly && policy !== null) {
+    headers.delete("Content-Security-Policy");
+    if (!isWrappedHost) headers.set("Content-Security-Policy-Report-Only", policy);
+  }
 
   if (isWrappedHost) {
     headers.set("Referrer-Policy", "no-referrer");
     headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
     headers.set("X-Frame-Options", "DENY");
-    const policy = headers.get("Content-Security-Policy");
-    if (policy !== null) headers.set("Content-Security-Policy", withoutReports(policy));
+    if (policy !== null && !reportOnly)
+      headers.set("Content-Security-Policy", withoutReports(policy));
     return;
   }
 

@@ -11,11 +11,18 @@ function apply(
     isShareHost = false,
     isWrappedHost = false,
     frameAncestors = [] as string[],
+    reportOnly = false,
     initial = {} as HeadersInit,
   } = {}
 ): Headers {
   const headers = new Headers(initial);
-  applySecurityHeaders(headers, { isShareHost, isWrappedHost, pathname, frameAncestors });
+  applySecurityHeaders(headers, {
+    isShareHost,
+    isWrappedHost,
+    pathname,
+    frameAncestors,
+    reportOnly,
+  });
   return headers;
 }
 
@@ -118,6 +125,24 @@ describe("Content-Security-Policy", () => {
       expect(headers.get(CSP)).toBe("script-src 'self' 'nonce-abc'; font-src 'self'");
     }
     expect(apply("/robots.txt", { isWrappedHost: true }).has(CSP)).toBe(false);
+  });
+
+  it("only reports when the operator asks for it, and still limits who may frame the app", () => {
+    const headers = apply("/", {
+      reportOnly: true,
+      frameAncestors: ["https://ha.example.com"],
+      initial: { [CSP]: FROM_KIT },
+    });
+    expect(headers.get(`${CSP}-Report-Only`)).toBe(FROM_KIT);
+    expect(headers.get(CSP)).toBe("frame-ancestors 'self' https://ha.example.com");
+
+    const wrapped = apply("/0123456789abcdef", {
+      isWrappedHost: true,
+      reportOnly: true,
+      initial: { [CSP]: FROM_KIT },
+    });
+    expect(wrapped.has(CSP)).toBe(false);
+    expect(wrapped.has(`${CSP}-Report-Only`)).toBe(false);
   });
 
   it("is left alone where framing is allowed and where it is forbidden", () => {

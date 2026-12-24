@@ -51,6 +51,7 @@ const env = vi.hoisted(() => ({
   instanceKey: undefined as string | undefined,
   devAutoLogin: undefined as string | undefined,
   frameAncestors: undefined as string | undefined,
+  reportOnly: false,
 }));
 // `$app/env/public` resolves to the same stub module, so this mocks both.
 vi.mock("$app/env/private", () => ({
@@ -59,6 +60,9 @@ vi.mock("$app/env/private", () => ({
   MARKETING_URL: undefined,
   get ALLOWED_FRAME_ANCESTORS() {
     return env.frameAncestors;
+  },
+  get CONTENT_SECURITY_POLICY_REPORT_ONLY() {
+    return env.reportOnly;
   },
   NOCTURNE_API_URL: undefined,
   get INSTANCE_KEY() {
@@ -1222,6 +1226,22 @@ describe("hooks: response headers", () => {
     expect(response.headers.get("Content-Security-Policy")).toBe(
       `${policy}, frame-ancestors 'self' https://ha.example.com`
     );
+  });
+
+  it("only reports the policy of a page when the operator asks for it", async () => {
+    getStatus.mockResolvedValue(ready);
+    env.reportOnly = true;
+    onTestFinished(() => {
+      env.reportOnly = false;
+    });
+
+    const { response } = await run(
+      requestEvent(freshHost(), "/", signedIn),
+      () => new Response("", { headers: { "Content-Security-Policy": "script-src 'self'" } })
+    );
+
+    expect(response.headers.has("Content-Security-Policy")).toBe(false);
+    expect(response.headers.get("Content-Security-Policy-Report-Only")).toBe("script-src 'self'");
   });
 
   it("names the stylesheets and fonts of a page in its Link header", async () => {

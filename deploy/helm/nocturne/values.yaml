@@ -40,6 +40,9 @@ web:
   # Space-separated origins allowed to embed the signed-in app in an iframe (e.g. a Home Assistant
   # dashboard). Empty forbids it; share links and the clock face can always be embedded.
   allowedFrameAncestors: ""
+  # true lets a script run that the web app's content security policy refuses. Use it only if an
+  # update breaks a page: it turns off a protection against injected scripts.
+  contentSecurityPolicyReportOnly: false
   service:
     type: ClusterIP
     port: 80
