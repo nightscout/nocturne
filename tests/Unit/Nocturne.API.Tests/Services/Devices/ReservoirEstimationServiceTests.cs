@@ -91,15 +91,17 @@ public class ReservoirEstimationServiceTests
     /// schedule left the reservoir since, whether one source reports it or two.
     /// </summary>
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public async Task AnAnchorInsideAnExtendedBolus_CountsThePartGivenSince(bool asBolus, bool asTempBasal)
+    [InlineData(true, true, 120.0)]
+    [InlineData(true, false, 120.0)]
+    [InlineData(false, true, 120.0)]
+    [InlineData(true, true, null)]
+    [InlineData(true, true, 7200.0)]
+    public async Task AnAnchorInsideAnExtendedBolus_CountsThePartGivenSince(bool asBolus, bool asTempBasal, double? length)
     {
         SetupSnapshots(new PumpSnapshot { Reservoir = 50, Timestamp = Now.AddHours(-1) });
         SetupSegments(new BasalSegment(Mills(Now.AddDays(-3)), Mills(Now.AddDays(1)), 1.0, 1.0, "Default"));
         PumpDeliveryStores.HoldBoluses(_boluses, asBolus
-            ? [new Bolus { Insulin = 3, BolusType = Core.Models.V4.BolusType.Square, Duration = 120, DataSource = "glooko-connector", Timestamp = Now.AddHours(-2) }]
+            ? [new Bolus { Insulin = 3, BolusType = Core.Models.V4.BolusType.Square, Duration = length, DataSource = "glooko-connector", Timestamp = Now.AddHours(-2) }]
             : []);
         PumpDeliveryStores.HoldTempBasals(_tempBasals, asTempBasal
             ? [new TempBasal { StartTimestamp = Now.AddHours(-2), EndTimestamp = Now, Rate = 2.5, Origin = TempBasalOrigin.ExtendedBolus, Device = "openaps://AndroidAPS" }]

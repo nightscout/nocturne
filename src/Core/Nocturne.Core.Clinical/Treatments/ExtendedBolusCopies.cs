@@ -42,6 +42,10 @@ public static class ExtendedBolusCopies
     /// Where the caller stops counting boluses. One dated later, as by a pump clock that runs ahead, takes nothing yet.
     /// </param>
     /// <param name="ct">Cancels the reads.</param>
+    /// <param name="givenAfter">
+    /// The instant after which the caller counts insulin as it is given, or null for one that counts a bolus whole. One of
+    /// unknown shape that started by then takes nothing, since the temp basal alone tells what was given after it.
+    /// </param>
     public static async Task<List<TempBasal>> CountOnceAsync(
         IEnumerable<TempBasal> temps,
         IBolusRepository boluses,
@@ -49,7 +53,8 @@ public static class ExtendedBolusCopies
         IStateSpanRepository stateSpans,
         IReadOnlyCollection<string>? dataSources,
         DateTime bolusesUntil,
-        CancellationToken ct)
+        CancellationToken ct,
+        DateTime? givenAfter = null)
     {
         List<TempBasal> all = [.. temps];
         var extended = all.Where(IsExtendedBolus).ToList();
@@ -60,6 +65,7 @@ public static class ExtendedBolusCopies
         var reported = (await boluses.GetExtendedStartedWithinAsync(
                 extended.Min(t => t.StartTimestamp) - skew, TimeBounds.Earlier(extended.Max(t => t.StartTimestamp) + skew, bolusesUntil), ct))
             .Where(b => dataSources is null || (b.DataSource is { } source && dataSources.Contains(source)))
+            .Where(b => !(b.Timestamp <= givenAfter && BolusDelivery.Of(b).ShapeUnknown))
             .ToList();
 
         var scheduled = new ScheduledBasal([], []);
