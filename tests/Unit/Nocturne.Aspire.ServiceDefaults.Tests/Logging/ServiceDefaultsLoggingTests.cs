@@ -642,14 +642,11 @@ public class ServiceDefaultsLoggingTests
         output.Should().NotContain("hunter2");
         if (otlp)
         {
-            capture.Scopes.Should().BeEquivalentTo<object>(
-                [
-                    "Reading /secret/{redacted} now",
-                    "https://api.example/secret/{redacted}",
-                    new[] { "/plain", "/secret/{redacted}" },
-                    "Reading /plain now",
-                ],
-                options => options.WithStrictOrdering().RespectingRuntimeTypes());
+            capture.Scopes.Select(s => s is string[] items ? string.Join(" and ", items) : s).Should().Equal(
+                "Reading /secret/{redacted} now",
+                "https://api.example/secret/{redacted}",
+                "/plain and /secret/{redacted}",
+                "Reading /plain now");
         }
         else
         {

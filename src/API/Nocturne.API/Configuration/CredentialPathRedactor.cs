@@ -136,11 +136,15 @@ public sealed partial class CredentialPathRedactor : IRequestPathRedactor
             var next = separator.Success ? pairEnd + separator.Length : query.Length + 1;
             var start = position;
             string? replacement = null;
-            var equals = pair.IndexOf('=');
-            if (equals >= 0 && pair.Length > equals + 1)
+            var equals = pair.IndexOfAny('=', '?');
+            if (equals >= 0 && pair[equals] == '=' && pair.Length > equals + 1)
             {
                 start = position + equals + 1;
-                replacement = RedactValue(pair[..equals], pair[(equals + 1)..], depth);
+                replacement = RedactValue(pair[..equals], pair[(equals + 1)..], depth, out var length);
+                if (replacement is not null && start + length < pairEnd)
+                {
+                    pairEnd = next = start + length;
+                }
             }
 
             if (replacement is null)
@@ -185,8 +189,13 @@ public sealed partial class CredentialPathRedactor : IRequestPathRedactor
         return redacted == text ? null : redacted;
     }
 
-    private string? RedactValue(ReadOnlySpan<char> encodedName, ReadOnlySpan<char> value, int depth)
+    /// <remarks>
+    /// <paramref name="length"/> is how much of <paramref name="value"/> the replacement stands for. An
+    /// address holds no quote, so it ends at one; a secret can hold one.
+    /// </remarks>
+    private string? RedactValue(ReadOnlySpan<char> encodedName, ReadOnlySpan<char> value, int depth, out int length)
     {
+        length = value.Length;
         if (NameIn(CredentialQueryParameters, encodedName) is { } credential)
         {
             return $"{{{credential}}}";
@@ -195,6 +204,13 @@ public sealed partial class CredentialPathRedactor : IRequestPathRedactor
         if (NameIn(ReturnAddressParameters, encodedName) is not { } returnAddress)
         {
             return null;
+        }
+
+        foreach (var quote in Quote().EnumerateMatches(value))
+        {
+            length = quote.Index;
+            value = value[..length];
+            break;
         }
 
         return depth == MaxAddressDepth
@@ -236,6 +252,9 @@ public sealed partial class CredentialPathRedactor : IRequestPathRedactor
     /// <summary>An <c>&amp;</c>, also as HTML and as System.Text.Json escape it.</summary>
     [GeneratedRegex(@"&(?:amp;)?|\\u0026")]
     private static partial Regex PairSeparator();
+
+    [GeneratedRegex(@"""|\\u0022")]
+    private static partial Regex Quote();
 
     /// <summary>A path up to the first character that no route or token holds, after the host when a URL has one.</summary>
     [GeneratedRegex("""(?:://[^\s/"'`<>]*)?(?<path>/[\w\-.~%+=@$*/{}]*)""")]

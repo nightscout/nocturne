@@ -96,7 +96,7 @@ public static partial class RequestPathRedactionExtensions
             shown.Add(redacted ?? item);
         }
 
-        return any ? [.. shown.Select(item => Convert.ToString(item, CultureInfo.InvariantCulture))] : null;
+        return any ? [.. shown.Select(item => item is null ? null : Convert.ToString(item, CultureInfo.InvariantCulture))] : null;
     }
 
     private static string? RedactedText(this IRequestPathRedactor redactor, string text, string original)
