@@ -222,6 +222,44 @@ describe("CriticalAlertTakeover", () => {
     expect(calls.snoozes).toEqual([{ instanceId: "inst-a", request: { minutes: 30 } }]);
   });
 
+  it("snoozes the alert it shows, not one that waits behind it", async () => {
+    activeAlerts = [excursion("a"), excursion("b")];
+
+    await render(CriticalAlertTakeover);
+    await expect.element(page.getByRole("heading", { name: "Rule a" })).toBeVisible();
+    await page.getByRole("button", { name: "Snooze for 15 minutes" }).click();
+
+    expect(calls.snoozes).toEqual([{ instanceId: "inst-a", request: { minutes: 15 } }]);
+  });
+
+  it("shows the next critical alert, with its sound, once the one shown is acknowledged", async () => {
+    activeAlerts = [excursion("a"), excursion("b")];
+
+    await render(CriticalAlertTakeover);
+    await page.getByRole("button", { name: "Acknowledge" }).click();
+
+    await expect.element(page.getByRole("heading", { name: "Rule b" })).toBeVisible();
+    expect(calls.sounds).toEqual([null, null]);
+    expect(takeoverAlarm().up).toBe(true);
+  });
+
+  it("keeps counting the age of the alert while no poll answers", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-04-28T03:20:00Z"));
+      activeAlerts = [excursion("a", { startedAt: "2026-04-28T03:15:00Z" })];
+      await render(CriticalAlertTakeover);
+      await expect.element(page.getByText("5m ago")).toBeVisible();
+
+      vi.advanceTimersByTime(3 * 60_000);
+      flushSync();
+
+      await expect.element(page.getByText("8m ago")).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("offers a share or guest link only Seen", async () => {
     pageState.data = { hasAccount: false, effectivePermissions: ["alerts.read"] };
     activeAlerts = [excursion("g")];
@@ -244,6 +282,17 @@ describe("CriticalAlertTakeover", () => {
     flushSync();
 
     await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    expect(calls.stops).toBe(1);
+  });
+
+  it("stops the sound when the page that holds it goes, as at sign-out", async () => {
+    activeAlerts = [excursion("a")];
+    const { unmount } = await render(CriticalAlertTakeover);
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
+
+    await unmount();
+
+    expect(takeoverAlarm().up).toBe(false);
     expect(calls.stops).toBe(1);
   });
 

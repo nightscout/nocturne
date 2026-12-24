@@ -110,6 +110,71 @@ describe("RuleBuilder clear margin", () => {
   });
 });
 
+describe("RuleBuilder rows", () => {
+  const actions = () => page.getByRole("button", { name: "Condition actions" });
+
+  it("says NOT before a condition made the opposite", async () => {
+    await renderLow("notify");
+    await expect.element(actions()).toBeVisible();
+    expect(page.getByText("NOT", { exact: true }).elements()).toHaveLength(0);
+
+    await actions().click();
+    await page.getByRole("menuitem", { name: "Make it the opposite (NOT)" }).click();
+
+    await expect.element(page.getByText("NOT", { exact: true })).toBeVisible();
+  });
+
+  it("shows the minutes a condition under NOT waits, and offers no second “for at least”", async () => {
+    const node = $state(
+      ensureCompositeRoot({
+        type: "not",
+        not: {
+          child: { type: "sustained", sustained: { minutes: 10, child: defaultPayload("iob") } },
+        },
+      })
+    );
+    await render(RuleBuilder, { props: { node, purpose: "notify" } });
+
+    await expect.element(page.getByText("for at least")).toBeVisible();
+    await expect.element(page.getByRole("spinbutton", { name: "Minutes" })).toHaveValue(10);
+
+    await actions().click();
+    await expect.element(page.getByRole("menuitem", { name: "Remove NOT" })).toBeVisible();
+    expect(page.getByRole("menuitem", { name: "Add “for at least”" }).elements()).toHaveLength(0);
+  });
+
+  it.each([
+    ["all of", "and"],
+    ["any of", "or"],
+  ])("puts a condition in an “%s” group", async (words, operator) => {
+    const node = $state(ensureCompositeRoot(defaultPayload("threshold")));
+    await render(RuleBuilder, { props: { node, purpose: "notify" } });
+
+    await actions().click();
+    await page.getByRole("menuitem", { name: `Put in an “${words}” group` }).click();
+
+    await expect.element(page.getByTestId("alert-condition-group")).toBeVisible();
+    expect(node.composite?.conditions).toMatchObject([
+      { type: "composite", composite: { operator, conditions: [{ type: "threshold" }] } },
+    ]);
+  });
+
+  it.each([
+    ["falling_fast", "lucide-arrow-down"],
+    ["falling", "lucide-arrow-down-right"],
+    ["flat", "lucide-arrow-right"],
+    ["rising", "lucide-arrow-up-right"],
+    ["rising_fast", "lucide-arrow-up"],
+  ])("draws a %s trend with its own arrow", async (bucket, arrow) => {
+    const node = $state(ensureCompositeRoot({ type: "trend", trend: { bucket } }));
+    await render(RuleBuilder, { props: { node, purpose: "notify" } });
+
+    const row = page.getByTestId("alert-condition-row");
+    await expect.element(row).toBeVisible();
+    expect(row.element().querySelectorAll(`svg.${arrow}`)).toHaveLength(1);
+  });
+});
+
 describe("RuleBuilder with the forecast off", () => {
   beforeEach(() => {
     pageState.data = { effectivePermissions: ["*"] };

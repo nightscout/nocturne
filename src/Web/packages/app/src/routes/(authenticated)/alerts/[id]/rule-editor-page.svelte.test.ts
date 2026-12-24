@@ -14,7 +14,7 @@ const OTHER_RULE_ID = "22222222-2222-2222-2222-222222222222";
 
 // Module-level so every read hands back the same object; a fresh value per access
 // would re-run the effects that derive from it.
-let rule = {
+const original = {
   id: RULE_ID,
   name: "Nighttime low",
   isEnabled: true,
@@ -23,17 +23,19 @@ let rule = {
   conditionParams: { operator: "<", value: 70 },
   channels: [],
 } as unknown as AlertRuleResponse;
-let otherRule = {
-  ...rule,
+let rule = $state.raw(original);
+const originalOther = {
+  ...original,
   id: OTHER_RULE_ID,
   name: "Other rule",
 } as unknown as AlertRuleResponse;
+let otherRule = originalOther;
 const lastCover = {
-  ...rule,
+  ...original,
   coversLow: true,
   isLastLowCover: true,
 } as unknown as AlertRuleResponse;
-const rules = [rule];
+const rules = [original];
 let settingOptions = ALERT_SETTING_OPTIONS;
 const history = { items: [], totalCount: 0 };
 
@@ -106,9 +108,6 @@ function openRule(id: string, effectivePermissions = ["alerts.readwrite"]) {
   (pageState.params as Record<string, string>).id = id;
   pageState.data = { effectivePermissions };
 }
-
-const original = rule;
-const originalOther = otherRule;
 
 describe("alert rule editor", () => {
   beforeEach(async () => {
@@ -508,6 +507,30 @@ describe("alert rule editor", () => {
 
       await page.getByRole("button", { name: "Disable", exact: true }).click();
       await vi.waitFor(() => expect(saved).toHaveBeenCalledOnce());
+    });
+
+    it("asks before turning off a rule that became the last cover when it was turned on here", async () => {
+      rule = { ...lastCover, isEnabled: false, isLastLowCover: false };
+      const saved = vi.fn(async () => {
+        rule = lastCover;
+      });
+      refusal.update = saved;
+      openRule(RULE_ID);
+
+      await render(RuleEditorPage, {});
+
+      const enabled = page.getByTestId("alert-enabled");
+      const save = page.getByRole("button", { name: "Save" });
+      await enabled.click();
+      await save.click();
+      await vi.waitFor(() => expect(saved).toHaveBeenCalledOnce());
+      await expect.element(save).toBeDisabled();
+
+      await enabled.click();
+      await save.click();
+
+      await expect.element(warning()).toBeVisible();
+      expect(saved).toHaveBeenCalledOnce();
     });
 
     it("saves other changes to it without asking", async () => {

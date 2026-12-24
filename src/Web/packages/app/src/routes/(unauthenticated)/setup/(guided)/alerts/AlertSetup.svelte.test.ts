@@ -134,6 +134,23 @@ describe("alerts guided page", () => {
       .toBeChecked();
   });
 
+  it.each([
+    { units: "mg/dl", unitLabel: "mg/dL" },
+    { units: "mmol", unitLabel: "mmol/L" },
+  ])("says which side of each level alerts, in $unitLabel", async ({ units, unitLabel }) => {
+    await render(AlertSetup, { status: status({ glucoseUnits: units }), voice: self });
+
+    for (const [kind, side] of [
+      [StarterAlertKind.UrgentLow, "Below"],
+      [StarterAlertKind.Low, "Below"],
+      [StarterAlertKind.High, "Above"],
+    ]) {
+      const row = page.getByTestId(`starter-rule-${kind}`);
+      await expect.element(row.getByText(side)).toBeVisible();
+      await expect.element(row.getByText(unitLabel)).toBeVisible();
+    }
+  });
+
   it("says the thresholds came from Nightscout when they did, and shows them", async () => {
     await render(AlertSetup, {
       status: status({
@@ -312,6 +329,26 @@ describe("alerts guided page", () => {
     await expect
       .element(page.getByTestId("alerts-caregiver-note"))
       .toMatchTextContent("Alerts about Sam's glucose come to you, including overnight.");
+  });
+
+  it("lets a caregiver whose channel works while Nocturne is closed finish", async () => {
+    const working = status({
+      saved: true,
+      routing: AlertRouting.ToYouAsCaregiver,
+      toThisDevice: false,
+      needsDeliveryWhileClosed: true,
+      deliversWhileClosed: true,
+    });
+    api.save.mockResolvedValue(working);
+    api.confirm.mockResolvedValue({ ...working, verified: true });
+    await render(AlertSetup, { status: working, voice: { kind: "named", name: "Sam" } });
+
+    await page.getByRole("button", { name: "Send a test alert" }).click();
+    await expect.element(page.getByText("Did it arrive?")).toBeVisible();
+    await expect.element(page.getByTestId("alerts-needs-closed-channel")).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Yes" }).click();
+
+    await expect.element(page.getByTestId("alerts-verified")).toBeVisible();
   });
 
   it("leaves a helper's alerts to the person they hand over to", async () => {

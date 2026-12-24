@@ -636,6 +636,34 @@ describe("summarizeCondition", () => {
     expect(summarizeCondition(node)).toBe("Do not disturb on for 30 minutes");
   });
 
+  it.each<[string, ConditionNode]>([
+    [
+      "Temp basal rate > 1.5 U/h",
+      { type: "temp_basal", temp_basal: { metric: "rate", operator: ">", value: 1.5 } },
+    ],
+    [
+      "Temp basal > 120% of scheduled",
+      {
+        type: "temp_basal",
+        temp_basal: { metric: "percent_of_scheduled", operator: ">", value: 120 },
+      },
+    ],
+    [
+      "Pump suspended for 30 minutes",
+      { type: "pump_suspended", pump_suspended: { is_active: true, for_minutes: 30 } },
+    ],
+    [
+      "Sleep session active",
+      { type: "sleep_session_active", sleep_session_active: { is_active: true } },
+    ],
+    [
+      "No sleep session active",
+      { type: "sleep_session_active", sleep_session_active: { is_active: false } },
+    ],
+  ])("says the unit, the time held and the opposite: %s", (summary, node) => {
+    expect(summarizeCondition(node)).toBe(summary);
+  });
+
   it("renders a pump mode from the wire enum member, not the raw value", () => {
     const node: ConditionNode = {
       type: "pump_state",

@@ -634,6 +634,23 @@ describe("parseRule", () => {
     expect(state.channels[1].destinationLabel).toBe("Family channel");
   });
 
+  it("opens a rule as it is stored: off, its closing conditions switched off, and no smart snooze", () => {
+    const state = parseRule({
+      name: "Test",
+      conditionType: AlertConditionType.Threshold,
+      conditionParams: { operator: "<", value: 70 },
+      isEnabled: false,
+      autoResolveEnabled: false,
+      autoResolveParams: { type: "threshold", threshold: { operator: ">", value: 80 } },
+      clientConfiguration: {},
+    });
+
+    expect(state.isEnabled).toBe(false);
+    expect(state.autoResolveEnabled).toBe(false);
+    expect(state.autoResolveCondition).not.toBeNull();
+    expect(state.clientConfig.snooze.smartSnooze).toBe(false);
+  });
+
   it("shows and saves no channel for a stored rule that has none", () => {
     const state = parseRule({
       name: "Test",
