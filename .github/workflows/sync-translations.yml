@@ -7,9 +7,12 @@ name: Sync Translations
 # main may use, so that a workflow on another branch cannot read the key. Without the secret the
 # commit is landed with GITHUB_TOKEN.
 #
-# A direct push makes the queue rebuild and test again every group that waits, so nothing is landed
-# while the queue holds one. A later merge that changes a string, or a daily run that finds the
-# queue empty, syncs instead.
+# A direct push makes the queue rebuild and test again every group that waits. So while the queue holds
+# one, a run lands its changes only when the newest sync commit on main is 20 hours old or more, or its
+# age cannot be told (.github/scripts/translation-sync-turn.cjs), which costs the queue about one restart
+# a day. Otherwise it leaves them to a later run: a merge that changes a string, or the daily one. The
+# age is main's and not the event's, so a daily run that a newer one replaces, or that main overtakes,
+# does not lose the day.
 
 on:
   push:
@@ -119,15 +122,15 @@ jobs:
             const fs = require("fs");
             const path = require("path");
             const { landCommit } = require("./.github/scripts/land-commit.cjs");
+            const { SYNC_MESSAGE, syncTurn } = require("./.github/scripts/translation-sync-turn.cjs");
             const { pushWithDeployKey } = require("./.github/scripts/push-with-deploy-key.cjs");
             const key = process.env.MAIN_DEPLOY_KEY;
             delete process.env.MAIN_DEPLOY_KEY;
             const { owner, repo } = context.repo;
 
-            const queued = await github.paginate(github.rest.git.listMatchingRefs, { owner, repo, ref: "heads/gh-readonly-queue/main/", per_page: 100 });
-            if (queued.length > 0) {
-              return core.notice(`The merge queue is testing ${queued.length} groups, which a push to main would restart. A later run syncs the catalogues.`);
-            }
+            const { land, notice } = await syncTurn({ github, core, owner, repo, branch: "main" });
+            core.notice(notice);
+            if (!land) return;
 
             const dir = path.join(process.env.RUNNER_TEMP, "catalogues");
             const names = fs.readdirSync(dir);
@@ -143,7 +146,7 @@ jobs:
               branch: "main",
               parentSha: process.env.BASE,
               files: names.map((name) => ({ path: `src/Web/locales/${name}`, content: fs.readFileSync(path.join(dir, name)) })),
-              message: "chore: sync translations [skip ci]",
+              message: SYNC_MESSAGE,
               author: { name: actor, email: `${process.env.GITHUB_ACTOR_ID}+${actor}@users.noreply.github.com` },
               reason: "only the extracted translation catalogues changed",
               moveBranch: key ? (move) => pushWithDeployKey({ ...move, key }) : undefined,
