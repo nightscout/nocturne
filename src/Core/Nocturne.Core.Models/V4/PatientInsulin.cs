@@ -39,12 +39,12 @@ public class PatientInsulin
     public string Name { get; set; } = string.Empty;
 
     /// <summary>
-    /// Date the patient started using this insulin (inclusive).
+    /// Local calendar date the patient started using this insulin (inclusive).
     /// </summary>
     public DateOnly? StartDate { get; set; }
 
     /// <summary>
-    /// Date the patient stopped using this insulin (inclusive), or null if still in use.
+    /// Local calendar date the patient stopped using this insulin (inclusive), or null if still in use.
     /// </summary>
     public DateOnly? EndDate { get; set; }
 

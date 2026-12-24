@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Moq;
 using Nocturne.API.Controllers.V4.Treatments;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Xunit;
@@ -19,7 +20,8 @@ public class BasalInjectionControllerTests
 
     private BasalInjectionController CreateController()
     {
-        var controller = new BasalInjectionController(_repoMock.Object, _insulinRepoMock.Object);
+        var controller = new BasalInjectionController(
+            _repoMock.Object, _insulinRepoMock.Object, DeviceDateClockDoubles.Utc());
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext()

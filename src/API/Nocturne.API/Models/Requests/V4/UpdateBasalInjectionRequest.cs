@@ -47,6 +47,11 @@ public class UpdateBasalInjectionRequest : IV4RecordHeader
     /// <see cref="BasalInjection.InsulinContext"/> is cleared to <c>null</c> — the shape uploader
     /// clients produce when they know nothing about the patient's insulin catalog.
     /// </summary>
+    /// <remarks>
+    /// The start and end dates of the insulin are local calendar days, and both are included. The day of the injection
+    /// is found with <see cref="UtcOffset"/>, else with the offset in <see cref="Timestamp"/> when it is not zero, else
+    /// with the time zone of the person.
+    /// </remarks>
     public Guid? PatientInsulinId { get; set; }
 
     /// <summary>
