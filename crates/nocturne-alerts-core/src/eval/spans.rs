@@ -20,7 +20,7 @@ use crate::unknown::UnknownReason;
 /// Cross-alert state. `firing`: the snapshot's state is "firing" (ASCII case
 /// ignored); `delivered`: firing, and somebody knows of it;
 /// `unacknowledged`: firing and not acknowledged; `acknowledged`: acknowledged
-/// whatever the state. `for_minutes` holds from the first delivery for
+/// whatever the state. `for_minutes` holds from `delivered_at` for
 /// `delivered`, from the acknowledgement for `acknowledged`, from the end of
 /// the last one, if a long gap ended one, for `unacknowledged`, and from the
 /// trigger otherwise. No snapshot is false, the other alert not firing, unless
