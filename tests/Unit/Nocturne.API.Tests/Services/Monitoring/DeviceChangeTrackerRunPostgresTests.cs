@@ -9,6 +9,7 @@ using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
@@ -464,6 +465,356 @@ public sealed class DeviceChangeTrackerRunPostgresTests(DeviceChangeTrackerRunPo
             CancellationToken.None));
 
         await Trigger(trackers).OnCreatedAsync([entry]);
+
+        await OneRunSinceAsync(entry.Timestamp, entry.Id);
+    }
+
+    private Task<TrackerStartResult> StartManuallyAsync(
+        DateTime at, string? notes = null, ReplacedRunReason? replaced = null) =>
+        Service().StartInstanceAsync(_definition, "owner", notes, null, at, null, replaced, default);
+
+    private async Task SetDefinitionAsync(Action<TrackerDefinitionEntity> set)
+    {
+        await using var db = await _contexts.CreateAsync();
+        set(await db.TrackerDefinitions.SingleAsync(d => d.Id == _definition));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(-10, true)]
+    [InlineData(-20, true)]
+    [InlineData(0, false)]
+    [InlineData(-10, false)]
+    [InlineData(-20, false)]
+    public async Task A_manual_start_no_later_than_the_inferred_copy_of_its_change_is_the_one_run(int minutesAfter, bool inferredFirst)
+    {
+        var at = ChangedAt.AddMinutes(minutesAfter);
+        if (inferredFirst)
+            await Events().CreateAsync(Inferred(), WriteOrigin.Live);
+        var copysRun = (await Trackers().GetActiveInstancesForDefinitionAsync(_definition)).Single().Id;
+        _broadcasts.Clear();
+
+        var start = await StartManuallyAsync(at);
+        if (!inferredFirst)
+            await Events().CreateAsync(Inferred(), WriteOrigin.Live);
+
+        start.Succession!.Outcome.Should().Be(TrackerSuccessionOutcome.Started);
+        await OneRunSinceAsync(at, startedBy: null);
+        var previous = (await Trackers().GetCompletedInstancesAsync()).Single();
+        previous.CompletionReason.Should().Be(TrackerSchedule.ReasonForReplacement(72, PreviousStart, at));
+        previous.CompleteTreatmentId.Should().BeNull();
+        if (inferredFirst)
+            _broadcasts.Should().Equal(
+                (TrackerRealtimeAction.Delete, copysRun),
+                (TrackerRealtimeAction.Complete, previous.Id),
+                (TrackerRealtimeAction.Create, start.Started!.Id));
+        await using var db = await _contexts.CreateAsync();
+        (await db.DeviceEvents.SingleAsync(e => e.DataSource == DataSources.Tracker)).IsDuplicate.Should().BeFalse();
+        (await db.DeviceEvents.SingleAsync(e => e.IsInferred)).IsDuplicate.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task The_start_dialog_names_the_run_a_start_before_a_copys_run_ends_and_its_reason_is_stored_there()
+    {
+        await Events().CreateAsync(Inferred(), WriteOrigin.Live);
+        var at = ChangedAt.AddMinutes(-10);
+
+        var preview = await Service().PreviewReplacementAsync(_definition, at, default);
+
+        preview.Replaced!.Run.StartedAt.Should().Be(PreviousStart);
+        preview.Replaced.Reason.Should().Be(TrackerSchedule.ReasonForReplacement(72, PreviousStart, at));
+        await StartManuallyAsync(at, replaced: new ReplacedRunReason(preview.Replaced.Run.Id, CompletionReason.Failed));
+        var ended = (await Trackers().GetCompletedInstancesAsync()).Single();
+        ended.Id.Should().Be(preview.Replaced.Run.Id);
+        ended.CompletionReason.Should().Be(CompletionReason.Failed);
+    }
+
+    [Theory]
+    [InlineData("another change")]
+    [InlineData("no start event")]
+    [InlineData("a run before it that started later")]
+    [InlineData("a copy that stands for the change")]
+    public async Task A_manual_start_before_a_run_is_refused_and_changes_nothing_when_the_run_is_not_its_own_change(string because)
+    {
+        var at = ChangedAt.AddMinutes(-10);
+        var changed = Inferred();
+        switch (because)
+        {
+            case "another change":
+                at = ChangedAt.AddHours(-5);
+                break;
+            case "no start event":
+                await SetDefinitionAsync(d => d.StartEventType = null);
+                break;
+            case "a run before it that started later":
+                await using (var db = await _contexts.CreateAsync())
+                    await db.TrackerInstances.ExecuteUpdateAsync(s => s.SetProperty(i => i.StartedAt, ChangedAt.AddMinutes(-5)));
+                break;
+            default:
+                await SetDefinitionAsync(d => (d.TriggerEventTypes, d.StartEventType) = ("""["Site Change"]""", "Site Change"));
+                changed = Entry(0, DataSources.MyLifeConnector);
+                changed.EventType = DeviceEventType.SiteChange;
+                at = ChangedAt.AddSeconds(-5);
+                break;
+        }
+        await Events().CreateAsync(changed, WriteOrigin.Live);
+        var before = await RunsAsync();
+        before.Should().HaveCount(2);
+        _broadcasts.Clear();
+
+        (await Service().PreviewReplacementAsync(_definition, at, default)).Replaced.Should().BeNull();
+        var start = await StartManuallyAsync(at);
+
+        start.Succession!.Outcome.Should().Be(TrackerSuccessionOutcome.NewerRunning);
+        (await RunsAsync()).Should().Equal(before);
+        _broadcasts.Should().BeEmpty();
+        await using var read = await _contexts.CreateAsync();
+        (await read.DeviceEvents.CountAsync()).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(null, "left arm")]
+    [InlineData("right arm", "right arm")]
+    public async Task A_manual_start_before_a_copys_run_keeps_the_notes_a_person_gave_that_run(string? given, string kept)
+    {
+        await Events().CreateAsync(Inferred(), WriteOrigin.Live);
+        var copysRun = (await Trackers().GetActiveInstancesForDefinitionAsync(_definition)).Single().Id;
+        await Trackers().CorrectInstanceAsync(copysRun, _definition, null, _definition, "left arm", null);
+
+        var started = (await StartManuallyAsync(ChangedAt.AddMinutes(-10), given)).Started!;
+
+        started.StartNotes.Should().Be(kept);
+        (await Trackers().GetInstanceByIdAsync(started.Id))!.StartNotes.Should().Be(kept);
+        await using var db = await _contexts.CreateAsync();
+        (await db.DeviceEvents.SingleAsync(e => e.DataSource == DataSources.Tracker)).Notes.Should().Be(kept);
+    }
+
+    [Fact]
+    public async Task A_manual_start_before_the_runs_of_two_copies_takes_back_both()
+    {
+        await ApartAsync(Inferred(), reacts: true);
+        await ApartAsync(Inferred(ChangedAt.AddMinutes(5)), reacts: true);
+        (await RunsAsync()).Should().HaveCount(3);
+        await using (var db = await _contexts.CreateAsync())
+        {
+            var group = Guid.CreateVersion7();
+            await db.LinkedRecords.ExecuteUpdateAsync(s => s.SetProperty(l => l.CanonicalId, group));
+        }
+
+        await StartManuallyAsync(ChangedAt.AddMinutes(-10));
+
+        await OneRunSinceAsync(ChangedAt.AddMinutes(-10), startedBy: null);
+    }
+
+    public static TheoryData<DeviceEventType, string?, bool, int> StoredBeside()
+    {
+        var cases = new TheoryData<DeviceEventType, string?, bool, int>();
+        foreach (var seconds in new[] { -14400, -1200, -300, -5, 0, 5, 300, 1200, 14400 })
+        {
+            cases.Add(DeviceEventType.ReservoirChange, DataSources.CareLinkConnector, true, seconds);
+            cases.Add(DeviceEventType.InsulinChange, DataSources.MyLifeConnector, false, seconds);
+            cases.Add(DeviceEventType.SiteChange, DataSources.MyLifeConnector, false, seconds);
+            cases.Add(DeviceEventType.InsulinChange, DataSources.Tracker, false, seconds);
+        }
+        return cases;
+    }
+
+    /// <summary>What a start is told of the copies of its event must be what linking makes of the event once it is stored.</summary>
+    [Theory]
+    [MemberData(nameof(StoredBeside))]
+    public async Task The_copies_an_unstored_event_would_outrank_are_those_it_outranks_once_stored(
+        DeviceEventType storedType, string? source, bool inferred, int secondsAfter)
+    {
+        var stored = Inferred();
+        (stored.EventType, stored.DataSource, stored.IsInferred) = (storedType, source, inferred);
+        if (!inferred)
+            stored.LatestPossibleMills = null;
+        await Events(reacts: false).CreateAsync(stored, WriteOrigin.Live);
+        var manual = TrackerDeviceEventWriter.Describe(
+            storedType == DeviceEventType.SiteChange ? "Site Change" : "Insulin Change",
+            ChangedAt.AddSeconds(secondsAfter), null, "manual")!;
+
+        var foretold = await Trackers().GetCopiesOfUnstoredAsync(manual);
+        await using (var db = await _contexts.CreateAsync())
+            (await db.LinkedRecords.CountAsync()).Should().Be(1, "asking stores nothing");
+
+        var written = await Events(reacts: false).CreateAsync(manual, WriteOrigin.Live);
+        foretold.Should().Equal(await Trackers().GetDeviceEventCopiesAsync(written.Id) ?? []);
+    }
+
+    [Theory]
+    [InlineData(-20, 1)]
+    [InlineData(-300, 1)]
+    [InlineData(14400, 0)]
+    public async Task An_unstored_event_foretells_its_copies(int secondsAfter, int copies)
+    {
+        await Events(reacts: false).CreateAsync(Inferred(), WriteOrigin.Live);
+
+        (await Trackers().GetCopiesOfUnstoredAsync(
+            TrackerDeviceEventWriter.Describe("Insulin Change", ChangedAt.AddSeconds(secondsAfter), null, null)!))
+            .Should().HaveCount(copies);
+    }
+
+    private static DeviceEvent PodOff(int secondsAfter, string source) => new()
+    {
+        Timestamp = ChangedAt.AddSeconds(secondsAfter),
+        EventType = DeviceEventType.PodDeactivated,
+        DataSource = source,
+        SyncIdentifier = $"{source}-{Guid.NewGuid()}",
+    };
+
+    private static DeviceEvent RelayedPodOff() => PodOff(0, DuplicateMatching.RelaysOf(RecordType.DeviceEvent).First());
+
+    private static DeviceEvent OwnPodOff() => PodOff(20, DataSources.MyLifeConnector);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Two_records_of_one_end_end_the_run_at_the_one_that_stands_for_it(bool copyFirst)
+    {
+        await SetDefinitionAsync(d => d.EndEventTypes = """["Pod Deactivated"]""");
+        if (copyFirst)
+            await Events().CreateAsync(RelayedPodOff(), WriteOrigin.Live);
+        var own = await Events().CreateAsync(OwnPodOff(), WriteOrigin.Live);
+        if (!copyFirst)
+            await Events().CreateAsync(RelayedPodOff(), WriteOrigin.Live);
+
+        await EndedByAsync(own);
+    }
+
+    private async Task EndedByAsync(DeviceEvent end)
+    {
+        var run = (await Trackers().GetCompletedInstancesAsync()).Should().ContainSingle().Subject;
+        run.CompletedAt.Should().Be(end.Timestamp);
+        run.CompleteTreatmentId.Should().Be(end.Id.ToString());
+    }
+
+    [Fact]
+    public async Task A_copy_of_an_end_that_read_itself_as_the_survivor_ends_nothing_once_the_other_record_is_linked()
+    {
+        await SetDefinitionAsync(d => d.EndEventTypes = """["Pod Deactivated"]""");
+        var relayed = await Events(reacts: false).CreateAsync(RelayedPodOff(), WriteOrigin.Live);
+        var groups = new ReadsThenWaits(
+            new DuplicateGroupReader(_contexts), () => Events(reacts: false).CreateAsync(OwnPodOff(), WriteOrigin.Live));
+
+        await Trigger(groups: groups).OnCreatedAsync([relayed]);
+
+        (await RunsAsync()).Should().Equal(new Run(PreviousStart, null, null));
+        _broadcasts.Should().BeEmpty();
+    }
+
+    /// <summary>Runs <paramref name="between"/> after the ends of the copies are looked for, before the end that follows.</summary>
+    private sealed class LooksForEndsThenWaits(INocturneDbContextFactory contexts, Func<Task> between)
+        : TrackerRepository(contexts, timeProvider: TimeProvider.System)
+    {
+        public override async Task<IReadOnlyList<Guid>> GetDefinitionsCompletedByAsync(
+            IReadOnlyCollection<string> completeTreatmentIds, CancellationToken cancellationToken = default)
+        {
+            var found = await base.GetDefinitionsCompletedByAsync(completeTreatmentIds, cancellationToken);
+            await between();
+            return found;
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_end_takes_over_the_run_its_copy_ended_after_the_end_looked_for_it(bool runStartedSince)
+    {
+        await SetDefinitionAsync(d => d.EndEventTypes = """["Pod Deactivated"]""");
+        var relayed = await Events(reacts: false).CreateAsync(RelayedPodOff(), WriteOrigin.Live);
+        var own = await Events(reacts: false).CreateAsync(OwnPodOff(), WriteOrigin.Live);
+        var run = (await Trackers().GetActiveInstancesForDefinitionAsync(_definition)).Single().Id;
+        if (runStartedSince)
+            await using (var db = await _contexts.CreateAsync())
+                await db.TrackerInstances.ExecuteUpdateAsync(s => s.SetProperty(i => i.StartedAt, own.Timestamp));
+        var trackers = new LooksForEndsThenWaits(_contexts, () => Trackers().CompleteInstanceAsync(
+            run, CompletionReason.Completed, "Auto-completed", relayed.Id.ToString(), relayed.Timestamp));
+
+        await Trigger(trackers).OnCreatedAsync([own]);
+
+        if (runStartedSince)
+        {
+            (await RunsAsync()).Should().Equal(new Run(own.Timestamp, null, null));
+            _broadcasts.Should().Equal((TrackerRealtimeAction.Reopen, run));
+        }
+        else
+        {
+            await EndedByAsync(own);
+            _broadcasts.Should().Equal((TrackerRealtimeAction.Reopen, run), (TrackerRealtimeAction.Complete, run));
+        }
+    }
+
+    private static DeviceEvent Keyed(DeviceEvent entry, string legacyId)
+    {
+        entry.LegacyId = legacyId;
+        return entry;
+    }
+
+    private Task ReplaceAsync(DeviceEvent record, WriteOrigin origin = WriteOrigin.Live) =>
+        Events().BulkUpsertReplacingAsync(
+            [record], [new ReplacedRecords(["old"], "test", WithCopies: false, AsWriter: false, Kept: [])], origin);
+
+    [Theory]
+    [InlineData(-5)]
+    [InlineData(0)]
+    [InlineData(5)]
+    public async Task A_record_that_replaces_the_row_that_began_a_run_begins_the_run_instead(int minutesAfter)
+    {
+        await Events().CreateAsync(Keyed(Entry(0, DataSources.MyLifeConnector), "old"), WriteOrigin.Live);
+
+        await ReplaceAsync(Keyed(Entry(minutesAfter, DataSources.MyLifeConnector), "new"));
+
+        await using var db = await _contexts.CreateAsync();
+        var stored = await db.DeviceEvents.SingleAsync();
+        stored.LegacyId.Should().Be("new");
+        await OneRunSinceAsync(ChangedAt.AddMinutes(minutesAfter), stored.Id);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_replaced_row_gives_its_run_to_the_inferred_copy_promoted_in_its_place(bool inferredFirst)
+    {
+        DeviceEvent inferred = null!;
+        if (inferredFirst)
+            inferred = await Events().CreateAsync(Inferred(), WriteOrigin.Live);
+        var entry = await Events().CreateAsync(Keyed(Entry(20), "old"), WriteOrigin.Live);
+        if (!inferredFirst)
+            inferred = await Events().CreateAsync(Inferred(), WriteOrigin.Live);
+        await OneRunSinceAsync(entry.Timestamp, entry.Id);
+        var other = Keyed(Entry(3000), "new");
+        other.EventType = DeviceEventType.SiteChange;
+
+        await ReplaceAsync(other);
+
+        await OneRunSinceAsync(inferred.Timestamp, inferred.Id);
+    }
+
+    [Fact]
+    public async Task A_record_that_replaces_an_entry_outranks_the_copy_promoted_in_the_entrys_place()
+    {
+        await Events().CreateAsync(Inferred(), WriteOrigin.Live);
+        await Events().CreateAsync(Keyed(Entry(20), "old"), WriteOrigin.Live);
+        _broadcasts.Clear();
+
+        await ReplaceAsync(Keyed(Entry(10, DataSources.ManualEntry), "new"));
+
+        await using var db = await _contexts.CreateAsync();
+        await OneRunSinceAsync(ChangedAt.AddMinutes(10), (await db.DeviceEvents.SingleAsync(e => e.LegacyId == "new")).Id);
+        _broadcasts.Select(b => b.Action).Should().Equal(
+            [TrackerRealtimeAction.Delete, TrackerRealtimeAction.Reopen, TrackerRealtimeAction.Complete, TrackerRealtimeAction.Create],
+            "the promoted copy starts no run on the way");
+    }
+
+    [Fact]
+    public async Task An_import_that_replaces_a_row_moves_no_tracker()
+    {
+        var entry = await Events().CreateAsync(Keyed(Entry(0), "old"), WriteOrigin.Live);
+
+        await ReplaceAsync(Keyed(Entry(3000), "new"), WriteOrigin.Backfill);
 
         await OneRunSinceAsync(entry.Timestamp, entry.Id);
     }

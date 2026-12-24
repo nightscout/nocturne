@@ -341,7 +341,8 @@ public class TrackersController : ControllerBase, IWriteScopedController
     /// <summary>
     /// The run that a start of this definition would complete, and the reason it would store for it.
     /// The run is null for an Event definition, when nothing runs, and when the running run started
-    /// at or after the start time, which refuses the start.
+    /// at or after the start time, which refuses the start. A run that another record of the same
+    /// change began is passed over: the start takes its place, and completes the run before it.
     /// </summary>
     /// <param name="id">The definition to start.</param>
     /// <param name="startedAt">When the start would be. Defaults to now if not provided.</param>
