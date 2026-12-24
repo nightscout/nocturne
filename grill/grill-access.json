@@ -30,6 +30,93 @@
    ]
   },
   {
+   "n": 7263,
+   "title": "The calendar, the chart and the reports show 0 or nothing for data that is not shared",
+   "why_first": "A viewer can read 0 U or 0 g as \"none was given\". The calendar part should land before #5060 puts the calendar in the menu of a share.",
+   "today": "Example: on 12 May the owner's calendar says 180 g and 38.4 U. A share link with glucose and reports, but without treatments, shows \"Carbs: 0g, Bolus: 0.0U, Basal: 0.0U\" for that day, and its Insulin delivery report says \"Avg TDD 0.0 units/day\". PunchCardReader and AnalyticsReadScopeGuards send real zeros and no sign that something was left out. The dashboard tiles already have the sign (withheldParts) and the text \"Not available with your access\". No new decision is needed for the treatment log's notes and the Windows statistics cards: they get that text. The clock faces were checked: a part that is not served shows nothing, never 0. The Pebble watch and the Windows tray do not read the calendar or chart data.",
+   "blocks": [
+    5060
+   ],
+   "questions": [
+    {
+     "question": "#7263, what the server sends for hidden insulin and carbs. A share without treatments gets totalCarbs 0 and totalInsulin 0 for each calendar day, the same as a day on which nothing was given. The Windows widget, the tray and the Pebble watch do not read this data, but apps built on our API can. The chart is different: its 0 values are only axis limits, and the API promises that they are always numbers. What should the server send?",
+     "header": "API answer",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Null and a list (Recommended)",
+       "description": "Calendar totals become null and withheldParts names what is missing. The chart keeps its axis limits and gets only the list. An app that expects a number in a calendar total must handle null, and the test that pins the zeros changes."
+      },
+      {
+       "label": "Keep 0, add list",
+       "description": "No app can break. But an app that does not know the new list still shows 0 U for a day with 38.4 U."
+      },
+      {
+       "label": "Null everywhere",
+       "description": "The chart limits become null too. One rule for all fields, but Nocturne's own client libraries expect a number there and can fail to read the whole chart."
+      }
+     ]
+    },
+    {
+     "question": "#7263, the calendar on screen. The popup of a day lists carbs, bolus, basal and average glucose. The box under the month shows \"n/a\" for daily carbs and daily insulin, which is also what it shows when nothing was recorded. For a viewer without treatments, what should stand there?",
+     "header": "Calendar",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "One line, no figures (Recommended)",
+       "description": "The three rows and the two month figures go. One line says \"Not available with your access: carbs, bolus, basal\", like the lists on the dashboard. The popup gets shorter."
+      },
+      {
+       "label": "Text in each row",
+       "description": "Carbs, bolus and basal stay, each with \"Not shared\". Hard to miss, but the same words repeat in every popup, and it is a second wording beside the dashboard's."
+      },
+      {
+       "label": "One note above the month",
+       "description": "The rows go, and one line above the calendar says what is missing. Least clutter, but somebody who opens a popup does not see the reason there."
+      }
+     ]
+    },
+    {
+     "question": "#7263, the dashboard chart. With a glucose-only share, which is what a new link shares, the chart draws no basal, IOB, COB, bolus or carbs. The legend still offers buttons for all five, and nothing says why they do nothing. How should the chart say it?",
+     "header": "Chart",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Line below, buttons gone (Recommended)",
+       "description": "The dead buttons go, and one small line below the chart says \"Not available with your access: basal, IOB, COB, bolus, carbs\". The chart can already leave out buttons. Most share viewers will always see this line."
+      },
+      {
+       "label": "Mark the buttons",
+       "description": "The buttons stay, grey, with the reason on hover or tap. No extra line, but a phone or a wall tablet rarely shows the reason."
+      },
+      {
+       "label": "Text inside each lane",
+       "description": "The empty basal and IOB/COB lanes carry the text. It stands where people look, but takes chart height for data that never comes."
+      }
+     ]
+    },
+    {
+     "question": "#7263, insulin reports on a share. Insulin delivery and Basal analysis ask only for the reports permission. A member with that permission gets real totals, but on a share the database hides insulin unless treatments are shared too. So the share's menu offers Insulin delivery, and it says \"Avg TDD 0.0 units/day\". Glucose distribution and Hourly patterns have the same gap without glucose: \"No readings in this date range\". What should a share get?",
+     "header": "Reports",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Hide, and explain (Recommended)",
+       "description": "A report leaves the share's menu when the data it needs is not shared. Somebody who opens its address sees \"Not available with your access\". The report list needs a separate rule for shares, since members keep these reports."
+      },
+      {
+       "label": "Keep, and explain",
+       "description": "The report stays in the menu, and the page shows only that text. The viewer learns that it exists and can ask for it, but the menu leads to empty pages."
+      },
+      {
+       "label": "Only hide",
+       "description": "Smallest change. An old bookmark or a link inside another report still opens a page of zeros."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 63,
    "title": "Dynamic Access Control for OAuth",
    "why_first": "A parent cannot switch a caregiver's access off and on again; today they can only remove them or set an end date. Several answers decide who still gets alerts.",
@@ -766,6 +853,53 @@
    ]
   },
   {
+   "n": 5060,
+   "title": "Show calendar view for people accessing nocturne via a share link",
+   "why_first": "A user asked for it and you agreed. It is a small change once #7263 has fixed the zeros.",
+   "today": "A share that has glucose and reports can open /calendar by address, but its menu lists only Dashboard and Reports (PUBLIC_SHARE_NAV in app-navigation.svelte.ts). Your comment settles two things, so they are not asked again: the entry needs the reports permission, and a 24-hour link does not get it. Members and guests keep the entry that they have today. Example of what is still open: on a link with glucose and reports only, a day with 180 g and 38.4 U shows 0g and 0.0U, and a click on the day opens a report that this link may not load.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#5060, a share without treatments. The calendar entry needs glucose and reports. If the link does not share treatments, the popup of a day now says \"Carbs: 0g, Bolus: 0.0U\", although 180 g and 38.4 U were recorded. #7263 replaces those zeros with \"Not available with your access\". When may the entry appear?",
+     "header": "Order",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "After the zeros are gone (Recommended)",
+       "description": "The calendar part of #7263 goes first, or into the same pull request. No new viewer sees a false 0. The entry comes a little later."
+      },
+      {
+       "label": "Now, if treatments are shared",
+       "description": "A second condition beside the reports permission that you named. Nobody sees zeros and it can ship today, but a link with glucose and reports gets no calendar entry until the rule is loosened."
+      },
+      {
+       "label": "Now, for all",
+       "description": "The smallest change and the fastest. More people see 0 U for days with insulin until #7263 is done."
+      }
+     ]
+    },
+    {
+     "question": "#5060, a click on a day. The popup says \"Select to view full day report\", and every day opens Day in review. That page reads treatments and device status too. If the viewer may not read one of them, the whole page ends in an error. This hits a link with glucose and reports, and today also a member with the Viewer role. What should the click do for such a viewer?",
+     "header": "Day click",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Open the readings report (Recommended)",
+       "description": "The click opens Readings, which needs only glucose, on that day. The viewer still gets a closer look. The calendar must choose the page from what the viewer may read, and Day in review must also list device status among its needs."
+      },
+      {
+       "label": "Do nothing",
+       "description": "The day is not a link, and the popup leaves out \"Select to view full day report\". Simple and honest, but the calendar is then a dead end."
+      },
+      {
+       "label": "Make Day in review cope",
+       "description": "Day in review opens with what the viewer may read and says what is missing. Best for the viewer, and it helps Viewer members and guests too, but it is a larger change of its own."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 7085,
    "title": "Legacy uploads: a `secret` or `token` sent in the body is stored and served with the record",
    "why_first": "A site's key can sit in ordinary records and be read by everybody who may read those records.",
@@ -931,6 +1065,181 @@
       {
        "label": "Host and last characters",
        "description": "For example: https://chat.example.com/...c123. Easy to match to what you typed, but a part of the secret stays in the log, and a short secret is shown almost whole."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 2291,
+   "title": "Let public shares opt in to therapy settings (profiles, schedules, profile activations)",
+   "why_first": "The issue itself lists three questions that stop the build. Until it is done, members with the Viewer role also cannot read profiles.",
+   "today": "You decided on 2026-10-22 that a share can opt in to therapy settings, and which tables open. The groundwork is on main: the profile reads ask for the therapy permission (therapy.read), and the rule that keeps a running span visible on a 24-hour link exists. The share part is not built: the sharing card cannot offer the category, and the tables are hidden from shares (ShareDataCategories). Example: at 14:00 a site switches from \"Weekday\" (0.80 U/h) to \"Sick day\" (1.10 U/h). The owner's chart shows the switch. A share with treatments shows only that basal rose. The Viewer role was to gain therapy.read in the same decision and has not.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#2291, fields that are not therapy settings. Your decision opens whole tables, and the database can hide rows but not fields. Profile rows also hold what the uploading app stores for itself, such as Loop's and Trio's own app settings. Profile switches also hold a free text note and the name of who entered them, and the list of notes is hidden from shares today. So the API must leave these fields out by itself. For which readers?",
+     "header": "Fields",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Viewers without an account (Recommended)",
+       "description": "They get rates, ratios, targets, profile names and times only. Members and apps with a token see no change, so caregiver apps such as LoopFollow keep the fields they need. The old v1 and v3 profile reads need the same cut."
+      },
+      {
+       "label": "Only share links",
+       "description": "The smallest change that this issue needs. But two kinds of visitor without an account, share links and guest links, then follow different rules."
+      },
+      {
+       "label": "All who cannot edit profiles",
+       "description": "Read-only members and tokens lose the fields too. Strictest, but it breaks caregiver apps that read these fields with a read-only token."
+      }
+     ]
+    },
+    {
+     "question": "#2291, the 24-hour limit on schedules. A schedule is stored on the day it was changed. If the basal schedule was last edited on 20 November, \"only rows of the last 24 hours\" hides the schedule that is in force now. The same database rule also covers members with the 24-hour limit, who read the schedules in full today. Profile switches already have a rule: one that still runs stays visible. What applies to the settings and the four schedule tables?",
+     "header": "Schedules",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "No limit (Recommended)",
+       "description": "A 24-hour share sees the schedule in force, and can also find older versions through the API. Limited members keep what they have. Glucose and insulin stay limited to 24 hours."
+      },
+      {
+       "label": "Hide old versions in API",
+       "description": "The database shows all, but the profile reads give a 24-hour share only what was in force in its window. Closer to what \"last 24 hours\" promises. Each profile read needs the rule and a test."
+      },
+      {
+       "label": "Limit by date changed",
+       "description": "Simple and strict, but the schedule in force disappears for limited shares and limited members, so their carb ratio, basal and targets are missing."
+      }
+     ]
+    },
+    {
+     "question": "#2291, the Viewer role. This reopens your decision of 2026-10-22 that Viewer (glucose and reports) gains therapy.read to read profiles. The reason: since then the same permission also opens the patient record with birth date, body weight, the time zone history and the remote control registration, which caregiver apps need to send commands. An update would give all of it to every Viewer on every existing site. Does the decision stand?",
+     "header": "Viewer",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Yes, without personal record (Recommended)",
+       "description": "Viewers get profiles, time zone history and the registration. Patient record and weight move to identity.read, which no read asks for today. Cost: other roles and tokens that read them must gain it, or they lose the record."
+      },
+      {
+       "label": "Yes, with everything",
+       "description": "Your decision as it stands: the role seed and one migration. A grandparent or teacher with Viewer can then also read birth date and weight, without the owner choosing it."
+      },
+      {
+       "label": "No, leave Viewer",
+       "description": "This reverses your decision. Viewers read no profiles unless the owner adds the permission. Nothing opens on an update. The share work does not depend on it."
+      }
+     ]
+    },
+    {
+     "question": "#2291, where a share viewer sees the settings. The app's profile page is under Settings, which is closed to every visitor without an account. After this change a share would see the active profile and the target lines on the chart. Basal, carb ratio and sensitivity schedules would show on no page of a share, although the switch on the sharing card says \"Basal rates, carb ratios, sensitivity and targets\". How far should the first version go?",
+     "header": "Screens",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Chart first, page later (Recommended)",
+       "description": "The chart then shows the profile switch behind a basal change, which is the problem in the issue. A new issue covers a read-only profile page. Until then the text on the card must say that the schedules are readable but not shown."
+      },
+      {
+       "label": "Include a read-only page",
+       "description": "A share gets a page with all four schedules of the active profile. It matches the text on the card, but adds a page, a menu entry and tests to an already large change."
+      },
+      {
+       "label": "Chart only, for good",
+       "description": "No page is planned. Least to maintain. Somebody who needs the ratios, such as a clinic, gets an account."
+      }
+     ]
+    },
+    {
+     "question": "#2291, the profile for forecasts on a phone. One API call gives an app everything it needs to run its own glucose forecast: basal, sensitivity, ratios and targets (GetProfileSnapshot). It is closed to shares only because a share cannot hold therapy.read. When shares can hold it, the call opens by itself unless we close it. No page of a share uses it. Open or closed?",
+     "header": "Forecast API",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Closed to shares (Recommended)",
+       "description": "The call keeps the readers it has today, and a test pins that a share is refused. Shares lose nothing on screen. An app that knows only a share address cannot make its own forecast."
+      },
+      {
+       "label": "Open with therapy settings",
+       "description": "One rule: who may see the settings may use every form of them. No extra check. It is one more share answer to keep clean when fields are added."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 2950,
+   "title": "Live updates for anonymous public shares",
+   "why_first": "A share is up to about 6 minutes behind when it opens and up to a minute later on. The issue assumes that only a live connection helps.",
+   "today": "A share page gets no live messages: the bridge refuses share addresses (SHARE_REALTIME_UNSUPPORTED in socketio-server.ts). While the page stays on screen, it reads nothing new in the first 5 minutes. After that realtime-store.svelte.ts reads all lists once a minute, because no live message ever arrives. Example: the page opens at 10:00, and a reading of 10:01 shows at about 10:05 or 10:06. The reading of 10:11 shows by 10:12. Each such read that finds something pops up \"Synced 1 missed data points\". Firing alarms are asked for every 10 seconds, so they do not wait. The issue plans live rows only for links with full history, but a new link starts with the last 24 hours.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#2950, how fresh a share must be. A share page reads nothing new for its first 5 minutes, then reads once a minute and pops up \"Synced 1 missed data points\" each time. The issue plans a live connection that sends new rows, only to links with full history. A new link has the 24-hour limit, so most links would gain nothing. Sensors mostly give one reading in 5 minutes. What should #2950 become?",
+     "header": "Method",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Read each minute, no socket (Recommended)",
+       "description": "The minute read starts at once and the popup goes. Every link is at most about a minute behind. Smallest change, and no new door for visitors without an account. Each open page keeps reading every minute, as today, and the issue gets a new title."
+      },
+      {
+       "label": "Live signal, every share",
+       "description": "The page hears \"something changed\" and then reads through the normal API, which already applies categories, 24 hours and hidden notes. New data in seconds, but the bridge must learn to admit shares, and the signal does not exist for one site yet."
+      },
+      {
+       "label": "Live rows, full history",
+       "description": "As in the issue. New data at once, but not for links with the 24-hour limit. A treatment message can carry a note that a share must not see, so that rule must also live in the bridge path."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7252,
+   "title": "Sharing card: Regenerate in an old tab replaces a link that the tab never showed",
+   "why_first": "A link that somebody just received can stop working without a warning that names it.",
+   "today": "Tab A shows the link made on Monday. On Tuesday tab B regenerates it, and the new link goes to grandma. On Wednesday somebody confirms Regenerate in tab A: the server asks only whether a link is on (IntentRefusal in ShareLinkController), so grandma's link dies. Since #6748 the card knows when its link was made (linkCreatedAt), and Copy and Show already notice a newer link. Regenerate does not send that time.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7252, Regenerate in an old tab. Tab A shows Monday's link. Tuesday's link was made in tab B and sent to grandma. Confirming Regenerate in tab A kills Tuesday's link, although the person never saw that it exists. The text in the card says only that the current link stops working. The server knows when each link was made. Should it refuse?",
+     "header": "Old tab",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Refuse and show it (Recommended)",
+       "description": "The tab sends the time of the link that it shows. If another link is on, nothing changes, and the card reads again and says that the link was replaced elsewhere. A second confirm then works. Cost: one more click in a rare case."
+      },
+      {
+       "label": "Check only in the card",
+       "description": "The card reads the link again before it asks for the confirm. No server change, but two people who click at the same moment can still kill a new link."
+      },
+      {
+       "label": "Leave it",
+       "description": "The person did confirm that the current link stops working. No work, but the grandma case stays."
+      }
+     ]
+    },
+    {
+     "question": "#7252, the category switches in an old tab have a similar gap, which the issue does not name. A tab sends its whole list of categories. Example: tab B turns Food off. Tab A still shows Food on, and somebody there turns Devices on. The server saves tab A's list, so Food is shared again and nobody chose that. The time of the link does not catch this, since the link is the same. What should happen?",
+     "header": "Categories",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Own issue, send one change (Recommended)",
+       "description": "#7252 stays small. A new issue makes the card send only \"turn Devices on\", so an old tab cannot bring Food back. The API needs a new form of the call beside the full list."
+      },
+      {
+       "label": "Fix it here too",
+       "description": "The same pull request covers both. One review of the sharing card, but the change is larger and Regenerate waits for it."
+      },
+      {
+       "label": "Leave it",
+       "description": "The card shows the true list right after the save, so an attentive person sees Food on again. Somebody who looks away shares more than they meant."
       }
      ]
     }
@@ -1526,6 +1835,10 @@
   {
    "n": 7116,
    "why": "Not asked: whether an import ends when its starter is removed. Issue #5964 asked for the refusal to be the end of the run, the code does that, and you merged #7116 on 23 Dec 2026, which lists this under \"What to look at\"."
+  },
+  {
+   "n": 7174,
+   "why": "Work has started: a plan of 2026-12-24 on the issue settles both boxes. The API serves the energy unit of every regional format as one list, and the page picks the unit of the format on screen, so a second tab and a guest follow their own region. No decision is left for the owner."
   },
   {
    "n": 7179,
