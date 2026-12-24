@@ -29,10 +29,6 @@ export const HubEvent = {
   UrgentAlarm: "urgent_alarm",
   ClearAlarm: "clear_alarm",
   OverlayClearAlarm: "overlay_clear_alarm",
-  /**
-   * The alert engine's alarms, as distinct from the legacy ones above. The bridge relays them to the
-   * `/alarm` namespace only: the web app shows engine alerts as in-app notifications instead.
-   */
   EngineAlarm: "engine_alarm",
   EngineUrgentAlarm: "engine_urgent_alarm",
   EngineClearAlarm: "engine_clear_alarm",

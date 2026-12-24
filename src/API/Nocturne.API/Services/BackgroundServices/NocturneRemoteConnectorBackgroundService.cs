@@ -121,8 +121,8 @@ public class NocturneRemoteConnectorBackgroundService
                     .WithAutomaticReconnect(new InfiniteRetryPolicy())
                     .Build();
 
-                foreach (var evt in new[] { "dataUpdate", "create", "update" })
-                    connection.On<object>(evt, _ => RequestImmediateSync(tenantId));
+                foreach (var hubEvent in new[] { HubEvent.DataUpdate, HubEvent.Create, HubEvent.Update })
+                    connection.On<object>(EnumWireNames<HubEvent>.Of(hubEvent), _ => RequestImmediateSync(tenantId));
 
                 try
                 {

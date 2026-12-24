@@ -15,11 +15,16 @@ public class HubEventSenderGuardTests
     private const string Sender = "src/API/Nocturne.API/Hubs/HubEventExtensions.cs";
 
     private static readonly string[] Names =
-        [nameof(IClientProxy.SendCoreAsync), nameof(ClientProxyExtensions.SendAsync)];
+    [
+        nameof(IClientProxy.SendCoreAsync), nameof(ISingleClientProxy.InvokeCoreAsync),
+        nameof(ClientProxyExtensions.SendAsync), nameof(ClientProxyExtensions.InvokeAsync),
+    ];
 
     private static bool SendsToHubClients(ISymbol symbol) =>
-        symbol.IsMemberOrImplementation(typeof(IClientProxy).FullName!, Names[0])
-        || symbol.IsMember(typeof(ClientProxyExtensions).FullName!, Names[1]);
+        symbol.IsMemberOrImplementation(typeof(IClientProxy).FullName!, nameof(IClientProxy.SendCoreAsync))
+        || symbol.IsMemberOrImplementation(typeof(ISingleClientProxy).FullName!, nameof(ISingleClientProxy.InvokeCoreAsync))
+        || symbol.IsMember(typeof(ClientProxyExtensions).FullName!, nameof(ClientProxyExtensions.SendAsync))
+        || symbol.IsMember(typeof(ClientProxyExtensions).FullName!, nameof(ClientProxyExtensions.InvokeAsync));
 
     [Fact]
     public void Only_the_hub_event_extension_sends_by_name()

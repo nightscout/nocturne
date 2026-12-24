@@ -63,6 +63,9 @@ public class KnownClientWriteScopesTests
         { XDrip, typeof(V1.TreatmentsController), nameof(V1.TreatmentsController.DeleteTreatment) },
         { XDrip, typeof(V1.DeviceStatusController), nameof(V1.DeviceStatusController.CreateDeviceStatus) },
         { XDrip, typeof(V1.ActivityController), nameof(V1.ActivityController.CreateActivities) },
+        { HomeAssistant, typeof(V1.EntriesController), nameof(V1.EntriesController.CreateEntries) },
+        { HomeAssistant, typeof(V1.TreatmentsController), nameof(V1.TreatmentsController.CreateTreatments) },
+        { HomeAssistant, typeof(V1.ActivityController), nameof(V1.ActivityController.CreateActivities) },
     };
 
     [Theory]
