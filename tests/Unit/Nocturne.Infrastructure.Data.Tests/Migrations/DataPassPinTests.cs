@@ -227,6 +227,7 @@ public class DataPassPinTests
         discrepancy_details: c839543e8502bb44
         dnd_windows: 37a3021c2233a7f5
         exercise_adjustment_settings: 15ccb14a3b8b3d3c
+        external_notice_mutes: a8f45a4dc37f9bc5
         fluid_intakes: 27c248f1eb883197
         foods: 708577cb71efc241
         glucose_processing_settings: fe9db2382ec17ac9

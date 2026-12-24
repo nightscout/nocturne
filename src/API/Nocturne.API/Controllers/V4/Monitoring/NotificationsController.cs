@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Nocturne.API.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -5,7 +6,9 @@ using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.Models;
 using Nocturne.API.Services.Notifications;
+using Nocturne.API.Services.Notifications.External;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -197,6 +200,57 @@ public class NotificationsController : ControllerBase
         return NoContent();
     }
 
+    /// <summary>
+    /// The senders outside Nocturne whose notices can reach the caller on this site, with whether the caller
+    /// muted each. It names apps that other members connected, so it takes the caller's own sign-in.
+    /// </summary>
+    [HttpGet("external-senders")]
+    [DenyDemoSubject]
+    [RequireInteractiveSession]
+    [RemoteQuery]
+    [Authorize]
+    [ProducesResponseType(typeof(IReadOnlyList<ExternalNoticeSenderSetting>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<IReadOnlyList<ExternalNoticeSenderSetting>>> GetExternalSenders(
+        [FromServices] IExternalNoticeMutes mutes)
+    {
+        if (HttpContext.GetSubjectId() is not { } subjectId)
+        {
+            return Unauthorized();
+        }
+
+        return Ok(await mutes.ListAsync(subjectId, HttpContext.RequestAborted));
+    }
+
+    /// <summary>
+    /// Mutes a sender outside Nocturne for the caller on this site, or ends the mute. A muted sender's notices
+    /// do not reach the caller, and are not sent later when the mute ends. A sender to mute that cannot reach
+    /// the caller is refused.
+    /// </summary>
+    [HttpPut("external-senders")]
+    [DenyDemoSubject]
+    [RequireInteractiveSession]
+    [RemoteCommand(Invalidates = ["GetExternalSenders"])]
+    [Authorize]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult> SetExternalSender(
+        [FromBody] SetExternalNoticeSenderRequest request, [FromServices] IExternalNoticeMutes mutes)
+    {
+        if (HttpContext.GetSubjectId() is not { } subjectId)
+        {
+            return Unauthorized();
+        }
+
+        if (!await mutes.SetMutedAsync(subjectId, request.Kind, request.SenderId, request.Muted, HttpContext.RequestAborted))
+        {
+            return this.BadRequestProblem("No sender with this id can send notices to you on this site.");
+        }
+
+        return NoContent();
+    }
+
     /// <inheritdoc cref="IInAppNotificationService.ExecuteActionAsync"/>
     /// <summary>
     /// Run an action on one of the caller's own notifications; another user's notification is
@@ -356,3 +410,9 @@ public class NotificationsController : ControllerBase
         return NoContent();
     }
 }
+
+/// <summary>Mutes a sender outside Nocturne for the calling member, or ends the mute.</summary>
+public sealed record SetExternalNoticeSenderRequest(
+    [property: Required] ExternalSenderKind Kind,
+    [property: Required] string SenderId,
+    [property: Required] bool Muted);

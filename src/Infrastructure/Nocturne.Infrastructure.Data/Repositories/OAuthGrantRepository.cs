@@ -132,6 +132,16 @@ public class OAuthGrantRepository : IOAuthGrantRepository
     }
 
     /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<OAuthGrantRecord>> ListUnrevokedAppGrantsAsync(CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        return ToRecords(await GrantsWithClient(lease.Context)
+            .Where(g => g.GrantType == OAuthGrantTypes.App && g.RevokedAt == null)
+            .OrderByDescending(g => g.CreatedAt)
+            .ToListAsync(ct));
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<IReadOnlyList<OAuthGrantRecord>> ListForConnectionsAsync(
         Guid? subjectId, IReadOnlyCollection<Guid> writerIds, CancellationToken ct)
     {
@@ -729,7 +739,7 @@ public class OAuthGrantRepository : IOAuthGrantRepository
     private static OAuthGrantClient ClientOf(OAuthClientEntity client)
     {
         var shown = client.Presented();
-        return new OAuthGrantClient(client.ClientId, shown.DisplayName, shown.ClientUri, shown.LogoUri, client.SoftwareId);
+        return new OAuthGrantClient(client.ClientId, shown.DisplayName, shown.ClientUri, shown.LogoUri, client.SoftwareId, shown.ClientName);
     }
 
     private static OAuthGrantRecord? ToRecord(OAuthGrantEntity? grant) =>

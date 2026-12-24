@@ -62,6 +62,9 @@ public interface IOAuthGrantRepository
     /// <summary>The unrevoked grants of <paramref name="subjectId"/>, of every type, newest first.</summary>
     Task<IReadOnlyList<OAuthGrantRecord>> GetActiveForSubjectAsync(Guid subjectId, CancellationToken ct);
 
+    /// <summary>The unrevoked app grants of every subject of the tenant, newest first.</summary>
+    Task<IReadOnlyList<OAuthGrantRecord>> ListUnrevokedAppGrantsAsync(CancellationToken ct);
+
     /// <summary>
     /// The unrevoked grants of <paramref name="subjectId"/> and, in any state and of any subject, the
     /// grants <paramref name="writerIds"/> name, newest first.

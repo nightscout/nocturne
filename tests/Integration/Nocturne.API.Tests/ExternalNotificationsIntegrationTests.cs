@@ -324,6 +324,71 @@ public class ExternalNotificationsIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task AMemberMutesAnAppAndTheAppCannotEndIt()
+    {
+        var (member, app) = await SeedMemberAppAsync(["glucose.read"]);
+        var session = await AuthTestHelpers.IssueSessionTokenAsync(Fixture, member);
+        using var person = AuthTestHelpers.CreateBearerClient(Fixture, session);
+        var senders = await JsonAsync(await person.GetAsync(SendersRoute));
+        var sender = senders.EnumerateArray().Single(s => s.GetProperty("kind").GetString() == "app");
+        object Mute(bool muted) => new { kind = "app", senderId = sender.GetProperty("senderId").GetString(), muted };
+
+        (await person.PutAsJsonAsync(SendersRoute, Mute(true))).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await app.PutAsJsonAsync(SendersRoute, Mute(false))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await app.GetAsync(SendersRoute)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        var key = Key();
+        var sent = await JsonAsync(await app.PostAsJsonAsync(AppRoute, Notice(key, audience: null)));
+        sent.GetProperty("recipientCount").GetInt32().Should().Be(0);
+        sent.GetProperty("recipients")[0].GetProperty("status").GetString().Should().Be("muted");
+        (await TrayAsync(member)).Should().NotContain(n => n.GetProperty("sourceId").GetString() == key);
+
+        (await person.PutAsJsonAsync(SendersRoute, Mute(false))).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await app.PostAsJsonAsync(AppRoute, Notice(key, audience: null));
+        var after = Key();
+        await app.PostAsJsonAsync(AppRoute, Notice(after, audience: null));
+        var keys = (await TrayAsync(member)).Select(n => n.GetProperty("sourceId").GetString()).ToList();
+        keys.Should().Contain(after).And.NotContain(key);
+    }
+
+    /// <summary>A member learns of an owner's app, which can reach them, and not of another member's.</summary>
+    [Fact]
+    public async Task AMemberSeesOnlyTheAppsThatCanReachThem()
+    {
+        var (member, _) = await SeedMemberAppAsync(["glucose.read"]);
+        await SeedMemberAppAsync(["glucose.read"]);
+        using var person = AuthTestHelpers.CreateBearerClient(Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, member));
+        async Task<int> AppsAsync() => (await JsonAsync(await person.GetAsync(SendersRoute))).EnumerateArray()
+            .Count(s => s.GetProperty("kind").GetString() == "app");
+        var before = await AppsAsync();
+
+        await SeedMemberAppAsync(["glucose.read"]);
+        (await AppsAsync()).Should().Be(before);
+        using var ownersApp = await AppClientAsync(Fixture.OwnerSubjectId);
+        (await AppsAsync()).Should().Be(before + 1);
+        using var ownersReader = await AppClientAsync(Fixture.OwnerSubjectId, Scope.GlucoseRead);
+        (await AppsAsync()).Should().Be(before + 1);
+
+        await using var conn = await OpenPostgresAsync();
+        await using var revoke = conn.CreateCommand();
+        revoke.CommandText = "UPDATE oauth_grants SET revoked_at = now() WHERE subject_id = @owner";
+        revoke.Parameters.AddWithValue("owner", Fixture.OwnerSubjectId);
+        await revoke.ExecuteNonQueryAsync();
+        (await AppsAsync()).Should().Be(before);
+    }
+
+    [Fact]
+    public async Task AMuteOfAnUnknownSenderIsRefused()
+    {
+        using var owner = AuthTestHelpers.CreateBearerClient(
+            Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId));
+
+        var response = await owner.PutAsJsonAsync(SendersRoute, new { kind = "app", senderId = "nobody", muted = true });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task AnAppCannotSendAWarn()
     {
         var (member, app) = await SeedMemberAppAsync(["glucose.read"]);
@@ -416,6 +481,8 @@ public class ExternalNotificationsIntegrationTests : ApiIntegrationTestBase
     }
 
     // ---- helpers ----
+
+    private const string SendersRoute = "/api/v4/notifications/external-senders";
 
     private const string AppRoute = "/api/v4/notifications/external";
 

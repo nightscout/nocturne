@@ -537,6 +537,7 @@ public static class ServiceRegistrationExtensions
         // Notices from the operator and connected apps for members' notification trays
         services.AddSingleton<IExternalNotificationLedger, ExternalNotificationLedger>();
         services.AddScoped<IExternalNotificationService, ExternalNotificationService>();
+        services.AddScoped<IExternalNoticeMutes, ExternalNoticeMutes>();
 
         // Release check: notices to tenant owners about new and newly installed releases
         services.Configure<ReleaseCheckOptions>(configuration.GetSection(ReleaseCheckOptions.SectionName));

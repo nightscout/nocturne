@@ -101,7 +101,7 @@ public enum ExternalNotificationUrgency
 }
 
 /// <summary>What sending an external notice did.</summary>
-/// <param name="RecipientCount">How many members it is for; 0 when the audience is empty.</param>
+/// <param name="RecipientCount">How many members it is for, without those who muted the sender; 0 when the audience is empty.</param>
 /// <param name="Recipients">The outcome for each member.</param>
 public sealed record ExternalNotificationSendResult(
     int RecipientCount,
@@ -111,7 +111,8 @@ public sealed record ExternalNotificationSendResult(
 /// <param name="SubjectId">The member.</param>
 /// <param name="Status">Whether the member has the notice.</param>
 /// <param name="NotificationId">
-/// The member's notification, when it still exists. Null for <see cref="ExternalNotificationDelivery.AlreadySent"/>.
+/// The member's notification, when it still exists. Null for <see cref="ExternalNotificationDelivery.AlreadySent"/>
+/// and <see cref="ExternalNotificationDelivery.Muted"/>.
 /// </param>
 public sealed record ExternalNotificationRecipient(
     Guid SubjectId,
@@ -135,6 +136,10 @@ public enum ExternalNotificationDelivery
     /// </summary>
     [EnumMember(Value = "alreadySent"), JsonStringEnumMemberName("alreadySent")]
     AlreadySent,
+
+    /// <summary>The member had muted the sender when the key was first sent, so they did not get it.</summary>
+    [EnumMember(Value = "muted"), JsonStringEnumMemberName("muted")]
+    Muted,
 }
 
 /// <summary>What withdrawing an external notice did.</summary>

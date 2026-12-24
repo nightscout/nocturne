@@ -1,12 +1,19 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { AlwaysInBellReason, type InAppNotificationType } from "@nocturne/api-client";
+  import {
+    AlwaysInBellReason,
+    ExternalSenderKind,
+    type ExternalNoticeSenderSetting,
+    type InAppNotificationType,
+  } from "@nocturne/api-client";
   import {
     getBellSettings,
+    getExternalSenders,
     setBellSetting,
+    setExternalSender,
   } from "#lib/api/generated/notifications.generated.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
-  import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
@@ -37,6 +44,10 @@
   const isDemo = $derived(page.data.refusedAsDemoSubject === true);
   const handedOff = $derived(page.data.isHandedOffSession === true);
   const canChange = $derived(!isDemo && !handedOff);
+  // The server names the senders only to the person's own sign-in on this server, so a member from
+  // another server gets a 403, which shows no section.
+  const sendersQuery = $derived(canChange ? getExternalSenders() : null);
+  const senders = $derived(sendersQuery?.current ?? []);
 
   function alwaysOnReason(reason: AlwaysInBellReason): string {
     return reason === AlwaysInBellReason.AlertRuleChannel
@@ -57,6 +68,22 @@
       toast.error(describeSubmitError(err, "Could not save the setting. Try again."));
     }
   }
+
+  const senderKey = (sender: ExternalNoticeSenderSetting) => `${sender.kind}-${sender.senderId}`;
+
+  async function saveSender(sender: ExternalNoticeSenderSetting, muted: boolean) {
+    if (!sendersQuery) return;
+    try {
+      await setExternalSender({ kind: sender.kind, senderId: sender.senderId, muted }).updates(
+        sendersQuery.withOverride((current) =>
+          (current ?? []).map((s) => (senderKey(s) === senderKey(sender) ? { ...s, muted } : s))
+        )
+      );
+    } catch (err) {
+      if (confirmIdentity.askAfterRefusal(err)) return;
+      toast.error(describeSubmitError(err, "Could not save the setting. Try again."));
+    }
+  }
 </script>
 
 <svelte:head>
@@ -72,7 +99,7 @@
       <h1 class="text-2xl font-bold tracking-tight">Notifications</h1>
       <p class="text-muted-foreground">
         Select the notifications that show in your bell on this site. The notifications page shows
-        all of them.
+        all the notifications that you get.
       </p>
     </div>
   </div>
@@ -80,7 +107,7 @@
   {#if isDemo}
     <p class="text-sm text-muted-foreground">You cannot change these settings in the demo.</p>
   {:else if handedOff}
-    <SignInGate reason="Sign in again to change which notifications show in your bell." />
+    <SignInGate reason="Sign in again to change your notification settings." />
   {/if}
 
   {#if settingsQuery.error}
@@ -151,5 +178,57 @@
         </Card.Root>
       </section>
     {/each}
+  {/if}
+
+  {#if sendersQuery?.error && errorStatus(sendersQuery.error) !== 403}
+    <Alert.Root variant="destructive">
+      <AlertTriangle class="h-4 w-4" />
+      <Alert.Title>Could not load the senders of notices</Alert.Title>
+      <Alert.Description>
+        {remoteErrorMessage(sendersQuery.error, "Reload the page to try again.")}
+      </Alert.Description>
+    </Alert.Root>
+  {:else if senders.length > 0}
+    <section class="space-y-2" aria-labelledby="notification-group-senders">
+      <h2 id="notification-group-senders" class="text-lg font-semibold">
+        Notices from the operator and apps
+      </h2>
+      <p class="text-sm text-muted-foreground">
+        Turn off Get notices to stop the notices of a sender on this site. If you turn it on again,
+        you get only new notices. If you turn off Show in the bell, you still get the notices, but
+        your bell does not show them.
+      </p>
+      <Card.Root size="flush">
+        <ul class="divide-y">
+          {#each senders as sender (senderKey(sender))}
+            <li
+              class="flex flex-col gap-3 px-4 py-3 @md:flex-row @md:items-center @md:justify-between @md:px-6"
+              data-testid="notice-sender-{senderKey(sender)}"
+            >
+              <div class="min-w-0 space-y-1">
+                <p id="sender-name-{senderKey(sender)}" class="font-medium">{sender.name}</p>
+                <p class="text-sm text-muted-foreground">
+                  {#if sender.kind === ExternalSenderKind.Operator}
+                    The operator of this server. Its notices can be reminders about your account.
+                  {:else}
+                    Connected app
+                  {/if}
+                </p>
+              </div>
+              <div class="flex shrink-0 items-center gap-2">
+                <Label for="sender-{senderKey(sender)}" size="sm">Get notices</Label>
+                <Switch
+                  id="sender-{senderKey(sender)}"
+                  checked={!sender.muted}
+                  disabled={!canChange}
+                  aria-describedby="sender-name-{senderKey(sender)}"
+                  onCheckedChange={(checked: boolean) => saveSender(sender, !checked)}
+                />
+              </div>
+            </li>
+          {/each}
+        </ul>
+      </Card.Root>
+    </section>
   {/if}
 </div>

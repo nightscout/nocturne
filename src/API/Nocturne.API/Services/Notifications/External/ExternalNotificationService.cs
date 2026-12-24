@@ -29,6 +29,10 @@ namespace Nocturne.API.Services.Notifications.External;
 /// and the claim is released when creating it fails, so a key reaches a member once.
 /// </para>
 /// <para>
+/// A member who muted the sender (<see cref="IExternalNoticeMutes"/>) gets no notice of any urgency; their row
+/// says so (<see cref="ExternalNotificationEntry.IsMuted"/>).
+/// </para>
+/// <para>
 /// The notices are written in a <see cref="TenantJobScope"/> for the tenant, which the operator's
 /// request has none of; it reads as no one and returns only the notices it wrote.
 /// </para>
@@ -88,13 +92,17 @@ public sealed class ExternalNotificationService(
             return Refused<ExternalNotificationSendResult>(notAllowed);
 
         var people = await memberships.ListLivePeopleAsync(tenant.TenantId, now, ct);
+        await using var scope = TenantJobScope.Open(scopes, tenant, AuditEndpoint);
+        var mutedBy = await scope.ServiceProvider.GetRequiredService<IExternalNoticeMuteRepository>()
+            .GetMembersWhoMutedAsync(sender.KindName, sender.MuteId, ct);
+
         var audience = ResolveAudience(sender, request.Audience, grantingSubjectId, people);
         if (audience.Refusal is { } refusal)
             return Refused<ExternalNotificationSendResult>(refusal);
 
         var languages = await LanguagesAsync(request, audience.Recipients, ct);
         var claim = await ledger.ClaimAsync(
-            sender, tenant.TenantId, request.Key, audience.Recipients, sender.DailyLimit, now, ct);
+            sender, tenant.TenantId, request.Key, audience.Recipients, mutedBy, sender.DailyLimit, now, ct);
         if (claim.RetryAfter is { } retryAfter)
         {
             return Refused<ExternalNotificationSendResult>(new ExternalNotificationRefusal(
@@ -104,20 +112,26 @@ public sealed class ExternalNotificationService(
                 retryAfter));
         }
 
-        await using var scope = TenantJobScope.Open(scopes, tenant, AuditEndpoint);
         var notifications = scope.ServiceProvider.GetRequiredService<IInAppNotificationService>();
         var stored = scope.ServiceProvider.GetRequiredService<IInAppNotificationRepository>();
 
         var results = new List<ExternalNotificationRecipient>();
         foreach (var entry in audience.Recipients.Select(r => claim.Entries.First(e => e.SubjectId == r)))
         {
+            if (entry.IsMuted)
+            {
+                results.Add(Muted(entry));
+                continue;
+            }
+
             results.Add(entry.IsNew
                 ? await CreateAsync(notifications, sender, tenant, request, languages.GetValueOrDefault(entry.SubjectId), urgency, expiresAt, entry, ct)
                 : await ExistingAsync(stored, entry, ct));
         }
 
         return ExternalNotificationOutcome<ExternalNotificationSendResult>.Done(
-            new ExternalNotificationSendResult(results.Count, results));
+            new ExternalNotificationSendResult(
+                results.Count(r => r.Status != ExternalNotificationDelivery.Muted), results));
     }
 
     public async Task<ExternalNotificationOutcome<ExternalNotificationWithdrawResult>> WithdrawAsync(
@@ -145,7 +159,7 @@ public sealed class ExternalNotificationService(
 
         var now = clock.GetUtcNow().UtcDateTime;
         var withdrawn = 0;
-        foreach (var entry in entries.Where(e => e.WithdrawnAt is null))
+        foreach (var entry in entries.Where(e => e is { WithdrawnAt: null, IsMuted: false }))
         {
             if (entry.NotificationId is { } notificationId)
             {
@@ -183,8 +197,7 @@ public sealed class ExternalNotificationService(
             if (audience is null)
                 return (granter is null ? [] : [granter.SubjectId], null);
 
-            if (granter is null
-                || !TenantOwnership.HoldsAnyOf(granter.SubjectKind, granter.Roles.Select(r => r.Slug), RoleSeeds.Owner, RoleSeeds.Admin))
+            if (granter is null || !MayNameAnAudience(granter))
             {
                 return ([], new ExternalNotificationRefusal(
                     StatusCodes.Status403Forbidden,
@@ -311,6 +324,13 @@ public sealed class ExternalNotificationService(
 
         return metadata;
     }
+
+    /// <summary>Whether an app <paramref name="granter"/> connected may send to other members than them.</summary>
+    internal static bool MayNameAnAudience(TenantMemberRecord granter) =>
+        TenantOwnership.HoldsAnyOf(granter.SubjectKind, granter.Roles.Select(r => r.Slug), RoleSeeds.Owner, RoleSeeds.Admin);
+
+    private static ExternalNotificationRecipient Muted(ExternalNotificationEntry entry) =>
+        new(entry.SubjectId, ExternalNotificationDelivery.Muted, null);
 
     private static ExternalNotificationOutcome<T> Refused<T>(ExternalNotificationRefusal refusal) where T : class =>
         ExternalNotificationOutcome<T>.Refused(refusal);

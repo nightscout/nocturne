@@ -61,4 +61,11 @@ public class ExternalNotificationEntity : ISystemCreated
     /// <summary>When the sender withdrew the notice; null while it stands.</summary>
     [Column("withdrawn_at")]
     public DateTime? WithdrawnAt { get; set; }
+
+    /// <summary>
+    /// When the notice was held back because the member had muted the sender; null when it was not. The key
+    /// stays used, so ending the mute does not bring the notice.
+    /// </summary>
+    [Column("muted_at")]
+    public DateTime? MutedAt { get; set; }
 }

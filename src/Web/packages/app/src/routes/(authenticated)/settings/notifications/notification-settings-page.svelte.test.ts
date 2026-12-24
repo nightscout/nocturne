@@ -5,9 +5,11 @@ import { toast } from "svelte-sonner";
 import { page as pageState } from "$app/state";
 import {
   AlwaysInBellReason,
+  ExternalSenderKind,
   InAppNotificationType,
   NotificationCategory,
   NotificationUrgency,
+  type ExternalNoticeSenderSetting,
   type NotificationBellSetting,
 } from "@nocturne/api-client";
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
@@ -17,11 +19,20 @@ import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js
 const mocks = vi.hoisted(() => ({
   settings: [] as NotificationBellSetting[],
   setBellSetting: vi.fn(),
+  senders: [] as ExternalNoticeSenderSetting[],
+  setExternalSender: vi.fn(),
+  askedForSenders: 0,
+  sendersError: null as Error | null,
 }));
 
 vi.mock("#lib/api/generated/notifications.generated.remote.js", () => ({
   getBellSettings: () => remoteQuery(() => mocks.settings),
   setBellSetting: (arg: unknown) => remoteCommand(mocks.setBellSetting)(arg),
+  getExternalSenders: () => {
+    mocks.askedForSenders += 1;
+    return remoteQuery(() => mocks.senders, { error: () => mocks.sendersError ?? undefined });
+  },
+  setExternalSender: (arg: unknown) => remoteCommand(mocks.setExternalSender)(arg),
 }));
 
 import Harness from "#lib/stores/RealtimePageHarness.test.svelte";
@@ -80,10 +91,84 @@ describe("notification settings page", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     mocks.settings = [mealMatches, ruleHeld, alerts, approved];
+    mocks.senders = [];
+    mocks.askedForSenders = 0;
+    mocks.sendersError = null;
+    mocks.setExternalSender.mockReset();
+    mocks.setExternalSender.mockResolvedValue({ success: true });
     mocks.setBellSetting.mockReset();
     mocks.setBellSetting.mockResolvedValue({ success: true });
     pageState.data = {};
   });
+
+  const operator: ExternalNoticeSenderSetting = {
+    kind: ExternalSenderKind.Operator,
+    senderId: "operator",
+    name: "Example Hosting",
+    muted: false,
+  };
+  const app: ExternalNoticeSenderSetting = {
+    kind: ExternalSenderKind.App,
+    senderId: "client-1",
+    name: "Example App",
+    muted: true,
+  };
+  const senderRow = (sender: ExternalNoticeSenderSetting) =>
+    page.getByTestId(`notice-sender-${sender.kind}-${sender.senderId}`);
+
+  it("lists each sender with a switch that mutes it and turns it on again", async () => {
+    mocks.senders = [operator, app];
+    await show();
+
+    await expect.element(senderRow(operator).getByText("Example Hosting")).toBeVisible();
+    await expect.element(senderRow(operator).getByRole("switch")).toBeChecked();
+    await expect.element(senderRow(app).getByRole("switch")).not.toBeChecked();
+
+    await senderRow(operator).getByRole("switch").click();
+    await senderRow(app).getByRole("switch").click();
+
+    await expect
+      .poll(() => mocks.setExternalSender.mock.calls)
+      .toEqual([
+        [{ kind: ExternalSenderKind.Operator, senderId: "operator", muted: true }],
+        [{ kind: ExternalSenderKind.App, senderId: "client-1", muted: false }],
+      ]);
+  });
+
+  it("shows no section for the operator and apps when nobody can send any", async () => {
+    await show();
+
+    await expect.element(page.getByRole("heading", { name: "Information" })).toBeVisible();
+    expect(
+      page.getByRole("heading", { name: "Notices from the operator and apps" }).elements()
+    ).toHaveLength(0);
+  });
+
+  it.each([
+    { status: 403, shown: 0 },
+    { status: 500, shown: 1 },
+  ])("shows an error for the senders unless the server refuses them: $status", async (failure) => {
+    mocks.sendersError = Object.assign(new Error("no"), { status: failure.status });
+    await show();
+
+    await expect.element(page.getByRole("heading", { name: "Information" })).toBeVisible();
+    await expect
+      .poll(() => page.getByText("Could not load the senders of notices").elements())
+      .toHaveLength(failure.shown);
+  });
+
+  it.each([{ refusedAsDemoSubject: true }, { isHandedOffSession: true }])(
+    "does not ask for the senders, which the server refuses, for %o",
+    async (data) => {
+      mocks.senders = [operator];
+      pageState.data = data;
+      await show();
+
+      await expect.element(page.getByRole("heading", { name: "Information" })).toBeVisible();
+      expect(mocks.askedForSenders).toBe(0);
+      expect(page.getByText("Could not load the senders of notices").elements()).toHaveLength(0);
+    }
+  );
 
   it("groups the types by category, with a switch for each type a member can turn off", async () => {
     await show();
@@ -168,7 +253,7 @@ describe("notification settings page", () => {
 
     await expect.element(page.getByTestId("sign-in-gate")).toBeVisible();
     await expect
-      .element(page.getByText("Sign in again to change which notifications show in your bell."))
+      .element(page.getByText("Sign in again to change your notification settings."))
       .toBeVisible();
     await expect
       .element(row(InAppNotificationType.MealMatchingSuggestedMatch).getByRole("switch"))

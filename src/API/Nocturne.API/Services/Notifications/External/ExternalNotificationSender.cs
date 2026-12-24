@@ -1,14 +1,19 @@
+using System.Runtime.Serialization;
+using System.Text.Json.Serialization;
 using Nocturne.Core.Models;
 
 namespace Nocturne.API.Services.Notifications.External;
 
 /// <summary>Who sends an external notice.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ExternalSenderKind>))]
 public enum ExternalSenderKind
 {
     /// <summary>The operator of the instance, authenticated by the instance key.</summary>
+    [EnumMember(Value = "operator"), JsonStringEnumMemberName("operator")]
     Operator,
 
     /// <summary>A connected app holding <c>notifications.send</c>.</summary>
+    [EnumMember(Value = "app"), JsonStringEnumMemberName("app")]
     App,
 }
 
@@ -51,7 +56,25 @@ public sealed record ExternalNotificationSender(
         new(ExternalSenderKind.App, clientId, name, grantId, linkDomains);
 
     /// <summary>The kind as the ledger and the notice metadata store it.</summary>
-    public string KindName => Kind == ExternalSenderKind.Operator ? "operator" : "app";
+    public string KindName => EnumWireNames<ExternalSenderKind>.Of(Kind);
+
+    /// <summary>What a member's mute of this sender names (<see cref="IExternalNoticeMutes"/>); <see cref="AppMuteId"/> for an app.</summary>
+    public string MuteId { get; init; } = Id;
+
+    /// <summary>The longest app name a notice shows.</summary>
+    private const int MaxAppNameLength = 100;
+
+    /// <summary>
+    /// The identity a mute of an app holds: the publisher's software id of an app in the known-app
+    /// directory, so the mute covers each installation and a new registration, else the client id.
+    /// </summary>
+    public static string AppMuteId(bool isKnown, string? softwareId, string clientId) =>
+        isKnown && !string.IsNullOrWhiteSpace(softwareId) ? softwareId : clientId;
+
+    /// <summary>The name an app is shown under.</summary>
+    public static string AppName(string? displayName, string? clientName, string clientId) =>
+        ColumnText.Fit(
+            new[] { displayName, clientName, clientId }.First(n => !string.IsNullOrWhiteSpace(n))!.Trim(), MaxAppNameLength);
 
     /// <summary>The in-app notification type of this sender's notices.</summary>
     public InAppNotificationType NotificationType =>

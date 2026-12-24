@@ -115,6 +115,10 @@ public class RequireInteractiveSessionTests
         // such as the one that tells them to replace that key.
         { typeof(NotificationsController), nameof(NotificationsController.SetBellSetting) },
 
+        // The list names apps other members connected; an app must not end a person's mute of it.
+        { typeof(NotificationsController), nameof(NotificationsController.GetExternalSenders) },
+        { typeof(NotificationsController), nameof(NotificationsController.SetExternalSender) },
+
         // A team is run by a person, never by a key or a device token.
         { typeof(TeamsController), nameof(TeamsController.GetMyTeams) },
         { typeof(TeamsController), nameof(TeamsController.CreateTeam) },

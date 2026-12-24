@@ -319,6 +319,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<NotificationBellMuteEntity> NotificationBellMutes { get; set; }
 
+    public DbSet<ExternalNoticeMuteEntity> ExternalNoticeMutes { get; set; }
+
     public DbSet<ClockFaceEntity> ClockFaces { get; set; }
 
     // OAuth 2.0 entities

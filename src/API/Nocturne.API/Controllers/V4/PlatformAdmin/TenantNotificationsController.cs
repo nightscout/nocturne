@@ -39,7 +39,7 @@ public class TenantNotificationsController(
     /// <summary>
     /// Sends a notice to the tenant's owners or to all its members. Each member receives a key once:
     /// a repeat send reports the notice it made before, or <c>alreadySent</c> when that notice has
-    /// since been deleted. A tenant with no owner gets an owners notice nowhere.
+    /// since been deleted. A member who muted the operator is reported as <c>muted</c>. A tenant with no owner gets an owners notice nowhere.
     /// </summary>
     /// <remarks>
     /// Needs the instance key. Refused with 409 <c>operator_not_configured</c> while

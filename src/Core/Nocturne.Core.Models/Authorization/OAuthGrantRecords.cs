@@ -51,7 +51,8 @@ public sealed record CredentialMaker(Guid SubjectId, DateTime? AccessEndsAt, boo
 /// <summary>The client a grant was made for.</summary>
 /// <param name="SoftwareId">The identifier the app's publisher registers every install under.</param>
 public sealed record OAuthGrantClient(
-    string ClientId, string? DisplayName, string? ClientUri, string? LogoUri, string? SoftwareId = null);
+    string ClientId, string? DisplayName, string? ClientUri, string? LogoUri, string? SoftwareId = null,
+    string? ClientName = null);
 
 /// <summary>A stored grant. Its credential hashes stay in the store.</summary>
 /// <param name="Client">Null for a direct or guest grant, and when the client row is gone.</param>
