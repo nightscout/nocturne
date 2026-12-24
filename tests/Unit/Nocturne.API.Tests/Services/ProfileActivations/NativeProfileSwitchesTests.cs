@@ -323,7 +323,7 @@ public sealed class NativeProfileSwitchesTests : IDisposable
         status.RecordedSwitchesApply.Should().BeFalse();
     }
 
-    /// <summary>AAPS reports what its pump runs from 02:00 on, so a request of 03:00 that it never reported does not apply.</summary>
+    /// <summary>AAPS reports what its pump runs from 10:00 on, so a request of 11:00 that it never reported does not apply.</summary>
     [Fact]
     public async Task ASourcesRequests_StopApplyingAtItsFirstReport_NotItsNewest()
     {

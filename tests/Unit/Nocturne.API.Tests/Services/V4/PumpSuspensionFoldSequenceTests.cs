@@ -373,7 +373,7 @@ public class PumpSuspensionFoldSequenceTests
     /// <summary>
     /// Statuses (<c>s</c> suspended, <c>r</c> delivering, <c>u</c> not said) beside treatments, some from a pump whose
     /// clock (<c>@</c>) was ahead or behind. A suspension dated ahead leaves the one of the next suspended status its
-    /// time, though the time before that status is lost. A clock that is behind neither loses a suspension nor lets
+    /// time, though the time before that status is lost. In these histories a clock that is behind neither loses a suspension nor lets
     /// one run on, and a status that does not say hides none that does.
     /// </summary>
     [Theory]
@@ -392,7 +392,10 @@ public class PumpSuspensionFoldSequenceTests
     public async Task StatusesBesideTreatments_AndAPumpClockThatIsWrong_GiveTheseSpans(string arrivals, string expected) =>
         Text(await SpansOfAsync(arrivals)).Should().Be(expected);
 
-    /// <summary>Only the suspension of a status expires. A treatment's waits for its resume, whatever statuses say.</summary>
+    /// <summary>
+    /// Only the suspension of a status expires. A delivering status ends a treatment's only when the status before it that
+    /// says reports the pump suspended.
+    /// </summary>
     [Fact]
     public async Task ATreatmentsSuspension_DoesNotExpire()
     {
