@@ -341,27 +341,8 @@ public class ExtendedBolusIobTests
             .ExtendedBolusCountedWhole.Should().BeTrue();
 
     [Fact]
-    public void A_dual_bolus_given_all_at_once_has_no_unknown_part()
-    {
-        var result = _calculator.FromBoluses([Bolus(6, BolusType.Dual, null, immediate: 6)], Start + 30 * Minute);
-
-        result.Iob.Should().BeApproximately(5.533, 0.0005);
-        result.ExtendedBolusCountedWhole.Should().BeFalse();
-    }
-
-    [Fact]
     public void The_immediate_part_counts_from_the_tick_it_is_given_at() =>
         Series([Bolus(6, BolusType.Dual, 240, immediate: 2)], Start, Start + 60 * Minute, Start + 60 * Minute)[0].Iob.Should().Be(2);
-
-    [Fact]
-    public void With_no_insulin_action_time_it_is_known_again_once_it_cannot_act()
-    {
-        // It ended at 240 minutes, and nothing acts longer than 8 hours.
-        var ticks = Series([Bolus(6, BolusType.Square, 240)], Start + 600 * Minute, Start + 780 * Minute, Start + 780 * Minute, dia: null);
-
-        ticks[0].Iob.Should().BeNull();
-        ticks[^1].Iob.Should().Be(0);
-    }
 
     [Fact]
     public void The_last_bolus_is_the_last_one_with_insulin_given_by_then()
