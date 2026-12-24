@@ -39,7 +39,7 @@ public sealed record DailyProfileInputs
     /// </summary>
     public long? HistoryVisibleFrom { get; init; }
 
-    /// <summary><see cref="IobCobSeries.LongestDiaMs"/> of <see cref="IobCob"/>.</summary>
+    /// <summary><see cref="IobCobSeries.LongestDiaMs"/> of <see cref="IobCob"/>, from <see cref="HistoryVisibleFrom"/> on.</summary>
     public long LongestDiaMs { get; init; }
 
     /// <summary>
