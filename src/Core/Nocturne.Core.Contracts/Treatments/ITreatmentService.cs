@@ -183,7 +183,8 @@ public interface ITreatmentService
     /// <summary>
     /// The legacy ids of <paramref name="source"/>'s live records, including the state spans its
     /// Profile Switches, overrides and temporary targets were stored as, whose event time falls in
-    /// [<paramref name="from"/>, <paramref name="to"/>], each with that event time.
+    /// [<paramref name="from"/>, <paramref name="to"/>], each with that event time. A record whose time a person
+    /// changed goes by the time the source gave it.
     /// </summary>
     Task<IReadOnlyDictionary<string, DateTime>> GetStoredIdsFromSourceAsync(
         string source, DateTime from, DateTime to, CancellationToken cancellationToken = default);

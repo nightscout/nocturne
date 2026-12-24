@@ -312,7 +312,7 @@ public class LoopAnalysisServiceReadTests
         await Service().GetDailyProfileAsync(new LoopAnalysisFilter { From = From, To = To, Now = To }, Utc);
 
         _timelineStarts.Should().NotBeEmpty().And.OnlyContain(start =>
-            start == new DateTimeOffset(From).ToUnixTimeMilliseconds() - DailyProfileCalculator.ActingMs);
+            start == new DateTimeOffset(From.AddHours(-24)).ToUnixTimeMilliseconds());
     }
 
     [Fact]
@@ -322,14 +322,14 @@ public class LoopAnalysisServiceReadTests
 
         await Service().GetDailyProfileAsync(new LoopAnalysisFilter { From = from, To = To, Now = To }, Utc);
 
-        var insulinFrom = From.AddHours(-8);
-        var tempBasalFrom = From.AddHours(-32);
+        var insulinFrom = From.AddHours(-24);
+        var tempBasalFrom = From.AddHours(-48);
         _boluses.Verify(r => r.GetAsync(
             insulinFrom, It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
             It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
         _boluses.Verify(r => r.GetExtendedRunningAtAsync(insulinFrom, It.IsAny<CancellationToken>()), Times.Once);
         _carbs.Verify(r => r.GetAsync(
-            insulinFrom, It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+            From.AddHours(-8), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
             It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
         _tempBasals.Verify(r => r.GetAsync(
             tempBasalFrom, It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),

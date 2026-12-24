@@ -2587,6 +2587,28 @@ public class DeviceStatusDecomposerTests : IDisposable
     #region LoopJson and AidVersion
 
     [Fact]
+    public async Task DecomposeAsync_AStatusFromAaps_KeepsWhenItLastHeardFromThePump()
+    {
+        var ds = JsonSerializer.Deserialize<DeviceStatus>("""
+            {
+              "date": 1700000000000,
+              "device": "openaps://phone",
+              "pump": {
+                "clock": "2023-11-14T22:13:20.000Z",
+                "reservoir": 80,
+                "status": { "status": "normal", "timestamp": "2023-11-14T21:33:20.000Z" },
+                "extended": { "Version": "3.3.0", "ActiveProfile": "Default" }
+              }
+            }
+            """)!;
+
+        var result = await _decomposer.DecomposeBatchAsync([ds], null, WriteOrigin.Live);
+
+        PumpStoredColumns.AapsLastContact(result.CreatedRecords.OfType<V4Models.PumpSnapshot>().Single())
+            .Should().Be(new DateTime(2023, 11, 14, 21, 33, 20, DateTimeKind.Utc));
+    }
+
+    [Fact]
     public async Task DecomposeAsync_OpenApsKeysTheModelDoesNotName_SurviveTheStoreAndTheV1Read()
     {
         const string uploaded = """
