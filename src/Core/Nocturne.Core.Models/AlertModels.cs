@@ -342,6 +342,15 @@ public record SensorContext
         = new HashSet<(StateSpanCategory, string?)>();
 
     /// <summary>
+    /// The keys with no entry in <see cref="ActiveStateSpans"/> because an open span is past its
+    /// <see cref="StateSpanLongestRun"/>, so it is not known whether it still runs. A leaf reads such a key as
+    /// unknown. Unlike an entry of <see cref="ActiveStateSpansUnknown"/>, one covers its own key only, and
+    /// deciding again would not answer it, so it is not among <see cref="HasUnreadFacts"/>.
+    /// </summary>
+    public IReadOnlySet<(StateSpanCategory Category, string? State)> OverrunStateSpans { get; init; }
+        = new HashSet<(StateSpanCategory, string?)>();
+
+    /// <summary>
     /// True when a sleep session (from the sleep_sessions tables) has
     /// <c>StartTime &lt;= now &lt;= EndTime</c> for the tenant. Populated by the enricher only
     /// when a rule references the <c>sleep_session_active</c> condition; false otherwise.

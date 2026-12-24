@@ -312,6 +312,9 @@ internal static class RustEnvelopeMapper
             ActiveStateSpansUnknown = ctx.ActiveStateSpansUnknown.Count == 0
                 ? null
                 : ctx.ActiveStateSpansUnknown.Select(k => new WireStateSpanKey(WireEnum(k.Category), k.State)).ToList(),
+            OverrunStateSpans = ctx.OverrunStateSpans.Count == 0
+                ? null
+                : ctx.OverrunStateSpans.Select(k => new WireStateSpanKey(WireEnum(k.Category), k.State)).ToList(),
             ActiveTrackersUnknown = ctx.ActiveTrackersUnknown ? true : null,
             ActiveTrackers = ctx.ActiveTrackers.Count == 0
                 ? null
@@ -500,6 +503,7 @@ internal static class RustEnvelopeMapper
         [JsonPropertyName("active_pump_modes_unknown")] public bool? ActivePumpModesUnknown { get; init; }
         [JsonPropertyName("active_state_spans")] public List<WireStateSpan>? ActiveStateSpans { get; init; }
         [JsonPropertyName("active_state_spans_unknown")] public List<WireStateSpanKey>? ActiveStateSpansUnknown { get; init; }
+        [JsonPropertyName("overrun_state_spans")] public List<WireStateSpanKey>? OverrunStateSpans { get; init; }
         [JsonPropertyName("active_trackers")] public List<WireTrackerReference>? ActiveTrackers { get; init; }
         [JsonPropertyName("active_trackers_unknown")] public bool? ActiveTrackersUnknown { get; init; }
         [JsonPropertyName("sleep_session_active")] public bool SleepSessionActive { get; init; }

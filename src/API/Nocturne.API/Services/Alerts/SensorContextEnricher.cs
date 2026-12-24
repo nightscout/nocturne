@@ -313,13 +313,20 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         {
             var dict = new Dictionary<(StateSpanCategory, string?), StateSpanSnapshot>(needs.ReferencedStateSpans.Count);
             var unread = new HashSet<(StateSpanCategory, string?)>();
+            var overrun = new HashSet<(StateSpanCategory, string?)>();
             foreach (var key in needs.ReferencedStateSpans)
             {
                 var read = await ReadAsync(
                     "state spans",
-                    async () => new SpanStart(key.Category == StateSpanCategory.Profile
-                        ? await ActiveProfileStartAsync(key.State, now, ct)
-                        : (await _deps.StateSpans.GetActiveAtAsync(key.Category, key.State, now, ct))?.StartTimestamp),
+                    async () =>
+                    {
+                        var startedAt = key.Category == StateSpanCategory.Profile
+                            ? await ActiveProfileStartAsync(key.State, now, ct)
+                            : (await _deps.StateSpans.GetActiveAtAsync(key.Category, key.State, now, ct))?.StartTimestamp;
+                        if (startedAt is null && await _deps.StateSpans.IsOverrunAtAsync(key.Category, key.State, now, ct))
+                            overrun.Add(key);
+                        return new SpanStart(startedAt);
+                    },
                     ct);
                 if (read is null)
                     unread.Add(key);
@@ -328,7 +335,12 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
                     dict[key] = new StateSpanSnapshot(key.Category, key.State, start);
                 }
             }
-            enriched = enriched with { ActiveStateSpans = dict, ActiveStateSpansUnknown = unread };
+            enriched = enriched with
+            {
+                ActiveStateSpans = dict,
+                ActiveStateSpansUnknown = unread,
+                OverrunStateSpans = overrun,
+            };
         }
 
         if (needs.NeedsSleepSession)
