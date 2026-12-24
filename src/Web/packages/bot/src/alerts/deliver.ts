@@ -198,11 +198,11 @@ export class AlertDeliveryHandler {
       if (claimed === false) return;
       if (claimed === null) {
         await this.fail(
-        event.deliveryId,
-        WINDOW_CLOSED_REASON,
-        ChatSendFailure.Refused,
-        failedCardId
-      );
+          event.deliveryId,
+          WINDOW_CLOSED_REASON,
+          ChatSendFailure.Refused,
+          failedCardId
+        );
         return;
       }
     }

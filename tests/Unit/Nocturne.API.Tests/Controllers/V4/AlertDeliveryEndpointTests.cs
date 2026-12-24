@@ -14,6 +14,7 @@ using Nocturne.API.Services.Relay;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;

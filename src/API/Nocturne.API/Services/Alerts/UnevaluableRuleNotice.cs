@@ -69,8 +69,8 @@ namespace Nocturne.API.Services.Alerts;
 /// notices and dispatches one still owed. So a run that fails, is cancelled or dies anywhere between
 /// the row and the last send is made good by the next, which sends only the channels still owed
 /// (<see cref="IAlertDeliveryService.DispatchAsync"/>), and a restart or a second instance does not
-/// send it again. A channel whose provider fails is recorded failed and not retried, as for an
-/// excursion. Two runs for one tenant are kept apart by the job ledger's lease; a run that loses
+/// send it again. A channel whose provider fails is recorded failed, and only a chat channel is
+/// tried again, as for an excursion. Two runs for one tenant are kept apart by the job ledger's lease; a run that loses
 /// its lease while it dispatches can send a notice twice, the safe way to fail.
 /// </para>
 /// <para>

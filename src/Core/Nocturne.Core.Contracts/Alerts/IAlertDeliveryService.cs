@@ -23,7 +23,7 @@ public interface IAlertDeliveryService
     /// (<c>alert_instances.renotified_at</c>, written before its rows), so only the rows written at or
     /// after its start count. A channel is owed when it has no such row, or its row is still
     /// <c>pending</c> (written, and the process died before its provider answered). A row
-    /// <c>delivered</c>, <c>failed</c> (the provider answered and refused, which is not retried) or
+    /// <c>delivered</c>, <c>failed</c> (which only <see cref="RetryAsync"/> sends again) or
     /// <c>expired</c> is done. Each call picks the level again, so a <c>pending</c> row the call does
     /// not send is no longer owed: the call settles it <c>failed</c>, without a provider call, unless a
     /// report of its send settled it first. The reason is that the channel was muted for the excursion

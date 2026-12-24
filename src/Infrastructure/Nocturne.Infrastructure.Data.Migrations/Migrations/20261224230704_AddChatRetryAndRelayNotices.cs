@@ -1,21 +1,30 @@
-﻿using System;
+using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
 namespace Nocturne.Infrastructure.Data.Migrations
 {
-    /// <inheritdoc />
+    /// <summary>
+    /// Adds when a failed chat delivery is tried again (<c>alert_deliveries.retry_at</c>) and the messages that
+    /// tell the fallback channels about a relay outage (<c>relay_notice_deliveries</c>).
+    /// </summary>
+    /// <remarks>
+    /// The index is built outside a transaction, so what comes before it checks the state it changes, and the
+    /// table comes after it, in one transaction with the migration's own record.
+    /// </remarks>
+    [OverlapSafe("Adds a nullable column with a partial index and a table: an older version reads and writes neither.")]
     public partial class AddChatRetryAndRelayNotices : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<DateTime>(
-                name: "retry_at",
-                table: "alert_deliveries",
-                type: "timestamp with time zone",
-                nullable: true);
+            migrationBuilder.Sql("ALTER TABLE alert_deliveries ADD COLUMN IF NOT EXISTS retry_at timestamp with time zone;");
+
+            ConcurrentIndexBuilder.Build(
+                migrationBuilder,
+                "ix_alert_deliveries_tenant_retry_at",
+                "ON alert_deliveries (tenant_id, retry_at) WHERE retry_at IS NOT NULL");
 
             migrationBuilder.CreateTable(
                 name: "relay_notice_deliveries",
@@ -47,30 +56,30 @@ namespace Nocturne.Infrastructure.Data.Migrations
                 });
 
             migrationBuilder.CreateIndex(
-                name: "ix_alert_deliveries_tenant_retry_at",
-                table: "alert_deliveries",
-                columns: new[] { "tenant_id", "retry_at" },
-                filter: "retry_at IS NOT NULL");
-
-            migrationBuilder.CreateIndex(
                 name: "ix_relay_notice_deliveries_tenant_id",
                 table: "relay_notice_deliveries",
                 column: "tenant_id");
+
+            migrationBuilder.Sql("ALTER TABLE relay_notice_deliveries ENABLE ROW LEVEL SECURITY;");
+            migrationBuilder.Sql("ALTER TABLE relay_notice_deliveries FORCE ROW LEVEL SECURITY;");
+            migrationBuilder.Sql(
+                """
+                DROP POLICY IF EXISTS tenant_isolation ON relay_notice_deliveries;
+                CREATE POLICY tenant_isolation ON relay_notice_deliveries
+                    USING (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid)
+                    WITH CHECK (tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid);
+                """);
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            ConcurrentIndexBuilder.Drop(migrationBuilder, "ix_alert_deliveries_tenant_retry_at");
+
+            migrationBuilder.Sql("ALTER TABLE alert_deliveries DROP COLUMN IF EXISTS retry_at;");
+
             migrationBuilder.DropTable(
                 name: "relay_notice_deliveries");
-
-            migrationBuilder.DropIndex(
-                name: "ix_alert_deliveries_tenant_retry_at",
-                table: "alert_deliveries");
-
-            migrationBuilder.DropColumn(
-                name: "retry_at",
-                table: "alert_deliveries");
         }
     }
 }

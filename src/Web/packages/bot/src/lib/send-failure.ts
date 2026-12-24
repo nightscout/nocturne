@@ -90,7 +90,7 @@ function ofOne(error: unknown): ChatSendFailure | null {
  */
 export function sendFailureOf(error: unknown): ChatSendFailure {
   const seen = new Set<unknown>();
-  for (let at = error; at !== undefined && at !== null && !seen.has(at); ) {
+  for (let at = error; at !== undefined && at !== null && !seen.has(at);) {
     seen.add(at);
     const found = ofOne(at);
     if (found) return found;
