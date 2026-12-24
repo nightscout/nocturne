@@ -1823,6 +1823,46 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     }
 
     /// <summary>
+    /// v0.2.3 left a copy of a dose under its record's uuid, and the copy write-back keeps current is under that uuid's
+    /// prefix. One pull of both follows the current one, in either order: the old one is no edit made upstream.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACopyUnderAnOlderNameOfTheRecord_IsNoUpstreamEdit(bool oldFirst)
+    {
+        var slot = UniqueSlot();
+        var created = await AuthenticatedClient.PostAsJsonAsync("/api/v4/insulin/boluses", new { timestamp = slot, insulin = 2.5 });
+        created.IsSuccessStatusCode.Should().BeTrue();
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        await using (var scope = OpenTenantScope())
+        {
+            var treatment = await scope.ServiceProvider.GetRequiredService<ITreatmentService>().GetTreatmentByIdAsync(id.ToString());
+            await WriteBack(upstream, scope.ServiceProvider).OnCreatedAsync([treatment!]);
+        }
+
+        var current = Held(upstream).Should().ContainSingle().Subject;
+        var old = (JsonObject)current.DeepClone();
+        old["_id"] = MongoObjectId.NewObjectId();
+        old["identifier"] = id.ToString();
+        old["insulin"] = 2;
+        JsonObject[] both = oldFirst ? [old, current] : [current, old];
+
+        foreach (var insulin in new[] { 2.5, 2.5, 3, 3 })
+        {
+            current["insulin"] = insulin;
+            await PullAsync(upstream, both);
+
+            var row = await BolusRowAsync(id);
+            row.Amount.Should().Be(insulin);
+            row.DataSource.Should().NotBe(DataSources.NightscoutConnector);
+            await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+            (await db.Boluses.CountAsync(b => b.Timestamp == slot.UtcDateTime)).Should().Be(1);
+        }
+    }
+
+    /// <summary>
     /// The sent meal of <see cref="SentApartMealAsync"/>, and a copy of its carbs that an earlier pull stored under
     /// <paramref name="copyId"/>, in one duplicate group with them.
     /// </summary>

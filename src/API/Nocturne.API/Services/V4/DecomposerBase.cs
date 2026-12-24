@@ -401,8 +401,9 @@ public abstract class DecomposerBase
     /// </para>
     /// <para>
     /// Of several documents read from Nightscout that name one record by different ids write-back sent, the
-    /// current copy decides, whatever the order of reading (<see cref="WriteBackRank"/>). The others are what an
-    /// earlier write-back left, and are echoes.
+    /// current copy decides, whatever the order of reading: the first write-back would look for to write an edit onto,
+    /// an <c>identifier</c> before an <c>_id</c> and the form it now sends (<paramref name="sentUnder"/>) before the
+    /// older ones, a uuid's prefix and then a full id. The others are what an earlier write-back left, and are echoes.
     /// </para>
     /// </remarks>
     /// <param name="uploadedNameCanNameRecord">
@@ -418,17 +419,22 @@ public abstract class DecomposerBase
     /// Whether a name a document came back under is one write-back sends only a half of the
     /// record a legacy id names under (<see cref="PlannedIdentity.ChangedSplitHalf"/>).
     /// </param>
+    /// <param name="sentUnder">
+    /// The id write-back now sends a record under, by the id it is known by; that id itself by default.
+    /// </param>
     protected static async Task<Dictionary<TDocument, PlannedIdentity>> PlanStoredIdentitiesAsync<TDocument>(
         IEnumerable<TDocument> documents,
         IReadOnlyList<KeyedTable> tables,
         CancellationToken ct,
         Func<string, bool>? uploadedNameCanNameRecord = null,
         Func<TDocument, string, bool>? sentCopy = null,
-        Func<string, string, bool>? namesSplitHalf = null)
+        Func<string, string, bool>? namesSplitHalf = null,
+        Func<string, string?>? sentUnder = null)
         where TDocument : ProcessableDocumentBase
     {
         var all = documents.Distinct<TDocument>(ReferenceEqualityComparer.Instance).ToList();
         var fromNightscout = ReadFromNightscout;
+        sentUnder ??= id => id;
         var pulled = fromNightscout ? all : [];
         if (!fromNightscout)
             tables = [.. tables.Where(t => !t.PulledOnly)];
@@ -526,14 +532,18 @@ public abstract class DecomposerBase
         var taken = named.Values.OfType<RecordName>()
             .Where(n => n.IsOwn)
             .GroupBy(n => MongoObjectId.Coerce(n.Name)!, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.MinBy(n => WriteBackRank(n, g.Key))!.Name, StringComparer.Ordinal);
+            .ToDictionary(g => g.Key, g =>
+            {
+                var fullest = g.MaxBy(n => n.Name.Length)!.Name;
+                return g.MinBy(n => Rank(n, fullest))!.Name;
+            }, StringComparer.Ordinal);
         string KeyOf(RecordName name) => name.IsOwn ? taken[MongoObjectId.Coerce(name.Name)!] : name.Key;
         bool IsSplitHalf(RecordName name) => namesSplitHalf?.Invoke(name.Name, KeyOf(name)) == true;
 
         var current = pulled.Select(d => named[d]).OfType<RecordName>()
             .Where(n => !IsSplitHalf(n))
             .GroupBy(KeyOf, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.Min(n => WriteBackRank(n, g.Key)), StringComparer.Ordinal);
+            .ToDictionary(g => g.Key, g => g.Min(n => Rank(n, g.Key)), StringComparer.Ordinal);
 
         foreach (var document in all)
         {
@@ -565,12 +575,16 @@ public abstract class DecomposerBase
             return own.ContainsKey(name) ? new RecordName(name, name, IsOwn: true, isIdentifier) : null;
         }
 
+        (int Place, int Form) Rank(RecordName name, string key) =>
+            (name.IsIdentifier ? 0 : 1,
+                name.Name == sentUnder(key) ? 0 : MongoObjectId.IsObjectId(name.Name) ? 1 : 2);
+
         // The legacy id an uploader gave the record is also what its own document upstream is held under, which
         // is no copy write-back left.
         bool IsSuperseded(RecordName name, string key) =>
             fromNightscout && !IsSplitHalf(name)
             && (name.Name != key || MongoObjectId.TryGetOwnIdRange(name.Name, out _, out _))
-            && WriteBackRank(name, key).CompareTo(current[key]) > 0;
+            && Rank(name, key).CompareTo(current[key]) > 0;
 
         PlannedIdentity Sent(PlannedIdentity planned, RecordName name, TDocument document)
         {
@@ -589,16 +603,6 @@ public abstract class DecomposerBase
     /// for a record with none (<paramref name="IsOwn"/>) that name.
     /// </summary>
     private sealed record RecordName(string Name, string Key, bool IsOwn, bool IsIdentifier);
-
-    /// <summary>
-    /// The place of a copy in the order the Nightscout treatment write-back looks for the one to write an edit onto
-    /// (<c>NightscoutTreatmentWriteBackSink</c>), the first being the copy it keeps current: those held under an
-    /// <c>identifier</c> before those held by their <c>_id</c> alone, and among them the id a record is sent under now,
-    /// then the prefix of its uuid, then a full id.
-    /// </summary>
-    private static (int Place, int Form) WriteBackRank(RecordName name, string key) =>
-        (name.IsIdentifier ? 0 : 1,
-            name.Name == MongoObjectId.Coerce(key) ? 0 : MongoObjectId.IsObjectId(name.Name) ? 1 : 2);
 
     private static void Track(Dictionary<string, SentState> maySend, string key, string? owner, string? stored, bool live)
     {
