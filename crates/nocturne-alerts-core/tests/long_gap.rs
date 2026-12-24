@@ -14,11 +14,12 @@ use proptest::prelude::*;
 use serde_json::json;
 use uuid::Uuid;
 
+use nocturne_alerts_core::clock_anomaly::ClockAnchor;
 use nocturne_alerts_core::context::SensorContext;
 use nocturne_alerts_core::engine::{EngineState, Evaluation, Rule, WireRule, evaluate_rule};
 use nocturne_alerts_core::excursion::TransitionType;
 use nocturne_alerts_core::lifecycle::{ActOutcome, Action, RenotifyCause};
-use nocturne_alerts_core::long_gap::LONG_GAP;
+use nocturne_alerts_core::long_gap::{Arrival, LONG_GAP};
 
 const RULE_ID: Uuid = Uuid::from_u128(1);
 
@@ -262,6 +263,70 @@ fn an_unusable_reading_fills_no_gap() {
             !usable.acknowledgement_ended,
             "a usable reading at {minutes}"
         );
+    }
+}
+
+/// A stored end of watch beyond the clock tolerance ahead is reported on every
+/// evaluation of the acknowledged alert: while the acknowledgement is too young
+/// to end, on the reading that is no longer low, and on the one that ends it.
+#[test]
+fn an_end_of_watch_ahead_of_the_clock_is_reported() {
+    let rule = low_rule();
+    for (minutes, mgdl, ends) in [(5, 60, false), (40, 100, false), (40, 60, true)] {
+        let mut state = acknowledged(&rule, reading(0, Some(60)));
+        let mut tracker = state.tracker.state(RULE_ID).unwrap().clone();
+        tracker.lifecycle.watched_until = Some(at(minutes + 30));
+        state.tracker.restore_state(RULE_ID, tracker);
+
+        let e = evaluate(&rule, &mut state, at(minutes), reading(minutes, Some(mgdl)));
+
+        assert_eq!(e.acknowledgement_ended, ends);
+        assert!(
+            e.clock_anomaly
+                .iter()
+                .any(|a| a == (ClockAnchor::WatchedUntil, TimeDelta::minutes(30))),
+            "{minutes} minutes in, at {mgdl}"
+        );
+    }
+}
+
+/// A forecast is judged on the readings it is made from, so a rule over nothing
+/// else measures the gap between those.
+#[test]
+fn a_gap_of_a_forecast_rule_runs_between_readings() {
+    let rule = rule_of(
+        json!({ "condition_type": "predicted",
+            "condition_params": { "schema_version": 2, "operator": "<", "value": 70, "within_minutes": 30 } }),
+        json!(null),
+    );
+    let falling = |minutes| {
+        let mut ctx = reading(minutes, Some(100));
+        ctx["predictions"] = json!([{ "offset_minutes": 20, "mgdl": 60 }]);
+        ctx
+    };
+    for (next, ends) in [(32, false), (33, true)] {
+        let mut state = acknowledged(&rule, falling(0));
+        let _ = evaluate(&rule, &mut state, at(2), falling(2));
+        let e = evaluate(&rule, &mut state, at(next), falling(next));
+        assert_eq!(e.acknowledgement_ended, ends, "next reading at {next}");
+    }
+}
+
+/// A reading from before the watch began says nothing about the stretch after
+/// it, so it neither lengthens the gap nor fills it.
+#[test]
+fn an_arrival_from_before_the_watch_changes_no_gap() {
+    let rule = low_rule();
+    let arrival = |minutes| Arrival {
+        at: at(minutes),
+        received_at: at(minutes),
+    };
+    for (next, ends) in [(32, false), (33, true)] {
+        let mut state = acknowledged(&rule, reading(0, Some(60)));
+        let _ = evaluate(&rule, &mut state, at(2), reading(2, Some(60)));
+        state.arrivals = vec![arrival(-60)];
+        let e = evaluate(&rule, &mut state, at(next), reading(next, Some(60)));
+        assert_eq!(e.acknowledgement_ended, ends, "next reading at {next}");
     }
 }
 
