@@ -61,5 +61,6 @@ public sealed class ProfileActivationSelectionTests
         ProfileActivationSelection.At([permanent, temporary], 3 * Hour).Should().BeSameAs(permanent);
         ProfileActivationSelection.Segments([permanent, temporary], 0, 4 * Hour).Should().Equal(
             (Hour, 2 * Hour, permanent), (2 * Hour, 3 * Hour, temporary), (3 * Hour, 4 * Hour, permanent));
+        ProfileActivationSelection.Segments([permanent, temporary], 0, 2 * Hour - 1).Should().Equal((Hour, 2 * Hour - 1, permanent));
     }
 }

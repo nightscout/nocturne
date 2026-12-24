@@ -363,6 +363,15 @@ public class TargetRangeResolverTests : IDisposable
         (await _sut.BGTargetHoldsUntilAsync(Utc(at))).Should().Be(Utc(until), because);
     }
 
+    [Fact]
+    public async Task ASwitchesRangeHoldsUntilTheNextBoundaryInItsOwnTimezone()
+    {
+        var targets = MakeSchedule((0, 70.0, 180.0), (7 * 3600, 90.0, 180.0)).Entries;
+        Spans(new ProfileSpan("Default", 0, null, null, new ProfileActivationSnapshot { Targets = targets, Timezone = Sydney }));
+
+        (await _sut.BGTargetHoldsUntilAsync(Utc("2026-06-10T18:00Z"))).Should().Be(Utc("2026-06-10T21:00Z"), "07:00 in Sydney");
+    }
+
     /// <summary>
     /// The instant is the first at which the entry the resolver finds is another: every minute before it
     /// finds the same one, across days with a gap and a fold, with and without a timeshift.
