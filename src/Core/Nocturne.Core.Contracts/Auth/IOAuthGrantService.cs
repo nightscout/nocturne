@@ -10,15 +10,10 @@ namespace Nocturne.Core.Contracts.Auth;
 public interface IOAuthGrantService
 {
     /// <summary>
-    /// Create a new grant (user approved app for scopes).
-    /// If an active grant already exists for this client+subject, it is updated with the new scopes.
+    /// Create a new grant (user approved app for scopes). If an active grant already exists for this
+    /// client+subject, it is updated with the new scopes and <paramref name="limitTo24Hours"/>, which says
+    /// whether tokens minted from the grant may read only the last 24 hours.
     /// </summary>
-    /// <param name="subjectId">The subject (user) ID who is granting access</param>
-    /// <param name="scopes">The scopes being granted</param>
-    /// <param name="limitTo24Hours">
-    /// Whether tokens minted from the grant may read only the last 24 hours. The latest consent
-    /// sets it.
-    /// </param>
     /// <returns>The grant as written; null when the subject holds no membership of the tenant, so nothing was written.</returns>
     Task<OAuthGrantInfo?> CreateOrUpdateGrantAsync(
         Guid clientEntityId,
@@ -76,6 +71,7 @@ public interface IOAuthGrantService
     /// <param name="grantId">The grant id carried by the access token.</param>
     /// <param name="tenantId">The tenant the presented token is pinned to, already verified against
     /// the request's tenant by the caller. Used to scope the lookup.</param>
+    /// <param name="ct">Stops the read.</param>
     Task<bool> IsGrantLiveAsync(Guid grantId, Guid tenantId, CancellationToken ct = default);
 
     Task UpdateLastUsedAsync(
@@ -86,12 +82,11 @@ public interface IOAuthGrantService
     );
 
     /// <summary>
-    /// Update the label and/or scopes of a live <see cref="OAuthGrantTypes.App"/> grant that this
-    /// subject owns, by the rule of <see cref="RevokeOwnAppGrantAsync"/>. Returns null for any other
-    /// grant, so the caller cannot tell them apart.
+    /// Update the label and/or scopes of a live <see cref="OAuthGrantTypes.App"/> grant that this subject
+    /// owns, by the rule of <see cref="RevokeOwnAppGrantAsync"/>. Returns null for any other grant, so the
+    /// caller cannot tell them apart. <paramref name="ownCredential"/> is the scopes the owner holds, which
+    /// bound the new scopes. A null <paramref name="label"/> or <paramref name="scopes"/> is left as it is.
     /// </summary>
-    /// <param name="ownerSubjectId">The owner subject ID (for authorization check)</param>
-    /// <param name="ownCredential">The scopes the owner holds, which bound the new scopes.</param>
     /// <exception cref="GrantCeilingViolationException">New scopes exceed <paramref name="ownCredential"/>.</exception>
     Task<OAuthGrantInfo?> UpdateOwnAppGrantAsync(
         Guid grantId,

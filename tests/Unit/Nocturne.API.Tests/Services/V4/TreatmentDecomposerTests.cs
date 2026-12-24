@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.API.Tests.Infrastructure;
 using System.Text.Json;
@@ -56,7 +57,7 @@ public class TreatmentDecomposerTests : IDisposable
             .ReturnsAsync((Guid?)null);
 
         _decomposer = TreatmentDecomposerDoubles.Stored(
-            _context.AsFactory(), Mock.Of<IDuplicateLinker>(), new TestAuditActor(),
+            _context.AsFactory(), Mock.Of<IDuplicateLinker>(), new AuditContext(),
             tempBasal: _tempBasalRepoMock.Object,
             stateSpans: _stateSpanServiceMock.Object,
             foods: _treatmentFoodServiceMock.Object,
@@ -658,7 +659,11 @@ public class TreatmentDecomposerTests : IDisposable
         GivenScheduledBasal(0.8);
         var stored = await DecomposeTempBasalAsync(new Treatment
         {
-            Id = "careportal-percent-temp", EventType = "Temp Basal", Mills = 1700000000000, Duration = 30, Percent = -50,
+            Id = "careportal-percent-temp",
+            EventType = "Temp Basal",
+            Mills = 1700000000000,
+            Duration = 30,
+            Percent = -50,
         });
 
         var written = await EditStoredTempBasalAsync(stored, -20);
@@ -837,6 +842,7 @@ public class TreatmentDecomposerTests : IDisposable
         calc.CarbInput.Should().Be(30);
         calc.InsulinOnBoard.Should().Be(1.5);
         calc.InsulinRecommendation.Should().Be(2.0);
+        calc.InsulinRecommendationForCorrection.Should().Be(2.0);
         calc.CarbRatio.Should().Be(10.0);
         calc.CalculationType.Should().Be(V4Models.CalculationType.Suggested);
     }
@@ -1075,13 +1081,19 @@ public class TreatmentDecomposerTests : IDisposable
         // apart with no id are real and must both survive (IOB correctness).
         var first = new Treatment
         {
-            Id = null, EventType = "Correction Bolus",
-            EventTime = "2026-06-13T10:45:00.000Z", Insulin = 1.0, EnteredBy = "xDrip4iOS"
+            Id = null,
+            EventType = "Correction Bolus",
+            EventTime = "2026-06-13T10:45:00.000Z",
+            Insulin = 1.0,
+            EnteredBy = "xDrip4iOS"
         };
         var second = new Treatment
         {
-            Id = null, EventType = "Correction Bolus",
-            EventTime = "2026-06-13T10:45:05.000Z", Insulin = 1.0, EnteredBy = "xDrip4iOS"
+            Id = null,
+            EventType = "Correction Bolus",
+            EventTime = "2026-06-13T10:45:05.000Z",
+            Insulin = 1.0,
+            EnteredBy = "xDrip4iOS"
         };
 
         var r1 = await _decomposer.DecomposeOneAsync(first, WriteOrigin.Live);
@@ -1580,16 +1592,16 @@ public class TreatmentDecomposerTests : IDisposable
 
     private static V4Models.TempBasal StoredTempBasal(
         V4Models.TempBasalOrigin origin, V4Models.TempBasalOriginEvidence evidence) => new()
-    {
-        Id = Guid.CreateVersion7(),
-        LegacyId = "tb-put-origin",
-        StartTimestamp = new DateTime(2026, 9, 20, 12, 0, 0, DateTimeKind.Utc),
-        EndTimestamp = new DateTime(2026, 9, 20, 12, 30, 0, DateTimeKind.Utc),
-        Rate = 0.4,
-        Origin = origin,
-        OriginEvidence = evidence,
-        App = "Trio",
-    };
+        {
+            Id = Guid.CreateVersion7(),
+            LegacyId = "tb-put-origin",
+            StartTimestamp = new DateTime(2026, 9, 20, 12, 0, 0, DateTimeKind.Utc),
+            EndTimestamp = new DateTime(2026, 9, 20, 12, 30, 0, DateTimeKind.Utc),
+            Rate = 0.4,
+            Origin = origin,
+            OriginEvidence = evidence,
+            App = "Trio",
+        };
 
     [Theory]
     [InlineData(V4Models.TempBasalOriginEvidence.Snapshot)]
@@ -1832,19 +1844,19 @@ public class TreatmentDecomposerTests : IDisposable
 
     private static Treatment TempBasalForOrigin(
         string? reason, bool? automatic, object? basalOrigin, string? enteredBy) => new()
-    {
-        Id = "tb-origin-2",
-        EventType = "Temp Basal",
-        Mills = 1789905600000,
-        Absolute = 0.4,
-        Duration = 30,
-        Reason = reason,
-        Automatic = automatic,
-        EnteredBy = enteredBy,
-        AdditionalProperties = basalOrigin is null
+        {
+            Id = "tb-origin-2",
+            EventType = "Temp Basal",
+            Mills = 1789905600000,
+            Absolute = 0.4,
+            Duration = 30,
+            Reason = reason,
+            Automatic = automatic,
+            EnteredBy = enteredBy,
+            AdditionalProperties = basalOrigin is null
             ? null
             : new Dictionary<string, object> { ["basalOrigin"] = basalOrigin },
-    };
+        };
 
     [Theory]
     [InlineData(V4Models.TempBasalOrigin.Algorithm, "openaps://AndroidAPS")]
@@ -2581,9 +2593,9 @@ public class TreatmentDecomposerTests : IDisposable
         var factory = new TestNocturneDbContextFactory(_context);
         var group = Guid.CreateVersion7();
         var at = DateTimeOffset.FromUnixTimeMilliseconds(1700000000000).UtcDateTime;
-        await new BolusRepository(factory, Mock.Of<IDuplicateLinker>(), new TestAuditActor(), NullLogger<BolusRepository>.Instance)
+        await new BolusRepository(factory, Mock.Of<IDuplicateLinker>(), new AuditContext(), NullLogger<BolusRepository>.Instance)
             .CreateAsync(new V4Models.Bolus { LegacyId = "native-meal", Timestamp = at, Insulin = 2, CorrelationId = group }, WriteOrigin.Live);
-        var stored = await new CarbIntakeRepository(factory, Mock.Of<IDuplicateLinker>(), new TestAuditActor(), NullLogger<CarbIntakeRepository>.Instance)
+        var stored = await new CarbIntakeRepository(factory, Mock.Of<IDuplicateLinker>(), new AuditContext(), NullLogger<CarbIntakeRepository>.Instance)
             .CreateAsync(new V4Models.CarbIntake { Timestamp = at, Carbs = 20, CorrelationId = group }, WriteOrigin.Live);
 
         await _decomposer.DecomposeOneAsync(
@@ -2604,7 +2616,11 @@ public class TreatmentDecomposerTests : IDisposable
             .ReturnsAsync(new V4Models.TempBasal { Id = Guid.CreateVersion7(), LegacyId = "syn-temp-basal", Rate = 1.25 });
         var phantom = new Treatment
         {
-            Id = "syn-temp-basal", EventType = "Meal Bolus", Mills = 1700000000000, Insulin = 0.0014756944, BolusType = "NORMAL",
+            Id = "syn-temp-basal",
+            EventType = "Meal Bolus",
+            Mills = 1700000000000,
+            Insulin = 0.0014756944,
+            BolusType = "NORMAL",
         };
 
         var result = await _decomposer.DecomposeOneAsync(phantom, WriteOrigin.Live);
@@ -2878,15 +2894,18 @@ public class TreatmentDecomposerTests : IDisposable
 
     #region Override EndMills Calculation
 
-    [Fact]
-    public async Task DecomposeAsync_OverrideWithDuration_CalculatesEndMills()
+    [Theory]
+    [InlineData(60, null)]
+    [InlineData(null, 3_600_000L)]
+    public async Task DecomposeAsync_OverrideWithDuration_CalculatesEndMills(int? minutes, long? milliseconds)
     {
         var treatment = new Treatment
         {
             Id = "override-duration",
             EventType = "Temporary Override",
             Mills = 1700000000000,
-            Duration = 60,
+            Duration = minutes,
+            DurationInMilliseconds = milliseconds,
             Reason = "Eating Soon"
         };
 
@@ -4538,7 +4557,7 @@ public class TreatmentDecomposerTests : IDisposable
     public void UpstreamFingerprint_OfATreatmentThatIsNotAProfileSwitch_IsThatItWasStoredUnder(
         string kind, Treatment treatment, string stored)
     {
-        TreatmentDecomposer.UpstreamFingerprint(treatment).Should().Be(stored, kind);
+        KeptFieldsFingerprint.Without(TreatmentDecomposer.UpstreamFingerprint(treatment)).Should().Be(stored, kind);
     }
 
     [Theory]
@@ -4550,9 +4569,15 @@ public class TreatmentDecomposerTests : IDisposable
     {
         Treatment Of(double? percentage, double? timeshift, string? profileJson) => new()
         {
-            EventType = eventType, Created_at = "2026-03-01T12:00:00.000Z", EnteredBy = "AndroidAPS",
-            Duration = 30, Rate = 0.8, Absolute = 0.8,
-            Percentage = percentage, Timeshift = timeshift, ProfileJson = profileJson,
+            EventType = eventType,
+            Created_at = "2026-03-01T12:00:00.000Z",
+            EnteredBy = "AndroidAPS",
+            Duration = 30,
+            Rate = 0.8,
+            Absolute = 0.8,
+            Percentage = percentage,
+            Timeshift = timeshift,
+            ProfileJson = profileJson,
         };
 
         TreatmentDecomposer.UpstreamFingerprint(Of(120, 2, "{\"dia\":5}"))
@@ -4564,8 +4589,11 @@ public class TreatmentDecomposerTests : IDisposable
     {
         Treatment Of(double? percentage) => new()
         {
-            EventType = "Note", Created_at = "2026-03-01T12:00:00.000Z", EnteredBy = "AndroidAPS",
-            OriginalProfileName = "Day", Percentage = percentage,
+            EventType = "Note",
+            Created_at = "2026-03-01T12:00:00.000Z",
+            EnteredBy = "AndroidAPS",
+            OriginalProfileName = "Day",
+            Percentage = percentage,
         };
 
         TreatmentDecomposer.UpstreamFingerprint(Of(120))

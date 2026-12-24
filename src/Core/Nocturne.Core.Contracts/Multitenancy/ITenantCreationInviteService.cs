@@ -111,12 +111,19 @@ public record TenantCreationInviteDto(
     TenantCreationInviteStatus Status,
     List<TenantCreationInviteUseDto> Uses);
 
-/// <param name="Address">The tenant's origin, or null once the tenant has been deleted.</param>
+/// <summary>
+/// A tenant made from an invite. <paramref name="Address"/> is the tenant's origin, or null once the
+/// tenant has been deleted.
+/// </summary>
 public record TenantCreationInviteUseDto(string? Slug, string? DisplayName, string? Address, DateTime RedeemedAt);
 
-/// <param name="Url">The link to hand out. Shown once: only its hash is stored.</param>
+/// <summary>
+/// A new invite and <paramref name="Url"/>, the link to hand out. The link is shown once: only its hash
+/// is stored.
+/// </summary>
 public record TenantCreationInviteCreated(TenantCreationInviteDto Invite, string Url);
 
+/// <param name="Invites">Every invite of the instance.</param>
 /// <param name="BaseDomain">The instance's base domain, or null when none is configured.</param>
 /// <param name="SubdomainNotice">
 /// Present while the bare domain serves a sole tenant, which the next tenant created ends.
@@ -140,10 +147,11 @@ public record SubdomainNotice(
 /// <summary>What the holder of a usable link is shown.</summary>
 /// <param name="BaseDomain">The domain every new tenant's subdomain sits under.</param>
 /// <param name="InvitedByName">The platform admin who made the link.</param>
+/// <param name="ExpiresAt">When the link stops working, in UTC.</param>
 public record TenantCreationInviteInfo(
     string BaseDomain,
     string? InvitedByName,
     DateTime ExpiresAt);
 
-/// <param name="Address">The new tenant's origin.</param>
+/// <summary>The tenant a link created. <paramref name="Address"/> is its origin.</summary>
 public record TenantCreationInviteRedeemed(Guid TenantId, string Slug, string DisplayName, string Address);

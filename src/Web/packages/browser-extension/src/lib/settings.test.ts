@@ -13,7 +13,14 @@ describe("settingsFrom", () => {
 
 describe("displayFrom", () => {
   it("follows the person's units and theme on the site", () => {
-    expect(displayFrom({ glucoseUnits: "mmol", colorTheme: "trio", glucoseRangePalette: "clarity", effectiveEnergyUnit: "kcal" })).toEqual({
+    expect(
+      displayFrom({
+        glucoseUnits: "mmol",
+        colorTheme: "trio",
+        glucoseRangePalette: "clarity",
+        effectiveEnergyUnit: "kcal",
+      })
+    ).toEqual({
       units: "mmol",
       colorTheme: "trio",
       rangePalette: "clarity",
@@ -22,11 +29,19 @@ describe("displayFrom", () => {
 
   it("shows mg/dL, as the app does, when the person has no units saved", () => {
     expect(displayFrom(undefined).units).toBe("mg/dl");
-    expect(displayFrom({ glucoseUnits: "furlongs", effectiveEnergyUnit: "kcal" }).units).toBe("mg/dl");
+    expect(displayFrom({ glucoseUnits: "furlongs", effectiveEnergyUnit: "kcal" }).units).toBe(
+      "mg/dl"
+    );
   });
 
   it("reads a theme or palette the app does not know as the default", () => {
-    expect(displayFrom({ colorTheme: "neon", glucoseRangePalette: "rainbow", effectiveEnergyUnit: "kcal" })).toMatchObject({
+    expect(
+      displayFrom({
+        colorTheme: "neon",
+        glucoseRangePalette: "rainbow",
+        effectiveEnergyUnit: "kcal",
+      })
+    ).toMatchObject({
       colorTheme: null,
       rangePalette: null,
     });

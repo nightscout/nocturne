@@ -13,6 +13,24 @@ namespace Nocturne.API.Tests.Services.Treatments;
 
 public class LegacyTreatmentTablesTests
 {
+    [Theory]
+    [InlineData("meal", "meal", "phone", false)]
+    [InlineData(null, null, "phone", true)]
+    [InlineData("meal", "carbs", "phone", true)]
+    [InlineData("meal", "meal", "pump-connector", true)]
+    public void AMeal_JoinsRecords_UnlessBothHalvesAreOfOneUpload(string? bolusId, string? carbsId, string source, bool joins)
+    {
+        var group = Guid.CreateVersion7();
+        var at = new DateTime(2026, 9, 30, 10, 0, 0, DateTimeKind.Utc);
+
+        LegacyTreatmentTables.AssembleWritten(
+            [
+                new Bolus { Id = Guid.CreateVersion7(), LegacyId = bolusId, Timestamp = at, Insulin = 2, CorrelationId = group, DataSource = source },
+                new CarbIntake { Id = Guid.CreateVersion7(), LegacyId = carbsId, Timestamp = at, Carbs = 24, CorrelationId = group, DataSource = "phone" },
+            ])
+            .Should().ContainSingle().Which.JoinsRecords.Should().Be(joins);
+    }
+
     [Fact]
     public void ByServedPrecedence_HoldsEveryKeyedTableOnce()
     {

@@ -1,3 +1,8 @@
+using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.Translations;
+using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Connectors.Core.Models;
+using Nocturne.API.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
@@ -62,6 +67,36 @@ public class RefusalFilterTests
         problem.Detail.Should().Be("Pick a shorter name.");
         problem.Extensions.Should().NotContainKey(ProblemCodeExtensions.CodeExtension);
     }
+
+    [Theory]
+    [MemberData(nameof(TypedInputRefusals))]
+    public void ATypedInputRefusal_Is400WithItsText(Exception refusal, string text)
+    {
+        var problem = ProblemOf(Run(refusal), 400);
+
+        problem.Title.Should().Be("Bad Request");
+        problem.Detail.Should().Be(text);
+    }
+
+    public static TheoryData<Exception, string> TypedInputRefusals => new()
+    {
+        { new FoodNameRequiredException(), "Name is required" },
+        { new ContributionRejectedException("The path is taken."), "The path is taken." },
+        { new TranslationDraftLimitExceededException("At most 5000 drafts per locale."), "At most 5000 drafts per locale." },
+        { new InvalidVerificationRequestException("'password' is both submitted and stored."), "'password' is both submitted and stored." },
+        {
+            new ReplayWindowTooLargeException(TimeSpan.FromDays(90), TimeSpan.FromDays(7)),
+            "Replay window of 2160.0 hours exceeds the maximum of 168.0 hours."
+        },
+        {
+            new ReplayStepLimitException(Guid.NewGuid(), "Night low", new InvalidOperationException("engine")),
+            "The rule \"Night low\" changes too often between two readings to replay."
+        },
+        {
+            new ReplayStepLimitException(Guid.NewGuid(), new string('n', 5000), new InvalidOperationException("engine")),
+            $"The rule \"{new string('n', 100)}\" changes too often between two readings to replay."
+        },
+    };
 
     [Fact]
     public void AConflictRefusal_Is409WithItsText()

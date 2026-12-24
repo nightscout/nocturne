@@ -134,8 +134,14 @@ public partial class StatisticsControllerTests
         var square = Served(await controller.GetPunchCardData(day.Date, day.Date)).Months.Single().Days.Single();
         var overview = (await YearOverview(reader, statistics, time).GetDailySummaryAsync(day.Date.Year)).Days
             .Single(d => d.Date == day.Date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+        var card = Served(await controller.GetPunchCardData(day.Date, day.Date)).Months.Single().Summary!;
+        var ratios = Served(await controller.GetDailyBasalBolusRatios(day.Start, day.End));
+        var hourly = Served(await controller.GetHourlyInsulinDelivery(day.Start, day.End));
         var figures = new List<(double Basal, double Missing)>
         {
+            (card.Tdd!.Value, card.BasalScheduleMissingHours),
+            (ratios.DailyData.Sum(d => d.Basal), ratios.BasalScheduleMissingHours),
+            (hourly.BasalPeriods.DailyTotal, hourly.BasalScheduleMissingHours),
             (delivery.TotalBasal, delivery.BasalScheduleMissingHours),
             (analysis.Stats.TotalDelivered, analysis.BasalScheduleMissingHours),
             (square.TotalBasal, square.BasalScheduleMissingHours),

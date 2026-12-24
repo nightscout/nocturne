@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Nocturne.API.Services.Audit;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Infrastructure;
@@ -201,7 +202,7 @@ public class StateSpanDoubleParityTests : IDisposable
         }
 
         var repository = new StateSpanRepository(
-            _db.CreateContext().AsFactory(), Mock.Of<IDuplicateLinker>(), new TestAuditActor(), Mock.Of<ILogger<StateSpanRepository>>());
+            _db.CreateContext().AsFactory(), Mock.Of<IDuplicateLinker>(), new AuditContext(), Mock.Of<ILogger<StateSpanRepository>>());
         foreach (var write in scenario.Writes)
         {
             if (write.Update)

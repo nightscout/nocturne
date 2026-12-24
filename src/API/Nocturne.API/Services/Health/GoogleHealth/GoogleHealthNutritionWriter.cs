@@ -79,7 +79,7 @@ public sealed class GoogleHealthNutritionWriter(
     /// </summary>
     internal static readonly TimeSpan ClockSkew = TimeSpan.FromMinutes(2);
 
-    private readonly FoodLogCarbHolds holds = new(carbIntakes, treatmentFoods, entries, auditContext);
+    private readonly FoodLogCarbHolds holds = new(carbIntakes, auditContext);
 
     private const string Label = "Google Health";
     private const int CarbIntakePageSize = 500;
@@ -232,8 +232,8 @@ public sealed class GoogleHealthNutritionWriter(
             if (!page.Any(intake => seen.Add(intake.Id))) break;
             foreach (var served in page)
             {
-                await holds.HoldAsync(served, FoodLogCarbHolds.CopyOf(served), WriteOrigin.Live, ct);
-                total++;
+                if (await holds.HoldAsync(served, FoodLogCarbHolds.CopyOf(served), WriteOrigin.Live, ct) is not null)
+                    total++;
             }
         }
 
@@ -397,7 +397,7 @@ public sealed class GoogleHealthNutritionWriter(
 
     /// <summary>
     /// Deletes an intake a loop reads and stores in its place a held copy with Google's changes, its food
-    /// lines and the entry's link.
+    /// lines and the entry's link. When an edit held it first, the changes are written onto that copy.
     /// </summary>
     private async Task HoldAsync(
         CarbIntake live, ConnectorFoodEntry? prior, ConnectorFoodEntry entry, GoogleHealthNutritionLog log,
@@ -407,7 +407,11 @@ public sealed class GoogleHealthNutritionWriter(
         ApplyGoogleChanges(held, prior, entry, log);
         if (await holds.HoldAsync(live, held, origin, ct) is not { } stored)
         {
-            logger.LogDebug("Skipping a Google Health food entry whose carb entry a person deleted");
+            var overtaking = await carbIntakes.GetWrittenByAsync(Source, FoodLogCarbs.Held(entry.Id), 1, ct);
+            if (overtaking is [var other])
+                await UpdateAsync(other, prior, entry, log, origin, ct);
+            else
+                logger.LogDebug("Skipping a Google Health food entry whose carb entry a person deleted");
             return;
         }
 

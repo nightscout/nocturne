@@ -88,7 +88,8 @@ public class TreatmentsRefusedEditTests
                     Rejected = [new BulkWriteRejection<Treatment>(0, sent.Single(), Reason)],
                 });
 
-        var result = await CreateController().CreateTreatment(new Treatment { EventType = "Note", Notes = "long" });
+        var result = await CreateController("""{"eventType":"Note","notes":"long"}""")
+            .CreateTreatment(new Treatment { EventType = "Note", Notes = "long" });
 
         ShouldBeRefusedWithTheReason(result);
     }

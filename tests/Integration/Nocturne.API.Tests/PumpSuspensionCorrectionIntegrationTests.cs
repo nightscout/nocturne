@@ -76,6 +76,66 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
         (await SuspensionsAsync()).Should().Equal([(At(5), (DateTime?)At(10))]);
     }
 
+    /// <summary>
+    /// A status that arrives after a suspension expired opens a second one. A person deletes that one, and the statuses
+    /// after it, which say the pump is still suspended, open none.
+    /// </summary>
+    [Fact]
+    public async Task A_suspension_opened_after_one_that_expired_stays_deleted_while_the_statuses_repeat_it()
+    {
+        const int hour = 60;
+        await SendAsync(Status(At(0), suspended: true));
+        await SendAsync(Status(At(10 * hour), suspended: null));
+        await SendAsync(Status(At(25 * hour), suspended: null));
+        await SendAsync(Status(At(20 * hour), suspended: true));
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(10 * hour)), (At(20 * hour), null)]);
+        var second = (await SpansAsync("id", r => r.GetGuid(0)))[1];
+        (await AuthenticatedClient.DeleteAsync($"/api/v4/state-spans/{second}")).EnsureSuccessStatusCode();
+
+        await SendAsync(Status(At(26 * hour), suspended: true));
+        await SendAsync(Status(At(27 * hour), suspended: true));
+
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(10 * hour))]);
+    }
+
+    /// <summary>
+    /// As above, when a pump event opened the second suspension just before the first status that repeats it.
+    /// </summary>
+    [Fact]
+    public async Task A_suspension_an_event_opened_after_one_that_expired_stays_deleted_while_the_statuses_repeat_it()
+    {
+        const int hour = 60;
+        await SendAsync(Status(At(0), suspended: true));
+        await SendAsync(Status(At(10 * hour), suspended: null));
+        await SendAsync(Status(At(25 * hour), suspended: null));
+        await SendAsync(PumpEvent("Pump Suspend", At(23 * hour)));
+        await SendAsync(Status(At((23 * hour) + 1), suspended: true));
+        var second = (await SpansAsync("id", r => r.GetGuid(0)))[1];
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(10 * hour)), (At(23 * hour), null)]);
+        (await AuthenticatedClient.DeleteAsync($"/api/v4/state-spans/{second}")).EnsureSuccessStatusCode();
+
+        await SendAsync(Status(At((23 * hour) + 6), suspended: true));
+
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(10 * hour))]);
+    }
+
+    /// <summary>The event is after the only status that repeats the suspension, which arrives after the delete.</summary>
+    [Fact]
+    public async Task A_suspension_an_event_opened_after_one_that_expired_stays_deleted_when_an_earlier_status_arrives()
+    {
+        const int hour = 60;
+        await SendAsync(Status(At(0), suspended: true));
+        await SendAsync(Status(At(10 * hour), suspended: null));
+        await SendAsync(Status(At(25 * hour), suspended: null));
+        await SendAsync(PumpEvent("Pump Suspend", At(26 * hour)));
+        var second = (await SpansAsync("id", r => r.GetGuid(0)))[1];
+        (await AuthenticatedClient.DeleteAsync($"/api/v4/state-spans/{second}")).EnsureSuccessStatusCode();
+
+        await SendAsync(Status(At(20 * hour), suspended: true));
+
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(10 * hour))]);
+    }
+
     [Fact]
     public async Task A_suspension_a_late_upload_opened_stays_deleted_when_another_status_of_that_upload_is_sent_again()
     {
@@ -625,12 +685,12 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
 
     private sealed record StatusUpload(object Body);
 
-    private static StatusUpload Status(DateTime at, bool suspended) => new(new
+    private static StatusUpload Status(DateTime at, bool? suspended) => new(new
     {
         _id = Guid.NewGuid().ToString("N")[..24],
         created_at = Iso(at),
         device = "openaps://AndroidAPS",
-        pump = new { clock = Iso(at), status = new { suspended, status = suspended ? "suspended" : "normal" } },
+        pump = new { clock = Iso(at), status = new { suspended, status = suspended == true ? "suspended" : "normal" } },
     });
 
     private static JsonObject PumpEvent(string eventType, DateTime at) => new()

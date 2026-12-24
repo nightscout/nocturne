@@ -10,6 +10,7 @@ using Microsoft.Extensions.Options;
 using Nocturne.API.Controllers.V4.Treatments;
 using Nocturne.API.Filters;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
@@ -418,6 +419,154 @@ public class BolusControllerTests
             It.IsAny<IReadOnlyList<DeviceCategory>>(),
             It.IsAny<string?>(),
             It.IsAny<CancellationToken>()), Times.Never);
+
+    private static readonly Guid LinkedInsulin = Guid.Parse("0192f0e4-0000-7000-8000-000000000001");
+
+    private static TreatmentInsulinContext StoredCurve(Guid insulinId) => new()
+    {
+        PatientInsulinId = insulinId,
+        InsulinName = "Fiasp",
+        Dia = 7,
+        Peak = 45,
+        Curve = "ultra-rapid",
+        Concentration = 100,
+    };
+
+    /// <summary>Updates a bolus stored with <paramref name="stored"/>, changing only its unabsorbed insulin.</summary>
+    private Task<(Bolus Before, Bolus After)> EditUnabsorbed(TreatmentInsulinContext? stored, Guid? sentInsulin) =>
+        EditUnabsorbed(stored, sentInsulin, storedType: "Fiasp", sentType: "Fiasp");
+
+    private async Task<(Bolus Before, Bolus After)> EditUnabsorbed(
+        TreatmentInsulinContext? stored, Guid? sentInsulin, string? storedType, string? sentType)
+    {
+        var id = Guid.NewGuid();
+        var before = new Bolus
+        {
+            Id = id,
+            Timestamp = new DateTime(2026, 10, 27, 7, 30, 0, DateTimeKind.Utc),
+            Insulin = 4,
+            InsulinType = storedType,
+            InsulinContext = stored,
+        };
+        _repoMock.Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(before);
+        Bolus? after = null;
+        CaptureUpdate(id, b => after = b);
+
+        await CreateController().Update(id, new UpdateBolusRequest
+        {
+            Timestamp = before.Timestamp,
+            Insulin = before.Insulin,
+            InsulinType = sentType,
+            PatientInsulinId = sentInsulin,
+            Unabsorbed = 1.5,
+        });
+
+        after.Should().NotBeNull();
+        after!.Unabsorbed.Should().Be(1.5);
+        return (before, after);
+    }
+
+    private void SetupInsulin(Guid id, string name, double dia, int peak) =>
+        _insulinRepoMock.Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PatientInsulin { Id = id, Name = name, Dia = dia, Peak = peak });
+
+    private static double IobTwoHoursAfter(Bolus bolus)
+    {
+        var profile = new TherapySnapshot(
+            dia: 3.0, carbsPerHour: 30.0, timezone: null, ccpPercentage: null, ccpTimeshiftMs: 0,
+            sensitivityEntries: null, carbRatioEntries: null);
+        return new IobCalculator(null!, null!, null!, null!, null!, null!)
+            .CalcBolus(bolus, profile, bolus.Mills + 2 * 60 * 60 * 1000)!.IobContrib;
+    }
+
+    [Fact]
+    public async Task Update_NamingTheStoredInsulin_KeepsTheStoredCurveAndTheIob_WhenTheInsulinWasChangedSince()
+    {
+        SetupInsulin(LinkedInsulin, "Renamed", dia: 4, peak: 75);
+
+        var (before, after) = await EditUnabsorbed(StoredCurve(LinkedInsulin), LinkedInsulin);
+
+        after.InsulinContext.Should().Be(StoredCurve(LinkedInsulin));
+        after.InsulinType.Should().Be("Fiasp");
+        IobTwoHoursAfter(after).Should().Be(IobTwoHoursAfter(before));
+        IobTwoHoursAfter(new Bolus { Timestamp = before.Timestamp, Insulin = before.Insulin })
+            .Should().NotBe(IobTwoHoursAfter(before), "a lost curve has to show in the insulin on board");
+    }
+
+    [Theory]
+    [InlineData("0192f0e4-0000-7000-8000-000000000001")]
+    [InlineData("00000000-0000-0000-0000-000000000000")]
+    public async Task Update_NamingTheStoredInsulin_KeepsTheStoredCurveAndTheIob_WhenNoInsulinHasThatId(string insulinId)
+    {
+        var stored = StoredCurve(Guid.Parse(insulinId));
+
+        var (before, after) = await EditUnabsorbed(stored, stored.PatientInsulinId);
+
+        after.InsulinContext.Should().Be(stored);
+        IobTwoHoursAfter(after).Should().Be(IobTwoHoursAfter(before));
+    }
+
+    [Theory]
+    [InlineData("00000000-0000-0000-0000-000000000000")]
+    [InlineData("0192f0e4-0000-7000-8000-000000000002")]
+    public async Task Update_SendingTheIdOfNoInsulin_KeepsTheStoredCurveAndName(string sent)
+    {
+        var (_, after) = await EditUnabsorbed(
+            StoredCurve(LinkedInsulin), Guid.Parse(sent), storedType: "Fiasp", sentType: "Humalog");
+
+        after.InsulinContext.Should().Be(StoredCurve(LinkedInsulin));
+        after.InsulinType.Should().Be("Fiasp");
+    }
+
+    [Theory]
+    [InlineData("Fiasp", "Fiasp", null, "Fiasp")]
+    [InlineData("Fiasp", "Fiasp", "Humalog", "Fiasp")]
+    [InlineData("NovoRapid", "Fiasp", "Fiasp", "Fiasp")]
+    [InlineData("NovoRapid", "Fiasp", null, "NovoRapid")]
+    [InlineData("fiasp", "fiasp", "Fiasp ", "Fiasp")]
+    [InlineData(null, "Fiasp", null, "Fiasp")]
+    [InlineData("Unknown", "Unknown", "Humalog", "Humalog")]
+    [InlineData(null, "", "Humalog", "Humalog")]
+    [InlineData(null, "Unknown", null, null)]
+    public async Task Update_NamingTheStoredInsulin_KeepsItsName_AndTakesOneOnlyWhenItHasNone(
+        string? storedType, string snapshotName, string? sentType, string? expected)
+    {
+        var stored = StoredCurve(Guid.Empty) with { InsulinName = snapshotName };
+
+        var (_, after) = await EditUnabsorbed(stored, Guid.Empty, storedType, sentType);
+
+        after.InsulinContext.Should().Be(stored);
+        after.InsulinType.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task Update_NamingAnotherInsulin_TakesANewSnapshot()
+    {
+        var other = Guid.NewGuid();
+        SetupInsulin(other, "Humalog", dia: 5, peak: 75);
+
+        var (_, after) = await EditUnabsorbed(StoredCurve(LinkedInsulin), other);
+
+        after.InsulinContext!.PatientInsulinId.Should().Be(other);
+        after.InsulinContext.Dia.Should().Be(5);
+        after.InsulinType.Should().Be("Humalog");
+    }
+
+    [Fact]
+    public async Task Update_WithoutAnInsulin_ClearsTheStoredCurve()
+    {
+        var (_, after) = await EditUnabsorbed(StoredCurve(LinkedInsulin), sentInsulin: null);
+
+        after.InsulinContext.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Update_SendingTheEmptyInsulinId_StoresNoCurve_WhenTheBolusHasNone()
+    {
+        var (_, after) = await EditUnabsorbed(stored: null, Guid.Empty);
+
+        after.InsulinContext.Should().BeNull();
+    }
 
     [Fact]
     public async Task Create_WithPatientInsulinId_EnrichesInsulinContext()

@@ -18,12 +18,9 @@ public interface ITherapyTimelineResolver
     /// <summary>
     /// Build a timeline covering <c>[fromMills, toMills)</c>. The timeline always contains
     /// at least one segment; multiple segments are emitted when Profile state-span boundaries
-    /// fall within the window.
+    /// fall within the window. When <paramref name="specProfile"/> is given no profile switch is honored: the
+    /// timeline is a single segment with the data of that profile.
     /// </summary>
-    /// <param name="fromMills">Window start (inclusive) in Unix milliseconds.</param>
-    /// <param name="toMills">Window end (exclusive) in Unix milliseconds.</param>
-    /// <param name="specProfile">Optional explicit profile name. When supplied, no profile
-    /// switches are honored — the timeline is single-segment with that profile's data.</param>
     Task<TherapyTimeline> BuildAsync(
         long fromMills,
         long toMills,

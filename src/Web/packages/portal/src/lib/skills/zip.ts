@@ -69,7 +69,7 @@ export function zip(files: ZipFile[]): Uint8Array<ArrayBuffer> {
     cv.setUint32(20, size, true);
     cv.setUint32(24, size, true);
     cv.setUint16(28, name.length, true);
-    cv.setUint32(38, file.path.endsWith('/') ? MSDOS_DIRECTORY : 0, true);
+    cv.setUint32(38, file.path.endsWith("/") ? MSDOS_DIRECTORY : 0, true);
     cv.setUint32(42, offset, true);
     central.set(name, 46);
 

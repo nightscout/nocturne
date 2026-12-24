@@ -19,15 +19,10 @@ public interface ICarbIntakeRepository
     : ILegacyKeyedRepository<CarbIntake>, ISyncKeyedRepository<CarbIntake>, IRepeatableCreateRepository<CarbIntake>, IPersonEditedRepository
 {
     /// <summary>
-    /// Retrieve a page of <see cref="CarbIntake"/> records filtered by time range, device, source, and origin.
+    /// The page <see cref="IV4Repository{T}.GetAsync"/> describes. <paramref name="afterTimestamp"/> and
+    /// <paramref name="afterId"/>, given together, are those of the last row of the page before, and the page
+    /// starts after that row instead of at <paramref name="offset"/>.
     /// </summary>
-    /// <param name="from">Inclusive start of the time window, or <c>null</c> for no lower bound.</param>
-    /// <param name="to">Inclusive end of the time window, or <c>null</c> for no upper bound.</param>
-    /// <param name="device">Optional device identifier filter.</param>
-    /// <param name="source">Optional data source filter.</param>
-    /// <param name="limit">Maximum number of records to return (default 100).</param>
-    /// <param name="offset">Number of records to skip for pagination (default 0).</param>
-    /// <param name="descending">When <c>true</c>, results are ordered newest-first (default).</param>
     Task<IEnumerable<CarbIntake>> GetAsync(
         DateTime? from,
         DateTime? to,
@@ -47,9 +42,10 @@ public interface ICarbIntakeRepository
         int limit, int offset, bool descending, CancellationToken ct)
         => GetAsync(from, to, device, source, limit, offset, descending, null, null, ct);
 
-    /// <summary>Delete <see cref="CarbIntake"/> records matching the given data source and sync identifier.</summary>
-    /// <param name="dataSource">The external data source name.</param>
-    /// <param name="syncIdentifier">The external sync identifier (e.g., UUID from the uploading system).</param>
+    /// <summary>
+    /// Delete <see cref="CarbIntake"/> records matching the given data source and sync identifier (the uploading
+    /// system's own, such as a UUID).
+    /// </summary>
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 
@@ -69,8 +65,10 @@ public interface ICarbIntakeRepository
     /// <param name="ct">Cancels the read.</param>
     Task<DateTime?> GetLatestTimestampAsync(string? source, DateTime notAfter, CancellationToken ct = default);
 
-    /// <summary>Retrieve all <see cref="CarbIntake"/> records sharing the same correlation identifier.</summary>
-    /// <param name="correlationId">Correlation ID linking a carb entry to its associated bolus or meal.</param>
+    /// <summary>
+    /// Retrieve all <see cref="CarbIntake"/> records sharing the same correlation identifier, which links a carb
+    /// entry to its bolus or meal.
+    /// </summary>
     Task<IEnumerable<CarbIntake>> GetByCorrelationIdAsync(
         Guid correlationId,
         CancellationToken ct = default
@@ -166,6 +164,16 @@ public interface ICarbIntakeRepository
     /// intakes under <paramref name="scope"/>, when <see cref="DeleteWrittenAsync"/> ran system-attributed.
     /// </summary>
     Task RecordRemovalAsync(int count, string scope, CancellationToken ct = default);
+
+    /// <summary>
+    /// Stores <paramref name="held"/>, a food log's intake under its held key
+    /// (<see cref="Nocturne.Core.Constants.FoodLogCarbs.Held"/>), in place of the served one
+    /// <paramref name="servedId"/>, in one transaction: the served row is deleted as the system, and its food lines
+    /// and the food entries matched to it go to the held one. A held intake a person deleted before does not refuse
+    /// it, since the log is live.
+    /// </summary>
+    /// <returns>The held intake, or null with nothing written when the served one is not live any more: deleted, or held by another edit.</returns>
+    Task<CarbIntake?> HoldFoodLogAsync(Guid servedId, CarbIntake held, WriteOrigin origin, CancellationToken ct = default);
 }
 
 /// <summary>

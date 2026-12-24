@@ -16,6 +16,17 @@ public class UnknownTempBasalsTests
         Assert.Equal(minutes, unknown.MinutesOf(Temp("loop", minutesIn: 0, duration: 50)), 9);
     }
 
+    /// <summary>AAPS cuts <c>duration</c> to whole minutes beside the exact length.</summary>
+    [Fact]
+    public void ATempRunsForItsExactLength()
+    {
+        var temp = Temp("loop", minutesIn: 0, duration: 0);
+        temp.DurationInMilliseconds = 45_000;
+
+        Assert.Equal(0.75, new UnknownTempBasals([]).MinutesOf(temp), 9);
+        Assert.Equal(0.5, new UnknownTempBasals([]).MinutesOf(Temp("loop", minutesIn: 0, duration: 0.5)), 9);
+    }
+
     private static Treatment Temp(string device, int minutesIn, double duration) => new()
     {
         Mills = Start + minutesIn * 60_000L,

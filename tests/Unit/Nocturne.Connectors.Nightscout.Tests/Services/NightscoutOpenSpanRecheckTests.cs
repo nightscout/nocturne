@@ -184,6 +184,27 @@ public class NightscoutOpenSpanRecheckTests
         harness.Deleted.Should().BeEmpty();
     }
 
+    /// <summary>AAPS gives a target it has not ended a duration no date can hold.</summary>
+    [Fact]
+    public async Task A_target_with_a_duration_past_every_date_is_still_open()
+    {
+        var harness = new Harness("15.0.8");
+        harness.Upstream.Add(Override1, Now.AddHours(-2), t =>
+        {
+            t["eventType"] = "Temporary Target";
+            t["duration"] = 153722867280912;
+        });
+        harness.Open.Add(new StoredTreatmentKey(Override1, Now.AddHours(-2).UtcDateTime, Running: true));
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+        harness.Clock.Advance(TimeSpan.FromMinutes(61));
+        await harness.SyncAsync();
+
+        harness.Upstream.IdReads.Should().HaveCount(2, "a target that runs now is read again after an hour");
+        harness.Published.Should().BeEmpty();
+        harness.Deleted.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task An_override_the_source_marked_invalid_is_deleted_not_published()
     {

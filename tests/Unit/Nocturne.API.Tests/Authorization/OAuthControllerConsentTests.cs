@@ -122,7 +122,7 @@ public class OAuthControllerConsentTests
 
         var badRequest = result.Should().BeOfType<BadRequestObjectResult>().Subject;
         badRequest.Value.Should().BeOfType<OAuthError>()
-            .Which.Error.Should().Be("invalid_request");
+            .Which.Error.Should().Be(OAuthErrorCode.InvalidRequest);
     }
 
     [Fact]
@@ -193,7 +193,7 @@ public class OAuthControllerConsentTests
 
         result.Should().BeOfType<BadRequestObjectResult>()
             .Which.Value.Should().BeOfType<OAuthError>()
-            .Which.Error.Should().Be("invalid_scope");
+            .Which.Error.Should().Be(OAuthErrorCode.InvalidScope);
         _tokenService.Verify(
             s => s.GenerateAuthorizationCodeAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IEnumerable<string>>(),

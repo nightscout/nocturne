@@ -74,9 +74,12 @@ public class InsulinActionTimesTests
     [Fact]
     public void RecordsOutsideTheRange_AndBolusesWithNoInsulin_AreNotCounted()
     {
-        var action = Of(boluses: [Bolus(-1, null), Bolus(48, null), Bolus(1, null, units: 0), Bolus(2, null)]);
+        var action = Of(
+            boluses: [Bolus(-1, null), Bolus(48, null), Bolus(1, null, units: 0), Bolus(2, null)],
+            tempBasals: [(From - Hour, null), (To, null), (From + 2 * Hour, null)]);
 
         action.SettingsDiaBoluses.Should().Be(1);
+        action.SettingsDiaTempBasals.Should().Be(1);
     }
 
     [Fact]

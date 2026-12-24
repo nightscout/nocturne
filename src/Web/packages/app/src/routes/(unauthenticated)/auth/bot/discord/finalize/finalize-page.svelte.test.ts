@@ -16,10 +16,20 @@ vi.mock("$app/navigation", async (importOriginal) => ({
   goto,
 }));
 
+const live = $state({ error: undefined as unknown });
+const refresh = vi.fn(async () => {
+  live.error = undefined;
+});
+const claim_query = <T>(read: () => T) =>
+  remoteQuery(() => (live.error === undefined ? read() : undefined), {
+    error: () => live.error,
+    refresh: () => refresh(),
+  });
+
 vi.mock("./finalize.remote", () => ({
-  getDiscordLinkClaim: () => remoteQuery(() => ({ discordUsername: "linked-account" })),
+  getDiscordLinkClaim: () => claim_query(() => ({ discordUsername: "linked-account" })),
   confirmDiscordLink: confirm_discord_link,
-  getRelayDiscordClaim: () => remoteQuery(() => relay_claim.current),
+  getRelayDiscordClaim: () => claim_query(() => relay_claim.current),
   confirmRelayDiscordLink: confirm_relay_link,
 }));
 
@@ -33,6 +43,42 @@ describe("finalizing a Discord link", () => {
       "http://localhost/auth/bot/discord/finalize?claim=signed-claim"
     ) as typeof page.url;
     confirm_discord_link.mockReset();
+    live.error = undefined;
+  });
+
+  it.each([
+    ["the API is down", "", { status: 503, body: { message: "Service Unavailable" } }],
+    ["the network drops", "", new TypeError("Failed to fetch")],
+    ["the API is down for a relayed claim", "&state=signed", { status: 502, body: {} }],
+  ])("offers the same link again when %s", async (_name, state, failure) => {
+    page.url = new URL(
+      `http://localhost/auth/bot/discord/finalize?claim=signed-claim${state}`
+    ) as typeof page.url;
+    relay_claim.current = { purpose: "link", discordUsername: "linked-account" };
+    live.error = failure;
+    await render(FinalizePage);
+
+    await expect
+      .element(
+        browser_page.getByText("Nocturne could not check the link. Wait a minute and try again.")
+      )
+      .toBeVisible();
+    expect(
+      browser_page.getByText("This link has expired", { exact: false }).elements()
+    ).toHaveLength(0);
+    await browser_page.getByRole("button", { name: "Try again" }).click();
+
+    await expect.element(browser_page.getByRole("button", { name: "Link account" })).toBeVisible();
+  });
+
+  it("says the link has expired when the claim is refused", async () => {
+    live.error = { status: 403, body: { message: "Forbidden" } };
+    await render(FinalizePage);
+
+    await expect
+      .element(browser_page.getByText("This link has expired", { exact: false }))
+      .toBeVisible();
+    expect(browser_page.getByRole("button", { name: "Try again" }).elements()).toHaveLength(0);
   });
 
   it.each([

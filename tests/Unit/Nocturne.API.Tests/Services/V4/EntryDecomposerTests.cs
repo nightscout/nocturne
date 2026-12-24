@@ -2,6 +2,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Audit;
@@ -31,9 +32,9 @@ public class EntryDecomposerTests : IDisposable
         _context.TenantId = Guid.Parse("00000000-0000-0000-0000-000000000001");
         var mockDedup = new Mock<IDuplicateLinker>();
         var ctxFactory = new TestNocturneDbContextFactory(_context);
-        var sgRepo = new SensorGlucoseRepository(ctxFactory, mockDedup.Object, new TestAuditActor(), NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
-        var mgRepo = new MeterGlucoseRepository(ctxFactory, new TestAuditActor(), NullLogger<MeterGlucoseRepository>.Instance);
-        var calRepo = new CalibrationRepository(ctxFactory, new TestAuditActor(), NullLogger<CalibrationRepository>.Instance);
+        var sgRepo = new SensorGlucoseRepository(ctxFactory, mockDedup.Object, new AuditContext(), NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
+        var mgRepo = new MeterGlucoseRepository(ctxFactory, new AuditContext(), NullLogger<MeterGlucoseRepository>.Instance);
+        var calRepo = new CalibrationRepository(ctxFactory, new AuditContext(), NullLogger<CalibrationRepository>.Instance);
 
         var mockConfigProvider = new Mock<IGlucoseProcessingConfigProvider>();
         mockConfigProvider.Setup(x => x.GetSourceDefaultsAsync(It.IsAny<CancellationToken>()))

@@ -9,17 +9,25 @@
     /** What the store holds. */
     held?: Entry[];
     failed?: boolean;
+    refused?: boolean;
     /** How many minutes ago the gap of a failed read ended; without it, the gap has no end. */
     gapEndedMinutesAgo?: number;
     onstore?: (store: RealtimeStore) => void;
   }
 
-  let { entries, held = [], failed = false, gapEndedMinutesAgo, onstore }: Props = $props();
+  let {
+    entries,
+    held = [],
+    failed = false,
+    refused = false,
+    gapEndedMinutesAgo,
+    onstore,
+  }: Props = $props();
 
   // The card reads the store from context.
   const store = createTestRealtimeStore();
   // svelte-ignore state_referenced_locally
-  setListRead(store, "glucose", failed ? "failed" : "loaded", {
+  setListRead(store, "glucose", refused ? "refused" : failed ? "failed" : "loaded", {
     fromMs: 0,
     toMs: gapEndedMinutesAgo === undefined ? Infinity : Date.now() - gapEndedMinutesAgo * 60_000,
   });
