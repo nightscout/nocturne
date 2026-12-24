@@ -49,10 +49,10 @@ import { reviewSuggestions } from "#lib/api/generated/compressionLows.generated.
 import CompressionLowsPage from "./+page.svelte";
 
 const detailLoaded = () => page.getByText("Recovery (min)");
-const acceptButton = () => page.getByRole("button", { name: "Accept" });
+const acceptButton = () => page.getByRole("button", { name: "Accept", exact: true });
 const dismissButton = () => page.getByRole("button", { name: "Dismiss" });
 const deleteButton = () => page.getByRole("button", { name: "Delete" });
-const acceptEffect = () => page.getByText(/statistics do not use the readings in its period/);
+const acceptEffect = () => page.getByText(/statistics do not use the readings/);
 
 describe("compression-lows page", () => {
   beforeEach(() => {
