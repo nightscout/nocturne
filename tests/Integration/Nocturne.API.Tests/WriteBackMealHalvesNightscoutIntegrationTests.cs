@@ -498,14 +498,15 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
                 WriteOrigin.Backfill);
         }
 
-        var extra = await CreateV4Async(Carbs, CarbsOf(5, group));
+        JsonObject Extra(Guid of) => And(CarbsOf(5, of), d => d["timestamp"] = Iso(_at.AddMinutes(5)));
+        var extra = await CreateV4Async(Carbs, Extra(group));
         (await TreatmentsUpstreamAsync()).Select(DoseOf).Should().BeEquivalentTo([(0d, 25d), (0d, 5d)]);
         var sent = Sent.Count();
 
         if (then == "deleted")
             await DeleteAsync($"/api/v4/{Carbs}/{extra}");
         else
-            await V4Async(HttpMethod.Put, $"{Carbs}/{extra}", CarbsOf(5, Guid.CreateVersion7()));
+            await V4Async(HttpMethod.Put, $"{Carbs}/{extra}", Extra(Guid.CreateVersion7()));
 
         (await TreatmentsUpstreamAsync()).Select(DoseOf).Should().BeEquivalentTo(
             then == "deleted" ? new[] { (0d, 25d) } : [(0d, 25d), (0d, 5d)]);

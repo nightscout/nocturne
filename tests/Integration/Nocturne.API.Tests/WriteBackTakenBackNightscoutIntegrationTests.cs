@@ -1,6 +1,8 @@
+using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -36,7 +38,17 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         _ => SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(document.DeepClone())),
     };
 
-    private async Task<Guid> GroupOfTheBolusAsync() => Guid.Parse((string)(await OneV4Async(Boluses))["correlationId"]!);
+    /// <summary>Adds carbs to the one bolus stored, which an upload of that bolus then leaves alone.</summary>
+    private async Task<string> AddCarbsAsAnotherPersonAsync(double grams)
+    {
+        var group = Guid.Parse((string)(await OneV4Async(Boluses))["correlationId"]!);
+        await using var connection = await OpenPostgresAsync();
+        var (_, token) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(connection, Fixture.TenantId, "Another Person");
+        using var person = AuthTestHelpers.CreateAuthenticatedSubjectClient(Fixture, token);
+        using var response = await person.PostAsJsonAsync($"/api/v4/{Carbs}", CarbsOf(grams, group));
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+        return (string)JsonNode.Parse(await response.Content.ReadAsStringAsync())!["id"]!;
+    }
 
     private Task ReportFromPumpAsync(double insulin) => WithTenantScopeAsync(services =>
         services.GetRequiredService<IBolusRepository>().CreateAsync(
@@ -70,7 +82,7 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
     public async Task CarbsThatStayWhenTheirBolusIsTakenBack_AreHeldOnce_BeforeAndAfterAnEdit(string over)
     {
         await UploadAsync("v1 POST", Uploaded(2));
-        var carbs = await CreateV4Async(Carbs, CarbsOf(30, await GroupOfTheBolusAsync()));
+        var carbs = await AddCarbsAsAnotherPersonAsync(30);
         (await HeldAsync()).Should().Equal((2, 30));
 
         await UploadAsync(over, Uploaded(2, isValid: false));
@@ -98,14 +110,14 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         _upstream.Writes.Should().HaveCount(writes);
         await SyncAsync();
         (await HeldAsync()).Should().Equal((2, 0));
-        DoseOf(await OneServedAsync()).Should().Be((2, 0));
+        (await StoredAsync(Treatments)).Sum(d => DoseOf(d).Insulin).Should().Be(2);
     }
 
     [Fact]
     public async Task CarbsThatStay_BesideABolusAPumpStillReports_AreHeldOnce_BeforeAndAfterAnEdit()
     {
         await UploadAsync("v1 POST", Uploaded(2));
-        var carbs = await CreateV4Async(Carbs, CarbsOf(30, await GroupOfTheBolusAsync()));
+        var carbs = await AddCarbsAsAnotherPersonAsync(30);
         await ReportFromPumpAsync(2);
         (await HeldAsync()).Should().Equal((2, 30));
 
@@ -168,7 +180,7 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         await WriteUpstreamAsync(Treatments, Uploaded(2));
         await SyncAsync();
         var pulled = await OneServedAsync();
-        var carbs = await CreateV4Async(Carbs, CarbsOf(30, await GroupOfTheBolusAsync()));
+        var carbs = await AddCarbsAsAnotherPersonAsync(30);
         (await HeldAsync()).Should().Equal((2, 30));
         pulled["isValid"] = false;
 
@@ -183,7 +195,7 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
     public async Task ABolusTakenBackInNightscout_SendsNothingWhenItIsPulled()
     {
         await UploadAsync("v1 POST", Uploaded(2));
-        await CreateV4Async(Carbs, CarbsOf(30, await GroupOfTheBolusAsync()));
+        await AddCarbsAsAnotherPersonAsync(30);
         var held = And(await TreatmentUpstreamAsync(), d => d["isValid"] = false);
         var writes = _upstream.Writes.Count;
 
