@@ -545,7 +545,8 @@ public class TidepoolConnectorServiceTests
         .Skip(handler.DataQueries.FindLastIndex(query => query.Contains("type=cbg", StringComparison.Ordinal)))
         .Select(query => KeyValuePair.Create(
             query.Contains("type=bolus", StringComparison.Ordinal) ? "bolus"
-                : query.Contains("type=food", StringComparison.Ordinal) ? "food" : "glucose",
+                : query.Contains("type=food", StringComparison.Ordinal) ? "food"
+                : query.Contains("type=smbg", StringComparison.Ordinal) ? "meter" : "glucose",
             query.Split('&').Single(part => part.StartsWith("startDate=", StringComparison.Ordinal))));
 
     private static InMemoryConnectorStateStore LookedBack(DateTime at) => new()
@@ -554,6 +555,7 @@ public class TidepoolConnectorServiceTests
         {
             [TidepoolConstants.LookBackReadStamp(SyncDataType.Boluses)] = at,
             [TidepoolConstants.LookBackReadStamp(SyncDataType.CarbIntake)] = at,
+            [TidepoolConstants.LookBackReadStamp(SyncDataType.Glucose)] = Noon,
         },
     };
 
@@ -621,23 +623,31 @@ public class TidepoolConnectorServiceTests
     }
 
     /// <summary>
-    /// A pump uploaded late holds doses older than the newest stored one, below every resume point. A run
-    /// reads the look-back for them once per interval, after the new doses.
+    /// A pump uploaded late holds doses and finger-stick readings older than the newest stored ones, below
+    /// every resume point. A run reads the look-back for them once per interval, after the new doses.
     /// </summary>
     [Fact]
-    public async Task ScheduledSyncs_ReadTheTreatmentsOfTheLookBackOncePerInterval()
+    public async Task ScheduledSyncs_ReadTheLookBackOncePerInterval()
     {
         var clock = new FakeTimeProvider(Noon);
-        var handler = new TidepoolFakeHandler { BolusJson = """[{"id":"late","time":"2026-02-20T08:00:00.000Z","normal":4.5}]""" };
+        var handler = new TidepoolFakeHandler
+        {
+            BolusJson = """[{"id":"late","time":"2026-02-20T08:00:00.000Z","normal":4.5}]""",
+            MeterJson = """[{"id":"stick","type":"smbg","time":"2026-02-20T08:00:00.000Z","units":"mg/dL","value":151}]""",
+        };
         var fixture = new ServiceFixture(handler, withPublisher: true, clock: clock);
         foreach (var type in new[] { SyncDataType.Glucose, SyncDataType.Boluses, SyncDataType.CarbIntake })
             fixture.Newest[type] = Noon.AddMinutes(-2);
-        Dictionary<string, string> Both(DateTime start) => new() { ["bolus"] = StartOf(start), ["food"] = StartOf(start) };
+        Dictionary<string, string> All(DateTime start) =>
+            new() { ["bolus"] = StartOf(start), ["food"] = StartOf(start), ["meter"] = StartOf(start) };
 
         await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
         StartsOf(handler).Values.Should().OnlyContain(start => start == StartOf(Noon.AddMinutes(-7)));
-        LookBackOf(handler).Should().BeEquivalentTo(Both(Noon.AddDays(-30)));
+        LookBackOf(handler).Should().BeEquivalentTo(All(Noon.AddDays(-30)));
         fixture.PublishedBoluses[^1].LegacyId.Should().Be("tidepool_late");
+        fixture.PublishedGlucose.Should().ContainSingle().Which.Should()
+            .Match<SensorGlucose>(reading => reading.LegacyId == "tidepool_stick" && reading.Mgdl == 151);
+        handler.DataQueries[^1].Should().Contain("type=smbg&").And.Contain("endDate=2026-03-01T11:53:00.0000000Z");
 
         clock.Advance(TidepoolConstants.LookBackInterval - TimeSpan.FromMinutes(1));
         await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
@@ -645,7 +655,7 @@ public class TidepoolConnectorServiceTests
 
         clock.Advance(TimeSpan.FromMinutes(1));
         await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
-        LookBackOf(handler).Should().BeEquivalentTo(Both(Noon.AddDays(-30) + TidepoolConstants.LookBackInterval));
+        LookBackOf(handler).Should().BeEquivalentTo(All(Noon.AddDays(-30) + TidepoolConstants.LookBackInterval));
     }
 
     /// <summary>
@@ -676,6 +686,58 @@ public class TidepoolConnectorServiceTests
         clock.Advance(TimeSpan.FromMinutes(1));
         await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
         LookBackOf(handler).Should().HaveCount(2);
+    }
+
+    /// <summary>
+    /// The look-back of finger-stick readings is tried again only after its retry interval, and counts as
+    /// read once its readings are saved.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AMeterLookBackThatFails_WaitsForItsRetry(bool fetchFails)
+    {
+        var clock = new FakeTimeProvider(Noon);
+        var failing = true;
+        var handler = new TidepoolFakeHandler
+        {
+            MeterJson = """[{"id":"stick","type":"smbg","time":"2026-02-20T08:00:00.000Z","units":"mg/dL","value":151}]""",
+            Refuses = query => failing && fetchFails && query.Contains("type=smbg", StringComparison.Ordinal),
+        };
+        var state = LookedBack(Noon);
+        state.Resume.Remove(TidepoolConstants.LookBackReadStamp(SyncDataType.Glucose));
+        var fixture = new ServiceFixture(handler, withPublisher: true, clock: clock, state: state) { GlucoseLands = () => !failing };
+        foreach (var type in new[] { SyncDataType.Glucose, SyncDataType.Boluses, SyncDataType.CarbIntake })
+            fixture.Newest[type] = Noon.AddMinutes(-2);
+
+        (await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None)).Success.Should().BeFalse();
+        LookBackOf(handler).Keys.Should().Equal("meter");
+
+        failing = false;
+        clock.Advance(TidepoolConstants.LookBackRetryInterval - TimeSpan.FromMinutes(1));
+        await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
+        LookBackOf(handler).Should().BeEmpty();
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
+        LookBackOf(handler).Keys.Should().Equal("meter");
+
+        clock.Advance(TidepoolConstants.LookBackRetryInterval);
+        await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
+        LookBackOf(handler).Should().BeEmpty("the readings are saved");
+    }
+
+    /// <summary>With glucose switched off, no reading is asked for.</summary>
+    [Fact]
+    public async Task WithGlucoseOff_NoFingerStickIsRead()
+    {
+        var handler = new TidepoolFakeHandler();
+        var fixture = new ServiceFixture(handler, withPublisher: true, clock: new FakeTimeProvider(Noon));
+        fixture.Config.SyncGlucose = false;
+
+        await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
+
+        handler.DataQueries.Should().NotBeEmpty().And.NotContain(query => query.Contains("bg", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -735,7 +797,7 @@ public class TidepoolConnectorServiceTests
 
     /// <summary>
     /// The look-back of a type counts as read once its records are saved. The failure of a type leaves the
-    /// record of the other as it is, and one of glucose, which has no look-back, touches neither.
+    /// record of the other as it is, and one of glucose touches neither.
     /// </summary>
     [Theory]
     [InlineData(LookBackFault.None, true, true)]
@@ -818,6 +880,7 @@ public class TidepoolConnectorServiceTests
         await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
 
         handler.DataQueries.Take(3).Should().OnlyContain(query => !query.Contains("endDate="));
+        LookBackOf(handler).Keys.Should().BeEquivalentTo("bolus", "food");
         handler.DataQueries.Skip(3).Should().HaveCount(2)
             .And.OnlyContain(query => query.Contains("endDate=2026-03-01T10:55:00.0000000Z"));
     }
@@ -829,6 +892,8 @@ public class TidepoolConnectorServiceTests
         var state = new InMemoryConnectorStateStore();
         var handler = new TidepoolFakeHandler();
         var fixture = new ServiceFixture(handler, withPublisher: true, clock: new FakeTimeProvider(Noon), state: state);
+        foreach (var type in new[] { SyncDataType.Glucose, SyncDataType.Boluses, SyncDataType.CarbIntake })
+            fixture.Newest[type] = Noon.AddMinutes(-2);
 
         await fixture.Service.SyncDataAsync(
             new SyncRequest { From = Noon.AddDays(-2), To = Noon }, fixture.Config, CancellationToken.None);
@@ -836,6 +901,47 @@ public class TidepoolConnectorServiceTests
         StartsOf(handler).Values.Should().OnlyContain(start => start == StartOf(Noon.AddDays(-2)));
         state.Resume.Should().BeEmpty();
         LookBackOf(handler).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A sync a person starts later than the newest stored records moves the resume points past what lies
+    /// between, so it reads that too. The treatments are read in one window, which keeps meals with their doses.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASyncFromALaterTime_AlsoReadsWhatIsMissingBeforeIt(bool withEnd)
+    {
+        var handler = new TidepoolFakeHandler();
+        var fixture = new ServiceFixture(handler, withPublisher: true, clock: new FakeTimeProvider(Noon));
+        fixture.Newest[SyncDataType.Glucose] = Noon.AddHours(-6);
+        fixture.Newest[SyncDataType.Boluses] = Noon.AddDays(-60);
+        fixture.Newest[SyncDataType.CarbIntake] = Noon.AddHours(-3);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { From = Noon.AddHours(-1), To = withEnd ? Noon : null }, fixture.Config, CancellationToken.None);
+
+        StartsOf(handler).Should().BeEquivalentTo(new Dictionary<string, string>
+        {
+            ["glucose"] = StartOf(Noon.AddHours(-6).AddMinutes(-5)),
+            ["bolus"] = StartOf(Noon.AddDays(-60).AddMinutes(-5)),
+            ["food"] = StartOf(Noon.AddDays(-60).AddMinutes(-5)),
+        });
+    }
+
+    /// <summary>An account that never logs food is not read from the first-sync start by every range.</summary>
+    [Fact]
+    public async Task ASyncFromALaterTime_ReadsATypeWithNothingStoredFromItsLastLookBack()
+    {
+        var handler = new TidepoolFakeHandler();
+        var fixture = new ServiceFixture(
+            handler, withPublisher: true, clock: new FakeTimeProvider(Noon), state: LookedBack(Noon.AddHours(-2)));
+        fixture.Newest[SyncDataType.Glucose] = fixture.Newest[SyncDataType.Boluses] = Noon.AddMinutes(-2);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { From = Noon.AddHours(-1), To = Noon }, fixture.Config, CancellationToken.None);
+
+        StartsOf(handler)["food"].Should().Be(StartOf(Noon.AddHours(-2).AddMinutes(-5)));
     }
 
     /// <summary>Tidepool serves its whole history to a query with no start date.</summary>
@@ -861,6 +967,7 @@ public class TidepoolConnectorServiceTests
         internal TidepoolConnectorConfiguration Config { get; }
         internal List<Bolus> PublishedBoluses { get; } = [];
         internal List<CarbIntake> PublishedCarbIntakes { get; } = [];
+        internal List<SensorGlucose> PublishedGlucose { get; } = [];
 
         /// <summary>The newest stored record of each type.</summary>
         internal Dictionary<SyncDataType, DateTime> Newest { get; } = [];
@@ -869,6 +976,7 @@ public class TidepoolConnectorServiceTests
         internal Mock<ITreatmentPublisher> Treatments { get; } = new();
         internal bool BolusesLand { get; init; } = true;
         internal bool CarbsLand { get; init; } = true;
+        internal Func<bool> GlucoseLands { get; init; } = () => true;
 
         internal ServiceFixture(
             TidepoolFakeHandler handler,
@@ -921,6 +1029,13 @@ public class TidepoolConnectorServiceTests
                     .ReturnsAsync((SyncDataType type, string _, DateTime _, CancellationToken _) =>
                         Newest.TryGetValue(type, out var at) ? at : null);
                 Glucose
+                    .Setup(p => p.PublishSensorGlucoseAsync(
+                        It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<string>(),
+                        It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                    .Callback<IEnumerable<SensorGlucose>, string, WriteOrigin, CancellationToken>(
+                        (batch, _, _, _) => PublishedGlucose.AddRange(batch))
+                    .ReturnsAsync(() => GlucoseLands());
+                Glucose
                     .Setup(p => p.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                     .ReturnsAsync(() => Newest.TryGetValue(SyncDataType.Glucose, out var at) ? at : null);
 
@@ -972,6 +1087,9 @@ public class TidepoolConnectorServiceTests
         internal string BolusJson { get; init; } = "[]";
         internal string FoodJson { get; init; } = "[]";
 
+        /// <summary>What a query for finger-stick readings alone is answered.</summary>
+        internal string MeterJson { get; init; } = "[]";
+
         internal int DataCalls { get; private set; }
 
         internal List<string> DataQueries { get; } = [];
@@ -1014,7 +1132,8 @@ public class TidepoolConnectorServiceTests
                 if (isFood)
                     return Task.FromResult(Json(FoodJson));
 
-                return Task.FromResult(Json(BgJson));
+                return Task.FromResult(Json(
+                    query.Contains("type=smbg&", StringComparison.Ordinal) ? MeterJson : BgJson));
             }
 
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
