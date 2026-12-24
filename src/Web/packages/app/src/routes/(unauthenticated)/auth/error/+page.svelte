@@ -37,9 +37,15 @@
       case AuthErrorCode.InvalidIssuer:
       case AuthErrorCode.InvalidIdToken:
       case AuthErrorCode.InvalidNonce:
+      case AuthErrorCode.UnauthorizedClient:
+      case AuthErrorCode.UnsupportedResponseType:
+      case AuthErrorCode.InvalidScope:
         return AuthErrorCode.TokenExchangeFailed;
       case AuthErrorCode.LinkFailed:
       case AuthErrorCode.SubjectNotFound:
+      case AuthErrorCode.InvalidRequest:
+      case AuthErrorCode.ServerError:
+      case AuthErrorCode.TemporarilyUnavailable:
         return AuthErrorCode.CallbackFailed;
       default:
         return code;
@@ -54,12 +60,6 @@
       [AuthErrorCode.InvalidState]: "Session expired",
       [AuthErrorCode.IdentityAlreadyLinked]: "Account already linked",
       [AuthErrorCode.AccessDenied]: "Access denied",
-      [AuthErrorCode.InvalidRequest]: "Invalid request",
-      [AuthErrorCode.UnauthorizedClient]: "Authorization error",
-      [AuthErrorCode.UnsupportedResponseType]: "Configuration error",
-      [AuthErrorCode.InvalidScope]: "Permission error",
-      [AuthErrorCode.ServerError]: "Server error",
-      [AuthErrorCode.TemporarilyUnavailable]: "Service unavailable",
       [AuthErrorCode.CallbackFailed]: "Authentication failed",
       [AuthErrorCode.ProviderError]: "Provider error",
       [AuthErrorCode.InvalidProvider]: "Provider not available",
@@ -83,16 +83,11 @@
       [AuthErrorCode.IdentityAlreadyLinked]:
         "This provider account is linked to another Nocturne user.",
       [AuthErrorCode.AccessDenied]: "The sign-in was not allowed.",
-      [AuthErrorCode.InvalidRequest]: "The sign-in request is not valid.",
-      [AuthErrorCode.UnauthorizedClient]: "The sign-in request is not allowed.",
-      [AuthErrorCode.UnsupportedResponseType]: "The sign-in provider is not configured correctly.",
-      [AuthErrorCode.InvalidScope]: "The sign-in requested a permission that is not valid.",
-      [AuthErrorCode.ServerError]: "The server could not finish the sign-in.",
-      [AuthErrorCode.TemporarilyUnavailable]: "The sign-in service is not available now.",
       [AuthErrorCode.CallbackFailed]: "The sign-in did not finish.",
       [AuthErrorCode.ProviderError]: "The sign-in provider returned an error.",
       [AuthErrorCode.InvalidProvider]: "This sign-in provider is not available here.",
-      [AuthErrorCode.TokenExchangeFailed]: "The setup of this sign-in provider is not correct.",
+      [AuthErrorCode.TokenExchangeFailed]:
+        "The setup of this sign-in provider is possibly not correct.",
       [AuthErrorCode.RecoverySessionRequired]: "The recovery session has ended.",
       [AuthErrorCode.RelayConsentDeclined]:
         "The sign-in through Nocturne Relay was stopped on the consent page.",
@@ -111,13 +106,11 @@
   /** Get a user-friendly suggestion based on error code */
   function getSuggestion(code: WordedCode | undefined): string {
     const suggestions: Partial<Record<WordedCode, string>> = {
-      [AuthErrorCode.InvalidState]: "Start again, and finish at the provider without a long wait.",
+      [AuthErrorCode.InvalidState]: "Start again. Finish at the provider without a long wait.",
       [AuthErrorCode.IdentityAlreadyLinked]:
         "This provider account is already linked to another Nocturne user. If this is your account, sign in with that provider directly.",
       [AuthErrorCode.AccessDenied]:
         "If you do not have permission to access this resource, contact your administrator.",
-      [AuthErrorCode.InvalidRequest]:
-        "There was a problem with the authentication request. Try again.",
       [AuthErrorCode.CallbackFailed]:
         "Try again. If the problem continues, contact your administrator.",
       [AuthErrorCode.ProviderError]:
@@ -125,7 +118,7 @@
       [AuthErrorCode.InvalidProvider]:
         "Use a different sign-in method, or contact your administrator.",
       [AuthErrorCode.TokenExchangeFailed]:
-        "Tell your administrator, and give them the error code below.",
+        "Try again. If the problem continues, tell your administrator the error code below.",
       [AuthErrorCode.RelayConsentDeclined]:
         "You stopped the sign-in on the Nocturne Relay consent page. To sign in through Nocturne Relay, try again and accept. You can also sign in with a passkey.",
       [AuthErrorCode.RelayNotLinked]:

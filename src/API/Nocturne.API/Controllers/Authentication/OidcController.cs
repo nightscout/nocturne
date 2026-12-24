@@ -494,7 +494,7 @@ public class OidcController : ControllerBase
         }
 
         // An ended session's access token still reads as signed in to the login page, which would
-        // send the person straight back to settings, so it is told to sign in again instead.
+        // send the person straight back to settings, so it gets the error page instead.
         if (await HttpContext.IsCallerSubjectInactiveAsync(HttpContext.RequestAborted))
         {
             ClearLinkStateCookie();
