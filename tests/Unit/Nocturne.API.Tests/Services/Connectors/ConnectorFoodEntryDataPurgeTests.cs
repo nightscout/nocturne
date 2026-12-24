@@ -5,7 +5,6 @@ using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Demo;
-using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
@@ -15,8 +14,6 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Identity;
-using Nocturne.Core.Contracts.Notifications;
-using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -47,8 +44,7 @@ public sealed class ConnectorFoodEntryDataPurgeTests : IDisposable
     private readonly NocturneDbContext _context;
     private readonly ConnectorFoodEntryRepository _entries;
     private readonly ConnectorConfigurationRepository _configurations;
-    private readonly Mock<IInAppNotificationRepository> _notifications = new();
-    private readonly Mock<IInAppNotificationService> _notificationService = new();
+    private readonly Mock<IMealMatchingService> _matching = new();
 
     public ConnectorFoodEntryDataPurgeTests()
     {
@@ -57,7 +53,6 @@ public sealed class ConnectorFoodEntryDataPurgeTests : IDisposable
         _context = _db.CreateContext(TenantId);
         _entries = new(_context.AsFactory(), NullLogger<ConnectorFoodEntryRepository>.Instance, _clock);
         _configurations = new(_context.AsFactory(), time: _clock);
-        _notifications.Setup(n => n.GetActiveAsync("owner", It.IsAny<CancellationToken>())).ReturnsAsync([]);
         foreach (var connector in new[] { "MyFitnessPal", "Glooko" })
             _context.ConnectorConfigurations.Add(new ConnectorConfigurationEntity
             {
@@ -78,10 +73,7 @@ public sealed class ConnectorFoodEntryDataPurgeTests : IDisposable
 
     private DataSourceService Service()
     {
-        var matching = new MealMatchingService(
-            _entries, Mock.Of<ICarbIntakeRepository>(), _notificationService.Object, _notifications.Object,
-            Mock.Of<IMyFitnessPalMatchingSettingsService>(), NullLogger<MealMatchingService>.Instance);
-        var foodEntries = new ConnectorFoodEntryService(_entries, matching, _clock, NullLogger<ConnectorFoodEntryService>.Instance);
+        var foodEntries = new ConnectorFoodEntryService(_entries, _matching.Object, _clock, NullLogger<ConnectorFoodEntryService>.Instance);
         var owners = new Mock<ITenantOwnerResolver>();
         owners.Setup(o => o.GetOwnerSubjectIdAsync(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync("owner");
         var tenant = SettableTenantAccessor.Resolved(TenantId);
@@ -367,20 +359,16 @@ public sealed class ConnectorFoodEntryDataPurgeTests : IDisposable
     }
 
     [Fact]
-    public async Task The_suggestions_of_the_deleted_entries_are_withdrawn_and_no_others()
+    public async Task The_suggestions_of_the_entries_that_waited_for_a_match_are_withdrawn()
     {
         var pending = await ImportAsync(Rice("a"));
-        InAppNotification Suggestion(string sourceId, InAppNotificationType type = InAppNotificationType.MealMatchingSuggestedMatch) =>
-            new() { Id = Guid.NewGuid(), UserId = "owner", Type = type.ToWireString(), SourceId = sourceId };
-        _notifications.Setup(n => n.GetActiveAsync("owner", It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Suggestion(pending.Id.ToString()), Suggestion(Guid.NewGuid().ToString())]);
+        await MatchedMealAsync(await ImportAsync(Rice("b")), carbs: 40);
 
-        await DeleteAsync("MyFitnessPal", allowReimport: false, expected: 1);
+        await DeleteAsync("MyFitnessPal", allowReimport: false, expected: 2);
 
-        _notificationService.Verify(n => n.ArchiveBySourceAsync(
-            "owner", InAppNotificationType.MealMatchingSuggestedMatch, pending.Id.ToString(),
-            It.IsAny<NotificationArchiveReason>(), It.IsAny<CancellationToken>()), Times.Once);
-        _notificationService.VerifyNoOtherCalls();
+        _matching.Verify(m => m.WithdrawSuggestionsAsync(
+            "owner", It.Is<IReadOnlyCollection<Guid>>(ids => ids.Single() == pending.Id), It.IsAny<CancellationToken>()), Times.Once);
+        _matching.VerifyNoOtherCalls();
     }
 
     [Fact]
