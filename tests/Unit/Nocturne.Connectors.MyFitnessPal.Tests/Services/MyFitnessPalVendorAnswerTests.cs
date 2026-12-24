@@ -35,7 +35,9 @@ public class MyFitnessPalVendorAnswerTests
         import.Carbs.Should().Be(31.25m, "fiber is part of the total");
         import.Servings.Should().Be(2.5m);
         import.LoggedAt.Should().Be(new DateTimeOffset(2026, 7, 18, 19, 20, 21, TimeSpan.Zero));
+        import.ExternalFoodId.Should().Be("food-1");
         var food = import.Food!;
+        (food.ExternalId, food.Name, food.BrandName).Should().Be(("food-1", "Granola", "Example"));
         (food.Carbs, food.Protein, food.Fat, food.Portion, food.Unit).Should().Be((12.5m, 4m, 6m, 100m, "g"));
     }
 
@@ -50,6 +52,34 @@ public class MyFitnessPalVendorAnswerTests
     }
 
     [Fact]
+    public async Task A_meal_is_named_for_an_account_that_counts_in_kilojoules()
+    {
+        var import = await SyncOneAsync(LoggedFood, """{"unit":"kilojoules","value":1255.2}""");
+
+        import.MealName.Should().Be("Dinner");
+    }
+
+    [Fact]
+    public async Task A_food_logged_in_another_serving_is_stored_with_the_listed_one_its_nutrients_are_for()
+    {
+        var import = await SyncOneAsync(LoggedFood
+            .Replace("\"quantity\": 2.5", "\"quantity\": 0.125")
+            .Replace(
+                """{ "amount": 100, "nutritionMultiplier": 1, "isFraction": false, "unit": "g" }""",
+                """{ "amount": 1, "nutritionMultiplier": 20, "isFraction": false, "unit": "box" }""")
+            .Replace(
+                "\"nutrientSet\"",
+                """
+                "servingSizes": [
+                  { "amount": 1, "nutritionMultiplier": 20, "isFraction": false, "unit": "box" },
+                  { "amount": 1, "nutritionMultiplier": 1, "isFraction": false, "unit": "bowl" }],
+                "nutrientSet"
+                """));
+
+        (import.Food!.Portion, import.Food.Unit, import.Servings).Should().Be((1m, "bowl", 2.5m));
+    }
+
+    [Fact]
     public async Task A_food_logged_without_a_serving_size_is_one_portion()
     {
         var start = LoggedFood.IndexOf("\"servingSize\"", StringComparison.Ordinal);
@@ -58,7 +88,8 @@ public class MyFitnessPalVendorAnswerTests
         (await SyncOneAsync(LoggedFood.Remove(start, end - start))).Food!.Portion.Should().Be(1);
     }
 
-    private static async Task<ConnectorFoodEntryImport> SyncOneAsync(string edge)
+    private static async Task<ConnectorFoodEntryImport> SyncOneAsync(
+        string edge, string mealEnergy = """{"unit":"calories","value":300}""")
     {
         var source = new FakeHttpHandler()
             .On("/oauth2/token", _ => FakeHttpHandler.Json(
@@ -72,8 +103,8 @@ public class MyFitnessPalVendorAnswerTests
                   {"type":"steps_aggregate","date":"2026-07-18"},
                   {"type":"exercise_entry","date":"2026-07-18","nutritional_contents":{"energy":{"unit":"calories","value":250}}},
                   {"type":"diary_meal","date":"2026-07-18","diary_meal":"Dinner",
-                   "nutritional_contents":{"energy":{"unit":"calories","value":300},"protein":10}}]}
-                """));
+                   "nutritional_contents":{"energy":ENERGY,"protein":10}}]}
+                """.Replace("ENERGY", mealEnergy)));
         var fixture = new MyFitnessPalClockTests.Fixture(
             new FakeTimeProvider(new DateTimeOffset(2026, 7, 20, 10, 0, 0, TimeSpan.Zero)), [], source: source);
 

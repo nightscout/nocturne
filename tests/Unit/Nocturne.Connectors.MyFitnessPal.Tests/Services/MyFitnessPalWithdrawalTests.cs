@@ -22,6 +22,8 @@ public class MyFitnessPalWithdrawalTests
 
     private readonly Mock<IMetadataPublisher> _store = new();
     private readonly InMemoryConnectorStateStore _state = new();
+
+    /// <summary>The entries stored for 2026-07-18 12:00 that are not withdrawn.</summary>
     private readonly HashSet<string> _pending = ["kept"];
     private readonly List<string> _withdrawn = [];
     private bool _findFails;
@@ -34,23 +36,29 @@ public class MyFitnessPalWithdrawalTests
             .ReturnsAsync([]);
         _store.Setup(p => p.FindMissingConnectorFoodEntriesAsync(
                 It.IsAny<IEnumerable<string>>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<string> present, DateTimeOffset _, DateTimeOffset _, string _, CancellationToken _) =>
-                _findFails ? null : [.. _pending.Except(present)]);
+            .ReturnsAsync((IEnumerable<string> present, DateTimeOffset from, DateTimeOffset to, string _, CancellationToken _) =>
+                _findFails ? null : MissingFrom(present, from, to));
         _store.Setup(p => p.ReconcileConnectorFoodEntriesAsync(
                 It.IsAny<IEnumerable<string>>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(),
                 It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<string> present, DateTimeOffset _, DateTimeOffset _, string _, WriteOrigin _, CancellationToken _) =>
+            .ReturnsAsync((IEnumerable<string> present, DateTimeOffset from, DateTimeOffset to, string _, WriteOrigin _, CancellationToken _) =>
             {
                 if (_withdrawalFails)
                     return null;
-                var gone = _pending.Except(present).ToList();
+                var gone = MissingFrom(present, from, to);
                 _withdrawn.AddRange(gone);
                 _pending.ExceptWith(gone);
                 return gone.Count;
             });
     }
 
-    private async Task<SyncResult> SyncAsync(FakeHttpHandler source)
+    private List<string> MissingFrom(IEnumerable<string> present, DateTimeOffset from, DateTimeOffset to)
+    {
+        var storedAt = new DateTimeOffset(2026, 7, 18, 12, 0, 0, TimeSpan.Zero);
+        return from <= storedAt && storedAt <= to ? [.. _pending.Except(present)] : [];
+    }
+
+    private async Task<SyncResult> SyncAsync(FakeHttpHandler source, CancellationToken cancellationToken = default)
     {
         var publisher = new Mock<IConnectorPublisher>();
         publisher.Setup(p => p.IsAvailable).Returns(true);
@@ -58,7 +66,7 @@ public class MyFitnessPalWithdrawalTests
         publisher.Setup(p => p.State).Returns(_state);
         var fixture = new MyFitnessPalClockTests.Fixture(new FakeTimeProvider(Now), [], publisher.Object, source);
         return await fixture.Service.SyncDataAsync(
-            new SyncRequest { DataTypes = [SyncDataType.Food] }, fixture.Config, CancellationToken.None);
+            new SyncRequest { DataTypes = [SyncDataType.Food] }, fixture.Config, cancellationToken);
     }
 
     private bool FullReadRecorded => _state.Resume.ContainsKey(MyFitnessPalConstants.FullWalkStamp);
@@ -118,6 +126,24 @@ public class MyFitnessPalWithdrawalTests
 
         await SyncAsync(MyFitnessPalDiary.Of(page));
 
+        _withdrawn.Should().Equal("gone");
+    }
+
+    [Fact]
+    public async Task An_entry_reported_as_deleted_that_still_has_its_fields_is_withdrawn_and_not_imported()
+    {
+        _pending.Clear();
+        _pending.Add("gone");
+
+        var result = await SyncAsync(MyFitnessPalDiary.Answering(
+            """
+            {"data":{"batchSync":{"foodDiaryEntries":{"edges":[{
+              "node":{"__typename":"ActiveFoodDiaryEntry","id":"gone","date":"2026-07-18","consumedAt":"12:00:00",
+                "quantity":1,"consumedNutrientSet":{"totalCarbohydrates":30}},
+              "syncEdgeInfo":{"operation":"DELETE"}}],"pageInfo":{"hasPreviousPage":false}}}}}
+            """));
+
+        result.ItemsSynced[SyncDataType.Food].Should().Be(0);
         _withdrawn.Should().Equal("gone");
     }
 
@@ -223,6 +249,30 @@ public class MyFitnessPalWithdrawalTests
 
         pages.Should().Be(2);
         (result.Success, result.Reason).Should().Be((true, null));
+        _withdrawn.Should().BeEmpty();
+        FullReadRecorded.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_run_cancelled_during_the_second_read_ends_as_cancelled()
+    {
+        _pending.Add("gone");
+        using var cancellation = new CancellationTokenSource();
+        var diary = MyFitnessPalDiary.Of(Entry("kept"));
+        var pages = 0;
+        var source = new FakeHttpHandler()
+            .OnAsync("/oauth2/token", (request, ct) => new HttpMessageInvoker(diary).SendAsync(request, ct))
+            .OnAsync("/graphql", (request, ct) =>
+            {
+                if (++pages > 1)
+                    cancellation.Cancel();
+                ct.ThrowIfCancellationRequested();
+                return new HttpMessageInvoker(diary).SendAsync(request, ct);
+            });
+
+        await this.Invoking(t => t.SyncAsync(source, cancellation.Token)).Should().ThrowAsync<OperationCanceledException>();
+
+        pages.Should().Be(2);
         _withdrawn.Should().BeEmpty();
         FullReadRecorded.Should().BeFalse();
     }

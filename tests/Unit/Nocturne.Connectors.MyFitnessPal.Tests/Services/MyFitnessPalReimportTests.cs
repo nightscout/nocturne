@@ -217,16 +217,17 @@ public class MyFitnessPalReimportTests
     [InlineData("""{"items":[null]}""")]
     [InlineData("""{"items":[null,{"type":"diary_meal","diary_meal":"Dinner","nutritional_contents":{"energy":{"unit":"calories","value":100},"protein":5}}]}""")]
     [InlineData("null")]
-    public async Task A_day_whose_meals_cannot_be_read_costs_that_day_its_meal_names_only(string answer)
+    [InlineData("""{"items":[{"type":"diary_meal","diary_meal":"Dinner","nutritional_contents":{"energy":{"unit":"calories","value":900},"protein":5}}]}""")]
+    public async Task A_day_whose_meals_cannot_be_read_or_do_not_add_up_costs_that_day_its_meal_names_only(string answer)
     {
-        var source = MyFitnessPalDiary.Of([new("good", "2026-07-18"), new("bad", "2026-07-17")])
-            .NamingMeal("2026-07-18", "Breakfast")
-            .On("/v2/diary?entry_date=2026-07-17", _ => FakeHttpHandler.Json(answer));
+        var source = MyFitnessPalDiary.Of([new("good", "2026-07-17"), new("bad", "2026-07-18")])
+            .NamingMeal("2026-07-17", "Breakfast")
+            .On("/v2/diary?entry_date=2026-07-18", _ => FakeHttpHandler.Json(answer));
 
         var result = await ScheduledAsync(source);
 
         result.Success.Should().BeTrue();
-        source.CallsTo("entry_date=2026-07-17").Should().Be(1);
+        source.CallsTo("entry_date=2026-07-18").Should().Be(1);
         _imported.Select(e => (e.ExternalEntryId, e.MealName)).Should().Equal(("good", "Breakfast"), ("bad", null));
     }
 
@@ -243,6 +244,36 @@ public class MyFitnessPalReimportTests
 
         (result.Success, result.Reason).Should().Be((false, ConnectorSyncReason.FetchFailed));
         WithdrawalsShouldBe(Times.Never());
+    }
+
+    [Fact]
+    public async Task A_diary_page_that_comes_with_an_error_fails_the_run_and_withdraws_nothing()
+    {
+        Stored("left-out");
+        var source = MyFitnessPalDiary.Answering(
+            """
+            {"errors":[{"message":"timeout"}],"data":{"batchSync":{"foodDiaryEntries":{"edges":[{
+              "node":{"__typename":"ActiveFoodDiaryEntry","id":"given","date":"2026-07-18","consumedAt":"12:00:00",
+                "quantity":1,"consumedNutrientSet":{"totalCarbohydrates":30}}}],"pageInfo":{"hasPreviousPage":false}}}}}
+            """);
+
+        var result = await ScheduledAsync(source);
+
+        (result.Success, result.Reason).Should().Be((false, ConnectorSyncReason.FetchFailed));
+        _imported.Should().BeEmpty();
+        WithdrawalsShouldBe(Times.Never());
+    }
+
+    [Fact]
+    public async Task A_run_that_read_the_whole_diary_and_could_not_store_it_withdraws_nothing_and_walks_again()
+    {
+        Stored("not-in-the-diary");
+        _publishAnswer = null;
+
+        await ScheduledAsync(MyFitnessPalDiary.Of(Entry("only")));
+
+        WithdrawalsShouldBe(Times.Never());
+        _state.Resume.Should().NotContainKey(MyFitnessPalConstants.FullWalkStamp);
     }
 
     [Fact]
@@ -358,11 +389,14 @@ public class MyFitnessPalReimportTests
 
     [Theory]
     [InlineData(-11, false)]
+    [InlineData(-10, true)]
     [InlineData(-9, true)]
-    public async Task A_bounded_reimport_is_cut_short_only_by_a_stored_entry_in_its_window(int storedDaysAgo, bool cutShort)
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public async Task A_bounded_reimport_is_cut_short_only_by_a_stored_entry_in_its_window(int storedDaysFromNow, bool cutShort)
     {
         Stored("only", "not-reached");
-        _storedAt["not-reached"] = Now.AddDays(storedDaysAgo);
+        _storedAt["not-reached"] = Now.AddDays(storedDaysFromNow);
 
         var result = await ReimportAsync(MyFitnessPalDiary.WithNoCursor(Entry("only")), Now.AddDays(-10));
 
@@ -460,13 +494,14 @@ public class MyFitnessPalReimportTests
     [Fact]
     public async Task A_page_that_gives_no_way_to_the_one_before_it_is_not_a_finished_reimport()
     {
-        Stored("only", "not-reached");
+        Stored("first", "last", "not-reached");
 
-        var result = await ReimportAsync(MyFitnessPalDiary.WithNoCursor(Entry("only", "2025-03-04T05:06:00Z")));
+        var result = await ReimportAsync(MyFitnessPalDiary.WithNoCursorAfter(
+            [[Entry("first", "2025-03-04T05:06:00Z")], [Entry("last", "long ago")]]));
 
         result.Reason.Should().Be(ConnectorSyncReason.ReimportCutShort);
         result.UnreadBefore.Should().Be(new DateTimeOffset(2025, 3, 4, 5, 6, 0, TimeSpan.Zero));
-        _imported.Should().ContainSingle();
+        _imported.Should().HaveCount(2);
         WithdrawalsShouldBe(Times.Never());
     }
 
