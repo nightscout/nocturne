@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ConnectorConfigCategory } from "#lib/constants/connector-config-categories.js";
+  import { resolve } from "$app/paths";
   import { untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { Label } from "#lib/components/ui/label/index.js";
@@ -650,7 +651,10 @@
       {#if connectorId && !setup}
         <p>
           To remove that data, save this change first. Then go to
-          <a class="underline" href="/settings/connectors/{connectorId}#connector-danger-zone">
+          <a
+            class="underline"
+            href={resolve(`/settings/connectors/${connectorId}#connector-danger-zone`)}
+          >
             Delete synced data
           </a>.
         </p>

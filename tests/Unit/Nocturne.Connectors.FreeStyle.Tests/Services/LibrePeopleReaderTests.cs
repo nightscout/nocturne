@@ -45,8 +45,7 @@ public class LibrePeopleReaderTests
 
     public LibrePeopleReaderTests()
     {
-        _libre.On(LibreLinkUpConstants.ApiPaths.Login, FakeHttpHandler.Json(
-            $$$"""{"status":0,"data":{"authTicket":{"token":"{{{Token}}}"}}}"""));
+        _libre.On(LibreLinkUpConstants.ApiPaths.Login, FakeHttpHandler.Json(SignedIn));
         _libre.On(LibreLinkUpConstants.ApiPaths.Connections, request =>
             request.Headers.Authorization?.Parameter == Token
             && request.Headers.GetValues("Account-Id").Single() == HashUtils.Sha256Hex("account")
@@ -60,6 +59,9 @@ public class LibrePeopleReaderTests
     private static readonly string Token = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().WriteToken(
         new System.IdentityModel.Tokens.Jwt.JwtSecurityToken(
             claims: [new System.Security.Claims.Claim("id", "account")]));
+
+    private static readonly string SignedIn =
+        JsonSerializer.Serialize(new { status = 0, data = new { authTicket = new { token = Token } } });
 
     [Fact]
     public async Task ReadAsync_ATypedPassword_ListsThePeopleWhoCanBeChosen()
@@ -151,8 +153,7 @@ public class LibrePeopleReaderTests
         HttpStatusCode status, string body, ConnectorSyncReason reason)
     {
         var failing = new FakeHttpHandler()
-            .On(LibreLinkUpConstants.ApiPaths.Login, FakeHttpHandler.Json(
-                $$$"""{"status":0,"data":{"authTicket":{"token":"{{{Token}}}"}}}"""))
+            .On(LibreLinkUpConstants.ApiPaths.Login, FakeHttpHandler.Json(SignedIn))
             .On(LibreLinkUpConstants.ApiPaths.Connections, FakeHttpHandler.Status(status, body));
 
         var result = await ReadAsync("""{"username":"typed@example.com"}""", new() { ["password"] = "typed" }, handler: failing);

@@ -89,11 +89,15 @@
         {#each shown.people as person, i (person.id)}
           <div class="flex items-start gap-2">
             <RadioGroup.Item value={person.id ?? ""} id="{uid}-{i}" />
-            <Label for="{uid}-{i}" variant="option" class="min-w-0 flex-col items-start gap-0">
-              {#if person.name}
-                <span>{person.name}</span>
-              {/if}
-              <span class={["break-all", person.name && "text-muted-foreground"]}>{person.id}</span>
+            <Label for="{uid}-{i}" variant="option" class="min-w-0">
+              <span class="min-w-0">
+                {#if person.name}
+                  <span class="block">{person.name}</span>
+                {/if}
+                <span class={["block break-all", person.name && "text-muted-foreground"]}>
+                  {person.id}
+                </span>
+              </span>
             </Label>
           </div>
         {/each}
