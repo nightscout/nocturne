@@ -120,8 +120,10 @@ public sealed class ReplayWindowTooLargeException : InputRefusedException
 /// </summary>
 public sealed class ReplayStepLimitException : InputRefusedException
 {
+    private const int MaxQuotedNameLength = 100;
+
     public ReplayStepLimitException(Guid ruleId, string ruleName, Exception innerException)
-        : base($"The rule \"{ruleName}\" changes too often between two readings to replay.", innerException)
+        : base($"The rule \"{FoldedText.Capped(ruleName, MaxQuotedNameLength)}\" changes too often between two readings to replay.", innerException)
     {
         RuleId = ruleId;
         RuleName = ruleName;

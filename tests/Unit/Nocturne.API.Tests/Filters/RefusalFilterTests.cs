@@ -92,6 +92,10 @@ public class RefusalFilterTests
             new ReplayStepLimitException(Guid.NewGuid(), "Night low", new InvalidOperationException("engine")),
             "The rule \"Night low\" changes too often between two readings to replay."
         },
+        {
+            new ReplayStepLimitException(Guid.NewGuid(), new string('n', 5000), new InvalidOperationException("engine")),
+            $"The rule \"{new string('n', 100)}\" changes too often between two readings to replay."
+        },
     };
 
     [Fact]

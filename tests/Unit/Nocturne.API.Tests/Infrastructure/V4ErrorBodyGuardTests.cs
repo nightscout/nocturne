@@ -160,6 +160,8 @@ public class V4ErrorBodyGuardTests
     [InlineData("catch (Exception ex) { throw new InputRefusedException(\n    Describe(ex.Message)); }")]
     [InlineData("catch (Exception ex) { InputRefusedException refusal = new(ex.Message); throw refusal; }")]
     [InlineData("catch (Exception ex) { throw new ConflictRefusedException(ex?.InnerException?.Message ?? \"x\"); }")]
+    [InlineData("private class Late(Exception inner) : InputRefusedException($\"Failed: {inner.Message}\", inner);")]
+    [InlineData("private class Late : ConflictRefusedException { public Late(Exception inner) : base(inner.Message) { } }")]
     public void TheGuardSeesARefusalThatReadsAnException(string source) =>
         ExpectRefusals(source, refusals: 1);
 
@@ -167,12 +169,14 @@ public class V4ErrorBodyGuardTests
     [InlineData("catch (ArgumentException ex) { _logger.LogWarning(ex, \"no\"); throw new InputRefusedException(\"Fixed.\"); }")]
     [InlineData("throw new ConflictRefusedException($\"{key} is done.\");")]
     [InlineData("catch (ArgumentException ex) { throw new InputRefusedException(badChannel); }")]
+    [InlineData("private class Late(Exception inner) : InputRefusedException(\"Fixed.\", inner);")]
+    [InlineData("private class Late : Exception { public Late(Exception inner) : base(inner.Message) { } }")]
     public void TheGuardPassesARefusalThatReadsNoException(string source) =>
         ExpectRefusals(source, refusals: 0);
 
     /// <summary>
     /// The folders whose refusals the scan reads: every <c>new</c> of a <see cref="RefusalTypes"/> type or a type
-    /// derived from one. A refusal thrown from outside them is not seen.
+    /// derived from one, and what a derived type passes to its base constructor. A refusal thrown from outside them is not seen.
     /// </summary>
     private static readonly string[] RefusalRoots =
         ["src/API/Nocturne.API", "src/Core", "src/Infrastructure/Nocturne.Infrastructure.Data", "src/Connectors"];
@@ -228,6 +232,8 @@ public class V4ErrorBodyGuardTests
     private static Scan RefusalsReadingAnException()
     {
         var src = RepoCompilation.Under("src");
+        RefusalRoots.Where(root => !src.SyntaxTrees.Any(tree => Under(tree, [root])))
+            .Should().BeEmpty("a root that is gone or renamed scans nothing");
         return Merge(src.SyntaxTrees
             .Where(tree => Under(tree, RefusalRoots))
             .AsParallel().AsOrdered()
@@ -294,10 +300,18 @@ public class V4ErrorBodyGuardTests
         unbound.AddRange(creations.Where(creation => model.GetTypeInfo(creation).Type is null or { TypeKind: TypeKind.Error })
             .Select(creation => Collapse(creation.ToString())));
 
-        var refusals = creations
-            .Where(creation => model.GetTypeInfo(creation).Type is { } type && RefusalTypes.Any(name => type.IsOrDerivesFrom(name)))
-            .Where(creation => creation.ArgumentList is { } arguments && reads.Any(read => arguments.Span.Contains(read.Span)))
-            .Select(creation => (tree.FilePath, Collapse(creation.ToString())))
+        bool IsRefusal(ITypeSymbol? type) => RefusalTypes.Any(name => type.IsOrDerivesFrom(name));
+
+        var baseCalls = tree.GetRoot().DescendantNodes().Where(node => node switch
+        {
+            ConstructorInitializerSyntax => IsRefusal(model.GetEnclosingSymbol(node.SpanStart)?.ContainingType),
+            PrimaryConstructorBaseTypeSyntax call => IsRefusal(model.GetTypeInfo(call.Type).Type),
+            _ => false,
+        });
+        var refusals = creations.Where(creation => IsRefusal(model.GetTypeInfo(creation).Type))
+            .Concat(baseCalls)
+            .Where(call => call.ChildNodes().OfType<ArgumentListSyntax>().Any(arguments => reads.Any(read => arguments.Span.Contains(read.Span))))
+            .Select(call => (tree.FilePath, Collapse(call.ToString())))
             .ToList();
         return new Scan(refusals, unbound);
     }

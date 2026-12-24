@@ -36,6 +36,8 @@ public class GitHubContentServiceTests
     [Theory]
     [InlineData("""{"detail":"The content is identical to the published version.","status":400}""", "The content is identical to the published version.")]
     [InlineData("not problem details", "The contribution was rejected by the relay.")]
+    [InlineData("[]", "The contribution was rejected by the relay.")]
+    [InlineData("""{"detail":"a\nb"}""", "a b")]
     public async Task RelayAsync_Forwards_The_Relays_Own_Rejection_Reason(string body, string reason)
     {
         using var response = new HttpResponseMessage(System.Net.HttpStatusCode.BadRequest) { Content = new StringContent(body) };
