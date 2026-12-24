@@ -483,9 +483,17 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
     /// <param name="patientDeviceId">Optional filter restricting the search to a single registered patient device.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The latest device event, or null if none found.</returns>
-    public async Task<DeviceEvent?> GetLatestByEventTypesAsync(
+    public Task<DeviceEvent?> GetLatestByEventTypesAsync(
         DeviceEventType[] eventTypes,
         Guid? patientDeviceId = null,
+        CancellationToken ct = default) =>
+        GetLatestByEventTypesAsync(eventTypes, patientDeviceId, asOf: null, ct);
+
+    /// <inheritdoc />
+    public async Task<DeviceEvent?> GetLatestByEventTypesAsync(
+        DeviceEventType[] eventTypes,
+        Guid? patientDeviceId,
+        DateTime? asOf,
         CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
@@ -495,8 +503,13 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
 
         if (patientDeviceId.HasValue)
             query = query.Where(e => e.PatientDeviceId == patientDeviceId.Value);
+        if (asOf is { } cutoff)
+            query = query.Where(e => e.Timestamp <= cutoff);
 
-        var entity = await DuplicateGroupPrimaries.ReadNewestSurvivorAsync(ctx, RecordType.DeviceEvent, query, survivors => survivors, ct);
+        var entity = await DuplicateGroupPrimaries.ReadNewestSurvivorAsync(
+            ctx, RecordType.DeviceEvent, query,
+            survivors => asOf is { } survivorCutoff ? survivors.Where(e => e.Timestamp <= survivorCutoff) : survivors,
+            ct);
 
         return entity is null ? null : DeviceEventMapper.ToDomainModel(entity);
     }

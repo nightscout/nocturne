@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Nocturne.API.Extensions;
 using Nocturne.API.Helpers;
@@ -23,6 +24,7 @@ public class AlexaService : IAlexaService
 {
     private const string SuccessfulMatch = "ER_SUCCESS_MATCH";
     private const long RecentLoopWindowMills = 6 * 60 * 60 * 1000;
+    private const int LoopForecastPoints = 6;
     private static readonly long RecentPumpWindowMills =
         new PumpPreferences().UrgentClock * 2 * 60 * 1000L;
 
@@ -81,6 +83,16 @@ public class AlexaService : IAlexaService
             ["virtAsstPumpBattery"] = "Your pump battery is at %1 %2",
             ["virtAsstUploaderBattery"] = "Your uploader battery is at %1",
             ["virtAsstLastLoop"] = "The last successful loop was %1",
+            ["virtAsstTitleLoopForecast"] = "Loop Forecast",
+            ["virtAsstLoopForecastAround"] =
+                "According to the loop forecast you are expected to be around %1 over the next %2",
+            ["virtAsstLoopForecastBetween"] =
+                "According to the loop forecast you are expected to be between %1 and %2 over the next %3",
+            ["virtAsstForecastUnavailable"] = "Unable to forecast with the data that is available",
+            ["virtAsstTitleOpenAPSForecast"] = "OpenAPS Forecast",
+            ["virtAsstOpenAPSForecast"] = "The OpenAPS Eventual BG is %1",
+            ["virtAsstTitleDatabaseSize"] = "Database file size",
+            ["virtAsstDatabaseSize"] = "%1 MiB. That is %2% of available database space.",
             ["virtAsstAR2ForecastAround"] =
                 "According to the AR2 forecast you are expected to be around %1 over the next %2",
             ["virtAsstAR2ForecastBetween"] =
@@ -140,8 +152,8 @@ public class AlexaService : IAlexaService
     /// <param name="request">The incoming <see cref="AlexaRequest"/> from the Alexa Skills Kit.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
-    /// An <see cref="AlexaResponse"/> appropriate for the request type, or null for a session-ended
-    /// request, which Nightscout answers with an empty string.
+    /// An <see cref="AlexaResponse"/> for a launch or an intent, or null for any other request type,
+    /// which Nightscout answers with an empty string.
     /// </returns>
     public async Task<AlexaResponse?> ProcessRequestAsync(
         AlexaRequest request,
@@ -154,17 +166,11 @@ public class AlexaService : IAlexaService
 
         return request.Request.Type switch
         {
-            "SessionEndedRequest" => LogSessionEnded(),
-            "LaunchRequest" => await HandleLaunchRequestAsync(locale),
-            "IntentRequest" => request.Request.Intent != null
-                ? await HandleIntentRequestAsync(request.Request.Intent, locale, cancellationToken)
-                : await HandleLaunchRequestAsync(locale), // Fallback to launch if no intent
-            _ => BuildSpeechletResponse(
-                Translate("virtAsstUnknownIntentTitle", locale),
-                Translate("virtAsstUnknownIntentText", locale),
-                string.Empty,
-                true
-            ),
+            "LaunchRequest" or "IntentRequest" => request.Request.Intent is { } intent
+                ? await HandleIntentRequestAsync(intent, locale, cancellationToken)
+                : await HandleLaunchRequestAsync(locale),
+            // Amazon accepts no speech in reply to any other type, such as System.ExceptionEncountered.
+            _ => null,
         };
     }
 
@@ -186,12 +192,6 @@ public class AlexaService : IAlexaService
             Translate("virtAsstLaunch", locale),
             false
         );
-    }
-
-    private AlexaResponse? LogSessionEnded()
-    {
-        _logger.LogDebug("Session ended");
-        return null;
     }
 
     /// <summary>
@@ -383,6 +383,9 @@ public class AlexaService : IAlexaService
         {
             "NSStatus" => (_, locale, ct) => AnswerAsync(_fullStatus, locale, null, ct),
             "LastLoop" => (_, locale, ct) => AnswerAsync(_lastLoop, locale, null, ct),
+            "InsulinRemaining" => MetricHandler("pump reservoir"),
+            "PumpBattery" => MetricHandler("pump battery"),
+            "UploaderBattery" => MetricHandler("uploader battery"),
             "MetricNow" when metric != null && _metricAnswers.TryGetValue(metric, out var answer) =>
                 (intent, locale, ct) => AnswerAsync(answer, locale, PwdOf(intent), ct),
             "AMAZON.HelpIntent" => HandleHelpIntent,
@@ -390,6 +393,9 @@ public class AlexaService : IAlexaService
             _ => null,
         };
     }
+
+    private Func<AlexaIntent, string, CancellationToken, Task<AlexaResponse>> MetricHandler(string metric) =>
+        (_, locale, ct) => AnswerAsync(_metricAnswers[metric], locale, null, ct);
 
     private async Task<AlexaResponse> AnswerAsync(
         MetricAnswer answer,
@@ -458,6 +464,21 @@ public class AlexaService : IAlexaService
         );
         var ar2 = new MetricAnswer("virtAsstTitleAR2Forecast", [Scope.GlucoseRead], SpeakAr2Async);
         var delta = new MetricAnswer("virtAsstTitleDelta", [Scope.GlucoseRead], SpeakDeltaAsync);
+        var loopForecast = new MetricAnswer(
+            "virtAsstTitleLoopForecast",
+            [Scope.DevicesRead],
+            SpeakLoopForecastAsync
+        );
+        var openApsForecast = new MetricAnswer(
+            "virtAsstTitleOpenAPSForecast",
+            [Scope.DevicesRead],
+            SpeakOpenApsForecastAsync
+        );
+        var databaseSize = new MetricAnswer(
+            "virtAsstTitleDatabaseSize",
+            [Scope.GlucoseRead],
+            SpeakDatabaseSizeAsync
+        );
 
         return new Dictionary<string, MetricAnswer>(StringComparer.OrdinalIgnoreCase)
         {
@@ -476,6 +497,9 @@ public class AlexaService : IAlexaService
             ["uploader battery"] = uploaderBattery,
             ["ar2 forecast"] = ar2,
             ["forecast"] = ar2,
+            ["loop forecast"] = loopForecast,
+            ["openaps forecast"] = openApsForecast,
+            ["db size"] = databaseSize,
             ["delta"] = delta,
             ["bg delta"] = delta,
             ["blood sugar delta"] = delta,
@@ -653,12 +677,13 @@ public class AlexaService : IAlexaService
             .Select(status => status.Pump?.Battery)
             .FirstOrDefault(value => value?.Percent != null || value?.Voltage != null);
 
-        if (battery?.Percent is { } percent)
+        // As in Nightscout, 0 means that the pump reports no battery level.
+        if (battery?.Percent is { } percent and not 0)
         {
             return Translate("virtAsstPumpBattery", request.Locale, percent, "percent");
         }
 
-        return battery?.Voltage is { } volts
+        return battery?.Voltage is { } volts and not 0
             ? Translate("virtAsstPumpBattery", request.Locale, volts, "volts")
             : null;
     }
@@ -711,6 +736,56 @@ public class AlexaService : IAlexaService
         return min == max
             ? Translate("virtAsstAR2ForecastAround", request.Locale, max, horizon)
             : Translate("virtAsstAR2ForecastBetween", request.Locale, min, max, horizon);
+    }
+
+    private async Task<string?> SpeakLoopForecastAsync(SpeechRequest request)
+    {
+        var predicted = (await PropertyNodeAsync("loop", request))?["lastLoop"]?["predicted"];
+        var values = (predicted?["values"] as JsonArray)?
+            .Take(LoopForecastPoints)
+            .Select(value => NumberOf(value) ?? 0)
+            .ToList();
+        if (
+            values is not { Count: > 0 }
+            || !UploaderTimestamp.TryParse(predicted!["startDate"]?.ToString(), out var start)
+        )
+        {
+            return null;
+        }
+
+        var end = start.AddMinutes(5 * values.Count);
+        if (end < request.Now)
+        {
+            return Translate("virtAsstForecastUnavailable", request.Locale);
+        }
+
+        var min = values.Min();
+        var max = values.Max();
+        var horizon = MomentRelativeTime.From(end, request.Now);
+        return min == max
+            ? Translate("virtAsstLoopForecastAround", request.Locale, max, horizon)
+            : Translate("virtAsstLoopForecastBetween", request.Locale, min, max, horizon);
+    }
+
+    private async Task<string?> SpeakOpenApsForecastAsync(SpeechRequest request) =>
+        NumberOf((await PropertyNodeAsync("openaps", request))?["lastEventualBG"]) is { } eventual and not 0
+            ? Translate("virtAsstOpenAPSForecast", request.Locale, eventual)
+            : null;
+
+    private async Task<string?> SpeakDatabaseSizeAsync(SpeechRequest request) =>
+        await PropertyNodeAsync("dbsize", request) is { } size
+            ? Translate(
+                "virtAsstDatabaseSize",
+                request.Locale,
+                NumberOf(size["details"]?["dataSize"]) ?? 0,
+                NumberOf(size["dataPercentage"]) ?? 0
+            )
+            : null;
+
+    private async Task<JsonNode?> PropertyNodeAsync(string name, SpeechRequest request)
+    {
+        var properties = await _properties.GetPropertiesAsync([name], request.CancellationToken);
+        return properties.TryGetValue(name, out var value) ? JsonSerializer.SerializeToNode(value) : null;
     }
 
     private async Task<string?> SpeakLastLoopAsync(SpeechRequest request)
@@ -811,6 +886,8 @@ public class AlexaService : IAlexaService
         );
         return ddata.DeviceStatus.OrderByDescending(status => status.Mills);
     }
+
+    private static double? NumberOf(JsonNode? node) => SourceNumber.Of(JsonSerializer.SerializeToElement(node));
 
     private static double? NumberOf(Dictionary<string, object> properties, string name, string key) =>
         properties.TryGetValue(name, out var value)

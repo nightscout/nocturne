@@ -112,8 +112,17 @@ public class DDataService : IDDataService
             },
             DDataCollections.All,
             cancellationToken);
-        frame.Sgvs = frame.Sgvs.OrderBy(e => e.Mills).ToList();
+        frame.Sgvs = [.. frame.Sgvs.OrderBy(e => e.Mills)];
+        frame.Mbgs = [.. frame.Mbgs.OrderBy(e => e.Mills)];
+        frame.Cals = [.. frame.Cals.OrderBy(e => e.Mills)];
+        frame.DeviceStatus = [.. frame.DeviceStatus.OrderBy(status => status.Mills)];
+        frame.Treatments = OldestFirst(frame.Treatments);
+        frame.ProfileTreatments = OldestFirst(frame.ProfileTreatments);
+        frame.TempBasalTreatments = OldestFirst(frame.TempBasalTreatments);
+        frame.TempTargetTreatments = OldestFirst(frame.TempTargetTreatments);
         return frame;
+
+        static List<Treatment> OldestFirst(List<Treatment> treatments) => [.. treatments.OrderBy(t => t.Mills)];
     }
 
     private async Task<T> LoadDDataAsync<T>(

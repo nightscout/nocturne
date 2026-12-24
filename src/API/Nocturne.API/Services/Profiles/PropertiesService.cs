@@ -709,11 +709,11 @@ public class PropertiesService : IPropertiesService
                 };
             }
 
-            if (!string.IsNullOrEmpty(ar2Properties.Level))
-                ar2Dict["level"] = ar2Properties.Level;
-
-            if (!string.IsNullOrEmpty(ar2Properties.EventName))
-                ar2Dict["eventName"] = ar2Properties.EventName;
+            if (ar2Properties.Level is { } level)
+            {
+                ar2Dict["level"] = level;
+                ar2Dict["eventName"] = ar2Properties.EventName ?? "";
+            }
 
             if (!string.IsNullOrEmpty(ar2Properties.DisplayLine))
                 ar2Dict["displayLine"] = ar2Properties.DisplayLine;
@@ -810,9 +810,10 @@ public class PropertiesService : IPropertiesService
         : null;
 
     internal static string UpbatDisplay(BatteryReading reading) =>
-        reading.Battery == 0 && reading.Voltage is > 0
+        (reading.Battery == 0 && reading.Voltage is > 0
             ? BatteryReading.FormatVoltage(reading.Voltage.Value)
-            : $"{reading.Battery}%";
+            : $"{reading.Battery}%")
+        + (reading.IsCharging ? "⚡" : "");
 
     private static string DeviceKey(DeviceStatus status) =>
         string.IsNullOrEmpty(status.Device) ? "unknown" : status.Device;
@@ -842,12 +843,10 @@ public class PropertiesService : IPropertiesService
             // Thresholds/display are per-plugin settings in legacy Nightscout; the
             // properties endpoint reports the service defaults.
             var prefs = new DeviceAgePreferences();
-            var insulinPrefs = new DeviceAgePreferences { Display = "days" };
+            var daysPrefs = new DeviceAgePreferences { Display = "days" };
 
             // The sage plugin always shows days and hours.
-            var sensor = await _deviceAgeService.GetSensorAgeAsync(
-                new DeviceAgePreferences { Display = "days" },
-                ct: cancellationToken);
+            var sensor = await _deviceAgeService.GetSensorAgeAsync(daysPrefs, ct: cancellationToken);
 
             properties["cage"] = ToAgeDictionary(
                 await _deviceAgeService.GetCannulaAgeAsync(prefs, ct: cancellationToken));
@@ -858,9 +857,9 @@ public class PropertiesService : IPropertiesService
                 ["min"] = sensor.Min,
             };
             properties["iage"] = ToAgeDictionary(
-                await _deviceAgeService.GetInsulinAgeAsync(insulinPrefs, ct: cancellationToken));
+                await _deviceAgeService.GetInsulinAgeAsync(daysPrefs, ct: cancellationToken));
             properties["bage"] = ToAgeDictionary(
-                await _deviceAgeService.GetBatteryAgeAsync(prefs, ct: cancellationToken));
+                await _deviceAgeService.GetBatteryAgeAsync(daysPrefs, ct: cancellationToken));
         }
         catch (Exception ex)
         {
