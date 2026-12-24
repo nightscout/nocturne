@@ -33,13 +33,6 @@ public sealed class IobCobReader(
     ILogger<IobCobReader> logger
 ) : IIobCobReader, IIobCobSeriesReader
 {
-    /// <summary>
-    /// The most boluses, and the most carb intakes, a read takes; temp basals are read under
-    /// <see cref="ChartDataService.TempBasalQueryLimit"/>. The read is ascending, so a window that
-    /// holds more loses its newest records. It holds one a minute over the longest series, a week, and its look-back.
-    /// </summary>
-    private const int TreatmentLimit = 12_000;
-
     private const string LiveCacheKey = "iobcob:current";
     private static readonly TimeSpan LiveCacheDuration = TimeSpan.FromMinutes(1);
 
@@ -49,13 +42,13 @@ public sealed class IobCobReader(
         var to = at.ToUtcDateTime();
         var insulinFrom = to.AddHours(-IIobCobReader.InsulinLookbackHours);
 
-        var boluses = await bolusRepository.ReadActingAsync(insulinFrom, to, TreatmentLimit, descending: false, ct);
+        var boluses = await bolusRepository.ReadActingAsync(insulinFrom, to, IobCobSeriesWindow.MinimumTreatmentLimit, descending: false, ct);
         var tempBasals = await ReadTempBasalsAsync(insulinFrom, to, ct);
         var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(
             stateSpanRepository, tempBasalRepository, bolusRepository, insulinFrom, to, ct);
         var carbIntakes = await carbIntakeRepository.GetAsync(
             from: to.AddHours(-IIobCobReader.CarbLookbackHours), to: to, device: null, source: null,
-            limit: TreatmentLimit, offset: 0, descending: false, ct: ct);
+            limit: IobCobSeriesWindow.MinimumTreatmentLimit, offset: 0, descending: false, ct: ct);
 
         return new IobCobInputs(boluses, tempBasals, carbIntakes.ToList(), suspensions);
     }
@@ -147,7 +140,7 @@ public sealed class IobCobReader(
         var to = window.ReadEnd.ToUtcDateTime();
         var insulinFrom = window.InsulinReadStart.ToUtcDateTime();
 
-        var boluses = await bolusRepository.ReadActingAsync(insulinFrom, to, TreatmentLimit, descending: false, ct);
+        var boluses = await bolusRepository.ReadActingAsync(insulinFrom, to, window.TreatmentLimit, descending: false, ct);
         List<TempBasal> tempBasals = [.. await tempBasalRepository.GetAsync(
             from: window.TempBasalReadStart.ToUtcDateTime(), to: to,
             device: null, source: null,
@@ -157,7 +150,7 @@ public sealed class IobCobReader(
         List<CarbIntake> carbIntakes = readCarbs
             ? [.. await carbIntakeRepository.GetAsync(
                 from: window.CarbReadStart.ToUtcDateTime(), to: to, device: null, source: null,
-                limit: TreatmentLimit, offset: 0, descending: false, ct: ct)]
+                limit: window.TreatmentLimit, offset: 0, descending: false, ct: ct)]
             : [];
 
         var timeline = await therapyTimelineResolver.BuildAsync(window.TherapyStart, window.TimelineEnd, ct: ct);

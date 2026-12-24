@@ -118,7 +118,7 @@ public class DemoLoopAnalysisTests(ITestOutputHelper output)
                     DeviceReadings.Of(run.Snapshots.Select(s => SeriesPoints.Aps(s.Timestamp, s.Iob, s.Cob)), null),
                     from, to - 1, to - 1, 5 * Minute),
                 CalculatedIobCobTime = DailyProfileCalculator.CalculableIobCobTime(
-                    evidence, boluses.Select(b => b.Mills).Concat(carbs.Select(c => c.Mills))),
+                    evidence, [.. boluses.Select(b => (b.Mills, b.InsulinContext))], carbs.Select(c => c.Mills), timeline),
                 TargetAt = mills => TargetAt(profile, mills),
             },
             Sources = new LoopAnalysisMaskSources

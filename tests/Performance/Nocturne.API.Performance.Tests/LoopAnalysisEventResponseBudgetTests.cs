@@ -128,7 +128,7 @@ public class LoopAnalysisEventResponseBudgetTests(ITestOutputHelper output)
                 Carbs = [.. carbs.Select(c => new CarbEvent(c.Mills, c.Carbs))],
                 IobCob = IobCobSeries.Build(iob, cob, boluses, carbs, temps, PumpSuspensions.None, timeline, new ScheduledBasal([new BasalSegment(compareFrom - Day, end + 1, 0.8, 0.8, "Default")], []), null, start, end - 1, end - 1, 5 * Minute),
                 CalculatedIobCobTime = DailyProfileCalculator.CalculableIobCobTime(
-                    evidence, boluses.Select(b => b.Mills).Concat(carbs.Select(c => c.Mills))),
+                    evidence, [.. boluses.Select(b => (b.Mills, b.InsulinContext))], carbs.Select(c => c.Mills), timeline),
             },
         };
         var masks = new LoopAnalysisMasks();

@@ -98,11 +98,16 @@ internal sealed partial class LoopAnalysisService
             IobCob = iobCob,
             IobCobIntervalMs = TickMs,
             HistoryVisibleFrom = filter.HistoryVisibleFrom is { } edge ? edge.ToMills() : null,
+            LongestDiaMs = IobCobSeries.LongestDiaMs(
+                common.Boluses.Where(b => b.Insulin > 0).Select(b => b.InsulinContext)
+                    .Concat(common.TempBasals.Select(t => t.InsulinContext)),
+                delivery.Timeline, series.FirstTick, series.LastTick),
             CalculatedIobCobTime = DailyProfileCalculator.CalculableIobCobTime(
                 delivery.Evidence,
-                common.Boluses.Where(b => b.Insulin > 0)
-                    .SelectMany(b => BolusDelivery.Of(b).Steps(now).Select(s => s.Mills))
-                    .Concat(carbs.Where(c => c.Carbs > 0).Select(c => c.Mills))),
+                [.. common.Boluses.Where(b => b.Insulin > 0)
+                    .SelectMany(b => BolusDelivery.Of(b).Steps(now).Select(s => (s.Mills, b.InsulinContext)))],
+                carbs.Where(c => c.Carbs > 0).Select(c => c.Mills),
+                delivery.Timeline),
             TargetAt = await TargetRangesAsync(
                 common.Profiles, ActiveTemporaryTargets(common.Spans, to), to, ct),
         };

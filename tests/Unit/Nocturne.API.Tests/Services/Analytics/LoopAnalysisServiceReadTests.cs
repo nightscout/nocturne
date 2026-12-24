@@ -44,6 +44,7 @@ public class LoopAnalysisServiceReadTests
     private readonly List<StateSpan> _pumpModeSpans = [];
     private readonly List<StateSpan> _loopSuspensions = [];
     private readonly List<long> _timelineStarts = [];
+    private double _dia = 5.0;
     private readonly Mock<ISleepSessionRepository> _sleep = new();
     private readonly Mock<IDeviceEventRepository> _deviceEvents = new();
     private readonly Mock<IStatisticsService> _statistics = new();
@@ -105,7 +106,7 @@ public class LoopAnalysisServiceReadTests
             .Callback((long from, long _, string? _, CancellationToken _) => _timelineStarts.Add(from))
             .ReturnsAsync(new TherapyTimeline([
                 new TherapySegment(0, long.MaxValue,
-                    new TherapySnapshot(5.0, 30.0,
+                    new TherapySnapshot(_dia, 30.0,
                         null, null, 0, null, null)),
             ]));
 
@@ -316,6 +317,35 @@ public class LoopAnalysisServiceReadTests
 
         _timelineStarts.Should().NotBeEmpty().And.OnlyContain(start =>
             start == new DateTimeOffset(From.AddHours(-24)).ToUnixTimeMilliseconds());
+    }
+
+    /// <summary>One bolus with no pump records, under a DIA of 10 hours from the settings or of the bolus's own.</summary>
+    [Theory]
+    [InlineData(10.0, null)]
+    [InlineData(5.0, 10.0)]
+    public async Task DailyProfile_CountsABolusWithALongDia_ForAllOfIt_AndWaitsAsLongForHiddenOnes(double settingsDia, double? ownDia)
+    {
+        _dia = settingsDia;
+        Bolus Dose(int hour) => new()
+        {
+            Timestamp = From.AddHours(hour),
+            Insulin = 10,
+            InsulinContext = ownDia is { } dia ? new TreatmentInsulinContext { Dia = dia } : null,
+        };
+        async Task<List<int>> HoursWithIob(DateTime? visibleFrom, params int[] doseHours)
+        {
+            _boluses
+                .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                    It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync([.. doseHours.Select(Dose)]);
+            var profile = await Service().GetDailyProfileAsync(
+                new LoopAnalysisFilter { From = From, To = To, Now = To, HistoryVisibleFrom = visibleFrom }, Utc);
+            return [.. profile.Primary.Slots.Where(s => s.MinuteOfDay % 60 == 0 && s.Iob is not null).Select(s => s.MinuteOfDay / 60)];
+        }
+
+        (await HoursWithIob(null, 2)).Should().Equal(Enumerable.Range(2, 10));
+        (await HoursWithIob(From, 2, 9)).Should().Equal(Enumerable.Range(10, 9), "a dose just before the edge acts for 10 hours after it");
     }
 
     [Fact]

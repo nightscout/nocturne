@@ -32,9 +32,13 @@ public sealed record DailyProfileInputs
 
     /// <summary>
     /// <see cref="LoopAnalysisFilter.HistoryVisibleFrom"/>. A calculated IOB or COB is a value only
-    /// <see cref="DailyProfileCalculator.ActingMs"/> after it, once no hidden dose with a DIA up to that can still act.
+    /// <see cref="LongestDiaMs"/>, and at least <see cref="DailyProfileCalculator.ActingMs"/>, after it, once no
+    /// hidden dose with a DIA up to that can still act.
     /// </summary>
     public long? HistoryVisibleFrom { get; init; }
+
+    /// <summary><see cref="IobCobSeries.LongestDiaMs"/> of <see cref="IobCob"/>.</summary>
+    public long LongestDiaMs { get; init; }
 
     /// <summary>
     /// Whether a tick's IOB and COB are values: both known, and both reported by the device, or
@@ -45,7 +49,7 @@ public sealed record DailyProfileInputs
         tick is { Iob: not null, Cob: not null }
         && (tick.IobSource == IobCobSource.Device && tick.CobSource == IobCobSource.Device
             || CalculatedIobCobTime.Contains(tick.Mills)
-            && tick.Mills >= VisibleHistory.ReadableFrom(HistoryVisibleFrom, DailyProfileCalculator.ActingMs));
+            && tick.Mills >= VisibleHistory.ReadableFrom(HistoryVisibleFrom, Math.Max(LongestDiaMs, DailyProfileCalculator.ActingMs)));
 
     /// <summary>The target range in force at an instant, mg/dL; null where none is.</summary>
     public Func<long, (double Low, double High)?>? TargetAt { get; init; }
@@ -84,7 +88,7 @@ public static class DailyProfileCalculator
     public const double InsulinSummaryMinimumCoverage = 0.9;
 
     /// <summary>
-    /// How long after a dose or carb entry it is taken to still act. Eight hours covers the
+    /// How long after a dose or carb entry it is taken to still act, a dose for its DIA when that is longer. Eight hours covers the
     /// longest DIA an AID profile commonly runs (Loop's and the oref systems' curves end by 6 to 8
     /// hours) and the six hours <see cref="IobCobSeries"/> lets a carb entry absorb over. It decides where
     /// Loop analysis takes a calculated insulin on board as a value (<see cref="DailyProfileInputs.Stands"/>), not how
@@ -92,9 +96,32 @@ public static class DailyProfileCalculator
     /// </summary>
     public const long ActingMs = 8 * LocalSlotBinning.HourMs;
 
-    public static IntervalSet CalculableIobCobTime(BasalEvidence evidence, IEnumerable<long> doseAndCarbMills) =>
-        evidence.Recorded.Union(evidence.Inferable)
-            .Union(IntervalSet.Of(doseAndCarbMills.Select(m => new MillsInterval(m, m + ActingMs))));
+    /// <summary>
+    /// The time the basal evidence accounts for, and the time a dose or carb entry acts: <see cref="ActingMs"/>, and a
+    /// dose for as long as the calculator reads it with a longer DIA. That is its own
+    /// (<see cref="IobCalculator.CurveDia"/>), else the one <paramref name="timeline"/> has in force at the reading, so
+    /// a dose from before a change of the settings acts by the new ones after it.
+    /// </summary>
+    public static IntervalSet CalculableIobCobTime(
+        BasalEvidence evidence,
+        IReadOnlyCollection<(long Mills, TreatmentInsulinContext? Context)> doses,
+        IEnumerable<long> carbMills,
+        TherapyTimeline timeline)
+    {
+        static long DiaMs(double? hours) => (long)((hours ?? 0) * LocalSlotBinning.HourMs);
+
+        var acting = doses
+            .Select(d => new MillsInterval(d.Mills, d.Mills + Math.Max(ActingMs, DiaMs(InsulinActionTimes.OwnDia(d.Context)))))
+            .Concat(carbMills.Select(m => new MillsInterval(m, m + ActingMs)));
+
+        var onSettings = doses.Where(d => InsulinActionTimes.OwnDia(d.Context) is null).Select(d => d.Mills).ToList();
+        var longer = timeline.Segments
+            .Where(s => DiaMs(s.Snapshot.Dia) > ActingMs)
+            .SelectMany(s => onSettings.Select(m => new MillsInterval(
+                Math.Max(m, s.StartMills), Math.Min(m + DiaMs(s.Snapshot.Dia), s.EndMills))));
+
+        return evidence.Recorded.Union(evidence.Inferable).Union(IntervalSet.Of(acting.Concat(longer)));
+    }
 
     public static DailyProfileRange Calculate(DailyProfileInputs inputs, LoopAnalysisMask mask, long from, long to)
     {

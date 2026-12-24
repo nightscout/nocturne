@@ -86,7 +86,7 @@ public class LoopAnalysisDailyProfileBudgetTests(ITestOutputHelper output)
             Carbs = [.. carbs.Select(c => new CarbEvent(c.Mills, c.Carbs))],
             IobCob = ticks,
             CalculatedIobCobTime = DailyProfileCalculator.CalculableIobCobTime(
-                evidence, boluses.Select(b => b.Mills).Concat(carbs.Select(c => c.Mills))),
+                evidence, [.. boluses.Select(b => (b.Mills, b.InsulinContext))], carbs.Select(c => c.Mills), timeline),
             TargetAt = _ => (90, 140),
         };
         var sources = new LoopAnalysisMaskSources { Overrides = [.. overrides.Select(o => new MillsInterval(o.Start, o.End))] };

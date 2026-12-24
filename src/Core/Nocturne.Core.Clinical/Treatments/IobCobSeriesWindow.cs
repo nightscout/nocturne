@@ -48,6 +48,17 @@ public sealed record IobCobSeriesWindow(long FirstTick, long LastTick, long Inte
                 : throw new ArgumentOutOfRangeException(nameof(ReadEnd), value, "Treatments are read at least to the last tick.");
     }
 
+    /// <summary>The least <see cref="TreatmentLimit"/>, and the limit of a reading at one time.</summary>
+    public const int MinimumTreatmentLimit = 12_000;
+
+    /// <summary>
+    /// The most boluses, and the most carb intakes, a read takes: at least one for each minute read, which is
+    /// what a loop that doses on every reading of a one-minute sensor gives. A read that meets its limit loses
+    /// treatments, and insulin on board is then too low where they are missing.
+    /// </summary>
+    public int TreatmentLimit =>
+        (int)Math.Clamp((ReadEnd - InsulinReadStart) / LocalSlotBinning.MinuteMs + 1, MinimumTreatmentLimit, int.MaxValue);
+
     /// <summary>
     /// Where APS and pump snapshots are read from: <see cref="DeviceReportedValues.RecencyThresholdMs"/>
     /// before the first tick, the oldest snapshot that can still hold at it.
