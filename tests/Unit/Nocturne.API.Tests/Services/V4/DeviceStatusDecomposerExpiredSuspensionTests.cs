@@ -24,7 +24,7 @@ namespace Nocturne.API.Tests.Services.V4;
 /// each with the hour it arrives.
 /// </summary>
 [Trait("Category", "Unit")]
-public class LateStatusesOfAnExpiredSuspensionTests
+public class DeviceStatusDecomposerExpiredSuspensionTests
 {
     private const string Expired = "0 S0 | 10 U10 | 25 U25";
 
