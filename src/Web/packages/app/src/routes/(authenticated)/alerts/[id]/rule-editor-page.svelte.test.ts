@@ -500,6 +500,18 @@ describe("alert rule editor", () => {
       await expect.element(save()).toBeDisabled();
     });
 
+    it("says every reason, and needs an edit when one of them does", async () => {
+      store(RULE_ID, { reviewReasons: ["severity_unrecognized", "legacy_threshold_implausible"] });
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      await expect.element(review()).toMatchTextContent("Check its severity and save it.");
+      await expect.element(review()).toMatchTextContent("Correct its threshold and save it.");
+      await expect.element(page.getByLabelText("Name")).toHaveValue("Nighttime low");
+      await expect.element(save()).toBeDisabled();
+    });
+
     it("keeps the text below the error of a refused save", async () => {
       store(RULE_ID, { reviewReasons: ["severity_unrecognized"] });
       openRule(RULE_ID);
@@ -583,7 +595,7 @@ describe("alert rule editor", () => {
     await expect.element(keep).toBeVisible();
     await expect
       .element(page.getByTestId("channel-state"))
-      .toMatchTextContent("This channel has stopped.");
+      .toHaveTextContent("This channel has stopped.");
   });
 
   it("adds no channel to a rule that has none when another field is saved", async () => {
