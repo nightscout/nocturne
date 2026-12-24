@@ -23,6 +23,9 @@ public sealed class GlookoTempBasalId
     public static readonly GlookoTempBasalId V2Temporary = Ticks("v2_tempbasal");
     public static readonly GlookoTempBasalId V2Suspend = Ticks("v2_suspend_basal");
 
+    /// <summary>Ends the id of a span whose raw start another span of its feed holds the id of (<see cref="GlookoV2Spans"/>).</summary>
+    public const string Again = "_again";
+
     private readonly string _kind;
     private readonly Func<long, long> _toRawTicks;
 
@@ -34,7 +37,8 @@ public sealed class GlookoTempBasalId
     }
 
     /// <param name="start">The raw start, in the unit of the kind.</param>
-    public string Of(long start) => LegacyIds.Of(_kind, start);
+    /// <param name="again">Whether the id ends in <see cref="Again"/>.</param>
+    public string Of(long start, bool again = false) => LegacyIds.Of(_kind, start) + (again ? Again : "");
 
     /// <summary>
     ///     The raw start an id of any kind holds, in ticks, or null for any other id. All kinds are one sequence,
@@ -44,7 +48,7 @@ public sealed class GlookoTempBasalId
     {
         foreach (var id in All)
             if (LegacyIds.KeyAfter(id._kind, legacyId) is { } key
-                && long.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var start))
+                && long.TryParse(key.EndsWith(Again, StringComparison.Ordinal) ? key.AsSpan(..^Again.Length) : key, NumberStyles.None, CultureInfo.InvariantCulture, out var start))
                 return new SourcePosition(string.Empty, id._toRawTicks(start));
 
         return null;

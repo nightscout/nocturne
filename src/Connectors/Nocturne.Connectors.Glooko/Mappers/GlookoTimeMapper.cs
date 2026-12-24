@@ -34,6 +34,9 @@ public class GlookoTimeMapper
         return DateTime.SpecifyKind(rawDate.AddHours(-_config.TimezoneOffset), DateTimeKind.Utc);
     }
 
+    /// <inheritdoc cref="TimezoneTimeline.SecondShowing"/>
+    public DateTime? SecondShowing(DateTime rawDate) => _timeline?.SecondShowing(rawDate);
+
     /// <summary>
     ///     Converts a real UTC timestamp back to Glooko's fake-UTC format
     ///     (local time with Z suffix) for use in API request parameters.

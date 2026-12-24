@@ -74,7 +74,20 @@ public class GlookoFood
     public JsonElement? ManuallyEnteredText { get; set; }
 }
 
-public class GlookoBasal
+/// <summary>What the three V2 basal feeds share.</summary>
+public interface IGlookoV2Span
+{
+    /// <summary>The start on the wall clock of the pump, stamped as UTC.</summary>
+    string Timestamp { get; }
+
+    /// <summary>In seconds; 0 when the end is not known.</summary>
+    int Duration { get; }
+
+    /// <summary>The offset of the pump's clock from UTC, where the feed has one.</summary>
+    string? PumpTimestampUtcOffset => null;
+}
+
+public class GlookoBasal : IGlookoV2Span
 {
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
@@ -129,7 +142,7 @@ public class GlookoCgmReading
     [JsonPropertyName("soft_deleted")] public bool? SoftDeleted { get; set; }
 }
 
-public class GlookoSuspendBasal
+public class GlookoSuspendBasal : IGlookoV2Span
 {
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
@@ -138,7 +151,7 @@ public class GlookoSuspendBasal
     [JsonPropertyName("suspendReason")] public string? SuspendReason { get; set; }
 }
 
-public class GlookoTempBasal
+public class GlookoTempBasal : IGlookoV2Span
 {
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
