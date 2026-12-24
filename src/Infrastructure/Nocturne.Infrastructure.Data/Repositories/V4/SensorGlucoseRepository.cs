@@ -208,7 +208,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     public async Task<SensorGlucose?> GetServedForEntriesAsync(SensorGlucose reading, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var served = await DuplicateGroupServing.ServeAsync<SensorGlucoseEntity, SensorGlucose>(ctx, [reading], ToDomain, ct);
+        var served = await DuplicateGroupServing.ServeAsync<SensorGlucoseEntity, SensorGlucose>(ctx, [reading], ToDomain, ct, fresh: true);
         return served[0] is { } record && (record.ServedAsAnother || !ReferenceEquals(record.Record, reading))
             ? ServedUnderIdentity(record)
             : null;
