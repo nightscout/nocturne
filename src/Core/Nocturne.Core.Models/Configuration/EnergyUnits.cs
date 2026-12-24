@@ -22,9 +22,9 @@ public static class EnergyUnits
         EnumWireNames<RegionFormatPreference>.Of(RegionFormatPreference.EnZa),
     };
 
-    /// <summary>The unit to display: the user's explicit choice, else the default for their region format.</summary>
+    /// <summary>The unit to display: the unit the user chose, else the default for their region format.</summary>
     public static string Resolve(string? energyUnit, string? regionFormat) =>
-        energyUnit is not null && Allowed.Contains(energyUnit)
+        !string.IsNullOrEmpty(energyUnit) && Allowed.Contains(energyUnit)
             ? energyUnit
             : regionFormat is not null && KilojouleRegions.Contains(regionFormat)
                 ? Kilojoules
