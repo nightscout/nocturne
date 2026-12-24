@@ -1626,22 +1626,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (RowsOfImport is not { } rows)
             return handedOver;
 
-        var touched = new HashSet<(Type Model, string LegacyId)>();
         var accepted = models.Classified.Where(t => !result.Rejected.ContainsKey(t.Index)).ToList();
-        var absent = AbsentFrom(accepted, stored, models, new HashSet<string>());
-        // Another record reaches a row by its sync key, or as the carbs of its meal. The rest would only fill the checkpoint.
-        var keyed = stored.Group.Where(r => !string.IsNullOrEmpty(r.SyncIdentifier)).Select(r => (r.Model, r.LegacyId)).ToHashSet();
-        foreach (var id in accepted.Select(t => t.Treatment.Id).OfType<string>())
+        foreach (var refused in models.Classified.Except(accepted).Select(t => t.Treatment.Id).OfType<string>())
         {
             foreach (var table in DecomposedTreatmentTables.All)
-            {
-                var retyped = absent.Tables.TryGetValue(table.Model, out var ids) && ids.Contains(id)
-                    && (table.Model == typeof(V4Models.CarbIntake) || keyed.Contains((table.Model, id)));
-                rows.NoteRetyped(table.Model, id, retyped);
-                if (retyped)
-                    touched.Add((table.Model, id));
-            }
+                rows.NoteRetyped(table.Model, refused, retyped: false);
         }
+        var touched = NoteRetyped(accepted, stored, models);
 
         // The written row still answers with the legacy id it was stored under; its group is its new record's.
         var byGroup = accepted.Where(w => w.Treatment.Id is not null).ToLookup(w => w.CorrelationId, w => w.Treatment.Id!);
@@ -1679,6 +1670,37 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (handedOver.Count > 0)
             await ReportWrittenAsync([.. handedOver.Select(h => h.Model).Distinct()]);
         return handedOver;
+    }
+
+    /// <summary>
+    /// Notes for an import which parts <paramref name="treatments"/> no longer write (<see cref="ImportedRows"/>). Noted
+    /// before the batch is stored, so that the upsert does not rank another document behind such a part, and again after
+    /// it, when it is known which treatments were refused.
+    /// </summary>
+    /// <returns>The table and the legacy id of each such part.</returns>
+    private HashSet<(Type Model, string LegacyId)> NoteRetyped(
+        IReadOnlyCollection<BatchTreatment> treatments, StoredRows stored, BatchModels models)
+    {
+        var noted = new HashSet<(Type Model, string LegacyId)>();
+        if (RowsOfImport is not { } rows)
+            return noted;
+
+        var absent = AbsentFrom(treatments, stored, models, new HashSet<string>());
+        // Another record reaches a row by its sync key, or as the carbs of its meal. The rest would only fill the checkpoint.
+        var keyed = stored.Group.Where(r => !string.IsNullOrEmpty(r.SyncIdentifier)).Select(r => (r.Model, r.LegacyId)).ToHashSet();
+        foreach (var id in treatments.Select(t => t.Treatment.Id).OfType<string>())
+        {
+            foreach (var table in DecomposedTreatmentTables.All)
+            {
+                var retyped = absent.Tables.TryGetValue(table.Model, out var ids) && ids.Contains(id)
+                    && (table.Model == typeof(V4Models.CarbIntake) || keyed.Contains((table.Model, id)));
+                rows.NoteRetyped(table.Model, id, retyped);
+                if (retyped)
+                    noted.Add((table.Model, id));
+            }
+        }
+
+        return noted;
     }
 
     /// <summary>
@@ -2421,6 +2443,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         await SettleInvalidAsync(invalid, links, stored, storedCorrelations, OutliveMealAsync, result, origin, ct);
         var takenOver = new TakenOverRows(planned, stored, result, TreatmentOf, written);
+        NoteRetyped(models.Classified, stored, models);
 
         // Before the first write, so no part of a treatment is stored when another part's sync key names a hidden row.
         if (stored.Clamped)
@@ -2561,7 +2584,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// </summary>
     /// <remarks>
     /// Notes that different calls of a pull read are not told apart, and the last one written stands. Which of two
-    /// documents of one dose counts is not decided here: the upsert writes the later one onto the row.
+    /// documents of one dose counts is the upsert's to decide.
     /// </remarks>
     private async Task LeaveNotesToServedAsync(
         List<V4Models.Note> notes, StoredRows stored, TreatmentDecomposition result, CancellationToken ct)
@@ -5297,6 +5320,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// that stores nothing is reported as <see cref="Writing"/> reports it, on the first sync that reads it
     /// (<see cref="SkippedTreatmentMemo"/>).
     /// <para>
+    /// A treatment none of whose stored rows changed is still decomposed again when it lacks a part that went last with
+    /// another document of its sync key (<see cref="IDecomposedTreatmentKeys.GetFreedSyncIdentifiersAsync"/>): that one
+    /// had the part, and is gone or was re-typed. A part that went under the treatment's own id, or under that of a
+    /// document among <paramref name="treatments"/> that still has it, was taken out by an edit in Nocturne, and stays
+    /// out. Two documents that come in two calls are not compared so. The write is of the whole treatment, so it also puts back what
+    /// such an edit changed in its other parts.
+    /// </para>
+    /// <para>
     /// A stored treatment <see cref="CanRepublish"/> refuses is not decomposed again: an override, a
     /// temporary target, a pump suspend or resume. Of those, an override or temporary
     /// target the source changed is selected for <see cref="RepublishSpansAsync"/> by the same rule,
@@ -5345,6 +5376,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var republish = new List<Treatment>();
         var spans = new List<Treatment>();
         var unchanged = new List<Treatment>();
+        var inPart = new List<(Treatment Treatment, List<Type> Lacks)>();
         var byFingerprint = new RepublishByFingerprint();
         var skipped = new SkippedTreatments();
         foreach (var treatment in identified)
@@ -5383,9 +5415,29 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             else if (!stamped.ContainsKey(id))
                 continue;
             else if (!byFingerprint.ShouldWrite(id, [.. rows.Select(f => f.Fingerprint)], fingerprint))
-                unchanged.Add(treatment);
+            {
+                var lacks = string.IsNullOrEmpty(treatment.SyncIdentifier)
+                    ? []
+                    : ClassifyTreatment(treatment).Tables.Except(rows.Select(f => f.Model)).ToList();
+                if (lacks.Count > 0)
+                    inPart.Add((treatment, lacks));
+                else
+                    unchanged.Add(treatment);
+            }
             else if (!WrittenButForUnread(treatment, rows, fingerprint))
                 (storedAsSpan ? spans : republish).Add(treatment);
+        }
+
+        if (inPart.Count > 0)
+        {
+            var freed = await _keys.GetFreedSyncIdentifiersAsync(
+                source, inPart.Select(p => p.Treatment.SyncIdentifier!).ToHashSet(StringComparer.Ordinal), ct);
+            bool Offers(string id, Type table) => treatments.Any(t =>
+                t.Id == id && t.IsValid != false && ClassifyTreatment(t).Tables.Contains(table));
+            foreach (var (treatment, lacks) in inPart)
+                (lacks.Any(table => freed.TryGetValue((table, treatment.SyncIdentifier!), out var other)
+                        && other != treatment.Id && !Offers(other, table))
+                    ? republish : unchanged).Add(treatment);
         }
 
         // Before the stamp, which can throw: the memo already holds these as reported.
