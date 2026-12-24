@@ -163,7 +163,6 @@ public sealed class OidcAuthServiceRelayAccountMatchTests : IDisposable
 
         var result = await SignInAsync(relay, Pairwise, tenantless);
 
-        result.Error.Should().Be("not_a_member");
         result.IsAccessDenied.Should().BeTrue();
         result.PendingIdentityLinkToken.Should().BeNull("no question is put to the account");
         (await StoredOffersAsync()).Should().Be(0);
@@ -177,7 +176,8 @@ public sealed class OidcAuthServiceRelayAccountMatchTests : IDisposable
     {
         var result = await SignInAsync((await _providers.GetProviderByIdAsync(_direct))!, "direct-2", tenantless);
 
-        result.Error.Should().Be(OidcCallbackResult.AccountMatchError);
+        result.PendingIdentityLinkToken.Should().NotBeNull();
+        result.Error.Should().BeNull();
         (await StoredOffersAsync()).Should().Be(1);
     }
 

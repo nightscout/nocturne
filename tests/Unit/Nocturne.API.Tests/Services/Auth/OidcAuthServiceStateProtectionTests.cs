@@ -108,7 +108,7 @@ public class OidcAuthServiceStateProtectionTests
         var result = await _service.HandleSetupCallbackAsync("any-code", forged, forged, Guid.NewGuid());
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("invalid_state");
+        result.Error.Should().Be(AuthErrorCode.InvalidState);
     }
 
     [Fact]
@@ -120,7 +120,7 @@ public class OidcAuthServiceStateProtectionTests
         var result = await _service.HandleCallbackAsync("any-code", forged, forged);
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("invalid_state");
+        result.Error.Should().Be(AuthErrorCode.InvalidState);
     }
 
     [Fact]
@@ -134,7 +134,7 @@ public class OidcAuthServiceStateProtectionTests
             "any-code", forged, forged, authenticatedSubjectId);
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("invalid_state");
+        result.Error.Should().Be(AuthErrorCode.InvalidState);
     }
 
     [Fact]
@@ -186,7 +186,7 @@ public class OidcAuthServiceStateProtectionTests
             "any-code", foreign.State, foreign.State, Guid.NewGuid());
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("invalid_state");
+        result.Error.Should().Be(AuthErrorCode.InvalidState);
     }
 
     private OidcAuthService BuildServiceWithOwnKeyRing() =>

@@ -225,7 +225,7 @@ public class SetupOwnerProvedIdentityIntegrationTests : ApiIntegrationTestBase
         var result = await CompleteSetupAsync(created, "held-sub");
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("identity_already_linked");
+        result.Error.Should().Be(AuthErrorCode.IdentityAlreadyLinked);
         (await LinkedSubjectAsync("held-sub")).Should().Be(holder);
         (await OwnerSubjectIdsAsync()).Should().Equal(created);
         (await MemberUsernameAsync(holder)).Should().BeNull();
@@ -251,7 +251,7 @@ public class SetupOwnerProvedIdentityIntegrationTests : ApiIntegrationTestBase
         var result = await CompleteSetupAsync(resumed, "resumed-sub");
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("identity_already_linked");
+        result.Error.Should().Be(AuthErrorCode.IdentityAlreadyLinked);
         (await SubjectExistsAsync(resumed)).Should().BeTrue();
         (await OwnerSubjectIdsAsync()).Should().Equal(resumed);
         (await MemberUsernameAsync(holder)).Should().BeNull();
@@ -276,7 +276,7 @@ public class SetupOwnerProvedIdentityIntegrationTests : ApiIntegrationTestBase
         var result = await CompleteSetupAsync(created, "shaped-sub");
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("identity_already_linked");
+        result.Error.Should().Be(AuthErrorCode.IdentityAlreadyLinked);
         (await SubjectExistsAsync(created)).Should().BeTrue();
         (await MembershipCountAsync(holder)).Should().Be(0);
         (await LinkedSubjectAsync("shaped-sub")).Should().Be(holder);
@@ -294,7 +294,7 @@ public class SetupOwnerProvedIdentityIntegrationTests : ApiIntegrationTestBase
         var result = await CompleteSetupAsync(created, "tenantless-sub", tenantSlug: null);
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("identity_already_linked");
+        result.Error.Should().Be(AuthErrorCode.IdentityAlreadyLinked);
         (await SubjectExistsAsync(created)).Should().BeTrue();
         (await OwnerSubjectIdsAsync()).Should().Equal(created);
         (await MembershipCountAsync(holder)).Should().Be(0);
@@ -377,7 +377,7 @@ public class SetupOwnerProvedIdentityIntegrationTests : ApiIntegrationTestBase
         var result = await CompleteSetupAsync(created, "login-sub", intent: "login");
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("invalid_intent");
+        result.Error.Should().Be(AuthErrorCode.InvalidIntent);
         (await OwnerSubjectIdsAsync()).Should().Equal(created);
         (await LinkedSubjectAsync("login-sub")).Should().Be(holder);
     }

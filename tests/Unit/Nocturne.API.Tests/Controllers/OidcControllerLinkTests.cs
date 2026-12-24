@@ -209,7 +209,7 @@ public class OidcControllerLinkTests
             .Setup(s => s.HandleLinkCallbackAsync(
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), subjectId,
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>()))
-            .ReturnsAsync(OidcLinkResult.Failed("identity_already_linked", "already linked"));
+            .ReturnsAsync(OidcLinkResult.Failed(AuthErrorCode.IdentityAlreadyLinked, "already linked"));
 
         var result = await _controller.LinkCallback("code", "state", null, null);
 

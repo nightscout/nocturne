@@ -115,7 +115,7 @@ public class OidcAuthServiceLinkTests
         var result = await _service.AttachVerifiedIdentityAsync(state, Provider(), Claims(), subjectId);
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("invalid_intent");
+        result.Error.Should().Be(AuthErrorCode.InvalidIntent);
         _subjectService.Verify(
             s => s.AttachOidcIdentityAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
                 It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()),
@@ -133,7 +133,7 @@ public class OidcAuthServiceLinkTests
             LinkState(subjectA), Provider(), Claims(), subjectB);
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("invalid_state");
+        result.Error.Should().Be(AuthErrorCode.InvalidState);
         _subjectService.Verify(
             s => s.AttachOidcIdentityAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
                 It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()),
@@ -176,7 +176,7 @@ public class OidcAuthServiceLinkTests
             LinkState(subjectId), Provider(), Claims(), subjectId);
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("identity_already_linked");
+        result.Error.Should().Be(AuthErrorCode.IdentityAlreadyLinked);
     }
 
     [Theory]
@@ -250,7 +250,7 @@ public class OidcAuthServiceLinkTests
         var result = await _service.AttachVerifiedIdentityAsync(
             RecoveryState(Guid.NewGuid()), Provider(), Claims(), Guid.NewGuid(), OidcAuthService.RecoveryIntent);
 
-        result.Error.Should().Be("invalid_state");
+        result.Error.Should().Be(AuthErrorCode.InvalidState);
         ShouldHaveAttachedNothing();
     }
 
@@ -263,7 +263,7 @@ public class OidcAuthServiceLinkTests
 
         var result = await _service.AttachVerifiedIdentityAsync(RecoveryState(subjectId), Provider(), Claims(), subjectId);
 
-        result.Error.Should().Be("invalid_intent");
+        result.Error.Should().Be(AuthErrorCode.InvalidIntent);
         ShouldHaveAttachedNothing();
     }
 
@@ -277,7 +277,7 @@ public class OidcAuthServiceLinkTests
         var result = await _service.AttachVerifiedIdentityAsync(
             LinkState(subjectId), Provider(), Claims(), subjectId, OidcAuthService.RecoveryIntent);
 
-        result.Error.Should().Be("invalid_intent");
+        result.Error.Should().Be(AuthErrorCode.InvalidIntent);
         ShouldHaveAttachedNothing();
     }
 
@@ -315,7 +315,7 @@ public class OidcAuthServiceLinkTests
         var result = await _service.AttachVerifiedIdentityAsync(
             RecoveryState(subjectId), Provider(), Claims(), subjectId, OidcAuthService.RecoveryIntent);
 
-        result.Error.Should().Be("identity_already_linked");
+        result.Error.Should().Be(AuthErrorCode.IdentityAlreadyLinked);
     }
 
     [Theory]

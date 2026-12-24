@@ -296,7 +296,7 @@ public class OidcControllerRecoveryLinkTests : IDisposable
     {
         var session = await IssueAsync(LoginCodePurpose.RecoverySession);
         PresentCookies(session);
-        LinkAnswers(OidcLinkResult.Failed("identity_already_linked", "already linked"));
+        LinkAnswers(OidcLinkResult.Failed(AuthErrorCode.IdentityAlreadyLinked, "already linked"));
 
         var result = await CallbackAsync();
 
@@ -311,7 +311,7 @@ public class OidcControllerRecoveryLinkTests : IDisposable
     {
         var session = await IssueAsync(LoginCodePurpose.RecoverySession);
         PresentCookies(session);
-        LinkAnswers(OidcLinkResult.Failed("invalid_state", "State subject mismatch"));
+        LinkAnswers(OidcLinkResult.Failed(AuthErrorCode.InvalidState, "State subject mismatch"));
 
         var result = await CallbackAsync();
 

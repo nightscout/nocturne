@@ -1,3 +1,5 @@
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Services;
 using System.Text.RegularExpressions;
 using FluentAssertions;
@@ -103,7 +105,7 @@ public class OidcControllerLoginCallbackTests
         setCookie.Should().NotContain(_options.Cookie.AccessTokenName);
         _auditService.Verify(a => a.LogAsync(
             AuthAuditEventType.FailedAuth, subjectId, false, It.IsAny<string?>(), It.IsAny<string?>(),
-            OidcCallbackResult.AccountMatchError,
+            OidcCallbackResult.AccountMatchReason,
             It.Is<string?>(d => d!.Contains("digest") && !d.Contains("offer-token")),
             It.IsAny<Guid?>(), It.IsAny<AuthAuditActor?>(), It.IsAny<Guid?>()), Times.Once);
     }
@@ -180,7 +182,7 @@ public class OidcControllerLoginCallbackTests
     {
         _controller.HttpContext.Request.Headers["Cookie"] =
             $"{_options.Cookie.StateCookieName}=state; {SessionCookieExtensions.TrustedDeviceCookieName}=device-token";
-        SetupCallbackResult(OidcCallbackResult.Failed("callback_failed"));
+        SetupCallbackResult(OidcCallbackResult.Failed(AuthErrorCode.CallbackFailed));
 
         await _controller.Callback("code", "state", null, null);
 
@@ -277,7 +279,7 @@ public class OidcControllerLoginCallbackTests
     public async Task Callback_WhenTheExchangeFailsWithText_RedirectsWithItsCodeAndNoText()
     {
         SetupCallbackResult(OidcCallbackResult.Failed(
-            "token_exchange_failed", "POST https://idp.example/token?client_secret=hunter2 failed"));
+            AuthErrorCode.TokenExchangeFailed, "POST https://idp.example/token?client_secret=hunter2 failed"));
 
         var result = await _controller.Callback("code", "state", null, null);
 
@@ -290,11 +292,33 @@ public class OidcControllerLoginCallbackTests
     [Trait("Category", "Unit")]
     [InlineData("Your account is locked. Call 555-0100")]
     [InlineData("login_required")]
+    [InlineData("AccessDenied")]
+    [InlineData("invalid_grant")]
     public async Task Callback_WhenTheProviderErrorIsNotACodeTheErrorPageKnows_RedirectsWithProviderError(string error)
     {
         var result = await _controller.Callback(null, null, error, null);
 
         result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be("/auth/error?error=provider_error");
+    }
+
+    /// <summary>The authorization errors of RFC 6749 section 4.1.2.1.</summary>
+    private static readonly HashSet<string> CodesAProviderMaySend =
+    [
+        "invalid_request", "unauthorized_client", "access_denied", "unsupported_response_type",
+        "invalid_scope", "server_error", "temporarily_unavailable",
+    ];
+
+    public static TheoryData<string> CodesOfTheErrorPage() => new(EnumWireNames.Names(typeof(AuthErrorCode)));
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [MemberData(nameof(CodesOfTheErrorPage))]
+    public async Task Callback_KeepsAProvidersErrorOnlyWhenAProviderMaySendIt(string code)
+    {
+        var result = await _controller.Callback(null, null, code, null);
+
+        result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be(
+            $"/auth/error?error={(CodesAProviderMaySend.Contains(code) ? code : "provider_error")}");
     }
 
     [Theory]
@@ -339,7 +363,7 @@ public class OidcControllerLoginCallbackTests
             .Setup(s => s.HandleCallbackAsync(
                 "code", "state", "state", It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(),
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>()))
-            .ReturnsAsync(OidcCallbackResult.Failed("callback_failed"));
+            .ReturnsAsync(OidcCallbackResult.Failed(AuthErrorCode.CallbackFailed));
 
         await _controller.Callback("code", "state", null, null, iss: "https://relay.nocturne.run/api/v1/signin");
 

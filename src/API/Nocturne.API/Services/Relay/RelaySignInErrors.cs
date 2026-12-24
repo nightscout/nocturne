@@ -1,4 +1,3 @@
-using Nocturne.API.Models.OAuth;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 
@@ -41,7 +40,4 @@ public static class RelaySignInErrors
         AuthErrorCode.RelayDenied => "The account provider refused the sign-in.",
         _ => "Nocturne Relay refused the sign-in.",
     };
-
-    /// <summary>The wire string of <paramref name="code"/>, for the error page's <c>error</c> parameter.</summary>
-    public static string Wire(AuthErrorCode code) => EnumWireNames<AuthErrorCode>.Of(code);
 }

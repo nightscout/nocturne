@@ -1,12 +1,12 @@
 using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 
-namespace Nocturne.API.Models.OAuth;
+namespace Nocturne.Core.Models.Authorization;
 
 /// <summary>
-/// Standard error codes returned by the authentication flow,
-/// passed as the ?error= query parameter to /auth/error.
-/// Covers both OAuth 2.0 RFC 6749 codes and Nocturne-specific codes.
+/// The codes Nocturne sends the sign-in error page (<c>/auth/error</c>) in its <c>error</c> parameter: the
+/// authorization errors of RFC 6749 section 4.1.2.1, which a provider returns, and Nocturne's own, which a
+/// provider's <c>error</c> never becomes.
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<AuthErrorCode>))]
 public enum AuthErrorCode
@@ -14,6 +14,11 @@ public enum AuthErrorCode
     [EnumMember(Value = "invalid_state"), JsonStringEnumMemberName("invalid_state")]
     InvalidState,
 
+    /// <summary>The state was issued by this server, and the time to finish the sign-in ran out.</summary>
+    [EnumMember(Value = "expired_state"), JsonStringEnumMemberName("expired_state")]
+    ExpiredState,
+
+    /// <summary>The state was issued for another flow: a sign-in, a link, a recovery link or setup.</summary>
     [EnumMember(Value = "invalid_intent"), JsonStringEnumMemberName("invalid_intent")]
     InvalidIntent,
 
@@ -47,8 +52,36 @@ public enum AuthErrorCode
     [EnumMember(Value = "provider_error"), JsonStringEnumMemberName("provider_error")]
     ProviderError,
 
-    [EnumMember(Value = "oidc_disabled"), JsonStringEnumMemberName("oidc_disabled")]
-    OidcDisabled,
+    /// <summary>The provider was removed or turned off after the sign-in started, or cannot be used for this flow.</summary>
+    [EnumMember(Value = "invalid_provider"), JsonStringEnumMemberName("invalid_provider")]
+    InvalidProvider,
+
+    /// <summary>The callback of a Nocturne Relay sign-in names another issuer, or none (RFC 9207).</summary>
+    [EnumMember(Value = "invalid_issuer"), JsonStringEnumMemberName("invalid_issuer")]
+    InvalidIssuer,
+
+    [EnumMember(Value = "token_exchange_failed"), JsonStringEnumMemberName("token_exchange_failed")]
+    TokenExchangeFailed,
+
+    /// <summary>The provider's proof of who signed in, an ID token or a user profile, could not be read or trusted.</summary>
+    [EnumMember(Value = "invalid_id_token"), JsonStringEnumMemberName("invalid_id_token")]
+    InvalidIdToken,
+
+    /// <summary>The ID token was not issued for this sign-in.</summary>
+    [EnumMember(Value = "invalid_nonce"), JsonStringEnumMemberName("invalid_nonce")]
+    InvalidNonce,
+
+    /// <summary>The account setup created for the first owner is gone.</summary>
+    [EnumMember(Value = "subject_not_found"), JsonStringEnumMemberName("subject_not_found")]
+    SubjectNotFound,
+
+    /// <summary>A link ended without the provider account added, for no reason that has a code.</summary>
+    [EnumMember(Value = "link_failed"), JsonStringEnumMemberName("link_failed")]
+    LinkFailed,
+
+    /// <summary>A recovery link came back after its recovery session had ended.</summary>
+    [EnumMember(Value = "recovery_session_required"), JsonStringEnumMemberName("recovery_session_required")]
+    RecoverySessionRequired,
 
     /// <summary>The person stopped a sign-in through Nocturne Relay on its consent page.</summary>
     [EnumMember(Value = "relay_consent_declined"), JsonStringEnumMemberName("relay_consent_declined")]
@@ -78,4 +111,9 @@ public enum AuthErrorCode
 
     [EnumMember(Value = "relay_error"), JsonStringEnumMemberName("relay_error")]
     RelayError,
+}
+
+public static class AuthErrorCodeExtensions
+{
+    public static string ToWireString(this AuthErrorCode code) => EnumWireNames<AuthErrorCode>.Of(code);
 }

@@ -21,6 +21,7 @@ vi.mock("#lib/api/generated/passkeys.generated.remote.js", () => ({
   getAuthStatus: () => remoteQuery(() => ({ emailRecoveryOffered: state.emailRecoveryOffered })),
 }));
 
+import { AuthErrorCode } from "@nocturne/api-client";
 import ErrorPage from "./+page.svelte";
 
 async function visit(code: string, flow?: "recovery") {
@@ -72,6 +73,30 @@ describe("Authentication error page", () => {
       .element(page.getByText("The sign-in provider returned an error."))
       .toBeInTheDocument();
     await expect.element(page.getByText("INJECTED")).not.toBeInTheDocument();
+  });
+
+  it.each(Object.values(AuthErrorCode))("has a title of its own for %s", async (code) => {
+    await visit(code);
+
+    await expect.element(page.getByText(code, { exact: true })).toBeInTheDocument();
+    await expect
+      .element(page.getByText("Authentication error", { exact: true }))
+      .not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["expired_state", "The time to finish the sign-in ended."],
+    ["invalid_provider", "You cannot sign in with this provider now."],
+    ["invalid_issuer", "The answer did not come from the sign-in provider that you selected."],
+    ["token_exchange_failed", "Nocturne could not complete the sign-in with the provider."],
+    ["invalid_id_token", "Nocturne could not verify the answer from the sign-in provider."],
+    ["invalid_nonce", "The answer from the sign-in provider does not belong to this sign-in."],
+    ["subject_not_found", "The account for this sign-in does not exist."],
+    ["link_failed", "Nocturne could not link the provider account."],
+  ])("says what went wrong for %s", async (code, sentence) => {
+    await visit(code);
+
+    await expect.element(page.getByText(sentence)).toBeInTheDocument();
   });
 
   it("words a Nocturne Relay error itself", async () => {

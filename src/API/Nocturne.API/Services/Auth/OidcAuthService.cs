@@ -224,8 +224,7 @@ public class OidcAuthService : IOidcAuthService
     }
 
     private record CallbackParseResult(
-        bool Success,
-        string? Error,
+        AuthErrorCode? Error,
         string? ErrorDescription,
         OidcStateData? StateData,
         OidcProvider? Provider,
@@ -233,11 +232,11 @@ public class OidcAuthService : IOidcAuthService
         string? ProviderRefreshToken
     )
     {
-        public static CallbackParseResult Fail(string error, string? desc = null) =>
-            new(false, error, desc, null, null, null, null);
+        public static CallbackParseResult Fail(AuthErrorCode error, string? desc = null) =>
+            new(error, desc, null, null, null, null);
         public static CallbackParseResult Ok(
             OidcStateData s, OidcProvider p, OidcIdTokenClaims c, string? providerRefreshToken) =>
-            new(true, null, null, s, p, c, providerRefreshToken);
+            new(null, null, s, p, c, providerRefreshToken);
     }
 
     /// <summary>
@@ -253,7 +252,7 @@ public class OidcAuthService : IOidcAuthService
         if (string.IsNullOrEmpty(state) || state != expectedState)
         {
             return CallbackParseResult.Fail(
-                "invalid_state",
+                AuthErrorCode.InvalidState,
                 "State parameter mismatch - possible CSRF attack");
         }
 
@@ -266,34 +265,34 @@ public class OidcAuthService : IOidcAuthService
         {
             // Also the forgery path: an unprotectable state was not issued by this instance.
             _logger.LogWarning(ex, "Rejected an OIDC state that failed to decode");
-            return CallbackParseResult.Fail("invalid_state", "Invalid state format");
+            return CallbackParseResult.Fail(AuthErrorCode.InvalidState, "Invalid state format");
         }
 
         if (stateData.ExpiresAt < DateTimeOffset.UtcNow)
         {
-            return CallbackParseResult.Fail("expired_state", "Authentication request has expired");
+            return CallbackParseResult.Fail(AuthErrorCode.ExpiredState, "Authentication request has expired");
         }
 
         var provider = await _providerService.GetProviderByIdAsync(stateData.ProviderId);
         if (provider == null || !provider.IsEnabled)
         {
-            return CallbackParseResult.Fail("invalid_provider", "OIDC provider not found or disabled");
+            return CallbackParseResult.Fail(AuthErrorCode.InvalidProvider, "OIDC provider not found or disabled");
         }
 
         if (provider.ClientSecretUnreadable)
         {
-            return CallbackParseResult.Fail("provider_error", "The stored client secret of this provider cannot be read");
+            return CallbackParseResult.Fail(AuthErrorCode.ProviderError, "The stored client secret of this provider cannot be read");
         }
 
         if (provider.IsNocturneRelay && callbackIssuer != provider.IssuerUrl)
         {
-            return CallbackParseResult.Fail("invalid_issuer", "The callback names another issuer");
+            return CallbackParseResult.Fail(AuthErrorCode.InvalidIssuer, "The callback names another issuer");
         }
 
         var discoveryDoc = await _providerService.GetDiscoveryDocumentAsync(provider.Id);
         if (discoveryDoc == null)
         {
-            return CallbackParseResult.Fail("provider_error", "Could not fetch provider configuration");
+            return CallbackParseResult.Fail(AuthErrorCode.ProviderError, "Could not fetch provider configuration");
         }
 
         RelayClientAuthentication? relayClient = null;
@@ -302,7 +301,7 @@ public class OidcAuthService : IOidcAuthService
             if (stateData.CodeVerifier is null
                 || await _relaySignIn.CreateClientAssertionAsync(provider.ClientId, CancellationToken.None) is not { } assertion)
             {
-                return CallbackParseResult.Fail(EnumWireNames<AuthErrorCode>.Of(AuthErrorCode.RelayUnavailable), "This server cannot authenticate to Nocturne Relay now");
+                return CallbackParseResult.Fail(AuthErrorCode.RelayUnavailable, "This server cannot authenticate to Nocturne Relay now");
             }
             relayClient = new RelayClientAuthentication(assertion);
         }
@@ -326,9 +325,9 @@ public class OidcAuthService : IOidcAuthService
             // reasons it does not name at the token endpoint.
             return provider.IsNocturneRelay
                 ? CallbackParseResult.Fail(
-                    EnumWireNames<AuthErrorCode>.Of(AuthErrorCode.RelayUnavailable),
+                    AuthErrorCode.RelayUnavailable,
                     RelaySignInErrors.Describe(AuthErrorCode.RelayUnavailable))
-                : CallbackParseResult.Fail("token_exchange_failed", ex.Message);
+                : CallbackParseResult.Fail(AuthErrorCode.TokenExchangeFailed, ex.Message);
         }
 
         OidcIdTokenClaims idTokenClaims;
@@ -351,21 +350,21 @@ public class OidcAuthService : IOidcAuthService
                     && (idTokenClaims.Iss != provider.IssuerUrl
                         || !await _relaySignIn.IsSignedByRelayAsync(providerTokens.IdToken, CancellationToken.None)))
                 {
-                    return CallbackParseResult.Fail("invalid_id_token", "The ID token was not signed by Nocturne Relay");
+                    return CallbackParseResult.Fail(AuthErrorCode.InvalidIdToken, "The ID token was not signed by Nocturne Relay");
                 }
 
                 // Required, not conditional: every state this service issues carries a nonce, so
                 // an absent one means the ID token cannot be bound to this authorization request.
                 if (string.IsNullOrEmpty(stateData.Nonce) || idTokenClaims.Nonce != stateData.Nonce)
                 {
-                    return CallbackParseResult.Fail("invalid_nonce", "ID token nonce mismatch");
+                    return CallbackParseResult.Fail(AuthErrorCode.InvalidNonce, "ID token nonce mismatch");
                 }
             }
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to resolve identity from provider response");
-            return CallbackParseResult.Fail("invalid_id_token", ex.Message);
+            return CallbackParseResult.Fail(AuthErrorCode.InvalidIdToken, ex.Message);
         }
 
         if (provider.ProviderType == OidcProviderType.Apple
@@ -393,16 +392,16 @@ public class OidcAuthService : IOidcAuthService
     {
         var parsed = await ValidateCallbackAndParseIdTokenAsync(
             code, state, expectedState, LoginCallbackPath, callbackIssuer, providerUser);
-        if (!parsed.Success)
+        if (parsed.Error is { } error)
         {
-            return OidcCallbackResult.Failed(parsed.Error ?? "callback_failed", parsed.ErrorDescription);
+            return OidcCallbackResult.Failed(error, parsed.ErrorDescription);
         }
 
         // A provider that registers one redirect URI for every flow (Apple) accepts a link or setup
         // code here, so the state's intent is what keeps the flows apart.
         if (parsed.StateData!.Intent != "login")
         {
-            return OidcCallbackResult.Failed("invalid_intent", "State was not issued for a login flow");
+            return OidcCallbackResult.Failed(AuthErrorCode.InvalidIntent, "State was not issued for a login flow");
         }
 
         var result = await CompleteLoginAsync(
@@ -457,7 +456,7 @@ public class OidcAuthService : IOidcAuthService
         if (existing is { IsActive: false })
         {
             _logger.LogWarning("OIDC login denied: subject {SubjectId} is deactivated", existing.Id);
-            return OidcCallbackResult.Failed("callback_failed", "Authentication failed");
+            return OidcCallbackResult.Failed(AuthErrorCode.CallbackFailed, "Authentication failed");
         }
 
         // Cross-tenant guard: deny, without issuing a session, when the authenticated
@@ -494,7 +493,7 @@ public class OidcAuthService : IOidcAuthService
                     + "resolved on the callback, so membership could not be verified",
                 stateData.TenantSlug);
             return OidcCallbackResult.Failed(
-                "invalid_state",
+                AuthErrorCode.InvalidState,
                 "The login could not be completed against the tenant it was started from.");
         }
         else
@@ -553,7 +552,7 @@ public class OidcAuthService : IOidcAuthService
             is not { } identityId)
         {
             _logger.LogWarning("OIDC login denied: the identity of subject {SubjectId} was removed", subject.Id);
-            return OidcCallbackResult.Failed("callback_failed", "Authentication failed");
+            return OidcCallbackResult.Failed(AuthErrorCode.CallbackFailed, "Authentication failed");
         }
 
         SignInAdmission admission = currentTenantId is { } admittedTo
@@ -588,7 +587,7 @@ public class OidcAuthService : IOidcAuthService
                 break;
             case SignInOutcome.Refused { Reason: SignInRefusal.FactorRemoved }:
                 // Not NotAMember, which would offer the membership request.
-                var ended = OidcCallbackResult.Failed("callback_failed", "Authentication failed");
+                var ended = OidcCallbackResult.Failed(AuthErrorCode.CallbackFailed, "Authentication failed");
                 ended.RefusalAudited = true;
                 return ended;
             case SignInOutcome.Refused:
@@ -914,9 +913,9 @@ public class OidcAuthService : IOidcAuthService
     {
         var parsed = await ValidateCallbackAndParseIdTokenAsync(
             code, state, expectedState, LinkCallbackPath, callbackIssuer, providerUser);
-        if (!parsed.Success)
+        if (parsed.Error is { } error)
         {
-            return OidcLinkResult.Failed(parsed.Error ?? "callback_failed", parsed.ErrorDescription);
+            return OidcLinkResult.Failed(error, parsed.ErrorDescription);
         }
 
         return await KeepGrantOnLinkAsync(parsed, await AttachVerifiedIdentityAsync(
@@ -930,9 +929,9 @@ public class OidcAuthService : IOidcAuthService
     {
         var parsed = await ValidateCallbackAndParseIdTokenAsync(
             code, state, expectedState, LinkCallbackPath, callbackIssuer, providerUser);
-        if (!parsed.Success)
+        if (parsed.Error is { } error)
         {
-            return OidcLinkResult.Failed(parsed.Error ?? "callback_failed", parsed.ErrorDescription);
+            return OidcLinkResult.Failed(error, parsed.ErrorDescription);
         }
 
         return await KeepGrantOnLinkAsync(parsed, await AttachVerifiedIdentityAsync(
@@ -983,8 +982,8 @@ public class OidcAuthService : IOidcAuthService
     {
         var parsed = await ValidateCallbackAndParseIdTokenAsync(
             code, state, expectedState, SetupCallbackPath, callbackIssuer: null, providerUser);
-        if (!parsed.Success)
-            return OidcSetupCallbackResult.Failed(parsed.Error ?? "callback_failed", parsed.ErrorDescription);
+        if (parsed.Error is { } error)
+            return OidcSetupCallbackResult.Failed(error, parsed.ErrorDescription);
 
         var result = await CompleteSetupAsync(parsed.StateData!, parsed.Provider!, parsed.Claims!, tenantId);
         if (result.Success)
@@ -1005,13 +1004,13 @@ public class OidcAuthService : IOidcAuthService
         Guid tenantId)
     {
         if (stateData.Intent != "setup")
-            return OidcSetupCallbackResult.Failed("invalid_intent", "State was not issued for a setup flow");
+            return OidcSetupCallbackResult.Failed(AuthErrorCode.InvalidIntent, "State was not issued for a setup flow");
 
         if (provider.IsNocturneRelay)
-            return OidcSetupCallbackResult.Failed("invalid_provider", "Nocturne Relay sign-in cannot set up the first owner");
+            return OidcSetupCallbackResult.Failed(AuthErrorCode.InvalidProvider, "Nocturne Relay sign-in cannot set up the first owner");
 
         if (!stateData.SubjectId.HasValue)
-            return OidcSetupCallbackResult.Failed("invalid_state", "No subject ID in setup state");
+            return OidcSetupCallbackResult.Failed(AuthErrorCode.InvalidState, "No subject ID in setup state");
 
         var subjectId = stateData.SubjectId.Value;
 
@@ -1026,8 +1025,7 @@ public class OidcAuthService : IOidcAuthService
             claims.AccountName);
 
         if (outcome is null)
-            return OidcSetupCallbackResult.Failed(
-                SetupSignInFailure.SetupAlreadyComplete.ToWireString(), "Another completion has claimed the setup");
+            return OidcSetupCallbackResult.AlreadyComplete();
 
         if (outcome == OidcLinkOutcome.AlreadyLinkedToOther)
         {
@@ -1037,7 +1035,7 @@ public class OidcAuthService : IOidcAuthService
                 || await _subjectService.AdoptForSetupAsync(subjectId, claims.Sub, provider.IssuerUrl, tenantSlug)
                     is not { } adoptedId)
                 return OidcSetupCallbackResult.Failed(
-                    "identity_already_linked",
+                    AuthErrorCode.IdentityAlreadyLinked,
                     "This provider account is already linked to another Nocturne user");
 
             subjectId = adoptedId;
@@ -1045,10 +1043,10 @@ public class OidcAuthService : IOidcAuthService
 
         var subject = await _subjectService.GetSubjectByIdAsync(subjectId);
         if (subject == null)
-            return OidcSetupCallbackResult.Failed("subject_not_found", "Pre-created setup subject not found");
+            return OidcSetupCallbackResult.Failed(AuthErrorCode.SubjectNotFound, "Pre-created setup subject not found");
 
         if (await _subjectService.FindOidcIdentityIdAsync(subjectId, claims.Sub, provider.IssuerUrl) is not { } identityId)
-            return OidcSetupCallbackResult.Failed("callback_failed", "The linked identity was removed");
+            return OidcSetupCallbackResult.Failed(AuthErrorCode.CallbackFailed, "The linked identity was removed");
 
         _logger.LogInformation(
             "Setup OIDC: linked identity for subject {SubjectId} via provider {Provider}",
@@ -1080,11 +1078,11 @@ public class OidcAuthService : IOidcAuthService
     {
         if (stateData.Intent != intent)
         {
-            return OidcLinkResult.Failed("invalid_intent", "State was not issued for this link flow");
+            return OidcLinkResult.Failed(AuthErrorCode.InvalidIntent, "State was not issued for this link flow");
         }
         if (stateData.SubjectId != authenticatedSubjectId)
         {
-            return OidcLinkResult.Failed("invalid_state", "State subject mismatch");
+            return OidcLinkResult.Failed(AuthErrorCode.InvalidState, "State subject mismatch");
         }
 
         // An owner keeps a passkey beside relay sign-in, so the relay going away never locks a site's
@@ -1092,7 +1090,7 @@ public class OidcAuthService : IOidcAuthService
         if (provider.IsNocturneRelay
             && (await _subjectService.GetRelayPasskeyStandingAsync(authenticatedSubjectId)).LinkNeedsPasskey)
         {
-            return OidcLinkResult.Failed(RelayPasskeyRequired, "An owner adds a passkey before linking Nocturne Relay sign-in");
+            return OidcLinkResult.Failed(AuthErrorCode.RelayPasskeyRequired, "An owner adds a passkey before linking Nocturne Relay sign-in");
         }
 
         var audit = intent == RecoveryIntent ? new OidcLinkAudit(Method: OidcIdentityAuditMethod.Recovery) : null;
@@ -1118,9 +1116,9 @@ public class OidcAuthService : IOidcAuthService
                         claims.EmailVerified == true, audit) is { } takenId
                     ? OidcLinkResult.Succeeded(takenId, stateData.ReturnUrl, provider.Id, added: true)
                     : OidcLinkResult.Failed(
-                        "identity_already_linked",
+                        AuthErrorCode.IdentityAlreadyLinked,
                         "This provider account is already linked to another Nocturne user"),
-            _ => OidcLinkResult.Failed("unknown_error", "Unexpected link outcome"),
+            _ => OidcLinkResult.Failed(AuthErrorCode.LinkFailed, "Unexpected link outcome"),
         };
     }
 
@@ -1550,9 +1548,6 @@ public class OidcAuthService : IOidcAuthService
         discovery.CodeChallengeMethodsSupported.Contains("S256", StringComparer.Ordinal);
 
     private const string ClientAssertionType = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
-
-    /// <summary>The refusal of a relay link for an owner who has no passkey.</summary>
-    internal static readonly string RelayPasskeyRequired = EnumWireNames<AuthErrorCode>.Of(AuthErrorCode.RelayPasskeyRequired);
 
     /// <summary>How this instance authenticates at Nocturne Relay's token endpoint.</summary>
     private sealed record RelayClientAuthentication(string ClientAssertion);

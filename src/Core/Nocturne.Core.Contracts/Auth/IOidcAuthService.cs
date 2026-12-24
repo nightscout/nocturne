@@ -214,8 +214,8 @@ public interface IOidcAuthService
     /// The state the browser's cookie holds, which <paramref name="state"/> must equal.
     /// </param>
     /// <param name="tenantId">
-    /// The tenant being set up, whose setup the link or adoption claims. Fails with
-    /// <c>setup_already_complete</c> when another completion has claimed it first.
+    /// The tenant being set up, whose setup the link or adoption claims. Answers
+    /// <see cref="OidcSetupCallbackResult.AlreadyComplete"/> when another completion has claimed it first.
     /// </param>
     /// <param name="providerUser">The protected name a form-post relay carried (<see cref="GetFormPostRelayUrlAsync"/>).</param>
     Task<OidcSetupCallbackResult> HandleSetupCallbackAsync(
@@ -228,7 +228,7 @@ public interface IOidcAuthService
 public class OidcLinkResult
 {
     public bool Success { get; set; }
-    public string? Error { get; set; }
+    public AuthErrorCode? Error { get; set; }
     public string? ErrorDescription { get; set; }
     public Guid? IdentityId { get; set; }
     public string? ReturnUrl { get; set; }
@@ -242,7 +242,7 @@ public class OidcLinkResult
     public static OidcLinkResult Succeeded(
         Guid identityId, string? returnUrl = null, Guid? providerId = null, bool added = true)
         => new() { Success = true, IdentityId = identityId, ReturnUrl = returnUrl, ProviderId = providerId, Added = added };
-    public static OidcLinkResult Failed(string error, string? description = null)
+    public static OidcLinkResult Failed(AuthErrorCode error, string? description = null)
         => new() { Success = false, Error = error, ErrorDescription = description };
 }
 
@@ -281,9 +281,10 @@ public class OidcCallbackResult
     public bool Success { get; set; }
 
     /// <summary>
-    /// Error message if failed
+    /// Why the callback failed, for the error page. Null for a success and for the outcomes that go
+    /// elsewhere: <see cref="SecondFactorRequired"/>, <see cref="NotAMember"/> and <see cref="AccountMatch"/>.
     /// </summary>
-    public string? Error { get; set; }
+    public AuthErrorCode? Error { get; set; }
 
     /// <summary>
     /// Error description if failed
@@ -361,7 +362,7 @@ public class OidcCallbackResult
             UsedTrustedDevice = usedTrustedDevice,
         };
 
-    public static OidcCallbackResult Failed(string error, string? description = null) =>
+    public static OidcCallbackResult Failed(AuthErrorCode error, string? description = null) =>
         new()
         {
             Success = false,
@@ -374,7 +375,6 @@ public class OidcCallbackResult
         new()
         {
             Success = false,
-            Error = "totp_required",
             SubjectId = subjectId,
             StepUpToken = stepUpToken,
             ReturnUrl = returnUrl,
@@ -401,13 +401,12 @@ public class OidcCallbackResult
             SubjectId = subjectId,
             ProviderId = providerId,
             ExternalIdentityDigest = externalIdentityDigest,
-            Error = SignInRefusal.NotAMember.ToWireString(),
             ErrorDescription = "You are not a member of this account.",
             ReturnUrl = returnUrl,
         };
 
-    /// <summary>The <see cref="Error"/> of <see cref="AccountMatch"/>.</summary>
-    public const string AccountMatchError = "account_match";
+    /// <summary>The reason an audit row gives for <see cref="AccountMatch"/>.</summary>
+    public const string AccountMatchReason = "account_match";
 
     /// <summary>
     /// The protected token of an offer to add the identity to the existing account whose confirmed
@@ -434,7 +433,6 @@ public class OidcCallbackResult
             SubjectId = subjectId,
             ProviderId = providerId,
             ExternalIdentityDigest = externalIdentityDigest,
-            Error = AccountMatchError,
             ErrorDescription = "An account has this address. Sign in to it to add this provider.",
             ReturnUrl = returnUrl,
             PendingIdentityLinkToken = pendingIdentityLinkToken,
@@ -539,8 +537,14 @@ public class OidcLogoutResult
 public class OidcSetupCallbackResult
 {
     public bool Success { get; set; }
-    public string? Error { get; set; }
+
+    /// <summary>Why the callback failed. Null for a success and when <see cref="SetupAlreadyComplete"/>.</summary>
+    public AuthErrorCode? Error { get; set; }
+
     public string? ErrorDescription { get; set; }
+
+    /// <summary>Another completion claimed the setup first.</summary>
+    public bool SetupAlreadyComplete { get; set; }
 
     /// <summary>The setup owner, holding the proved identity.</summary>
     public Guid? SubjectId { get; set; }
@@ -568,6 +572,9 @@ public class OidcSetupCallbackResult
             ReturnUrl = returnUrl,
         };
 
-    public static OidcSetupCallbackResult Failed(string error, string? description = null) =>
+    public static OidcSetupCallbackResult Failed(AuthErrorCode error, string? description = null) =>
         new() { Success = false, Error = error, ErrorDescription = description };
+
+    public static OidcSetupCallbackResult AlreadyComplete() =>
+        new() { Success = false, SetupAlreadyComplete = true };
 }

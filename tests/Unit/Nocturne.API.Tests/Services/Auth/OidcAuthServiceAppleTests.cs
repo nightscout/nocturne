@@ -321,7 +321,7 @@ public class OidcAuthServiceAppleTests
         var result = await _service.HandleCallbackAsync("the-code", request.State, request.State);
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("invalid_intent");
+        result.Error.Should().Be(AuthErrorCode.InvalidIntent);
         _subjects.Verify(s => s.FindOrCreateFromOidcAsync(
             It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(),
             It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<IEnumerable<string>?>(),

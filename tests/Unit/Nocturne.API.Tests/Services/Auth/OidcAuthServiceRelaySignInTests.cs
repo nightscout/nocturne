@@ -129,7 +129,7 @@ public class OidcAuthServiceRelaySignInTests : IAsyncLifetime
         var result = await _service.HandleLinkCallbackAsync(Code, state, state, _subjectId, callbackIssuer: iss);
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("invalid_issuer");
+        result.Error.Should().Be(AuthErrorCode.InvalidIssuer);
         _tokenEndpoint.Form.Should().BeNull();
     }
 
@@ -144,7 +144,7 @@ public class OidcAuthServiceRelaySignInTests : IAsyncLifetime
             Code, state, state, _subjectId, callbackIssuer: _rig.SignIn.Issuer);
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("invalid_id_token");
+        result.Error.Should().Be(AuthErrorCode.InvalidIdToken);
         VerifyNothingAttached();
     }
 
@@ -160,7 +160,7 @@ public class OidcAuthServiceRelaySignInTests : IAsyncLifetime
             Code, state, state, _subjectId, callbackIssuer: _rig.SignIn.Issuer);
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("invalid_id_token");
+        result.Error.Should().Be(AuthErrorCode.InvalidIdToken);
         VerifyNothingAttached();
     }
 
@@ -189,7 +189,7 @@ public class OidcAuthServiceRelaySignInTests : IAsyncLifetime
             Code, state, state, _subjectId, callbackIssuer: _rig.SignIn.Issuer);
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("invalid_nonce");
+        result.Error.Should().Be(AuthErrorCode.InvalidNonce);
         VerifyNothingAttached();
     }
 
@@ -203,7 +203,7 @@ public class OidcAuthServiceRelaySignInTests : IAsyncLifetime
             Code, state, state, _subjectId, callbackIssuer: _rig.SignIn.Issuer);
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("relay_unavailable");
+        result.Error.Should().Be(AuthErrorCode.RelayUnavailable);
         VerifyNothingAttached();
     }
 
@@ -217,7 +217,7 @@ public class OidcAuthServiceRelaySignInTests : IAsyncLifetime
             Code, state, state, _subjectId, callbackIssuer: _rig.SignIn.Issuer);
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("relay_unavailable");
+        result.Error.Should().Be(AuthErrorCode.RelayUnavailable);
         _tokenEndpoint.Form.Should().BeNull();
     }
 
@@ -244,7 +244,7 @@ public class OidcAuthServiceRelaySignInTests : IAsyncLifetime
             Code, state, state, _subjectId, callbackIssuer: _rig.SignIn.Issuer);
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("relay_passkey_required");
+        result.Error.Should().Be(AuthErrorCode.RelayPasskeyRequired);
         VerifyNothingAttached();
     }
 

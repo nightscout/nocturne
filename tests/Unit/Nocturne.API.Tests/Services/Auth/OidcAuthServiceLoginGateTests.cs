@@ -174,7 +174,7 @@ public class OidcAuthServiceLoginGateTests
         var result = await _service.CompleteSetupAsync(state, provider, Claims(), tenantId);
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("setup_already_complete");
+        result.SetupAlreadyComplete.Should().BeTrue();
         result.SubjectId.Should().BeNull();
         _subjectService.Verify(
             s => s.AdoptForSetupAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()),
@@ -583,7 +583,7 @@ public class OidcAuthServiceLoginGateTests
             LoginState(tenantSlug: "erik"), Provider(), Claims(), currentTenantId: null, ipAddress: null, userAgent: null);
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("invalid_state");
+        result.Error.Should().Be(AuthErrorCode.InvalidState);
 
         _sessionService.Verify(
             s => s.IssueSessionAsync(It.IsAny<Guid>(), It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),
@@ -654,7 +654,7 @@ public class OidcAuthServiceLoginGateTests
 
         result.Success.Should().BeFalse();
         result.IsAccessDenied.Should().BeFalse("a deactivated account is not offered the membership request");
-        result.Error.Should().Be("callback_failed");
+        result.Error.Should().Be(AuthErrorCode.CallbackFailed);
         result.StepUpToken.Should().BeNull();
         _totpService.Verify(
             t => t.CreateStepUpTokenAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<SignInFactor>()), Times.Never);
@@ -810,7 +810,7 @@ public class OidcAuthServiceLoginGateTests
         var result = await _service.CompleteLoginAsync(
             LoginState(tenantSlug: "erik"), Provider(), Claims(), currentTenantId: null, ipAddress: null, userAgent: null);
 
-        result.Error.Should().Be("invalid_state");
+        result.Error.Should().Be(AuthErrorCode.InvalidState);
         VerifyNothingWrittenForTheIdentity();
     }
 
@@ -1030,7 +1030,7 @@ public class OidcAuthServiceLoginGateTests
         var result = await _service.CompleteSetupAsync(state, provider, Claims(), Guid.NewGuid());
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("invalid_provider");
+        result.Error.Should().Be(AuthErrorCode.InvalidProvider);
         _subjectService.Verify(
             s => s.AttachSetupOwnerOidcIdentityAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(),

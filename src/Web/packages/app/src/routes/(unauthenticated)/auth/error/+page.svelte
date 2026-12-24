@@ -11,8 +11,6 @@
   import RecoveryNextStep from "#lib/components/auth/RecoveryNextStep.svelte";
   import { resolve } from "$app/paths";
 
-  const RECOVERY_SESSION_REQUIRED = "recovery_session_required";
-
   // A refused recovery link carries the same codes as an ordinary sign-in, the provider's own
   // included, so the API marks the redirect. The refusal leaves the recovery session usable, and
   // the enrol screen answers for itself once that session has ended.
@@ -21,15 +19,16 @@
   // Get error details from URL params
   const rawError = $derived(page.url.searchParams.get("error") || AuthErrorCode.ServerError);
   const error = $derived(enumValue(AuthErrorCode, rawError));
-  const sessionRequired = $derived(rawError === RECOVERY_SESSION_REQUIRED);
+  const sessionRequired = $derived(error === AuthErrorCode.RecoverySessionRequired);
   const offerEnrolScreen = $derived(page.url.searchParams.get("flow") === RECOVERY_FLOW);
   const authStatusQuery = getAuthStatus();
   const emailRecoveryOffered = $derived(authStatusQuery.current?.emailRecoveryOffered ?? false);
 
   /** Get a user-friendly error title based on error code */
   function getErrorTitle(code: AuthErrorCode | undefined): string {
-    const titles: Partial<Record<AuthErrorCode, string>> = {
+    const titles: Record<AuthErrorCode, string> = {
       [AuthErrorCode.InvalidState]: "Session expired",
+      [AuthErrorCode.ExpiredState]: "Session expired",
       [AuthErrorCode.InvalidIntent]: "Session expired",
       [AuthErrorCode.IdentityAlreadyLinked]: "Account already linked",
       [AuthErrorCode.AccessDenied]: "Access denied",
@@ -41,7 +40,14 @@
       [AuthErrorCode.TemporarilyUnavailable]: "Service unavailable",
       [AuthErrorCode.CallbackFailed]: "Authentication failed",
       [AuthErrorCode.ProviderError]: "Provider error",
-      [AuthErrorCode.OidcDisabled]: "Authentication disabled",
+      [AuthErrorCode.InvalidProvider]: "Provider not available",
+      [AuthErrorCode.InvalidIssuer]: "Sign-in not verified",
+      [AuthErrorCode.TokenExchangeFailed]: "Provider error",
+      [AuthErrorCode.InvalidIdToken]: "Sign-in not verified",
+      [AuthErrorCode.InvalidNonce]: "Sign-in not verified",
+      [AuthErrorCode.SubjectNotFound]: "Account not found",
+      [AuthErrorCode.LinkFailed]: "Account not linked",
+      [AuthErrorCode.RecoverySessionRequired]: "Recovery ended",
       [AuthErrorCode.RelayConsentDeclined]: "Sign-in stopped",
       [AuthErrorCode.RelayNotLinked]: "New sign-ins paused",
       [AuthErrorCode.RelayPlanEnded]: "Nocturne Relay sign-in is not available",
@@ -50,14 +56,14 @@
       [AuthErrorCode.RelayPasskeyRequired]: "Passkey necessary",
       [AuthErrorCode.RelayError]: "Nocturne Relay sign-in failed",
     };
-    if (sessionRequired) return "Recovery ended";
     return (code && titles[code]) || "Authentication error";
   }
 
   /** The sentence under the title. The page words it, so a link cannot carry its own text here. */
   function getDescription(code: AuthErrorCode | undefined): string {
-    const descriptions: Partial<Record<AuthErrorCode, string>> = {
+    const descriptions: Record<AuthErrorCode, string> = {
       [AuthErrorCode.InvalidState]: "The sign-in request is not valid or has expired.",
+      [AuthErrorCode.ExpiredState]: "The time to finish the sign-in ended.",
       [AuthErrorCode.InvalidIntent]: "The sign-in request is not valid or has expired.",
       [AuthErrorCode.IdentityAlreadyLinked]:
         "This provider account is linked to another Nocturne user.",
@@ -70,7 +76,18 @@
       [AuthErrorCode.TemporarilyUnavailable]: "The sign-in service is not available now.",
       [AuthErrorCode.CallbackFailed]: "The sign-in did not finish.",
       [AuthErrorCode.ProviderError]: "The sign-in provider returned an error.",
-      [AuthErrorCode.OidcDisabled]: "Sign-in with a provider is turned off.",
+      [AuthErrorCode.InvalidProvider]: "You cannot sign in with this provider now.",
+      [AuthErrorCode.InvalidIssuer]:
+        "The answer did not come from the sign-in provider that you selected.",
+      [AuthErrorCode.TokenExchangeFailed]:
+        "Nocturne could not complete the sign-in with the provider.",
+      [AuthErrorCode.InvalidIdToken]:
+        "Nocturne could not verify the answer from the sign-in provider.",
+      [AuthErrorCode.InvalidNonce]:
+        "The answer from the sign-in provider does not belong to this sign-in.",
+      [AuthErrorCode.SubjectNotFound]: "The account for this sign-in does not exist.",
+      [AuthErrorCode.LinkFailed]: "Nocturne could not link the provider account.",
+      [AuthErrorCode.RecoverySessionRequired]: "The recovery session has ended.",
       [AuthErrorCode.RelayConsentDeclined]:
         "The sign-in through Nocturne Relay was stopped on the consent page.",
       [AuthErrorCode.RelayNotLinked]:
@@ -82,7 +99,6 @@
         "An owner must add a passkey before they link Nocturne Relay sign-in.",
       [AuthErrorCode.RelayError]: "Nocturne Relay refused the sign-in.",
     };
-    if (sessionRequired) return "The recovery session has ended.";
     return (code && descriptions[code]) || "The sign-in did not finish.";
   }
 
@@ -91,6 +107,7 @@
     const suggestions: Partial<Record<AuthErrorCode, string>> = {
       [AuthErrorCode.InvalidState]:
         "The sign-in state did not match. Your session possibly expired. Try linking again.",
+      [AuthErrorCode.ExpiredState]: "You did not finish at the provider in time. Try again.",
       [AuthErrorCode.InvalidIntent]:
         "Your session expired before the link was completed. Try linking again.",
       [AuthErrorCode.IdentityAlreadyLinked]:
@@ -103,8 +120,14 @@
         "The authentication process was interrupted. Try signing in again.",
       [AuthErrorCode.ProviderError]:
         "There was an issue with the authentication provider. Try again later.",
-      [AuthErrorCode.OidcDisabled]:
-        "Authentication is not currently enabled. Contact your administrator.",
+      [AuthErrorCode.InvalidProvider]:
+        "This provider was turned off or removed. Use a different sign-in method, or contact your administrator.",
+      [AuthErrorCode.InvalidIssuer]: "Start again from the sign-in page of this server.",
+      [AuthErrorCode.TokenExchangeFailed]:
+        "Try again. If the problem continues, ask your administrator to check the settings of this provider.",
+      [AuthErrorCode.InvalidIdToken]:
+        "Try again. If the problem continues, ask your administrator to check the settings of this provider.",
+      [AuthErrorCode.InvalidNonce]: "Start again from the sign-in page of this server.",
       [AuthErrorCode.RelayConsentDeclined]:
         "You stopped the sign-in on the Nocturne Relay consent page. To sign in through Nocturne Relay, try again and accept. You can also sign in with a passkey.",
       [AuthErrorCode.RelayNotLinked]:
@@ -180,7 +203,7 @@
 
     <Card.Footer class="flex flex-col space-y-2">
       <div class="text-center text-xs text-muted-foreground">
-        {#if error || sessionRequired}
+        {#if error}
           <p>
             Error code:
             <code class="bg-muted px-1 py-0.5 rounded break-all">

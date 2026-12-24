@@ -103,7 +103,7 @@ public class OidcAuthServiceUnreadableSecretTests
 
         var result = await _service.HandleCallbackAsync("code", request.State, request.State);
 
-        result.Error.Should().Be("provider_error");
+        result.Error.Should().Be(AuthErrorCode.ProviderError);
         _http.Verify(f => f.CreateClient(It.IsAny<string>()), Times.Never);
     }
 

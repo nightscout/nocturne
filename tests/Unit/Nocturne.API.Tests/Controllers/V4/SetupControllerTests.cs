@@ -1439,7 +1439,7 @@ public class SetupControllerTests : IDisposable
         controller.HttpContext.Request.Headers.Cookie = $"{_oidcOptions.Value.Cookie.StateCookieName}=expected-state";
         _oidcAuthService
             .Setup(s => s.HandleSetupCallbackAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>()))
-            .ReturnsAsync(OidcSetupCallbackResult.Failed("access_denied", description));
+            .ReturnsAsync(OidcSetupCallbackResult.Failed(AuthErrorCode.AccessDenied, description));
 
         if (byTheProvider)
         {
@@ -1462,7 +1462,7 @@ public class SetupControllerTests : IDisposable
         SetOidcStateCookieOnRequest("expected-state");
         _oidcAuthService
             .Setup(s => s.HandleSetupCallbackAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>()))
-            .ReturnsAsync(OidcSetupCallbackResult.Failed("invalid_grant"));
+            .ReturnsAsync(OidcSetupCallbackResult.Failed(AuthErrorCode.TokenExchangeFailed));
 
         await _controller.OidcCallback(
             code: "auth-code", state: "expected-state", error: null, error_description: null,
@@ -1553,7 +1553,7 @@ public class SetupControllerTests : IDisposable
         SetOidcStateCookieOnRequest("expected-state");
         _oidcAuthService
             .Setup(s => s.HandleSetupCallbackAsync("auth-code", "expected-state", "expected-state", It.IsAny<Guid>()))
-            .ReturnsAsync(OidcSetupCallbackResult.Failed("setup_already_complete", "Another completion has claimed the setup"));
+            .ReturnsAsync(OidcSetupCallbackResult.AlreadyComplete());
 
         var result = await CallBackAsync(_controller);
 
@@ -1604,16 +1604,15 @@ public class SetupControllerTests : IDisposable
     }
 
     [Theory]
-    [InlineData("identity_already_linked")]
-    [InlineData("not_a_member")]
-    [InlineData(null)]
-    public async Task OidcCallback_WhenTheIdentityIsNotLinked_SaysOnlyThatTheSignInFailed(string? error)
+    [InlineData(AuthErrorCode.IdentityAlreadyLinked)]
+    [InlineData(AuthErrorCode.InvalidIdToken)]
+    public async Task OidcCallback_WhenTheIdentityIsNotLinked_SaysOnlyThatTheSignInFailed(AuthErrorCode error)
     {
         await SeedSoleTenantWithOwnerRoleAsync();
         SetOidcStateCookieOnRequest("expected-state");
         _oidcAuthService
             .Setup(s => s.HandleSetupCallbackAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>()))
-            .ReturnsAsync(OidcSetupCallbackResult.Failed(error!));
+            .ReturnsAsync(OidcSetupCallbackResult.Failed(error));
 
         var result = await CallBackAsync(_controller);
 

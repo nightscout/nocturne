@@ -123,7 +123,6 @@ public class OidcAuthServiceAccountMatchTests
     private void AssertNotOffered(OidcCallbackResult result)
     {
         result.IsAccessDenied.Should().BeTrue("the person is refused exactly as when no account has the address");
-        result.Error.Should().Be("not_a_member");
         result.PendingIdentityLinkToken.Should().BeNull();
         _links.Stored.Should().BeEmpty();
     }
@@ -139,7 +138,8 @@ public class OidcAuthServiceAccountMatchTests
 
         result.Success.Should().BeFalse();
         result.IsAccessDenied.Should().BeFalse();
-        result.Error.Should().Be(OidcCallbackResult.AccountMatchError);
+        result.PendingIdentityLinkToken.Should().NotBeNull();
+        result.Error.Should().BeNull();
         result.SubjectId.Should().Be(_memberId);
         result.ProviderId.Should().Be(_gitHub.Id);
         result.ReturnUrl.Should().Be("/reports");
@@ -227,7 +227,7 @@ public class OidcAuthServiceAccountMatchTests
 
         var result = await SignInWithGitHubAsync();
 
-        result.Error.Should().Be("not_a_member");
+        result.IsAccessDenied.Should().BeTrue();
         _links.Stored.Should().BeEmpty();
     }
 
@@ -239,7 +239,8 @@ public class OidcAuthServiceAccountMatchTests
 
         var result = await SignInWithGitHubAsync(tenantless: true);
 
-        result.Error.Should().Be(OidcCallbackResult.AccountMatchError);
+        result.PendingIdentityLinkToken.Should().NotBeNull();
+        result.Error.Should().BeNull();
         _links.Stored.Should().ContainSingle().Which.Value.BoundTenantId.Should().BeNull();
     }
 

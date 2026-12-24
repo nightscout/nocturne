@@ -2,7 +2,9 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
+using Nocturne.API.Helpers;
 using Nocturne.API.Services.Auth;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Controllers.Authentication;
 
@@ -44,7 +46,7 @@ public class AppleSignInController(
         if (relayUrl is null)
         {
             logger.LogWarning("Refused an Apple callback whose state this instance did not issue");
-            return Redirect("/auth/error?error=invalid_state");
+            return Redirect(AuthErrorPage.Url(AuthErrorCode.InvalidState));
         }
 
         Response.Headers.Location = relayUrl;
