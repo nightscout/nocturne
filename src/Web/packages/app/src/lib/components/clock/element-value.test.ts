@@ -191,6 +191,13 @@ describe("renderClockElementValue", () => {
     expect(render(el({ type }), mgdl12, glucose, data)).toBe(text);
   });
 
+  it("marks a forecast that starts from a reading past the sensor's range as an estimate", () => {
+    const data = { ...faceData, forecasts: [{ minutesAhead: 30, mgdl: 390, isEstimate: true }] };
+    expect(render(el({ type: "forecast", minutesAhead: 30 }), mgdl12, glucose, data)).toBe(
+      "≈390 mg/dL"
+    );
+  });
+
   it("renders a forecast in the face's units, at the minutes ahead the element names", () => {
     expect(render(el({ type: "forecast", minutesAhead: 30 }), mgdl12, glucose, faceData)).toBe(
       "150 mg/dL"

@@ -90,6 +90,13 @@ internal class EntryReadService : IEntryStore
         // A find[type]=x equality routes like an explicit type so the fetch stays single-repo
         var type = !string.IsNullOrEmpty(query.Type) ? query.Type : find.GetEqualityValue("type");
 
+        if (FindById.NamedIds(find) is { } ids)
+        {
+            var named = (await FindById.ResolveAsync(find, ids, GetByIdAsync, KeyOf, ct))
+                .Where(e => string.IsNullOrEmpty(type) || e.Type == type);
+            return Order(named, descending, sort).Skip(query.Skip).Take(query.Count).ToList();
+        }
+
         if (find.HasFieldFiltersExcept("type"))
             return await QueryFilteredAsync(find, type, from, to, source, excludeDemo, query.Count, query.Skip, descending, sort, ct);
 
@@ -110,7 +117,7 @@ internal class EntryReadService : IEntryStore
                 return new ModifiedSearch.Page<Entry>(page.Records, page.CursorMills, page.CursorMills is null);
             },
             entry => entry.IsValid == false,
-            entry => entry.Id is { } id ? $"{entry.Type}:{id}" : null,
+            KeyOf,
             after,
             ModifiedSearch.ArrivesInOrder(query.SortField, descending) ? (long)query.Count + query.Skip : null,
             ModifiedSearch.MaxRead,
@@ -392,6 +399,10 @@ internal class EntryReadService : IEntryStore
         if (ResolveTimeRange(new EntryQuery { Find = find }, findQuery) is not var (from, to))
             return 0;
         var effectiveType = !string.IsNullOrEmpty(type) ? type : findQuery.GetEqualityValue("type");
+
+        if (FindById.NamedIds(findQuery) is { } ids)
+            return (await FindById.ResolveAsync(findQuery, ids, GetByIdAsync, KeyOf, ct))
+                .Count(e => string.IsNullOrEmpty(effectiveType) || e.Type == effectiveType);
 
         if (findQuery.HasFieldFiltersExcept("type"))
         {
@@ -701,8 +712,14 @@ internal class EntryReadService : IEntryStore
             .Concat(ExcludeDemoIfNeeded(mgResults, excludeDemo).Select(ToEntry))
             .Concat(ExcludeDemoIfNeeded(calResults, excludeDemo).Select(ToEntry));
 
-        // Meter and calibration entries carry no sgv; they order below every reading, as a missing field does.
-        var sorted = (sort, descending) switch
+        return Order(entries, descending, sort).Skip(skip).Take(count).ToList();
+    }
+
+    /// <summary>
+    /// Meter and calibration entries carry no sgv; they order below every reading, as a missing field does.
+    /// </summary>
+    private static IOrderedEnumerable<Entry> Order(IEnumerable<Entry> entries, bool descending, ReadSortField sort) =>
+        (sort, descending) switch
         {
             (ReadSortField.Sgv, true) => entries.OrderByDescending(e => e.Sgv ?? double.MinValue).ThenByDescending(e => e.Mills),
             (ReadSortField.Sgv, false) => entries.OrderBy(e => e.Sgv ?? double.MinValue).ThenBy(e => e.Mills),
@@ -710,8 +727,7 @@ internal class EntryReadService : IEntryStore
             (_, false) => entries.OrderBy(e => e.Mills),
         };
 
-        return sorted.Skip(skip).Take(count).ToList();
-    }
+    private static string? KeyOf(Entry entry) => entry.Id is { } id ? $"{entry.Type}:{id}" : null;
 
     #endregion
 

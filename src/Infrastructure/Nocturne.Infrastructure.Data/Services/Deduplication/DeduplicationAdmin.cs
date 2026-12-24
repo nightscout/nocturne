@@ -74,8 +74,7 @@ public sealed class DeduplicationAdmin(
         if (TenantReader.Of(tenant, categoryReadContext ?? throw new InvalidOperationException(
                 "Cannot use deduplication without the caller's read context.")).HistoryClamped)
         {
-            throw new UnauthorizedAccessException(
-                "Deduplication reads the tenant's whole history, which a history-limited caller cannot.");
+            throw new DeduplicationHistoryLimitedException();
         }
     }
 

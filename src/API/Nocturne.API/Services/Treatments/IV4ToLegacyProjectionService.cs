@@ -38,6 +38,12 @@ internal interface IV4ToLegacyProjectionService
         CancellationToken ct = default
     );
 
+    /// <summary>
+    /// The treatments <paramref name="records"/> would be served as if no other record were written with them.
+    /// </summary>
+    Task<IReadOnlyList<Treatment>> GetProjectedTogetherAsync(
+        IReadOnlyCollection<Nocturne.Core.Models.V4.IV4Record> records, CancellationToken ct = default);
+
     /// <inheritdoc cref="ITreatmentService.GetLatestTreatmentOfTypeAsync"/>
     /// <remarks>Served by an index seek, not a scan of the window.</remarks>
     Task<Treatment?> GetLatestProjectedTreatmentAsync(
@@ -105,7 +111,7 @@ internal interface IV4ToLegacyProjectionService
 
     /// <summary>
     /// What <paramref name="write"/> changed of the treatments stored records are served as, by the records it deleted
-    /// and by those of <paramref name="besideStored"/> it inserted for a treatment that keeps a stored record.
+    /// or resized and by those of <paramref name="besideStored"/> it inserted for a treatment that keeps a stored record.
     /// </summary>
     Task<ServedReshape> GetReshapedAsync(
         LinkedCopies write, IReadOnlySet<Guid> besideStored, CancellationToken ct = default);

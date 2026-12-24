@@ -110,6 +110,7 @@ vi.mock("#lib/api/generated/trackers.generated.remote.js", () => ({
 
 vi.mock("$app/state", () => import("#lib/test-stubs/alert-editor-route.svelte.js"));
 
+import { tryToLeave } from "#lib/test-stubs/app-navigation.js";
 import RuleEditorPage from "./+page.svelte";
 
 function openRule(id: string, effectivePermissions = ["alerts.readwrite"]) {
@@ -136,6 +137,17 @@ describe("alert rule editor", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("asks before it loses a change", async () => {
+    openRule(RULE_ID);
+    await render(RuleEditorPage, {});
+    await expect.element(page.getByRole("heading", { name: "Nighttime low" })).toBeVisible();
+    expect(tryToLeave("/alerts")).toBe(false);
+
+    await page.getByLabelText("Name", { exact: true }).fill("Another name");
+    expect(tryToLeave("/alerts")).toBe(true);
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
   });
 
   it("asks the user to try again when deleting the rule fails", async () => {

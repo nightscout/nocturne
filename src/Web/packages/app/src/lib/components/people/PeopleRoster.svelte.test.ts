@@ -316,6 +316,7 @@ describe("a person's row", () => {
 
     await expect.element(row().getByText("HIGH", { exact: true })).toBeVisible();
     expect(row().getByText("401").elements()).toHaveLength(0);
+    expect(row().getByRole("img", { name: "stable" }).elements()).toHaveLength(0);
     expect(row().getByTestId("bg-unit").elements()).toHaveLength(0);
   });
 

@@ -174,8 +174,8 @@ public class SleepSessionEntity : ITenantScoped, IAuditable, ISoftDeletable, IOr
     public string? SourceApp { get; set; }
 
     /// <summary>
-    /// The connector that stored the session from an activity, or null. <see cref="Source"/> is the platform that
-    /// recorded it, half of the session's key, and the same for every activity.
+    /// The connector that published the session, or null. <see cref="Source"/> is the platform that recorded it, half
+    /// of the session's key, and the same for every activity.
     /// </summary>
     [Column("data_source")]
     [MaxLength(RecordColumnLengths.Provenance)]

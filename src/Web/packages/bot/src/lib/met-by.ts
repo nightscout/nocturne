@@ -1,6 +1,6 @@
 import { AlertLimitFact, ForecastCurve } from "@nocturne/api-client";
 import type { MetPoint } from "../types.js";
-import { formatGlucose } from "./format.js";
+import { formatGlucose, readingText } from "./format.js";
 
 /** The words for each forecast curve. A curve this build does not know is shown as the engine sent it. */
 export const CURVE_NAMES: Record<ForecastCurve, string> = {
@@ -39,7 +39,9 @@ function comparedWith(point: MetPoint, unit: "mg/dL" | "mmol/L"): string {
       : offset < 0
         ? `${fact} minus ${formatGlucose(-offset, unit)}`
         : fact;
-  return `, limit ${formatGlucose(point.limit, unit)} (${source})`;
+  const side = point.limitFact === AlertLimitFact.LatestGlucose ? point.outsideSensorRange : undefined;
+  if (side && offset === 0) return `, limit ${readingText({ mgdl: point.limit, outsideSensorRange: side }, unit)} (${source})`;
+  return `, limit ${side ? "(estimate) " : ""}${formatGlucose(point.limit, unit)} (${source})`;
 }
 
 /**
@@ -50,19 +52,20 @@ function comparedWith(point: MetPoint, unit: "mg/dL" | "mmol/L"): string {
 export function describeMetBy(points: MetPoint[] | undefined, unit: "mg/dL" | "mmol/L") {
   return (points ?? []).flatMap((point, index) => {
     if (point.value === undefined) return [];
+    const estimate = point.outsideSensorRange ? " (estimate)" : "";
     const key = String(point.leafId ?? `at-${index}`);
     switch (point.kind) {
       case "threshold":
-        return [{ key, label: "Glucose", value: `${formatGlucose(point.value, unit)}${comparedWith(point, unit)}` }];
+        return [{ key, label: "Glucose", value: `${readingText({ mgdl: point.value, outsideSensorRange: point.outsideSensorRange }, unit)}${comparedWith(point, unit)}` }];
       case "predicted": {
         const curve =
           point.curve === undefined ? "Forecast" : isForecastCurve(point.curve) ? CURVE_NAMES[point.curve] : point.curve;
         const at = point.offsetMinutes === undefined ? "" : ` in ${minutes(point.offsetMinutes)}`;
-        return [{ key, label: curve, value: `${formatGlucose(point.value, unit)}${at}${comparedWith(point, unit)}` }];
+        return [{ key, label: `${curve}${estimate}`, value: `${formatGlucose(point.value, unit)}${at}${comparedWith(point, unit)}` }];
       }
       case "eventual_glucose":
         return [
-          { key, label: "Eventual glucose", value: `${formatGlucose(point.value, unit)}${comparedWith(point, unit)}` },
+          { key, label: `Eventual glucose${estimate}`, value: `${formatGlucose(point.value, unit)}${comparedWith(point, unit)}` },
         ];
       case "carbs_required":
         return [{ key, label: "Carbs needed", value: `${point.value} g` }];

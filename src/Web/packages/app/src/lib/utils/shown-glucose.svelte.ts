@@ -27,3 +27,7 @@ export function shownGlucose(
   if (side === SensorRangeSide.Above) return "HIGH";
   return bgText(mgdl, units);
 }
+
+/** A forecast value as text, marked when the forecast starts from a reading past the sensor's range. */
+export const estimated = (text: string, isEstimate: boolean | undefined): string =>
+  isEstimate ? `≈${text}` : text;

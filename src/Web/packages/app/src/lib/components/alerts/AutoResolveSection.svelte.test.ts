@@ -150,7 +150,6 @@ describe("AutoResolveSection with a closing condition that overlaps", () => {
   });
 
   it("warns, and takes the suggestion the API gives", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     await showPair();
 
     await expect.element(warning()).toBeVisible();
@@ -159,10 +158,22 @@ describe("AutoResolveSection with a closing condition that overlaps", () => {
     ]);
 
     await page.getByRole("button", { name: "Use the suggested condition" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Replace" }).click();
     await expect.element(warning()).not.toBeInTheDocument();
     await expect.poll(() => api.asked.length).toBe(2);
     expect(JSON.stringify(api.asked[1])).toContain(JSON.stringify(limit(">", 85)));
     expect(warning().elements()).toHaveLength(0);
+  });
+
+  it("keeps the conditions when the person does not replace them", async () => {
+    await showPair();
+
+    await page.getByRole("button", { name: "Use the suggested condition" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    await expect.element(warning()).toBeVisible();
+    expect(api.asked).toHaveLength(1);
   });
 
   it("says nothing when the API finds no overlap", async () => {

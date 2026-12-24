@@ -269,7 +269,7 @@ public class UserDisplayPreferences
     [JsonPropertyName("regionFormat")]
     public string? RegionFormat { get; set; }
 
-    /// <summary>Food energy display unit, one of <see cref="EnergyUnitPreference"/>. Null follows <see cref="EffectiveEnergyUnit"/>.</summary>
+    /// <summary>Food energy display unit, one of <see cref="EnergyUnitPreference"/>. Null or empty follows the region format.</summary>
     [JsonPropertyName("energyUnit")]
     public string? EnergyUnit { get; set; }
 
