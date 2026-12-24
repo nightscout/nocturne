@@ -115,6 +115,9 @@ public class PunchCardMonthSummary
     /// </summary>
     public double? Tdd { get; set; }
 
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleMissingHours"/>, over the days of <see cref="Tdd"/>.</summary>
+    public double BasalScheduleMissingHours { get; set; }
+
     /// <summary>
     /// Carbs per calendar day over the same days as <see cref="Tdd"/>, and null as it is.
     /// </summary>

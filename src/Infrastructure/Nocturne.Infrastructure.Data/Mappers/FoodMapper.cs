@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 
@@ -34,6 +35,7 @@ public static class FoodMapper
             Hidden = food.Hidden,
             Position = food.Position,
             ExternalSource = food.DataSource,
+            AdditionalPropertiesJson = WithUploadTime(null, food),
         };
     }
 
@@ -42,6 +44,8 @@ public static class FoodMapper
     /// </summary>
     public static Food ToDomainModel(FoodEntity entity)
     {
+        var uploaded = MapperHelpers.DeserializeJson<JsonObject>(entity.AdditionalPropertiesJson);
+        var date = LongOf(uploaded, DateKey);
         return new Food
         {
             Id = entity.OriginalId ?? entity.Id.ToString(),
@@ -61,8 +65,10 @@ public static class FoodMapper
             Hidden = entity.Hidden,
             Position = entity.Position,
             DataSource = entity.ExternalSource,
-            // Map SysCreatedAt to created_at for Nightscout parity
-            CreatedAt = IsoTimestamp.Format(entity.SysCreatedAt),
+            Date = date,
+            UtcOffset = LongOf(uploaded, UtcOffsetKey),
+            // Nightscout's v3 create sets created_at from the date; a food with none has the time it was stored
+            CreatedAt = date is { } mills ? IsoTimestamp.FromUnixMilliseconds(mills) : IsoTimestamp.Format(entity.SysCreatedAt),
             SrvModified = entity.SysUpdatedAt.ToMills(),
             SrvCreated = entity.SysCreatedAt.ToMills(),
         };
@@ -89,5 +95,28 @@ public static class FoodMapper
         entity.HideAfterUse = food.HideAfterUse;
         entity.Hidden = food.Hidden;
         entity.Position = food.Position;
+        entity.AdditionalPropertiesJson = WithUploadTime(entity.AdditionalPropertiesJson, food);
     }
+
+    private const string DateKey = "date";
+    private const string UtcOffsetKey = "utcOffset";
+
+    /// <summary>
+    /// The additional properties with the time <paramref name="food"/> was dated. A food that states none, as an edit in
+    /// Nocturne does not, leaves the one stored.
+    /// </summary>
+    private static string? WithUploadTime(string? stored, Food food)
+    {
+        // A time no date can hold could not be served as created_at
+        if (food.Date is not { } date || date > DateTimeOffset.MaxValue.ToUnixTimeMilliseconds() || date < 0)
+            return stored;
+
+        var properties = MapperHelpers.DeserializeJson<JsonObject>(stored) ?? [];
+        properties[DateKey] = date;
+        properties[UtcOffsetKey] = food.UtcOffset ?? 0;
+        return properties.ToJsonString();
+    }
+
+    private static long? LongOf(JsonObject? properties, string key) =>
+        properties?[key] is JsonValue value && value.TryGetValue(out long number) ? number : null;
 }

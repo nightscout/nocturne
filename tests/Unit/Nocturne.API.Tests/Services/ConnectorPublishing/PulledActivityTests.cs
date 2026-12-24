@@ -2,6 +2,7 @@ using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Health;
@@ -60,7 +61,7 @@ public class PulledActivityTests : IDisposable
         _db = TestDbContextFactory.CreateSqliteWithTenant(Guid.Parse("00000000-0000-0000-0000-000000000001"));
         _context = _db.CreateContext();
         var contexts = new TestNocturneDbContextFactory(_context);
-        var audit = new TestAuditActor();
+        var audit = new AuditContext();
         var spans = new StateSpanRepository(
             contexts, Mock.Of<IDuplicateLinker>(), audit, NullLogger<StateSpanRepository>.Instance, held: _skips);
 

@@ -44,8 +44,8 @@ namespace Nocturne.API.Controllers.V4.Monitoring;
 /// Every write action requires <see cref="Scope.AlertsReadWrite"/>: a rule decides whether a
 /// low-glucose alert reaches anyone, and the class-level <c>[Authorize]</c> alone is satisfied by
 /// read-only credentials such as a guest-link session, which holds <c>alerts.read</c>. Both rule
-/// reads require <see cref="Scope.AlertsRead"/>, because a rule names its delivery channels' phone
-/// numbers and webhook targets.
+/// reads require <see cref="Scope.AlertsRead"/>, and give a channel's address only to a caller who
+/// also holds <see cref="Scope.AlertsReadWrite"/> (<see cref="AlertRuleResponses.ChannelFor"/>).
 /// </para>
 /// <para>
 /// The runtime evaluation pipeline that operates on these rules is documented in
@@ -787,9 +787,8 @@ public class AlertRulesController : ControllerBase
     /// Maps rules to responses. Every caller is told each channel's state, since a rule whose channel
     /// does not send is wrong for whoever reads it. The names of the people behind a channel, whether
     /// its destination was typed in and when it stops are sent only to a caller who may edit the rules.
-    /// The destination itself, an address or the id of a member, is sent to every caller, so this is
-    /// not a privacy boundary. A share or a guest link gets no rules
-    /// (<see cref="DenyNoAccountViewerAttribute"/>).
+    /// So is where the channel goes (<see cref="AlertRuleResponses.ChannelFor"/>). A share or a guest
+    /// link gets no rules (<see cref="DenyNoAccountViewerAttribute"/>).
     /// </summary>
     private async Task<List<AlertRuleResponse>> ToResponsesAsync(
         IReadOnlyList<AlertRuleRecord> rules, CancellationToken ct,
@@ -805,8 +804,12 @@ public class AlertRulesController : ControllerBase
         var covering = LowCoverage.CoveringRuleIds(allRules.Select(r => (r, issues[r.Rule.Id])), states);
         var holds = (await _alerts.GetHeldRuleStatesAsync(ct)).ToDictionary(h => h.AlertRuleId, AlertHold.Of);
         var relation = allRules.ToDictionary(r => r.Rule.Id, r => r.Rule.Supersedes ?? []);
+        var mayEdit = HttpContext?.HasScope(Scope.AlertsReadWrite) == true;
+        var callerId = HttpContext?.GetSubjectId();
+        var sameDestination = AlertRuleResponses.SameDestinationIds(allRules.Concat(rules).SelectMany(r => r.Channels));
         var responses = rules
-            .Select(r => MapToResponse(r, issues.TryGetValue(r.Rule.Id, out var found) ? found : StoredIssues(r.Rule, ruleIds), covering, ruleIds, relation))
+            .Select(r => MapToResponse(r, issues.TryGetValue(r.Rule.Id, out var found) ? found : StoredIssues(r.Rule, ruleIds), covering, ruleIds, relation,
+                c => AlertRuleResponses.ChannelFor(c, mayEdit, callerId, sameDestination)))
             .ToList();
         foreach (var response in responses.Where(r => r.IsEnabled))
             response.Hold = holds.GetValueOrDefault(response.Id);
@@ -820,7 +823,7 @@ public class AlertRulesController : ControllerBase
         foreach (var channel in judged)
             channel.Response.State = channel.Verdict.State;
 
-        if (HttpContext?.HasScope(Scope.AlertsReadWrite) == true)
+        if (mayEdit)
             await AlertChannelDescriptions.DescribeAsync(judged, tenantId, now, _members, _subjects, ct);
 
         return responses;
@@ -847,7 +850,8 @@ public class AlertRulesController : ControllerBase
         IReadOnlyList<RustValidationIssue>? conditionIssues,
         IReadOnlySet<Guid> lowCoveringRuleIds,
         IReadOnlySet<Guid> tenantRuleIds,
-        IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> relation) => new()
+        IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> relation,
+        Func<AlertRuleChannelSnapshot, AlertRuleChannelResponse> channel) => new()
     {
         CoversLow = lowCoveringRuleIds.Contains(record.Rule.Id),
         IsLastLowCover = lowCoveringRuleIds.Count == 1 && lowCoveringRuleIds.Contains(record.Rule.Id),
@@ -874,7 +878,7 @@ public class AlertRulesController : ControllerBase
         Renotify = record.Rule.Renotify,
         ClientConfiguration = AlertRuleResponses.Json(record.Rule.ClientConfiguration),
         Channels = record.Channels
-            .Select(AlertRuleResponses.Channel)
+            .Select(channel)
             .ToList(),
         Supersedes = [.. (record.Rule.Supersedes ?? []).Where(tenantRuleIds.Contains)],
         CannotSupersede = [.. tenantRuleIds.Where(id =>

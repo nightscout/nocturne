@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.Services.V4;
@@ -74,7 +75,7 @@ public sealed class ServedRowChangesTests : IDisposable
 
         _contexts = _db.CreateContext(TenantId).AsFactory();
         var linker = DeduplicationModules.Linker(_contexts);
-        var audit = new TestAuditActor();
+        var audit = new AuditContext();
         var hiddenCopies = new HiddenTreatmentCopies();
         var changes = new SubscribersPublisher(hiddenCopies, _published, _lost);
         _boluses = new BolusRepository(_contexts, linker, audit, NullLogger<BolusRepository>.Instance, changes);

@@ -44,11 +44,13 @@ public class SetupTherapyController(ITherapySetupService therapy) : ControllerBa
     [HttpPost("confirm")]
     [RemoteCommand(Invalidates = ["GetTherapyReview"])]
     [ProducesResponseType(typeof(TherapyReview), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<TherapyReview>> ConfirmTherapySettings(CancellationToken ct)
+    public async Task<ActionResult<TherapyReview>> ConfirmTherapySettings(
+        [FromBody] ConfirmTherapySettingsRequest request, CancellationToken ct)
     {
-        return Ok(await therapy.ConfirmAsync(ct));
+        return Ok(await therapy.ConfirmAsync(request.Revision, ct));
     }
 
     [DenyDemoSubject]
@@ -66,6 +68,15 @@ public class SetupTherapyController(ITherapySetupService therapy) : ControllerBa
         return Ok(await therapy.EnterAsync(
             request.GlucoseUnits, request.Basal, request.CarbRatio, request.Sensitivity, request.TargetRange, request.CarbsHr, ct));
     }
+}
+
+/// <summary>Confirms the therapy settings one review showed.</summary>
+public record ConfirmTherapySettingsRequest
+{
+    /// <summary>The <see cref="TherapyReview.Revision"/> of the review the owner checked.</summary>
+    [JsonRequired]
+    [MaxLength(64)]
+    public string Revision { get; init; } = "";
 }
 
 /// <summary>A hand-entered profile, with sensitivity and targets in <see cref="GlucoseUnits"/>.</summary>

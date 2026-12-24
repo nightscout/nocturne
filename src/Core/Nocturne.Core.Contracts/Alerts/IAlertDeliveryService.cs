@@ -51,6 +51,7 @@ public interface IAlertDeliveryService
     /// <param name="alertInstanceId">The alert instance the deliveries belong to.</param>
     /// <param name="channels">The rule's channel list (typically empty when the rule was created with no opt-in delivery surface).</param>
     /// <param name="payload">The <see cref="AlertPayload"/> rendered into each delivery.</param>
+    /// <param name="ct">Stops the dispatch.</param>
     Task DispatchAsync(
         Guid alertInstanceId,
         IReadOnlyList<AlertRuleChannelSnapshot> channels,
@@ -142,7 +143,8 @@ public interface IAlertDeliveryService
     /// <summary>
     /// Sends a fallback delivery that is still <c>pending</c> and was never handed to its channel: one
     /// whose process stopped after it was written and before it was sent. Sends it once, however many
-    /// callers ask.
+    /// callers ask. One whose alert is by then resolved, acknowledged, snoozed or silenced is not sent
+    /// and settles as <c>expired</c>.
     /// </summary>
     Task DispatchFallbackAsync(Guid deliveryId, CancellationToken ct);
 }

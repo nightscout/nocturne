@@ -33,7 +33,7 @@ beforeEach(() => {
     "OffscreenCanvas",
     class {
       getContext = () => ({ getImageData: () => ({}) });
-    },
+    }
   );
   vi.stubGlobal("chrome", {
     action: { setTitle: async () => {}, setIcon: async () => {}, setBadgeText: async () => {} },
@@ -49,7 +49,11 @@ describe("the toolbar icon", () => {
     const titles: string[] = [];
     chrome.action.setTitle = async (details: { title: string }) => void titles.push(details.title);
     const summary = summaryAged(0);
-    await showReading({ ...summary, current: { ...summary.current, outsideSensorRange } }, display, settings);
+    await showReading(
+      { ...summary, current: { ...summary.current, outsideSensorRange } },
+      display,
+      settings
+    );
 
     expect(titles).toHaveLength(1);
     expect(titles[0].startsWith(title)).toBe(true);

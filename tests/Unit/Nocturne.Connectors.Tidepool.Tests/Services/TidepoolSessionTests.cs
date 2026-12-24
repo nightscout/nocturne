@@ -9,6 +9,7 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Tidepool.Configurations;
 using Nocturne.Connectors.Tidepool.Services;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Tidepool.Tests.Services;
@@ -53,6 +54,22 @@ public class TidepoolSessionTests
             .Contain("Tidepool accepted the sign-in but refused access to the data");
         tidepool.Logins.Should().Be(2, "one sign-in for the run and one for the refusal, and no more");
         tidepool.DataPaths.Should().HaveCount(2);
+    }
+
+    /// <summary>The password was changed, so the person is sent to it and not to who may see the data.</summary>
+    [Fact]
+    public async Task ADroppedSessionWhoseNewSignInIsRefused_IsReportedAsRefusedCredentials()
+    {
+        var tidepool = new FakeTidepool();
+        var (service, config) = Build(tidepool, Config());
+        (await GlucoseSync(service, config)).Success.Should().BeTrue();
+        tidepool.DropSessions();
+        tidepool.RefusesSignIn = true;
+
+        var result = await GlucoseSync(service, config);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
     }
 
     [Fact]
@@ -137,6 +154,8 @@ public class TidepoolSessionTests
         internal int Logins { get; private set; }
         internal List<string> DataPaths { get; } = [];
 
+        internal bool RefusesSignIn { get; set; }
+
         internal void DropSessions() => _live = null;
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -144,6 +163,9 @@ public class TidepoolSessionTests
             var path = request.RequestUri!.AbsolutePath;
             if (path == "/auth/login")
             {
+                if (RefusesSignIn)
+                    return Task.FromResult(Json("{}", HttpStatusCode.Unauthorized));
+
                 Logins++;
                 _live = $"session-{Logins}";
                 var login = Json($$"""{"userid":"{{AccountUserId}}"}""", HttpStatusCode.OK);

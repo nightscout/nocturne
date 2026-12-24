@@ -804,16 +804,16 @@ public class SignalRBroadcastServiceTests
     }
 
     [Theory]
-    [InlineData("alert_resolved")]
-    [InlineData("alert_acknowledged")]
-    [InlineData("alert_dispatch")]
-    [InlineData("alert_snoozed")]
-    [InlineData("alert_test_fire")]
-    public async Task BroadcastAlertEventAsync_KeepsEventsOffHomeAssistantAlertsGroup(string eventName)
+    [InlineData(HubEvent.AlertResolved, "alert_resolved")]
+    [InlineData(HubEvent.AlertAcknowledged, "alert_acknowledged")]
+    [InlineData(HubEvent.AlertDispatch, "alert_dispatch")]
+    [InlineData(HubEvent.AlertSnoozed, "alert_snoozed")]
+    [InlineData(HubEvent.AlertTestFire, "alert_test_fire")]
+    public async Task BroadcastAlertEventAsync_KeepsEventsOffHomeAssistantAlertsGroup(HubEvent hubEvent, string eventName)
     {
         var (service, _, sent) = RecordingService();
 
-        await service.BroadcastAlertEventAsync(eventName, new { });
+        await service.BroadcastAlertEventAsync(hubEvent, new { });
 
         sent.HomeAssistant.Should().BeEmpty();
         sent.Alert.Should().Equal((TenantPrefix + ":alert-subscribers", eventName));
@@ -843,7 +843,7 @@ public class SignalRBroadcastServiceTests
             ActiveExcursionCount = 1,
         };
 
-        await service.BroadcastAlertEventAsync("alert_dispatch", payload);
+        await service.BroadcastAlertEventAsync(HubEvent.AlertDispatch, payload);
         await provider.SendAsync(SettableTenantAccessor.DefaultTenantId, "ha-instance", payload, CancellationToken.None);
 
         sent.HomeAssistant.Should().Equal((TenantPrefix + ":ha:ha-instance", "alert_dispatch"));

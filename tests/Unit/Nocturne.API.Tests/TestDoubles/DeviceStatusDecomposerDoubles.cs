@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
@@ -11,7 +12,6 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
-using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.TestDoubles;
 
@@ -38,7 +38,7 @@ internal static class DeviceStatusDecomposerDoubles
             sensorState ?? Mock.Of<ISensorStateReportRepository>(),
             stateSpans ?? NoStateSpans(),
             devices ?? new UnresolvedDevices(),
-            audit ?? new TestAuditActor(),
+            audit ?? new AuditContext(),
             closedLoop ?? Mock.Of<ILoopClosedLoopStamper>(),
             time ?? TimeProvider.System,
             logger ?? NullLogger<DeviceStatusDecomposer>.Instance);

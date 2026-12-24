@@ -83,10 +83,11 @@ internal static class ConditionSchemaMigration
             services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(ConditionSchemaMigration)),
             ct);
 
-    /// <param name="contexts">
-    /// A factory with no scope, whose contexts read as no reader: each tenant's rules are read and
-    /// written through a context pinned to it, which FORCE ROW LEVEL SECURITY requires.
-    /// </param>
+    /// <summary>
+    /// Migrates every tenant's rules. <paramref name="contexts"/> is a factory with no scope, whose contexts
+    /// read as no reader: each tenant's rules are read and written through a context pinned to it, which
+    /// FORCE ROW LEVEL SECURITY requires.
+    /// </summary>
     internal static async Task<Summary> RunAsync(
         ITenantRepository tenantRepository,
         INocturneDbContextFactory contexts,

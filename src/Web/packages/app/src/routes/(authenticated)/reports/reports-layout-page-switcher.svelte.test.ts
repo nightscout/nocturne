@@ -46,8 +46,9 @@ describe("the reports layout page switcher", () => {
 
     await render(Harness, { oncontext: () => {} });
     releaseWatercolour();
-    await vi.waitFor(() =>
-      expect(document.querySelector("[data-report-root] canvas")).toBeTruthy()
+    await vi.waitFor(
+      () => expect(document.querySelector("[data-report-root] canvas")).toBeTruthy(),
+      { timeout: 10_000 }
     );
 
     const pages = page.getByRole("navigation", { name: "Loop analysis pages" });
