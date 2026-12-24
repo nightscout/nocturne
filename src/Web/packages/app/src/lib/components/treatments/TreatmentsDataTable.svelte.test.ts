@@ -60,4 +60,52 @@ describe("TreatmentsDataTable", () => {
 
     expect(onRowClick).toHaveBeenCalledExactlyOnceWith(bolus);
   });
+
+  describe("with a selected bolus and carb entry", () => {
+    const carbs: LogRecord = { kind: "carbs", data: { id: "carbs-1", carbs: 45, mills: start } };
+    const deleteSelected = page.getByRole("button", { name: "Delete selected" });
+
+    async function selectBoth() {
+      const onBulkDelete = vi.fn();
+      await render(TreatmentsDataTable, { rows: [bolus, carbs], onBulkDelete });
+      await page.getByRole("checkbox", { name: "Select all" }).click();
+      await expect.element(page.getByText("2 records selected")).toBeVisible();
+      return onBulkDelete;
+    }
+
+    it.each([
+      {
+        filter: "search",
+        apply: () => page.getByPlaceholder("Search records...").fill("carb"),
+      },
+      {
+        filter: "type",
+        apply: async () => {
+          await page.getByRole("button", { name: "Type" }).click();
+          await page.getByRole("option", { name: "Carb" }).click();
+        },
+      },
+    ])("counts and deletes only the rows the $filter filter shows", async ({ apply }) => {
+      const onBulkDelete = await selectBoth();
+
+      await apply();
+
+      await expect.element(page.getByText("1 record selected")).toBeVisible();
+      await expect.element(page.getByText("1 of 1 row(s) selected")).toBeVisible();
+      await deleteSelected.click();
+      expect(onBulkDelete.mock.calls).toEqual([[[carbs]]]);
+    });
+
+    it("offers no delete while the filter hides them all, and both again without the filter", async () => {
+      const onBulkDelete = await selectBoth();
+      const search = page.getByPlaceholder("Search records...");
+
+      await search.fill("nothing has this");
+      await expect.element(deleteSelected).not.toBeInTheDocument();
+
+      await search.fill("");
+      await deleteSelected.click();
+      expect(onBulkDelete.mock.calls).toEqual([[[bolus, carbs]]]);
+    });
+  });
 });
