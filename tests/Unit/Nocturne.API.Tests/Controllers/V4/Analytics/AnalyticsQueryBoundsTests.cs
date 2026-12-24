@@ -13,6 +13,7 @@ using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -108,6 +109,7 @@ public class AnalyticsQueryBoundsTests
                 .AddSingleton(new Mock<INoteRepository>(repositories).Object)
                 .AddSingleton(new Mock<IDeviceEventRepository>(repositories).Object)
                 .AddSingleton(new Mock<IBasalInjectionRepository>(repositories).Object)
+                .AddSingleton(new Mock<IStateSpanService>(repositories).Object)
                 .BuildServiceProvider()),
             new StatisticsService(TimeProvider.System));
 

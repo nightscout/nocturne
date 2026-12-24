@@ -32,7 +32,7 @@ vi.mock("$app/server", () => ({
         basalInjection: { getAll: () => page([]), delete: deletes("basalInjection") },
         stateSpans: {
           getOverrides: () => page(overrides),
-          getTemporaryTargets: () => page(temporaryTargets),
+          getTemporaryTargetRuns: () => Promise.resolve(temporaryTargets),
           deleteStateSpan: deletes("stateSpans"),
         },
       },

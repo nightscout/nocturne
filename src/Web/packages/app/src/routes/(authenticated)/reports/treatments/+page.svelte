@@ -356,7 +356,8 @@
   {#if records.some((record) => !isEntryRecord(record))}
     <p class="mt-3 text-sm text-muted-foreground">
       This does not stop an override or a temporary target in the app that started it. To stop it,
-      use that app.
+      use that app. If this record replaced an earlier one, that one can become active again until
+      its own end.
     </p>
   {/if}
 {/snippet}

@@ -1284,4 +1284,25 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
 
         (await OverrideSpansAsync()).Select(s => s.StartTimestamp).Should().Equal(At(2), At(6));
     }
+
+    [Fact]
+    public async Task AnOverrideAPersonDeleted_StaysDeletedWhenItsStatusesAreOfAnOpenApsApp_OrSayNothingOfIt()
+    {
+        static DeviceStatus OpenAps(int slot, OverrideStatus reported)
+        {
+            var status = Snapshot(slot, "Exercise");
+            status.Loop = null;
+            status.OpenAps = new OpenApsStatus();
+            status.Override = reported;
+            return status;
+        }
+
+        var active = new OverrideStatus { Active = true, Name = "Exercise" };
+        await DecomposeEachAsync([OpenAps(0, active)]);
+        await DeleteAsAPersonAsync("ds-0");
+
+        await DecomposeEachAsync([OpenAps(1, active), OpenAps(2, new OverrideStatus()), OpenAps(3, active)]);
+
+        (await OverrideSpansAsync()).Should().BeEmpty();
+    }
 }

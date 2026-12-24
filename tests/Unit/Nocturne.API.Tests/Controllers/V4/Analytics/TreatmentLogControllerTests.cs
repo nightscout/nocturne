@@ -58,19 +58,18 @@ public class TreatmentLogControllerTests
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync([new BasalInjection { Notes = "pen" }]);
 
-        SetupSpans(StateSpanCategory.Override, new StateSpan
-        {
-            Category = StateSpanCategory.Override,
-            State = "Custom",
-            Source = "Loop",
-            Metadata = new Dictionary<string, object> { ["name"] = "Jogging" },
-        });
-        SetupSpans(StateSpanCategory.TemporaryTarget, new StateSpan
-        {
-            Category = StateSpanCategory.TemporaryTarget,
-            State = "Active",
-            Source = "aaps",
-        });
+        _spans.Setup(s => s.GetStateSpansInCategoriesAsync(
+                It.Is<IReadOnlyCollection<StateSpanCategory>>(c => c.Single() == StateSpanCategory.Override), null, From, To, null, null,
+                TreatmentLogController.RecordLimit, 0, true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new StateSpan
+                {
+                    Category = StateSpanCategory.Override, State = "Custom", Source = "Loop",
+                    Metadata = new Dictionary<string, object> { ["name"] = "Jogging" },
+                },
+            ]);
+        _spans.Setup(s => s.GetTemporaryTargetRunsAsync(From, To, TreatmentLogController.RecordLimit, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new StateSpan { Category = StateSpanCategory.TemporaryTarget, State = "Active", Source = "aaps" }]);
 
         var services = new ServiceCollection()
             .AddSingleton(_boluses.Object).AddSingleton(_carbs.Object).AddSingleton(_bgChecks.Object)
@@ -80,12 +79,6 @@ public class TreatmentLogControllerTests
         _controller = new TreatmentLogController(new TreatmentRecordsReader(services), new StatisticsService(TimeProvider.System));
         Grant(Scope.ReportsRead, Scope.GlucoseRead, Scope.TreatmentsRead, Scope.DevicesRead);
     }
-
-    private void SetupSpans(StateSpanCategory category, StateSpan span) =>
-        _spans.Setup(s => s.GetStateSpansInCategoriesAsync(
-                It.Is<IReadOnlyCollection<StateSpanCategory>>(c => c.Single() == category), null, From, To, null, null,
-                TreatmentLogController.RecordLimit, 0, true, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([span]);
 
     private void Grant(params string[] scopes)
     {

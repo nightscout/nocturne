@@ -25,11 +25,13 @@ public class DeletedOverrideIntegrationTests : ApiIntegrationTestBase
     [Theory]
     [InlineData("overrides", """{"eventType":"Temporary Override","reason":"Jogging","insulinNeedsScaleFactor":0.8,"durationType":"indefinite","enteredBy":"Loop"}""")]
     [InlineData("overrides", """{"eventType":"Temporary Override","reason":"Jogging","insulinNeedsScaleFactor":0.8,"duration":4000,"enteredBy":"Loop"}""")]
+    [InlineData("overrides", """{"eventType":"Exercise","notes":"Running","duration":4000,"enteredBy":"Trio"}""", false)]
     [InlineData("temporary-targets", """{"eventType":"Temporary Target","reason":"Eating Soon","targetTop":80,"targetBottom":80,"units":"mg/dl","duration":4000,"enteredBy":"AndroidAPS"}""")]
-    public async Task A_deleted_treatment_span_stays_deleted_when_it_is_sent_again(string list, string sent)
+    public async Task A_deleted_treatment_span_stays_deleted_when_it_is_sent_again(string list, string sent, bool withId = true)
     {
         var treatment = JsonNode.Parse(sent)!.AsObject();
-        treatment["_id"] = "65a1b2c3d4e5f60718293a4b";
+        if (withId)
+            treatment["_id"] = "65a1b2c3d4e5f60718293a4b";
         treatment["created_at"] = Iso(0);
         await PostAsync(AuthenticatedClient, "/api/v1/treatments", treatment);
         await DeleteOnlyAsync(list);
@@ -37,6 +39,40 @@ public class DeletedOverrideIntegrationTests : ApiIntegrationTestBase
         await PostAsync(AuthenticatedClient, "/api/v1/treatments", treatment);
 
         (await ListAsync(list)).Should().BeEmpty();
+    }
+
+    /// <summary>Trio ends a run by posting it again with no id and the length it had, which makes it another record.</summary>
+    [Fact]
+    public async Task The_run_Trio_posts_when_it_ends_a_deleted_override_is_listed_as_ended()
+    {
+        JsonObject Run(int duration) => new()
+        {
+            ["eventType"] = "Exercise", ["notes"] = "Running", ["enteredBy"] = "Trio", ["created_at"] = Iso(0), ["duration"] = duration,
+        };
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Run(4000));
+        await DeleteOnlyAsync("overrides");
+
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Run(25));
+
+        (await ListAsync("overrides")).Should().ContainSingle().Which!["endMills"]!.GetValue<long>().Should().Be(Mills(25));
+    }
+
+    [Fact]
+    public async Task A_canceled_target_is_listed_in_the_log_with_the_end_it_ran_to_and_its_cancel_is_not()
+    {
+        JsonObject Target(string type, int at, int duration) => new()
+        {
+            ["eventType"] = type, ["created_at"] = Iso(at), ["duration"] = duration, ["enteredBy"] = "AndroidAPS",
+            ["targetTop"] = 80, ["targetBottom"] = 80, ["units"] = "mg/dl",
+        };
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Target("Temporary Target", 0, 240));
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Target("Temporary Target Cancel", 10, 0));
+
+        async Task<JsonArray> RanAsync(int from, int to) => (await AuthenticatedClient.GetFromJsonAsync<JsonArray>(
+            $"/api/v4/state-spans/temporary-targets/ran?from={Iso(from)}&to={Iso(to)}&limit=10000"))!;
+
+        (await RanAsync(-60, 5)).Should().ContainSingle().Which!["endMills"]!.GetValue<long>().Should().Be(Mills(10));
+        (await RanAsync(60, 120)).Should().BeEmpty();
     }
 
     [Theory]

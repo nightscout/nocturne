@@ -250,6 +250,22 @@ public class StateSpanService : IStateSpanService
         => _repository.IsPumpSuspensionCorrectedAsync(statusKeys, from, through, openSince, since, cancellationToken);
 
     /// <inheritdoc />
+    /// <remarks>Reads on past <paramref name="to"/>, as a target that starts there can have ended one inside it.</remarks>
+    public async Task<IReadOnlyList<StateSpan>> GetTemporaryTargetRunsAsync(
+        DateTime from, DateTime to, int limit, CancellationToken cancellationToken = default)
+    {
+        var spans = await _repository.GetStateSpansInCategoriesAsync(
+            [StateSpanCategory.TemporaryTarget], state: null, from, to: null, source: null, active: null,
+            count: int.MaxValue, skip: 0, descending: true, cancellationToken);
+        var ran = TemporaryTargetRuns.Of(spans)
+            .Where(run => run.Span.StartTimestamp <= to && (run.EndMills is null || run.EndMills >= from.ToMills()))
+            .Reverse().Take(limit).ToList();
+        foreach (var (span, end) in ran)
+            span.EndTimestamp = end?.ToUtcDateTime();
+        return [.. ran.Select(run => run.Span)];
+    }
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<StateSpan>> GetDeletedOverridesAsync(
         IReadOnlyCollection<string?> sources, DateTime from, DateTime through, int around,
         CancellationToken cancellationToken = default)

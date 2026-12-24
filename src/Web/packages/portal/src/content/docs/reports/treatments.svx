@@ -68,6 +68,10 @@ at the start of the rows, and then select **Delete selected**.
   the record before you delete it.
 - An override that you delete does not come back while your app goes on with it.
   The delete does not stop the override in the app. To stop it, use the app.
+- When you stop an override in Trio, Trio sends it again with the time it ran.
+  The list then shows it again, as an override that ended.
+- If the override or target that you delete replaced an earlier one, the earlier
+  one can become active again until its own end.
 - The **Carbs** figure counts each carb entry as one meal, so a snack or a
   treatment for a low counts too.
 - The printed report shows the filters that were active.

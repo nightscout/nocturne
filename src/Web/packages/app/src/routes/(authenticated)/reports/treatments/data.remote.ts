@@ -30,7 +30,7 @@ async function fetchEntries(startDate: string, endDate: string) {
     deviceEventResponse,
     basalInjectionResponse,
     overrideResponse,
-    temporaryTargetResponse,
+    temporaryTargets,
   ] = await Promise.all([
     apiClient.bolus.getAll(startDate, endDate, 10000),
     apiClient.carbIntake.getAll(startDate, endDate, 10000),
@@ -39,7 +39,7 @@ async function fetchEntries(startDate: string, endDate: string) {
     apiClient.deviceEvent.getAll(startDate, endDate, 10000),
     apiClient.basalInjection.getAll(startDate, endDate, 10000),
     apiClient.stateSpans.getOverrides(startDate, endDate, 10000),
-    apiClient.stateSpans.getTemporaryTargets(startDate, endDate, 10000),
+    apiClient.stateSpans.getTemporaryTargetRuns(startDate, endDate, 10000),
   ]);
 
   return {
@@ -50,7 +50,7 @@ async function fetchEntries(startDate: string, endDate: string) {
     deviceEvents: deviceEventResponse.data ?? [],
     basalInjections: basalInjectionResponse.data ?? [],
     overrides: overrideResponse.data ?? [],
-    temporaryTargets: temporaryTargetResponse.data ?? [],
+    temporaryTargets,
   };
 }
 

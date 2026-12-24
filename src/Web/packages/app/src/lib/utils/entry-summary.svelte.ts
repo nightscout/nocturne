@@ -7,7 +7,7 @@
  * 0.1 + 0.2 is held as 0.30000000000000004 and has to read as 0.30.
  */
 
-import { isTargetCancel, type EntryRecord } from "#lib/constants/entry-categories.js";
+import type { EntryRecord } from "#lib/constants/entry-categories.js";
 import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
 import {
   bgLabel,
@@ -64,13 +64,8 @@ export function entryDetails(entry: EntryRecord): string {
   }
 }
 
-/**
- * The name an override or a temporary target was given; the record that ends a target early has
- * none.
- */
 export function spanName(span: StateSpan): string {
-  if (span.givenName) return span.givenName;
-  return isTargetCancel(span) ? "Canceled" : "No name";
+  return span.givenName ?? "No name";
 }
 
 /** When an override or a temporary target ends, which tells one that is still active from the rest. */

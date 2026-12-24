@@ -1546,7 +1546,10 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         await foreach (var status in SentOverridesAsync(device, deleted.StartTimestamp, forward: true, ct))
         {
             var at = status.Mark.Timestamp;
-            var reported = ReportedOverride(status.OverrideJson);
+            // As in the fold, an override object that does not say whether it is active says nothing.
+            if (DeviceStatusProjectionService.DeserializeOrNull<OverrideStatus>(status.OverrideJson, Logger) is not { Active: { } active } said)
+                continue;
+            var reported = active ? said : null;
             if (sent is null)
             {
                 if (at != deleted.StartTimestamp)
@@ -1729,10 +1732,12 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     internal V4Models.ApsSnapshot? MapToApsSnapshot(
         DeviceStatus ds, string? legacyId, string? source, Guid? correlationId)
     {
-        if (ds.OpenAps != null)
-            return MapToApsSnapshotFromOpenAps(ds, legacyId, source, correlationId);
-
-        return ds.Loop != null ? MapToApsSnapshotFromLoop(ds, legacyId, source, correlationId) : null;
+        var snapshot = ds.OpenAps != null ? MapToApsSnapshotFromOpenAps(ds, legacyId, source, correlationId)
+            : ds.Loop != null ? MapToApsSnapshotFromLoop(ds, legacyId, source, correlationId)
+            : null;
+        if (snapshot is not null)
+            snapshot.OverrideJson = ds.Override is null ? null : JsonSerializer.Serialize(ds.Override, JsonOptions);
+        return snapshot;
     }
 
     private V4Models.ApsSnapshot MapToApsSnapshotFromOpenAps(
@@ -1815,7 +1820,6 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         };
         ApsSnapshotCurves.FillColumns(snapshot, ds.Loop);
         snapshot.LoopJson = ApsSnapshotCurves.SerializeLoop(ds.Loop, snapshot, JsonOptions);
-        snapshot.OverrideJson = ds.Override is null ? null : JsonSerializer.Serialize(ds.Override, JsonOptions);
         return snapshot;
     }
 

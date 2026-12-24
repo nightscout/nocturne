@@ -106,11 +106,6 @@ export function isEntryRecord(record: LogRecord): record is EntryRecord {
   return Object.hasOwn(ENTRY_CATEGORIES, record.kind);
 }
 
-/** Whether a span is the record an app sends to end a temporary target early. */
-export function isTargetCancel(span: StateSpan): boolean {
-  return span.state === "Cancelled";
-}
-
 /** When a record of the log was taken, or started. */
 export function recordMills(record: LogRecord): number | undefined {
   return isEntryRecord(record) ? record.data.mills : record.data.startMills;
