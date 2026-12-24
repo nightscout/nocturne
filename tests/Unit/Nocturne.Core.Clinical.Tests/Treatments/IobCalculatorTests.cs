@@ -1534,6 +1534,34 @@ public class IobCalculatorTests
     }
 
     [Fact]
+    public async Task TheLastBolus_IsTheNewestThatStillActs()
+    {
+        var calculator = CalculatorWithDia(3.0);
+
+        var acting = await calculator.CalculateFromTreatmentsAsync(
+            [BolusAt(Now - 20 * 60 * Minute, 2.0), BolusAt(Now - 60 * Minute, 3.0)], null, PumpSuspensions.None, Now);
+        var none = await calculator.CalculateFromTreatmentsAsync(
+            [BolusAt(Now - 20 * 60 * Minute, 2.0), BolusAt(Now - 4 * 60 * Minute, 3.0)], null, PumpSuspensions.None, Now);
+
+        Assert.Equal(3.0, acting.LastBolus!.Insulin);
+        Assert.Null(none.LastBolus);
+    }
+
+    [Fact]
+    public async Task NoDia_AnOldBolusBesideOneWithItsOwnCurve_LeavesTheTotalKnown()
+    {
+        var acting = BolusAt(Now - 60 * Minute, 1.0, FiveHourContext);
+
+        var result = await CalculatorWithDia(null).CalculateTotalAsync(
+            [BolusAt(Now - 8 * 60 * Minute - 1, 4.0), acting], null, PumpSuspensions.None, Now);
+        var atEightHours = await CalculatorWithDia(null).CalculateTotalAsync(
+            [BolusAt(Now - 8 * 60 * Minute, 4.0), acting], null, PumpSuspensions.None, Now);
+
+        Assert.InRange(result.Iob!.Value, 0.01, 0.99);
+        Assert.Null(atEightHours.Iob);
+    }
+
+    [Fact]
     public async Task NetBasalSteps_CoverTheTimeAskedFor_InFiveMinuteStepsFromTheStartOfTheTemp()
     {
         var steps = await CalculatorWithDia(3.0).NetBasalStepsAsync(

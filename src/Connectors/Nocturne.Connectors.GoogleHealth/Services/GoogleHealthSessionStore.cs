@@ -116,7 +116,7 @@ public sealed class GoogleHealthSessionStore(
         {
             return await read(accessToken);
         }
-        catch (GoogleHealthException first) when (first.Message == "access_token_rejected")
+        catch (GoogleHealthException first) when (first.Code == "access_token_rejected")
         {
             if (beforeRetry is not null) await beforeRetry();
             var refreshed = await RefreshAsync(configuration, force: true, ct);
@@ -124,7 +124,7 @@ public sealed class GoogleHealthSessionStore(
             {
                 return await read(refreshed.AccessToken!);
             }
-            catch (GoogleHealthException second) when (second.Message == "access_token_rejected")
+            catch (GoogleHealthException second) when (second.Code == "access_token_rejected")
             {
                 throw new GoogleHealthException("reconnect_required", stage: second.Stage,
                     dataType: second.DataType, providerReason: second.ProviderReason,

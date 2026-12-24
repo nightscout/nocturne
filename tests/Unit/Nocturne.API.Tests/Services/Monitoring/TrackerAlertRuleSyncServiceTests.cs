@@ -695,7 +695,7 @@ public class TrackerAlertRuleSyncServiceTests
     }
 
     [Fact]
-    public async Task Resync_disabling_a_referenced_orphan_closes_its_excursion()
+    public async Task Resync_disabling_a_referenced_orphan_closes_its_excursion_while_the_rule_is_off()
     {
         var definition = await SeedDefinitionAsync(thresholds: [Threshold(24)]);
         await _sut.SyncDefinitionAsync(definition.Id);
@@ -712,13 +712,13 @@ public class TrackerAlertRuleSyncServiceTests
         var closed = new ExcursionTransition(
             ExcursionTransitionType.ExcursionClosed, Guid.NewGuid(), ExcursionCloseReason.RuleDisabled);
         _excursionTracker
-            .Setup(t => t.ForceCloseAsync(ruleId, ExcursionCloseReason.RuleDisabled, It.IsAny<CancellationToken>()))
+            .Setup(t => t.CloseDisabledAsync(ruleId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(closed);
 
         await _sut.SyncDefinitionAsync(definition.Id);
 
         _excursionTracker.Verify(
-            t => t.ForceCloseAsync(ruleId, ExcursionCloseReason.RuleDisabled, It.IsAny<CancellationToken>()),
+            t => t.CloseDisabledAsync(ruleId, It.IsAny<CancellationToken>()),
             Times.Once);
         _resolutionHandler.Verify(
             h => h.HandleClosedAsync(closed, _tenantId, It.IsAny<CancellationToken>()), Times.Once);
@@ -779,6 +779,8 @@ public class TrackerAlertRuleSyncServiceTests
             t => t.ForceCloseAsync(
                 It.IsAny<Guid>(), It.IsAny<ExcursionCloseReason>(), It.IsAny<CancellationToken>()),
             Times.Never);
+        _excursionTracker.Verify(
+            t => t.CloseDisabledAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
         _resolutionHandler.Verify(
             h => h.HandleClosedAsync(
                 It.IsAny<ExcursionTransition>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
@@ -799,6 +801,8 @@ public class TrackerAlertRuleSyncServiceTests
             t => t.ForceCloseAsync(
                 It.IsAny<Guid>(), It.IsAny<ExcursionCloseReason>(), It.IsAny<CancellationToken>()),
             Times.Never);
+        _excursionTracker.Verify(
+            t => t.CloseDisabledAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
         _resolutionHandler.Verify(
             h => h.HandleClosedAsync(
                 It.IsAny<ExcursionTransition>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()),

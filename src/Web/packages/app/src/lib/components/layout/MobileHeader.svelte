@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
-  import { deltaColorClass } from "@nocturne/ui/glucose";
+  import { deltaColorClass, shownDirection } from "@nocturne/ui/glucose";
   import { formatGlucoseDelta, relativeAge } from "#lib/utils/formatting.js";
   import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -25,7 +25,7 @@
 
   // Get direction info for arrow display
   const glucose = displayedGlucose(realtimeStore);
-  const directionInfo = $derived(getDirectionInfo(glucose.direction));
+  const direction = $derived(shownDirection(glucose.direction, glucose.outsideSensorRange));
 
   // This header is the glucose surface on a phone unless the Current Glucose widget is showing —
   // CurrentBGDisplay hides itself below @md — so it carries the same stale/disconnected states.
@@ -117,9 +117,9 @@
            reading that is no longer current. -->
       {#if value !== null && !isStale}
         <div class="flex flex-col items-center text-xs">
-          <span class={deltaColorClass(glucose.direction)}>
-            {#if directionInfo.icon}
-              {@const Icon = directionInfo.icon}
+          <span class={deltaColorClass(direction)}>
+            {#if direction !== null}
+              {@const Icon = getDirectionInfo(direction).icon}
               <Icon class="w-4 h-4" />
             {/if}
           </span>

@@ -57,20 +57,26 @@ public abstract class SqliteWebAppFactoryBase<TEntryPoint> : WebApplicationFacto
         _connection = new SqliteConnection(connectionString);
         _connection.Open();
 
+        var configuration = new Dictionary<string, string?>
+        {
+            ["Environment"] = "Testing",
+            ["Features:EnableExternalConnectors"] = "false",
+            ["Features:EnableRealTimeNotifications"] = "false",
+            ["ConnectionStrings:DefaultConnection"] = "Data Source=:memory:",
+            ["Logging:LogLevel:Default"] = "Error",
+            ["Logging:LogLevel:Microsoft"] = "Error",
+            ["Logging:LogLevel:System"] = "Error",
+            ["INSTANCE_KEY"] = InstanceKey,
+        };
+        // App configuration applies when the host is built, after Program.cs read
+        // builder.Configuration to register its services. A setting is there from the start, but
+        // clearing the sources drops it, so each value is given both ways.
+        foreach (var (key, value) in configuration)
+            builder.UseSetting(key, value);
         builder.ConfigureAppConfiguration((_, config) =>
         {
             config.Sources.Clear();
-            config.AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["Environment"] = "Testing",
-                ["Features:EnableExternalConnectors"] = "false",
-                ["Features:EnableRealTimeNotifications"] = "false",
-                ["ConnectionStrings:DefaultConnection"] = "Data Source=:memory:",
-                ["Logging:LogLevel:Default"] = "Error",
-                ["Logging:LogLevel:Microsoft"] = "Error",
-                ["Logging:LogLevel:System"] = "Error",
-                ["INSTANCE_KEY"] = InstanceKey,
-            });
+            config.AddInMemoryCollection(configuration);
         });
 
         builder.ConfigureServices(services =>

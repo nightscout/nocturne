@@ -77,6 +77,7 @@ public class ActivityController : ControllerBase
     /// subset of the categories can receive fewer than <paramref name="count"/> records.
     /// </remarks>
     [HttpGet]
+    [LegacyQuery("activity", Sorts = true)]
     [ProducesResponseType(typeof(IEnumerable<Activity>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status500InternalServerError)]
     [RequireScope(
@@ -109,18 +110,20 @@ public class ActivityController : ControllerBase
             _timeProvider.GetUtcNow(),
             windowUnfiltered: true);
 
-        var activities = await _activityService.GetActivitiesAsync(
-            find: find,
-            count: pageCount,
-            skip: skip,
-            cancellationToken: cancellationToken
-        );
+        var activities = LegacyReadSort.Of(Request, "activity").Descending
+            ? await _activityService.GetActivitiesAsync(
+                find: find,
+                count: pageCount,
+                skip: skip,
+                cancellationToken: cancellationToken
+            )
+            : await _activityService.GetOldestActivitiesAsync(find, pageCount, skip, cancellationToken);
 
         var activitiesList = ActivityReadScopeGuard.Filter(
             activities, _activityDecomposer, HttpContext.GetGrantedScopes());
         if (activitiesList.Count > 0)
         {
-            var latestActivity = activitiesList.FirstOrDefault();
+            var latestActivity = activitiesList.MaxBy(a => a.Mills);
             if (latestActivity != null && !string.IsNullOrEmpty(latestActivity.CreatedAt))
             {
                 if (UploaderTimestamp.TryParse(latestActivity.CreatedAt, out var createdDate))

@@ -1068,7 +1068,8 @@ public class StateSpanSupersessionClampTests : IAsyncLifetime
         var owned = await table.CountAsync(db, source, default);
         (await table.HoldsDataSourceAsync(db, source, default)).Should().Be(owned > 0);
         (await table.HoldsOwnedRowAsync(db, source, default)).Should().Be(owned > 0);
-        (await table.Timed!.StatsAsync(db, source, since, extent: true, default)).Count.Should().Be(owned);
+        (await table.Timed!.ExtentAsync(db, source, since, default)).Count.Should().Be(owned);
+        (await table.LatestAsync(db, source, default)).HasValue.Should().Be(owned > 0);
         (await table.Timed!.EdgeAsync(db, source, latest: true, default)).HasValue.Should().Be(owned > 0);
         return
         [
