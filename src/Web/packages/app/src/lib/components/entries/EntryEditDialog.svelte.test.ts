@@ -1842,10 +1842,22 @@ describe("EntryEditDialog saves", () => {
       await expect.element(stored).toBeVisible();
       await expect.element(save).toBeDisabled();
 
-      await amount.fill("0");
+      // The API takes an injection only above 0.
+      const least = row.entry.kind === "basalInjection" ? 0.5 : 0;
+      if (least > 0) {
+        await amount.fill("0");
+        await userEvent.tab();
+        await expect
+          .element(page.getByText("Enter more than 0 units for this injection."))
+          .toBeVisible();
+        await expect.element(save).toBeDisabled();
+      }
+      await amount.fill(String(least));
       await save.click();
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-      expect(received(`${row.entry.kind}.update`)).toMatchObject({ request: { [row.field]: 0 } });
+      expect(received(`${row.entry.kind}.update`)).toMatchObject({
+        request: { [row.field]: least },
+      });
     });
 
     it.each([
@@ -1870,7 +1882,7 @@ describe("EntryEditDialog saves", () => {
       await expect.element(page.getByText(reason)).toBeVisible();
       await expect.element(saveButton()).toBeDisabled();
 
-      await page.getByLabelText(label, { exact: true }).fill("0");
+      await page.getByLabelText(label, { exact: true }).fill("1");
       await saveButton().click();
       await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
       expect(handlers[handler]).toHaveBeenCalledOnce();

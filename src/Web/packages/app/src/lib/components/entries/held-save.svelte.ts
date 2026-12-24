@@ -1,7 +1,7 @@
 /**
  * Why a dialog holds a save. An amount that nobody entered is never saved: the API reads a missing
  * one as 0, which records a dose, carbs or a glucose that nobody gave. A 0 that was typed is an
- * amount.
+ * amount, except for an injection, which the API takes only above 0.
  */
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 import type { NumberFields } from "./number-fields";
@@ -18,7 +18,7 @@ export function lacksAmount(record: EntryRecord): boolean {
     case "bgCheck":
       return !isEntered(record.data.glucose);
     case "basalInjection":
-      return !isEntered(record.data.units);
+      return !(isEntered(record.data.units) && Number(record.data.units) > 0);
     default:
       return false;
   }
@@ -27,6 +27,9 @@ export function lacksAmount(record: EntryRecord): boolean {
 /** Why a record without its amount is held, or undefined when it has one or needs none. */
 export function missingAmountReason(record: EntryRecord, stored: boolean): string | undefined {
   if (!lacksAmount(record)) return undefined;
+  if (record.kind === "basalInjection" && isEntered(record.data.units)) {
+    return "Enter more than 0 units for this injection.";
+  }
   if (stored) return "This record is stored with an amount. You cannot save it without one.";
   switch (record.kind) {
     case "bolus":

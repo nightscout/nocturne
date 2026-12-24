@@ -190,7 +190,8 @@ describe("TreatmentEditDialog", () => {
           .toMatchTextContent("You cannot save it without");
         await expect.element(create).toBeDisabled();
         await amount.fill("0");
-        await expect.element(create).toBeEnabled();
+        if (kind === "basalInjection") await expect.element(create).toBeDisabled();
+        else await expect.element(create).toBeEnabled();
         await amount.fill(String(typed));
         await create.click();
 
@@ -348,6 +349,24 @@ describe("TreatmentEditDialog", () => {
       await page.getByText("Select insulin...").click();
       await expect.element(page.getByRole("option", { name: "Tresiba" })).toBeVisible();
       expect(page.getByRole("option", { name: "Lantus" }).elements()).toHaveLength(offered ? 1 : 0);
+    });
+
+    it("keep showing the chosen one when the time moves to a day it was not in use", async () => {
+      insulinsCurrent = [former];
+      const onSave = await openWith({
+        kind: "basalInjection",
+        data: { mills: Date.parse("2026-03-10T12:00:00Z") },
+      });
+      const reason = page.getByText("This insulin was not in use on this day", { exact: false });
+      await page.getByText("Select insulin...").click();
+      await page.getByRole("option", { name: "Lantus" }).click();
+      await expect.element(reason).not.toBeInTheDocument();
+
+      await page.getByLabelText("Date & time").fill("2026-03-20T12:00");
+      await userEvent.tab();
+      await expect.element(reason).toBeVisible();
+      await expect.element(page.getByText("Lantus", { exact: true })).toBeVisible();
+      expect(onSave).not.toHaveBeenCalled();
     });
 
     it("leave out one no longer in use today, and offer it for an earlier day when its last day is not known", async () => {

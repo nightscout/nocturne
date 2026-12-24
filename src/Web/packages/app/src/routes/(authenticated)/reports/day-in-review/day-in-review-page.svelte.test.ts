@@ -2,7 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const asked = vi.hoisted(() => ({ days: [] as string[], excluded: [] as object[] }));
 vi.mock("./data.remote", () => ({
@@ -11,7 +11,7 @@ vi.mock("./data.remote", () => ({
     return remoteQuery(() => ({
       date,
       entries: [],
-      boluses: [],
+      boluses: [{ id: "b1", mills: Date.UTC(2026, 2, 15, 10, 15), insulin: 4 }],
       carbIntakes: [],
       apsSnapshots: [],
     }));
@@ -26,7 +26,24 @@ vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
 vi.mock("#lib/api/chart-data.remote.js", () => ({ getChartData: () => remoteQuery(() => null) }));
 vi.mock("#lib/components/dashboard/glucose-chart/index.js", () => ({ GlucoseChartCard: () => {} }));
 vi.mock("#lib/components/reports/RetrospectiveTimeScrubber.svelte", () => ({ default: () => {} }));
-vi.mock("#lib/components/treatments/TreatmentEditDialog.svelte", () => ({ default: () => {} }));
+const dialog = vi.hoisted(() => ({ props: undefined as Record<string, unknown> | undefined }));
+vi.mock("#lib/components/treatments/TreatmentEditDialog.svelte", () => ({
+  default: (_anchor: unknown, props: Record<string, unknown>) => {
+    dialog.props = props;
+  },
+}));
+const updateEntry = vi.hoisted(() => vi.fn());
+vi.mock("../treatments/data.remote", () => ({
+  updateEntry: remoteCommand((input: unknown) => updateEntry(input)),
+  createEntry: remoteCommand(vi.fn()),
+}));
+const refreshAll = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
+  refreshAll,
+}));
+const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+vi.mock("svelte-sonner", () => ({ toast: toasts }));
 
 import DayInReview from "./+page.svelte";
 
@@ -51,4 +68,29 @@ it("opens on the patient's day and says what its figures leave out", async () =>
   expect(asked.excluded).toEqual([
     { startDate: "2026-03-15T10:00:00.000Z", endDate: "2026-03-16T10:00:00.000Z" },
   ]);
+});
+
+it("stores a change made in the dialog, and keeps the dialog open when that fails", async () => {
+  await render(DayInReview, {});
+  await page.getByRole("button", { name: "Edit treatment" }).click();
+  await expect.poll(() => dialog.props?.open).toBe(true);
+  const save = dialog.props?.onSave as (record: unknown) => Promise<void>;
+  const changed = { kind: "bolus", data: { id: "b1", mills: 0, insulin: 2 } };
+
+  updateEntry.mockRejectedValueOnce(new Error("down"));
+  await save(changed);
+  expect(toasts.error).toHaveBeenCalledExactlyOnceWith("Failed to update record");
+  expect(dialog.props?.open).toBe(true);
+  expect(refreshAll).not.toHaveBeenCalled();
+
+  await save(changed);
+  expect(updateEntry).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      kind: "bolus",
+      id: "b1",
+      data: expect.objectContaining({ insulin: 2 }),
+    })
+  );
+  expect(dialog.props?.open).toBe(false);
+  expect(refreshAll).toHaveBeenCalledOnce();
 });

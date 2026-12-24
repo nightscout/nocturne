@@ -63,6 +63,18 @@ describe("BasalInjectionSection", () => {
     await expect.element(page.getByRole("option", { name: /Lantus/ })).toBeVisible();
   });
 
+  it("shows the name of a linked insulin that is not in the list", async () => {
+    await render(BasalInjectionSection, {
+      injection: { insulinContext: { patientInsulinId: "gone", insulinName: "Levemir" } },
+      mills,
+    });
+
+    await expect.element(page.getByText("Levemir")).toBeVisible();
+    await expect
+      .element(page.getByText(words("This insulin was not in use on this day")))
+      .toBeVisible();
+  });
+
   it("warns that a premix insulin needs only its basal portion logged", async () => {
     insulinsCurrent = [{ id: "b", name: "Humalog Mix", role: "Both", isCurrent: true }];
     await render(BasalInjectionSection, {

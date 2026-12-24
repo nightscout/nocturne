@@ -537,6 +537,12 @@
           <BasalInjectionFormFields
             bind:value={basalInjectionForm}
             basalInsulins={basalEligibleInsulins}
+            linkedName={
+              insulinContextFor(
+                basalInjectionForm.patientInsulinId,
+                activeRecord.data.insulinContext
+              )?.insulinName
+            }
           />
         {/if}
       {/key}

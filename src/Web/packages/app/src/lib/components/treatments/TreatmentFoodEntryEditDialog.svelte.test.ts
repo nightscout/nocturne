@@ -66,6 +66,15 @@ describe("TreatmentFoodEntryEditDialog", () => {
     expect(sent()).toMatchObject({ carbs: 5 });
   });
 
+  it("sends no amount when only the note was changed, so that the stored one stays", async () => {
+    await open();
+
+    await page.getByLabelText("Note").fill("With butter");
+    await save.click();
+    await vi.waitFor(() => expect(updateCarbIntakeFood).toHaveBeenCalledOnce());
+    expect(sent()).toEqual({ timeOffsetMinutes: 0, note: "With butter" });
+  });
+
   it("takes only whole minutes", async () => {
     await open();
 

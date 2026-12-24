@@ -78,7 +78,7 @@
       subcategory: "",
       portion: DEFAULT_PORTION,
       unit: DEFAULT_UNIT,
-      carbs: 0,
+      carbs: undefined,
       fat: 0,
       protein: 0,
       energy: 0,
@@ -295,6 +295,7 @@
     note = "";
     lastEditedField = "portions";
     isCreatingNew = false;
+    isLoggingWithoutSaving = false;
   }
 
   function startCreateNew() {
@@ -307,7 +308,7 @@
 
     // Reset treatment fields
     portions = 1;
-    entryCarbs = 0;
+    entryCarbs = null;
     timeOffsetMinutes = 0;
     note = "";
     lastEditedField = "portions";

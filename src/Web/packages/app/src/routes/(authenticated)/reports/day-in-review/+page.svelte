@@ -4,7 +4,7 @@
   import { timeDay } from "d3-time";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { distinct } from "#lib/utils/collections.js";
-  import { goto } from "$app/navigation";
+  import { goto, refreshAll } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import type { Bolus, CarbIntake } from "#lib/api/index.js";
@@ -28,6 +28,7 @@
   import X from "@lucide/svelte/icons/x";
   import { getChartData } from "#lib/api/chart-data.remote.js";
   import { getDayInReviewData } from "./data.remote";
+  import { saveEntry } from "../treatments/save-entry.svelte";
   import { formatGmi } from "#lib/utils/a1c-formatting.js";
   import { formatLongDate, time } from "#lib/utils/formatting.js";
   import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
@@ -178,6 +179,18 @@
   let editDialogOpen = $state(false);
   let editDialogRecord = $state<EntryRecord | null>(null);
   let editCorrelatedRecords = $state<EntryRecord[]>([]);
+
+  let editSaving = $state(false);
+
+  async function handleEditSave(record: EntryRecord) {
+    editSaving = true;
+    const saved = await saveEntry(record);
+    editSaving = false;
+    if (!saved) return;
+    editDialogOpen = false;
+    // The chart holds a day of the past and does not follow writes, so it is read again too.
+    await refreshAll().catch((err) => console.error("Failed to refresh the day:", err));
+  }
 
   function openBolusDialog(bolus: Bolus) {
     const record: EntryRecord = { kind: "bolus", data: bolus };
@@ -594,8 +607,7 @@
     onClose={() => {
       editDialogOpen = false;
     }}
-    onSave={() => {
-      editDialogOpen = false;
-    }}
+    isLoading={editSaving}
+    onSave={handleEditSave}
   />
 {/if}

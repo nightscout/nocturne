@@ -62,6 +62,11 @@
 
   // Track which field was last edited to determine calculation direction
   let lastEditedField = $state<"portions" | "carbs">("portions");
+  /**
+   * Whether the amount was changed. The API calculates one it is sent again, from the food as it is
+   * now.
+   */
+  let amountChanged = $state(false);
 
   // Edit food dialog state
   let showEditFoodDialog = $state(false);
@@ -78,6 +83,7 @@
       editCarbs = entry.carbs ?? 0;
       editOffset = entry.timeOffsetMinutes ?? 0;
       editNote = entry.note ?? "";
+      amountChanged = false;
       lastEditedField = "portions";
     }
   });
@@ -119,6 +125,7 @@
 
   // Handle portions input change - recalculate carbs
   function handlePortionsChange(value: number | null) {
+    amountChanged = true;
     editPortions = value;
     lastEditedField = "portions";
     if (carbsPerPortion > 0) {
@@ -128,6 +135,7 @@
 
   // Handle carbs input change - recalculate portions
   function handleCarbsChange(value: number | null) {
+    amountChanged = true;
     editCarbs = value;
     lastEditedField = "carbs";
     if (carbsPerPortion > 0) {
@@ -173,6 +181,7 @@
     if (updatedFood.carbs !== undefined) {
       // Recalculate carbs based on current portions
       const newCarbsPerPortion = updatedFood.carbs;
+      amountChanged = true;
       editCarbs =
         editPortions === null ? null : Math.round(editPortions * newCarbsPerPortion * 10) / 10;
     }
@@ -200,12 +209,14 @@
         id: carbIntakeId,
         foodEntryId,
         request: {
-          foodId: entry?.foodId ?? null,
-          portions: submitPortions ?? undefined,
-          carbs: submitCarbs ?? undefined,
           timeOffsetMinutes: editOffset ?? 0,
           note: editNote.trim() || null,
-          inputMode,
+          ...(amountChanged && {
+            foodId: entry?.foodId ?? null,
+            portions: submitPortions ?? undefined,
+            carbs: submitCarbs ?? undefined,
+            inputMode,
+          }),
         },
       });
 

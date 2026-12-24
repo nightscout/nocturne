@@ -7,7 +7,8 @@ let favoriteFoods: unknown[] = [];
 let recentFoods: unknown[] = [];
 let allFoods: unknown[] = [];
 
-const { addFavorite, toastError } = vi.hoisted(() => ({
+const { addFavorite, createFood, toastError } = vi.hoisted(() => ({
+  createFood: vi.fn(),
   addFavorite: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -17,7 +18,7 @@ vi.mock("#lib/api/generated/foods.generated.remote.js", () => ({
   getFoods: () => remoteQuery(() => allFoods),
   getFavorites: () => remoteQuery(() => favoriteFoods),
   getRecentFoods: () => remoteQuery(() => recentFoods),
-  createFood: vi.fn(),
+  createFood,
   updateFood: vi.fn(),
   addFavorite,
   removeFavorite: vi.fn(),
@@ -141,6 +142,27 @@ describe("TreatmentFoodSelectorDialog", () => {
       note: "Birthday cake",
     });
     expect(onSubmit.mock.calls[0].slice(1)).toEqual(["Birthday cake", 40]);
+  });
+
+  it("counts a food created here by its portions and the carbs typed for it", async () => {
+    createFood.mockResolvedValueOnce({ ...toast, _id: "f2", name: "Soup" });
+    const onSubmit = await renderDialog();
+    await page.getByPlaceholder("Search foods...").fill("Soup");
+    await page.getByRole("option", { name: 'Create "Soup"' }).click();
+
+    // A food whose carbs nobody typed is not one of 0 g.
+    await page.getByRole("button", { name: "Save & add" }).click();
+    expect(createFood).not.toHaveBeenCalled();
+    await page.getByLabelText("Portions").fill("2");
+    await page.getByLabelText(/^Carbs(?! \(g\))/).fill("12.55");
+    await page.getByRole("button", { name: "Save & add" }).click();
+
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect(onSubmit.mock.calls[0]).toEqual([
+      expect.objectContaining({ foodId: "f2", portions: 2 }),
+      "Soup",
+      25.1,
+    ]);
   });
 
   describe("the favourite star", () => {

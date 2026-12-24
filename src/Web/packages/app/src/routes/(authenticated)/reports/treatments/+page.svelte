@@ -59,14 +59,8 @@
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
 
   // Import remote function forms and commands
-  import {
-    getTreatmentsData,
-    deleteEntryForm,
-    bulkDeleteEntries,
-    updateEntry,
-    createEntry,
-  } from "./data.remote";
-  import { toCreateEntryInput, toUpdateEntryInput } from "./entry-request";
+  import { getTreatmentsData, deleteEntryForm, bulkDeleteEntries } from "./data.remote";
+  import { saveEntry } from "./save-entry.svelte";
   import { plural } from "#lib/utils/plural.js";
   import { spanDetails, spanName } from "#lib/utils/entry-summary.svelte.js";
   import { getStats as getTreatmentLogStats } from "#lib/api/generated/treatmentLogs.generated.remote.js";
@@ -251,7 +245,7 @@
 
   // Build an empty record of the chosen kind to open the dialog in "create"
   // mode. The dialog keys off the absent id to switch its title/buttons and the
-  // save handler routes id-less records to createEntry.
+  // save handler creates a record that has no id.
   function makeBlankRecord(kind: EntryCategoryId): EntryRecord {
     const data = {
       mills: Date.now(),
@@ -294,23 +288,12 @@
 
   async function handleEditSave(record: EntryRecord) {
     editLoading = true;
-    try {
-      if (record.data.id) {
-        await updateEntry(toUpdateEntryInput(record));
-        toast.success("Record updated successfully");
-      } else {
-        await createEntry(toCreateEntryInput(record));
-        toast.success("Record created successfully");
-      }
-      editDialogOpen = false;
-      editRecord = null;
-      refreshData();
-    } catch (error) {
-      console.error("Save error:", error);
-      toast.error(record.data.id ? "Failed to update record" : "Failed to create record");
-    } finally {
-      editLoading = false;
-    }
+    const saved = await saveEntry(record);
+    editLoading = false;
+    if (!saved) return;
+    editDialogOpen = false;
+    editRecord = null;
+    refreshData();
   }
 
   async function handleEditDelete(record: EntryRecord) {

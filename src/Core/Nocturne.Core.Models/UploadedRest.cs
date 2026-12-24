@@ -17,7 +17,8 @@ namespace Nocturne.Core.Models;
 /// A field that says again what a column holds is not kept, or an edit of the column would leave it saying the
 /// old value: <c>sysTime</c> (the time), <c>icfg</c> (the insulin's action), a temp basal's <c>amount</c>, and those Nocturne adds to a temp basal itself. One that spells out the dose in a form no column has
 /// (<see cref="RestatesDose"/>) is kept with the dose it was sent with, and served only while the record still
-/// has that dose. An <c>isSMB</c> of true is served only while the bolus is still automatic, which it makes it.
+/// has that dose. An <c>isSMB</c> of true, and a <c>type</c> of SMB, is served only while the bolus is still
+/// automatic, which it makes it.
 /// <c>programmed</c> has a column and restates nothing: it is what the pump was asked for, whatever it delivered.
 /// </para>
 /// </remarks>
@@ -76,6 +77,9 @@ public static class UploadedRest
     /// <summary>Whether the field calls a bolus an SMB that <paramref name="treatment"/> says a person gave.</summary>
     private static bool Contradicts(Treatment treatment, string name, object? value) =>
         name == IsSmb && treatment.Automatic != true && (value is true or JsonElement { ValueKind: JsonValueKind.True });
+
+    private static bool IsSmbType(string? type) =>
+        string.Equals(type, TreatmentTypes.Smb, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>MongoDB refuses a stored name of either shape, and one refused document stops a batch.</summary>
     private static bool IsKeepable(string name) =>
@@ -145,7 +149,8 @@ public static class UploadedRest
         treatment.KeepsUploadedRest = true;
         treatment.InsulinType ??= KeptField.String(rest, InsulinType);
         treatment.Automatic ??= KeptField.Bool(rest, Automatic);
-        treatment.BolusType ??= KeptField.String(rest, Type);
+        if (!(treatment.Automatic == false && IsSmbType(KeptField.String(rest, Type))))
+            treatment.BolusType ??= KeptField.String(rest, Type);
         treatment.IsBasalInsulin ??= KeptField.Bool(rest, IsBasalInsulin);
         treatment.BolusCalculatorResult ??= KeptField.String(rest, BolusCalculatorResult);
         treatment.Glucose ??= KeptField.Double(rest, Glucose);

@@ -284,6 +284,29 @@ public class LegacyTreatmentRoundTripTests : IDisposable
         Served((await ReadAsync()).Should().ContainSingle().Subject).TryGetProperty(name, out _).Should().BeFalse();
     }
 
+    /// <summary>Served, any of them would make the bolus automatic again when a client sends it back.</summary>
+    [Theory]
+    [InlineData("SMB", "\"insulin\":1.5", "\"madeUp\":1", "Correction Bolus")]
+    [InlineData("Automatic Bolus", "\"insulin\":1.5", "\"madeUp\":1", "Correction Bolus")]
+    [InlineData("SMB", "\"insulin\":1.5,\"carbs\":20", "\"madeUp\":1", "Meal Bolus")]
+    [InlineData("Correction Bolus", "\"insulin\":1.5", "\"type\":\"SMB\"", "Correction Bolus")]
+    public async Task ABolusMadeManualThroughTheV4Record_IsNoLongerServedAsAnSmb(
+        string eventType, string own, string extra, string servedAs)
+    {
+        await UploadAsync(UploadWith(eventType, own, extra));
+        var before = (await ReadAsync()).Should().ContainSingle().Subject;
+        (before.EventType, before.Automatic).Should().Be((eventType, true));
+        await using (var ctx = _db.CreateContext())
+        {
+            var bolus = await ctx.Boluses.SingleAsync();
+            (bolus.Automatic, bolus.BolusKind) = (false, nameof(V4Models.BolusKind.Manual));
+            await ctx.SaveChangesAsync();
+        }
+
+        var served = (await ReadAsync()).Should().ContainSingle().Subject;
+        (served.EventType, served.Automatic, served.BolusType).Should().Be((servedAs, false, null));
+    }
+
     [Fact]
     public async Task ADoseEditedThroughTheV4Record_LeavesNoFieldThatRestatesTheOldOne()
     {
