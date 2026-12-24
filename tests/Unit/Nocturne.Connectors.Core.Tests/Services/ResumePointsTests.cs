@@ -142,10 +142,13 @@ public class ResumePointsTests
     [InlineData(true, false)]
     public async Task ScheduledRun_KnowsWhetherATreatmentPointIsAnEstimate(bool someNotMoved, bool estimate)
     {
-        var answer = new TaskCompletionSource<DateTime?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var publisher = Publisher(treatments: someNotMoved ? Now.UtcDateTime.AddDays(-3) : null);
         publisher.Setup(p => p.Treatments.GetMovedTreatmentPointAsync(null, "probe-connector", It.IsAny<CancellationToken>()))
-            .Returns(answer.Task);
+            .Returns(async () =>
+            {
+                await Task.Delay(50);
+                return Now.UtcDateTime.AddDays(-2);
+            });
         bool? isEstimate = null;
         var probe = new ProbeConnector(publisher.Object)
         {
@@ -153,9 +156,7 @@ public class ResumePointsTests
             Body = request => isEstimate = request.Resume.IsEstimate(ResumeFamily.Treatments),
         };
 
-        var run = probe.SyncDataAsync(new TestConfig(), CancellationToken.None);
-        answer.SetResult(Now.UtcDateTime.AddDays(-2));
-        await run;
+        await probe.SyncDataAsync(new TestConfig(), CancellationToken.None);
 
         isEstimate.Should().Be(estimate);
     }
