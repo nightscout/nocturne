@@ -6,11 +6,9 @@ import type { LeafKind } from "./factCatalog";
 // back to the parent. The functions here factor the mutation logic out of the
 // component so they can be unit-tested against plain objects.
 
-export function addLeaf(parent: ConditionNode, kind: LeafKind, waits = false): void {
+export function addLeaf(parent: ConditionNode, kind: LeafKind): void {
   if (!parent.composite) return;
-  const leaf = defaultPayload(kind);
-  if (waits) suggestAlertStates(leaf, waits);
-  parent.composite.conditions.push(leaf);
+  parent.composite.conditions.push(defaultPayload(kind));
 }
 
 /**
@@ -34,15 +32,14 @@ export function suggestAlertStates(node: ConditionNode, waits: boolean): void {
   }
 }
 
-/** Whether the leaf of a row stands under an odd number of NOTs, counting the group's own. */
-export function rowWaits(c: ConditionNode, groupWaits: boolean): boolean {
-  let waits = groupWaits;
-  let cur: ConditionNode = c;
-  while (cur.type === "not" && cur.not) {
-    waits = !waits;
-    cur = cur.not.child;
-  }
-  return waits;
+/** Whether a rule with this condition stays quiet while another alert is firing, silenced or not. */
+export function waitsOnFiring(node: ConditionNode, waits = false): boolean {
+  if (node.type === "not" && node.not) return waitsOnFiring(node.not.child, !waits);
+  if (node.type === "sustained" && node.sustained)
+    return waitsOnFiring(node.sustained.child, waits);
+  if (node.type === "composite" && node.composite)
+    return node.composite.conditions.some((child) => waitsOnFiring(child, waits));
+  return waits && node.type === "alert_state" && node.alert_state?.state === "firing";
 }
 
 export function addGroup(parent: ConditionNode, operator: "and" | "or"): void {

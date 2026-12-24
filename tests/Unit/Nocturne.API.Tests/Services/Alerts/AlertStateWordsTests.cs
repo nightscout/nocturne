@@ -5,6 +5,7 @@ using Moq;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Xunit;
@@ -62,13 +63,65 @@ public class AlertStateWordsTests
         AlertStateWords.OlderNodes(null).Should().BeNull();
     }
 
-    [Fact]
-    public void A_rule_saved_as_it_was_read_keeps_delivered_and_an_edit_is_taken()
-    {
-        const string stored = """{"alert_id":"a","state":"delivered"}""";
-        const string older = """{"alert_id":"a","state":"firing"}""";
+    private static string Alert(string state, string id = "a") =>
+        $$$"""{"type":"alert_state","alert_state":{"alert_id":"{{{id}}}","state":"{{{state}}}"} }""";
 
-        AlertStateWords.Restore(stored, older, """{ "state":"firing", "alert_id":"a" }""").Should().Be(stored);
-        AlertStateWords.Restore(stored, older, """{"alert_id":"b","state":"firing"}""").Should().Contain("\"b\"");
+    private static string Not(string child) => $$$"""{"type":"not","not":{"child":{{{child}}} } }""";
+
+    private static string Low(int value) => $$$"""{"type":"threshold","threshold":{"operator":"<","value":{{{value}}} } }""";
+
+    private static string All(params string[] children) =>
+        $$$"""{"schema_version":2,"operator":"and","conditions":[{{{string.Join(',', children)}}}]}""";
+
+    private static string Snooze(int minutes, string condition) =>
+        $$$"""{"minutes":{{{minutes}}},"snooze":{"conditions":[{{{condition}}}]} }""";
+
+    private static readonly AlertRuleSnapshot Stored = new(
+        Guid.NewGuid(), Guid.NewGuid(), "Low backup", AlertConditionType.Composite,
+        All(Low(70), Not(Alert("delivered")), Alert("delivered", "b")), AlertRuleSeverity.Critical,
+        Snooze(1, Alert("delivered")), 0, true, Alert("delivered"));
+
+    private static void ShouldRestore(
+        AlertConditionType type, string body, string autoResolve, string configuration,
+        string expectedBody, string expectedAutoResolve, string expectedConfiguration)
+    {
+        var restored = AlertStateWords.Restore(Stored, type, body, autoResolve, configuration);
+
+        ConditionTreeEquality.Same(expectedBody, restored.Body).Should().BeTrue(restored.Body);
+        ConditionTreeEquality.Same(expectedAutoResolve, restored.AutoResolve).Should().BeTrue(restored.AutoResolve);
+        ConditionTreeEquality.Same(expectedConfiguration, restored.ClientConfiguration).Should().BeTrue(restored.ClientConfiguration);
+    }
+
+    [Fact]
+    public void A_rule_saved_as_it_was_read_is_the_stored_one() =>
+        ShouldRestore(
+            AlertConditionType.Composite,
+            All(Low(70), Not(Alert("firing")), Alert("firing", "b")), Alert("firing"), Snooze(1, Alert("firing")),
+            Stored.ConditionParams, Stored.AutoResolveParams!, Stored.ClientConfiguration);
+
+    [Fact]
+    public void An_edited_rule_still_waits_for_the_delivery_and_is_closed_by_nothing_less() =>
+        ShouldRestore(
+            AlertConditionType.Composite,
+            All(Low(65), Not(Alert("firing")), Alert("firing", "b"), Not(Alert("firing", "c"))),
+            Not(Not(Alert("firing"))), Snooze(2, Alert("firing")),
+            All(Low(65), Not(Alert("delivered")), Alert("firing", "b"), Not(Alert("firing", "c"))),
+            Not(Not(Alert("delivered"))), Snooze(2, Alert("delivered")));
+
+    [Fact]
+    public void A_wait_keeps_the_delivery_when_the_kind_of_the_rule_changes() =>
+        ShouldRestore(
+            AlertConditionType.Not,
+            $$$"""{"schema_version":2,"child":{{{Alert("firing")}}} }""", Not(Alert("firing")), "{}",
+            $$$"""{"schema_version":2,"child":{{{Alert("delivered")}}} }""", Not(Alert("firing")), "{}");
+
+    [Fact]
+    public void An_edit_that_turns_the_wait_into_an_escalation_asks_for_firing()
+    {
+        var restored = AlertStateWords.Restore(
+            Stored, AlertConditionType.Composite, All(Low(70), Alert("firing")), null, null);
+
+        ConditionTreeEquality.Same(All(Low(70), Alert("firing")), restored.Body).Should().BeTrue(restored.Body);
+        restored.AutoResolve.Should().BeNull();
     }
 }

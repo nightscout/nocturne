@@ -9,8 +9,8 @@ import {
   rowLeafKind,
   rowLeafNode,
   eyebrow,
-  rowWaits,
   suggestAlertStates,
+  waitsOnFiring,
 } from "./ruleTree";
 import { defaultPayload, ensureCompositeRoot, type ConditionNode } from "./types";
 
@@ -191,21 +191,16 @@ describe("suggestAlertStates", () => {
     expect(leaf.alert_state?.state).toBe("unacknowledged");
   });
 
-  it("starts a condition added to a group that waits with a delivery", () => {
-    const root = newRoot();
-    addLeaf(root, "alert_state", true);
-    addLeaf(root, "alert_state");
-    expect(root.composite!.conditions.map((c) => c.alert_state?.state)).toEqual([
-      undefined,
-      "delivered",
-      "firing",
-    ]);
-  });
-
-  it("counts the NOTs of a row and of its group", () => {
-    expect(rowWaits(alert(), false)).toBe(false);
-    expect(rowWaits(not(alert()), false)).toBe(true);
-    expect(rowWaits(not(alert()), true)).toBe(false);
-    expect(rowWaits(alert(), true)).toBe(true);
+  it("finds a wait on a firing alert at any depth, also in a negated group", () => {
+    const group = (child: ConditionNode): ConditionNode => ({
+      type: "composite",
+      composite: { operator: "or", conditions: [defaultPayload("threshold"), child] },
+    });
+    expect(waitsOnFiring(alert())).toBe(false);
+    expect(waitsOnFiring(not(alert()))).toBe(true);
+    expect(waitsOnFiring(not(alert("delivered")))).toBe(false);
+    expect(waitsOnFiring(not(not(alert())))).toBe(false);
+    expect(waitsOnFiring(not(group(alert())))).toBe(true);
+    expect(waitsOnFiring(group(alert()))).toBe(false);
   });
 });

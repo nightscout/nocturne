@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Extensions;
@@ -42,11 +44,56 @@ internal static class AlertStateWords
     public static string? OlderNodes(string? document) => document is null ? null : Older(document, Rewrite);
 
     /// <summary>
-    /// <paramref name="stored"/> when <paramref name="sent"/> is it in the older words, so that an app that saves a
-    /// rule as it read it does not take <c>delivered</c> out of it.
+    /// The trees an app that reads the older words sent for a rule, with <c>delivered</c> put back. A tree sent as it
+    /// was read is the stored one. In an edited tree, a leaf that keeps the rule quiet while it is true
+    /// (<see cref="AlertStateLeaves"/>) asks for <c>delivered</c> again when the stored tree did so of that alert.
     /// </summary>
-    public static string? Restore(string? stored, string? olderStored, string? sent) =>
-        Conditions.ConditionTreeEquality.Same(olderStored, sent) ? stored : sent;
+    public static (string Body, string? AutoResolve, string? ClientConfiguration) Restore(
+        AlertRuleSnapshot stored, AlertConditionType type, string body, string? autoResolve, string? clientConfiguration) =>
+        (
+            stored.ConditionType == type && ConditionTreeEquality.Same(OlderBody(type, stored.ConditionParams), body)
+                ? stored.ConditionParams
+                : PutBack(
+                    stored.ConditionParams, tree => AlertStateLeaves.WaitedOn(AlertConditionTypeNames.ToWireString(stored.ConditionType), tree),
+                    body, tree => AlertStateLeaves.WaitedOn(AlertConditionTypeNames.ToWireString(type), tree))!,
+            RestoreNodes(stored.AutoResolveParams, autoResolve, AlertStateLeaves.ClosedBy),
+            RestoreNodes(stored.ClientConfiguration, clientConfiguration, SnoozeLeaves)
+        );
+
+    private static string? RestoreNodes(string? stored, string? sent, Func<JsonNode?, IEnumerable<JsonObject>> leaves) =>
+        ConditionTreeEquality.Same(OlderNodes(stored), sent) ? stored : PutBack(stored, leaves, sent, leaves);
+
+    private static IEnumerable<JsonObject> SnoozeLeaves(JsonNode? configuration) =>
+        configuration is JsonObject root && root["snooze"] is JsonObject snooze && snooze["conditions"] is JsonArray conditions
+            ? conditions.SelectMany(AlertStateLeaves.ClosedBy)
+            : [];
+
+    private static string? PutBack(
+        string? stored, Func<JsonNode?, IEnumerable<JsonObject>> storedLeaves,
+        string? sent, Func<JsonNode?, IEnumerable<JsonObject>> sentLeaves)
+    {
+        if (stored?.Contains(Delivered, StringComparison.Ordinal) != true || sent is null)
+            return sent;
+        try
+        {
+            var alerts = storedLeaves(JsonNode.Parse(stored))
+                .Where(p => AlertStateLeaves.StateOf(p) == Delivered)
+                .Select(AlertStateLeaves.AlertOf)
+                .ToHashSet();
+            var tree = JsonNode.Parse(sent);
+            var leaves = sentLeaves(tree)
+                .Where(p => AlertStateLeaves.StateOf(p) == Firing && alerts.Contains(AlertStateLeaves.AlertOf(p)))
+                .ToList();
+            foreach (var leaf in leaves)
+                leaf["state"] = Delivered;
+            return leaves.Count == 0 ? sent : tree!.ToJsonString();
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        {
+            // Not JSON, or a name given twice in one object, which the node model refuses when it is read.
+            return sent;
+        }
+    }
 
     private static string Older(string json, Func<JsonNode?, bool> rewrite)
     {
@@ -57,7 +104,7 @@ internal static class AlertStateWords
             var root = JsonNode.Parse(json);
             return rewrite(root) ? root!.ToJsonString() : json;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
         {
             return json;
         }

@@ -89,19 +89,9 @@
     purpose?: RulePurpose;
     /** The leaf is inside "for at least", which refuses a clear margin. */
     underSustained?: boolean;
-    /** The leaf stands under an odd number of NOTs. */
-    waits?: boolean;
-    alertsThroughDnd?: boolean;
   }
 
-  let {
-    node,
-    availableRules = [],
-    purpose = "notify",
-    underSustained = false,
-    waits = false,
-    alertsThroughDnd = false,
-  }: Props = $props();
+  let { node, availableRules = [], purpose = "notify", underSustained = false }: Props = $props();
 
   let margined = $derived(marginedPayload(node, purpose, underSustained));
   let storedUnderSustained = $derived(
@@ -951,12 +941,6 @@
       }}
     />
     <span class="text-xs text-muted-foreground">min</span>
-    {#if purpose === "notify" && waits && alertsThroughDnd && node.alert_state.state === "firing"}
-      <p class="basis-full text-xs text-status-warning" data-testid="alert-waits-on-firing">
-        An alert that Do Not Disturb silences is still firing. This alert then stays quiet too. To
-        prevent this, select "Delivered".
-      </p>
-    {/if}
   {:else if node.type === "glucose_bucket" && node.glucose_bucket}
     {@const selected = new Set(node.glucose_bucket.buckets ?? [])}
     <ToggleGroup.Root

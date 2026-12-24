@@ -182,7 +182,7 @@ public class NotificationV2ServiceTests
     [InlineData(0, "default", 0)]
     [InlineData(1, "default", 1)]
     [InlineData(2, "default", 0)]
-    [InlineData(0, "pump", 2)]
+    [InlineData(0, "pump", 1)]
     public async Task An_all_clear_drops_what_is_held_of_its_group_at_its_level_and_below(int level, string group, int sent)
     {
         await AckAsync(2);
@@ -193,6 +193,51 @@ public class NotificationV2ServiceTests
         _time.Advance(TimeSpan.FromMinutes(30));
 
         (await SentWithinAsync(Math.Max(sent, 1))).Should().HaveCount(sent);
+    }
+
+    [Fact]
+    public async Task Only_the_urgent_one_of_a_group_is_sent_when_both_levels_are_due()
+    {
+        await AckAsync(2);
+        await RaiseAsync(1, title: "warning");
+        await RaiseAsync(2, title: "urgent");
+        _time.Advance(TimeSpan.FromMinutes(30));
+
+        await SentWithinAsync(1);
+        await Task.Delay(50);
+
+        (await SentWithinAsync(1)).Select(n => n.Title).Should().Equal("urgent");
+    }
+
+    [Fact]
+    public async Task A_warning_does_not_wait_for_an_urgent_one_that_is_silenced_longer()
+    {
+        _snoozes.TrySnooze(Tenant, 1, "default", 60_000);
+        _snoozes.TrySnooze(Tenant, 2, "default", 600_000);
+        await RaiseAsync(1, title: "warning");
+        await RaiseAsync(2, title: "urgent");
+
+        _time.Advance(TimeSpan.FromMinutes(1));
+
+        (await SentWithinAsync(1)).Select(n => n.Title).Should().Equal("warning");
+    }
+
+    [Fact]
+    public async Task An_alarm_raised_again_after_an_all_clear_is_sent_once()
+    {
+        await AckAsync(2);
+        for (var i = 0; i < 3; i++)
+        {
+            await RaiseAsync(2);
+            await RaiseAsync(0, clear: true);
+        }
+        await RaiseAsync(2, title: "last");
+        _time.Advance(TimeSpan.FromMinutes(30));
+
+        await SentWithinAsync(1);
+        await Task.Delay(50);
+
+        (await SentWithinAsync(1)).Select(n => n.Title).Should().Equal("last");
     }
 
     [Fact]

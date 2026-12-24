@@ -392,8 +392,8 @@ public class AlertRulesController : ControllerBase
 
         var renotify = request.ClearRenotify ? null : request.Renotify ?? rule.Rule.Renotify;
         var trees = RequestTrees.From(request.ConditionParams, request.AutoResolveParams, request.ClientConfiguration);
-        if (request.ConditionType == rule.Rule.ConditionType && await AlertStateWords.NeedOlderAsync(HttpContext, ct))
-            trees = trees.RestoredFrom(rule.Rule);
+        if (await AlertStateWords.NeedOlderAsync(HttpContext, ct))
+            trees = trees.RestoredFrom(rule.Rule, request.ConditionType);
         if (RejectInvalidConditions(request.ConditionType, trees, request.AutoResolveEnabled, renotify) is { } invalid)
             return invalid;
         if (RejectChannelLevels(
@@ -867,39 +867,39 @@ public class AlertRulesController : ControllerBase
         IReadOnlySet<Guid> tenantRuleIds,
         IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> relation,
         Func<AlertRuleChannelSnapshot, AlertRuleChannelResponse> channel) => new()
-        {
-            CoversLow = lowCoveringRuleIds.Contains(record.Rule.Id),
-            IsLastLowCover = lowCoveringRuleIds.Count == 1 && lowCoveringRuleIds.Contains(record.Rule.Id),
-            Id = record.Rule.Id,
-            Name = record.Rule.Name,
-            Description = record.Description,
-            ConditionType = record.Rule.ConditionType,
-            ConditionParams = AlertRuleResponses.Json(record.Rule.ConditionParams),
-            IsEnabled = record.IsEnabled,
-            EnabledAt = record.Rule.EnabledAt,
-            SortOrder = record.Rule.SortOrder,
-            Severity = record.Rule.Severity,
-            AllowThroughDnd = record.Rule.AllowThroughDnd,
-            ScopeClass = record.Rule.ScopeClass,
-            ManagedBy = record.ManagedBy,
-            ReviewReasons = [.. record.ShownReviewReasons],
-            ConditionIssues = [.. conditionIssues ?? []],
-            AutoResolveEnabled = record.Rule.AutoResolveEnabled,
-            AutoResolveParams = record.Rule.AutoResolveParams is null
+    {
+        CoversLow = lowCoveringRuleIds.Contains(record.Rule.Id),
+        IsLastLowCover = lowCoveringRuleIds.Count == 1 && lowCoveringRuleIds.Contains(record.Rule.Id),
+        Id = record.Rule.Id,
+        Name = record.Rule.Name,
+        Description = record.Description,
+        ConditionType = record.Rule.ConditionType,
+        ConditionParams = AlertRuleResponses.Json(record.Rule.ConditionParams),
+        IsEnabled = record.IsEnabled,
+        EnabledAt = record.Rule.EnabledAt,
+        SortOrder = record.Rule.SortOrder,
+        Severity = record.Rule.Severity,
+        AllowThroughDnd = record.Rule.AllowThroughDnd,
+        ScopeClass = record.Rule.ScopeClass,
+        ManagedBy = record.ManagedBy,
+        ReviewReasons = [.. record.ShownReviewReasons],
+        ConditionIssues = [.. conditionIssues ?? []],
+        AutoResolveEnabled = record.Rule.AutoResolveEnabled,
+        AutoResolveParams = record.Rule.AutoResolveParams is null
             ? null
             : AlertRuleResponses.Json(record.Rule.AutoResolveParams),
-            OnUnknown = record.Rule.OnUnknown,
-            GlucoseFreshnessMinutes = record.Rule.GlucoseFreshnessMinutes,
-            Renotify = record.Rule.Renotify,
-            ClientConfiguration = AlertRuleResponses.Json(record.Rule.ClientConfiguration),
-            Channels = record.Channels
+        OnUnknown = record.Rule.OnUnknown,
+        GlucoseFreshnessMinutes = record.Rule.GlucoseFreshnessMinutes,
+        Renotify = record.Rule.Renotify,
+        ClientConfiguration = AlertRuleResponses.Json(record.Rule.ClientConfiguration),
+        Channels = record.Channels
             .Select(channel)
             .ToList(),
-            Supersedes = [.. (record.Rule.Supersedes ?? []).Where(tenantRuleIds.Contains)],
-            CannotSupersede = [.. tenantRuleIds.Where(id =>
+        Supersedes = [.. (record.Rule.Supersedes ?? []).Where(tenantRuleIds.Contains)],
+        CannotSupersede = [.. tenantRuleIds.Where(id =>
             RuleGraph.Reaches([id], record.Rule.Id, next => relation.GetValueOrDefault(next) ?? []))],
-            SupersededBySeverities = [.. SupersedesSeverity.AllowedOver(record.Rule.Severity)],
-        };
+        SupersededBySeverities = [.. SupersedesSeverity.AllowedOver(record.Rule.Severity)],
+    };
 
     /// <summary>
     /// Returns a <c>400 BadRequest</c> when the rule contains a <c>tracker_age</c> leaf whose
@@ -1020,12 +1020,12 @@ public class AlertRulesController : ControllerBase
     private sealed record RequestTrees(string ConditionParams, string? AutoResolveParams, string? ClientConfiguration)
     {
         /// <inheritdoc cref="AlertStateWords.Restore"/>
-        public RequestTrees RestoredFrom(AlertRuleSnapshot stored) => new(
-            AlertStateWords.Restore(
-                stored.ConditionParams, AlertStateWords.OlderBody(stored.ConditionType, stored.ConditionParams), ConditionParams)!,
-            AlertStateWords.Restore(stored.AutoResolveParams, AlertStateWords.OlderNodes(stored.AutoResolveParams), AutoResolveParams),
-            AlertStateWords.Restore(
-                stored.ClientConfiguration, AlertStateWords.OlderNodes(stored.ClientConfiguration), ClientConfiguration));
+        public RequestTrees RestoredFrom(AlertRuleSnapshot stored, AlertConditionType type)
+        {
+            var (body, autoResolve, clientConfiguration) =
+                AlertStateWords.Restore(stored, type, ConditionParams, AutoResolveParams, ClientConfiguration);
+            return new(body, autoResolve, clientConfiguration);
+        }
 
         public static RequestTrees From(object? conditionParams, object? autoResolveParams, object? clientConfiguration) =>
             new(

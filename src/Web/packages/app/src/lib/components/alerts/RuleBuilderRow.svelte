@@ -58,7 +58,7 @@
     removeChild,
     rowLeafKind,
     rowLeafNode,
-    rowWaits,
+    waitsOnFiring,
     suggestAlertStates,
     unwrapChild,
     wrapChild,
@@ -81,8 +81,6 @@
      */
     shiftHeld: boolean;
     purpose: RulePurpose;
-    /** The group of the row stands under an odd number of NOTs. */
-    waits: boolean;
     alertsThroughDnd: boolean;
   }
 
@@ -92,7 +90,6 @@
     availableRules = [],
     shiftHeld,
     purpose,
-    waits,
     alertsThroughDnd,
   }: Props = $props();
 
@@ -195,7 +192,7 @@
   }
 
   function suggest(): void {
-    if (purpose === "notify") suggestAlertStates(parent.composite!.conditions[index], waits);
+    if (purpose === "notify") suggestAlertStates(parent.composite!.conditions[index], false);
   }
 
   function startDrag(e: DragEvent): void {
@@ -299,7 +296,6 @@
             bind:node={parent.composite!.conditions[index]}
             {availableRules}
             {purpose}
-            {waits}
             {alertsThroughDnd}
             nested
           />
@@ -392,8 +388,6 @@
         {availableRules}
         {purpose}
         underSustained={isSustained}
-        waits={rowWaits(child, waits)}
-        {alertsThroughDnd}
       />
       {#if isSustained && sustainedNode?.sustained}
         <span class="text-xs text-muted-foreground shrink-0">for at least</span>
@@ -414,6 +408,12 @@
           }}
         />
         <span class="text-xs text-muted-foreground shrink-0">min</span>
+      {/if}
+      {#if purpose === "notify" && alertsThroughDnd && waitsOnFiring(child)}
+        <p class="basis-full text-xs text-status-warning" data-testid="alert-waits-on-firing">
+          An alert that Do Not Disturb silences is still firing. This alert then stays quiet too. To
+          prevent this, select "Delivered".
+        </p>
       {/if}
       <span class="flex-1"></span>
       {#if shiftHeld}
