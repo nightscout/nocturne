@@ -314,7 +314,7 @@ public partial class TandemE2eSyncTests
     private static async Task<(Fixture Fixture, SyncResult Result)> RunOverAsync(params string[] log)
     {
         var fixture = new Fixture(
-            PumperUpTo("2026-05-18T10:00:00"), clock: At(5, 18, 15), timezoneOffset: 0, timeZoneId: "UTC")
+            PumperUpTo("2026-05-18T10:00:00", first: "2026-05-10T00:00:00"), clock: At(5, 18, 15), timezoneOffset: 0, timeZoneId: "UTC")
         {
             Answers = request => request.Contains("pump-logs")
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(PumpLogsOf(log), Encoding.UTF8, "application/json") }
