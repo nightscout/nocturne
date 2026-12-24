@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.SetupHub;
 using Nocturne.Core.Models;
@@ -18,6 +19,7 @@ public class TherapySettingGapReader(
     ICarbRatioResolver carbRatios,
     ISensitivityResolver sensitivities,
     ITargetRangeResolver targetRanges,
+    IConfiguration configuration,
     TimeProvider time) : ITherapySettingGapReader
 {
     public async Task<IReadOnlyList<TherapySettingGap>> ReadAsync(CancellationToken ct)
@@ -45,7 +47,9 @@ public class TherapySettingGapReader(
             missing.Add(MissingTherapySetting.AbsorptionRate);
         if (hasInsulin && await sensitivities.FindSensitivityAsync(nowMills, ct: ct) is null)
             missing.Add(MissingTherapySetting.Sensitivity);
-        if (hasInsulin && await targetRanges.FindBGTargetEntryAsync(nowMills, ct: ct) is null)
+        // Only the forecast run here reads the targets; an uploaded one is the loop's own.
+        if (hasInsulin && PredictionOptions.ResolveSource(configuration) == PredictionSource.OrefWasm
+            && await targetRanges.FindBGTargetEntryAsync(nowMills, ct: ct) is null)
             missing.Add(MissingTherapySetting.Targets);
 
         return [.. missing.Select(m => TherapySettingGap.Of(m, hasCarbs, loopUploadsIob, loopUploadsCob))];

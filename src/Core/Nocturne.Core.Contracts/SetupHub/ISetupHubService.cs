@@ -26,8 +26,9 @@ public interface ISetupHubItem
 
 /// <summary>
 /// The therapy settings the current tenant lacks that turn a calculation off for it: insulin action
-/// time while it has recorded insulin in the last <see cref="Window"/>, carb ratio and absorption rate
-/// while it has recorded carbs in it. In <see cref="MissingTherapySetting"/> order.
+/// time and sensitivity while it has recorded insulin in the last <see cref="Window"/>, carb ratio and
+/// absorption rate while it has recorded carbs in it, and targets as for sensitivity, where the server
+/// makes the forecast. In <see cref="MissingTherapySetting"/> order.
 /// </summary>
 public interface ITherapySettingGapReader
 {

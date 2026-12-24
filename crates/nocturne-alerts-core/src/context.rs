@@ -153,8 +153,8 @@ pub struct SensorContext {
     pub has_ever_aps_sensitivity: bool,
     pub glucose_bucket: Option<GlucoseBucket>,
     /// The low end of the profile's target range in effect at `now`, in
-    /// mg/dL: the one the host placed `glucose_bucket` with. `None` when the
-    /// profile has no target range, never a default (engine-semantics.md §4).
+    /// mg/dL. `None` when the profile has no target range, never a default
+    /// (engine-semantics.md §4, which also says how it places `glucose_bucket`).
     pub target_low: Option<Decimal>,
     /// The high end of the same range.
     pub target_high: Option<Decimal>,

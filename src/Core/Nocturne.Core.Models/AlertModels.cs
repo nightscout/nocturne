@@ -279,16 +279,14 @@ public record SensorContext
     // ----- Phase 2 leaves -----
 
     /// <summary>
-    /// Coarse glucose bucket derived from the active TargetRangeEntry boundaries and
-    /// <see cref="LatestValue"/>, or from clinical defaults when the profile has no target range.
+    /// Coarse glucose bucket of <see cref="LatestValue"/>, placed as docs/alerts/engine-semantics.md §4 says.
     /// Null when no glucose reading is available or the target range could not be read, where a
     /// <c>glucose_bucket</c> condition is unknown.
     /// </summary>
     public GlucoseBucket? GlucoseBucket { get; init; }
 
     /// <summary>
-    /// The low end of the profile's target range in effect at the evaluation instant, in mg/dL: the
-    /// entry <see cref="GlucoseBucket"/> is placed with. Null when the profile has no target range,
+    /// The low end of the profile's target range in effect at the evaluation instant, in mg/dL. Null when the profile has no target range,
     /// where the bucket falls back to its defaults and this never does
     /// (docs/alerts/engine-semantics.md §4).
     /// </summary>

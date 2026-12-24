@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.SetupHub;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -33,9 +34,11 @@ public class TherapySettingGapReaderTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private Task<IReadOnlyList<TherapySettingGap>> ReadAsync() =>
+    private Task<IReadOnlyList<TherapySettingGap>> ReadAsync(string? forecastSource = "OrefWasm") =>
         new TherapySettingGapReader(
                 new TestNocturneDbContextFactory(_db), _settings.Object, _carbRatios.Object, _sensitivities.Object, _targets.Object,
+                new ConfigurationBuilder()
+                    .AddInMemoryCollection(new Dictionary<string, string?> { ["Predictions:Source"] = forecastSource }).Build(),
                 new FakeTimeProvider(Now))
             .ReadAsync(CancellationToken.None);
 
@@ -128,6 +131,19 @@ public class TherapySettingGapReaderTests : IDisposable
 
         Set(dia: 4);
         (await ReadAsync()).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("DeviceStatus")]
+    [InlineData("None")]
+    public async Task NoTargets_IsNoGap_WhereTheServerMakesNoForecast(string? forecastSource)
+    {
+        Set(dia: 4, targets: false);
+        AddBolus();
+        await _db.SaveChangesAsync();
+
+        (await ReadAsync(forecastSource)).Should().BeEmpty();
     }
 
     [Fact]

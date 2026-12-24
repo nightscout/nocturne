@@ -124,7 +124,6 @@ public class PredictionAsOfTests
             targets.Setup(r => r.FindBGTargetRangeAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((long t, string? p, CancellationToken _) => (At(90, t, p)!.Value, 120));
             var settings = new Mock<ITherapySettingsResolver>();
-            settings.Setup(s => s.HasDataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
             settings.Setup(s => s.GetDIAAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((long t, string? p, CancellationToken _) => At(5, t, p));
 

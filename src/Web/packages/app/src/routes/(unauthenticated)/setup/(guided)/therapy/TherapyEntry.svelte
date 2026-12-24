@@ -109,8 +109,9 @@
     </p>
     <p class="text-muted-foreground" data-testid="therapy-defaults">
       Anything left out stays unset. Insulin on board and carbs on board show as not known until the
-      settings they need are set. With no insulin sensitivity, there is no forecast, and Nocturne
-      does not look for compression lows at times with insulin on board.
+      settings they need are set. With no insulin sensitivity or no target range, Nocturne cannot
+      calculate a forecast. With no insulin sensitivity, Nocturne does not look for compression lows
+      at times with insulin on board.
     </p>
     {#if actionTime}
       <InsulinActionTimeNote {actionTime} {voice} />

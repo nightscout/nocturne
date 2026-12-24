@@ -337,6 +337,11 @@ describe("Glucose conversion", () => {
   });
 
   describe("formatGlucoseRange", () => {
+    it("writes a single target as one value", () => {
+      expect(formatGlucoseRange(110, 110, "mg/dl")).toBe("110 mg/dL");
+      expect(formatGlucoseRange(110, 110, "mmol")).toBe("6.1 mmol/L");
+    });
+
     it("formats range in mg/dL", () => {
       expect(formatGlucoseRange(70, 180, "mg/dl")).toBe("70–180 mg/dL");
     });

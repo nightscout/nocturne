@@ -43,9 +43,7 @@ public class MmolProfileUnitsIntegrationTests : ApiIntegrationTestBase
         {
             ["Default"] = new
             {
-                dia = 5,
-                timezone = "UTC",
-                units = "mmol",
+                dia = 5, timezone = "UTC", units = "mmol",
                 basal = Values(("00:00", 0.8), ("06:00", 1.1)),
                 carbratio = Values(("00:00", 9.1), ("06:00", 10)),
                 sens = Values(("00:00", 3.5), ("06:00", 3.2)),
@@ -54,9 +52,7 @@ public class MmolProfileUnitsIntegrationTests : ApiIntegrationTestBase
             },
             ["Night"] = new
             {
-                dia = 5,
-                timezone = "UTC",
-                units = "mmol/L",
+                dia = 5, timezone = "UTC", units = "mmol/L",
                 basal = Values(("00:00", 0.7)),
                 carbratio = Values(("00:00", 12)),
                 sens = Values(("00:00", 2.8)),
@@ -65,8 +61,7 @@ public class MmolProfileUnitsIntegrationTests : ApiIntegrationTestBase
             },
             ["Bare"] = new
             {
-                dia = 5,
-                timezone = "UTC",
+                dia = 5, timezone = "UTC",
                 basal = Values(("00:00", 0.5)),
                 carbratio = Values(("00:00", 15)),
                 sens = Values(("00:00", 4.0)),
@@ -75,9 +70,7 @@ public class MmolProfileUnitsIntegrationTests : ApiIntegrationTestBase
             },
             ["Mgdl"] = new
             {
-                dia = 5,
-                timezone = "UTC",
-                units = "mg/dl",
+                dia = 5, timezone = "UTC", units = "mg/dl",
                 basal = Values(("00:00", 0.9)),
                 carbratio = Values(("00:00", 8)),
                 sens = Values(("00:00", 45)),
