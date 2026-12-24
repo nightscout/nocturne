@@ -1,5 +1,6 @@
 import type { BasicGlucoseStats } from "@nocturne/api-client";
 import { bgEdges, bgLabel, bgText, onePlacePercent } from "#lib/utils/formatting.js";
+import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
 
 const NO_FIGURE = "–";
 
@@ -20,9 +21,15 @@ export function glucoseFigure(
 }
 
 export function glucoseSpan(stats: BasicGlucoseStats | undefined): string {
-  return hasReadings(stats) && stats?.min != null && stats.max != null
-    ? `${bgEdges(stats.min, stats.max)} ${bgLabel()}`
-    : NO_FIGURE;
+  if (!hasReadings(stats) || stats?.min == null || stats.max == null) return NO_FIGURE;
+  if (!stats.minOutsideSensorRange && !stats.maxOutsideSensorRange)
+    return `${bgEdges(stats.min, stats.max)} ${bgLabel()}`;
+  const lowest = shownGlucose(stats.min, stats.minOutsideSensorRange);
+  const highest = shownGlucose(stats.max, stats.maxOutsideSensorRange);
+  // LOW and HIGH take no unit, so it stands only beside a number.
+  return stats.minOutsideSensorRange && stats.maxOutsideSensorRange
+    ? `${lowest}–${highest}`
+    : `${lowest}–${highest} ${bgLabel()}`;
 }
 
 export function percentText(value: number | null | undefined): string {

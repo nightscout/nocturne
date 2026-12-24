@@ -116,6 +116,52 @@ public class TreatmentDecomposerSourceReconcileTests : IDisposable
         stored.Should().BeEquivalentTo(new Dictionary<string, DateTime> { ["in-window"] = At, ["temp-basal"] = At });
     }
 
+    /// <summary>
+    /// The time a person gave a record says nothing about the source's, so the record goes by the time the first edit
+    /// replaced: one the source has in the window is asked about wherever it is now, and one it has outside is not.
+    /// </summary>
+    [Fact]
+    public async Task Stored_ids_go_by_the_time_the_source_gave_a_record_a_person_moved()
+    {
+        const string time = nameof(BolusEntity.Timestamp);
+        AddEditedBolus("moved-back", At.AddDays(-30), time, (At, At.AddDays(-30)));
+        AddEditedBolus("moved-ahead", At.AddDays(1), $"Insulin,{time}", (At, At.AddDays(1)));
+        AddEditedBolus("moved-within", At.AddMinutes(30), time, (At, At.AddMinutes(30)));
+        AddEditedBolus("moved-twice", At.AddDays(-30), time, (At, At.AddDays(-90)), (At.AddDays(-90), At.AddDays(-30)));
+        AddEditedBolus("old-moved-out", At.AddDays(-30), time, (At.AddDays(-90), At.AddDays(-30)));
+        AddEditedBolus("old-moved-in", At, time, (At.AddDays(-90), At));
+        AddEditedBolus("old-moved-through", At.AddDays(-30), time, (At.AddDays(-90), At), (At, At.AddDays(-30)));
+        AddEditedBolus("unknown", At, time);
+        AddEditedBolus("dose-only", At, nameof(BolusEntity.Insulin));
+        AddEditedBolus("other-source", At.AddDays(-30), time, (At, At.AddDays(-30))).DataSource = Other;
+        await AddCarbAsync("moved-back", Connector);
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        var stored = await _decomposer.GetLegacyIdsFromSourceAsync(Connector, At.AddHours(-1), At.AddHours(1));
+
+        stored.Should().BeEquivalentTo(new Dictionary<string, DateTime>
+        {
+            ["moved-back"] = At, ["moved-ahead"] = At, ["moved-within"] = At, ["moved-twice"] = At, ["dose-only"] = At,
+        });
+    }
+
+    private BolusEntity AddEditedBolus(string legacyId, DateTime at, string edited, params (DateTime Old, DateTime New)[] moves)
+    {
+        var bolus = new BolusEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = TenantId, LegacyId = legacyId, DataSource = Connector, Insulin = 1,
+            Timestamp = at, EditedFields = edited.Split(','),
+        };
+        _context.Boluses.Add(bolus);
+        foreach (var (move, index) in moves.Select((move, index) => (move, index)))
+            _context.MutationAuditLog.Add(MutationAuditLogEntity.Create(
+                TenantId, null, "Bolus", bolus.Id, "update",
+                System.Text.Json.JsonSerializer.Serialize(new { Timestamp = new { old = move.Old, @new = move.New } }),
+                At.AddMinutes(index)));
+        return bolus;
+    }
+
     [Fact]
     public async Task Stored_ids_include_the_spans_this_source_stored_treatments_as_in_the_window()
     {

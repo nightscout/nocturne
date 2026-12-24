@@ -301,6 +301,7 @@ public class UserDisplayPreferencesTests
     // ----- Energy unit -----
 
     [Theory]
+    [InlineData("")]
     [InlineData("kJ")]
     [InlineData("kcal")]
     public void Validate_accepts_each_energy_unit(string unit)
@@ -311,7 +312,6 @@ public class UserDisplayPreferencesTests
     [Theory]
     [InlineData("kj")]
     [InlineData("Cal")]
-    [InlineData("")]
     public void Validate_rejects_an_unknown_energy_unit(string unit)
     {
         new UserDisplayPreferences { EnergyUnit = unit }
@@ -336,6 +336,22 @@ public class UserDisplayPreferencesTests
         existing.MergeWith(new UserDisplayPreferences { EnergyUnit = "kcal" });
 
         existing.EnergyUnit.Should().Be("kcal");
+    }
+
+    [Fact]
+    public void MergeWith_lets_the_energy_unit_follow_the_region_again()
+    {
+        var existing = new UserDisplayPreferences { EnergyUnit = "kcal", RegionFormat = "en-AU" };
+
+        existing.MergeWith(new UserDisplayPreferences { EnergyUnit = "" });
+        var restored = UserDisplayPreferences.Deserialize(existing.Serialize());
+
+        restored.EnergyUnit.Should().Be("", "another device keeps its own unit unless it is told of the choice");
+        restored.EffectiveEnergyUnit.Should().Be("kJ");
+
+        restored.MergeWith(new UserDisplayPreferences { RegionFormat = "en-GB" });
+
+        restored.EffectiveEnergyUnit.Should().Be("kcal");
     }
 
     [Fact]

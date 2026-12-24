@@ -200,7 +200,8 @@ that exist now. A rule that is turned off still exists: a tree that names one is
 rule not firing.
 
 The crate's `validate` entry point reports every problem in a rule's evaluated trees, in
-pre-order; `AlertRulesController` returns them as a 400, and a rule's stored problems are
+pre-order. A problem with one operand does not hide a problem between others of its node.
+`AlertRulesController` returns them as a 400, and a rule's stored problems are
 shown in the rule editor. Each issue carries its scope (`condition`, `auto_resolve`,
 `snooze`), the node's condition path (§2.3; a null slot's path ends in `.`), the reason
 code and, where there is one, the field. Reason codes never carry payload values.
@@ -1718,8 +1719,7 @@ leaves the excursion open, and an evaluation reads only rules that are on. The b
 (`CloseDisabledRulesAsync`, every 30 s) closes each excursion that a rule that is off still holds,
 with the same reason (`rule_disabled`), and then releases what it silenced (§6.5.6). The close of a rule that
 was turned off (`CloseDisabledAsync`) is written only while the rule, read under its transition
-lock, is still off: a rule turned on again before it keeps its excursion. The tracker rule sync
-(`TrackerAlertRuleSyncService`) does not make that check yet.
+lock, is still off: a rule turned on again before it keeps its excursion.
 
 ### 6.3 Re-arm after auto-resolve
 
@@ -1896,8 +1896,9 @@ share category, so every one reads as not set there.
 no member is not evaluated at all, so no evaluation, auto-resolve or hysteresis close (§6.1) moves
 its open excursion, and the host keeps it alarming. Its hold is counted from its unevaluable notice
 (§1.4) for that version of the row: once the notice has stood for `HOLD_BOUND`, the sweep
-force-closes the excursion (§6.2) with close reason `hold-bound`. A row fixed before then keeps its
-excursion; a row that changes to another unreadable value starts a new notice and a new count.
+force-closes the excursion (§6.2) with close reason `hold-bound`, only while the row, read under the
+rule's transition lock, still cannot be read. A row fixed before then keeps its excursion;
+a row that changes to another unreadable value starts a new notice and a new count.
 
 ### 6.5 After an excursion opens: acknowledgement and snooze
 
@@ -2459,9 +2460,9 @@ rule's transition lock and stores nothing decided from a changed one. A transiti
 state (its state, excursion, re-arm hold or hysteresis start) drops
 the decision: the other process acted on the rule. Changed timers, a changed next change or a changed
 hold do not say so, as an evaluation that only records one acts on nothing, so the rule is decided
-again from what is stored. A rule whose stored state changes so under five decisions in a row is undecided, as
-one that threw is. A close with no evaluation (§6.1, §6.2) is dropped on any change and left to the host to ask
-for again. The smart snooze's timers (`snooze`) are read only by its own evaluation, which the
+again from what is stored. A close with no evaluation (§6.1, §6.2) is decided the same way, from the tracker state
+alone. A rule whose stored state changes so under five decisions in a row is undecided, as
+one that threw is. The smart snooze's timers (`snooze`) are read only by its own evaluation, which the
 backend runs whole under that lock.
 
 **Stored not-true instants.** A host persists the `not_true` state (or the `clear` ops) each
@@ -2731,6 +2732,7 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
 - A dry-run rule (the editor's unsaved rule) carries its own `OnUnknown` and
   `glucose_freshness_minutes`; without one it takes the stored rule's when it names one, else
   `hold` and the 12-minute default, so it replays as the live engine evaluates.
+  Its scope class, which the Do Not Disturb gate reads, is that of the condition it carries.
 - An excursion closes at the first step after the evaluation that found the condition false
   (§6.1).
 

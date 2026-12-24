@@ -1210,6 +1210,137 @@ fn a_count_reads_its_comparisons_as_written() {
     );
 }
 
+/// A problem with one operand leaves the problems between the others reported.
+#[test]
+fn a_problem_with_one_operand_hides_no_other_problem_of_its_condition() {
+    use Reason as R;
+    let tally = json!({ "operator": ">=", "value": 3 });
+    let cases = [
+        (
+            "threshold",
+            json!({ "operator": "==", "clear_margin": 5 }),
+            vec![R::FieldMissing("value"), R::MarginOnEquality],
+        ),
+        (
+            "iob",
+            json!({ "operator": "==", "value": "2", "clear_margin": 5 }),
+            vec![R::InvalidField("value"), R::MarginOnEquality],
+        ),
+        (
+            "rate_of_change",
+            json!({ "value": -2, "clear_margin": 5 }),
+            vec![R::FieldMissing("operator"), R::MarginPastZero],
+        ),
+        (
+            "rate_of_change",
+            json!({ "operator": "==", "clear_margin": 5 }),
+            vec![R::FieldMissing("value"), R::MarginOnEquality],
+        ),
+        (
+            "glucose_change",
+            json!({ "operator": "<=", "value": -30, "clear_margin": 31 }),
+            vec![R::FieldMissing("window_minutes"), R::MarginPastZero],
+        ),
+        (
+            "predicted",
+            json!({ "operator": "<", "value": 70, "curve": "iob", "min_of": ["cob"] }),
+            vec![
+                R::FieldMissing("within_minutes"),
+                R::SelectorConflict("min_of"),
+            ],
+        ),
+        (
+            "predicted",
+            predicted(json!({ "curve": "ar2", "max_of": [] })),
+            vec![
+                R::UnknownValue("curve"),
+                R::ListEmpty("max_of"),
+                R::SelectorConflict("max_of"),
+            ],
+        ),
+        (
+            "predicted",
+            json!({ "operator": "==", "value": 70, "clear_margin": 5, "curve": "iob",
+                "min_of": ["cob"] }),
+            vec![
+                R::FieldMissing("within_minutes"),
+                R::MarginOnEquality,
+                R::SelectorConflict("min_of"),
+            ],
+        ),
+        (
+            "state_span_active",
+            json!({ "category": "PumpMode" }),
+            vec![R::FieldMissing("is_active"), R::PumpModeCategory],
+        ),
+        (
+            "time_of_day",
+            json!({ "from": "08:00", "to": "08:00", "timezone": "Nowhere" }),
+            vec![R::InvalidField("timezone"), R::EmptyWindow],
+        ),
+        (
+            "threshold",
+            json!({ "operator": "<", "value": "70", "value_from": { "fact": "target_low" } }),
+            vec![R::InvalidField("value"), R::LimitConflict],
+        ),
+        (
+            "threshold",
+            json!({ "value_from": { "fact": "latest_glucose", "offset": 1001 } }),
+            vec![
+                R::FieldMissing("operator"),
+                R::OffsetOutOfRange,
+                R::SelfReference,
+            ],
+        ),
+        (
+            "threshold",
+            json!({ "operator": "<", "value": 70, "value_from": { "fact": "latest_glucose" } }),
+            vec![R::LimitConflict, R::SelfReference],
+        ),
+        (
+            "glucose_count",
+            json!({ "reading": { "operator": "<", "value": 70 }, "window_minutes": 20,
+                "count": { "operator": ">=", "value": 2.5 }, "percent": tally }),
+            vec![R::InvalidField("count"), R::SelectorConflict("percent")],
+        ),
+        (
+            "glucose_count",
+            json!({ "reading": { "operator": "<", "value": 70 }, "window_minutes": 20,
+                "count": { "value": 2.5 } }),
+            vec![R::FieldMissing("count"), R::InvalidField("count")],
+        ),
+    ];
+    for (kind, payload, reasons) in cases {
+        assert_eq!(
+            issues_of(kind, payload.clone()),
+            at_leaf(kind, &reasons),
+            "{kind} {payload}"
+        );
+    }
+}
+
+/// Two operands that both fail to read are not a problem between them.
+#[test]
+fn operands_that_do_not_read_have_no_problem_between_them() {
+    assert_eq!(
+        issues_of("time_of_day", json!({})),
+        at_leaf(
+            "time_of_day",
+            &[Reason::FieldMissing("from"), Reason::FieldMissing("to")]
+        )
+    );
+    assert_eq!(
+        issues_of("rate_of_change", json!({ "clear_margin": 5 })),
+        at_leaf(
+            "rate_of_change",
+            &[
+                Reason::FieldMissing("operator"),
+                Reason::FieldMissing("value")
+            ]
+        )
+    );
+}
+
 // ---------------------------------------------------------------------------
 // The schema a stored tree names at its root (§1.2)
 // ---------------------------------------------------------------------------

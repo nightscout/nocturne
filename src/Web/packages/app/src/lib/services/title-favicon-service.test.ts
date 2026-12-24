@@ -253,6 +253,7 @@ describe("TitleFaviconService", () => {
       );
       expect(document.title).toContain("HIGH");
       expect(document.title).not.toContain("401");
+      expect(document.title).not.toContain("→");
       expect(vi.mocked(renderGlucoseIcon).mock.lastCall![0].text ?? null).toBeNull();
     });
 
