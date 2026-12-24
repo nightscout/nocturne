@@ -136,18 +136,19 @@ public sealed partial class CredentialPathRedactor : IRequestPathRedactor
             var next = separator.Success ? pairEnd + separator.Length : query.Length + 1;
             var start = position;
             string? replacement = null;
+            var examined = false;
             var equals = pair.IndexOfAny('=', '?');
             if (equals >= 0 && pair[equals] == '=' && pair.Length > equals + 1)
             {
                 start = position + equals + 1;
-                replacement = RedactValue(pair[..equals], pair[(equals + 1)..], depth, out var length);
-                if (replacement is not null && start + length < pairEnd)
+                examined = TryRedactValue(pair[..equals], pair[(equals + 1)..], depth, out replacement, out var length);
+                if (examined && start + length < pairEnd)
                 {
                     pairEnd = next = start + length;
                 }
             }
 
-            if (replacement is null)
+            if (!examined)
             {
                 start = position;
                 if (pair.IndexOf('?') is var inner and >= 0)
@@ -189,21 +190,33 @@ public sealed partial class CredentialPathRedactor : IRequestPathRedactor
         return redacted == text ? null : redacted;
     }
 
+    /// <summary>
+    /// Whether the name is that of a credential or a return address. Such a value is examined once, whole,
+    /// also when <paramref name="replacement"/> is null because it holds no credential: reading it again
+    /// from each query inside it would cost the square of its length at every level of encoding.
+    /// </summary>
     /// <remarks>
-    /// <paramref name="length"/> is how much of <paramref name="value"/> the replacement stands for. An
-    /// address holds no quote, so it ends at one; a secret can hold one.
+    /// <paramref name="length"/> is how much of <paramref name="value"/> was examined. An address holds no
+    /// quote, so it ends at one; a secret can hold one.
     /// </remarks>
-    private string? RedactValue(ReadOnlySpan<char> encodedName, ReadOnlySpan<char> value, int depth, out int length)
+    private bool TryRedactValue(
+        ReadOnlySpan<char> encodedName,
+        ReadOnlySpan<char> value,
+        int depth,
+        out string? replacement,
+        out int length)
     {
         length = value.Length;
         if (NameIn(CredentialQueryParameters, encodedName) is { } credential)
         {
-            return $"{{{credential}}}";
+            replacement = $"{{{credential}}}";
+            return true;
         }
 
         if (NameIn(ReturnAddressParameters, encodedName) is not { } returnAddress)
         {
-            return null;
+            replacement = null;
+            return false;
         }
 
         foreach (var quote in Quote().EnumerateMatches(value))
@@ -213,9 +226,10 @@ public sealed partial class CredentialPathRedactor : IRequestPathRedactor
             break;
         }
 
-        return depth == MaxAddressDepth
+        replacement = depth == MaxAddressDepth
             ? $"{{{returnAddress}}}"
-            : RedactAddress(Unescape(value), depth + 1) is { } redacted ? Uri.EscapeDataString(redacted) : null;
+            : RedactAddress(Unescape(value), depth + 1) is { } redacted ? Uri.EscapeDataString(redacted) : RedactPathsIn(value);
+        return true;
     }
 
     /// <summary>A path or an absolute URL, with its credentials replaced; null when it holds none.</summary>

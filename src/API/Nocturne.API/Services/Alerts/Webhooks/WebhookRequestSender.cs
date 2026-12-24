@@ -66,13 +66,14 @@ public class WebhookRequestSender(
         var urlList = urls.Where(url => !string.IsNullOrWhiteSpace(url)).ToList();
 
         var delivered = await Task.WhenAll(
-            urlList.Select(url => SendOneAsync(httpClient, url, payload, secret, cancellationToken)));
+            urlList.Select((url, i) =>
+                SendOneAsync(httpClient, url, new Shown(LoggedOrigin(url), i + 1, urlList.Count), payload, secret, cancellationToken)));
 
         return [.. urlList.Where((_, i) => !delivered[i])];
     }
 
     private async Task<bool> SendOneAsync(
-        HttpClient httpClient, string url, string payload, string? secret, CancellationToken cancellationToken)
+        HttpClient httpClient, string url, Shown shown, string payload, string? secret, CancellationToken cancellationToken)
     {
         using var limit = new CancellationTokenSource(AlertDeliveryClient.Timeout, timeProvider);
         using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
@@ -82,8 +83,10 @@ public class WebhookRequestSender(
             if (!await OutboundDestination.IsAllowedAsync(url, _addressPolicy, attempt.Token, resolver))
             {
                 logger.LogWarning(
-                    "Refusing to send webhook to {Origin}: destination is not allowed under the {Policy} policy",
-                    LoggedOrigin(url),
+                    "Refusing to send webhook to {Origin}, address {Position} of {Count}: destination is not allowed under the {Policy} policy",
+                    shown.Origin,
+                    shown.Position,
+                    shown.Count,
                     _addressPolicy
                 );
                 return false;
@@ -107,8 +110,10 @@ public class WebhookRequestSender(
             using var response = await httpClient.PostAsync(url, content, attempt.Token);
             if (response.IsSuccessStatusCode) return true;
             logger.LogWarning(
-                "Webhook delivery failed for {Origin} with status {StatusCode}",
-                LoggedOrigin(url),
+                "Webhook delivery failed for {Origin}, address {Position} of {Count}, status {StatusCode}",
+                shown.Origin,
+                shown.Position,
+                shown.Count,
                 response.StatusCode
             );
             return false;
@@ -116,21 +121,33 @@ public class WebhookRequestSender(
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning(
-                "Webhook to {Origin} timed out after {Timeout} seconds", LoggedOrigin(url), AlertDeliveryClient.Timeout.TotalSeconds);
+                "Webhook to {Origin}, address {Position} of {Count}, timed out after {Timeout} seconds",
+                shown.Origin,
+                shown.Position,
+                shown.Count,
+                AlertDeliveryClient.Timeout.TotalSeconds);
             return false;
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException
                                       or NotSupportedException or UriFormatException)
         {
-            logger.LogWarning(ex, "Failed to send webhook to {Origin}", LoggedOrigin(url));
+            logger.LogWarning(
+                ex,
+                "Failed to send webhook to {Origin}, address {Position} of {Count}",
+                shown.Origin,
+                shown.Position,
+                shown.Count);
             return false;
         }
     }
 
     /// <summary>
     /// What a log line may name of a webhook URL: for many chat and automation services its path or
-    /// query is the only credential.
+    /// query is the only credential. The position, counted from 1 over the URLs that are not blank,
+    /// tells apart two on one host.
     /// </summary>
+    private readonly record struct Shown(string Origin, int Position, int Count);
+
     private static string LoggedOrigin(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri)
         && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)

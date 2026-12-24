@@ -1,7 +1,5 @@
-using System.Collections;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -20,6 +18,12 @@ namespace Microsoft.Extensions.Hosting;
 /// telemetry appliers in this file find those, and hosts, inside other text, such as an exception's message
 /// (see <see cref="RequestPathRedactionExtensions.TryRedactText"/>). Code that stores a path
 /// anywhere else redacts it with <see cref="RequestPathRedactionExtensions.Redact"/>.
+/// <para>
+/// Known limits, kept because every log record passes this code: a scope opened with a plain string and
+/// an attribute that is a collection of anything but strings are not redacted, so neither may hold a
+/// credential. A relative file path in prose that reads as a page path, such as <c>src/clock/readme.md</c>, is
+/// redacted, as nothing tells it from an address behind a host of one word.
+/// </para>
 /// </remarks>
 public interface IRequestPathRedactor
 {
@@ -74,29 +78,12 @@ public static partial class RequestPathRedactionExtensions
             case Exception:
                 var shown = value.ToString() ?? "";
                 return redactor.RedactedText(shown, shown);
-            case ICollection or IReadOnlyCollection<object>:
-                return redactor.RedactedItems((IEnumerable)value);
+            case IReadOnlyCollection<string> items:
+                var redacted = items.Select(item => redactor.RedactedValue(item) as string ?? item).ToArray();
+                return redacted.SequenceEqual(items) ? null : redacted;
             default:
                 return null;
         }
-    }
-
-    /// <summary>
-    /// The items as the text a sink shows for them, or null when none holds a credential. A collection
-    /// inside the collection is not followed, as it can hold itself.
-    /// </summary>
-    private static string?[]? RedactedItems(this IRequestPathRedactor redactor, IEnumerable items)
-    {
-        var any = false;
-        var shown = new List<object?>();
-        foreach (var item in items)
-        {
-            var redacted = item is IEnumerable and not string ? null : redactor.RedactedValue(item);
-            any |= redacted is not null;
-            shown.Add(redacted ?? item);
-        }
-
-        return any ? [.. shown.Select(item => item is null ? null : Convert.ToString(item, CultureInfo.InvariantCulture))] : null;
     }
 
     private static string? RedactedText(this IRequestPathRedactor redactor, string text, string original)
@@ -213,22 +200,19 @@ internal sealed class RequestPathRedactingActivityProcessor(IRequestPathRedactor
             return;
         }
 
-        List<(string Key, object? Raw, object Redacted)>? redactedTags = null;
+        List<(string Key, string Raw, string Redacted)>? redactedTags = null;
         foreach (var (key, value) in data.TagObjects)
         {
-            if (redactor.RedactedValue(value) is { } redacted)
+            if (value is string raw && redactor.RedactedValue(raw) is string redacted)
             {
-                (redactedTags ??= []).Add((key, value, redacted));
+                (redactedTags ??= []).Add((key, raw, redacted));
             }
         }
 
         foreach (var (key, raw, redacted) in redactedTags ?? [])
         {
             data.SetTag(key, redacted);
-            if (raw is string rawText && redacted is string redactedText)
-            {
-                data.DisplayName = data.DisplayName.Replace(rawText, redactedText, StringComparison.Ordinal);
-            }
+            data.DisplayName = data.DisplayName.Replace(raw, redacted, StringComparison.Ordinal);
         }
     }
 }
@@ -257,7 +241,7 @@ internal sealed class RequestPathRedactingScopeProvider(IRequestPathRedactor red
             return _inner.Push(new RedactedValues(redacted, text));
         }
 
-        return _inner.Push(redactor.RedactedValue(state) ?? state);
+        return _inner.Push(state);
     }
 }
 

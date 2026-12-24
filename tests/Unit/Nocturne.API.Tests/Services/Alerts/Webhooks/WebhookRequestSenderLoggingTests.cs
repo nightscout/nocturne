@@ -10,12 +10,14 @@ namespace Nocturne.API.Tests.Services.Alerts.Webhooks;
 
 /// <summary>
 /// The address of a chat or automation webhook is itself the secret, so a failed send names its
-/// origin and nothing after it.
+/// origin and its place in the list, and nothing after the origin.
 /// </summary>
 [Trait("Category", "Unit")]
 public class WebhookRequestSenderLoggingTests
 {
     private const string Tail = "/services/T0/s3cret-path?key=s3cret-query#s3cret-fragment";
+
+    private const string Delivered = "https://203.0.113.99/hook";
 
     private readonly ListLogger<WebhookRequestSender> _logger = new();
 
@@ -78,14 +80,14 @@ public class WebhookRequestSenderLoggingTests
 
     private void LogsOnly(string shown, string reason)
     {
-        _logger.Warnings.Should().ContainSingle().Which.Should().Contain($" {shown}").And.Contain(reason);
+        _logger.Warnings.Should().ContainSingle().Which.Should().Contain($" {shown}, address 2 of 3").And.Contain(reason);
         _logger.Text.Should().Contain(shown).And.NotContain(text => text.Contains("s3cret"));
     }
 
     private async Task SendAsync(string url, HttpMessageHandler handler, TimeProvider? time = null)
     {
         var failed = await WebhookTestHarness.Sender(handler, timeProvider: time, logger: _logger)
-            .SendAsync([url], "{}", secret: null);
+            .SendAsync(["", Delivered, url, Delivered], "{}", secret: null);
 
         failed.Should().Equal(url);
     }
@@ -93,6 +95,8 @@ public class WebhookRequestSenderLoggingTests
     private sealed class Answering(Func<CancellationToken, Task<HttpResponseMessage>> answer) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
-            answer(ct);
+            request.RequestUri!.AbsoluteUri == Delivered
+                ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK))
+                : answer(ct);
     }
 }

@@ -296,6 +296,8 @@ public partial class CredentialPathRedactionTests
     [InlineData("?token=secret-1\"secret-2&b=2", "?token={token}&b=2")]
     [InlineData("?token=secret-1?secret-2&b=2", "?token={token}&b=2")]
     [InlineData("?a=1?b=/dashboard&c=3/4", null)]
+    [InlineData("?next=x,/guest/secret-1&b=2", "?next=x,/guest/{code}&b=2")]
+    [InlineData("?next=%22?next=%22?token=secret-1", "?next=%22%3Fnext%3D%22%3Ftoken%3D%7Btoken%7D")]
     [InlineData("?a=https://guest/x", null)]
     public void A_query_is_searched_past_its_own_end(string query, string? expected)
     {
@@ -328,20 +330,23 @@ public partial class CredentialPathRedactionTests
     [InlineData("?")]
     [InlineData("?a=")]
     [InlineData("?next=")]
+    [InlineData("?next=%22")]
+    [InlineData("?next=%2522")]
+    [InlineData("?next=%5Cu0022")]
+    [InlineData("?next=%26")]
     [InlineData("?next=/x\"")]
     [InlineData("\\")]
     [InlineData("\\u0026a=/x")]
     [InlineData("://")]
     [InlineData("/")]
-    public void A_long_query_costs_one_pass(string part)
+    public async Task A_long_query_costs_one_pass(string part)
     {
         var query = "?" + string.Concat(Enumerable.Repeat(part, 400_000 / part.Length));
         var redactor = _factory.Services.GetRequiredService<CredentialPathRedactor>();
-        var watch = System.Diagnostics.Stopwatch.StartNew();
 
-        redactor.TryRedact(query, out _);
+        var scan = () => Task.Run(() => redactor.TryRedact(query, out _)).WaitAsync(TimeSpan.FromSeconds(5));
 
-        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(5));
+        await scan.Should().NotThrowAsync("the time does not grow with the square of the length");
     }
 
     /// <summary>

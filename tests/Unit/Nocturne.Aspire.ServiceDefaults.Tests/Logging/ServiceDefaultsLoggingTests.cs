@@ -489,13 +489,10 @@ public class ServiceDefaultsLoggingTests
     {
         public List<(string? Message, List<string> Scopes)> Seen { get; } = [];
 
-        public List<object?> Scopes { get; } = [];
-
         public override void OnEnd(LogRecord data)
         {
             var scopes = new List<string>();
             data.ForEachScope((scope, list) => list.Add(scope.Scope?.ToString() ?? ""), scopes);
-            data.ForEachScope((scope, list) => list.Add(scope.Scope), Scopes);
             Seen.Add((data.FormattedMessage, scopes));
         }
     }
@@ -593,150 +590,6 @@ public class ServiceDefaultsLoggingTests
         );
 
         output.Should().NotContain("hunter2").And.Contain("/secret/{redacted}");
-    }
-
-    [Theory]
-    [InlineData("Production", "")]
-    [InlineData("Production", OtlpEndpoint)]
-    [InlineData("Development", "")]
-    public void AScopeThatIsOneValue_IsRedacted(string environment, string otlpEndpoint)
-    {
-        object[] states =
-        [
-            "Reading /secret/hunter2 now",
-            new Uri("https://api.example/secret/hunter2"),
-            new[] { "/plain", "/secret/hunter2" },
-        ];
-        var capture = new RecordShapeCapture();
-        var otlp = environment == "Development" || otlpEndpoint.Length > 0;
-
-        var output = CaptureConsole(
-            environment,
-            logger =>
-            {
-                foreach (var state in states)
-                {
-                    using var scope = logger.BeginScope(state);
-                    logger.LogWarning("Inside");
-                }
-
-                using var plain = logger.BeginScope<object>("Reading /plain now");
-                logger.LogWarning("Inside");
-            },
-            otlpEndpoint: otlpEndpoint,
-            settings: new()
-            {
-                ["Logging:Console:FormatterName"] = "json",
-                ["Logging:Console:FormatterOptions:IncludeScopes"] = "true",
-            },
-            redactSecrets: true,
-            configure: b =>
-            {
-                if (otlp)
-                {
-                    b.Logging.AddOpenTelemetry(o => o.AddProcessor(capture));
-                }
-            }
-        );
-
-        output.Should().NotContain("hunter2");
-        if (otlp)
-        {
-            capture.Scopes.Select(s => s is string[] items ? string.Join(" and ", items) : s).Should().Equal(
-                "Reading /secret/{redacted} now",
-                "https://api.example/secret/{redacted}",
-                "/plain and /secret/{redacted}",
-                "Reading /plain now");
-        }
-        else
-        {
-            output.Should().Contain("Reading /secret/{redacted} now")
-                .And.Contain("https://api.example/secret/{redacted}")
-                .And.Contain("Reading /plain now");
-        }
-    }
-
-    public static TheoryData<string, object, string?[]?> Collections => new()
-    {
-        { "Uri[]", new[] { new Uri("https://api.example/plain"), new Uri("https://api.example/secret/hunter2") }, ["https://api.example/plain", "https://api.example/secret/{redacted}"] },
-        { "List<Uri>", new List<Uri> { new("https://api.example/secret/hunter2") }, ["https://api.example/secret/{redacted}"] },
-        { "object[]", new object?[] { 1.5, null, "/secret/hunter2" }, ["1.5", null, "/secret/{redacted}"] },
-        { "PathString[]", new Microsoft.AspNetCore.Http.PathString[] { new("/secret/hunter2") }, ["/secret/{redacted}"] },
-        { "HashSet<string>", new HashSet<string> { "/secret/hunter2" }, ["/secret/{redacted}"] },
-        { "nothing to redact", new object[] { 1, "/plain" }, null },
-    };
-
-    [Theory]
-    [MemberData(nameof(Collections))]
-    public void LogProcessor_RedactsTheItemsOfAnyCollection(string shape, object items, string?[]? expected)
-    {
-        var capture = new AttributeCapture();
-
-        CaptureConsole(
-            Environments.Production,
-            logger => logger.LogWarning("Items {Items}", items),
-            otlpEndpoint: OtlpEndpoint,
-            redactSecrets: true,
-            configure: b => b.Logging.AddOpenTelemetry(o => o.AddProcessor(capture))
-        );
-
-        var value = capture.Seen.Should().ContainSingle(shape).Subject!.Single(a => a.Key == "Items").Value;
-        if (expected is null)
-        {
-            value.Should().BeSameAs(items);
-        }
-        else
-        {
-            value.Should().BeEquivalentTo(expected, options => options.WithStrictOrdering());
-        }
-
-        capture.Records.Single().Message.Should().NotContain("hunter2");
-    }
-
-    [Fact]
-    public void LogProcessor_DoesNotFollowACollectionThatHoldsItself()
-    {
-        var items = new object[2];
-        items[0] = items;
-        items[1] = "/secret/hunter2";
-        var capture = new AttributeCapture();
-
-        CaptureConsole(
-            Environments.Production,
-            logger => logger.LogWarning("Items {Items}", (object)items),
-            otlpEndpoint: OtlpEndpoint,
-            redactSecrets: true,
-            configure: b => b.Logging.AddOpenTelemetry(o => o.AddProcessor(capture))
-        );
-
-        capture.Seen.Single()!.Single(a => a.Key == "Items").Value
-            .Should().BeOfType<string[]>().Which[1].Should().Be("/secret/{redacted}");
-    }
-
-    [Fact]
-    public void ASpanTagOfAnyShape_IsRedacted()
-    {
-        var builder = Host.CreateApplicationBuilder(
-            new HostApplicationBuilderSettings { EnvironmentName = Environments.Production }
-        );
-        builder.Services.AddRequestPathRedactor<SecretPathRedactor>();
-        builder.AddServiceDefaults();
-        using var host = builder.Build();
-        host.Services.GetRequiredService<OpenTelemetry.Trace.TracerProvider>();
-        using var source = new System.Diagnostics.ActivitySource("System.Net.Http");
-        using var span = source.StartActivity("GET /secret/hunter2", System.Diagnostics.ActivityKind.Client)!;
-        span.SetTag("path", "/secret/hunter2");
-        span.SetTag("address", new Uri("https://api.example/secret/hunter2"));
-        span.SetTag("header", new[] { "/plain", "/secret/hunter2" });
-        span.SetTag("count", 3);
-
-        span.Stop();
-
-        span.DisplayName.Should().Be("GET /secret/{redacted}");
-        span.GetTagItem("path").Should().Be("/secret/{redacted}");
-        span.GetTagItem("address").Should().Be("https://api.example/secret/{redacted}");
-        span.GetTagItem("header").Should().BeEquivalentTo(new[] { "/plain", "/secret/{redacted}" });
-        span.GetTagItem("count").Should().Be(3);
     }
 
     [Fact]
