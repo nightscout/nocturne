@@ -77,7 +77,11 @@ public class NoteController(INoteRepository repo)
         if (SyncIdentifierRefusal(dataSource, syncIdentifier) is { } refusal)
             return refusal;
 
-        var deleted = await ((INoteRepository)Repository).DeleteBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct);
+        var repository = (INoteRepository)Repository;
+        var deleted = await this.AnnouncingRowsAsync(
+            typeof(Note),
+            async () => await repository.FindBySyncIdentifierAsync(dataSource, syncIdentifier, ct) is { } stored ? [stored.Id] : [],
+            () => repository.DeleteBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct), ct);
         return deleted > 0 ? NoContent() : NotFound();
     }
 }

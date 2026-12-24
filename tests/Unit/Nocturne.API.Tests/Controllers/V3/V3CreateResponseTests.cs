@@ -253,7 +253,7 @@ public class V3CreateResponseTests
         processing.Setup(p => p.ProcessTreatment(It.IsAny<Treatment>())).Returns<Treatment>(t => t);
         var service = new Mock<ITreatmentService>();
         service
-            .Setup(s => s.GetTreatmentByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetTreatmentToEditAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(existing);
         service
             .Setup(s => s.ReplaceTreatmentAsync(StoredId, It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))

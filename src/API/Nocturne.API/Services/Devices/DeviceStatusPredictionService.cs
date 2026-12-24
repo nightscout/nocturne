@@ -101,7 +101,7 @@ public class DeviceStatusPredictionService : IPredictionService
             Timestamp = timestamp,
             CurrentBg = snapshot.CurrentBg,
             Delta = null,
-            EventualBg = snapshot.EventualBg ?? snapshot.CurrentBg,
+            EventualBg = snapshot.EventualBg,
             Iob = snapshot.Iob,
             Cob = snapshot.Cob,
             SensitivityRatio = snapshot.SensitivityRatio,

@@ -52,7 +52,7 @@ public sealed class TreatmentSocketCollection(
     }
 
     protected override async Task<IReadOnlyList<Treatment>> GetAsync(string id, CancellationToken cancellationToken) =>
-        NoneOrOne(await treatments.GetTreatmentByIdAsync(id, cancellationToken));
+        NoneOrOne(await treatments.GetTreatmentToEditAsync(id, cancellationToken));
 
     protected override async Task<IReadOnlyList<Treatment>> CreateAsync(
         Treatment record, CancellationToken cancellationToken)

@@ -205,12 +205,13 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
         if (existingTreatment is { Id: { } existingId } && treatment.IsValid != false)
         {
-
+            // By the id the client named, which may be one of a meal's carbs alone
+            var target = string.IsNullOrEmpty(treatment.Id) ? existingId : treatment.Id;
             Treatment? replaced;
             try
             {
                 replaced = await _treatmentService.ReplaceTreatmentAsync(
-                    existingId, _documentProcessingService.ProcessTreatment(treatment), cancellationToken);
+                    target, _documentProcessingService.ProcessTreatment(treatment), cancellationToken);
             }
             catch (TreatmentRefusedException ex)
             {
@@ -220,7 +221,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             if (replaced is not null)
                 return V3Deduplicated(replaced.Id ?? existingId, replaced.SrvModified);
 
-            treatment.Id = existingId;
+            treatment.Id = target;
         }
 
         // Process the treatment
@@ -352,7 +353,8 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             if (EmptyBodyRefusal(sent) is { } empty)
                 return empty;
 
-            var stored = await _treatmentService.GetTreatmentByIdAsync(id, cancellationToken);
+            id = await ReplacedTreatmentId.OfAsync(_treatmentService, id, treatment.Id, cancellationToken);
+            var stored = await _treatmentService.GetTreatmentToEditAsync(id, cancellationToken);
             if (stored is null && treatment.IsValid == false)
                 return ImmutableFieldRefusal("isValid");
 
@@ -492,7 +494,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         if (EmptyBodyRefusal(patchData) is { } empty)
             return empty;
 
-        if (await _treatmentService.GetTreatmentByIdAsync(id, cancellationToken) is not { } stored)
+        if (await _treatmentService.GetTreatmentToEditAsync(id, cancellationToken) is not { } stored)
             return await TreatmentMissingAsync(id, cancellationToken);
 
         if (UnwrittenUpdateAnswer(
@@ -523,7 +525,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     private async Task<Treatment?> FindStoredAsync(Treatment treatment, CancellationToken ct)
     {
         if (!string.IsNullOrEmpty(treatment.Id))
-            return await _treatmentService.GetTreatmentByIdAsync(treatment.Id, ct);
+            return await _treatmentService.GetTreatmentToEditAsync(treatment.Id, ct);
 
         // A time and an event type name no treatment to delete (V1 TreatmentsController.ReplaceSameEventAsync).
         if (treatment.IsValid == false || treatment.Mills <= 0)

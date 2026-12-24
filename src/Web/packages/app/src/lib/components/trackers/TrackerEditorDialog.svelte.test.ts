@@ -1,8 +1,8 @@
-import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TrackerCategory, type TrackerDefinitionDto } from "@nocturne/api-client";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { renderDialog } from "#lib/test-utils/overlay-focus.js";
 
 const { updateDefinition, schemaFor } = vi.hoisted(() => ({
   updateDefinition: vi.fn(async (request: unknown) => request),
@@ -46,7 +46,7 @@ async function open(category: TrackerCategory, definition: TrackerDefinitionDto 
     open: true,
     definition: { id, name: "G7 Sensor", category, ...definition },
   };
-  const view = await render(TrackerEditorDialogHost, { props });
+  const view = await renderDialog(TrackerEditorDialogHost, { props });
   const setOpen = (value: boolean) => view.rerender({ ...props, open: value });
   return { setOpen };
 }

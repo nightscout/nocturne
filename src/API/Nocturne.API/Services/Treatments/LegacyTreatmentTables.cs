@@ -186,6 +186,15 @@ internal interface ILegacyTreatmentTable
     );
 
     /// <summary>
+    /// The records <paramref name="recordIds"/> and every one linked with them as a copy, live or deleted, shown or not.
+    /// </summary>
+    Task<IReadOnlyList<FetchedRecord>> WithCopiesAsync(
+        NocturneDbContext context,
+        IReadOnlyCollection<Guid> recordIds,
+        CancellationToken ct
+    );
+
+    /// <summary>
     /// The live records written under one of <paramref name="treatmentKeys"/>, the treatment ids
     /// <see cref="LegacyTreatmentTables.ServedKey"/> reads, non-primary copies left out as
     /// <see cref="ModifiedSinceAsync"/> leaves them out.
@@ -540,6 +549,15 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
             context, e => keys.Contains(EF.Property<string?>(e, nameof(IV4Record.LegacyId))!), ct);
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<FetchedRecord>> WithCopiesAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
+    {
+        var ids = await DuplicateGroupServing.WithLinkedAsync<TEntity>(context, recordIds, ct);
+        var entities = await Table(context).IncludingDeleted().AsNoTracking().Where(e => ids.Contains(e.Id)).ToListAsync(ct);
+        return entities.Select(Fetch).ToList();
+    }
+
     private async Task<IReadOnlyList<FetchedRecord>> LiveAsync(
         NocturneDbContext context, Expression<Func<TEntity, bool>> filter, CancellationToken ct)
     {
@@ -766,6 +784,15 @@ internal sealed class LegacyStateSpanTable(
             (shown, token) => HistoryPage.GetAsync(context, shown, s => s.SysUpdatedAt, s => s.Id, cursorMills, limit, logger, RecordType, token),
             ct);
 
+        return spans.Select(Fetched).ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<FetchedRecord>> WithCopiesAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
+    {
+        var ids = await DuplicateGroupServing.WithLinkedAsync<StateSpanEntity>(context, recordIds, ct);
+        var spans = await Served(context.StateSpans.IncludingDeleted().AsNoTracking()).Where(s => ids.Contains(s.Id)).ToListAsync(ct);
         return spans.Select(Fetched).ToList();
     }
 
@@ -1036,6 +1063,16 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
             Served(context.ProfileActivations.IncludingDeleted().AsNoTracking()),
             a => a.SysUpdatedAt, a => a.Id, cursorMills, limit, logger, RecordType, ct);
 
+        return rows.Select(Fetched).ToList();
+    }
+
+    /// <inheritdoc />
+    /// <remarks>An activation is never linked as a duplicate.</remarks>
+    public async Task<IReadOnlyList<FetchedRecord>> WithCopiesAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
+    {
+        var rows = await Served(context.ProfileActivations.IncludingDeleted().AsNoTracking())
+            .Where(a => recordIds.Contains(a.Id)).ToListAsync(ct);
         return rows.Select(Fetched).ToList();
     }
 
@@ -1708,12 +1745,7 @@ internal static class LegacyTreatmentTables
             .GroupBy(note => note.LegacyId!, StringComparer.Ordinal)
             .ToDictionary(same => same.Key, same => same.First().Text, StringComparer.Ordinal);
         return Assemble(
-            [
-                .. written.Where(record => record is Bolus or CarbIntake || (apart && record is Note))
-                    .Select(record => new FetchedRecord(
-                        ByServedPrecedence.First(table => table.Model == record.GetType()),
-                        record, record.Id, record.CreatedAt, record.ModifiedAt)),
-            ],
+            Fetched(written.Where(record => record is Bolus or CarbIntake || (apart && record is Note))),
             CarbFoodIndex.Empty,
             notes,
             calculations:
@@ -1781,6 +1813,14 @@ internal static class LegacyTreatmentTables
         UploadedBolusCalc.Restore(treatment, calculation.AdditionalProperties);
         ServeCalculation(treatment, calculation);
     }
+
+    /// <summary>The live <paramref name="records"/> as a read of their tables fetches them.</summary>
+    internal static List<FetchedRecord> Fetched(IEnumerable<IV4Record> records) =>
+    [
+        .. records.Select(record => new FetchedRecord(
+            ByServedPrecedence.First(table => table.Model == record.GetType()),
+            record, record.Id, record.CreatedAt, record.ModifiedAt)),
+    ];
 
     /// <remarks>A deleted treatment is served with the text of its deleted Note when no live Note holds one.</remarks>
     private static Treatment WithNotes(

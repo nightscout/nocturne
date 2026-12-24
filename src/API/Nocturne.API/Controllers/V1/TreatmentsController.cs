@@ -299,7 +299,7 @@ public class TreatmentsController : ControllerBase
             return BadRequest("Treatment data cannot be null");
         }
 
-        treatment.Id = id;
+        treatment.Id = await ReplacedTreatmentId.OfAsync(_treatmentService, id, treatment.Id, cancellationToken);
         return await SaveAsync(treatment, cancellationToken);
     }
 
