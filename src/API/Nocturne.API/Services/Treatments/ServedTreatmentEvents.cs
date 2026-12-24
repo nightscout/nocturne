@@ -77,6 +77,8 @@ internal sealed class ServedTreatmentEvents(
             // Carbs that were left out of their meal keep the document they are held in.
             var carbs = corrected.Select(change => change.Served.CarbsRecordId).ToHashSet();
             gone.RemoveAll(t => now.Served.Any(meal => meal.CarbsRecordId == t.RecordId) && !carbs.Contains(t.RecordId));
+            gone.AddRange(corrected.Select(CarbsThatTookOver).OfType<Treatment>().Where(t => !servedIds.Contains(t.Id)));
+            gone = [.. gone.DistinctBy(t => t.Id)];
             await SendAsync(corrected, [.. gone.Select(Deleted)]);
             goneIds = gone.Select(t => t.Id!).ToHashSet();
             deleted.UnionWith(goneIds);
@@ -99,6 +101,13 @@ internal sealed class ServedTreatmentEvents(
                 t is { Id: { } id, RecordId: { } record }
                 && PartsOf(t).SelectMany(CopiesOf).Any(row => sent.Any(change => change.Served.RecordId == row))
                 && overlapping.Tell(CopiesOf(record), id, new HashSet<string>(), creates: false, began) == Telling.Unknown;
+
+            // Clients can hold the carbs that took the place of others in a meal this write sent as a document of their own.
+            Treatment? CarbsThatTookOver(ServedChange change) =>
+                change.Served is { RecordId: { } meal, CarbsRecordId: { } half }
+                && sent.Any(s => s.Served.RecordId == meal && s.Served.CarbsRecordId is { } was && !CopiesOf(half).Contains(was))
+                    ? now.CarbsApart.GetValueOrDefault(half)
+                    : null;
 
             IEnumerable<Guid> PartsOf(Treatment t) =>
                 now.Calculations[t.RecordId ?? Guid.Empty].Concat(t.CarbsRecordId is { } half ? [half] : []);

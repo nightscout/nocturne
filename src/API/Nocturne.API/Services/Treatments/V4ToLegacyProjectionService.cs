@@ -600,7 +600,11 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         var withDose = shown.Where(row => row.Record is Bolus or CarbIntake && apart.Contains(row.Id))
             .SelectMany(dose => calculations[((IV4Record)dose.Record).CorrelationId].Select(id => (Dose: dose.Id, Calculation: id)))
             .ToLookup(pair => pair.Dose, pair => pair.Calculation);
-        return new ServedByRows(treatments, RowsOf(groups), gone, inPlaceOf, folded, withDose);
+        return new ServedByRows(treatments, RowsOf(groups), gone, inPlaceOf, folded, withDose)
+        {
+            CarbsApart = shown.Where(row => row.Record is CarbIntake && folded.Contains(row.Id))
+                .ToDictionary(RecordId, row => row.Table.Project(row.Record, CarbFoodIndex.Empty)),
+        };
     }
 
     /// <inheritdoc />

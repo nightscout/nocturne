@@ -1917,6 +1917,46 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         HoldsOnce(insulin: 0, carbs: 24);
     }
 
+    /// <summary>Clients hold the other carbs of the meal in a document of their own, until they become the meal's.</summary>
+    [Theory]
+    [InlineData("edit")]
+    [InlineData("delete")]
+    [InlineData("announced delete")]
+    public async Task Carbs_that_a_v4_write_makes_the_meals_before_a_late_event_are_counted_once(string write)
+    {
+        var meal = Meal(Pump);
+        var key = meal.Id!;
+        await UploadAsync(meal);
+        var first = (await ShownRecordsAsync()).OfType<CarbIntake>().Single();
+        var other = await AddCarbsAsync(12, Pump);
+        await ReloadAsync();
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, () => write switch
+        {
+            "edit" => LowerAsync(),
+            "delete" => DeleteAsync(),
+            _ => Service.AnnouncingRowsAsync(
+                typeof(CarbIntake), () => Task.FromResult<IReadOnlyCollection<Guid>>([first.Id]),
+                async () =>
+                {
+                    await DeleteAsync();
+                    return true;
+                }),
+        }));
+
+        await writer.PatchTreatmentAsync(key, JsonSerializer.SerializeToElement(new { insulin = 3 }));
+
+        (await ServedAsync()).Single(t => t.Insulin is not null).CarbsRecordId.Should().Be(other);
+        await HoldsWhatReadsServeAsync();
+
+        Task DeleteAsync() => V4Carbs().DeleteAsync(first.Id, WriteOrigin.Live);
+
+        Task LowerAsync()
+        {
+            first.Carbs = 6;
+            return V4Carbs().UpdateAsync(first.Id, first, WriteOrigin.Live);
+        }
+    }
+
     /// <summary>The meal is served without the half a V4 copy took over, and the carbs apart.</summary>
     [Theory]
     [InlineData(true)]
