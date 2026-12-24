@@ -112,7 +112,7 @@ public sealed class ExternalNotificationService(
             var notifications = scope.ServiceProvider.GetRequiredService<IInAppNotificationService>();
             var stored = scope.ServiceProvider.GetRequiredService<IInAppNotificationRepository>();
 
-            foreach (var entry in audience.Recipients.Select(r => claim.Entries.First(e => e.SubjectId == r)))
+            foreach (var entry in audience.Recipients.Join(claim.Entries, r => r, e => e.SubjectId, (_, e) => e))
             {
                 results.Add(entry.IsNew
                     ? await CreateAsync(notifications, stored, sender, tenant, request, urgency, expiresAt, entry, ct)

@@ -48,10 +48,11 @@ describe("the deliveries a stop waits for", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("does not record a message the platform took as failed while its report is under way", async () => {
+  it("makes the report of a known outcome once more, in place of the stop's failure", async () => {
     const { api, markFailed } = client();
-    void trackDelivery("taken", api, (onTaken) => {
-      onTaken();
+    const report = vi.fn().mockResolvedValue(undefined);
+    void trackDelivery("reporting", api, (onOutcome) => {
+      onOutcome(report);
       return pending().promise;
     });
 
@@ -59,6 +60,7 @@ describe("the deliveries a stop waits for", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     await draining;
 
+    expect(report).toHaveBeenCalledOnce();
     expect(markFailed).not.toHaveBeenCalled();
   });
 

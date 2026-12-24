@@ -279,6 +279,13 @@ describe("a sound whose volume rises", () => {
     expect(state.plays).toBe(16);
   });
 
+  it("does not repeat a custom sound that is long at its maximum already", async () => {
+    const { state } = await custom({ ascendDurationSeconds: 30 }, 180_000);
+    await vi.advanceTimersByTimeAsync(200_000);
+
+    expect(state).toMatchObject({ plays: 1, done: true });
+  });
+
   it("plays a custom sound whose volume does not rise once", async () => {
     const { state } = await custom({ ascending: false }, 2_000);
     await vi.advanceTimersByTimeAsync(5_000);

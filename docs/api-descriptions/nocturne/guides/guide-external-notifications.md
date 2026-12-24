@@ -93,7 +93,7 @@ DELETE /api/v4/notifications/external/{key}
 DELETE /api/v4/admin/tenants/{tenantId}/notifications/{key}
 ```
 
-This archives the notice of `key` for each member who has it, and gives `{ "withdrawnCount": n }`. A sender can withdraw only its own keys. The key stays used: a send with it after a withdrawal sends nothing.
+This archives the notice of `key` for each member who has it, and gives `{ "withdrawnCount": n }`. A sender can withdraw only its own keys. The key stays used: a send with it after a withdrawal sends nothing, and its response names only the members who had the notice before.
 
 ## Links
 

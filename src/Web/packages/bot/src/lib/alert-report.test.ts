@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { REPORT_RETRY_DELAYS_MS, reportOutcome } from "./alert-report.js";
+import { REPORT_RETRY_DELAYS_MS, REPORT_TRY_BOUND_MS, reportOutcome } from "./alert-report.js";
+
+/** `RelayDeliveryWatch.Bound`: an urgent or low alert through the relay goes out on its fallback by then. */
+const RELAY_BOUND_MS = 60_000;
 
 /** `ChatBotProvider.ReportBound`: a chat delivery with no report by then is recorded failed. */
 const REPORT_BOUND_MS = 5 * 60_000;
@@ -22,6 +25,25 @@ describe("reportOutcome", () => {
     await expect(settled).resolves.toBe("reported");
     expect(report).toHaveBeenCalledTimes(REPORT_RETRY_DELAYS_MS.length + 1);
     expect(Date.now() - from).toBeLessThan(REPORT_BOUND_MS - 30_000);
+  });
+
+  it("tries every few seconds until the relay's fallback is near", () => {
+    let at = 0;
+    const tries = [0, ...REPORT_RETRY_DELAYS_MS.map((delay) => (at += delay))].filter((t) => t < RELAY_BOUND_MS);
+
+    expect(tries.at(-1)).toBeGreaterThanOrEqual(45_000);
+    expect(tries.at(-1)).toBeLessThanOrEqual(50_000);
+    expect(Math.max(...tries.slice(1).map((t, i) => t - tries[i]!))).toBeLessThanOrEqual(8_000);
+  });
+
+  it("goes on to the next try when one hangs", async () => {
+    const report = vi.fn().mockReturnValueOnce(new Promise(() => {}));
+    report.mockResolvedValue(undefined);
+    const settled = reportOutcome(report);
+    await vi.advanceTimersByTimeAsync(REPORT_TRY_BOUND_MS + REPORT_RETRY_DELAYS_MS[0]!);
+    await settled;
+
+    expect(report).toHaveBeenCalledTimes(2);
   });
 
   it("gives up with the last error", async () => {

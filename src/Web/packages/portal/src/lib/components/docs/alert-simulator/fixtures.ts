@@ -45,6 +45,8 @@ const MINUTE = 60_000;
 const STEP = 5 * MINUTE;
 /** How long a bolus stays on board. */
 const INSULIN_ACTION_MINUTES = 240;
+/** Without a bolus this recent the app does not know the insulin on board (`IobCobReading.HasIob`). */
+const INSULIN_LOOK_BACK_MINUTES = 8 * 60;
 /**
  * A Monday, on the reader's own clock: the app's chart draws local time, so the times in the
  * prose read true there, and the engine is told the same zone.
@@ -221,7 +223,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
 			0.8,
 		),
 		carbs: [meal("12:30", 50, "Lunch")],
-		boluses: [bolus("15:30", 4)],
+		boluses: [bolus("07:30", 5), bolus("15:30", 4)],
 	},
 	"treated-low": {
 		id: "treated-low",
@@ -310,7 +312,9 @@ function tickAt(scenario: Scenario, t: number, current: Reading | undefined, rea
 	const lastCarb = latestAtOrBefore(scenario.carbs, t);
 	const lastBolus = latestAtOrBefore(scenario.boluses, t);
 	const treatments = {
-		iob_units: Math.round(insulinOnBoard(scenario, t) * 100) / 100,
+		...(lastBolus === undefined || t - lastBolus > INSULIN_LOOK_BACK_MINUTES * MINUTE
+			? {}
+			: { iob_units: Math.round(insulinOnBoard(scenario, t) * 100) / 100 }),
 		cob_grams: Math.round(carbsOnBoard(scenario, t) * 10) / 10,
 		...(lastCarb === undefined ? {} : { last_carb_at: iso(lastCarb) }),
 		...(lastBolus === undefined ? {} : { last_bolus_at: iso(lastBolus) }),

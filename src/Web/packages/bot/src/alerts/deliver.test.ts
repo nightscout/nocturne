@@ -535,21 +535,24 @@ describe("AlertDeliveryHandler when the API does not answer", () => {
     expect(apiBits.markDelivered).not.toHaveBeenCalled();
   });
 
-  it("says the platform took the card before it reports it, and only when it did", async () => {
+  it("hands over the report of either outcome before it makes it", async () => {
     const bits = createBot();
     const apiBits = createApi();
-    const onTaken = vi.fn();
-    apiBits.markDelivered.mockImplementation(async () => {
-      expect(onTaken).toHaveBeenCalledOnce();
-    });
+    const outcomes: (() => Promise<void>)[] = [];
+    const onOutcome = (report: () => Promise<void>) => void outcomes.push(report);
+    apiBits.markDelivered.mockImplementation(async () => expect(outcomes).toHaveLength(1));
     const handler = new AlertDeliveryHandler(bits.bot, apiBits.api);
 
-    await handler.deliver(createEvent("slack_channel", "C1"), onTaken);
-    expect(apiBits.markDelivered).toHaveBeenCalledOnce();
-    bits.post.mockRejectedValueOnce(new Error("channel_not_found"));
-    await handler.deliver(createEvent("slack_channel", "C1"), onTaken);
+    await handler.deliver(createEvent("slack_channel", "C1"), onOutcome);
+    await outcomes[0]!();
+    expect(apiBits.markDelivered).toHaveBeenCalledTimes(2);
+    expect(apiBits.markFailed).not.toHaveBeenCalled();
 
-    expect(onTaken).toHaveBeenCalledOnce();
+    bits.post.mockRejectedValueOnce(new Error("channel_not_found"));
+    await handler.deliver(createEvent("slack_channel", "C1"), onOutcome);
+    await outcomes[1]!();
+    expect(apiBits.markFailed).toHaveBeenCalledTimes(2);
+    expect(apiBits.markFailed).toHaveBeenLastCalledWith("delivery-1", expect.objectContaining({ error: "channel_not_found" }));
   });
 });
 
@@ -814,6 +817,18 @@ describe("AlertDeliveryHandler on WhatsApp with an alert template", () => {
     expect(sendTemplate).toHaveBeenCalledOnce();
     expect(apiBits.markFailed).not.toHaveBeenCalled();
     expect(apiBits.markDelivered).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops reporting a card once the status webhook sends the template in its place", async () => {
+    apiBits.markDelivered.mockImplementationOnce(async () => {
+      await window.claimFallback("platform-message-1");
+      throw new Error("API restarting");
+    });
+
+    await handler.deliver(createEvent("whatsapp_dm", WA_ID));
+
+    expect(bits.post).toHaveBeenCalledOnce();
+    expect(apiBits.markDelivered).toHaveBeenCalledOnce();
   });
 
   it("sends nothing when the status webhook claimed the template first, and forgets the card", async () => {

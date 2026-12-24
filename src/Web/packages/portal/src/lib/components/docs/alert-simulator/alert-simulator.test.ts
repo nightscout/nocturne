@@ -95,6 +95,22 @@ describe('carbs and insulin on board', () => {
 		expect(first.context).toMatchObject({ cob_grams: 30, iob_units: 4, last_carb_at: '1970-01-01T00:00:00Z' });
 		expect(ticksFor(scenario([[0, 100]]))[0].context.last_carb_at).toBeUndefined();
 	});
+
+	it('leaves the insulin on board out with no bolus in the last 8 hours, as the app does, and gives 0 g of carbs', () => {
+		const [none] = ticksFor(scenario([[0, 100]]));
+		expect(none.context.iob_units).toBeUndefined();
+		expect(none.context.cob_grams).toBe(0);
+		const bolusAgo = (minutes: number) =>
+			ticksFor({ ...scenario([[0, 100]]), boluses: [{ at: -minutes * MINUTE, units: 4 }] })[0].context.iob_units;
+		expect(bolusAgo(8 * 60)).toBe(0);
+		expect(bolusAgo(8 * 60 + 1)).toBeUndefined();
+	});
+
+	it('knows the insulin on board through the whole missed-bolus day, and draws no bolus from before it', () => {
+		const day = SCENARIOS['missed-bolus'];
+		expect(ticksFor(day).every((t) => t.context.iob_units !== undefined)).toBe(true);
+		expect(chartData(day).bolusMarkers).toHaveLength(1);
+	});
 });
 
 describe('replay in the shape the app reads', () => {

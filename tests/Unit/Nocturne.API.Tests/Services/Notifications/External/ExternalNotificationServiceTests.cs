@@ -630,6 +630,25 @@ public sealed class ExternalNotificationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ANoticeWithdrawnAfterItsSendFailedReachesNoOneByARepeat()
+    {
+        _beforeStore = userId =>
+        {
+            if (userId == Admin.ToString())
+                throw new InvalidOperationException("down");
+        };
+        var failing = () => SendAsync(Operator, Maintenance);
+        await failing.Should().ThrowAsync<InvalidOperationException>();
+        _beforeStore = null;
+        await Service().WithdrawAsync(Operator, Context, "maintenance", CancellationToken.None);
+
+        var repeated = await SendAsync(Operator, Maintenance);
+
+        repeated.Recipients.Select(r => r.SubjectId).Should().Equal(Owner);
+        _stored.Should().HaveCount(1);
+    }
+
+    [Fact]
     public async Task ANoticeWithdrawnDuringItsSendReachesNoFurtherMember()
     {
         _beforeStore = userId =>

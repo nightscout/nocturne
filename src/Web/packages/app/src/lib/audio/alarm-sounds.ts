@@ -644,7 +644,8 @@ async function playTone(
  * {@link TrackedAlarm} states when an alarm whose playback was replaced or stopped comes back.
  *
  * A sound whose volume rises plays on through the rise, and then at its maximum volume for as long
- * as it plays without one.
+ * as it plays without one. A custom sound longer than its rise is at its maximum for at least as
+ * long as it rose.
  *
  * A null `soundId` plays the urgency's default sound. So does a sound that cannot be found, such as
  * a custom sound deleted or stored in another browser, in the same playback, so the alarm still
@@ -1332,7 +1333,7 @@ async function playCustom(
         const elapsed = performance.now() - startedAt;
         const onePlay = elapsed / ++plays;
         const lastsLongEnough =
-          elapsed >= Math.max(riseMs > 0 ? riseMs + onePlay : 0, minDurationMs);
+          elapsed >= Math.max(riseMs + Math.min(onePlay, riseMs), minDurationMs);
         if (lastsLongEnough || ended()) resolve();
         else element.play().catch(() => resolve());
       };

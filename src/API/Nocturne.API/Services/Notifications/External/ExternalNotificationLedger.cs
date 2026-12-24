@@ -13,7 +13,7 @@ public interface IExternalNotificationLedger
 {
     /// <summary>
     /// Records the key for each of <paramref name="recipients"/> who has no row for it yet, and returns
-    /// every recipient's row. With <paramref name="dailyLimit"/>, a key the sender has not used on the
+    /// the rows of the key. A withdrawn key is recorded for no one else. With <paramref name="dailyLimit"/>, a key the sender has not used on the
     /// tenant is refused while the sender used <paramref name="dailyLimit"/> other keys there in the
     /// last day. Senders on one tenant are serialised, so two sends of one key record it once. A row whose
     /// notification was not made within <see cref="ExternalNotificationLedger.ClaimBound"/> of its last
@@ -103,6 +103,8 @@ public sealed class ExternalNotificationLedger(INocturneDbContextFactory context
                     .Where(n => n.Key == key)
                     .Select(n => new ExternalNotificationEntry(n.Id, n.SubjectId, n.NotificationId, n.WithdrawnAt, false))
                     .ToListAsync(token);
+                if (existing.Any(e => e.WithdrawnAt is not null))
+                    return new ExternalNotificationClaim(existing, null);
                 var isNewKey = existing.Count == 0;
 
                 var claimedAgain = existing.Where(e => recipients.Contains(e.SubjectId)).Select(e => e.Id).ToList();
