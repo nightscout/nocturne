@@ -1070,6 +1070,138 @@
       ]
     },
     {
+      "n": 3920,
+      "title": "Sensor states of Lookout, Logger and xdrip-js",
+      "why_first": "A direct upload's warm-up and failure states are stored, but no alert rule ever uses them.",
+      "today": "The server turns the xdripjs.state code of a status into a sensor state (src/API/Nocturne.API/Services/V4/ReportedSensorStates.cs:38-54, 62-89). A rule uses a state only when the newest reading has both a device name and a source name, and both equal those of the status (src/API/Nocturne.API/Services/Alerts/SensorContextEnricher.cs:592-600). The v1 endpoint stores a status with no source (src/API/Nocturne.API/Controllers/V1/DeviceStatusController.cs:189-190), so the state is never found. Example: at 2:00 Logger uploads state 2 (warm-up), at 2:01 a reading of 48 under the same token; the low rule fires on 48 as if the sensor were ready. Both tables already hold the token that wrote the row (Entities/V4/V4TimeSeriesEntityBase.cs:79). With the Nightscout connection both rows get the same source name (ConnectorPublishing/DevicePublisher.cs:143-159), so there the codes already count when the device names are equal. The code and the spec say that a code is added only from a real upload (ReportedSensorStates.cs:12; docs/alerts/engine-semantics.md:946), but the issue still asks to confirm these.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#3920 Sensor states from Lookout, Logger and xdrip-js: how do we know that a status and a reading belong together? A sensor that is warming up makes glucose rules wait, but only if status and reading have the same device name and the same source name. Direct uploads have no source name, so the state is stored and never used. Example: status \"warm-up\" at 2:00 and a reading of 48 at 2:01, from the same rig: the low rule fires. Nocturne does store which token or API secret sent each row. What should count as the same source?",
+          "header": "Same source",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Same token and device name (Recommended)",
+              "description": "A direct upload matches when one token sent both and the device names are equal. Stored rows and charts do not change. Apps that share one API secret count as one token. A row stored without a token still does not match."
+            },
+            {
+              "label": "Same device name only",
+              "description": "Also works without a token. Two uploaders with the same device name would share a state, so the warm-up of one sensor could hold back the low alert of another."
+            },
+            {
+              "label": "Name uploads after the token",
+              "description": "Every direct upload gets a source name made from its token. New readings can then count as a different source from the old ones, which can change which CGM a chart picks from the day of the update."
+            }
+          ]
+        },
+        {
+          "question": "#3920 Sensor states from Lookout, Logger and xdrip-js: how sure must we be of the codes? 14 codes are mapped, such as 2 = warm-up and 15 = expired. They can already count for sites that read from Nightscout, and would soon count for direct uploads too. The issue wants them checked against a real upload, because a wrong code makes a low alert wait while the glucose is really low. They are for Dexcom G5 and G6, so a volunteer may be hard to find. What is enough to switch this on for direct uploads?",
+          "header": "Code proof",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Real upload, 3 month limit (Recommended)",
+              "description": "We ask in the issue for one recorded upload and switch direct uploads on when it agrees. If none comes in 3 months, we remove the codes, also for sites that read from Nightscout, and close the issue."
+            },
+            {
+              "label": "The apps' source code",
+              "description": "We compare each code and the device names with the code of the apps, and remove what we cannot confirm. No volunteer needed, but nobody has read that code for this yet, and no real sensor has shown it works."
+            },
+            {
+              "label": "Real upload, no limit",
+              "description": "As the issue says. Direct uploads stay as they are until somebody sends one. The issue can stay open for years, and the unchecked codes go on counting for sites that read from Nightscout."
+            },
+            {
+              "label": "Remove the codes now",
+              "description": "No wrong code can hold back a low alert. Sites that read from Nightscout lose the warm-up and failure states they have today. The status itself is still stored."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 4464,
+      "title": "Primary CGM",
+      "why_first": "With two CGMs, one low rule can jump between two sensors within minutes.",
+      "today": "For each block of 5 minutes the server keeps the readings of the CGM that is highest in the device list and has a usable value (src/Core/Nocturne.Core.Models/V4/CanonicalGlucoseStream.cs:49-78). Alerts and the current number take the newest reading that is left (src/API/Nocturne.API/Services/Alerts/AlertReadings.cs:80-88; Services/Entries/EntryReadService.cs:186-191). Example: Dexcom first in the list, Libre second. Dexcom says 66 at 8:04. Libre says 84 at 8:05 and Dexcom has nothing yet in that block, so 84 wins until Dexcom sends 65 at 8:09. A low rule at 70 sees 66, 84, 65. When a device moves in the list, the server chooses again over the whole history (PatientDeviceRepository.cs:212-236, 267-275).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#4464 Primary CGM: does the primary also lead the charts? Today the order of the device list decides, per 5 minutes, which CGM charts, statistics and alerts use. Example: the Libre is first in the list and you name the Dexcom as primary. If the primary is only for alerts, an alert says 66 while the chart shows the Libre at 84 for the same five minutes. What should naming a primary do to the order?",
+          "header": "Charts too?",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Primary goes first (Recommended)",
+              "description": "The named CGM moves to the top, so once both CGMs have sent, alerts, charts and statistics agree. Past days on which both sent are chosen again too, as with a move in the list today, so old averages can change a little."
+            },
+            {
+              "label": "Alerts only",
+              "description": "Charts, statistics and the past stay as they are, and the list order still decides them. The alert text and the chart can show two different numbers for the same five minutes."
+            }
+          ]
+        },
+        {
+          "question": "#4464 Primary CGM: which number is \"now\"? The big number on the home page, the widgets and the old apps show the newest reading that is left. With a Dexcom (66 at 8:04) and a Libre (84 at 8:05) they jump from 66 to 84, and back to 65 when the Dexcom sends at 8:09. The issue changes this for alerts only, so an alert could say 66 while the home page says 84. Where should the current number stay on the primary?",
+          "header": "Number now",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Nocturne's own screens (Recommended)",
+              "description": "Home page, clock, widgets and alerts show 66 until the Dexcom sends again or is 12 minutes old. The last dot of the chart can still be 84 for some minutes. Old Nightscout apps still get the newest reading and can show 84."
+            },
+            {
+              "label": "Everywhere",
+              "description": "Old apps and watches get the primary's reading as the current one too. Their lists of readings must then leave out the other CGM's newest values, so v1 answers change on a site with a primary."
+            },
+            {
+              "label": "Alerts only",
+              "description": "Smallest change. The home page can show 84 at the moment an alert says 66."
+            }
+          ]
+        },
+        {
+          "question": "#4464 Primary CGM: what if the primary still sends, but without a usable value? During a sensor error a CGM can upload every 5 minutes with no glucose number. Today, in each 5 minutes, a CGM with a value beats one without, so the second CGM takes over. The issue lets alerts leave the primary when it has not sent for 12 minutes, but here it does send. Example: from 2:00 the Dexcom sends only errors, and the Libre says 62 and falls. Should the low rule read the Libre?",
+          "header": "Error values",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, after the limit (Recommended)",
+              "description": "Only readings with a value count as sending. After 12 minutes without one, alerts read the Libre and the low rule fires on 62, up to 12 minutes later than today. The page shows that the primary sends no usable values."
+            },
+            {
+              "label": "Yes, at once",
+              "description": "As today: as soon as the primary sends an error, the other CGM counts. No delay, but one bad reading makes alerts jump to the other sensor and back."
+            },
+            {
+              "label": "No, stay on it",
+              "description": "Alerts stay on the Dexcom, so the low rule waits until the Dexcom has a value again, while the Libre says 62 and falls."
+            }
+          ]
+        },
+        {
+          "question": "#4464 Primary CGM: what happens when the primary is finished? A device can get an end date, lose \"Currently in use\", or be deleted; when you confirm a new CGM in the setup pages, Nocturne ends the old one by itself. Example: a Dexcom G6 is the primary, it ends on Friday, and you add a G7 the same day. If the mark stays on the G6, the page says \"primary not sending\" for ever, and alerts read whichever CGM sent last. What should happen to the mark?",
+          "header": "Old primary",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Remove it and ask (Recommended)",
+              "description": "The mark goes when the device ends or is deleted. If another CGM is in use, Nocturne asks if that one is the new primary. Until you answer, everything works as without a primary."
+            },
+            {
+              "label": "Pass it on",
+              "description": "The next CGM in use in the list becomes primary by itself. No question to answer, but the wrong sensor can become primary without a person choosing it."
+            },
+            {
+              "label": "Leave it",
+              "description": "Nothing changes by itself. The \"not sending\" status stays until somebody picks another primary."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "n": 5903,
       "title": "Tell the fallback channels when Nocturne Relay stops",
       "why_first": "When the relay stops, a person who does not have Nocturne open does not learn it.",
@@ -1385,6 +1517,191 @@
             {
               "label": "Keep it in that browser",
               "description": "The old sound keeps playing where it is now. Two stores stay in the code, and other devices still play the default."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 5104,
+      "title": "One alert address twice on a rule",
+      "why_first": "A plain save of such a rule starts a stopped address again, so somebody who should be cut off gets alerts.",
+      "today": "The first half of the issue, the unlinked member, is ready to build. This is the second half. When a rule is saved, an address keeps its stop date only if it is on the rule once before and once after the save (src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/AlertRuleRepository.cs:723-733); otherwise each copy gets the stop of the person who saves (655-656), and that is \"never\" for an owner. Nothing refuses a second copy (src/API/Nocturne.API/Services/Alerts/AlertRuleChannelWriter.cs:71-142), and each copy sends its own message (AlertDeliveryService.cs:165-178). Example: a babysitter's address is on the Low rule twice and stopped on Friday; the owner renames the rule on Saturday, and both copies send again.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#5104 The same alert address twice on one rule: may a rule hold it? Today nothing stops you from adding, say, one email address twice to the Low rule, and each low then sends two mails. It also breaks the stop. Example: a babysitter's address stopped on Friday when their access ended. On Saturday the owner adds the same address again below it and saves. Nocturne cannot tell the two apart, so both send again, and nobody pressed \"Keep this channel\". What should happen when a rule is saved with an address twice?",
+          "header": "Same address",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Refuse the save (Recommended)",
+              "description": "The editor says which address is there twice, and you remove one. If the one that stays is stopped, only Keep starts it. For typed addresses only: email, webhook, chat channel, phone number. A program that sends two copies gets an error."
+            },
+            {
+              "label": "Allow, share the stop",
+              "description": "Both copies stay, and each alert still arrives twice. The earliest stop counts for both, so the new copy is stopped too. Keep on one starts both. Saves never fail, but the second message has no use."
+            },
+            {
+              "label": "Merge into one",
+              "description": "The save drops the second copy and keeps the stop. No error to read, but a label or repeat level that you typed on the second copy is gone without a word."
+            }
+          ]
+        },
+        {
+          "question": "#5104 The same alert address twice on one rule: what do we do with rules that already hold two copies? After a normal save both copies have the same stop date. They can differ when somebody pressed \"Keep this channel\" on one of them: that copy sends, the other stays stopped. Example: a webhook address twice on the Low rule, one copy stopped on Friday, the other kept by the owner. What should the update do with such pairs?",
+          "header": "Old copies",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Merge, keep the sender (Recommended)",
+              "description": "One copy stays, with the latest stop, so an address that sends today goes on, and the double messages end. Webhook copies that both have a signing secret stay as they are, because we cannot tell which secret is right."
+            },
+            {
+              "label": "Merge, earliest stop",
+              "description": "One copy stays, with the earliest stop. Strictest, but an address that an owner chose to keep goes silent on the day of the update, until somebody presses Keep again."
+            },
+            {
+              "label": "Leave them",
+              "description": "Nothing changes until the next save of that rule. A person who only wants to change a limit then gets an error about an address they may not have added."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 137,
+      "title": "SMS through Twilio: account, cost and abuse",
+      "why_first": "The admin form, the webhook check and the setup guide cannot start until the credentials are chosen.",
+      "today": "There is no SMS code yet. The other chat platforms keep their credentials encrypted in one settings record for the whole server (src/API/Nocturne.API/Services/PlatformSettingsService.cs:54-105), so every site on the server shares them. The Twilio adapter in the version the bot's other adapters use (4.45.0) signs in with Account SID + Auth Token and checks webhooks with the same token, but it accepts its own webhook check and its own request function. A typed message that is not a command gets the command list, at most once per 10 minutes (src/Web/packages/bot/src/commands/typed.ts:67-83). Example: a stranger who texts \"hi\" to the number would get a paid reply of about eight lines.",
+      "blocks": [
+        4332,
+        4333,
+        4334
+      ],
+      "questions": [
+        {
+          "question": "#137 SMS through Twilio: which secrets does an admin enter? Nothing is built yet. The ready-made Twilio adapter signs in with the Account SID and the Auth Token, and checks incoming texts with that same token. A leaked Auth Token opens the whole Twilio account: somebody could send thousands of texts on your bill. A comment in the issue names two safer secrets: a restricted API key for sending, and a shared key to check incoming texts. The adapter has a place to plug in both, but nobody has tried it with a real account. Which secrets should Nocturne accept?",
+          "header": "SMS secrets",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "API key and shared key (Recommended)",
+              "description": "The Auth Token is never asked for or stored. The admin creates two keys in Twilio, so setup has more steps. We try it with a real account first; if the shared key does not work, SMS waits."
+            },
+            {
+              "label": "API key, token for checks",
+              "description": "Sending uses the restricted key. The Auth Token is still stored, encrypted, only to check incoming texts, which the adapter can do as it is. A leak still opens the whole account."
+            },
+            {
+              "label": "Auth Token for both",
+              "description": "Least work: the adapter does this as it is. A leak of the server's secrets opens the whole Twilio account, which the comments in the issue warn against."
+            }
+          ]
+        },
+        {
+          "question": "#137 SMS through Twilio: one server can hold many sites, and by default anybody who can sign up may create one. Chat credentials are stored once for the whole server, so every site gets the platform. For Discord that is free. With Twilio each text is paid by the one admin whose account it is. Example: 40 sites, each with 10 alerts a day to 2 phones, is 800 paid texts a day. Which sites may use SMS?",
+          "header": "Who may text",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Sites the admin allows (Recommended)",
+              "description": "SMS is off for a site until the server admin turns it on for that site. A server with one site turns it on by itself. Needs a small switch per site in the admin pages."
+            },
+            {
+              "label": "Every site",
+              "description": "As Discord and WhatsApp today. Nothing extra to build. On a server with open sign-up, a stranger can make a site and send texts on the admin's bill, up to the limit per site."
+            }
+          ]
+        },
+        {
+          "question": "#137 SMS through Twilio: what happens when an unknown phone texts the number? On WhatsApp today, a message that is not a command gets the list of commands, at most once in 10 minutes. The issue says that only linked numbers receive messages, but a phone must text /connect to be linked, and it needs a reply to go on. Every SMS reply costs money, also one to a spammer. What should an unlinked phone get back?",
+          "header": "New phones",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Reply only to /connect (Recommended)",
+              "description": "A phone that is not linked gets one reply, to /connect, a few times a day at most. All other texts from it get no answer. A person who makes a typing error sees nothing and must look in the guide."
+            },
+            {
+              "label": "Command list too",
+              "description": "As WhatsApp today: friendlier for a new user. Every stranger can cost one reply of about eight lines per 10 minutes."
+            },
+            {
+              "label": "Link from the website only",
+              "description": "The member enters the number in Nocturne and types back a code from a text. No reply ever goes to an unknown sender. It is a new linking flow: the other chat platforms all use /connect."
+            }
+          ]
+        },
+        {
+          "question": "#137 SMS through Twilio: how should the limit on texts work? The bot does not limit alerts today. Example: a low rule set to repeat every 5 minutes sends 12 texts an hour to each phone until somebody acknowledges, so 8 hours and 2 phones is 192 texts. The issue asks for a limit per site, but a hard limit can stop the one text that matters. Say the limit is 100 texts a day per site, and the admin can change it. What happens to text 101?",
+          "header": "SMS limit",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "First critical text goes out (Recommended)",
+              "description": "Above the limit, repeats, less severe alerts and command replies stop. The first text of each new critical alert is still sent. The owner is told in the app. The bill can go a little above the limit."
+            },
+            {
+              "label": "Nothing goes out",
+              "description": "The bill can never pass the limit. A critical low at 3:00 after a bad day sends no text; the delivery shows as failed and the owner is told in the app."
+            },
+            {
+              "label": "Limit replies only",
+              "description": "Alerts are never held back, only /bg, /status and other replies. A badly set rule can run up a large bill until somebody notices, or until a limit set in Twilio stops it."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 4333,
+      "title": "SMS alerts with reply keywords",
+      "why_first": "SMS reaches a phone with no app and no data, but what \"mute 30\" does and what the text shows are not decided.",
+      "today": "The chat alert card carries the site and the alert behind its Acknowledge button (src/Web/packages/bot/src/cards/alert.tsx:68-97); an SMS has no button, so a bare \"ack\" names no alert. An acknowledgement by a member who can manage alerts stops the alert for everyone; by another member it mutes the alert for that member until the alert ends (src/API/Nocturne.API/Services/Alerts/AlertAcknowledgementService.cs:179-187). A snooze has an end but silences every channel (AlertSnoozeService.cs:51-113, AlertDeliveryService.cs:108-115) and an alert can be snoozed 3 times by default (docs/alerts/engine-semantics.md:1990). A channel that stops already gives the owners an in-app notice (AlertChannelNotice.cs:14-17), so an opted-out number can use that. Example: Low 64 at 2:10 goes to a father and a mother. If the father snoozes it for 30 minutes, the mother gets nothing until 2:40 either. If he has no right to manage alerts and taps Acknowledge, only he is quiet, but until the low ends.",
+      "blocks": [
+        4334
+      ],
+      "questions": [
+        {
+          "question": "#4333 SMS alerts: what does the reply \"mute 30\" do? No chat platform has a mute today. Two things come near. A snooze has an end time, but it silences the alert for everybody, at most 3 times per alert by default. The mute that a member without the right to manage alerts gets from Acknowledge is only for that member, but it has no end: it lasts until the alert is over. Example: at 2:10 a father and a mother both get \"Low 64\", and the father replies \"mute 30\". Who is quiet until 2:40?",
+          "header": "mute 30",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Only the father (Recommended)",
+              "description": "His phone, his in-app notices and his linked chat accounts stay quiet for 30 minutes. If the low still lasts at 2:40 he gets it again. The mother keeps getting it. Needs an end time on the personal mute, and a new send when it ends."
+            },
+            {
+              "label": "Everyone, if he may",
+              "description": "It is a snooze: all channels stay quiet until 2:40, and it counts toward the 3. For a member who cannot manage alerts it mutes only their own channels until the alert ends. Little new code."
+            },
+            {
+              "label": "No mute in SMS",
+              "description": "Only \"ack\" works. Smallest to build. Somebody who wants 30 quiet minutes must open Nocturne and snooze there."
+            }
+          ]
+        },
+        {
+          "question": "#4333 SMS alerts: how much does the text say? SMS is not encrypted, the phone company can read it, and it can show on a locked screen. The issue wants only what a person needs to act. The chat card today shows the rule's name, the person's name, the glucose value with its arrow, the time and the rate. Example of a full text: \"Urgent low: Sam 52, falling. Reply ack or mute 30.\" What goes in the text?",
+          "header": "SMS text",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Name, value and trend (Recommended)",
+              "description": "You can act without opening anything, also when you follow two people. The phone company and anybody who sees the lock screen can read a name with a glucose value."
+            },
+            {
+              "label": "Value without a name",
+              "description": "\"Urgent low: 52, falling.\" Less private data in the text. A phone that follows two people cannot tell from the text who it is about, so the reply to \"ack\" must say it."
+            },
+            {
+              "label": "Only that there is one",
+              "description": "\"Nocturne: urgent low alert.\" No glucose data leaves the server. You must open Nocturne to see the value, which needs internet: SMS then loses its main use."
+            },
+            {
+              "label": "Each site chooses",
+              "description": "A setting on the site, with name, value and trend as the default. One more setting to explain, translate and test."
             }
           ]
         }
