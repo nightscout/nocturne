@@ -66,17 +66,17 @@ public class GlookoGraphCarbsTests
     public void A_small_point_beside_a_meal_that_is_used_up_is_alone() =>
         Sort(At((0, 60), (5, 1)), At((0, 60)), []).Alone.Should().Equal(1);
 
-    /// <summary>The bolus or meal it draws can be on the other side of the edge.</summary>
+    /// <summary>The bolus or meal it draws can be outside what was read.</summary>
     [Theory]
-    [InlineData(14, true)]
-    [InlineData(15, false)]
-    [InlineData(46, true)]
-    [InlineData(45, false)]
-    public void An_unknown_point_near_an_edge_of_the_window_is_kept_apart(double minute, bool edge)
+    [InlineData(-1, true)]
+    [InlineData(0, false)]
+    [InlineData(60, false)]
+    [InlineData(61, true)]
+    public void A_point_in_the_margin_of_the_window_is_kept_apart(double minute, bool margin)
     {
         var sorted = GlookoGraphCarbs.Sort(At((minute, 45)), [], [], Noon, Noon.AddHours(1));
 
-        (sorted.AtTheEdge.Count, sorted.Alone.Count).Should().Be(edge ? (1, 0) : (0, 1));
+        (sorted.InTheMargin.Count, sorted.Alone.Count).Should().Be(margin ? (1, 0) : (0, 1));
     }
 
     [Fact]

@@ -358,6 +358,20 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
         (await LiveAsync()).Should().ContainSingle().Which.At.Should().Be(Noon.AddMinutes(5));
     }
 
+    /// <summary>The first meal is that of the bolus. A later window reads the bolus and only the second one.</summary>
+    [Fact]
+    public async Task A_second_meal_of_the_same_grams_stays_when_a_later_window_no_longer_reads_the_first()
+    {
+        WithBolusCarbs(5, 60);
+        var meals = """{"histories":[""" + string.Join(',', new[] { "00", "14" }.Select(minute =>
+            $$$"""{"type":"meals","guid":"m{{{minute}}}","item":{"guid":"m{{{minute}}}","timestamp":"2026-07-20T12:{{{minute}}}:00.000Z","carbs":60}}""")) + "]}";
+
+        await SyncAsync(meals);
+        await SyncAsync(meals, from: Noon.AddMinutes(32));
+
+        (await LiveAsync()).Select(row => row.At).Should().BeEquivalentTo([Noon.AddMinutes(5), Noon.AddMinutes(14)]);
+    }
+
     [Fact]
     public async Task A_meal_whose_bolus_lies_before_the_window_is_not_stored_beside_it()
     {

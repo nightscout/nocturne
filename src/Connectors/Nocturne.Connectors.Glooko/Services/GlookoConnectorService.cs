@@ -1085,7 +1085,7 @@ public class GlookoConnectorService
         var config = context.Config;
 
         // Read wider than the window, so that each record in the window comes with everything it is compared with. What
-        // is so near the edge of the wider range that its partner can lie outside belongs to another window.
+        // lies in the margin belongs to another window.
         var (readFrom, readTo) = (fromDate - GlookoGraphCarbs.Margin, toDate + GlookoGraphCarbs.Margin);
 
         _logger.LogInformation("[{ConnectorSource}] Fetching data from v3 API...", ConnectorSource);
@@ -1126,7 +1126,7 @@ public class GlookoConnectorService
         var historyMeals = v3Histories is null ? [] : context.V4TreatmentMapper.MapV3HistoryMeals(v3Histories, v3Data);
         var graphPoints = v3Histories is null ? [] : context.V4TreatmentMapper.MapV3CarbAll(v3Data);
         var (windowFrom, windowTo) =
-            (context.TimeMapper.GetCorrectedGlookoTime(readFrom), context.TimeMapper.GetCorrectedGlookoTime(readTo));
+            (context.TimeMapper.GetCorrectedGlookoTime(fromDate), context.TimeMapper.GetCorrectedGlookoTime(toDate));
         var mealBoluses = GlookoMealBoluses.Pair(
             [.. historyMeals.Select(meal => meal.Carbs)], v3BolusCarbIntakes, windowFrom, windowTo);
         var bolusesOfMeals = mealBoluses.BolusOfMeal.Values.ToHashSet();
@@ -1235,10 +1235,10 @@ public class GlookoConnectorService
         IReadOnlyList<CarbIntake> graphPoints,
         CancellationToken cancellationToken)
     {
-        List<CarbIntake> decided = [.. carbs.Where(record => !mealBoluses.Undecided.Contains(record.LegacyId!))];
+        List<CarbIntake> ofWindow = [.. carbs.Where(record => !mealBoluses.InTheMargin.Contains(record.LegacyId!))];
         List<MealEntry> entries =
         [
-            .. meals.DistinctBy(meal => meal.Carbs.LegacyId).Select(meal => new MealEntry(
+            .. meals.Where(meal => !mealBoluses.InTheMargin.Contains(meal.Carbs.LegacyId!)).DistinctBy(meal => meal.Carbs.LegacyId).Select(meal => new MealEntry(
                 meal.Carbs.LegacyId!, meal.Carbs.Carbs, Deleted: false,
                 [
                     new MealBolus(meal.GraphLegacyId, NamesCarbs: false, Deleted: false, GivesWay: true),
@@ -1246,7 +1246,7 @@ public class GlookoConnectorService
                         ? [new MealBolus(bolus, NamesCarbs: true, Deleted: false, TakesOver: true)] : Array.Empty<MealBolus>(),
                 ])),
         ];
-        return PublishRecordTypeAsync(result, activeTypes, decided, context.Config, cancellationToken,
+        return PublishRecordTypeAsync(result, activeTypes, ofWindow, context.Config, cancellationToken,
             publish: async (publisher, given, source, origin, token) =>
                 (!MovesRows || await publisher.Treatments.RedateCarbIntakesAsync([.. carbs, .. graphPoints], source, token))
                 && await publisher.Treatments.PublishMealCarbsAsync(given, entries, source, origin, token));

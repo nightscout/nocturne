@@ -33,12 +33,16 @@ public class GlookoMealBolusesTests
         Pair(At("m", (0, 60)), At("b", (10, 60), (2, 60))).BolusOfMeal.Should().Equal(new Dictionary<string, string> { ["m0"] = "b1" });
     }
 
+    /// <summary>A partner nearer than the one that is seen can lie outside what was read.</summary>
     [Fact]
-    public void Carbs_near_an_edge_are_undecided_until_their_partner_is_in_the_window()
+    public void Carbs_in_the_margin_belong_to_another_window_unless_their_partner_is_in_this_one()
     {
-        GlookoMealBoluses Window(List<CarbIntake> meals, List<CarbIntake> boluses) => GlookoMealBoluses.Pair(meals, boluses, Noon, Noon.AddHours(1));
+        static IReadOnlySet<string> Margin(List<CarbIntake> meals, List<CarbIntake> boluses) =>
+            GlookoMealBoluses.Pair(meals, boluses, Noon, Noon.AddHours(1)).InTheMargin;
 
-        Window(At("m", (5, 60), (30, 20)), At("b", (50, 45))).Undecided.Should().BeEquivalentTo("m0", "b0");
-        Window(At("m", (5, 60)), At("b", (8, 60))).Undecided.Should().BeEmpty();
+        Margin(At("m", (-5, 60), (5, 20)), At("b", (65, 45), (55, 45))).Should().BeEquivalentTo("m0", "b0");
+        Margin(At("m", (-5, 60)), At("b", (5, 60))).Should().BeEmpty();
+        Margin(At("m", (5, 60)), At("b", (-5, 60))).Should().BeEmpty();
+        Margin(At("m", (-5, 60)), At("b", (-10, 60))).Should().BeEquivalentTo("m0", "b0");
     }
 }
