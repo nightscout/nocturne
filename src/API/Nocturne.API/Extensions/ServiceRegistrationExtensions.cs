@@ -1357,6 +1357,7 @@ public static class ServiceRegistrationExtensions
         services.AddAlertDeliveryClient(Nocturne.API.Services.Alerts.Providers.ChatBotProvider.HttpClientName);
 
         // Chat identity
+        services.AddScoped<Nocturne.API.Services.Chat.ChatDisplays>();
         services.AddScoped<Nocturne.API.Services.Chat.ChatIdentityService>();
         services.AddScoped<Nocturne.API.Services.Chat.ChatIdentityDirectoryService>();
         services.AddScoped<Nocturne.API.Services.Chat.ChatIdentityPendingLinkService>();

@@ -1,6 +1,7 @@
 import { WhatsAppAdapter } from "@chat-adapter/whatsapp";
 import type { WebhookOptions } from "chat";
 import { errorMessage, fitFailureError } from "../lib/error-message.js";
+import { UNKNOWN_DISPLAY } from "../lib/reader-display.js";
 import { getScopedApiFactory } from "../lib/request-context.js";
 import { parseAlertPayload } from "../alerts/parse-dispatch.js";
 import {
@@ -324,7 +325,7 @@ export class NocturneWhatsAppAdapter extends WhatsAppAdapter {
   ) {
     const alerts = getScopedApiFactory()(card.tenantSlug).alerts;
     const payload = parseAlertPayload(await alerts.getDeliveryPayload(card.deliveryId));
-    const message = payload ? alertTemplateMessage(template, payload) : null;
+    const message = payload ? alertTemplateMessage(template, payload, card.unit ?? UNKNOWN_DISPLAY.unit) : null;
     if (!message) {
       await alerts.markFailed(card.deliveryId, {
         error: WINDOW_CLOSED_REASON,

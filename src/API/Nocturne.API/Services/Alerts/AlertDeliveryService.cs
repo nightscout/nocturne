@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Models.Relay;
+using Nocturne.API.Services.Chat;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.Relay;
 using Nocturne.Core.Constants;
@@ -875,13 +876,14 @@ internal sealed class AlertDeliveryService(
         AlertPayload payload,
         CancellationToken ct)
     {
-        if (states.Of(channel) is { IsActive: false, Reason: var reason } verdict)
+        var verdict = states.Of(channel);
+        if (!verdict.IsActive)
         {
             logger.LogInformation(
-                "Delivery {DeliveryId} via {ChannelType} not sent: {Reason}", delivery.Id, delivery.ChannelType, reason);
+                "Delivery {DeliveryId} via {ChannelType} not sent: {Reason}", delivery.Id, delivery.ChannelType, verdict.Reason);
             await MarkFailedAsync(
                 delivery.Id,
-                reason!,
+                verdict.Reason!,
                 relayFault: false,
                 verdict.State == AlertChannelState.RelayUnavailable ? RelayFallbackReasons.Of(verdict.RelayHold) : null,
                 ct);
@@ -914,9 +916,11 @@ internal sealed class AlertDeliveryService(
                 var chatBotProvider = serviceProvider.GetService<Providers.ChatBotProvider>();
                 if (chatBotProvider is not null)
                 {
+                    var recipient = await WithProfileAsync(states.RecipientOf(channel), payload, ct);
+                    if (serviceProvider.GetService<ChatDisplays>() is { } displays)
+                        recipient = recipient with { Display = await displays.ResolveAsync(verdict.MemberSubjectId, ct) };
                     await chatBotProvider.SendAsync(
-                        delivery.Id, delivery.ChannelType, delivery.Destination, payload,
-                        await WithProfileAsync(states.RecipientOf(channel), payload, ct), ct);
+                        delivery.Id, delivery.ChannelType, delivery.Destination, payload, recipient, ct);
                 }
                 break;
 

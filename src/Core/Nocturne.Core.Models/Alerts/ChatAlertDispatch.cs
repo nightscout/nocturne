@@ -1,4 +1,5 @@
 using Nocturne.Core.Models.SetupHub;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models.Alerts;
 
@@ -31,7 +32,7 @@ public record ChatAlertDispatch
 
 /// <summary>
 /// What the person a chat delivery goes to may change, so the card instructs only someone who can
-/// follow the instruction.
+/// follow the instruction, and how they read it.
 /// </summary>
 public record ChatAlertRecipient
 {
@@ -56,4 +57,17 @@ public record ChatAlertRecipient
 
     /// <summary>The app that sent the profile <see cref="ProfileSource"/> is about, when it says.</summary>
     public string? ProfileApp { get; init; }
+
+    /// <summary>Null only when the sender did not resolve it: the card then shows mg/dL and UTC, both named.</summary>
+    public ChatDisplay? Display { get; init; }
+}
+
+/// <summary>How a chat message writes glucose and times for the person who reads it.</summary>
+public record ChatDisplay
+{
+    /// <summary>The reader's own units, or the site's for a group or a person who is not known.</summary>
+    public required GlucoseUnit GlucoseUnits { get; init; }
+
+    /// <summary>The site's time zone as an IANA id. Null when none is set or it could not be read; times are then in UTC.</summary>
+    public string? TimeZone { get; init; }
 }

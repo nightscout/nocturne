@@ -2,6 +2,7 @@ import type { Chat } from "chat";
 import type { BotApiClient, ChatAlertDispatch } from "../types.js";
 import { AlertCard } from "../cards/alert.js";
 import { withAlertAccent } from "../lib/severity.js";
+import { UNKNOWN_DISPLAY } from "../lib/reader-display.js";
 import { withAlertSend } from "../lib/alert-send.js";
 import { RelayDiscordError } from "../adapters/relay-discord.js";
 import { createLogger } from "../lib/logger.js";
@@ -44,6 +45,7 @@ export class AlertDeliveryHandler {
 
   async deliver(event: ChatAlertDispatch): Promise<void> {
     const { deliveryId, channelType, destination, payload, recipient } = event;
+    const { unit } = recipient.display ?? UNKNOWN_DISPLAY;
     const window = channelType === "whatsapp_dm" ? new WhatsAppWindow(this.bot.getState()) : null;
     let threadId: string | undefined;
 
@@ -69,7 +71,8 @@ export class AlertDeliveryHandler {
           tenantSlug: event.tenantSlug,
           threadId,
           sentAt,
-          ...(template && alertTemplateMessage(template, payload) ? { fallback: true } : {}),
+          ...(template && alertTemplateMessage(template, payload, unit)
+            ? { fallback: true, unit } : {}),
         };
         const early = await window
           .rememberSent(sent.id, sentAlert)
@@ -151,7 +154,11 @@ export class AlertDeliveryHandler {
   ): Promise<void> {
     const adapter = this.whatsapp();
     const message = adapter?.alertTemplate
-      ? alertTemplateMessage(adapter.alertTemplate, event.payload)
+      ? alertTemplateMessage(
+          adapter.alertTemplate,
+          event.payload,
+          (event.recipient.display ?? UNKNOWN_DISPLAY).unit
+        )
       : null;
     if (!adapter || !message) {
       await this.fail(event.deliveryId, WINDOW_CLOSED_REASON, failedCardId);

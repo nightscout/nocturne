@@ -4,6 +4,7 @@ import { createLogger } from "../lib/logger.js";
 import { settled } from "../lib/settled.js";
 import { getApi } from "../lib/request-context.js";
 import { requireLink, requireLinkForAction } from "../lib/require-link.js";
+import { linkDisplay } from "../lib/link-display.js";
 import { decodeActionValue } from "../lib/action-value.js";
 import type { AcknowledgementResult } from "../types.js";
 
@@ -117,7 +118,8 @@ export function registerAlertCommands(bot: Chat) {
             return;
           }
 
-          await event.channel.post(ActiveAlertsCard({ excursions }));
+          const { timeZone } = await linkDisplay(link, event);
+          await event.channel.post(ActiveAlertsCard({ excursions, timeZone }));
         } catch (err) {
           logger.error("Error handling /alerts command:", err);
           await event.channel.post(failed("fetch alerts"));

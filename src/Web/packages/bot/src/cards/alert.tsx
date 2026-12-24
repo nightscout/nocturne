@@ -6,7 +6,8 @@ import {
   type ActiveExcursionResponse,
 } from "@nocturne/api-client";
 import type { AlertPayload, AlertRecipient } from "../types.js";
-import { readingText, timeAgo } from "../lib/format.js";
+import { formatRate, readingText, timeAgo } from "../lib/format.js";
+import { UNKNOWN_DISPLAY, clockTime } from "../lib/reader-display.js";
 import { encodeActionValue } from "../lib/action-value.js";
 import { SEVERITY_TITLES, isKnownSeverity } from "../lib/severity.js";
 import { CARD_TEXT, ruleNoticeText } from "../lib/alert-card-text.js";
@@ -23,12 +24,9 @@ const NO_READING_KINDS: ReadonlySet<string> = new Set<AlertConditionType>([
   AlertConditionType.Staleness,
 ]);
 
-export function AlertCard(props: {
-  payload: AlertPayload;
-  recipient?: AlertRecipient;
-  unit?: "mg/dL" | "mmol/L";
-}) {
-  const { payload, recipient = UNKNOWN_RECIPIENT, unit = "mg/dL" } = props;
+export function AlertCard(props: { payload: AlertPayload; recipient?: AlertRecipient }) {
+  const { payload, recipient = UNKNOWN_RECIPIENT } = props;
+  const { unit, timeZone } = recipient.display ?? UNKNOWN_DISPLAY;
   if (payload.kind === AlertPayloadKind.Unevaluable) {
     return UnevaluableCard({ payload, text: ruleNoticeText("unevaluable", recipient) });
   }
@@ -65,6 +63,7 @@ export function AlertCard(props: {
   const text = noReading
     ? `There is no glucose reading for ${payload.subjectName}.`
     : `${payload.subjectName} is ${value}`;
+  const readAt = noReading ? null : clockTime(payload.readingTimestamp, timeZone);
   const target = encodeActionValue({
     tenantId: payload.tenantId,
     excursionId: payload.excursionId,
@@ -77,14 +76,9 @@ export function AlertCard(props: {
     <Card title={`${titlePrefix}: ${payload.ruleName}`}>
       <CardText style={severity === AlertRuleSeverity.Critical ? "bold" : "plain"}>{text}</CardText>
       <Fields>
-        {!noReading && (
-          <Field label="Time" value={new Date(payload.readingTimestamp).toLocaleTimeString()} />
-        )}
+        {readAt && <Field label="Time" value={readAt} />}
         {payload.trendRate != null && (
-          <Field
-            label="Rate"
-            value={`${payload.trendRate > 0 ? "+" : ""}${payload.trendRate.toFixed(1)}/min`}
-          />
+          <Field label="Rate" value={formatRate(payload.trendRate, unit)} />
         )}
         {describeMetBy(payload.metBy, unit).map((met) => (
           <Field key={met.key} label={met.label} value={met.value} />
@@ -142,15 +136,16 @@ export function AcknowledgedCard(props: { title?: string; detail: string }) {
   );
 }
 
-function status(excursion: ActiveExcursionResponse): string {
+function status(excursion: ActiveExcursionResponse, timeZone: string | undefined): string {
   if (excursion.acknowledgedAt) return "Acknowledged";
-  if (excursion.snoozedUntil) {
-    return `Snoozed until ${new Date(excursion.snoozedUntil).toLocaleTimeString()}`;
-  }
-  return "Firing";
+  const snoozedUntil = clockTime(excursion.snoozedUntil, timeZone);
+  return snoozedUntil ? `Snoozed until ${snoozedUntil}` : "Firing";
 }
 
-export function ActiveAlertsCard(props: { excursions: ActiveExcursionResponse[] }) {
+export function ActiveAlertsCard(props: {
+  excursions: ActiveExcursionResponse[];
+  timeZone?: string;
+}) {
   return (
     <Card title="Active alerts">
       <Fields>
@@ -158,7 +153,7 @@ export function ActiveAlertsCard(props: { excursions: ActiveExcursionResponse[] 
           <Field
             key={excursion.id}
             label={excursion.ruleName ?? "Alert"}
-            value={`${status(excursion)}, started ${
+            value={`${status(excursion, props.timeZone)}, started ${
               excursion.startedAt
                 ? timeAgo(new Date(excursion.startedAt).getTime())
                 : "at an unknown time"
