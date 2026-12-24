@@ -584,7 +584,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         var transition = TransitionOf(snapshot);
         if (report.Unknown)
             return EndMode(s => openingSnapshotOf(s) is { } opener && opener.Device == snapshot.Device
-                && opener.PumpMode is null && OrefClosedLoop.AapsModeOf(opener.PumpStatus) is not null);
+                && OrefClosedLoop.AapsModeOf(opener.PumpStatus) is not null);
 
         if (prior is not null && PumpModeReport.Of(prior) == report
             && snapshot.Timestamp - prior.Timestamp <= PumpSuspensionFold.Expiry)

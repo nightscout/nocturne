@@ -7,6 +7,7 @@ using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -150,7 +151,7 @@ public class BackfillAapsPumpModesJobIntegrationTests(ApiIntegrationTestFixture 
         (await scope.ServiceProvider.GetRequiredService<ITreatmentService>().GetTreatmentsAsync(count: 100))
             .Should().BeEmpty();
         var served = await scope.ServiceProvider.GetRequiredService<Core.Contracts.DeviceStatuses.IDeviceStatusService>()
-            .GetDeviceStatusAsync(count: 100);
+            .GetDeviceStatusesAsync(FindQuery.ParseDeviceStatus(null), 100, 0, default);
         var suspended = served.Single(s => s.Pump?.Status?.Status == "Pump suspended");
         suspended.Pump!.Status!.Suspended.Should().BeNull();
         suspended.Pump.PumpMode.Should().BeNull();
