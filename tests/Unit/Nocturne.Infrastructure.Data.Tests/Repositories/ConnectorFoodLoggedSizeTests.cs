@@ -38,19 +38,26 @@ public class ConnectorFoodLoggedSizeTests : IDisposable
     private static ConnectorFoodEntryImport Rice(
         string entryId, double size, double carbs, double servings = 1, string? unit = "g", double fat = 0,
         double protein = 0, double energy = 0, bool loggedSize = true, string name = "Rice") => new()
-    {
-        ConnectorSource = "glooko-connector",
-        ExternalEntryId = entryId,
-        ExternalFoodId = "rice",
-        ConsumedAt = new DateTimeOffset(2026, 7, 20, 8, 0, 0, TimeSpan.Zero),
-        Carbs = (decimal)(carbs * servings),
-        Servings = (decimal)servings,
-        Food = new ConnectorFoodImport
         {
-            ExternalId = "rice", Name = name, Portion = (decimal)size, Unit = unit, Carbs = (decimal)carbs,
-            Fat = (decimal)fat, Protein = (decimal)protein, Energy = (decimal)energy, IsLoggedSize = loggedSize,
-        },
-    };
+            ConnectorSource = "glooko-connector",
+            ExternalEntryId = entryId,
+            ExternalFoodId = "rice",
+            ConsumedAt = new DateTimeOffset(2026, 7, 20, 8, 0, 0, TimeSpan.Zero),
+            Carbs = (carbs * servings).ToDecimal(),
+            Servings = servings.ToDecimal(),
+            Food = new ConnectorFoodImport
+            {
+                ExternalId = "rice",
+                Name = name,
+                Portion = size.ToDecimal(),
+                Unit = unit,
+                Carbs = carbs.ToDecimal(),
+                Fat = fat.ToDecimal(),
+                Protein = protein.ToDecimal(),
+                Energy = energy.ToDecimal(),
+                IsLoggedSize = loggedSize,
+            },
+        };
 
     private async Task<(double Portion, string Unit, double Carbs)> FoodAsync()
     {

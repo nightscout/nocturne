@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { DataSourceDeleteResult } from "@nocturne/api-client";
+  import { SyncDataType, type DataSourceDeleteResult } from "@nocturne/api-client";
   import type { Snippet } from "svelte";
   import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
@@ -123,6 +123,12 @@
           <RecordTypeCounts counts={recordCounts} />
         </div>
       </div>
+    {/if}
+
+    {#if recordCounts.some(([type]) => type === SyncDataType.Food)}
+      <p class="text-muted-foreground">
+        Your food list keeps the foods from {name}. The carb entries that you logged keep their food.
+      </p>
     {/if}
 
     {#if failure}

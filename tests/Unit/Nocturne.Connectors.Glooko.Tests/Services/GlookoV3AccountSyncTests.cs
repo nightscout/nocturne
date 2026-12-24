@@ -185,7 +185,11 @@ public class GlookoV3AccountSyncTests
         food.Carbs.Should().Be(60);
         food.Food.Should().BeEquivalentTo(new
         {
-            Portion = 150m, Carbs = (decimal)carbs, Protein = (decimal)protein, Fat = (decimal)fat, IsLoggedSize = true,
+            Portion = 150m,
+            Carbs = carbs.ToDecimal(),
+            Protein = protein.ToDecimal(),
+            Fat = fat.ToDecimal(),
+            IsLoggedSize = true,
         });
         account.Of<CarbIntake>().Should().Contain(c => c.Carbs == 60);
     }

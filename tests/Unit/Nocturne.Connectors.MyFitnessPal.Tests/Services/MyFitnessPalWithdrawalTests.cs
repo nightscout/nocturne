@@ -5,6 +5,7 @@ using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.MyFitnessPal.Configurations;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Tests.Shared.Connectors;
@@ -24,6 +25,7 @@ public class MyFitnessPalWithdrawalTests
     private readonly InMemoryConnectorStateStore _state = new();
     private readonly HashSet<string> _pending = ["kept"];
     private readonly List<string> _withdrawn = [];
+    private readonly List<ConnectorFoodEntryImport> _imported = [];
     private bool _findFails;
     private bool _withdrawalFails;
 
@@ -31,6 +33,7 @@ public class MyFitnessPalWithdrawalTests
     {
         _store.Setup(p => p.PublishConnectorFoodEntriesAsync(
                 It.IsAny<IEnumerable<ConnectorFoodEntryImport>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((IEnumerable<ConnectorFoodEntryImport> batch, string _, WriteOrigin _, CancellationToken _) => _imported.AddRange(batch))
             .ReturnsAsync([]);
         _store.Setup(p => p.FindMissingConnectorFoodEntriesAsync(
                 It.IsAny<IEnumerable<string>>(), It.IsAny<DateTimeOffset>(), It.IsAny<DateTimeOffset>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -252,5 +255,107 @@ public class MyFitnessPalWithdrawalTests
         result.ItemsSynced[SyncDataType.Food].Should().Be(1);
         _withdrawn.Should().BeEmpty();
         FullReadRecorded.Should().BeFalse();
+    }
+
+    private const string KeptEdge =
+        """{"node":{"__typename":"ActiveFoodDiaryEntry","id":"kept","date":"2026-07-18","consumedAt":"12:00:00","quantity":1,"consumedNutrientSet":{"totalCarbohydrates":30}},"syncEdgeInfo":{"operation":"UPSERT"}}""";
+
+    private static string Page(params string[] edges) =>
+        $$$"""{"data":{"batchSync":{"foodDiaryEntries":{"edges":[{{{string.Join(',', edges)}}}],"pageInfo":{"hasPreviousPage":false} } } } }""";
+
+    /// <summary>The source still has such an entry, and nothing says which stored one it is.</summary>
+    [Theory]
+    [InlineData("""{"node":null,"syncEdgeInfo":{"operation":"UPSERT"}}""")]
+    [InlineData("""{"node":null}""")]
+    [InlineData("""{"node":{"__typename":"ActiveFoodDiaryEntry","id":null,"date":"2026-07-18"}}""")]
+    [InlineData("""{"node":{"__typename":"ActiveFoodDiaryEntry","date":"2026-07-18"}}""")]
+    [InlineData("null")]
+    public async Task An_unreadable_entry_withdraws_nothing_and_the_rest_is_stored(string edge)
+    {
+        _pending.Add("missing");
+        var source = MyFitnessPalDiary.Answering(Page(edge, KeptEdge));
+
+        var result = await SyncAsync(source);
+
+        _withdrawn.Should().BeEmpty();
+        _imported.Select(e => e.ExternalEntryId).Should().Equal("kept");
+        (result.Success, result.ItemsUnreadable).Should().Be((true, 1));
+        MyFitnessPalDiary.PagesRead(source).Should().Be(1);
+        FullReadRecorded.Should().BeTrue("an account that always has one would otherwise read its whole diary at every sync");
+    }
+
+    [Fact]
+    public async Task A_null_entry_that_is_reported_as_deleted_is_no_unreadable_one()
+    {
+        _pending.Add("gone");
+
+        var result = await SyncAsync(MyFitnessPalDiary.Answering(
+            Page("""{"node":null,"syncEdgeInfo":{"operation":"DELETE"}}""", KeptEdge)));
+
+        _withdrawn.Should().Equal("gone");
+        result.ItemsUnreadable.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_unreadable_entry_in_the_second_read_only_withdraws_nothing()
+    {
+        _pending.Add("missing");
+        var pages = 0;
+        var first = MyFitnessPalDiary.Of(Entry("kept"));
+        var source = new FakeHttpHandler()
+            .OnAsync("/oauth2/token", (request, ct) => new HttpMessageInvoker(first).SendAsync(request, ct))
+            .On("/graphql", _ => FakeHttpHandler.Json(++pages == 1 ? Page(KeptEdge) : Page("null", KeptEdge)));
+
+        await SyncAsync(source);
+
+        pages.Should().Be(2);
+        _withdrawn.Should().BeEmpty();
+        FullReadRecorded.Should().BeTrue();
+    }
+
+    private static readonly DateTime LongAgo = new(2024, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>The lookback alone would leave the entries a person deleted here to import them again.</summary>
+    [Fact]
+    public async Task The_first_scheduled_run_after_a_delete_reads_back_to_the_oldest_deleted_entry_and_only_that_one_does()
+    {
+        _state.Resume[ConnectorReimport.FromStamp] = LongAgo;
+        MyFitnessPalDiaryEntry[] diary =
+            [Entry("kept"), new("deleted", "2024-03-01", "12:00:00"), new("never-here", "2024-02-01", "12:00:00")];
+
+        await SyncAsync(MyFitnessPalDiary.Of(diary));
+
+        _imported.Select(e => e.ExternalEntryId).Should().Equal("kept", "deleted");
+        _state.Resume.Should().NotContainKey(ConnectorReimport.FromStamp);
+
+        _imported.Clear();
+        await SyncAsync(MyFitnessPalDiary.Of(diary));
+        _imported.Select(e => e.ExternalEntryId).Should().Equal("kept");
+    }
+
+    [Fact]
+    public async Task A_start_inside_the_lookback_does_not_shorten_it()
+    {
+        _state.Resume[ConnectorReimport.FromStamp] = Now.UtcDateTime.AddHours(-1);
+
+        await SyncAsync(MyFitnessPalDiary.Of(Entry("kept")));
+
+        _imported.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_run_that_did_not_store_or_read_the_deleted_entries_leaves_them_owed(bool publishFails)
+    {
+        _state.Resume[ConnectorReimport.FromStamp] = LongAgo;
+        if (publishFails)
+            _store.Setup(p => p.PublishConnectorFoodEntriesAsync(
+                    It.IsAny<IEnumerable<ConnectorFoodEntryImport>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IReadOnlyList<ConnectorFoodEntry>?)null);
+
+        await SyncAsync(publishFails ? MyFitnessPalDiary.Of(Entry("kept")) : MyFitnessPalDiary.WithNoCursor(Entry("kept")));
+
+        _state.Resume[ConnectorReimport.FromStamp].Should().Be(LongAgo);
     }
 }

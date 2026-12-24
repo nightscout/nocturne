@@ -199,7 +199,7 @@ public class MyFitnessPalSyncRequestTests
         connection.FoodDiaryEntryPaging.EndCursor.Should().Be("page-2");
         connection.FoodDiaryEntrySyncInfo!.EndSyncCursor.Should().Be("sync-9");
 
-        var edge = connection.FoodDiaryEntryEdges.Should().ContainSingle().Subject;
+        var edge = connection.FoodDiaryEntryEdges.Should().ContainSingle().Subject!;
         edge.FoodDiaryEntryEdgeSync!.Operation.Should().Be("UPSERT");
 
         var node = edge.FoodDiaryEntryNode!;

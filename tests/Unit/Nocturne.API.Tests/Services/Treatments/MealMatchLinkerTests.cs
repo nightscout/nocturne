@@ -111,8 +111,8 @@ public class MealMatchLinkerTests
         var foodEntryId = Guid.NewGuid();
         var carbIntakeId = Guid.CreateVersion7();
         var entry = Entry(foodEntryId);
-        entry.Carbs = (decimal)entryCarbs;
-        entry.Servings = (decimal)servings;
+        entry.Carbs = entryCarbs.ToDecimal();
+        entry.Servings = servings.ToDecimal();
         _foodEntryRepository.Setup(r => r.GetByIdAsync(foodEntryId, It.IsAny<CancellationToken>())).ReturnsAsync(entry);
         _carbIntakeRepository
             .Setup(r => r.GetByIdAsync(carbIntakeId, It.IsAny<CancellationToken>()))
@@ -123,10 +123,10 @@ public class MealMatchLinkerTests
             .Callback((Guid _, TreatmentFood line, CancellationToken _) => written = line)
             .ReturnsAsync(AcceptMatchOutcome.Linked);
 
-        await NewLinker().LinkAsync(foodEntryId, carbIntakeId, (decimal)accepted, 0);
+        await NewLinker().LinkAsync(foodEntryId, carbIntakeId, accepted.ToDecimal(), 0);
 
-        written!.Portions.Should().Be((decimal)portions);
-        written.Carbs.Should().Be((decimal)accepted);
+        written!.Portions.Should().Be(portions.ToDecimal());
+        written.Carbs.Should().Be(accepted.ToDecimal());
     }
 
     [Theory]

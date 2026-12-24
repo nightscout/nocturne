@@ -4,6 +4,7 @@ using Moq;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Models;
+using Nocturne.Core.Models;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
@@ -39,7 +40,13 @@ public class GlookoMealTotalTests
 
     private static GlookoV3HistoryFood Food(string name, double? carbs, double? servings) => new()
     {
-        Guid = name, Name = name, Carbs = carbs, Fat = 8, ServingQuantity = 150, ServingUnit = "g", NumberOfServings = servings,
+        Guid = name,
+        Name = name,
+        Carbs = carbs,
+        Fat = 8,
+        ServingQuantity = 150,
+        ServingUnit = "g",
+        NumberOfServings = servings,
     };
 
     private void VerifyWarned(Times times) => _logger.Verify(l => l.Log(
@@ -59,7 +66,7 @@ public class GlookoMealTotalTests
 
         var rice = entries[0].Entry;
         (rice.Carbs, rice.Servings).Should().Be((40m, 2m));
-        (rice.Food!.Carbs, rice.Food.Fat).Should().Be(((decimal)carbs, (decimal)fat));
+        (rice.Food!.Carbs, rice.Food.Fat).Should().Be((carbs.ToDecimal(), fat.ToDecimal()));
         entries[1].Entry.Food!.Carbs.Should().Be(10);
         VerifyWarned(carbs == 40 ? Times.Once() : Times.Never());
     }

@@ -43,6 +43,19 @@ describe("DeleteRecordsConfirmDialog", () => {
     toast.error.mockClear();
   });
 
+  it("says that the food list and the carb entries stay when food records are deleted", async () => {
+    await render(DeleteRecordsConfirmDialog, props({ recordCounts: [["Food", 3]] }));
+
+    await expect.element(page.getByText(/Your food list keeps the foods from Glooko/)).toBeVisible();
+  });
+
+  it("does not speak of food when no food record is deleted", async () => {
+    await render(DeleteRecordsConfirmDialog, props({ recordCounts: [["Glucose", 3]] }));
+
+    await expect.element(confirm).toBeVisible();
+    expect(page.getByText(/food/).elements()).toHaveLength(0);
+  });
+
   it("sends one delete while the first one runs", async () => {
     const run = held();
     await render(DeleteRecordsConfirmDialog, props({ onDelete: run.onDelete }));

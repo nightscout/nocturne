@@ -230,14 +230,12 @@ public class MyFitnessPalReimportTests
         _imported.Select(e => (e.ExternalEntryId, e.MealName)).Should().Equal(("good", "Breakfast"), ("bad", null));
     }
 
-    [Theory]
-    [InlineData("null")]
-    [InlineData("[null]")]
-    public async Task A_diary_page_with_an_unreadable_entry_fails_the_run_and_withdraws_nothing(string edges)
+    [Fact]
+    public async Task A_diary_page_with_no_list_of_entries_fails_the_run_and_withdraws_nothing()
     {
         Stored("stored");
         var source = MyFitnessPalDiary.Answering(
-            $$$"""{"data":{"batchSync":{"foodDiaryEntries":{"edges":{{{edges}}},"pageInfo":{"hasPreviousPage":false} } } } }""");
+            """{"data":{"batchSync":{"foodDiaryEntries":{"edges":null,"pageInfo":{"hasPreviousPage":false} } } } }""");
 
         var result = await ScheduledAsync(source);
 
