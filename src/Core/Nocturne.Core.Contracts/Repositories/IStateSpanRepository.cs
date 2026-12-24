@@ -294,6 +294,18 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The <see cref="StateSpanCategory.Override"/> spans a person deleted that an override reported from
+    /// <paramref name="from"/> through <paramref name="through"/> can repeat: those that overlap that time, and of
+    /// each of <paramref name="sources"/> the last <paramref name="around"/> that start before it and the first
+    /// <paramref name="around"/> that start after it. One that a live span of its source follows before
+    /// <paramref name="from"/> is left out.
+    /// </summary>
+    /// <remarks>Reads past the caller's history clamp, as <see cref="GetDeletedPumpSuspensionsAsync"/> does.</remarks>
+    Task<IReadOnlyList<StateSpan>> GetDeletedOverridesAsync(
+        IReadOnlyCollection<string?> sources, DateTime from, DateTime through, int around,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Those of <paramref name="originalIds"/> that no other span may be keyed to: a live span has the key, or a
     /// span a person deleted had it, whose record then reports nothing. Each is returned as it is stored.
     /// </summary>

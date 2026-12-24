@@ -79,6 +79,10 @@ public class HistoryClampLiftAllowlistTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/PumpSnapshotRepository.cs: PumpSnapshotRepository.GetByIdsPastClampAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/StateSpanRepository.cs: StateSpanRepository.GetStateSpansKeyedOrEndingPastClampAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/StateSpanRepository.cs: StateSpanRepository.GetStateSpansAroundPastClampAsync",
+        // The override fold opens no span for an override a person deleted, whoever uploads the status that repeats it.
+        // Both reads only decide that and are never answered.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/StateSpanRepository.cs: StateSpanRepository.GetDeletedOverridesAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/ApsSnapshotRepository.cs: ApsSnapshotRepository.GetSentOverridesAsync",
         // The same fold reads the pump suspends and resumes around an uploaded one.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DeviceEventRepository.cs: DeviceEventRepository.GetKeyedTimelineAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DeviceEventRepository.cs: DeviceEventRepository.GetFirstKeyedAfterAsync",

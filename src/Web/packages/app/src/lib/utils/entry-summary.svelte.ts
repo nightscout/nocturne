@@ -9,7 +9,14 @@
 
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
-import { bgLabel, formatCarbDisplay, formatInsulinDisplay, bgText } from "#lib/utils/formatting.js";
+import {
+  bgLabel,
+  bgText,
+  formatCarbDisplay,
+  formatDateTimeCompact,
+  formatInsulinDisplay,
+} from "#lib/utils/formatting.js";
+import { TemporaryTargetState, type StateSpan } from "#lib/api/index.js";
 
 /** A fingerstick reading in the person's glucose unit. */
 function bgCheckText(mgdl: number): string {
@@ -55,6 +62,18 @@ export function entryDetails(entry: EntryRecord): string {
     case "basalInjection":
       return entry.data.insulinContext?.insulinName ?? "";
   }
+}
+
+/** The name an override or a temporary target was given; the record that ends a target early has none. */
+export function spanName(span: StateSpan): string {
+  if (span.givenName) return span.givenName;
+  return span.state === TemporaryTargetState.Cancelled ? "Canceled" : "No name";
+}
+
+/** When an override or a temporary target ends, which tells one that is still active from the rest. */
+export function spanDetails(span: StateSpan): string {
+  if (!span.endMills) return "No end";
+  return `Until ${formatDateTimeCompact(new Date(span.endMills).toISOString())}`;
 }
 
 /** Longest note prefix a one-line summary carries. */
