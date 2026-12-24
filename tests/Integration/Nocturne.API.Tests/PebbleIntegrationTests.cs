@@ -7,7 +7,7 @@ using Xunit.Abstractions;
 
 namespace Nocturne.API.Tests.Integration;
 
-/// <summary>What <c>/pebble</c> and <c>/api/v2/properties</c> answer from uploads, as Nightscout answers it.</summary>
+/// <summary>What <c>/pebble</c> and the other reads a watch or a follower polls answer from uploads.</summary>
 [Collection(ApiIntegrationShards.Four)]
 [Trait("Category", "Integration")]
 public class PebbleIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
@@ -40,19 +40,21 @@ public class PebbleIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutp
     {
         await SetPrimaryBolusInsulinAsync();
         await PostReadingAsync(1, "Flat");
-        async Task<(double Pebble, double Property)> IobAsync() => (
+        async Task<double[]> IobAsync() =>
+        [
             double.Parse((await GetAsync("/pebble"))["bgs"]![0]!["iob"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture),
-            (await GetAsync("/api/v2/properties/iob"))["iob"]!["iob"]!.GetValue<double>());
-        (await IobAsync()).Should().Be((0d, 0d));
+            (await GetAsync("/api/v2/properties/iob"))["iob"]!["iob"]!.GetValue<double>(),
+            (await GetAsync("/api/v2/summary"))["state"]!["iob"]!.GetValue<double>(),
+            (await GetAsync("/api/v1/iob"))["iob"]!.GetValue<double>(),
+        ];
+        (await IobAsync()).Should().Equal(0, 0, 0, 0);
 
         await PostAsync("/api/v1/treatments", new[]
         {
             new { eventType = "Correction Bolus", insulin = 3.0, created_at = Iso(0), enteredBy = "integration" },
         });
 
-        var (pebble, property) = await IobAsync();
-        pebble.Should().BeInRange(2.9, 3);
-        property.Should().BeInRange(2.9, 3);
+        (await IobAsync()).Should().AllSatisfy(iob => iob.Should().BeInRange(2.9, 3));
     }
 
     [Fact]

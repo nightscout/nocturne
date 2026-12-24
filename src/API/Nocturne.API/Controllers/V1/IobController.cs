@@ -74,9 +74,10 @@ public class IobController : ControllerBase
         CancellationToken cancellationToken = default
     )
     {
-        var calculationTime = time ?? _timeProvider.GetUtcNow().ToUnixTimeMilliseconds();
-
-        var reading = await _iobCobReader.ReadTotalAsync(calculationTime, live: time is null, cancellationToken);
+        var reading = time is { } at
+            ? await _iobCobReader.ReadTotalAsync(at, live: false, cancellationToken)
+            : await _iobCobReader.ReadFreshTotalAsync(
+                _timeProvider.GetUtcNow().ToUnixTimeMilliseconds(), cancellationToken);
 
         return Ok(Shown(reading.Iob));
     }

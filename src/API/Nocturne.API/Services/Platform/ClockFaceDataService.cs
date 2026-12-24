@@ -65,7 +65,7 @@ public sealed class ClockFaceDataService(
 
         if (types.Contains("iob") || types.Contains("cob"))
         {
-            var reading = await iobCob.ReadTotalAsync(nowMills, live: true, ct);
+            var reading = await iobCob.ReadFreshTotalAsync(nowMills, ct);
             var onBoard = OnBoardFigures.Of(reading);
             if (types.Contains("iob"))
                 data.Iob = onBoard.Insulin;

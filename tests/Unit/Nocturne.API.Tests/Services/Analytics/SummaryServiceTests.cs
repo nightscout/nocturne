@@ -768,7 +768,7 @@ public class SummaryServiceTests
 
     private void Reading(IobCobInputs inputs, IobResult iob, CobResult? cob) =>
         _mockIobCobReader
-            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new IobCobReading(iob, cob, inputs)
             {
                 InsulinInWindow = inputs.Boluses.Count > 0 || inputs.TempBasals.Count > 0,
@@ -778,7 +778,7 @@ public class SummaryServiceTests
     public async Task SummaryState_WhenTheReaderThrows_WritesNullIobAndCobAndKeepsTheSummary()
     {
         _mockIobCobReader
-            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("therapy settings unavailable"));
 
         var json = await StateJsonAsync();

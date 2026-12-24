@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -511,7 +510,7 @@ public class TotalIobAgreementTests
             entries.Object, Reader(now), Mock.Of<IUploaderSnapshotRepository>(),
             Mock.Of<ITenantGlucoseUnits>(),
             new BolusWizardPreviewReader(Mock.Of<ITherapySettingsResolver>(), Mock.Of<ISensitivityResolver>(), Mock.Of<ITargetRangeResolver>(), new BolusWizardService()),
-            TimeProvider.System, new ConfigurationBuilder().Build(), NullLogger<PebbleController>.Instance)
+            TimeProvider.System, NullLogger<PebbleController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };

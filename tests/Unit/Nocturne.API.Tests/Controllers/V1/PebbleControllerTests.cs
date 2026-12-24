@@ -12,8 +12,6 @@ using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
-using Microsoft.Extensions.Configuration;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -39,7 +37,6 @@ public class PebbleControllerTests
     private long? _requestedSgvToMills;
     private int _requestedCalCount;
     private Entry[] _calsNewestFirst = [];
-    private string? _enabledFeatures;
 
     private PebbleController NewController(string? tenantUnits, params Entry[] newestFirst)
     {
@@ -56,7 +53,7 @@ public class PebbleControllerTests
             .Setup(s => s.QueryEntriesAsync(It.Is<EntryQuery>(q => q.Type == "cal"), It.IsAny<CancellationToken>()))
             .Callback<EntryQuery, CancellationToken>((q, _) => _requestedCalCount = q.Count)
             .ReturnsAsync((EntryQuery q, CancellationToken _) =>
-                _calsNewestFirst.Where(e => e.Mills <= (q.ToMills ?? long.MaxValue)).Take(q.Count).ToArray());
+                _calsNewestFirst.Where(e => e.Mills >= (q.FromMills ?? 0) && e.Mills <= (q.ToMills ?? long.MaxValue)).Take(q.Count).ToArray());
 
         _appearance
             .Setup(a => a.GetTenantAppearanceAsync(TenantId, It.IsAny<CancellationToken>()))
@@ -79,9 +76,6 @@ public class PebbleControllerTests
             new BolusWizardPreviewReader(
                 _therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(Now)),
-            new ConfigurationBuilder()
-                .AddInMemoryCollection([new(ServiceNames.ConfigKeys.FeaturesEnable, _enabledFeatures)])
-                .Build(),
             Mock.Of<ILogger<PebbleController>>()
         )
         {
@@ -144,7 +138,6 @@ public class PebbleControllerTests
     [Fact]
     public async Task ACalibrationDatedHoursAhead_IsNotTheCurrentOne()
     {
-        _enabledFeatures = "iob rawbg";
         _calsNewestFirst = [Cal(900, -180), Cal(800, 60)];
         var controller = NewController("mg/dl", Sgv(113, 5));
 
@@ -156,7 +149,6 @@ public class PebbleControllerTests
     [Fact]
     public async Task ACalibrationDatedFourMinutesAhead_IsStillTheCurrentOne()
     {
-        _enabledFeatures = "iob rawbg";
         _calsNewestFirst = [Cal(900, -4), Cal(800, 60)];
         var controller = NewController("mg/dl", Sgv(113, 5));
 
@@ -196,9 +188,8 @@ public class PebbleControllerTests
     private static readonly string[] RawFields = ["filtered", "unfiltered", "noise"];
 
     [Fact]
-    public async Task WithRawbgEnabledAndACalibration_EveryReadingHasItsRawCounts()
+    public async Task WithACalibration_EveryReadingHasItsRawCounts()
     {
-        _enabledFeatures = "iob rawbg";
         _calsNewestFirst = [Cal(800, 60)];
         var controller = NewController("mg/dl", RawSgv(0), RawSgv(5), Sgv(113, 10));
 
@@ -214,19 +205,18 @@ public class PebbleControllerTests
     }
 
     [Theory]
-    [InlineData(null, true)]
-    [InlineData("iob cob", true)]
-    [InlineData("rawbg", false)]
-    public async Task WithRawbgOffOrNoCalibration_NothingRawIsSent(string? enabled, bool calibrated)
+    [InlineData(null, false)]
+    [InlineData(2 * 24 * 60 + 1, false)]
+    [InlineData(2 * 24 * 60 - 1, true)]
+    public async Task TheRawCountsAndCals_NeedACalibrationOfTheLastTwoDays(int? calibratedMinutesAgo, bool sent)
     {
-        _enabledFeatures = enabled;
-        _calsNewestFirst = calibrated ? [Cal(800, 60)] : [];
+        _calsNewestFirst = calibratedMinutesAgo is { } minutes ? [Cal(800, minutes)] : [];
         var controller = NewController("mg/dl", RawSgv(0));
 
         var response = await Get(controller);
 
-        FirstBg(response).EnumerateObject().Select(p => p.Name).Should().NotContain(RawFields);
-        response.Cals.Should().BeEmpty();
+        FirstBg(response).EnumerateObject().Select(p => p.Name).Intersect(RawFields).Should().HaveCount(sent ? 3 : 0);
+        response.Cals.Should().HaveCount(sent ? 1 : 0);
     }
 
     [Theory]
@@ -688,7 +678,6 @@ public class PebbleControllerTests
     [InlineData(0, 1)]
     public async Task Count_IsHonouredUpToTheCap(int requested, int expectedBgs)
     {
-        _enabledFeatures = "rawbg";
         var entries = Enumerable
             .Range(0, PebbleController.MaxCount + 10)
             .Select(i => Sgv(100, i * 5))

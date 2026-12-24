@@ -1,7 +1,5 @@
 using System.Text.Json.Nodes;
 using FluentAssertions;
-using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Xunit;
 using Xunit.Abstractions;
@@ -51,8 +49,6 @@ public class UnknownIobIntegrationTests : ApiIntegrationTestBase
         upload.EnsureSuccessStatusCode();
 
         (await client.PostAsJsonAsync("/api/v1/profile", ProfileWithNoDia())).EnsureSuccessStatusCode();
-
-        ForgetLiveReadings();
     }
 
     /// <summary>
@@ -83,25 +79,12 @@ public class UnknownIobIntegrationTests : ApiIntegrationTestBase
         };
     }
 
-    /// <summary>A live IOB and COB reading is held for a minute, and a test before this one may have read it.</summary>
-    private void ForgetLiveReadings()
-    {
-        if (Fixture.Services.GetRequiredService<IMemoryCache>() is MemoryCache local)
-            local.Compact(1.0);
-    }
-
     private async Task<JsonNode> GetAsync(string url)
     {
         var response = await AuthenticatedClient.GetAsync(url);
         var body = await response.Content.ReadAsStringAsync();
         response.IsSuccessStatusCode.Should().BeTrue($"{url} answered {(int)response.StatusCode}: {body}");
         return JsonNode.Parse(body)!;
-    }
-
-    private async Task SetPrimaryInsulinAsync()
-    {
-        await SetPrimaryBolusInsulinAsync();
-        ForgetLiveReadings();
     }
 
     [Fact]
@@ -118,10 +101,7 @@ public class UnknownIobIntegrationTests : ApiIntegrationTestBase
 
     [Fact]
     public async Task V1Iob_WithNothingOnBoard_WritesAZeroIob_SoItReadsApartFromAnUnknownOne()
-    {
-        ForgetLiveReadings();
-
-        foreach (var url in new[] { "/api/v1/iob", "/api/v1/iob/treatments" })
+    {        foreach (var url in new[] { "/api/v1/iob", "/api/v1/iob/treatments" })
         {
             var body = (await GetAsync(url)).AsObject();
             body["iob"]!.GetValue<double>().Should().Be(0, $"{url} knows there is no insulin on board");
@@ -212,7 +192,7 @@ public class UnknownIobIntegrationTests : ApiIntegrationTestBase
     public async Task OnceAnInsulinIsSet_IobAndCobAreReported()
     {
         await SeedAsync(carbs: true);
-        await SetPrimaryInsulinAsync();
+        await SetPrimaryBolusInsulinAsync();
 
         (await GetAsync("/api/v1/iob"))["iob"]!.GetValue<double>().Should().BeInRange(0.1, 2.0);
         var properties = (await GetAsync("/api/v2/properties")).AsObject();

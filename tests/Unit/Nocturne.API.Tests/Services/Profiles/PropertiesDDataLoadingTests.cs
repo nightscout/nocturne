@@ -80,9 +80,6 @@ public class PropertiesDDataLoadingTests
             .Setup(r => r.FindBGTargetRangeAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((90, 110));
         _iobCob
-            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Reading());
-        _iobCob
             .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Reading());
         StoreData();
@@ -95,7 +92,7 @@ public class PropertiesDDataLoadingTests
 
         VerifyLoads(sgvs: 1, treatments: 1, mbgs: 0, cals: 0, profiles: 1, deviceStatus: 1, food: 0, activity: 0, dbStats: 0);
         _iobCob.Verify(
-            r => r.ReadTotalAsync(It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
+            r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 

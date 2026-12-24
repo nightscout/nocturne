@@ -374,11 +374,7 @@ public class ApiErrorEnvelopeTests : IClassFixture<ApiErrorEnvelopeTests.Throwin
                 var iobCobReader = new Mock<IIobCobReader>();
                 iobCobReader
                     .Setup(s =>
-                        s.ReadTotalAsync(
-                            It.IsAny<long>(),
-                            It.IsAny<bool>(),
-                            It.IsAny<CancellationToken>()
-                        )
+                        s.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())
                     )
                     .ThrowsAsync(new InvalidOperationException(BoomMessage));
                 services.AddSingleton(iobCobReader.Object);

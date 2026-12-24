@@ -8,7 +8,6 @@ using Nocturne.API.Helpers;
 using Nocturne.API.Services.BolusWizard;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Glucose;
-using Nocturne.API.Services.Platform;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
@@ -45,13 +44,13 @@ public class PebbleController : ControllerBase
     private readonly ITenantGlucoseUnits _glucoseUnits;
     private readonly IBolusWizardPreviewReader _bolusWizardPreview;
     private readonly TimeProvider _time;
-    private readonly IConfiguration _configuration;
     private readonly ILogger<PebbleController> _logger;
 
     /// <summary>
     /// How far back the battery is read: the day of device statuses Nightscout loads.
     /// </summary>
     private static readonly TimeSpan UploaderWindow = TimeSpan.FromDays(1);
+    private static readonly TimeSpan CalibrationWindow = TimeSpan.FromDays(2);
 
     /// <summary>
     /// Largest <c>count</c> honoured: 24 hours of readings at 5 minute intervals.
@@ -73,7 +72,6 @@ public class PebbleController : ControllerBase
     /// <param name="glucoseUnits">Resolver of the tenant's glucose units, for the default units.</param>
     /// <param name="bolusWizardPreview">Reader of the bolus wizard preview, for <c>bwp</c> and <c>bwpo</c>.</param>
     /// <param name="time">Clock the response and the bolus wizard preview are read at.</param>
-    /// <param name="configuration">Configuration, for whether the instance has <c>rawbg</c> enabled.</param>
     /// <param name="logger">Logger instance.</param>
     public PebbleController(
         IEntryService entryService,
@@ -82,7 +80,6 @@ public class PebbleController : ControllerBase
         ITenantGlucoseUnits glucoseUnits,
         IBolusWizardPreviewReader bolusWizardPreview,
         TimeProvider time,
-        IConfiguration configuration,
         ILogger<PebbleController> logger
     )
     {
@@ -92,7 +89,6 @@ public class PebbleController : ControllerBase
         _glucoseUnits = glucoseUnits;
         _bolusWizardPreview = bolusWizardPreview;
         _time = time;
-        _configuration = configuration;
         _logger = logger;
     }
 
@@ -135,11 +131,17 @@ public class PebbleController : ControllerBase
             var entriesTask = _entryService.QueryEntriesAsync(
                 new EntryQuery { Type = "sgv", Count = Math.Max(readings, DeltaReadings), ToMills = latestCredible },
                 cancellationToken);
-            var calsTask = EnabledFeatures.IsEnabled(_configuration, EnabledFeatures.RawBg)
-                ? _entryService.QueryEntriesAsync(
-                    new EntryQuery { Type = "cal", Count = readings, ToMills = latestCredible },
-                    cancellationToken)
-                : Task.FromResult<IEnumerable<Entry>>([]);
+            // NIGHTSCOUT-COMPAT: a calibration in the window Nightscout loads turns on cals and the raw counts, where
+            // Nightscout also asks for rawbg in the site's ENABLE list.
+            var calsTask = _entryService.QueryEntriesAsync(
+                new EntryQuery
+                {
+                    Type = "cal",
+                    Count = readings,
+                    FromMills = (_time.GetUtcNow() - CalibrationWindow).ToUnixTimeMilliseconds(),
+                    ToMills = latestCredible,
+                },
+                cancellationToken);
             var iobCobTask = ReadIobCobAsync(cancellationToken);
             var batteryTask = ReadBatteryAsync(cancellationToken);
 
@@ -344,7 +346,7 @@ public class PebbleResponse
     public List<PebbleBg> Bgs { get; set; } = new();
 
     /// <summary>
-    /// Calibration readings array; empty unless the instance has <c>rawbg</c> enabled
+    /// Calibration readings array, of the last two days
     /// </summary>
     public List<PebbleCal> Cals { get; set; } = new();
 }
@@ -387,8 +389,8 @@ public class PebbleBg
     public long Datetime { get; set; }
 
     /// <summary>
-    /// Filtered raw sensor count. Like <see cref="Unfiltered"/> and <see cref="Noise"/>, sent only while the
-    /// instance has <c>rawbg</c> enabled and a calibration is stored
+    /// Filtered raw sensor count. Like <see cref="Unfiltered"/> and <see cref="Noise"/>, sent only with a
+    /// calibration of the last two days
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? Filtered { get; set; }
