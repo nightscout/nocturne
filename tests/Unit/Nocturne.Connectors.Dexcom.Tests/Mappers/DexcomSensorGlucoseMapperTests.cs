@@ -26,4 +26,19 @@ public class DexcomSensorGlucoseMapperTests
 
         readings.Should().ContainSingle().Which.Mgdl.Should().Be(120);
     }
+
+    /// <summary>The milliseconds are the instant. The offset beside them is where the reading was shown.</summary>
+    [Theory]
+    [InlineData("Date(1781956800000)")]
+    [InlineData("Date(1781956800000-0700)")]
+    [InlineData("/Date(1781956800000+0530)/")]
+    public void MapBatchData_ReadsTheMillisecondsAsUtc_WhateverTheOffsetBesideThem(string wt)
+    {
+        DexcomEntry[] entries = [new() { Value = 120, Wt = wt }];
+
+        var reading = new DexcomSensorGlucoseMapper(NullLogger.Instance).MapBatchData(entries).Should().ContainSingle().Subject;
+
+        reading.Timestamp.Should().Be(new DateTime(2026, 6, 20, 12, 0, 0, DateTimeKind.Utc));
+        reading.Timestamp.Kind.Should().Be(DateTimeKind.Utc);
+    }
 }

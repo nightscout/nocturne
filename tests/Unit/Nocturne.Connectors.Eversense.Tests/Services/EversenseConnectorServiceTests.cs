@@ -1169,6 +1169,48 @@ public class EversenseConnectorServiceTests
     }
 
     /// <summary>
+    /// A busy feed is worth a second attempt at the newest window alone, whatever the retry setting: with the
+    /// waits between them, more attempts would outlast the run.
+    /// </summary>
+    [Fact]
+    public async Task ScheduledSync_AFeedThatIsBusy_IsAskedAgainForTheNewestWindowOnly()
+    {
+        var runs = new HistoryRuns
+        {
+            Newest = new DateTime(2026, 10, 2, 6, 0, 0, DateTimeKind.Utc),
+            Answers = (_, _) => false,
+            Refusal = HttpStatusCode.ServiceUnavailable,
+        };
+
+        await runs.RunAsync();
+
+        runs.Asked.GroupBy(window => window.End).OrderByDescending(window => window.Key).Select(window => window.Count())
+            .Should().Equal(2, 1, 1);
+    }
+
+    /// <summary>
+    /// A range that reads everything since the newest stored reading pays nothing off of older history that is
+    /// owed, which the next scheduled run still asks for.
+    /// </summary>
+    [Fact]
+    public async Task ARangeUpToNow_LeavesOlderHistoryOwed()
+    {
+        var runs = new HistoryRuns { Newest = new DateTime(2026, 10, 15, 6, 0, 0, DateTimeKind.Utc), Answers = (_, _) => false };
+        await runs.RunAsync();
+        runs.Answers = (_, _) => true;
+        var owed = runs.Owed!.ToJsonString();
+
+        (await runs.RunAsync(new SyncRequest
+        {
+            From = runs.Now.AddHours(-1),
+            To = runs.Now,
+            DataTypes = [SyncDataType.Glucose],
+        })).Success.Should().BeTrue();
+
+        runs.Owed!.ToJsonString().Should().Be(owed);
+    }
+
+    /// <summary>
     /// Owed history that answers slowly is read for a part of the run only: what was read is stored, and the
     /// rest stays owed.
     /// </summary>
