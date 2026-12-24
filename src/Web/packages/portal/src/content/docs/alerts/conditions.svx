@@ -210,8 +210,9 @@ A temporary basal rate that is running now.
   a percentage of your scheduled basal, a comparison and a value.
 - **Use it for:** noticing a loop that is running a very high temp basal.
 - **Good to know:** when no temp basal is running, the condition is not true. A
-  suspended pump counts as a rate of 0, but not when a temp basal is on record for
-  that time with a rate, or with no rate and a start during the suspension. To learn that the pump is suspended, use
+  suspended pump counts as a rate of 0. The exception is a temp basal with a known
+  rate, or one that started while the pump was suspended. To learn that the pump
+  is suspended, use
   [Pump suspended](#pump-suspended). When the pump did not report the rate,
   Nocturne cannot know if the condition is true. The same applies when a temp basal
   or a suspension has no recorded end, 24 hours have passed, and no later record
