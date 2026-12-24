@@ -29,7 +29,9 @@
   let { supersedes = $bindable(), rules, channels, severity, blocked = [] }: Props = $props();
 
   // The two lists come from one reader's queries, so either both have the destinations or neither.
-  const key = (c: Pick<AlertRuleChannelResponse, "channelType" | "destination" | "sameDestinationId">) =>
+  const key = (
+    c: Pick<AlertRuleChannelResponse, "channelType" | "destination" | "sameDestinationId">
+  ) =>
     isDestinationWithheld({ destination: c.destination })
       ? `same:${c.sameDestinationId}`
       : `${c.channelType ?? ""}:${c.destination ?? ""}`;

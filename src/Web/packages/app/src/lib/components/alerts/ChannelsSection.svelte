@@ -525,7 +525,9 @@
               <p id="channel-secret-helper-{i}" class="text-xs text-muted-foreground">
                 Set this to have Nocturne sign each request with an
                 <code>X-Nocturne-Signature</code> header your receiver can verify. Leave blank if
-                your receiver does not check signatures.{#if ch.hasSecret && !isDestinationWithheld(ch)}
+                your receiver does not check signatures.{#if
+                  ch.hasSecret && !isDestinationWithheld(ch)
+                }
                   Changing the URL above does not carry the saved secret over. Enter it again.
                 {/if}
               </p>

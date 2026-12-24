@@ -39,7 +39,8 @@ public class AlertRulesControllerWithheldDestinationTests
     private const string MetadataAddress = "metadata-address.example.test";
 
     private readonly NocturneDbContext _db = new(new DbContextOptionsBuilder<NocturneDbContext>()
-        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options) { TenantId = Tenant };
+        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options)
+    { TenantId = Tenant };
 
     private AlertRulesController ControllerFor(string scope, Guid? subjectId)
     {

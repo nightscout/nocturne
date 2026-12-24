@@ -79,25 +79,25 @@
 
 <div class="space-y-3">
   {#if !kindWithheld}
-  <div class="space-y-1.5">
-    <Label size="sm" for="device-kind-{index}">Device kind</Label>
-    <Select.Root type="single" value={selectedKind} onValueChange={(v) => selectKind(v)}>
-      <Select.Trigger
-        id="device-kind-{index}"
-        size="sm"
-        class="w-48"
-        data-testid="device-kind-trigger"
-      >
-        {selectedKind ? deviceKindLabel(selectedKind) : "Select a kind"}
-      </Select.Trigger>
-      <Select.Content>
-        {#each kinds as kind (kind)}
-          <Select.Item value={kind} label={deviceKindLabel(kind)} />
-        {/each}
-      </Select.Content>
-    </Select.Root>
-    <p class="text-xs text-muted-foreground">Targets every registered device of this kind.</p>
-  </div>
+    <div class="space-y-1.5">
+      <Label size="sm" for="device-kind-{index}">Device kind</Label>
+      <Select.Root type="single" value={selectedKind} onValueChange={(v) => selectKind(v)}>
+        <Select.Trigger
+          id="device-kind-{index}"
+          size="sm"
+          class="w-48"
+          data-testid="device-kind-trigger"
+        >
+          {selectedKind ? deviceKindLabel(selectedKind) : "Select a kind"}
+        </Select.Trigger>
+        <Select.Content>
+          {#each kinds as kind (kind)}
+            <Select.Item value={kind} label={deviceKindLabel(kind)} />
+          {/each}
+        </Select.Content>
+      </Select.Root>
+      <p class="text-xs text-muted-foreground">Targets every registered device of this kind.</p>
+    </div>
   {/if}
 
   {#if selectedKind || kindCapabilities.length > 0}

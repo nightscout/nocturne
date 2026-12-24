@@ -685,7 +685,7 @@ describe("applyChannelDestination", () => {
 
   it("keeps reporting a saved secret while the destination is unchanged", () => {
     const channel = webhookChannel({ hasSecret: true });
-    applyChannelDestination(channel, channel.destination);
+    applyChannelDestination(channel, channel.destination ?? "");
     expect(channel.hasSecret).toBe(true);
   });
 

@@ -1236,7 +1236,10 @@ export function toChannelDef(c: AlertRuleChannelResponse): ChannelDef {
   };
 }
 
-/** Whether the API kept the channel's destination from this reader; see {@link ChannelDef.destination}. */
+/**
+ * Whether the API kept the channel's destination from this reader; see
+ * {@link ChannelDef.destination}.
+ */
 export function isDestinationWithheld(channel: Pick<ChannelDef, "destination">): boolean {
   return channel.destination === undefined;
 }
@@ -1351,7 +1354,8 @@ export interface ChannelDef extends ChannelState {
   channelType: ChannelType;
   /**
    * Where the channel goes. Empty when none is given yet, which for an in-app channel is whoever
-   * saves the rule; undefined when the API did not send it, as to a reader who cannot change rules.
+   * saves the rule; undefined when the API did not send it, as to a reader who cannot change
+   * rules.
    */
   destination: string | undefined;
   /** The destination the API judged; see {@link isStoredChannel}. Unset for a new channel. */

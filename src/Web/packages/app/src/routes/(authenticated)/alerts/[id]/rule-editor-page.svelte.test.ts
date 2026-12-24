@@ -33,7 +33,7 @@ const lastCover = {
   coversLow: true,
   isLastLowCover: true,
 } as unknown as AlertRuleResponse;
-const rules = [rule];
+let rules = [rule];
 let settingOptions = ALERT_SETTING_OPTIONS;
 const history = { items: [], totalCount: 0 };
 
@@ -121,6 +121,7 @@ describe("alert rule editor", () => {
     refusal.remove = () => Promise.reject(refusal.error);
     rule = original;
     otherRule = originalOther;
+    rules = [original];
     settingOptions = ALERT_SETTING_OPTIONS;
   });
 
@@ -407,6 +408,36 @@ describe("alert rule editor", () => {
 
       await expect.element(page.getByText("No channels configured")).toBeVisible();
       expect(page.getByTestId("in-app-recipient-trigger").elements()).toHaveLength(0);
+    });
+
+    it("shows no address of a channel, and warns of a replaced alert's other channel", async () => {
+      const webhook = (id: string, sameDestinationId: string) => ({
+        id,
+        channelType: "webhook",
+        destinationLabel: `Site ${id}`,
+        sameDestinationId,
+      });
+      otherRule = {
+        ...originalOther,
+        supersededBySeverities: ["critical", "warning", "info"],
+        channels: [webhook("other", "place-b")],
+      } as unknown as AlertRuleResponse;
+      rule = {
+        ...original,
+        supersedes: [OTHER_RULE_ID],
+        channels: [webhook("own", "place-a")],
+      } as unknown as AlertRuleResponse;
+      rules = [rule, otherRule];
+      openRule(RULE_ID, ["alerts.read"]);
+
+      await render(RuleEditorPage, {});
+
+      await expect.element(page.getByLabelText("Label (optional)")).toHaveValue("Site own");
+      expect(page.getByLabelText("Webhook URL").elements()).toHaveLength(0);
+      expect(page.getByText(/is required/).elements()).toHaveLength(0);
+      await expect
+        .element(page.getByTestId("alert-supersedes-channels"))
+        .toMatchTextContent("Webhook");
     });
 
     it("does not restrict a reader who can change it", async () => {
