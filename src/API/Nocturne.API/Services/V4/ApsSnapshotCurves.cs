@@ -164,7 +164,7 @@ internal static class ApsSnapshotCurves
             if (siblingCarried)
                 node[PredBGsKey] = null;
         }
-        else if (SameCurves(command.PredBGs, curves))
+        else if (command.PredBGs.Values is null && SameCurves(command.PredBGs, curves))
         {
             node.Remove(PredBGsKey);
         }

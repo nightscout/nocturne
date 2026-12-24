@@ -668,7 +668,7 @@ public class DeviceSetupServiceTests : IDisposable
             Id = Guid.NewGuid(), EventType = DeviceEventType.SensorStart, Timestamp = _clock.GetUtcNow().UtcDateTime.AddDays(-2),
         };
         _deviceEvents.Setup(r => r.GetLatestByEventTypesAsync(
-                It.IsAny<DeviceEventType[]>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<DeviceEventType[]>(), It.IsAny<Guid?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(latest);
 
         await _service.AddTrackerAsync(TrackerOfferKind.Sensor, "Libre 3 sensor", Owner, CancellationToken.None);
@@ -683,7 +683,7 @@ public class DeviceSetupServiceTests : IDisposable
     {
         await _service.ConfirmDeviceAsync("libre-3", null, CancellationToken.None);
         _deviceEvents.Setup(r => r.GetLatestByEventTypesAsync(
-                It.IsAny<DeviceEventType[]>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<DeviceEventType[]>(), It.IsAny<Guid?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DeviceEvent
             {
                 Id = Guid.NewGuid(), EventType = DeviceEventType.SensorStart, Timestamp = _clock.GetUtcNow().UtcDateTime.AddDays(-60),

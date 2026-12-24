@@ -124,6 +124,12 @@ public class PebbleControllerTests
         bg.GetProperty("sgv").GetString().Should().Be("113");
     }
 
+    [Theory]
+    [InlineData(150.4, "150.4")]
+    [InlineData(150, "150")]
+    public async Task Glucose_InMgdl_IsNotRounded(double mgdl, string sent) =>
+        FirstBg(await Get(NewController("mg/dl", Sgv(mgdl, 0)))).GetProperty("sgv").GetString().Should().Be(sent);
+
     [Fact]
     public async Task AReadingDatedHoursAhead_IsNotTheCurrentOne()
     {

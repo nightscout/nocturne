@@ -156,10 +156,13 @@ public class DDataService : IDDataService
         if (collections.HasFlag(DDataCollections.DbStats))
             await LoadDbStatsAsync(ddata, cancellationToken);
 
-        ddata.Treatments = OfflineMarkers.CutAtRunningModes(ddata.Treatments, t => DeepClone([t])[0]);
+        if (ddata is DDataFrame)
+            ddata.Treatments = AsLoadedByNightscout(ddata.Treatments, ddata.Sgvs);
+        ddata.Treatments = OfflineMarkers.CutAtRunningModes(ddata.Treatments, t => t.ShallowCopy());
 
-        // Process treatments to create filtered lists
-        var processedTreatments = ProcessTreatments(ddata.Treatments, false);
+        // A frame serves the treatments as they were sent beside the lists that cut one at the next. The other readers
+        // take the lengths of ddata.Treatments as delivered.
+        var processedTreatments = ProcessTreatments(ddata.Treatments, preserveOriginalTreatments: ddata is DDataFrame);
 
         // Assign the filtered treatment lists to the main ddata object
         ddata.SiteChangeTreatments = processedTreatments.SiteChangeTreatments;
@@ -185,6 +188,25 @@ public class DDataService : IDDataService
         }
 
         return ddata;
+    }
+
+    /// <summary>
+    /// Copies of <paramref name="treatments"/> with the fields Nightscout's data loader adds: <c>endmills</c> to one
+    /// that has a length (<c>processRawDataForRuntime</c>), and <c>mgdl</c> to one without a glucose
+    /// (<see cref="GlucoseCurve"/>).
+    /// </summary>
+    private static List<Treatment> AsLoadedByNightscout(List<Treatment> treatments, List<Entry> sgvs)
+    {
+        var curve = new GlucoseCurve(sgvs);
+        return [.. treatments.Select(treatment =>
+        {
+            var loaded = treatment.ShallowCopy();
+            if (treatment.DurationInMilliseconds is null ? treatment.HasSetDuration : treatment.DurationInMilliseconds > 0)
+                loaded.EndMills ??= treatment.Mills + treatment.LengthInMilliseconds;
+            if (treatment.Glucose is null)
+                loaded.Mgdl ??= curve.MgdlAt(treatment.Mills);
+            return loaded;
+        })];
     }
 
     /// <inheritdoc />
@@ -264,7 +286,7 @@ public class DDataService : IDDataService
             .ToList();
         if (preserveOriginalTreatments)
         {
-            profileTreatments = DeepClone(profileTreatments);
+            profileTreatments = ShallowCopies(profileTreatments);
         }
         ddata.ProfileTreatments = ProcessDurations(profileTreatments, true);
 
@@ -274,7 +296,7 @@ public class DDataService : IDDataService
             .ToList();
         if (preserveOriginalTreatments)
         {
-            tempBasalTreatments = DeepClone(tempBasalTreatments);
+            tempBasalTreatments = ShallowCopies(tempBasalTreatments);
         }
         ddata.TempBasalTreatments = ProcessDurations(tempBasalTreatments, false);
 
@@ -284,10 +306,6 @@ public class DDataService : IDDataService
                 !string.IsNullOrEmpty(t.EventType) && t.EventType.Contains(TreatmentTypes.TemporaryTarget)
             )
             .ToList();
-        if (preserveOriginalTreatments)
-        {
-            tempTargetTreatments = DeepClone(tempTargetTreatments);
-        }
         tempTargetTreatments = ConvertTempTargetUnits(tempTargetTreatments);
         ddata.TempTargetTreatments = ProcessDurations(tempTargetTreatments, false);
 
@@ -423,8 +441,7 @@ public class DDataService : IDDataService
     /// <inheritdoc />    /// <inheritdoc />
     public List<Treatment> ConvertTempTargetUnits(List<Treatment> treatments)
     {
-        // Deep clone to avoid modifying originals
-        var convertedTreatments = DeepClone(treatments);
+        var convertedTreatments = ShallowCopies(treatments);
 
         for (int i = 0; i < convertedTreatments.Count; i++)
         {
@@ -626,6 +643,9 @@ public class DDataService : IDDataService
 
         return merged;
     }
+
+    private static List<Treatment> ShallowCopies(IEnumerable<Treatment> treatments) =>
+        [.. treatments.Select(t => t.ShallowCopy())];
 
     /// <summary>
     /// A JSON deep clone that keeps each document's <see cref="IProcessableDocument.Id"/>, which the

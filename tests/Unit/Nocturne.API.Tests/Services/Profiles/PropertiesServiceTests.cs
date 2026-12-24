@@ -29,6 +29,7 @@ namespace Nocturne.API.Tests.Services.Profiles;
 /// </summary>
 public class PropertiesServiceTests
 {
+    private readonly Mock<IDeviceStatusExtrasRepository> _statusExtras = new();
     private readonly Mock<IDDataService> _mockDDataService;
     private readonly Mock<ILogger<PropertiesService>> _mockLogger;
     private readonly Mock<IDeviceAgeService> _mockDeviceAgeService;
@@ -83,6 +84,7 @@ public class PropertiesServiceTests
             _basalRates.Object,
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
+            _statusExtras.Object,
             TimeProvider.System,
             Options.Create(new DbSizeOptions())
         );
@@ -232,6 +234,7 @@ public class PropertiesServiceTests
             _basalRates.Object,
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
+            _statusExtras.Object,
             TimeProvider.System,
             Options.Create(budget)
         );
@@ -491,6 +494,7 @@ public class PropertiesServiceTests
             _basalRates.Object,
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
+            _statusExtras.Object,
             TimeProvider.System,
             Options.Create(new DbSizeOptions())
         );
@@ -709,6 +713,23 @@ public class PropertiesServiceTests
 
         cob.TryGetProperty("device", out _).Should().BeFalse();
         cob.GetProperty("mills").GetInt64().Should().Be(1_700_000_000_000);
+    }
+
+    [Theory]
+    [InlineData("Pump", "connect", "MM Connect")]
+    [InlineData("Pump", "cgm", "Pump")]
+    [InlineData("Loop", "connect", "Loop")]
+    public async Task ADeviceIob_NamesItsSource_AndAPumpStatusWithConnectIsMmConnect(string source, string extra, string expected)
+    {
+        var status = Guid.NewGuid();
+        _statusExtras
+            .Setup(r => r.GetByCorrelationIdsAsync(It.Is<IEnumerable<Guid>>(ids => ids.SequenceEqual(new[] { status })), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new DeviceStatusExtras { CorrelationId = status, Extras = new() { [extra] = "{}" } }]);
+        var reported = new IobResult { Iob = 1.5, ReportedByDevice = true, Source = source, DeviceCorrelationId = status };
+
+        var iob = await PropertyReadingAsync("iob", reported, new CobResult(), new DData());
+
+        iob.GetProperty("source").GetString().Should().Be(expected);
     }
 
     [Fact]
@@ -998,6 +1019,7 @@ public class PropertiesServiceTests
             _basalRates.Object,
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
+            _statusExtras.Object,
             TimeProvider.System,
             Options.Create(new DbSizeOptions())
         );
@@ -1124,6 +1146,48 @@ public class PropertiesServiceTests
         Assert.False(change.GetProperty("found").GetBoolean());
         Assert.False(change.TryGetProperty("level", out _));
         Assert.False(change.TryGetProperty("display", out _));
+    }
+
+    [Fact]
+    public async Task ASensorStartALaterChangeReplaced_KeepsItsAgeBesideNotFound()
+    {
+        _mockDeviceAgeService
+            .Setup(x => x.GetSensorAgeAsync(It.IsAny<DeviceAgePreferences>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SensorAgeInfo
+            {
+                SensorStart = new DeviceAgeInfo { Found = false, Age = 120, Days = 5, Hours = 0, MinFractions = 7, TreatmentDate = 1000, Notes = "left arm", Display = "5d0h" },
+                SensorChange = new DeviceAgeInfo { Found = true, Age = 20, Hours = 20, TreatmentDate = 2000, Display = "20h" },
+                Min = "Sensor Change",
+            });
+
+        var start = (await GetAllAsJsonAsync(CreateTestDData())).GetProperty("sage").GetProperty("Sensor Start");
+
+        start.GetProperty("found").GetBoolean().Should().BeFalse();
+        start.GetProperty("treatmentDate").GetInt64().Should().Be(1000);
+        start.GetProperty("age").GetInt32().Should().Be(120);
+        start.GetProperty("days").GetInt32().Should().Be(5);
+        start.GetProperty("hours").GetInt32().Should().Be(0);
+        start.GetProperty("minFractions").GetInt32().Should().Be(7);
+        start.GetProperty("notes").GetString().Should().Be("left arm");
+        start.GetProperty("display").GetString().Should().Be("5d0h");
+        start.GetProperty("displayLong").GetString().Should().Be("5 days 0 hours");
+        start.TryGetProperty("level", out _).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(null, "-", "&#45;")]
+    [InlineData("CGM ERROR", "-", "&#45;")]
+    [InlineData("NONE", "⇼", "&#8700;")]
+    public async Task ADirection_IsSentAsUploaded_AndOneNightscoutDoesNotKnowIsADash(string? sent, string label, string entity)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        var direction = (await GetAllAsJsonAsync(new DData { Sgvs = [new() { Type = "sgv", Mills = now, Mgdl = 120, Direction = sent }] }))
+            .GetProperty("direction");
+
+        direction.GetProperty("label").GetString().Should().Be(label);
+        direction.GetProperty("entity").GetString().Should().Be(entity);
+        (direction.TryGetProperty("value", out var value) ? value.GetString() : null).Should().Be(sent);
     }
 
     [Fact]
@@ -1341,6 +1405,7 @@ public class PropertiesServiceTests
             _basalRates.Object,
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             openAps.Object,
+            _statusExtras.Object,
             TimeProvider.System,
             Options.Create(new DbSizeOptions())
         );
@@ -1442,6 +1507,7 @@ public class PropertiesServiceTests
             _basalRates.Object,
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
+            _statusExtras.Object,
             new FakeTimeProvider(now),
             Options.Create(new DbSizeOptions())
         );
@@ -2090,6 +2156,7 @@ public class PropertiesServiceTests
                 NullLogger<BasalRateResolver>.Instance),
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
+            _statusExtras.Object,
             new FakeTimeProvider(now),
             Options.Create(new DbSizeOptions()));
         _mockDDataService

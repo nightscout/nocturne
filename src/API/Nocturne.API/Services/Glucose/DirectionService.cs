@@ -32,6 +32,9 @@ public static class DirectionService
     private const long BucketHalfWidthMills = BucketWidthMills / 2;
     private const double ErrorCodeCeiling = 39;
 
+    /// <summary>What <c>direction.js</c> shows for a reading without a direction, or with one it does not know.</summary>
+    private const string UnknownDirectionChar = "-";
+
     /// <summary>
     /// Direction to character mapping - exact legacy mapping from direction.js
     /// </summary>
@@ -61,9 +64,9 @@ public static class DirectionService
         if (entry == null)
             return result;
 
-        var direction = DirectionExtensions.Parse(entry.Direction);
+        var known = DirectionExtensions.TryParse(entry.Direction, out var direction);
         result.Value = direction;
-        result.Label = DirectionToChar(direction);
+        result.Label = known ? DirectionToChar(direction) : UnknownDirectionChar;
         result.Entity = CharToEntity(result.Label);
 
         return result;
@@ -205,7 +208,7 @@ public static class DirectionService
     /// </summary>
     public static string DirectionToChar(Direction direction)
     {
-        return DirectionCharMap.TryGetValue(direction, out var character) ? character : "-";
+        return DirectionCharMap.TryGetValue(direction, out var character) ? character : UnknownDirectionChar;
     }
 
     /// <summary>

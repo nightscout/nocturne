@@ -121,9 +121,10 @@ public sealed class ConsumableTrackerWriter(
         var eventTypes = ConsumableTrackerSpecs.TriggerEventTypes(spec).ToArray();
         if (eventTypes.Length == 0)
             return null;
-        var latest = await deviceEvents.GetLatestByEventTypesAsync(eventTypes, patientDeviceId: null, ct);
-        return latest is not null
-            && !LegacyFallbackRules.IsStale(spec, latest.Timestamp, timeProvider.GetUtcNow().UtcDateTime)
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var latest = await deviceEvents.GetLatestByEventTypesAsync(
+            eventTypes, patientDeviceId: null, DeviceClockSkew.LatestCredible(now), ct);
+        return latest is not null && !LegacyFallbackRules.IsStale(spec, latest.Timestamp, now)
             ? latest
             : null;
     }

@@ -335,6 +335,19 @@ public class DeviceStatusPropertiesTests
     }
 
     [Fact]
+    public void OpenAps_WithPredBgsSentAsAnArray_ServesThemAsValues()
+    {
+        var status = OpenApsStatus(Now.AddMinutes(-4), received: null);
+        status.OpenAps!.Suggested!.PredBGs = new OpenApsPredBGs { Values = [130, 131, 132] };
+
+        var openAps = Build(false, status).OpenAps;
+
+        openAps["lastPredBGs"]!["values"]!.AsArray().Select(v => v!.GetValue<double>()).Should().Equal(130, 131, 132);
+        openAps["lastPredBGs"]!["moment"]!.GetValue<string>().Should().Be(Iso(Now.AddMinutes(-4)));
+        openAps["lastSuggested"]!["predBGs"]!.AsArray().Should().HaveCount(3);
+    }
+
+    [Fact]
     public void OpenAps_WithOnlyASuggestion_IsLooping()
     {
         var openAps = Build(false, OpenApsStatus(Now.AddMinutes(-4), received: null)).OpenAps;

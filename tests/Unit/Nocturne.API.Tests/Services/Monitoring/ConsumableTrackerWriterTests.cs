@@ -25,6 +25,7 @@ public class ConsumableTrackerWriterTests
     private readonly Mock<IDeviceEventRepository> _deviceEvents = new();
     private readonly List<TrackerInstance> _running = [];
     private readonly ConsumableTrackerWriter _writer;
+    private DeviceEvent? _ahead;
     private readonly DeviceEvent _latest = new()
     {
         Id = Guid.NewGuid(),
@@ -54,8 +55,9 @@ public class ConsumableTrackerWriterTests
             .Returns((Guid _, Func<ITrackerRepository, CancellationToken, Task<TrackerSuccessionResult>> work,
                 Func<TrackerSuccessionResult, bool> _, CancellationToken ct) => work(_tx.Object, ct));
         _deviceEvents.Setup(r => r.GetLatestByEventTypesAsync(
-                It.IsAny<DeviceEventType[]>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(_latest);
+                It.IsAny<DeviceEventType[]>(), It.IsAny<Guid?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DeviceEventType[] _, Guid? _, DateTime? asOf, CancellationToken _) =>
+                _ahead is not null && (asOf is null || _ahead.Timestamp <= asOf) ? _ahead : _latest);
         _writer = new ConsumableTrackerWriter(
             _deviceEvents.Object, Mock.Of<ITrackerAlertRuleSyncService>(), Rearms.Unannounced(),
             Mock.Of<IDeviceEventReactor>(), Mock.Of<ISignalRBroadcastService>(), new FakeTimeProvider(Now),
@@ -75,6 +77,18 @@ public class ConsumableTrackerWriterTests
         var created = await CreateAsync();
 
         created.Run.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(180, false)]
+    [InlineData(4, true)]
+    public async Task An_event_dated_ahead_starts_the_run_only_within_the_clock_skew(int minutesAhead, bool starts)
+    {
+        _ahead = new DeviceEvent { Id = Guid.NewGuid(), EventType = DeviceEventType.SiteChange, Timestamp = Now.AddMinutes(minutesAhead) };
+
+        var created = await CreateAsync();
+
+        created.Run!.StartTreatmentId.Should().Be((starts ? _ahead : _latest).Id.ToString());
     }
 
     [Fact]

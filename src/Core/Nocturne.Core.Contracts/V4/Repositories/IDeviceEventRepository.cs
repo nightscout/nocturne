@@ -208,17 +208,11 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
     /// <see cref="DeviceEventType"/> values, and linked to the registered patient device
     /// <paramref name="patientDeviceId"/> when it is given. Of a duplicate group only its survivor is read.
     /// </summary>
+    /// <param name="eventTypes">The event types to match.</param>
+    /// <param name="patientDeviceId">The registered patient device; null for any or none.</param>
+    /// <param name="asOf">The latest date an event may carry; null for no bound, which also finds one dated ahead of now.</param>
+    /// <param name="ct">Cancels the read.</param>
     /// <returns>The most recent matching event, or <c>null</c> if none exists.</returns>
-    Task<DeviceEvent?> GetLatestByEventTypesAsync(
-        DeviceEventType[] eventTypes,
-        Guid? patientDeviceId = null,
-        CancellationToken ct = default
-    );
-
-    /// <summary>
-    /// As <see cref="GetLatestByEventTypesAsync(DeviceEventType[], Guid?, CancellationToken)"/>, of the events
-    /// dated at or before <paramref name="asOf"/>.
-    /// </summary>
     Task<DeviceEvent?> GetLatestByEventTypesAsync(
         DeviceEventType[] eventTypes,
         Guid? patientDeviceId,
@@ -229,7 +223,7 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
     /// <summary>
     /// The number of <see cref="DeviceEvent"/> records of any of <paramref name="eventTypes"/> dated at or
     /// after <paramref name="since"/>, counted as
-    /// <see cref="GetLatestByEventTypesAsync(DeviceEventType[], Guid?, CancellationToken)"/> reads them.
+    /// <see cref="GetLatestByEventTypesAsync"/> reads them.
     /// </summary>
     Task<int> CountByEventTypesSinceAsync(
         DeviceEventType[] eventTypes,

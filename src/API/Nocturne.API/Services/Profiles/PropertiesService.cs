@@ -16,6 +16,8 @@ using Nocturne.Core.Models.Battery;
 using Nocturne.Core.Models.V4;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.BolusWizard;
+using Nocturne.API.Services.Legacy;
+using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Profiles;
@@ -40,6 +42,7 @@ public class PropertiesService : IPropertiesService
     private readonly IBasalRateResolver _basalRates;
     private readonly IBolusWizardPreviewReader _bolusWizardPreview;
     private readonly IOpenApsService _openAps;
+    private readonly IDeviceStatusExtrasRepository _statusExtras;
     private readonly TimeProvider _time;
     private readonly DbSizeOptions _dbSize;
 
@@ -72,6 +75,7 @@ public class PropertiesService : IPropertiesService
         IBasalRateResolver basalRates,
         IBolusWizardPreviewReader bolusWizardPreview,
         IOpenApsService openAps,
+        IDeviceStatusExtrasRepository statusExtras,
         TimeProvider time,
         IOptions<DbSizeOptions> dbSize
     )
@@ -88,6 +92,7 @@ public class PropertiesService : IPropertiesService
         _basalRates = basalRates;
         _bolusWizardPreview = bolusWizardPreview;
         _openAps = openAps;
+        _statusExtras = statusExtras;
         _time = time;
         _dbSize = dbSize.Value;
     }
@@ -239,7 +244,7 @@ public class PropertiesService : IPropertiesService
             {
                 // NIGHTSCOUT-COMPAT: an unknown IOB is left out; see <see cref="IobResult.Iob"/>.
                 if (iobCob.Iob.Iob is not null)
-                    SetIobProperties(properties, iobCob.Iob, ddata, now);
+                    SetIobProperties(properties, iobCob.Iob, await IobSourceAsync(iobCob.Iob, cancellationToken), ddata, now);
                 if (iobCob.Cob is { ReportedByDevice: true } deviceCob)
                     SetCobProperties(
                         properties, deviceCob, null, ddata, now,
@@ -422,13 +427,15 @@ public class PropertiesService : IPropertiesService
         // Use the DirectionService for exact legacy direction calculation
         var directionInfo = DirectionService.GetDirectionInfo(currentEntry);
 
-        properties["direction"] = new Dictionary<string, object?>
+        var direction = new Dictionary<string, object?>
         {
             ["display"] = null,
-            ["value"] = currentEntry.Direction ?? "NONE",
             ["label"] = directionInfo.Label,
             ["entity"] = directionInfo.Entity,
         };
+        if (!string.IsNullOrEmpty(currentEntry.Direction))
+            direction["value"] = currentEntry.Direction;
+        properties["direction"] = direction;
     }
 
     private async Task<IobCobReading?> ReadIobCobAsync(long now)
@@ -445,11 +452,24 @@ public class PropertiesService : IPropertiesService
     }
 
     /// <summary>
+    /// The <c>source</c> of <paramref name="iob"/>. Nightscout names a pump's IOB <c>MM Connect</c> when its status has
+    /// a <c>connect</c> object, which is stored apart from the pump snapshot.
+    /// </summary>
+    private async Task<string> IobSourceAsync(IobResult iob, CancellationToken ct)
+    {
+        if (iob is { ReportedByDevice: true, Source: DeviceReading.PumpName, DeviceCorrelationId: { } status }
+            && (await _statusExtras.GetByCorrelationIdsAsync([status], ct)).Any(e => e.Extras?.ContainsKey("connect") == true))
+            return "MM Connect";
+
+        return iob.Source ?? "Care Portal";
+    }
+
+    /// <summary>
     /// Set IOB (Insulin on Board) properties. Emitted even with no insulin on board: legacy
     /// clients treat a missing <c>iob</c> as "server doesn't support it" rather than "zero".
     /// </summary>
     private static void SetIobProperties(
-        Dictionary<string, object> properties, IobResult iobResult, DData ddata, long now)
+        Dictionary<string, object> properties, IobResult iobResult, string source, DData ddata, long now)
     {
         var lastBolus = iobResult.LastBolus;
 
@@ -461,7 +481,7 @@ public class PropertiesService : IPropertiesService
             ["display"] = iobResult.Display,
             ["displayLine"] = iobResult.DisplayLine,
             ["timestamp"] = now,
-            ["source"] = iobResult.Source ?? "Care Portal",
+            ["source"] = source,
             // Nightscout's iob.js gives NaN, sent as null, where the activity is unknown.
             ["activity"] = iobResult.ReportedByDevice ? iobResult.DeviceActivity : iobResult.Activity,
             ["lastBolus"] = lastBolus is null
@@ -580,8 +600,7 @@ public class PropertiesService : IPropertiesService
 
     /// <summary>
     /// The legacy treatment behind <paramref name="record"/>, carrying the <c>mgdl</c> Nightscout's
-    /// data loader gives a treatment without a glucose: the mean of the readings either side of it,
-    /// or 180 with none.
+    /// data loader gives a treatment without a glucose (<see cref="GlucoseCurve"/>).
     /// </summary>
     private static JsonObject? ChartedTreatment(
         DData ddata, IV4Record record, Func<Treatment, bool> sameRecord)
@@ -595,13 +614,7 @@ public class PropertiesService : IPropertiesService
 
         var node = JsonSerializer.SerializeToNode(treatment, ChartedTreatmentJson)!.AsObject();
         if (treatment.Glucose is null)
-        {
-            var readings = ddata.Sgvs.Where(e => e.GlucoseMgdl() > 39).ToList();
-            var before = readings.Where(e => e.Mills <= treatment.Mills).MaxBy(e => e.Mills)?.GlucoseMgdl();
-            var after = readings.Where(e => e.Mills >= treatment.Mills).MinBy(e => e.Mills)?.GlucoseMgdl();
-            var mgdl = before is { } b && after is { } a ? (b + a) / 2 : before ?? after ?? 0;
-            node["mgdl"] = mgdl > 0 ? Math.Floor(mgdl + 0.5) : 180;
-        }
+            node["mgdl"] = new GlucoseCurve(ddata.Sgvs).MgdlAt(treatment.Mills);
 
         return node;
     }
@@ -816,7 +829,7 @@ public class PropertiesService : IPropertiesService
             };
         }
 
-        var result = FoundAgeFields(age);
+        var result = AgeFields(age);
         result["checkForAlert"] = false;
         result["level"] = age.Level;
         result["display"] = age.Display;
@@ -827,13 +840,14 @@ public class PropertiesService : IPropertiesService
 
     /// <summary>
     /// Projects one sage entry. Nightscout sets <c>level</c> and <c>notification</c> only on the
-    /// entry named by <c>min</c>, and gives an entry with nothing found no other field but the <c>display</c> of the
-    /// one named by <c>min</c>.
+    /// entry named by <c>min</c>, and gives an entry with no event no other field but the <c>display</c> of the
+    /// one named by <c>min</c>. A start that a later change replaced is not <c>found</c>, and keeps its age fields.
     /// </summary>
     private static Dictionary<string, object?> ToSensorDictionary(DeviceAgeInfo age, bool isMin)
     {
-        var result = age.Found ? FoundAgeFields(age) : new Dictionary<string, object?> { ["found"] = false };
-        if (age.Found)
+        var dated = age.TreatmentDate is not null;
+        var result = dated ? AgeFields(age) : new Dictionary<string, object?> { ["found"] = false };
+        if (dated)
         {
             result["display"] = age.Display;
             result["displayLong"] = age.Age >= 24
@@ -856,11 +870,11 @@ public class PropertiesService : IPropertiesService
         return result;
     }
 
-    private static Dictionary<string, object?> FoundAgeFields(DeviceAgeInfo age)
+    private static Dictionary<string, object?> AgeFields(DeviceAgeInfo age)
     {
         var fields = new Dictionary<string, object?>
         {
-            ["found"] = true,
+            ["found"] = age.Found,
             ["treatmentDate"] = age.TreatmentDate,
             ["age"] = age.Age,
             ["days"] = age.Days,

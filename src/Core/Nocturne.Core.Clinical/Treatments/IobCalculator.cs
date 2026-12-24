@@ -544,6 +544,7 @@ public class IobCalculator(
             ReportedByDevice = true,
             DeviceAlgorithm = reading.Algorithm,
             DeviceHoldsUntil = reading.IobHoldsUntil,
+            DeviceCorrelationId = reading.CorrelationId,
         };
     }
 

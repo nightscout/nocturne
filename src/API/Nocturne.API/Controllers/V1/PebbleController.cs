@@ -307,7 +307,7 @@ public class PebbleController : ControllerBase
         {
             return LegacyMmol.FormatMgdl(mgdl);
         }
-        return mgdl.ToString("F0", CultureInfo.InvariantCulture);
+        return mgdl.ToString(CultureInfo.InvariantCulture);
     }
 }
 

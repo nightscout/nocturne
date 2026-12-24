@@ -3793,6 +3793,20 @@ public class DeviceStatusDecomposerTests : IDisposable
     }
 
     [Fact]
+    public async Task PredBgsSentAsAnArray_AreStoredAndServedAsSent()
+    {
+        using var body = JsonDocument.Parse("""
+            {"device":"openaps://rig","created_at":"2023-11-14T12:00:00Z","openaps":{"suggested":{"bg":130,"timestamp":"2023-11-14T12:00:00Z","predBGs":[130,131,null,132]}}}
+            """);
+        var uploaded = (DeviceStatus)NightscoutUploadBody.ReadObject(body.RootElement, typeof(DeviceStatus))!;
+
+        var (_, projected) = await DecomposeAndProject(uploaded);
+
+        JsonSerializer.SerializeToElement(projected.OpenAps!.Suggested, CanonicalJson)
+            .GetProperty("predBGs").GetRawText().Should().Be("[130,131,null,132]");
+    }
+
+    [Fact]
     public async Task DecomposeAsync_OpenApsResentEnacted_KeepsTheOlderCommandsOwnCurves()
     {
         // The re-sent enacted command is the previous cycle's, so its curves differ from the

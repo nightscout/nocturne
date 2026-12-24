@@ -192,6 +192,77 @@ public class DDataServiceTests
         Assert.Equal([now - 600_000, now - 60_000], frame.Activity.Select(a => a.Mills));
     }
 
+    private void Treatments(params Treatment[] treatments) =>
+        _mockTreatmentService
+            .Setup(x => x.GetTreatmentsAsync(It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(treatments);
+
+    [Fact]
+    public async Task GetDDataFrameAsync_ServesAnOverlappedTempBasalWholeInTreatmentsAndCutInTempBasalTreatments()
+    {
+        var at = DateTimeOffset.UtcNow.AddHours(-5).ToUnixTimeMilliseconds();
+        var first = new Treatment { Id = "first", EventType = "Temp Basal", Mills = at - 100 * Minute, Duration = 60, Absolute = 1 };
+        Treatments(new Treatment { Id = "second", EventType = "Temp Basal", Mills = at - 90 * Minute, Duration = 30, Absolute = 2 }, first);
+
+        var frame = await _ddataService.GetDDataFrameAsync(at, CancellationToken.None);
+
+        var sent = frame.Treatments.Single(t => t.Id == "first");
+        var delivered = frame.TempBasalTreatments.Single(t => t.Id == "first");
+        Assert.Equal(60, sent.Duration);
+        Assert.Equal(10, delivered.Duration);
+        Assert.Equal([at - 40 * Minute, at - 40 * Minute], [sent.EndMills, delivered.EndMills]);
+        Assert.Equal(60, first.Duration);
+        Assert.Null(first.EndMills);
+    }
+
+    [Fact]
+    public async Task GetDDataFrameAsync_GivesEndmillsToATreatmentWithALength()
+    {
+        var at = DateTimeOffset.UtcNow.AddHours(-5).ToUnixTimeMilliseconds();
+        Treatments(
+            new Treatment { Id = "minutes", EventType = "Exercise", Mills = at - 9 * Minute, Duration = 5 },
+            new Treatment { Id = "exact", EventType = "Exercise", Mills = at - 8 * Minute, Duration = 1, DurationInMilliseconds = 90_000 },
+            new Treatment { Id = "sent-zero", EventType = "Exercise", Mills = at - 7 * Minute, Duration = 0 },
+            new Treatment { Id = "exact-zero", EventType = "Exercise", Mills = at - 6 * Minute, Duration = 1, DurationInMilliseconds = 0 },
+            new Treatment { Id = "none", EventType = "Note", Mills = at - 5 * Minute });
+
+        var frame = await _ddataService.GetDDataFrameAsync(at, CancellationToken.None);
+
+        Assert.Equal(
+            [at - 4 * Minute, at - 8 * Minute + 90_000, at - 7 * Minute, null, null],
+            frame.Treatments.Select(t => t.EndMills));
+    }
+
+    [Fact]
+    public async Task GetDDataFrameAsync_GivesATreatmentWithoutAGlucoseTheGlucoseAtItsTime()
+    {
+        var at = DateTimeOffset.UtcNow.AddHours(-5).ToUnixTimeMilliseconds();
+        (long Ago, double Mgdl)[] readings = [(30, 100), (28, 30), (20, 111), (10, 150)];
+        _mockEntryService
+            .Setup(x => x.QueryEntriesAsync(It.Is<EntryQuery>(q => q.Type == "sgv"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(readings.Select(r => new Entry { Type = "sgv", Mills = at - r.Ago * Minute, Mgdl = r.Mgdl }).Reverse().ToList());
+        Treatment Bolus(long ago, double? glucose = null) => new()
+        {
+            Id = $"bolus-{ago}", EventType = "Correction Bolus", Mills = at - ago * Minute, Insulin = 1, Glucose = glucose,
+        };
+        Treatments(Bolus(5), Bolus(10), Bolus(15), Bolus(17, glucose: 90), Bolus(25), Bolus(40));
+
+        var frame = await _ddataService.GetDDataFrameAsync(at, CancellationToken.None);
+
+        Assert.Equal([100, 106, null, 131, 150, 150], frame.Treatments.Select(t => t.Mgdl));
+    }
+
+    [Fact]
+    public async Task GetDDataFrameAsync_WithNoReadings_PlacesATreatmentAt180()
+    {
+        var at = DateTimeOffset.UtcNow.AddHours(-5).ToUnixTimeMilliseconds();
+        Treatments(new Treatment { Id = "bolus", EventType = "Correction Bolus", Mills = at - Minute, Insulin = 1 });
+
+        var frame = await _ddataService.GetDDataFrameAsync(at, CancellationToken.None);
+
+        Assert.Equal(180, Assert.Single(frame.Treatments).Mgdl);
+    }
+
     [Fact]
     public async Task GetDDataFrameAsync_AnOlderTimestampPagesFromIt()
     {

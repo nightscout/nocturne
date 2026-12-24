@@ -463,6 +463,7 @@ public class OpenApsSuggested
     public double? Rate { get; set; }
 
     [JsonPropertyName("predBGs")]
+    [JsonConverter(typeof(OpenApsPredBGsConverter))]
     public OpenApsPredBGs? PredBGs { get; set; }
 
     [JsonPropertyName("COB")]
@@ -552,6 +553,10 @@ public class OpenApsPredBGs
     [JsonPropertyName("UAM")]
     public List<double?>? UAM { get; set; }
 
+    /// <summary>The one curve of an old OpenAPS, which sent <c>predBGs</c> as a plain array. No other curve is set beside it.</summary>
+    [JsonIgnore]
+    public List<double?>? Values { get; set; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
@@ -581,6 +586,23 @@ public class OpenApsIobData
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+}
+
+/// <summary>Reads and writes <c>predBGs</c> as the object of curves, or as the array of <see cref="OpenApsPredBGs.Values"/>.</summary>
+public class OpenApsPredBGsConverter : JsonConverter<OpenApsPredBGs?>
+{
+    public override OpenApsPredBGs? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        reader.TokenType == JsonTokenType.StartArray
+            ? new OpenApsPredBGs { Values = JsonSerializer.Deserialize<List<double?>>(ref reader, options) }
+            : JsonSerializer.Deserialize<OpenApsPredBGs>(ref reader, options);
+
+    public override void Write(Utf8JsonWriter writer, OpenApsPredBGs? value, JsonSerializerOptions options)
+    {
+        if (value?.Values is { } values)
+            JsonSerializer.Serialize(writer, values, options);
+        else
+            JsonSerializer.Serialize(writer, value, options);
+    }
 }
 
 /// <summary>

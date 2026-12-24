@@ -313,6 +313,7 @@ public class PropertiesDDataLoadingTests
             ScheduledBasal(),
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
+            Mock.Of<IDeviceStatusExtrasRepository>(),
             _time,
             Options.Create(new DbSizeOptions()));
 

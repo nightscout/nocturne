@@ -94,9 +94,10 @@ public class LegacyFallbackServiceTests
                 nameof(RunUnderDefinitionLockAsync), invocation, invocation.Arguments[1]!, invocation.Arguments[3]!)));
 
         _deviceEvents.Setup(r => r.GetLatestByEventTypesAsync(
-                It.IsAny<DeviceEventType[]>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DeviceEventType[] types, Guid? _, CancellationToken _) => types
+                It.IsAny<DeviceEventType[]>(), It.IsAny<Guid?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DeviceEventType[] types, Guid? _, DateTime? asOf, CancellationToken _) => types
                 .SelectMany(t => _events.GetValueOrDefault(t) ?? [])
+                .Where(e => asOf is null || e.Timestamp <= asOf)
                 .MaxBy(e => e.Timestamp));
         _deviceEvents.Setup(r => r.CountByEventTypesSinceAsync(
                 It.IsAny<DeviceEventType[]>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
@@ -160,6 +161,16 @@ public class LegacyFallbackServiceTests
         site.Kind.Should().Be(LegacyConsumableKind.Site);
         site.LatestEvent.Id.Should().Be(change.Id);
         site.Spec.Should().BeEquivalentTo(ConsumableTrackerSpecs.Generic(LegacyConsumableKind.Site));
+    }
+
+    [Fact]
+    public async Task AnEventDatedAhead_IsNotTheOneTheFallbackStartsAt()
+    {
+        var site = Event(DeviceEventType.SiteChange, Now.AddHours(-20));
+        Event(DeviceEventType.SiteChange, Now.AddHours(3));
+
+        (await _service.GetAsync(readDeviceAges: true)).Fallbacks.Should().ContainSingle()
+            .Which.LatestEvent.Id.Should().Be(site.Id);
     }
 
     [Fact]
