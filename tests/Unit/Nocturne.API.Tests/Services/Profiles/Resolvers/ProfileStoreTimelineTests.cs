@@ -72,6 +72,8 @@ public class ProfileStoreTimelineTests
         timeline.DefaultAt(T0 - 4 * Hour).Should().Be("Default");
         timeline.DefaultAt(T0 - Hour).Should().Be("Loop Profile");
         timeline.ChangesWithin(T0 - 24 * Hour, T0).Should().Equal(T0 - 2 * Hour);
+        timeline.ChangesWithin(T0 - 24 * Hour, T0 - 2 * Hour).Should().BeEmpty("a range ends before its end");
+        timeline.ChangesWithin(T0 - 2 * Hour, T0).Should().BeEmpty("it starts in the document that starts there");
     }
 
     [Fact]
