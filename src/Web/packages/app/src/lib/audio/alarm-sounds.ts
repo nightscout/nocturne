@@ -643,6 +643,9 @@ async function playTone(
  * {@link stopAlarmSound} stops every playback; {@link AlarmPlayback.stop} stops only its own.
  * {@link TrackedAlarm} states when an alarm whose playback was replaced or stopped comes back.
  *
+ * A sound whose volume rises plays on through the rise, and then at its maximum volume for as long as
+ * it plays without one.
+ *
  * A null `soundId` plays the urgency's default sound. So does a sound that cannot be found, such as
  * a custom sound deleted or stored in another browser, in the same playback, so the alarm still
  * sounds and vibrates.
@@ -708,6 +711,16 @@ export class AlarmSoundNotFoundError extends Error {
   }
 }
 
+/** The volumes from 0 to 1, and how long the volume rises: 0 when it is at its maximum from the start. */
+function volumesOf(options: AlarmSoundOptions) {
+  const baseVolume = (options.volume ?? 80) / 100;
+  const startVolume = (options.startVolume ?? 20) / 100;
+  const riseMs = (options.ascendDurationSeconds ?? 30) * 1000;
+  return options.ascending && startVolume < baseVolume && riseMs > 0
+    ? { baseVolume, startVolume, riseMs }
+    : { baseVolume, startVolume: baseVolume, riseMs: 0 };
+}
+
 async function playBuiltIn(
   soundId: BuiltInSoundId,
   options: AlarmSoundOptions,
@@ -735,17 +748,12 @@ async function playBuiltIn(
     currentGainNode = gainNode;
     gainNode.connect(ctx.destination);
 
-    const baseVolume = (options.volume ?? 80) / 100;
-    const startVolume = options.ascending ? (options.startVolume ?? 20) / 100 : baseVolume;
-    const ascendDuration = (options.ascendDurationSeconds ?? 30) * 1000;
+    const { baseVolume, startVolume, riseMs } = volumesOf(options);
 
     gainNode.gain.setValueAtTime(startVolume * 0.3, ctx.currentTime); // Scale down to prevent clipping
 
-    if (options.ascending) {
-      gainNode.gain.linearRampToValueAtTime(
-        baseVolume * 0.3,
-        ctx.currentTime + ascendDuration / 1000
-      );
+    if (riseMs > 0) {
+      gainNode.gain.linearRampToValueAtTime(baseVolume * 0.3, ctx.currentTime + riseMs / 1000);
     }
 
     // Calculate natural duration of one loop
@@ -756,7 +764,7 @@ async function playBuiltIn(
     loopDuration += definition.repeatDelay;
 
     // Determine number of loops
-    let totalLoops = definition.loops;
+    let totalLoops = definition.loops + Math.ceil(riseMs / loopDuration);
     if (options.minDurationSeconds) {
       const minDurationMs = options.minDurationSeconds * 1000;
       const requiredLoops = Math.ceil(minDurationMs / loopDuration);
@@ -1279,6 +1287,7 @@ async function playCustom(
 
   let audio: HTMLAudioElement | undefined;
   let checkStop: ReturnType<typeof setInterval> | undefined;
+  let rise: ReturnType<typeof setInterval> | undefined;
   try {
     const begun = beginPlayback(playback, options, repeatVibration, {
       ...customSoundNotice(),
@@ -1291,29 +1300,10 @@ async function playCustom(
     audio = element;
     currentAudioElement = element;
 
-    const baseVolume = (options.volume ?? 80) / 100;
-    const startVolume = options.ascending ? (options.startVolume ?? 20) / 100 : baseVolume;
+    const { baseVolume, startVolume, riseMs } = volumesOf(options);
+    const minDurationMs = (options.minDurationSeconds ?? 0) * 1000;
 
     element.volume = startVolume;
-
-    // Handle ascending volume
-    if (options.ascending) {
-      const ascendDuration = (options.ascendDurationSeconds ?? 30) * 1000;
-      const volumeStep = (baseVolume - startVolume) / (ascendDuration / 100);
-
-      const volumeInterval = setInterval(() => {
-        if (ended() || !currentAudioElement) {
-          clearInterval(volumeInterval);
-          return;
-        }
-
-        if (element.volume < baseVolume) {
-          element.volume = Math.min(baseVolume, element.volume + volumeStep);
-        } else {
-          clearInterval(volumeInterval);
-        }
-      }, 100);
-    }
 
     // Play the audio
     try {
@@ -1323,9 +1313,25 @@ async function playCustom(
       throw err;
     }
 
+    const startedAt = performance.now();
+    if (riseMs > 0) {
+      rise = setInterval(() => {
+        const risen = Math.min(1, (performance.now() - startedAt) / riseMs);
+        element.volume = startVolume + (baseVolume - startVolume) * risen;
+        if (risen === 1) clearInterval(rise);
+      }, 100);
+    }
+
     // Wait for it to finish or be stopped
+    let plays = 0;
     await new Promise<void>((resolve) => {
-      element.onended = () => resolve();
+      element.onended = () => {
+        const elapsed = performance.now() - startedAt;
+        const onePlay = elapsed / ++plays;
+        const lastsLongEnough = elapsed >= Math.max(riseMs > 0 ? riseMs + onePlay : 0, minDurationMs);
+        if (lastsLongEnough || ended()) resolve();
+        else element.play().catch(() => resolve());
+      };
       element.onerror = () => resolve();
 
       // Check periodically if stop was requested
@@ -1338,6 +1344,8 @@ async function playCustom(
     });
   } finally {
     clearInterval(checkStop);
+    clearInterval(rise);
+    if (audio) audio.onended = audio.onerror = null;
     if (audio && currentAudioElement === audio) {
       audio.pause();
       audio.src = "";
