@@ -86,7 +86,6 @@ public class NotificationsControllerServedActionsTests
     private static List<InAppNotificationDto> Listed(ActionResult<List<InAppNotificationDto>> result) =>
         (List<InAppNotificationDto>)result.Result.Should().BeOfType<OkObjectResult>().Subject.Value!;
 
-
     [Theory]
     [MemberData(nameof(Credentials))]
     public async Task EveryServedActionTheServerRunsSucceeds(string[] scopes)

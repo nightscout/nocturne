@@ -807,7 +807,7 @@ internal sealed class SampleDataSeeder
                 Subtitle = NotificationLabel.AlertResolvedAfterSubtitle.ToWireString(),
                 Metadata = new Dictionary<string, object>
                 {
-                    [NotificationParameters.ResolvedAfterMinutes] = (int)(episode.EndUtc - episode.StartUtc).TotalMinutes,
+                    [NotificationParameters.ResolvedAfterMinutes] = (int)Math.Round((episode.EndUtc - episode.StartUtc).TotalMinutes),
                 },
                 CreatedAt = episode.NotifiedAtUtc!.Value,
                 ReadAt = episode.AcknowledgedAtUtc,

@@ -53,17 +53,26 @@ describe("runNotificationAction", () => {
     expect(api.notifications.executeAction).toHaveBeenCalledWith("n1", actionId);
   });
 
-  it("archives an external notification after its link opened, and opens no other page", async () => {
-    const page = await runNotificationAction(api, external, navigate, { rendersLinks: true });
-
-    expect(page).toBeNull();
+  it("archives an external notification, then opens its link", async () => {
+    expect(await runNotificationAction(api, external, navigate)).toBe("https://app.example.com/plan");
     expect(api.notifications.dismissNotification).toHaveBeenCalledWith("n1");
     expect(api.notifications.executeAction).not.toHaveBeenCalled();
   });
 
-  it("opens the link for a button that is not a link itself, as on a browser notification", async () => {
-    expect(await runNotificationAction(api, external, navigate)).toBe("https://app.example.com/plan");
-    expect(api.notifications.dismissNotification).toHaveBeenCalledWith("n1");
+  it("answers with the page only once the request is through, since opening it closes the popup", async () => {
+    let settle!: () => void;
+    api.notifications.markAsRead.mockReturnValueOnce(new Promise<void>((resolve) => (settle = resolve)));
+    let page: string | null | undefined;
+    const run = runNotificationAction(api, notification(InAppNotificationType.SystemInstanceKeyChanged), {
+      actionId: NotificationActionId.OpenAlerts,
+      destination: NotificationDestination.Alerts,
+    }).then((opened) => (page = opened));
+
+    await Promise.resolve();
+    expect(page).toBeUndefined();
+    settle();
+    await run;
+    expect(page).toBe("https://ns.example.com/alerts");
   });
 
   it("opens a page of the linked site and marks the notification read", async () => {
@@ -82,7 +91,6 @@ describe("runNotificationAction", () => {
       api,
       notification(InAppNotificationType.MealMatchingSuggestedMatch),
       { actionId: NotificationActionId.Review, destination: NotificationDestination.MealMatchReview },
-      { rendersLinks: true },
     );
 
     expect(page).toBe("https://ns.example.com/notifications");

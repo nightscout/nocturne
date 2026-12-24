@@ -7,8 +7,9 @@ namespace Nocturne.Core.Models;
 /// <summary>
 /// A notice from a sender outside Nocturne, for the notification tray of a tenant's members. Its title,
 /// body and link label are each one text, or a text for each language code: a member gets the text of
-/// the language they set, else the English one, else the first. Plain text only, with no buttons but its link and dismiss. It is shown as information, with no banner,
-/// no push and no sound, unless the operator sends it as a reminder (<see cref="Urgency"/>).
+/// the language they set, else the English one, else the first. Plain text only, with no buttons but its
+/// link and dismiss. It is shown as information, with no banner, no push and no sound, unless
+/// the operator sends it as a reminder (<see cref="Urgency"/>).
 /// </summary>
 public class ExternalNotificationRequest
 {

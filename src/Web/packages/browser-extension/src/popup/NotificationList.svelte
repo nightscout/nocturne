@@ -23,10 +23,11 @@
   const sorted = $derived(sortNotifications(notifications.filter((n) => n.shownInBell)));
   const unreadCount = $derived(sorted.filter((n) => !n.readAt).length);
 
-  async function handleAction(notification: InAppNotificationDto, action: NotificationActionDto) {
+  async function handleAction(notification: InAppNotificationDto, action: NotificationActionDto, event: MouseEvent) {
+    event.preventDefault();
     error = null;
     try {
-      const page = await runNotificationAction(api, notification, action, { rendersLinks: true });
+      const page = await runNotificationAction(api, notification, action);
       if (page) await openServerPage(page);
     } catch (e) {
       error = describeError(e);
@@ -68,7 +69,7 @@
   {:else}
     <div class="max-h-80 overflow-y-auto">
       {#each sorted as notification (notification.id)}
-        <NotificationItem {notification} onAction={(action) => handleAction(notification, action)} />
+        <NotificationItem {notification} onAction={(action, event) => handleAction(notification, action, event)} />
       {/each}
     </div>
   {/if}

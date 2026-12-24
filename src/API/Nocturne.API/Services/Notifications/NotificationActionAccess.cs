@@ -102,7 +102,7 @@ public sealed class NotificationActionAccess(
         foreach (var notification in notifications)
         {
             var copy = notification.WithoutActions();
-            foreach (var action in LinksFromMetadata(caller, notification).Concat(notification.Actions))
+            foreach (var action in LinksFromMetadata(caller, notification).Concat(notification.Actions).DistinctBy(a => a.ActionId))
             {
                 var id = action.ActionId.ParseNotificationActionId();
                 var destination = NotificationDestinations.Of(notification.Type, id);

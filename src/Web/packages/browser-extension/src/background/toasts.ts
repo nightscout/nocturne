@@ -1,9 +1,9 @@
 import { NotificationUrgency, type InAppNotificationDto } from "@nocturne/api-client";
 import {
   isExternalNotice,
+  notificationActionLabel,
   notificationSubtitle,
   notificationTitle,
-  resolveNotificationLabel,
 } from "@nocturne/app/utils/notification-labels.svelte";
 import type { Settings } from "../lib/settings";
 import type { NotificationFeatures } from "../lib/target";
@@ -54,7 +54,7 @@ export function toastFor(
   const senderName = notification.metadata?.["senderName"]?.toString();
   const buttons = (notification.actions ?? [])
     .filter((action) => action.actionId)
-    .map((action) => ({ actionId: action.actionId!, title: resolveNotificationLabel(action.label) }));
+    .map((action) => ({ actionId: action.actionId!, title: notificationActionLabel(notification, action) }));
   const shown = features.buttons ? buttons.slice(0, MAX_BUTTONS) : [];
 
   const format = browserFormat();

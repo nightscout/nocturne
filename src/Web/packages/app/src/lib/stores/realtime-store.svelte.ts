@@ -1272,6 +1272,8 @@ export class RealtimeStore {
     try {
       served = await notificationsClient().getNotifications();
     } catch {
+      // A pushed notice has no buttons until this read lands, so the list is read again as one that failed.
+      this.markFailed("notifications");
       return;
     }
     if (this.failed.notifications) {

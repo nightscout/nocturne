@@ -1,7 +1,9 @@
 import {
   InAppNotificationType,
+  NotificationActionId,
   NotificationLabel,
   type InAppNotificationDto,
+  type NotificationActionDto,
 } from "@nocturne/api-client";
 import { parseDate } from "@internationalized/date";
 import { formatClockTime, type ChartFormat } from "@nocturne/charts/core";
@@ -246,4 +248,14 @@ export function notificationSubtitle(
     metadata: notification.metadata,
     format,
   });
+}
+
+/** The label of an action's button. The link of a notice from outside has its sender's own words. */
+export function notificationActionLabel(
+  notification: InAppNotificationDto,
+  action: NotificationActionDto
+): string {
+  return isExternalNotice(notification) && action.actionId === NotificationActionId.Navigate
+    ? (action.label ?? "")
+    : resolveNotificationLabel(action.label);
 }

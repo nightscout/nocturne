@@ -12,7 +12,11 @@ import {
   type NotificationActionPlan,
 } from "./notification-destinations";
 
-function plan(destination?: NotificationDestination, metadata?: Record<string, unknown>) {
+function plan(
+  destination?: NotificationDestination,
+  metadata?: Record<string, unknown>,
+  actionId = NotificationActionId.Ack
+) {
   const notification: InAppNotificationDto = {
     id: "n1",
     type: InAppNotificationType.AlertFiring,
@@ -21,7 +25,7 @@ function plan(destination?: NotificationDestination, metadata?: Record<string, u
     raisedOnDevice: false,
   };
   return notificationActionPlan(notification, {
-    actionId: NotificationActionId.Review,
+    actionId,
     destination,
   });
 }
@@ -70,6 +74,24 @@ describe("notificationActionPlan", () => {
 
   it("sends an action with no destination to the server", () => {
     expect(plan()).toEqual({ opens: null, then: "run" });
+  });
+
+  it("runs nothing for an action that only opens something when an older server names no destination", () => {
+    for (const actionId of [
+      NotificationActionId.Review,
+      NotificationActionId.ReleaseNotes,
+      NotificationActionId.OpenConnectors,
+      NotificationActionId.OpenAlerts,
+      NotificationActionId.OpenPlatformSettings,
+    ]) {
+      expect(plan(undefined, METADATA, actionId), actionId).toEqual({
+        opens: { kind: "page", href: "/notifications" },
+        then: "keep",
+      });
+    }
+    expect(plan(undefined, METADATA, NotificationActionId.Navigate)).toEqual(
+      PLANS[NotificationDestination.ExternalLink]
+    );
   });
 
   it("opens no link that is not https", () => {

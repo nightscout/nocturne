@@ -1,4 +1,5 @@
 import {
+  NotificationActionId,
   NotificationDestination,
   NotificationUrgency,
   type InAppNotificationDto,
@@ -94,15 +95,37 @@ const DESTINATIONS: Record<
   },
 };
 
+/**
+ * The actions that only ever open something. A server older than `destination` serves them without
+ * one, and the browser extension updates before the servers it links to.
+ */
+const OPENS_ONLY: ReadonlySet<string> = new Set([
+  NotificationActionId.Review,
+  NotificationActionId.ReleaseNotes,
+  NotificationActionId.OpenConnectors,
+  NotificationActionId.OpenAlerts,
+  NotificationActionId.OpenPlatformSettings,
+]);
+
+function destinationOf(action: NotificationActionDto): NotificationDestination | undefined {
+  if (action.destination) return action.destination;
+  return action.actionId === NotificationActionId.Navigate
+    ? NotificationDestination.ExternalLink
+    : undefined;
+}
+
 /** What a press of `action` does, from the destination the server serves on it. */
 export function notificationActionPlan(
   notification: InAppNotificationDto,
   action: NotificationActionDto
 ): NotificationActionPlan {
-  if (!action.destination) return { opens: null, then: "run" };
-  // A newer server can name a destination this client does not have; the list shows the notification.
-  if (!Object.hasOwn(DESTINATIONS, action.destination)) {
-    return { opens: { kind: "page", href: resolve("notifications") }, then: "keep" };
+  const list = { opens: { kind: "page", href: resolve("notifications") }, then: "keep" } as const;
+  const destination = destinationOf(action);
+  if (!destination) {
+    return OPENS_ONLY.has(action.actionId ?? "") ? list : { opens: null, then: "run" };
   }
-  return DESTINATIONS[action.destination](notification.metadata);
+  // A newer server can name a destination this client does not have.
+  return Object.hasOwn(DESTINATIONS, destination)
+    ? DESTINATIONS[destination](notification.metadata)
+    : list;
 }

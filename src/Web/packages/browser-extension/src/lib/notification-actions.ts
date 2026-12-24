@@ -11,14 +11,13 @@ import { resolve } from "./sveltekit/app-paths";
  * with the page to open, if any. The app's dialogs live on its notifications page, so an action that
  * opens one there opens that page here.
  *
- * `rendersLinks` is true where `NotificationItem` draws the action, whose button is itself the link to
- * the page.
+ * The page is opened after the request: a new tab closes the popup, which would drop a request still
+ * waiting for its token.
  */
 export async function runNotificationAction(
   api: { notifications: Pick<NotificationsClient, "dismissNotification" | "executeAction" | "markAsRead"> },
   notification: InAppNotificationDto,
   action: NotificationActionDto,
-  { rendersLinks = false }: { rendersLinks?: boolean } = {},
 ): Promise<string | null> {
   const id = notification.id;
   if (!id || !action.actionId) return null;
@@ -28,8 +27,7 @@ export async function runNotificationAction(
   else if (then === "archive") await api.notifications.dismissNotification(id);
   else if (then === "read") await api.notifications.markAsRead(id);
 
-  if (opens?.kind === "dialog") return resolve("notifications");
-  return rendersLinks ? null : (opens?.href ?? null);
+  return opens?.kind === "dialog" ? resolve("notifications") : (opens?.href ?? null);
 }
 
 /**

@@ -139,7 +139,7 @@ public static partial class ExternalNotificationRules
     }
 
     private const string InEachLanguage =
-        ", or an object with such a text for each language code, such as 'en' or 'pt-BR', each code once.";
+        ", or an object with such a text for each language code, such as 'en' or 'de', each code once.";
 
     [GeneratedRegex(@"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*\z")]
     private static partial Regex LanguagePattern();
