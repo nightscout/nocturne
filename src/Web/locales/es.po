@@ -682,7 +682,7 @@ msgstr "Actograma con navegación mediante teclado"
 #~ msgid "Previous week"
 #~ msgstr "Semana anterior"
 
-#. 0: String(h).padStart(2, '0')
+#. 0: String(h).padStart(2, "0")
 #. 0: hour % 24 === 0 && hour < 48 ? "0" \\: hour % 24
 #. 0: value.toFixed(1)
 #. 0: hours
@@ -25187,7 +25187,7 @@ msgstr "Con borradores"
 msgid "{0} of {1} messages translated or drafted"
 msgstr "{0} de {1} mensajes traducidos o con borrador"
 
-#. 0: drafts.size; 1: drafts.size === 1 ? '' \\: 's'
+#. 0: drafts.size; 1: drafts.size === 1 ? "" \\: "s"
 #: ../cms/src/translations/TranslationEditor.svelte
 #, python-brace-format
 msgid "{0} draft{1}"
