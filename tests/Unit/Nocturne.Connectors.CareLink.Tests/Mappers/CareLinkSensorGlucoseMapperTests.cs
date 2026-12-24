@@ -239,6 +239,13 @@ public class CareLinkSensorGlucoseMapperTests
         leftOut.Should().Equal("12:35");
     }
 
+    /// <summary>A newest reading ten minutes younger than the last upload is a fast clock, one of eleven is not.</summary>
+    [Theory]
+    [InlineData("13:40", 1)]
+    [InlineData("13:41", 0)]
+    public void Map_TakesTheClockOfASilentPumpToBeUpToTenMinutesFast(string newest, int stored) =>
+        MapSilent(UploadedAt("12:30", "14:30", (newest, 120), ("13:25", 116))).Stored.Should().HaveCount(stored);
+
     /// <summary>The arrow does not pass to the reading before the one that was left out.</summary>
     [Fact]
     public void Map_GivesNoReadingTheTrend_WhenTheLastOneIsLeftOut()

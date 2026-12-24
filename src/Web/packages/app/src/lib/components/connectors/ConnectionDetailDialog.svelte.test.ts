@@ -286,7 +286,9 @@ describe("ConnectionDetailDialog", () => {
       SETTINGS
     );
 
-    await expect.element(page.getByText(/^\s*Last upload from the pump\s+6h ago\s*$/)).toBeVisible();
+    await expect
+      .element(page.getByText(/^\s*Last upload from the pump\s+6h ago\s*$/))
+      .toBeVisible();
   });
 
   it("shows no pump upload for a connector that records none", async () => {
