@@ -9,6 +9,7 @@ using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -54,7 +55,9 @@ internal sealed class SqliteTreatmentStore : IDisposable
                 bgChecks: new BGCheckRepository(contexts, linker, audit, NullLogger<BGCheckRepository>.Instance, Changes),
                 tempBasals: TempBasals),
             Mock.Of<IBasalInjectionRepository>(),
-            Mock.Of<IPatientInsulinRepository>(),
+            Mock.Of<IPatientInsulinRepository>(r => r.MirrorAsync(
+                It.IsAny<IReadOnlyList<PatientInsulin>>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())
+                == Task.FromResult<ValueTuple<MirroredRows, int>>(new(MirroredRows.None, 0))),
             basalRates.Object,
             Mock.Of<IPatientDeviceStamper>(),
             audit,

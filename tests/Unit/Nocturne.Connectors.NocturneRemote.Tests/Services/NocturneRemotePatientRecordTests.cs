@@ -29,7 +29,9 @@ public class NocturneRemotePatientRecordTests
     private readonly StoringConnectorPublisher _publisher = new();
     private readonly NocturneRemoteConnectorConfiguration _config = new()
     {
-        Url = "https://remote.example", AccessToken = "direct-grant-token", MaxRetryAttempts = 1,
+        Url = "https://remote.example",
+        AccessToken = "direct-grant-token",
+        MaxRetryAttempts = 1,
     };
 
     private Task<SyncResult> SyncAsync(params SyncDataType[] types) =>

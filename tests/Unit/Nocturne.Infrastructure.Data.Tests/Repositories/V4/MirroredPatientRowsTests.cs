@@ -5,6 +5,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -36,15 +37,36 @@ public sealed class MirroredPatientRowsTests : IDisposable
     private static PatientInsulin Insulin(
         Guid id, string name = "Humalog", bool primary = false, InsulinRole role = InsulinRole.Bolus, string? notes = null) => new()
         {
-            Id = id, Name = name, InsulinCategory = InsulinCategory.RapidActing, Role = role, IsPrimary = primary, IsCurrent = true,
-            Dia = 5, Peak = 70, Curve = "bilinear", Concentration = 200, Notes = notes, StartDate = new DateOnly(2025, 3, 1), IsOwnInsulin = true,
+            Id = id,
+            Name = name,
+            InsulinCategory = InsulinCategory.RapidActing,
+            Role = role,
+            IsPrimary = primary,
+            IsCurrent = true,
+            Dia = 5,
+            Peak = 70,
+            Curve = "bilinear",
+            Concentration = 200,
+            Notes = notes,
+            StartDate = new DateOnly(2025, 3, 1),
+            IsOwnInsulin = true,
         };
 
     private static PatientDevice Pump(Guid id, DateOnly? end = null, string serial = "SN-12345", int? rank = null) => new()
     {
-        Id = id, DeviceCategory = DeviceCategory.InsulinPump, Manufacturer = "Tandem", Model = "Mobi", CatalogId = "tandem-mobi",
-        SerialNumber = serial, DeviceId = Guid.CreateVersion7(), StartDate = new DateOnly(2025, 1, 1), EndDate = end,
-        IsCurrent = end is null, AidAlgorithm = AidAlgorithm.ControlIQ, Rank = rank, Notes = "left arm",
+        Id = id,
+        DeviceCategory = DeviceCategory.InsulinPump,
+        Manufacturer = "Tandem",
+        Model = "Mobi",
+        CatalogId = "tandem-mobi",
+        SerialNumber = serial,
+        DeviceId = Guid.CreateVersion7(),
+        StartDate = new DateOnly(2025, 1, 1),
+        EndDate = end,
+        IsCurrent = end is null,
+        AidAlgorithm = AidAlgorithm.ControlIQ,
+        Rank = rank,
+        Notes = "left arm",
     };
 
     /// <summary>A device a person adds here, which names no stored <see cref="Device"/>.</summary>
@@ -151,7 +173,10 @@ public sealed class MirroredPatientRowsTests : IDisposable
             db.PatientInsulins.RemoveRange(db.PatientInsulins);
             db.RecreationBlocks.Add(new RecreationBlockEntity
             {
-                TenantId = Tenant, RecordTable = "patient_insulins", KeyKind = RecreationBlockKind.Id, Key = rows.CopyOf(A)!.Value.ToString(),
+                TenantId = Tenant,
+                RecordTable = "patient_insulins",
+                KeyKind = RecreationBlockKind.Id,
+                Key = rows.CopyOf(A)!.Value.ToString(),
             });
             await db.SaveChangesAsync();
         }
@@ -200,7 +225,7 @@ public sealed class MirroredPatientRowsTests : IDisposable
         Guid seen;
         await using (var db = _db.CreateContext())
         {
-            var device = new Entities.V4.DeviceEntity { Id = Guid.CreateVersion7(), TenantId = Tenant, Category = "InsulinPump", Type = "Tandem Mobi", Serial = "SN-12345" };
+            var device = new DeviceEntity { Id = Guid.CreateVersion7(), TenantId = Tenant, Category = "InsulinPump", Type = "Tandem Mobi", Serial = "SN-12345" };
             db.Devices.Add(device);
             await db.SaveChangesAsync();
             seen = device.Id;

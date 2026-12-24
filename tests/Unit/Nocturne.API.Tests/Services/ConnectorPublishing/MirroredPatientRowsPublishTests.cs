@@ -72,8 +72,14 @@ public sealed class MirroredPatientRowsPublishTests(MirroredPatientRowsPublishTe
     private static PatientDevice Device(
         Guid id, DeviceCategory category = DeviceCategory.InsulinPump, string? serial = null, DateOnly? end = null) => new()
         {
-            Id = id, DeviceCategory = category, Manufacturer = "Tandem", Model = "Mobi", SerialNumber = serial,
-            StartDate = new DateOnly(2026, 1, 1), EndDate = end, IsCurrent = end is null,
+            Id = id,
+            DeviceCategory = category,
+            Manufacturer = "Tandem",
+            Model = "Mobi",
+            SerialNumber = serial,
+            StartDate = new DateOnly(2026, 1, 1),
+            EndDate = end,
+            IsCurrent = end is null,
         };
 
     private async Task<List<PatientDeviceEntity>> StoredAsync(Guid tenant)
