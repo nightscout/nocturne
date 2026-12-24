@@ -176,23 +176,17 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
     public async Task CarbsAddedToAPumpsBolus_ReplaceTheDocumentItsCalculationHadApart()
     {
         var group = Guid.CreateVersion7();
-        await WithTenantScopeAsync(async services =>
-        {
-            await services.GetRequiredService<IBolusRepository>().CreateAsync(
-                new Bolus { Timestamp = _at.UtcDateTime, Insulin = 6, CorrelationId = group, LegacyId = "bolus-1", DataSource = Pump }, WriteOrigin.Backfill);
-            return await services.GetRequiredService<IBolusCalculationRepository>().CreateAsync(
-                new BolusCalculation { Timestamp = _at.UtcDateTime, CarbInput = 40, CorrelationId = group, LegacyId = "calculation-1", DataSource = Pump },
-                WriteOrigin.Backfill);
-        });
-        var bolus = (string)(await OneV4Async(Boluses))["id"]!;
-        await DeleteAsync($"/api/v4/{Boluses}/{bolus}");
+        await WithTenantScopeAsync(services => services.GetRequiredService<IBolusCalculationRepository>().CreateAsync(
+            new BolusCalculation { Timestamp = _at.UtcDateTime, CarbInput = 40, CorrelationId = group, LegacyId = "calculation-1", DataSource = Pump },
+            WriteOrigin.Backfill));
         await SetRatioAsync(await OneV4Async("insulin/calculations"), 12);
         Number(await TreatmentUpstreamAsync(), "carbs").Should().Be(20);
-        await V4Async(HttpMethod.Post, $"{Boluses}/{bolus}/restore", new JsonObject());
+        await WithTenantScopeAsync(services => services.GetRequiredService<IBolusRepository>().CreateAsync(
+            new Bolus { Timestamp = _at.UtcDateTime, Insulin = 6, CorrelationId = group, LegacyId = "bolus-1", DataSource = Pump }, WriteOrigin.Backfill));
 
         await CreateV4Async(Carbs, CarbsOf(25, group));
 
-        (await TreatmentsUpstreamAsync()).Sum(d => DoseOf(d).Carbs).Should().Be(25);
+        DoseOf(await TreatmentUpstreamAsync()).Should().Be((0, 25));
     }
 
     [Theory]

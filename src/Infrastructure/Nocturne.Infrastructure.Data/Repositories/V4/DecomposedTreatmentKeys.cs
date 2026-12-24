@@ -92,6 +92,22 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<(Type Model, string SyncIdentifier), string>> GetFreedSyncIdentifiersAsync(
+        string source, IReadOnlyCollection<string> syncIdentifiers, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        string[] ids = [.. syncIdentifiers];
+        var freed = new Dictionary<(Type Model, string SyncIdentifier), string>();
+        foreach (var table in DecomposedTreatmentTables.All)
+        {
+            foreach (var (syncIdentifier, legacyId) in await table.FreedSyncIdentifiersAsync(db, source, ids, ct))
+                freed[(table.Model, syncIdentifier)] = legacyId;
+        }
+
+        return freed;
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlySet<string>> GetDeletedLegacyIdsAsync(
         IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
     {

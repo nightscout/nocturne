@@ -101,7 +101,7 @@ describe("ElementInspector: chart settings", () => {
         .elements()
         .map((option) => option.textContent?.trim());
       await userEvent.keyboard("{Escape}");
-      await vi.waitFor(() => expect(page.getByRole("option").elements()).toHaveLength(0));
+      await expect.element(page.getByRole("option")).not.toBeInTheDocument();
       return names;
     };
 
@@ -147,7 +147,7 @@ describe("ElementInspector: chart settings", () => {
         .map((option) => option.textContent?.trim())
     ).toEqual(["2 hours", "5 hours"]);
     await userEvent.keyboard("{Escape}");
-    await vi.waitFor(() => expect(page.getByRole("option").elements()).toHaveLength(0));
+    await expect.element(page.getByRole("option")).not.toBeInTheDocument();
 
     await page.getByText("30 minutes").click();
     expect(
@@ -157,7 +157,7 @@ describe("ElementInspector: chart settings", () => {
         .map((option) => option.textContent?.trim())
     ).toEqual(["45 minutes", "90 minutes"]);
     await userEvent.keyboard("{Escape}");
-    await vi.waitFor(() => expect(page.getByRole("option").elements()).toHaveLength(0));
+    await expect.element(page.getByRole("option")).not.toBeInTheDocument();
   });
 
   it("offers nothing to pick, and names no default, until the server answers", async () => {
