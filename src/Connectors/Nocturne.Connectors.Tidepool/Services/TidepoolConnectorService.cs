@@ -223,13 +223,18 @@ public class TidepoolConnectorService
     {
         var (result, activeTypes, config, session) = sync;
         var bolusTask = FetchDataAsync<TidepoolBolus[]>(config, session, TidepoolConstants.DataTypes.Bolus, bolusFrom, to, cancellationToken);
-        var foodTask = FetchDataAsync<TidepoolFood[]>(config, session, $"{TidepoolConstants.DataTypes.Food},{TidepoolConstants.DataTypes.Wizard}", foodFrom, to, cancellationToken);
+        var foodTask = FetchDataAsync<TidepoolFood[]>(config, session, CarbTypes, foodFrom, to, cancellationToken);
         await Task.WhenAll(bolusTask, foodTask);
 
         var (boluses, bolusRefusal, bolusFailure) = await bolusTask;
         var (foods, foodRefusal, foodFailure) = await foodTask;
 
-        var treatments = _v4TreatmentMapper.MapTreatments(boluses, foods);
+        if (foods is not null)
+        {
+            (foods, foodRefusal, foodFailure) = await WithMealsAtTheEdgesAsync(sync, foods, foodFrom, to, cancellationToken);
+        }
+
+        var treatments = InRange(_v4TreatmentMapper.MapTreatments(boluses, foods), foodFrom, to);
         var mappedBoluses = activeTypes.Contains(SyncDataType.Boluses)
             ? await WithoutUnstoredZerosAsync(
                 treatments.Boluses, bolus => bolus.Insulin,
@@ -267,6 +272,49 @@ public class TidepoolConnectorService
             landed.Add(SyncDataType.CarbIntake);
 
         return landed;
+    }
+
+    /// <summary>
+    ///     <paramref name="foods"/> with those beyond an end of the range that has a record beside it. A food and a wizard
+    ///     on either side of an end are one meal, which neither read would show.
+    /// </summary>
+    /// <remarks>Reads twice the window, so that a record of the other side also comes with all of its own meal.</remarks>
+    private async Task<(TidepoolFood[]? Foods, string? Refusal, ConnectorSyncReason? Failure)> WithMealsAtTheEdgesAsync(
+        TypeSync sync, TidepoolFood[] foods, DateTime? from, DateTime? to, CancellationToken cancellationToken)
+    {
+        var window = TidepoolV4TreatmentMapper.SameMealWindow;
+        foreach (var edge in new[] { from, to }.OfType<DateTime>().Select(edge => edge.ToUniversalTime()))
+        {
+            if (!foods.Any(food => food?.Time is { } time && (time.ToUniversalTime() - edge).Duration() <= window))
+                continue;
+
+            var (beyond, refusal, failure) = await FetchDataAsync<TidepoolFood[]>(
+                sync.Config, sync.Session, CarbTypes, edge - 2 * window, edge + 2 * window, cancellationToken);
+            if (beyond is null)
+                return (null, refusal, failure);
+            foods = [.. foods, .. beyond];
+        }
+
+        return (foods, null, null);
+    }
+
+    private const string CarbTypes = $"{TidepoolConstants.DataTypes.Food},{TidepoolConstants.DataTypes.Wizard}";
+
+    /// <summary>The carbs of the range, and those outside it that are one meal with one in it.</summary>
+    private static TidepoolTreatments InRange(TidepoolTreatments treatments, DateTime? from, DateTime? to)
+    {
+        var inside = treatments.CarbIntakes
+            .Where(carbs => !(carbs.Timestamp < from?.ToUniversalTime()) && !(carbs.Timestamp > to?.ToUniversalTime()))
+            .Select(carbs => carbs.LegacyId!).ToHashSet(StringComparer.Ordinal);
+        var meals = treatments.MealEntries.GroupBy(entry => entry.Boluses[0].LegacyId)
+            .Where(meal => inside.Contains(meal.Key) || meal.Any(entry => inside.Contains(entry.LegacyId)))
+            .ToList();
+        inside.UnionWith(meals.SelectMany(meal => meal.Select(entry => entry.LegacyId).Append(meal.Key)));
+        return treatments with
+        {
+            CarbIntakes = [.. treatments.CarbIntakes.Where(carbs => inside.Contains(carbs.LegacyId!))],
+            MealEntries = [.. meals.SelectMany(meal => meal)],
+        };
     }
 
     /// <summary>

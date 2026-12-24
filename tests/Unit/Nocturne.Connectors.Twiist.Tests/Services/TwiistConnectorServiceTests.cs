@@ -491,15 +491,17 @@ public class TwiistConnectorServiceTests
         basal.Rate.Should().BeApproximately(1.37, 0.0001);
     }
 
-    /// <summary>Not base64, base64 that is no deflate, three bytes, and one record cut off after its first field.</summary>
+    /// <summary>Not base64, base64 that is no deflate, three bytes, a stream cut off before its first byte of data, and one cut off in a record.</summary>
     [Theory]
     [InlineData(true, "%%%")]
     [InlineData(true, "////")]
     [InlineData(true, "Y2RiBgA=")]
+    [InlineData(true, "FZJZrqUgAAVFERRl")]
     [InlineData(true, "2+G3Q+mJ/w==")]
     [InlineData(false, "%%%")]
     [InlineData(false, "////")]
     [InlineData(false, "Y2RiBgA=")]
+    [InlineData(false, "FZJZrqUgAAVFERRl")]
     [InlineData(false, "2+G3Q+mJ/w==")]
     public async Task SyncDataAsync_ABlobThatCannotBeRead_IsAFailedRead_AndCostsNoOtherPart(
         bool glucose, string blob)

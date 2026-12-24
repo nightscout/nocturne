@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Net;
 using System.Text;
+using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -24,6 +26,8 @@ public class TidepoolStoredTreatmentTests
 
     private readonly StoringConnectorPublisher _store = new();
     private readonly List<string> _queries = [];
+    private DateTime? _from;
+    private DateTime? _to;
 
     private static string Bolus(string amounts) => $$"""{ "id": "b1", "type": "bolus", "time": "{{Noon}}", {{amounts}} }""";
 
@@ -45,7 +49,7 @@ public class TidepoolStoredTreatmentTests
             TimeProvider.System, _store);
 
         var result = await service.SyncDataAsync(
-            new SyncRequest { DataTypes = types.Length > 0 ? [.. types] : [SyncDataType.Boluses, SyncDataType.CarbIntake] },
+            new SyncRequest { From = _from, To = _to, DataTypes = types.Length > 0 ? [.. types] : [SyncDataType.Boluses, SyncDataType.CarbIntake] },
             new TidepoolConnectorConfiguration { Username = "user@example.com", Password = "secret" }, CancellationToken.None);
         result.Success.Should().BeTrue(string.Join("; ", result.Errors));
     }
@@ -150,43 +154,68 @@ public class TidepoolStoredTreatmentTests
         _store.Stored.Values.OfType<CarbIntake>().Single().CorrelationId.Should().Be(Boluses.Single().CorrelationId).And.NotBeNull();
     }
 
+    [Fact]
+    public async Task AFoodFurtherThanTwoMinutesAway_IsAnotherOne()
+    {
+        await SyncAsync([Bolus("\"normal\": 5")], [Food(45, "2026-03-01T12:02:01Z"), Wizard("\"bolus\": \"b1\", \"carbInput\": 45")]);
+
+        Carbs.Should().Equal(("tidepool_f1", 45), ("tidepool_w1", 45));
+    }
+
     [Theory]
-    [InlineData(45, "2026-03-01T12:02:01Z")]
-    [InlineData(10, "2026-03-01T12:01:00Z")]
-    public async Task AFoodAtAnotherTimeOrOfAnotherAmount_IsAnotherOne(double grams, string time)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AFoodEditedAfterItWasMatched_StillCountsOnce(bool foodFirst)
     {
-        await SyncAsync([Bolus("\"normal\": 5")], [Food(grams, time), Wizard("\"bolus\": \"b1\", \"carbInput\": 45")]);
+        const string later = "2026-03-01T12:01:00Z";
+        var wizard = Wizard("\"carbInput\": 45");
+        if (foodFirst)
+            await SyncAsync([], [Food(45, later)]);
+        await SyncAsync([], [Food(45, later), wizard]);
+        await SyncAsync([], [Food(55, later), wizard]);
 
-        Carbs.Should().Equal(("tidepool_f1", grams), ("tidepool_w1", 45));
+        Carbs.Should().Equal(("tidepool_w1", 45));
     }
 
     [Fact]
-    public async Task OneFoodRepeatsOneWizardOnly()
+    public async Task AFoodRepeatsTheNearestWizard()
     {
         await SyncAsync(
             [],
             [
-                Food(20, "2026-03-01T12:01:00Z"),
                 Wizard("\"carbInput\": 20"),
-                Wizard("\"carbInput\": 20", "2026-03-01T12:01:30Z", "w2"),
-                Food(20, "2026-03-01T12:01:30Z", "f2"),
+                Wizard("\"carbInput\": 30", "2026-03-01T12:02:00Z", "w2"),
+                Food(30, "2026-03-01T12:01:30Z"),
             ]);
 
-        Carbs.Should().Equal(("tidepool_w1", 20), ("tidepool_w2", 20));
+        Carbs.Should().Equal(("tidepool_w1", 20), ("tidepool_w2", 30));
     }
 
     [Fact]
-    public async Task OneFoodBetweenTwoWizards_RepeatsOneOfThem()
+    public async Task RecordsWithoutAnId_AreNotTakenForOneMeal()
     {
-        await SyncAsync(
-            [],
-            [
-                Food(20, "2026-03-01T12:01:00Z"),
-                Wizard("\"carbInput\": 20"),
-                Wizard("\"carbInput\": 20", "2026-03-01T12:02:00Z", "w2"),
-            ]);
+        await SyncAsync([], [Food(45, id: ""), Wizard("\"carbInput\": 45", id: "")]);
 
-        Carbs.Should().Equal(("tidepool_w1", 20), ("tidepool_w2", 20));
+        Carbs.Should().ContainSingle().Which.Carbs.Should().Be(45);
+    }
+
+    /// <summary>One read holds the food alone and the other the wizard, on either side of an end of the range.</summary>
+    [Theory]
+    [InlineData("2026-03-01T11:59:30Z", Noon, true)]
+    [InlineData("2026-03-01T11:59:30Z", Noon, false)]
+    [InlineData(Noon, "2026-03-01T11:59:30Z", true)]
+    [InlineData(Noon, "2026-03-01T11:59:30Z", false)]
+    public async Task AMealOnBothSidesOfAnEndOfTheRange_CountsOnce(string foodTime, string wizardTime, bool start)
+    {
+        var edge = new DateTime(2026, 3, 1, 11, 59, 45, DateTimeKind.Utc);
+        string[] carbs = [Food(45, foodTime), Wizard("\"carbInput\": 45", wizardTime), Food(7, "2026-03-01T11:56:30Z", "f0")];
+        await SyncAsync([], [Food(45, foodTime)]);
+
+        _from = start ? edge : edge.AddHours(-1);
+        _to = start ? edge.AddHours(1) : edge;
+        await SyncAsync([], carbs);
+
+        Carbs.Should().Equal(start ? [("tidepool_f1", 45)] : [("tidepool_f0", 7), ("tidepool_f1", 45)]);
     }
 
     [Fact]
@@ -194,7 +223,7 @@ public class TidepoolStoredTreatmentTests
     {
         await SyncAsync(
             [Bolus("\"normal\": 5")],
-            [Food(10), Wizard("\"bolus\": \"b1\", \"carbInput\": 45", "2026-03-01T12:00:01Z")]);
+            [Food(10), Wizard("\"bolus\": \"b1\", \"carbInput\": 45", "2026-03-01T12:02:01Z")]);
 
         _store.Stored.Values.OfType<CarbIntake>().Select(c => c.CorrelationId)
             .Should().HaveCount(2).And.AllBeEquivalentTo(Boluses.Single().CorrelationId!.Value);
@@ -222,7 +251,16 @@ public class TidepoolStoredTreatmentTests
             var query = Uri.UnescapeDataString(request.RequestUri.Query);
             lock (queries)
                 queries.Add(query);
-            return Task.FromResult(Json(query.Contains("type=bolus", StringComparison.Ordinal) ? boluses : carbs));
+            return Task.FromResult(Json(Within(query, query.Contains("type=bolus", StringComparison.Ordinal) ? boluses : carbs)));
+        }
+
+        private static string Within(string query, string records)
+        {
+            var bounds = query.TrimStart('?').Split('&').Select(part => part.Split('=', 2)).ToDictionary(part => part[0], part => part[1]);
+            DateTimeOffset? Bound(string name) => bounds.TryGetValue(name, out var at) ? DateTimeOffset.Parse(at, CultureInfo.InvariantCulture) : null;
+            return new JsonArray([.. JsonNode.Parse(records)!.AsArray()
+                .Where(record => (DateTimeOffset)record!["time"]! is var at && !(at < Bound("startDate")) && !(at > Bound("endDate")))
+                .Select(record => record!.DeepClone())]).ToJsonString();
         }
 
         private static HttpResponseMessage Json(string body) =>

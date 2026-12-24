@@ -9,13 +9,17 @@ namespace Nocturne.Connectors.Twiist.Utilities;
 /// </summary>
 public static class TwiistBlobDecoder
 {
+    /// <summary>An empty deflate stream is one block without data, of 5 bytes when it is stored uncompressed.</summary>
+    private const int LongestEmptyStream = 5;
+
     /// <summary>
     /// Decodes a base64+deflate blob into the bytes of whole records of <paramref name="recordSize"/>.
     /// </summary>
     /// <exception cref="InvalidDataException">
-    /// The blob cannot be decoded, or its length does not fit its records: it is cut off, or its records have another
-    /// size, and then none of it can be read.
+    /// The blob cannot be decoded, holds nothing, or has a length that does not fit its records: then their size is
+    /// another one, and none can be read.
     /// </exception>
+    /// <remarks>A blob cut off between two records gives those before the cut: the stream does not say that it lacks its end.</remarks>
     private static byte[] DecodeRecords(string base64Data, int recordSize)
     {
         byte[] compressed;
@@ -33,6 +37,8 @@ public static class TwiistBlobDecoder
         using var deflate = new DeflateStream(input, CompressionMode.Decompress);
         using var output = new MemoryStream();
         deflate.CopyTo(output);
+        if (output.Length == 0 && compressed.Length > LongestEmptyStream)
+            throw new InvalidDataException("The blob ends before its first byte of data.");
         if (output.Length % recordSize != 0)
             throw new InvalidDataException($"The blob holds {output.Length} bytes, which are no whole records of {recordSize}.");
 

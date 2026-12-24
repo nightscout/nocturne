@@ -18,8 +18,11 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
     private readonly string _connectorSource = connectorSource ?? throw new ArgumentNullException(nameof(connectorSource));
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
-    /// <summary>How far a food can be from a wizard and still repeat its carbs. Further away, or with another amount, it is another one.</summary>
-    private static readonly TimeSpan SameMealWindow = TimeSpan.FromMinutes(2);
+    /// <summary>
+    /// How far a food can be from a wizard and still repeat its carbs. The amounts are not compared: a food can be edited
+    /// after it was matched, and the meal would then count twice.
+    /// </summary>
+    internal static readonly TimeSpan SameMealWindow = TimeSpan.FromMinutes(2);
 
     /// <remarks>
     /// An amount of 0 is mapped too. It says that a record stored with more was corrected, and is nothing to store otherwise.
@@ -79,42 +82,31 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
         }
     }
 
-    /// <summary>
-    /// The foods that repeat the carbs of a wizard: each at its time, or else the nearest within
-    /// <see cref="SameMealWindow"/> of its amount. Such a food joins the group of the wizard.
-    /// </summary>
+    /// <summary>The foods that repeat the carbs of a wizard, each with the nearest one. Such a food joins the group of the wizard.</summary>
     private static List<MealEntry> MealEntriesOf(
         List<(TidepoolFood Source, CarbIntake Mapped)> wizards, List<(TidepoolFood Source, CarbIntake Mapped)> foods)
     {
-        var free = foods.Select(food => food.Mapped).DistinctBy(food => food.LegacyId).ToList();
         var entries = new List<MealEntry>();
-        var alone = new List<CarbIntake>();
-        foreach (var wizard in wizards.Select(wizard => wizard.Mapped).DistinctBy(wizard => wizard.LegacyId))
+        foreach (var food in Named(foods))
         {
-            var atItsTime = free.Where(food => food.Timestamp == wizard.Timestamp).ToList();
-            if (atItsTime.Count == 0)
-                alone.Add(wizard);
-            atItsTime.ForEach(food => Join(food, wizard));
-        }
+            var wizard = Named(wizards)
+                .Where(wizard => (food.Timestamp - wizard.Timestamp).Duration() <= SameMealWindow)
+                .OrderBy(wizard => (food.Timestamp - wizard.Timestamp).Duration())
+                .ThenBy(wizard => wizard.LegacyId, StringComparer.Ordinal)
+                .FirstOrDefault();
+            if (wizard is null)
+                continue;
 
-        foreach (var wizard in alone)
-        {
-            var nearest = free
-                .Where(food => food.Carbs == wizard.Carbs && (food.Timestamp - wizard.Timestamp).Duration() <= SameMealWindow)
-                .MinBy(food => (food.Timestamp - wizard.Timestamp).Duration());
-            if (nearest is not null)
-                Join(nearest, wizard);
-        }
-
-        return entries;
-
-        void Join(CarbIntake food, CarbIntake wizard)
-        {
-            free.Remove(food);
             food.CorrelationId = wizard.CorrelationId ?? food.CorrelationId;
             entries.Add(new MealEntry(
                 food.LegacyId!, food.Carbs, Deleted: false, [new MealBolus(wizard.LegacyId!, NamesCarbs: true, Deleted: false)]));
         }
+
+        return entries;
+
+        // Records without an id share one key, which would make a food its own wizard.
+        static IEnumerable<CarbIntake> Named(List<(TidepoolFood Source, CarbIntake Mapped)> records) =>
+            records.Select(record => record.Mapped).Where(record => record.SyncIdentifier is not null).DistinctBy(record => record.LegacyId);
     }
 
     private List<(TSource Source, TRecord Mapped)> Mapped<TSource, TRecord>(
