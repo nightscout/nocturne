@@ -362,9 +362,9 @@ public class StateSpansController : ControllerBase
         if (missingScope is not null)
             return this.ForbiddenForScope(missingScope);
 
-        var stored = string.IsNullOrEmpty(request.OriginalId)
-            ? null
-            : await _stateSpanService.GetStateSpanByIdAsync(request.OriginalId, cancellationToken);
+        var stored = request.Category == StateSpanCategory.PumpMode && !string.IsNullOrEmpty(request.OriginalId)
+            ? await _stateSpanService.GetStateSpanByIdAsync(request.OriginalId, cancellationToken)
+            : null;
         var stateSpan = new StateSpan
         {
             Category = request.Category,

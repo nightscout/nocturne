@@ -315,17 +315,14 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
     private const string DeliveredAfterTen = "0 S0 | 10 U10 | 26 D26";
     private const string SuspendedAtForty = "0 S0 | 10 U10 | 40 S40";
 
-    /// <summary>
-    /// #6687 is open: where the newest status says suspended and no suspension is open, the pump reads as delivering.
-    /// </summary>
     public static TheoryData<string, string> LateSuspendedStatuses() => new()
     {
-        { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 26)}", "0-10" },
-        { $"{ExpiredAtTen} | {Each(Said('S', 1, 26))}", "0-10" },
-        { $"{ExpiredAtTen} | {Each(NewestFirst(Said('S', 1, 26)))}", "0-10 25-26 26-open" },
+        { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 26)}", "0-10 11-open" },
+        { $"{ExpiredAtTen} | {Each(Said('S', 1, 26))}", "0-10 11-open" },
+        { $"{ExpiredAtTen} | {Each(NewestFirst(Said('S', 1, 26)))}", $"0-10 {string.Join(' ', Enumerable.Range(11, 15).Select(h => $"{h}-{h + 1}"))} 26-open" },
         { $"{ExpiredAtTen} | 26:30 S5", "0-10" },
-        { $"{ExpiredAtTen} | 26:30 S5 | 26:31 S26", "0-10" },
-        { $"{ExpiredAtTen} | 26:30 S12", "0-10" },
+        { $"{ExpiredAtTen} | 26:30 S5 | 26:31 S26", "0-10 26-open" },
+        { $"{ExpiredAtTen} | 26:30 S12", "0-10 12-open" },
         { $"{ExpiredAtTen} | 40 U40 | 41 S5", "0-10" },
         { $"{DeliveredAfterTen} | 26:30 S5", "0-10" },
         { $"{DeliveredAfterTen} | 26:30 S5 | 26:40 D26", "0-10" },
@@ -333,27 +330,24 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
         { "0 S0 | 26 D26 | 26:30 S5 | 26:40 D26", "0-24" },
         { "0 S0 | 3 U3 | 26 D26 | 26:30 S2 | 30 U7 D30", "0-3" },
         { "0 S0 | 15 S15 | 30 S30 | 60 D60 | 60:10 S30", "0-30" },
-        { $"{SuspendedAtForty} | 41 {Said('S', 11, 39)}", "0-10 40-open" },
-        { $"{SuspendedAtForty} | {Each(Said('S', 11, 39), 41)}", "0-10 40-open" },
+        { $"{SuspendedAtForty} | 41 {Said('S', 11, 39)}", "0-10 11-40 40-open" },
+        { $"{SuspendedAtForty} | {Each(Said('S', 11, 39), 41)}", "0-10 11-40 40-open" },
     };
 
     [Theory]
     [MemberData(nameof(LateSuspendedStatuses))]
-    public async Task SuspendedStatuses_ArrivingAfterTheSuspensionExpired_LeaveItsEnd(string uploads, string expected) =>
+    public async Task SuspendedStatuses_ArrivingAfterTheSuspensionExpired_LeaveItsEnd_AndOpenAnotherPastIt(string uploads, string expected) =>
         await LeavesAsync(uploads, expected);
 
-    /// <summary>
-    /// #6687 is open: where a suspended status follows the last end, the pump reads as delivering from that end on.
-    /// </summary>
     public static TheoryData<string, string> DeliveringStatusesAfterLateSuspendedOnes() => new()
     {
         { $"{ExpiredAtTen} | 26:30 S5 D26", "0-10 10-26" },
-        { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 26)} | 27 D27", "0-10 26-27" },
-        { $"{ExpiredAtTen} | {Each(Said('S', 1, 26))} | 27 D27", "0-10 26-27" },
-        { $"{ExpiredAtTen} | {Each(Said('S', 1, 26))} | 27 D7", "0-7 8-10" },
-        { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 26)} | 27 D7", "0-7 8-10" },
-        { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 26)} | 27 D27 | 28 D7", "0-7 8-10 26-27" },
-        { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 6)} D7 {Said('S', 8, 26)}", "0-7 8-10" },
+        { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 26)} | 27 D27", "0-10 11-27" },
+        { $"{ExpiredAtTen} | {Each(Said('S', 1, 26))} | 27 D27", "0-10 11-27" },
+        { $"{ExpiredAtTen} | {Each(Said('S', 1, 26))} | 27 D7:30", "0-7.5 8-10 11-open" },
+        { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 26)} | 27 D7:30", "0-7.5 8-10 11-open" },
+        { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 26)} | 27 D27 | 28 D7:30", "0-7.5 8-10 11-27" },
+        { $"{ExpiredAtTen} | 26:30 {Said('S', 1, 6)} D7 {Said('S', 8, 26)}", "0-7 8-10 11-open" },
         { $"{ExpiredAtTen} | {Each($"{Said('S', 1, 6)} D7 {Said('S', 8, 26)}")}", "0-7 8-open" },
         { $"{ExpiredAtTen} | {Each(Said('D', 7, 26))}", "0-7" },
         { $"{ExpiredAtTen} | {Each($"S23 {NewestFirst(Said('D', 12, 22))}")}", "0-10 23-open" },
@@ -456,6 +450,7 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
     /// </summary>
     private async Task CheckRulesAsync(string uploads, List<string> broken)
     {
+        await _context.StateSpans.ExecuteUpdateAsync(set => set.SetProperty(s => s.SupersededById, (Guid?)null));
         await _context.StateSpans.ExecuteDeleteAsync();
         await _context.PumpSnapshots.ExecuteDeleteAsync();
         _context.ChangeTracker.Clear();
@@ -498,12 +493,12 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
 
     /// <summary>
     /// Whether the end at hour 10 counts <paramref name="suspended"/>: it is dated before that end, or a frozen pump clock
-    /// gave the end in a status sent after it, and none that arrived says the pump delivered between the two.
+    /// gave the end in a status sent after it, and none that arrived says the pump delivered before that one.
     /// </summary>
     private static bool CountedByTheEnd(string suspended, List<string> arrived) =>
         SentAt(suspended) < 10 * Hour
-        || (arrived.Any(s => s[0] == 'U' && ClockOf(s) == 9 * Hour + 50 && SentAt(s) > SentAt(suspended) && SentAt(s) > 10 * Hour)
-            && !arrived.Any(s => s[0] == 'D' && SentAt(s) < SentAt(suspended)));
+        || arrived.Any(s => s[0] == 'U' && ClockOf(s) == 9 * Hour + 50 && SentAt(s) > SentAt(suspended) && SentAt(s) > 10 * Hour
+            && !arrived.Any(d => d[0] == 'D' && SentAt(d) < SentAt(s)));
 
     /// <summary>The suspended time to hour 48, where an open suspension is read to.</summary>
     private static TimeSpan Withheld(List<(DateTime Start, DateTime? End)> spans) =>
@@ -672,7 +667,7 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
 
         (await SuspensionsAsync()).Should().Equal((At(5), At(20)));
         _pumpCalls.Should().ContainSingle(c => c.Name == nameof(IPumpSnapshotRepository.GetFirstOfSilenceAsync));
-        _spanCalls.Count(c => c.Name == nameof(IStateSpanService.GetStateSpansAroundAsync)
+        _spanCalls.Count(c => c.Name == nameof(IStateSpanService.GetStateSpansAroundPastClampAsync)
             && Equals(c.Args![0], StateSpanCategory.PumpMode)).Should().Be(8, "one for each upload");
     }
 
@@ -864,6 +859,7 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
     /// </summary>
     private async Task<List<(DateTime Start, DateTime? End)>> RebuiltAsync()
     {
+        await _context.StateSpans.ExecuteUpdateAsync(set => set.SetProperty(s => s.SupersededById, (Guid?)null));
         await _context.StateSpans.ExecuteDeleteAsync();
         _context.ChangeTracker.Clear();
         var stored = await _context.PumpSnapshots.AsNoTracking()
@@ -872,7 +868,8 @@ public class DeviceStatusDecomposerUnsetSuspendedTests : IDisposable
         foreach (var upload in stored.GroupBy(p => p.SysCreatedAt))
         {
             if (upload.Any(p => changes.Contains(p.Id)))
-                await _decomposer.ReplayPumpModesAsync([.. upload.Select(p => p.Id)], WriteOrigin.Backfill);
+                await _decomposer.ReplayPumpModesAsync(
+                    [.. upload.Select(p => p.Id)], WriteOrigin.Backfill, rebuilt: PumpFoldSpans.Suspensions);
         }
 
         return await SuspensionsAsync();

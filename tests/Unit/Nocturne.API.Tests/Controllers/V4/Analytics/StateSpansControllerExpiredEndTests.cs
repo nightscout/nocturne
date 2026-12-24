@@ -26,9 +26,10 @@ public class StateSpansControllerExpiredEndTests
 
     public StateSpansControllerExpiredEndTests()
     {
-        _service.Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
-            .Callback((StateSpan span, WriteOrigin _, CancellationToken _) => _written = span)
-            .ReturnsAsync((StateSpan span, WriteOrigin _, CancellationToken _) => span);
+        _service.Setup(s => s.UpsertStateSpanAsync(
+                It.IsAny<StateSpan>(), It.IsAny<IReadOnlySet<StateSpanCategory>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .Callback((StateSpan span, IReadOnlySet<StateSpanCategory> _, WriteOrigin _, CancellationToken _) => _written = span)
+            .ReturnsAsync((StateSpan span, IReadOnlySet<StateSpanCategory> _, WriteOrigin _, CancellationToken _) => span);
         _service.Setup(s => s.UpdateStateSpanAsync("s1", It.IsAny<StateSpan>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .Callback((string _, StateSpan span, WriteOrigin _, CancellationToken _) => _written = span)
             .ReturnsAsync((string _, StateSpan span, WriteOrigin _, CancellationToken _) => span);
@@ -59,7 +60,7 @@ public class StateSpansControllerExpiredEndTests
         await Controller().UpdateStateSpan("s1", new UpdateStateSpanRequest { Metadata = sent });
 
         _written!.Metadata.Should().BeEquivalentTo(new Dictionary<string, object> { ["note"] = "new", [Key] = Mark });
-        _written.EndedByExpiry().Should().BeTrue();
+        _written!.EndedByExpiry().Should().BeTrue();
     }
 
     [Fact]
@@ -70,7 +71,7 @@ public class StateSpansControllerExpiredEndTests
         await Controller().UpdateStateSpan("s1", new UpdateStateSpanRequest { State = nameof(PumpModeState.Suspended) });
 
         _written!.EndedByExpiry().Should().BeTrue();
-        _written.Metadata.Should().Contain("note", "old");
+        _written!.Metadata.Should().Contain("note", "old");
     }
 
     [Fact]
@@ -81,7 +82,7 @@ public class StateSpansControllerExpiredEndTests
         await Controller().UpdateStateSpan("s1", new UpdateStateSpanRequest { Metadata = new() { [Key] = Mark } });
 
         _written!.EndedByExpiry().Should().BeFalse();
-        _written.Metadata.Should().NotContainKey(Key);
+        _written!.Metadata.Should().NotContainKey(Key);
     }
 
     [Theory]
@@ -102,7 +103,7 @@ public class StateSpansControllerExpiredEndTests
         });
 
         _written!.EndedByExpiry().Should().Be(marked);
-        _written.Metadata.Should().Contain("note", "new");
+        _written!.Metadata.Should().Contain("note", "new");
     }
 
     private StateSpansController Controller()

@@ -63,7 +63,8 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
     /// Given by a rebuild, the spans it reset, whose replaced rows the write carries
     /// (<see cref="IStateSpanService.WriteRefoldedPumpModeSpansAsync"/>).
     /// </param>
-    public async Task FoldAndWriteAsync(
+    /// <returns>The spans as folded.</returns>
+    public async Task<SpanState> FoldAndWriteAsync(
         IReadOnlyCollection<PumpSnapshot> written, WriteOrigin origin, CancellationToken ct,
         DateTime? storedBy = null, bool moveEndsWithStarts = false, PumpFoldSpans? rebuilt = null)
     {
@@ -74,6 +75,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
             await stateSpans.WriteRefoldedPumpModeSpansAsync(spans.Changed, spans.Opened, origin, which, ct);
         else
             await spans.WriteAsync(stateSpans, new DecompositionResult(), owners, origin, ct);
+        return spans;
     }
 
     /// <summary>
@@ -140,11 +142,14 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         var modeSuccessors = PumpFoldSuccessors.Of(batch, priors);
         var reported = await ReportedSuspensions.ReadAsync(
             pumpSnapshots, batch, timeline, HoldsAStatusSuspension(spans, batch), storedBy, ct);
+        var suspensionSuccessors = PumpFoldSuccessors.Of(batch, reported.Snapshots);
         var successors = new Dictionary<Guid, (PumpSnapshot Successor, PumpSnapshot Follows)>(modeSuccessors);
-        foreach (var (id, successor) in PumpFoldSuccessors.Of(batch, reported.Snapshots))
+        foreach (var (id, successor) in suspensionSuccessors)
             successors.TryAdd(id, successor);
 
         var ids = batch.Select(p => p.Id).ToHashSet();
+        // Of a snapshot that is only a successor for its pump mode, the reports around it were not read.
+        bool FoldsSuspensionOf(PumpSnapshot pump) => ids.Contains(pump.Id) || suspensionSuccessors.ContainsKey(pump.Id);
         var newest = batch.MaxBy(p => p.Timestamp)!;
         PumpSnapshot OwnerOf(PumpSnapshot pump) =>
             successors.TryGetValue(pump.Id, out var successor) ? successor.Follows : pump;
@@ -160,10 +165,12 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
                 }))
             .Concat(batch.Concat(successors.Values.Select(s => s.Successor)).Select(pump => new PumpFold(
                 pump, OwnerOf(pump),
-                SuspensionOf(pump, reported.SuspendedBefore(pump.Timestamp), successors.ContainsKey(pump.Id))
-                    ?? (reported.EndsASilence(pump) ? new PumpTransition.Resume(TransitionOf(pump)) : null))
+                !FoldsSuspensionOf(pump) ? null
+                    : SuspensionOf(pump, reported.SuspendedBefore(pump.Timestamp), successors.ContainsKey(pump.Id))
+                        ?? (reported.EndsASilence(pump) ? new PumpTransition.Resume(TransitionOf(pump)) : null))
             {
                 FoldsMode = ids.Contains(pump.Id) || modeSuccessors.ContainsKey(pump.Id),
+                RepeatsASuspended = FoldsSuspensionOf(pump) && reported.SuspendedBefore(pump.Timestamp) is not null && pump.Suspended == true,
             }))
             .OrderBy(f => f.Pump.Timestamp)
             .ToList();
@@ -172,8 +179,11 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         var expired = new ExpiredSuspensions(pumpSnapshots, stateSpans, storedBy);
         folds = await WithSuspendsAfterAnExpiryAsync(folds, expired, spans, openers, successors.ContainsKey, ct);
         await ReadGuardedSpansAsync(folds, spans, ct);
+        // A suspension that expired can have ended long before the batch, at an end none of its transitions gives.
         await expired.ReadAroundAsync(
-            [.. reported.Expiries.Select(e => TransitionOf(e.Status)).Where(t => !HoldsASuspensionAt(spans, SuspendedAt(t)))],
+            [.. reported.Expiries.Select(e => TransitionOf(e.Status))
+                .Concat(folds.Select(f => f.Suspension).OfType<PumpTransition.Resume>().Select(r => r.Prior?.Clock).OfType<PumpModeSpanClock.Transition>())
+                .Where(t => !HoldsASuspensionAt(spans, SuspendedAt(t)))],
             spans[StateSpanCategory.PumpMode], ct);
         folds = await WithoutCountedPriorsAsync(folds, expired, spans, openers, ct);
         var openerOf = await OpenersAsync(spans, openers, ct);
@@ -230,7 +240,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         Func<Guid, bool> foldedAgain, CancellationToken ct)
     {
         var pumpModes = spans[StateSpanCategory.PumpMode];
-        var repeats = folds.Where(f => f.Pump.Suspended == true && f.Suspension is null).ToList();
+        var repeats = folds.Where(f => f.RepeatsASuspended).ToList();
         if (repeats.Count == 0)
             return folds;
 
@@ -273,9 +283,6 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
             return folds;
 
         var pumpModes = spans[StateSpanCategory.PumpMode];
-        await expired.ReadAroundAsync(
-            [.. late.Select(f => ((PumpTransition.Resume)f.Suspension!).Prior!.Clock).Where(t => !HoldsASuspensionAt(spans, t.At))],
-            pumpModes, ct);
         var openerOf = await OpenersAsync(spans, openers, ct);
         var counted = new HashSet<PumpFold>(ReferenceEqualityComparer.Instance);
         foreach (var fold in late)
@@ -302,6 +309,9 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
     {
         /// <summary>Whether its pump mode is folded, not only its suspension.</summary>
         public bool FoldsMode { get; init; }
+
+        /// <summary>Whether it says suspended, as the one before it that says does.</summary>
+        public bool RepeatsASuspended { get; init; }
     }
 
     /// <summary>Whether a suspension a snapshot opened is open, or overlaps <paramref name="batch"/>.</summary>
@@ -701,7 +711,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         new(RecordTime.ParseUploaded(snapshot.Clock) ?? snapshot.Timestamp, snapshot.CreatedAt, snapshot.Timestamp);
 
     /// <summary>The end of a suspension that expired.</summary>
-    private static PumpModeSpanClock.Transition TransitionOf(ReportedSuspensions.Expiry expiry) =>
+    internal static PumpModeSpanClock.Transition TransitionOf(ReportedSuspensions.Expiry expiry) =>
         TransitionOf(expiry.First) with { SuspendedAt = SuspendedAt(TransitionOf(expiry.Status)) };
 
     /// <summary>

@@ -61,7 +61,7 @@ public class RefoldCareLinkPumpClockSpansJobTests
         _statuses.Setup(d => d.ReplayPumpModesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<WriteOrigin>(), true, It.IsAny<PumpFoldSpans?>(), It.IsAny<CancellationToken>()))
             .Callback((IReadOnlyCollection<Guid> _, WriteOrigin _, bool _, PumpFoldSpans? rebuilt, CancellationToken _) =>
                 _calls.Add($"statuses {rebuilt}"))
-            .Returns(Task.CompletedTask);
+            .ReturnsAsync(new HashSet<string>());
         _statuses.Setup(d => d.GetPumpSuspensionInputsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         _treatments.Setup(d => d.GetPumpSuspensionInputsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))

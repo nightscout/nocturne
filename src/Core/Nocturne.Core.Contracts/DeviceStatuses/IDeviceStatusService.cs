@@ -139,7 +139,8 @@ public interface IDeviceStatusService
     /// replaced held (<see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.WriteRefoldedPumpModeSpansAsync"/>).
     /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task ReplayPumpModesAsync(
+    /// <returns>The keys of the spans the fold opened.</returns>
+    Task<IReadOnlySet<string>> ReplayPumpModesAsync(
         IReadOnlyCollection<Guid> snapshotIds, WriteOrigin origin, bool moveEndsWithStarts = false,
         Nocturne.Core.Contracts.Repositories.PumpFoldSpans? rebuilt = null, CancellationToken cancellationToken = default);
 

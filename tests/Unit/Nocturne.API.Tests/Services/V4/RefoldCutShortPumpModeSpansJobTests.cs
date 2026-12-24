@@ -53,7 +53,7 @@ public class RefoldCutShortPumpModeSpansJobTests
             .ReturnsAsync((DateTime from, DateTime _, CancellationToken _) => from);
         _statuses.Setup(d => d.ReplayPumpModesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<WriteOrigin>(), false, PumpFoldSpans.Suspensions, It.IsAny<CancellationToken>()))
             .Callback((IReadOnlyCollection<Guid> ids, WriteOrigin _, bool _, PumpFoldSpans? _, CancellationToken _) => Replayed("statuses", ids))
-            .Returns(Task.CompletedTask);
+            .ReturnsAsync(new HashSet<string>());
         _treatments.Setup(d => d.ReplayPumpSuspensionsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .Callback((IReadOnlyCollection<Guid> ids, WriteOrigin _, CancellationToken _) => Replayed("treatments", ids))
             .Returns(Task.CompletedTask);

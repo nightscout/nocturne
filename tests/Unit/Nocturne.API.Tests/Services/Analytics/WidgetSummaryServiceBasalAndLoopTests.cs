@@ -620,7 +620,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
 
         _spans.Should().ContainSingle().Which.EndMills.Should().Be(NowMills - 48 * Hour);
         basal.Rate.Should().Be(0.8);
-        basal.Origin.Should().Be(BasalDeliveryOrigin.Scheduled);
+        basal.Origin.Should().Be(BasalDeliveryOrigin.Inferred);
     }
 
     [Theory]

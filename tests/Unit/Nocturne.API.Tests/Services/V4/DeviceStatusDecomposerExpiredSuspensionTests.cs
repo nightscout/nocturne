@@ -37,10 +37,10 @@ public class DeviceStatusDecomposerExpiredSuspensionTests
     [InlineData($"{Expired} | 27 S1 S11 S26 | 28 S28 | 30 D30", "0-10 11-30")]
     // The pump said suspended again before the backlog came.
     [InlineData($"{Expired} | 40 S40 | 41 S11 S20 S30 S39", "0-10 11-40 40-open")]
-    [InlineData($"{Expired} | 40 S40 | 41 S11 | 41:01 S20 | 41:02 S30 | 41:03 S39", "0-10 11-40 40-open")]
+    [InlineData($"{Expired} | 40 S40 | 41 S11 | 41:01 S20 | 41:02 S30 | 41:03 S39", "0-10 11-25 30-40 40-open")]
     // The status that gave the end was sent after it, so the end counts it.
     [InlineData($"{Expired} | 26 S5", "0-10")]
-    [InlineData("0 S0 | 5 S5 | 5:02 S5:02 | 5:05 U5:05@4:50 | 29:10 D29:10 | 30 S5", "0-29:10")]
+    [InlineData("0 S0 | 5 S5 | 5:02 S5:02 | 5:05 U5:05@4:50 | 29:10 D29:10 | 30 S5", "0-4:50")]
     [InlineData("0 S0 | 5 S5 | 5:02 S5:02 | 5:05 U5:05@4:50 | 29:10 U29:10 | 30 S5", "0-4:50")]
     // The pump clock of the status that gave the end is behind, or ahead.
     [InlineData("0 S0 | 10 U10@9:50 | 25 U25 | 25:01 S9:55 | 25:02 S10:05 | 26 S26 | 27 D27", "0-9:50 10:05-27")]
@@ -63,7 +63,7 @@ public class DeviceStatusDecomposerExpiredSuspensionTests
     [InlineData("0 S0 | 5 S5 | 9 S9 | 10 U10 | 34 U34 | 35 D6", "0-6 9-10")]
     [InlineData("0 S0 | 15 S15 | 30 S30 | 54:05 U54:05 | 55 D16", "0-16 30-54")]
     [InlineData("0 S0 | 5 S5 | 15 S15 | 44:05 U44:05 | 50 D7 S30", "0-7 15-24 30-open")]
-    [InlineData($"{Expired} | 40 S40 | 41 D12 S13 S14", "0-10 13-40 40-open")]
+    [InlineData($"{Expired} | 40 S40 | 41 D12 S13 S14", "0-10 13-25 40-open")]
     [InlineData($"{Expired} | 26 S5 | 26:10 S26:05", "0-10 26:05-open")]
     // What a cut leaves of an expired suspension is known as expired too.
     [InlineData("0 S0 | 5 S5 | 44:05 U44:05 | 45 D1 | 45:01 D7", "0-1 5-7")]
@@ -311,7 +311,8 @@ public class DeviceStatusDecomposerExpiredSuspensionTests
             foreach (var upload in stored.GroupBy(p => p.SysCreatedAt))
             {
                 if (upload.Any(p => changes.Contains(p.Id)))
-                    await _decomposer.ReplayPumpModesAsync([.. upload.Select(p => p.Id)], WriteOrigin.Backfill);
+                    await _decomposer.ReplayPumpModesAsync(
+                        [.. upload.Select(p => p.Id)], WriteOrigin.Backfill, rebuilt: PumpFoldSpans.Suspensions);
             }
 
             return await SuspensionsAsync();

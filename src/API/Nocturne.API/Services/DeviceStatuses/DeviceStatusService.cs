@@ -109,7 +109,7 @@ internal sealed class DeviceStatusService(
         DateTime from, DateTime? storedAfter, int count, CancellationToken cancellationToken = default) =>
         decomposer.GetPumpSuspensionInputsAsync(from, storedAfter, count, cancellationToken);
 
-    public Task ReplayPumpModesAsync(
+    public Task<IReadOnlySet<string>> ReplayPumpModesAsync(
         IReadOnlyCollection<Guid> snapshotIds, WriteOrigin origin, bool moveEndsWithStarts = false,
         Nocturne.Core.Contracts.Repositories.PumpFoldSpans? rebuilt = null, CancellationToken cancellationToken = default) =>
         decomposer.ReplayPumpModesAsync(snapshotIds, origin, moveEndsWithStarts, rebuilt, cancellationToken);

@@ -732,8 +732,8 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
 
     /// <summary>
     /// An import, in order, of statuses a year old, arriving after twelve later suspensions were stored. The
-    /// imported suspensions open at their own times, the last ends at the first later status, which says the
-    /// pump was delivering, and no later suspension moves. The fold reads the first ten spans after the import,
+    /// imported suspensions open at their own times, the last expires a day after it starts, since the first later
+    /// status comes months after it, and no later suspension moves. The fold reads the first ten spans after the import,
     /// not all twelve. Decomposed again, nothing is written.
     /// </summary>
     [Fact]
@@ -760,10 +760,11 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
 
         await FoldAsync(T, import);
         List<(DateTime, DateTime?)> expected =
-            [(year.AddMinutes(10), year.AddMinutes(40)), (year.AddMinutes(55), live.AddMinutes(-30)), .. later];
+            [(year.AddMinutes(10), year.AddMinutes(40)), (year.AddMinutes(55), year.AddMinutes(55) + PumpSuspensionFold.Expiry), .. later];
 
         (await SpansAsync(PumpModeState.Suspended)).Should().Equal(expected);
-        var read = _pumpModeReads.Should().ContainSingle().Subject;
+        _pumpModeReads.Should().HaveCount(2, "the second looks for the suspension that expired");
+        var read = _pumpModeReads[0];
         read.Following.Should().Be(PumpModeSpanClock.FollowingRead);
         read.Read.Select(s => s.StartTimestamp).Should().BeEquivalentTo(later.Take(10).Select(s => s.Start));
 
