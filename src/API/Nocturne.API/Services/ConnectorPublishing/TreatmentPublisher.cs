@@ -88,6 +88,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
 
             using var scope = UpstreamFingerprintScope.Open(fingerprints);
             using var leftOut = LeftOutTreatments.Open(echoes, unchanged: [], unwritten: []);
+            using var telling = TellAsASync();
             var written = await _treatmentService.CreateTreatmentsAsync(list, origin, cancellationToken);
             RecordSkippedDeleted(written.SkippedDeleted);
             RecordRefused(written.Rejected.Count);

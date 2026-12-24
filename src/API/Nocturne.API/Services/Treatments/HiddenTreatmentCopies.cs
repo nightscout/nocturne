@@ -26,6 +26,9 @@ internal sealed record LinkedCopies(
     /// <summary>The boluses and carbs it deleted.</summary>
     public IReadOnlyList<V4TreatmentChanges.Row> DeletedHalves { get; init; } = [];
 
+    /// <summary>The records it moved to another correlation id, each once, from the first it left (<see cref="RecordTypeChange.Regrouped"/>).</summary>
+    public IReadOnlyList<RegroupedRecord> Regrouped { get; init; } = [];
+
     public static LinkedCopies None { get; } = new HiddenTreatmentCopies().Take();
 }
 
@@ -44,6 +47,7 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
     private readonly ConcurrentQueue<IV4Record> _resized = new();
 
     private readonly ConcurrentQueue<V4TreatmentChanges.Row> _deletedHalves = new();
+    private readonly ConcurrentQueue<RegroupedRecord> _regrouped = new();
 
     public RecordChangeStage Stage => RecordChangeStage.Invalidate;
 
@@ -74,6 +78,8 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
         Keep(_deleted, change.Deleted.Select(RowOf).OfType<Guid>());
         Keep(_deletedCopies, change.DeletedCopies);
         Keep(_dosed, DosedBy(change));
+        foreach (var regrouped in change.Regrouped)
+            _regrouped.Enqueue(regrouped);
         foreach (var half in change.Deleted.Where(record => record is Bolus or CarbIntake).Select(V4TreatmentChanges.RowOf).OfType<V4TreatmentChanges.Row>())
             _deletedHalves.Enqueue(half);
         var updated = change.Updated.OfType<IV4Record>().ToLookup(record => record.Id);
@@ -122,7 +128,16 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
     {
         Dosed = Ids(Drain(_dosed)),
         DeletedHalves = DrainHalves(),
+        Regrouped = DrainRegrouped(),
     };
+
+    private List<RegroupedRecord> DrainRegrouped()
+    {
+        var first = new Dictionary<Guid, RegroupedRecord>();
+        while (_regrouped.TryDequeue(out var record))
+            first.TryAdd(record.Id, record);
+        return [.. first.Values];
+    }
 
     private List<V4TreatmentChanges.Row> DrainHalves()
     {

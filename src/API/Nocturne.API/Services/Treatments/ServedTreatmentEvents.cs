@@ -24,7 +24,7 @@ internal sealed class ServedTreatmentEvents(
 {
     /// <summary>
     /// Tells clients what a write changed of the treatments reads serve, each once: <paramref name="written"/>, what
-    /// it changed by storing records, and what the records it deleted or resized, and those of
+    /// it changed by storing records, and what the records it deleted, resized or moved to another group, and those of
     /// <paramref name="besideStored"/> it inserted for a treatment that keeps a stored record, changed of the others. A treatment of
     /// <paramref name="deleted"/> that is still served, because only a part of it went or a copy took its place, is
     /// not deleted for them.
@@ -41,7 +41,7 @@ internal sealed class ServedTreatmentEvents(
         IReadOnlySet<Guid>? besideStored = null, IEnumerable<Guid>? rows = null)
     {
         var reshaped = ServedReshape.None;
-        if (reshape is not null && copies is not null && copies.Deleted.Count + copies.Resized.Count + (besideStored?.Count ?? 0) > 0)
+        if (reshape is not null && copies is not null && copies.Deleted.Count + copies.Resized.Count + copies.Regrouped.Count + (besideStored?.Count ?? 0) > 0)
         {
             try
             {
@@ -66,7 +66,7 @@ internal sealed class ServedTreatmentEvents(
             written with { Changes = changes, Removed = removed },
             [
                 .. (rows ?? []).Concat(copies?.Deleted.SelectMany(ids => ids) ?? [])
-                    .Concat(copies?.Resized.Select(record => record.Id) ?? []),
+                    .Concat(copies?.Resized.Select(record => record.Id) ?? []).Concat(copies?.Regrouped.Select(record => record.Id) ?? []),
             ], began);
         return reshaped;
     }

@@ -111,7 +111,7 @@ public class StateSpanRepository : IStateSpanRepository
     /// </param>
     /// <param name="neighbours">
     /// The other spans the write ended, released or sent again, as stored. Those not named above are announced as
-    /// updated, for a live write only: a backfill sends nothing to a client.
+    /// updated, for a live write only: of a backfill v4 clients are told nothing.
     /// </param>
     private static RecordsChanged ChangeOf(
         WriteOrigin origin,
@@ -167,9 +167,13 @@ public class StateSpanRepository : IStateSpanRepository
     /// <paramref name="moves"/> reads now hide, and the ones they show in their place.
     /// </summary>
     internal static async Task<RecordsChanged> ChangeOfLinkedAsync(NocturneDbContext db, CopyMoves moves, CancellationToken ct) =>
-        ChangeOf(
-            WriteOrigin.Live, moves: moves with { Joined = [] },
-            beside: await StoredAsync(db, moves.Hidden.Union(moves.Promoted).Union(moves.Joined), ct));
+        new(
+        [
+            .. ChangeOf(
+                WriteOrigin.Live, moves: moves with { Joined = [] },
+                beside: await StoredAsync(db, moves.Hidden.Union(moves.Promoted).Union(moves.Joined), ct))
+                .Changes.Select(change => change with { Reannounced = true }),
+        ]);
 
     /// <summary>The span <paramref name="row"/> is before an edit moves it to <paramref name="category"/>, or none when it stays.</summary>
     private static IReadOnlyList<StateSpan> VacatedBy(StateSpanEntity row, StateSpanCategory category) =>

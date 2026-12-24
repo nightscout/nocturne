@@ -891,6 +891,21 @@ public class TreatmentPublisherTests
             r => r.BulkCreateAsync(records, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Theory]
+    [InlineData(WriteOrigin.Live)]
+    [InlineData(WriteOrigin.Backfill)]
+    public async Task PublishTempBasalsAsync_NamesTheRowsOfTheLastDaysItDeletes(WriteOrigin origin)
+    {
+        var before = DateTime.UtcNow - TimeSpan.FromDays(2.5);
+        await _publisher.PublishTempBasalsAsync(
+            [new TempBasal { LegacyId = "a", StartTimestamp = DateTime.UtcNow, Rate = 1, DataSource = "glooko-connector" }], "glooko-connector", origin);
+        var after = DateTime.UtcNow - TimeSpan.FromDays(2.5);
+
+        _mockTempBasalRepository.Verify(r => r.SoftDeleteAbsentBySourceAndDateRangeAsync(
+            "glooko-connector", It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<IReadOnlySet<string>>(),
+            It.Is<DateTime>(from => from >= before && from <= after), origin, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task PublishTempBasalsAsync_KeepsTheIdsOfTheOtherBatchesOfTheRead()
     {

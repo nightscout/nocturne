@@ -2307,7 +2307,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             return result;
 
         var heldBefore = result.HeldByAnother.Count;
-        using var untold = UntoldGroups.Watch(origin, tellsLegacyClients: true);
+        using var untold = UntoldGroups.Watch(origin);
 
         await SettleIdentitiesAsync(treatments, ct);
         var echoes = await PointAtStoredTreatmentsAsync(treatments, ct);
