@@ -498,6 +498,18 @@ public class TherapySettingsResolverTests : IDisposable
         result.Should().Be("Europe/London");
     }
 
+    [Theory]
+    [InlineData("America/New_York", "America/New_York")]
+    [InlineData(null, "Europe/London")]
+    public async Task GetTimezone_ReadsTheSwitchesOwnBeforeTheProfiles_WhenThePatientsIsEmpty(string? switchTimezone, string expected)
+    {
+        _patientRecordRepo.Setup(r => r.GetAsync(default)).ReturnsAsync(new PatientRecord { Timezone = "" });
+        _activeProfileResolver.SetupActive(schedules: new ProfileActivationSnapshot { Timezone = switchTimezone });
+        _repo.Setup(r => r.GetByProfileNameAsync("Default", default)).ReturnsAsync([MakeSettings(timezone: "Europe/London")]);
+
+        (await _sut.GetTimezoneAsync()).Should().Be(expected);
+    }
+
     [Fact]
     public async Task GetTimezone_UsesActiveProfileForLegacyFallback_NotHardcodedDefault()
     {
