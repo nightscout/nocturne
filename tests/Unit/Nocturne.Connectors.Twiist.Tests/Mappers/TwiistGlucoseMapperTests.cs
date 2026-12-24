@@ -16,6 +16,7 @@ public class TwiistGlucoseMapperTests
     [InlineData("FortyFiveUp", GlucoseDirection.FortyFiveUp)]
     [InlineData("FortyFiveDown", GlucoseDirection.FortyFiveDown)]
     [InlineData("RateOutOfRange", GlucoseDirection.RateOutOfRange)]
+    [InlineData("NotComputable", GlucoseDirection.NotComputable)]
     public void ParseTrend_ReadsTheSummaryTrendNames(string trend, GlucoseDirection expected)
     {
         TwiistGlucoseMapper.ParseTrend(trend).Should().Be(expected);

@@ -90,6 +90,17 @@ public class TwiistTempBasalMapperTests
         _mapper.LoneResume(Doses(("Suspend", 5), ("Resume", 10))).Should().BeNull();
         _mapper.LoneResume(Doses(("Suspend", 5))).Should().BeNull();
         _mapper.LoneResume(null).Should().BeNull();
+        _mapper.LoneResume([new TwiistInsulinDose { DoseType = "Resume", StartDate = At.ToLocalTime() }])
+            .Should().Be(At).And.BeIn(DateTimeKind.Utc);
+    }
+
+    [Fact]
+    public void MapSuspensions_AnEventWithoutAStart_DoesNotCostTheOthers()
+    {
+        List<TwiistInsulinDose> doses = [new() { DoseType = "Suspend" }, .. Doses(("Suspend", 0), ("Resume", 30))];
+
+        _mapper.MapSuspensions(doses).Select(s => (s.StartTimestamp, s.EndTimestamp))
+            .Should().Equal((At, At.AddMinutes(30)));
     }
 
     [Fact]

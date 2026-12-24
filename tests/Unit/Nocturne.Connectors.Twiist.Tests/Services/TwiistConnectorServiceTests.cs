@@ -44,20 +44,24 @@ public class TwiistConnectorServiceTests
         fixture.RequestedPaths.Should().Contain(p => p.Contains($"/pwd/{PwdId}/package"));
     }
 
-    [Fact]
-    public async Task SyncDataAsync_NoFollowedPatients_ReportsUnhealthyWithGuidance()
+    [Theory]
+    [InlineData("[]", ConnectorSyncReason.TwiistFollowsNobody, "not following anyone")]
+    [InlineData("null", ConnectorSyncReason.TwiistFollowsNobody, "not following anyone")]
+    [InlineData("""[{"pwdId":null,"pwdNickname":"Sam"}]""", ConnectorSyncReason.FetchFailed, "no shared patient id")]
+    public async Task SyncDataAsync_NobodyToRead_ReportsUnhealthyWithGuidance(
+        string overviews, ConnectorSyncReason expected, string guidance)
     {
         var fixture = new ServiceFixture(responses: new()
         {
-            [TwiistConstants.OverviewsPath] = Json(new List<TwiistOverview>())
+            [TwiistConstants.OverviewsPath] = FakeHttpHandler.Json(overviews)
         });
 
         var result = await fixture.Service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
 
         result.Success.Should().BeFalse();
-        result.Errors.Should().ContainSingle().Which.Should().Contain("not following anyone");
-        result.Reason.Should().Be(ConnectorSyncReason.TwiistFollowsNobody);
+        result.Errors.Should().ContainSingle().Which.Should().Contain(guidance);
+        result.Reason.Should().Be(expected);
     }
 
     [Theory]
@@ -181,17 +185,19 @@ public class TwiistConnectorServiceTests
             [SyncDataType.Boluses, SyncDataType.CarbIntake, SyncDataType.TempBasals]);
     }
 
-    [Fact]
-    public async Task SyncDataAsync_PackageNotFound_ReportsUnhealthy()
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, """{"message":"Validation failed (uuid v 4 is expected)"}""",
+        ConnectorSyncReason.FetchFailed)]
+    [InlineData(HttpStatusCode.Forbidden, "{}", ConnectorSyncReason.AccessRefused)]
+    [InlineData(HttpStatusCode.OK, $$"""{"pwdId":"{{PwdId}}","status":null}""", ConnectorSyncReason.FetchFailed)]
+    public async Task SyncDataAsync_NoPackage_ReportsUnhealthyWithItsCause(
+        HttpStatusCode status, string body, ConnectorSyncReason expected)
     {
         var overviews = new List<TwiistOverview> { new() { PwdId = PwdId, PwdNickname = "Pat" } };
         var fixture = new ServiceFixture(responses: new()
         {
             [TwiistConstants.OverviewsPath] = Json(overviews),
-            ["/package"] = new HttpResponseMessage(HttpStatusCode.NotFound)
-            {
-                Content = new StringContent("{\"message\":\"Validation failed (uuid v 4 is expected)\"}")
-            }
+            ["/package"] = FakeHttpHandler.Json(body, status)
         });
 
         var result = await fixture.Service.SyncDataAsync(
@@ -199,6 +205,7 @@ public class TwiistConnectorServiceTests
 
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle().Which.Should().Contain("no data");
+        result.Reason.Should().Be(expected);
     }
 
     [Fact]
@@ -367,6 +374,21 @@ public class TwiistConnectorServiceTests
         store.Stored.Values.OfType<TempBasal>().Should().ContainSingle().Which.Rate.Should().BeNull();
     }
 
+    private const string InsulinHistory =
+        """
+        [
+          { "identifier": "dose-1", "doseType": "Bolus", "startDate": "2026-06-16T22:40:00Z",
+            "endDate": "2026-06-16T22:41:00Z", "value": 1.35, "valueUnit": "U" },
+          { "doseType": "Suspend", "startDate": "2026-06-16T22:50:00Z" },
+          { "doseType": "Resume", "startDate": "2026-06-16T23:05:00Z" }
+        ]
+        """;
+
+    private const string MealHistory =
+        """
+        [{ "startDate": "2026-06-16T22:35:00Z", "addedDate": "2026-06-16T23:10:00Z", "grams": 12.5, "absorptionTimeSeconds": 10800 }]
+        """;
+
     /// <summary>
     /// The blobs are raw deflate over little-endian records that count seconds from 2008-01-01 UTC.
     /// Glucose: 123.45 at 22:47, 110 at 22:42, 0 at 22:37 and 38 at 22:32, newest first.
@@ -374,24 +396,20 @@ public class TwiistConnectorServiceTests
     /// </summary>
     private static string PackageJson(
         string glucoseBlob = "e+K/Q8nSgIFhh98OpR9aDAw9vjuUGIAgwWeH0g0+BgYA",
-        string deliveryBlob = "2+G3Q+mJ/w6lRAYA") =>
+        string deliveryBlob = "2+G3Q+mJ/w6lRAYA",
+        string summary = """{ "lastGlucoseTrend": "DoubleDown" }""",
+        string insulinHistory = InsulinHistory,
+        string mealHistory = MealHistory) =>
         $$"""
         {
           "pwdId": "{{PwdId}}",
           "status": {
-            "summary": { "lastGlucoseTrend": "DoubleDown" },
+            "summary": {{summary}},
             "details": { "basalRate_UnitsPerHour": "0.4" },
             "glucoseHistory": { "data": "{{glucoseBlob}}" },
             "insulinDelivery": { "data": "{{deliveryBlob}}" },
-            "insulinHistory": [
-              { "identifier": "dose-1", "doseType": "Bolus", "startDate": "2026-06-16T22:40:00Z",
-                "endDate": "2026-06-16T22:41:00Z", "value": 1.35, "valueUnit": "U" },
-              { "doseType": "Suspend", "startDate": "2026-06-16T22:50:00Z" },
-              { "doseType": "Resume", "startDate": "2026-06-16T23:05:00Z" }
-            ],
-            "mealHistory": [
-              { "startDate": "2026-06-16T22:35:00Z", "addedDate": "2026-06-16T23:10:00Z", "grams": 12.5, "absorptionTimeSeconds": 10800 }
-            ]
+            "insulinHistory": {{insulinHistory}},
+            "mealHistory": {{mealHistory}}
           }
         }
         """;
@@ -422,8 +440,10 @@ public class TwiistConnectorServiceTests
                     (at.AddMinutes(5), 123.45, GlucoseDirection.DoubleDown),
                 ],
                 "a record of 0 is no reading, and the trend belongs to the newest one");
-        stored.OfType<Bolus>().Should().ContainSingle().Which.Insulin.Should().Be(1.35);
-        stored.OfType<CarbIntake>().Should().ContainSingle().Which.Carbs.Should().Be(12.5);
+        var bolus = stored.OfType<Bolus>().Should().ContainSingle().Subject;
+        (bolus.LegacyId, bolus.Insulin).Should().Be(("twiist_bolus_dose-1", 1.35));
+        var meal = stored.OfType<CarbIntake>().Should().ContainSingle().Subject;
+        (meal.Timestamp, meal.Carbs, meal.AbsorptionTime).Should().Be((at.AddMinutes(-7), 12.5, 180));
         stored.OfType<TempBasal>().Should().HaveCount(2);
         var suspension = stored.OfType<TempBasal>().Single(t => t.Origin == TempBasalOrigin.Suspended);
         (suspension.StartTimestamp, suspension.EndTimestamp).Should().Be((at.AddMinutes(8), at.AddMinutes(23)));
@@ -431,6 +451,60 @@ public class TwiistConnectorServiceTests
         basal.StartTimestamp.Should().Be(at).And.BeIn(DateTimeKind.Utc);
         basal.EndTimestamp.Should().Be(at.AddMinutes(5)).And.BeIn(DateTimeKind.Utc);
         basal.Rate.Should().BeApproximately(1.37, 0.0001);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_AMealWithoutAStart_StandsWhenItWasEntered()
+    {
+        var (_, stored) = await SyncPackageAsync(FakeHttpHandler.Json(
+            PackageJson(mealHistory: """[{ "addedDate": "2026-06-16T23:10:00Z", "grams": 20 }]""")));
+
+        stored.OfType<CarbIntake>().Should().ContainSingle()
+            .Which.Timestamp.Should().Be(new DateTime(2026, 6, 16, 23, 10, 0, DateTimeKind.Utc));
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_ASuspensionWithAnOffset_IsStoredInUtc()
+    {
+        var (_, stored) = await SyncPackageAsync(FakeHttpHandler.Json(PackageJson(insulinHistory:
+            """
+            [
+              { "doseType": "Suspend", "startDate": "2026-06-16T18:50:00-04:00" },
+              { "doseType": "Resume", "startDate": "2026-06-16T19:05:00-04:00" }
+            ]
+            """)));
+
+        var at = new DateTime(2026, 6, 16, 22, 50, 0, DateTimeKind.Utc);
+        var suspension = stored.OfType<TempBasal>().Single(t => t.Origin == TempBasalOrigin.Suspended);
+        suspension.StartTimestamp.Should().Be(at).And.BeIn(DateTimeKind.Utc);
+        suspension.EndTimestamp.Should().Be(at.AddMinutes(15)).And.BeIn(DateTimeKind.Utc);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_ASingleReading_IsStoredWithItsTrend()
+    {
+        var at = new DateTime(2026, 6, 16, 22, 42, 0, DateTimeKind.Utc);
+        var (_, stored) = await SyncPackageAsync(FakeHttpHandler.Json(PackageJson(glucoseBlob: GlucoseBlob((at, 110)))));
+
+        stored.OfType<SensorGlucose>().Select(sg => (sg.Timestamp, sg.Mgdl, sg.Direction))
+            .Should().Equal((at, 110, GlucoseDirection.DoubleDown));
+    }
+
+    [Theory]
+    [InlineData(0, """{ "lastGlucoseTrend": "NotComputable" }""", 0)]
+    [InlineData(110, "null", 1)]
+    public async Task SyncDataAsync_WithoutAUsableReadingOrASummary_StillStoresTheInsulinAndMeals(
+        double mgdl, string summary, int readings)
+    {
+        var at = new DateTime(2026, 6, 16, 22, 42, 0, DateTimeKind.Utc);
+        var (result, stored) = await SyncPackageAsync(FakeHttpHandler.Json(
+            PackageJson(glucoseBlob: GlucoseBlob((at, mgdl)), summary: summary)));
+
+        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
+        stored.OfType<SensorGlucose>().Should().HaveCount(readings);
+        stored.OfType<Bolus>().Should().ContainSingle();
+        stored.OfType<CarbIntake>().Should().ContainSingle();
+        stored.OfType<TempBasal>().Should().HaveCount(2);
     }
 
     /// <summary>The blob here holds three bytes, which is no whole record.</summary>

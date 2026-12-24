@@ -8,6 +8,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Tidepool.Configurations;
 using Nocturne.Connectors.Tidepool.Services;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
@@ -53,6 +54,34 @@ public class TidepoolSessionTests
             .Contain("Tidepool accepted the sign-in but refused access to the data");
         tidepool.Logins.Should().Be(2, "one sign-in for the run and one for the refusal, and no more");
         tidepool.DataPaths.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task ASessionThatCannotBeRenewed_IsReportedAsRefusedCredentials()
+    {
+        var tidepool = new FakeTidepool();
+        var (service, config) = Build(tidepool, Config());
+        await GlucoseSync(service, config);
+
+        tidepool.DropSessions();
+        tidepool.RefusesLogins = true;
+        var result = await GlucoseSync(service, config);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
+    }
+
+    [Fact]
+    public async Task ASignInThatNamesNoUser_IsASignInProblem_AndAsksForNoData()
+    {
+        var tidepool = new FakeTidepool { LoginBody = "{}" };
+        var (service, config) = Build(tidepool, Config());
+
+        var result = await GlucoseSync(service, config);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+        tidepool.DataPaths.Should().BeEmpty();
     }
 
     [Fact]
@@ -134,6 +163,11 @@ public class TidepoolSessionTests
         /// <summary>The user ids a live session may read.</summary>
         internal string[] Readable { get; init; } = [AccountUserId];
 
+        internal string LoginBody { get; init; } = $$"""{"userid":"{{AccountUserId}}"}""";
+
+        /// <summary>Whether a login is answered as one with a wrong password.</summary>
+        internal bool RefusesLogins { get; set; }
+
         internal int Logins { get; private set; }
         internal List<string> DataPaths { get; } = [];
 
@@ -145,8 +179,12 @@ public class TidepoolSessionTests
             if (path == "/auth/login")
             {
                 Logins++;
+                if (RefusesLogins)
+                    return Task.FromResult(Json(
+                        """{"code":401,"reason":"No user matched the given details"}""", HttpStatusCode.Unauthorized));
+
                 _live = $"session-{Logins}";
-                var login = Json($$"""{"userid":"{{AccountUserId}}"}""", HttpStatusCode.OK);
+                var login = Json(LoginBody, HttpStatusCode.OK);
                 login.Headers.Add(TidepoolConstants.Headers.SessionToken, _live);
                 return Task.FromResult(login);
             }

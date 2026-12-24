@@ -8,6 +8,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Twiist.Configurations;
 using Nocturne.Connectors.Twiist.Services;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
@@ -18,13 +19,17 @@ public class TwiistRefreshTokenStoreTests
     private const string Token = TwiistConnectorConfiguration.RefreshTokenSecretKey;
     private const string TokenUser = AccountBoundRefreshToken.UsernameKey;
 
+    /// <summary>The reason of a run that went on after the sign-in: <see cref="SignIn"/> answers that the account follows nobody.</summary>
+    private const ConnectorSyncReason ReachedTheOverviews = ConnectorSyncReason.TwiistFollowsNobody;
+
     [Fact]
     public async Task ARefreshTokenFromCognitoIsStoredWithItsUsernameBesideTheMembersOtherSecrets()
     {
         var store = new TwiistSecretStore(new() { ["password"] = "hunter2" });
 
-        await SignIn(store, storedToken: null, storedFor: null, Cognito(loginRefresh: "login-refresh"));
+        var result = await SignIn(store, storedToken: null, storedFor: null, Cognito(loginRefresh: "login-refresh"));
 
+        result.Reason.Should().Be(ReachedTheOverviews);
         store.Saved.Should().ContainSingle().Which.Should().BeEquivalentTo(new Dictionary<string, string>
         {
             ["password"] = "hunter2",
@@ -122,8 +127,7 @@ public class TwiistRefreshTokenStoreTests
 
         var result = await SignIn(store, storedToken: null, storedFor: null, Cognito(loginRefresh: "login-refresh"));
 
-        result.Message.Should().NotBe("Authentication failed");
-        result.Errors.Should().NotContain(e => e.StartsWith("Authentication failed"));
+        result.Reason.Should().Be(ReachedTheOverviews);
     }
 
     [Fact]
@@ -166,7 +170,7 @@ public class TwiistRefreshTokenStoreTests
             cognitoBodies?.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
             return answer(request);
         }));
-        using var serviceClient = new HttpClient(new FakeHttpHandler());
+        using var serviceClient = new HttpClient(new FakeHttpHandler(_ => FakeHttpHandler.Json("[]")));
         var resolver = new ConnectorServerResolver<TwiistConnectorConfiguration>(null, null, null);
         using var provider = new TwiistAuthTokenProvider(
             authClient,

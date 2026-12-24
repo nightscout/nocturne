@@ -91,6 +91,7 @@ public class TidepoolV4TreatmentMapperDecompositionBatchTests
         var batchId = batches[0].Id;
         mappedBoluses[0].CorrelationId.Should().Be(batchId);
         mappedCarbs[0].CorrelationId.Should().Be(batchId);
+        mappedCarbs[0].Timestamp.Should().Be(timestamp);
         _mapper.MapTreatments(boluses, foods).Batches[0].Id.Should().Be(batchId, "every sync names the same group");
     }
 
@@ -115,6 +116,22 @@ public class TidepoolV4TreatmentMapperDecompositionBatchTests
         batches.Should().BeEmpty();
         mappedCarbs.Should().HaveCount(1);
         mappedCarbs[0].CorrelationId.Should().BeNull();
+    }
+
+    [Fact]
+    public void MapTreatments_LessThanAGram_IsStillAFood()
+    {
+        var foods = new[]
+        {
+            new TidepoolFood
+            {
+                Id = "f1",
+                Time = new DateTime(2026, 3, 1, 8, 0, 0, DateTimeKind.Utc),
+                Nutrition = new TidepoolNutrition { Carbohydrate = new TidepoolCarbohydrate { Net = 0.5 } }
+            }
+        };
+
+        _mapper.MapTreatments(null, foods).CarbIntakes.Should().ContainSingle().Which.Carbs.Should().Be(0.5);
     }
 
     [Fact]

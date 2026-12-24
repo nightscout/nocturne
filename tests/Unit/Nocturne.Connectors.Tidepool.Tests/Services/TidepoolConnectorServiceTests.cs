@@ -65,6 +65,20 @@ public class TidepoolConnectorServiceTests
         result.Reason.Should().Be(expected);
     }
 
+    [Fact]
+    public async Task SyncDataAsync_WhenBothFetchesFail_KeepsTheCauseOfTheFirst()
+    {
+        var fixture = new ServiceFixture(
+            new TidepoolFakeHandler { BolusJson = "<html>", FoodStatus = HttpStatusCode.NotFound }, withPublisher: true);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Boluses, SyncDataType.CarbIntake] },
+            fixture.Config, CancellationToken.None);
+
+        result.Errors.Should().Equal("Failed to fetch Boluses", "Failed to fetch CarbIntake");
+        result.Reason.Should().Be(ConnectorSyncReason.AnswerUnreadable);
+    }
+
     /// <summary>
     /// A run withdrawn while a fetch is backing off stops there, rather than spending the rest of
     /// its attempts against a source nobody is waiting on, and still resolves the tenant's
@@ -120,12 +134,12 @@ public class TidepoolConnectorServiceTests
     /// </summary>
     /// <summary>
     /// A scheduled run for a tenant who switched every data type off has nothing to fetch, so it
-    /// succeeds, calls nothing at Tidepool and reads no resume point.
+    /// succeeds although the password is out of date, calls nothing at Tidepool and reads no resume point.
     /// </summary>
     [Fact]
     public async Task ScheduledSync_EveryDataTypeOff_SucceedsWithoutAVendorCallOrAResumePoint()
     {
-        var handler = new TidepoolFakeHandler();
+        var handler = new TidepoolFakeHandler { LoginSucceeds = false };
         var fixture = new ServiceFixture(
             handler,
             withPublisher: true,
@@ -208,6 +222,30 @@ public class TidepoolConnectorServiceTests
         handler.DataQueries.Should().ContainSingle().Which.Should().Contain("type=cbg,smbg");
     }
 
+    [Fact]
+    public async Task SyncDataAsync_StoresEachReadingUnderItsOwnId_FromTheUnitItNames()
+    {
+        var store = new StoringConnectorPublisher();
+        var handler = new TidepoolFakeHandler
+        {
+            BgJson = """
+                [
+                  { "id": "g1", "type": "cbg", "time": "2026-03-01T08:00:00Z", "units": "mmol/L", "value": 10 },
+                  { "id": "g2", "type": "cbg", "time": "2026-03-01T08:05:00Z", "units": "mg/dL", "value": 120 }
+                ]
+                """,
+        };
+        var fixture = new ServiceFixture(handler, publisher: store);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        var stored = store.Stored.Values.OfType<SensorGlucose>().ToDictionary(sg => sg.LegacyId!, sg => sg.Mgdl);
+        stored.Keys.Should().BeEquivalentTo("tidepool_g1", "tidepool_g2");
+        stored["tidepool_g1"].Should().BeApproximately(180, 1);
+        stored["tidepool_g2"].Should().Be(120);
+    }
+
     /// <summary>The dose is what was delivered, both parts of it, and never the amount that was programmed.</summary>
     [Theory]
     [InlineData("""{ "subType": "normal", "normal": 1.5 }""", 1.5, BolusType.Normal, null)]
@@ -259,8 +297,9 @@ public class TidepoolConnectorServiceTests
             c.Carbs == 40 && c.Timestamp == new DateTime(2026, 3, 1, 9, 0, 0, DateTimeKind.Utc));
     }
 
+    /// <summary>A body time with an offset binds as <see cref="DateTimeKind.Local"/>.</summary>
     [Fact]
-    public async Task SyncDataAsync_ARange_AsksForEveryTypeBetweenItsTwoEnds()
+    public async Task SyncDataAsync_ARange_AsksForEveryTypeBetweenItsTwoEndsInUtc()
     {
         var handler = new TidepoolFakeHandler();
         var fixture = new ServiceFixture(handler, withPublisher: true);
@@ -268,8 +307,8 @@ public class TidepoolConnectorServiceTests
         await fixture.Service.SyncDataAsync(
             new SyncRequest
             {
-                From = new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc),
-                To = new DateTime(2026, 2, 3, 0, 0, 0, DateTimeKind.Utc),
+                From = new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc).ToLocalTime(),
+                To = new DateTime(2026, 2, 3, 0, 0, 0, DateTimeKind.Utc).ToLocalTime(),
             },
             fixture.Config, CancellationToken.None);
 
@@ -652,8 +691,10 @@ public class TidepoolConnectorServiceTests
     /// A look-back that fails, every time, keeps back no new dose: each run still reads and saves from the
     /// resume points, and the look-back is tried again only after its retry interval.
     /// </summary>
-    [Fact]
-    public async Task ALookBackThatFails_KeepsBackNoNewDose_AndWaitsForItsRetry()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ALookBackThatFails_KeepsBackNoNewDose_AndWaitsForItsRetry(bool carbsToo)
     {
         var clock = new FakeTimeProvider(Noon);
         var handler = new TidepoolFakeHandler
@@ -663,6 +704,7 @@ public class TidepoolConnectorServiceTests
         };
         var fixture = new ServiceFixture(handler, withPublisher: true, clock: clock);
         fixture.Newest[SyncDataType.Boluses] = fixture.Newest[SyncDataType.CarbIntake] = Noon.AddMinutes(-2);
+        fixture.Config.SyncCarbIntake = carbsToo;
 
         var failed = await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
         failed.Success.Should().BeFalse();
@@ -678,27 +720,49 @@ public class TidepoolConnectorServiceTests
         LookBackOf(handler).Should().HaveCount(2);
     }
 
-    /// <summary>
-    /// An account that never logs food has no food resume point. Its first run reads six months, with the
-    /// boluses beside it so that a meal finds its dose, and later runs go on from the last look-back.
-    /// </summary>
     [Fact]
-    public async Task ATypeWithNothingStored_IsReadFromTheInitialFloorOnlyOnce()
+    public async Task AReset_LooksBackAgainOnTheNextScheduledRun()
     {
         var clock = new FakeTimeProvider(Noon);
         var handler = new TidepoolFakeHandler();
         var fixture = new ServiceFixture(handler, withPublisher: true, clock: clock);
-        fixture.Newest[SyncDataType.Boluses] = Noon.AddMinutes(-2);
+        foreach (var type in new[] { SyncDataType.Glucose, SyncDataType.Boluses, SyncDataType.CarbIntake })
+            fixture.Newest[type] = Noon.AddMinutes(-2);
+        await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
+
+        clock.Advance(TimeSpan.FromMinutes(10));
+        await fixture.Service.SyncDataAsync(
+            SyncRequest.Reset(null, Noon.AddMinutes(10), [SyncDataType.Boluses]), fixture.Config, CancellationToken.None);
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
+
+        LookBackOf(handler)["bolus"].Should().Be(StartOf(Noon.AddMinutes(15).AddDays(-30)));
+    }
+
+    /// <summary>
+    /// An account that never logs food, or never a bolus, has no resume point for that type. Its first run reads
+    /// six months, of both types so that a meal finds its dose, and later runs go on from the last look-back.
+    /// </summary>
+    [Theory]
+    [InlineData(SyncDataType.Boluses, "bolus", "food")]
+    [InlineData(SyncDataType.CarbIntake, "food", "bolus")]
+    public async Task ATypeWithNothingStored_IsReadFromTheInitialFloorOnlyOnce(
+        SyncDataType stored, string storedRead, string otherRead)
+    {
+        var clock = new FakeTimeProvider(Noon);
+        var handler = new TidepoolFakeHandler();
+        var fixture = new ServiceFixture(handler, withPublisher: true, clock: clock);
+        fixture.Newest[stored] = Noon.AddMinutes(-2);
 
         await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
-        StartsOf(handler)["food"].Should().Be(StartOf(Noon.AddMonths(-6)));
-        StartsOf(handler)["bolus"].Should().Be(StartOf(Noon.AddMonths(-6)));
+        StartsOf(handler)[otherRead].Should().Be(StartOf(Noon.AddMonths(-6)));
+        StartsOf(handler)[storedRead].Should().Be(StartOf(Noon.AddMonths(-6)));
         LookBackOf(handler).Should().BeEmpty("the first read covered it");
 
         clock.Advance(TimeSpan.FromMinutes(5));
         await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
-        StartsOf(handler)["food"].Should().Be(StartOf(Noon.AddMinutes(-5)));
-        StartsOf(handler)["bolus"].Should().Be(StartOf(Noon.AddMinutes(-7)));
+        StartsOf(handler)[otherRead].Should().Be(StartOf(Noon.AddMinutes(-5)));
+        StartsOf(handler)[storedRead].Should().Be(StartOf(Noon.AddMinutes(-7)));
     }
 
     /// <summary>When that first read fails, the runs until its retry still read new boluses from their own point.</summary>
