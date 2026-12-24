@@ -118,7 +118,7 @@ sides check the numbers.
 | 10019 | ServerUrl | settings only | The Nocturne server (Clay) |
 | 10020 | Units     | settings only | `Server`, `Mmol` or `MgDl` |
 | 10021 | SignOut   | settings only | Sign out when the settings are saved |
-| 10022 | Forget    | phone > watch | A Source: drop the held reading and graph if that feeder sent them. PebbleKit JS sends it on a new server or a sign-out |
+| 10022 | Forget    | phone > watch | A Source: drop the held reading and graph if that feeder sent them; one another feeder sent stays. Every feeder sends its own Source on a sign-out or a new server, or the old account's reading stays on the face. PebbleKit JS does |
 
 The watch persists the last reading and graph, so the face shows them, aged, after a restart.
 
