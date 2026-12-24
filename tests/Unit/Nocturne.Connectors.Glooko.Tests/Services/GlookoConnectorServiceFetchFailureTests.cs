@@ -120,8 +120,8 @@ public class GlookoConnectorServiceFetchFailureTests
     }
 
     /// <summary>
-    /// Histories carry the meals the V3 path draws carbs from; without them carbs silently fall back
-    /// to the coarser carbAll series. <see cref="SyncResult.Message"/> is what a reader with no
+    /// Histories carry the meals the V3 path draws carbs from.
+    /// <see cref="SyncResult.Message"/> is what a reader with no
     /// <see cref="SyncResult.Errors"/> is shown, so it must name the fetch and not a publish.
     /// </summary>
     [Fact]

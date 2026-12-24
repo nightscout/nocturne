@@ -60,6 +60,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("release-notices", JobEnrolment.Platform),
         ("repair-batch-correlation-ids", JobEnrolment.OnRequest),
         ("restore-cut-treatment-overrides", JobEnrolment.PerTenant),
+        ("retire-glooko-graph-carbs", JobEnrolment.PerTenant),
         ("retire-invalid-treatments", JobEnrolment.OnRequest),
         ("sensor-session-inference", JobEnrolment.PerTenant),
         ("sensor-session-inference-cleanup", JobEnrolment.PerTenant),
