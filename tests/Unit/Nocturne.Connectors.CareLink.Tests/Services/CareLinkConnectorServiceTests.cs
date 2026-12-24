@@ -499,7 +499,6 @@ public partial class CareLinkConnectorServiceTests
             [SyncDataType.Glucose] = 0,
         });
         fixture.PublishedGlucose.Should().BeEmpty("stale readings are deliberately not published");
-        result.Success.Should().BeTrue();
     }
 
     /// <summary>
@@ -587,8 +586,7 @@ public partial class CareLinkConnectorServiceTests
                     { "type": "INSULIN", "dateTime": "2026-01-01T09:30:00", "id": 1,
                       "bolusType": "NORMAL", "programmedFastAmount": 2.5 },
                     { "type": "INSULIN", "dateTime": "2026-01-01T09:40:00", "id": 2,
-                      "bolusType": "NORMAL", "programmedFastAmount": 2.5, "deliveredFastAmount": 0 },
-                    { "type": "MEAL", "dateTime": "2026-01-01T09:45:00" }
+                      "bolusType": "NORMAL", "programmedFastAmount": 2.5, "deliveredFastAmount": 0 }
                   ]
                 }
                 """

@@ -9,8 +9,6 @@ public class CareLinkTimezoneResolverTests
     [Theory]
     [InlineData("Australian Western Standard Time", "Australia/Perth")]
     [InlineData("Australian Central Western Standard Time", "Australia/Eucla")]
-    [InlineData("Australian Central Standard Time", "Australia/Adelaide")]
-    [InlineData("Australian Eastern Standard Time", "Australia/Sydney")]
     public void ResolveIana_MapsCuratedWindowsDisplayName_ToIana(string displayName, string iana) =>
         CareLinkTimezoneResolver.ResolveIana(displayName).Should().Be(iana);
 

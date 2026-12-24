@@ -15,7 +15,7 @@ namespace Nocturne.Connectors.MyFitnessPal.Tests.Services;
 /// <summary>
 /// The user ID the connector sends as <c>mfp-user-id</c>: the one MyFitnessPal issued with the
 /// token, else the stored one when the token names no account, each without the whitespace around
-/// it. Each request also carries the token and the client. An ID a header cannot carry fails the sign-in and is not stored, and the rotated refresh token
+/// it. An ID a header cannot carry fails the sign-in and is not stored, and the rotated refresh token
 /// is stored all the same.
 /// </summary>
 public class MyFitnessPalUserIdHeaderTests
