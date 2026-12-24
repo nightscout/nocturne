@@ -14,7 +14,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// <remarks>
     /// A row a v4 client wrote holds the whole it gave, and stays. It has no legacy id, or, after an edit over v1 or a pull
     /// of its own upstream copy, the id of a row (<see cref="Nocturne.Core.Models.MongoObjectId.IsStoredRowId"/>). A row of
-    /// the Nightscout or Nocturne Remote connector can have the id of another instance's row, and is converted. An uploaded
+    /// the Nightscout or Nocturne Remote connector or of an import can have the id of another instance's row, and is converted. An uploaded
     /// row that a client later gave a whole without its parts cannot be told from any other upload. A copy from another
     /// Nocturne no longer says which source its row is of, so a recommendation without a correction is unknown there.
     /// Deleted rows change too, since a person can restore them. The rounding is that of
@@ -52,7 +52,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
                       AND (sys_updated_at, id) > (after_at, after_id) AND (sys_updated_at, id) <= (last_at, last_id)
                       AND legacy_id <> ''
                       AND (legacy_id !~ '{{RowId}}'
-                           OR COALESCE(data_source, '') IN ('{{DataSources.NightscoutConnector}}', '{{DataSources.NocturneRemoteConnector}}'))) parts) settled
+                           OR COALESCE(data_source, '') IN ('{{DataSources.NightscoutConnector}}', '{{DataSources.NightscoutApiImport}}', '{{DataSources.MongoDbImport}}', '{{DataSources.NocturneRemoteConnector}}'))) parts) settled
             WHERE c.tenant_id = t.id AND c.id = settled.id
               AND (c.sys_updated_at, c.id) > (after_at, after_id) AND (c.sys_updated_at, c.id) <= (last_at, last_id)
               AND (c.insulin_recommendation, c.insulin_recommendation_for_carbs, c.insulin_recommendation_for_correction)

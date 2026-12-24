@@ -52,6 +52,10 @@ public class StoreTheWholeRecommendationFixture : IAsyncLifetime
         ["upload under a version 4 uuid"] = new(null, new(0.5, 3, null), new(3.5, 3, 0.5), LegacyId: "0198c2a4-1f3b-4c2d-9e55-6a1b2c3d4e5f"),
         ["nightscout record under the row of another instance"] = new(
             "nightscout-connector", new(0.5, 3, null), new(3.5, 3, 0.5), LegacyId: "01a2a9d3801f7adc8c3ebd38"),
+        ["import from a dump under the row of another instance"] = new(
+            "mongodb-import", new(0.5, 3, null), new(3.5, 3, 0.5), LegacyId: "01a2a9d3801f7adc8c3ebd39"),
+        ["import from a site under the row of another instance"] = new(
+            "nightscout-api-import", new(0.5, 3, null), new(3.5, 3, 0.5), LegacyId: "01a2a9d3801f7adc8c3ebd40"),
         ["copy under the uuid of its remote row"] = new(
             "nocturne-remote-connector", new(5, 3, null), new(null, 3, null), LegacyId: "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e60"),
         ["client whole that is not the sum"] = new("some-client", new(5, 4, 2), new(5, 4, 2), LegacyId: null),

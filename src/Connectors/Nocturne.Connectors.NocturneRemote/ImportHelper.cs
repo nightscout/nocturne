@@ -105,10 +105,11 @@ public static class ImportHelper
     /// <summary>
     ///     Whether a client wrote the calculation over v4, and so gave its whole recommendation: it has a legacy id only
     ///     after an edit over v1 or a pull of its own upstream copy, which name it by its row. A record of the Nightscout
-    ///     connector or of this one can be under the id of another instance's row, and is an upload or a copy.
+    ///     connector, of an import or of this connector can be under the id of another instance's row, and is an upload or a copy.
     /// </summary>
     private static bool IsOfAClient(BolusCalculation calculation) =>
-        calculation.DataSource is not (DataSources.NightscoutConnector or DataSources.NocturneRemoteConnector)
+        calculation.DataSource is not (DataSources.NightscoutConnector or DataSources.NightscoutApiImport or DataSources.MongoDbImport
+            or DataSources.NocturneRemoteConnector)
         && MongoObjectId.IsStoredRowId(calculation.LegacyId);
 
     /// <summary>

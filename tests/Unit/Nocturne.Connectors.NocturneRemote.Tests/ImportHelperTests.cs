@@ -96,9 +96,11 @@ public class ImportHelperTests
             .Should().Be((whole, forCarbs, forCorrection));
     }
 
-    /// <summary>The remote pulled it from a Nightscout that had it from a third instance, or copied it from one.</summary>
+    /// <summary>The remote pulled or imported it from a Nightscout that had it from a third instance, or copied it from one.</summary>
     [Theory]
     [InlineData("nightscout-connector", 3.5, 0.5)]
+    [InlineData("nightscout-api-import", 3.5, 0.5)]
+    [InlineData("mongodb-import", 3.5, 0.5)]
     [InlineData("nocturne-remote-connector", null, null)]
     public void ARecommendationUnderTheRowOfAThirdInstanceIsNoClients(string source, double? whole, double? forCorrection)
     {
