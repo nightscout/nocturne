@@ -10,6 +10,7 @@ import {
   defaultPayload,
   nodeFromApi,
   nodeToApi,
+  markSaved,
   parseRule,
   applyChannelDestination,
   buildBody,
@@ -1482,5 +1483,42 @@ describe("conditions on a time window", () => {
     };
     setWindowTally(p, "count");
     expect(p.count).toEqual({ operator: ">=", value: 13 });
+  });
+});
+
+describe("markSaved", () => {
+  const withBound = (minutes: number | undefined) => ({
+    ...parseRule(null),
+    glucoseFreshnessMinutes: minutes,
+  });
+
+  it("knows a bound was stored, so that emptying it later clears it", () => {
+    const state = withBound(20);
+    markSaved(state, state);
+    expect(state).toMatchObject({ hasStoredFreshnessBound: true, clearGlucoseFreshness: false });
+  });
+
+  it("clears a bound that was emptied while the save that stored it ran", () => {
+    const state = withBound(undefined);
+    markSaved(state, withBound(20));
+    expect(buildBody(state).clearGlucoseFreshness).toBe(true);
+  });
+
+  it("has nothing left to clear once a clearing save is stored", () => {
+    const state = {
+      ...withBound(undefined),
+      hasStoredFreshnessBound: true,
+      clearGlucoseFreshness: true,
+    };
+    markSaved(state, state);
+    expect(buildBody(state).clearGlucoseFreshness).toBeUndefined();
+  });
+
+  it("stops a repeat that was turned off while the save that stored it ran", () => {
+    const state = { ...parseRule(null), renotify: null };
+    markSaved(state, { ...state, renotify: { intervalMinutes: 10, steps: [] } });
+    expect(buildBody(state).clearRenotify).toBe(true);
+    markSaved(state, state);
+    expect(buildBody(state).clearRenotify).toBeUndefined();
   });
 });

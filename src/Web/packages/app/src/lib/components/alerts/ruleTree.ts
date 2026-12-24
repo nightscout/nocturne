@@ -1,4 +1,4 @@
-import { defaultPayload, type ConditionNode } from "./types";
+import { childrenOf, defaultPayload, marginPayload, type ConditionNode } from "./types";
 import type { LeafKind } from "./factCatalog";
 
 // All mutations operate in place on the Svelte 5 deep-proxy state passed in by
@@ -50,6 +50,7 @@ export function wrapChild(parent: ConditionNode, index: number, wrapper: WrapKin
   if (wrapper === "not") {
     next = { ...defaultPayload("not"), not: { child: inner } };
   } else if (wrapper === "sustained") {
+    clearMargins(inner);
     next = {
       ...defaultPayload("sustained"),
       sustained: { minutes: 15, child: inner },
@@ -81,24 +82,48 @@ export function unwrapChild(parent: ConditionNode, index: number): void {
   }
 }
 
-/**
- * Walk past NOT and sustained wrappers to reach the underlying leaf. Returns the leaf's kind, or
- * `null` for a composite (groups don't have a leaf descriptor — they render their own group
- * header).
- */
+/** A NOT or "for at least" and what it is around. */
+interface Wrapper {
+  node: ConditionNode;
+  child: ConditionNode;
+}
+
+function asWrapper(node: ConditionNode): Wrapper | undefined {
+  const child =
+    node.type === "not"
+      ? node.not?.child
+      : node.type === "sustained"
+        ? node.sustained?.child
+        : undefined;
+  return child ? { node, child } : undefined;
+}
+
+/** The NOT and "for at least" wrappers around a row's condition or group, the outermost first. */
+export function rowWrappers(c: ConditionNode): ConditionNode[] {
+  const wrappers: ConditionNode[] = [];
+  for (let w = asWrapper(c); w; w = asWrapper(w.child)) wrappers.push(w.node);
+  return wrappers;
+}
+
+/** The condition or group a row shows: the first node under its wrappers. */
+export function rowLeafNode(c: ConditionNode): ConditionNode {
+  let node = c;
+  for (let w = asWrapper(c); w; w = asWrapper(w.child)) node = w.child;
+  return node;
+}
+
+/** The kind of a row's condition, or `null` for a group, which has none. */
 export function rowLeafKind(c: ConditionNode): LeafKind | null {
-  const inner = rowLeafNode(c);
-  const kind = inner.type;
+  const kind = rowLeafNode(c).type;
   if (kind === "composite" || kind === "not" || kind === "sustained") return null;
   return kind;
 }
 
-/** Walk past NOT and sustained wrappers to reach the underlying leaf node. */
-export function rowLeafNode(c: ConditionNode): ConditionNode {
-  let cur: ConditionNode = c;
-  while (cur.type === "not" && cur.not) cur = cur.not.child;
-  while (cur.type === "sustained" && cur.sustained) cur = cur.sustained.child;
-  return cur;
+/** Removes every clear margin in `node`: a "for at least" around it refuses one. */
+export function clearMargins(node: ConditionNode): void {
+  const payload = marginPayload(node);
+  if (payload?.clear_margin != null) payload.clear_margin = undefined;
+  childrenOf(node).forEach(clearMargins);
 }
 
 /** Eyebrow label for the row at `index` in a composite of `op`. */

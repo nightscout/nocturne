@@ -30,6 +30,8 @@
      */
     nested?: boolean;
     purpose?: RulePurpose;
+    /** This group is inside "for at least", which refuses a clear margin. */
+    underSustained?: boolean;
   }
 
   let {
@@ -37,6 +39,7 @@
     availableRules = [],
     nested = false,
     purpose = "notify",
+    underSustained = false,
   }: Props = $props();
 
   // The rule builder always edits at the group level; if a caller hands us a
@@ -100,7 +103,14 @@
           out:sendRow={{ key: child._uid }}
           animate:flip={{ duration: 220 }}
         >
-          <RuleBuilderRow parent={node} index={i} {availableRules} {shiftHeld} {purpose} />
+          <RuleBuilderRow
+            parent={node}
+            index={i}
+            {availableRules}
+            {shiftHeld}
+            {purpose}
+            {underSustained}
+          />
         </div>
       {/each}
     {/if}

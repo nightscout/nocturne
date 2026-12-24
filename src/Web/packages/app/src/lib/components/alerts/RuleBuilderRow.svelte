@@ -1,6 +1,5 @@
 <script lang="ts">
   import { Button } from "#lib/components/ui/button/index.js";
-  import { Input } from "#lib/components/ui/input/index.js";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
   import X from "@lucide/svelte/icons/x";
   import Ban from "@lucide/svelte/icons/ban";
@@ -47,10 +46,12 @@
   import ChartSpline from "@lucide/svelte/icons/chart-spline";
   import { Direction } from "#lib/api/index.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
+  import ConditionNumberInput from "./ConditionNumberInput.svelte";
   import RuleBuilder from "./RuleBuilder.svelte";
   import RuleBuilderLeafEditor from "./RuleBuilderLeafEditor.svelte";
   import { FACT_GROUP_COLOURS, getFact, type LucideIconName } from "./factCatalog";
   import { factLabel } from "./factText.svelte";
+  import { summarizeCondition } from "./summarizeCondition.svelte";
   import { conditionLabel } from "./conditionLabel.svelte";
   import {
     eyebrow,
@@ -58,6 +59,7 @@
     removeChild,
     rowLeafKind,
     rowLeafNode,
+    rowWrappers,
     unwrapChild,
     wrapChild,
   } from "./ruleTree";
@@ -79,9 +81,18 @@
      */
     shiftHeld: boolean;
     purpose: RulePurpose;
+    /** A group above this row is inside "for at least". */
+    underSustained?: boolean;
   }
 
-  let { parent, index, availableRules = [], shiftHeld, purpose }: Props = $props();
+  let {
+    parent,
+    index,
+    availableRules = [],
+    shiftHeld,
+    purpose,
+    underSustained = false,
+  }: Props = $props();
 
   let child = $derived(parent.composite!.conditions[index]);
   let operator = $derived(parent.composite!.operator);
@@ -137,24 +148,14 @@
   let colours = $derived(fact ? FACT_GROUP_COLOURS[fact.group] : null);
   let TrendIcon = $derived(trendIconFor(child));
   let Icon = $derived(TrendIcon ?? (fact ? ICONS[fact.icon] : null));
-  let leafTarget = $derived(rowLeafNode(child));
-  let isNot = $derived(child.type === "not");
-  let isSustained = $derived(
-    child.type === "sustained" || (isNot && child.not?.child.type === "sustained")
-  );
-  let margined = $derived(marginedPayload(leafTarget, purpose, isSustained));
-  let stored = $derived(marginPayload(leafTarget));
+  let inner = $derived(rowLeafNode(child));
+  let wrappers = $derived(rowWrappers(child));
+  let isSustained = $derived(wrappers.some((w) => w.type === "sustained"));
+  let refusesMargin = $derived(underSustained || isSustained);
+  let margined = $derived(marginedPayload(inner, purpose, refusesMargin));
+  let stored = $derived(marginPayload(inner));
   let chosenCurve = $derived(
-    leafTarget.type === "predicted" && leafTarget.predicted
-      ? curveChoice(leafTarget.predicted)
-      : undefined
-  );
-  let sustainedNode = $derived(
-    child.type === "sustained"
-      ? child
-      : isNot && child.not?.child.type === "sustained"
-        ? child.not.child
-        : null
+    inner.type === "predicted" && inner.predicted ? curveChoice(inner.predicted) : undefined
   );
   let label = $derived(eyebrow(index, operator));
   let isFirst = $derived(index === 0);
@@ -167,10 +168,12 @@
   let isDragSource = $derived(drag.source?.parent === parent && drag.source.index === index);
   let isOverAbove = $derived(drag.overKey === `above:${rowKey}`);
   let isOverGroup = $derived(
-    child.type === "composite" && drag.overKey === `into:${child._uid ?? ""}`
+    inner.type === "composite" && drag.overKey === `into:${inner._uid ?? ""}`
   );
 
   function startDrag(e: DragEvent): void {
+    // The group around this row is draggable too, and would take the drag over.
+    e.stopPropagation();
     if (!e.dataTransfer) return;
     e.dataTransfer.effectAllowed = "move";
     // Some browsers refuse to start a drag without payload data.
@@ -193,21 +196,84 @@
 
   function onDragOverGroup(e: DragEvent): void {
     if (!drag.source) return;
-    if (child.type !== "composite" || !child.composite) return;
+    if (inner.type !== "composite" || !inner.composite) return;
     if (drag.containsSource(child)) return;
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-    drag.overKey = `into:${child._uid ?? ""}`;
+    drag.overKey = `into:${inner._uid ?? ""}`;
   }
 
   function onDropGroup(e: DragEvent): void {
-    if (child.type !== "composite" || !child.composite) return;
+    if (inner.type !== "composite" || !inner.composite) return;
     if (drag.containsSource(child)) return;
     e.preventDefault();
     e.stopPropagation();
-    drag.dropInto(child, child.composite.conditions.length);
+    drag.dropInto(inner, inner.composite.conditions.length);
   }
 </script>
+
+{#snippet notBadges()}
+  {#each wrappers as wrapper (wrapper)}
+    {#if wrapper.type === "not"}
+      <span
+        class="rounded bg-muted px-1.5 py-0.5 text-2xs font-semibold uppercase tracking-wide text-muted-foreground"
+      >
+        NOT
+      </span>
+    {/if}
+  {/each}
+{/snippet}
+
+{#snippet durations()}
+  {#each wrappers as wrapper (wrapper)}
+    {#if wrapper.sustained}
+      {@const sustained = wrapper.sustained}
+      <div class="flex shrink-0 items-center gap-2">
+        <span class="text-xs text-muted-foreground">for at least</span>
+        <ConditionNumberInput
+          label="Minutes"
+          min={1}
+          testid="alert-sustained-minutes"
+          value={sustained.minutes ?? 15}
+          onChange={(entered) => {
+            if (Number.isInteger(entered) && entered >= 1) sustained.minutes = entered;
+          }}
+        />
+        <span class="text-xs text-muted-foreground">min</span>
+      </div>
+    {/if}
+  {/each}
+{/snippet}
+
+<!-- "NOT for 10 minutes" and "for 10 minutes NOT" have the same fields but are not the same. -->
+{#snippet inWords()}
+  {#if wrappers.length > 1}
+    <p class="w-full text-xs text-muted-foreground" data-testid="alert-row-in-words">
+      {summarizeCondition(child, {
+        resolveAlertName: (id) => availableRules.find((r) => r.id === id)?.name,
+      })}
+    </p>
+  {/if}
+{/snippet}
+
+{#snippet wrapItems()}
+  {#if !isSustained}
+    <DropdownMenu.Item onclick={() => wrapChild(parent, index, "sustained")}>
+      <Timer class="h-4 w-4 mr-2" /> Add “for at least”
+    </DropdownMenu.Item>
+  {/if}
+  <DropdownMenu.Item onclick={() => wrapChild(parent, index, "not")}>
+    <Ban class="h-4 w-4 mr-2" /> Make it the opposite (NOT)
+  </DropdownMenu.Item>
+{/snippet}
+
+{#snippet unwrapItem()}
+  {#if wrappers.length > 0}
+    <DropdownMenu.Item onclick={() => unwrapChild(parent, index)}>
+      {child.type === "not" ? "Remove NOT" : "Remove “for at least”"}
+    </DropdownMenu.Item>
+  {/if}
+{/snippet}
 
 <div class="relative">
   <!-- Drop zone above the row: reorders within the same group. -->
@@ -227,7 +293,7 @@
       aria-hidden="true"
     ></div>
   {/if}
-  {#if child.type === "composite"}
+  {#if inner.type === "composite"}
     <!-- Nested group: indented IFTTT block with eyebrow + actions row above -->
     <div
       role="group"
@@ -246,12 +312,12 @@
         // the real exit.
         const next = e.relatedTarget;
         if (!(next instanceof Node) || !e.currentTarget.contains(next)) {
-          if (drag.overKey === `into:${child._uid ?? ""}`) drag.overKey = null;
+          if (drag.overKey === `into:${inner._uid ?? ""}`) drag.overKey = null;
         }
       }}
       ondrop={onDropGroup}
     >
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <!-- eslint-disable-next-line no-restricted-syntax -- drag handle, not a focusable action -->
         <button
           type="button"
@@ -266,14 +332,17 @@
         >
           {label}
         </span>
-        <div class="min-w-0 flex-1">
+        {@render notBadges()}
+        <div class="min-w-[min(100%,18rem)] flex-1">
           <RuleBuilder
-            bind:node={parent.composite!.conditions[index]}
+            bind:node={() => inner, () => {}}
             {availableRules}
             {purpose}
+            underSustained={refusesMargin}
             nested
           />
         </div>
+        {@render durations()}
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>
             {#snippet child({ props }: { props: Record<string, unknown> })}
@@ -289,9 +358,8 @@
             {/snippet}
           </DropdownMenu.Trigger>
           <DropdownMenu.Content align="end">
-            <DropdownMenu.Item onclick={() => wrapChild(parent, index, "not")}>
-              <Ban class="h-4 w-4 mr-2" /> Make it the opposite (NOT)
-            </DropdownMenu.Item>
+            {@render wrapItems()}
+            {@render unwrapItem()}
             {#if child.composite?.conditions.length === 1}
               <DropdownMenu.Item onclick={() => unwrapChild(parent, index)}>
                 Remove the group and keep its condition
@@ -312,6 +380,7 @@
             </DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Root>
+        {@render inWords()}
       </div>
     </div>
   {:else}
@@ -347,42 +416,17 @@
           <Icon class="h-3.5 w-3.5" />
         </span>
       {/if}
-      {#if isNot}
-        <span
-          class="rounded bg-muted px-1.5 py-0.5 text-2xs font-semibold uppercase tracking-wide text-muted-foreground"
-        >
-          NOT
-        </span>
-      {/if}
+      {@render notBadges()}
       <span class="text-sm font-medium shrink-0">
         {leafKind ? factLabel(leafKind) : conditionLabel(toAlertConditionType(child.type))}
       </span>
       <RuleBuilderLeafEditor
-        node={leafTarget}
+        node={inner}
         {availableRules}
         {purpose}
-        underSustained={isSustained}
+        underSustained={refusesMargin}
       />
-      {#if isSustained && sustainedNode?.sustained}
-        <span class="text-xs text-muted-foreground shrink-0">for at least</span>
-        <Input
-          type="number"
-          min="1"
-          size="sm"
-          class="w-16 text-right tabular-nums"
-          aria-label="Minutes"
-          data-testid="alert-sustained-minutes"
-          value={sustainedNode.sustained.minutes ?? 15}
-          oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-            if (sustainedNode?.sustained) {
-              const n = Number(e.currentTarget.value);
-              sustainedNode.sustained.minutes =
-                Number.isInteger(n) && n >= 1 ? n : sustainedNode.sustained.minutes;
-            }
-          }}
-        />
-        <span class="text-xs text-muted-foreground shrink-0">min</span>
-      {/if}
+      {@render durations()}
       <span class="flex-1"></span>
       {#if shiftHeld}
         <Button
@@ -412,22 +456,9 @@
           {/snippet}
         </DropdownMenu.Trigger>
         <DropdownMenu.Content align="end" data-testid="alert-row-actions-menu">
-          {#if !isSustained}
-            <DropdownMenu.Item
-              onclick={() => {
-                if (stored) stored.clear_margin = undefined;
-                wrapChild(parent, index, "sustained");
-              }}
-            >
-              <Timer class="h-4 w-4 mr-2" /> Add “for at least”
-            </DropdownMenu.Item>
-          {/if}
-          {#if
-            leafTarget.type === "predicted" &&
-            leafTarget.predicted &&
-            !curveChoice(leafTarget.predicted)
-          }
-            {@const predicted = leafTarget.predicted}
+          {@render wrapItems()}
+          {#if inner.type === "predicted" && inner.predicted && !curveChoice(inner.predicted)}
+            {@const predicted = inner.predicted}
             <DropdownMenu.Item onclick={() => setCurveChoice(predicted, "curve")}>
               <ChartSpline class="h-4 w-4 mr-2" /> Choose a forecast curve
             </DropdownMenu.Item>
@@ -441,29 +472,22 @@
               <Ruler class="h-4 w-4 mr-2" /> Add a clear margin
             </DropdownMenu.Item>
           {/if}
-          <DropdownMenu.Item onclick={() => wrapChild(parent, index, "not")}>
-            <Ban class="h-4 w-4 mr-2" /> Make it the opposite (NOT)
-          </DropdownMenu.Item>
           <DropdownMenu.Item onclick={() => wrapChild(parent, index, "and")}>
             <Brackets class="h-4 w-4 mr-2" /> Put in an “all of” group
           </DropdownMenu.Item>
           <DropdownMenu.Item onclick={() => wrapChild(parent, index, "or")}>
             <Brackets class="h-4 w-4 mr-2" /> Put in an “any of” group
           </DropdownMenu.Item>
-          {#if isNot || isSustained || stored?.clear_margin != null || chosenCurve}
+          {#if wrappers.length > 0 || stored?.clear_margin != null || chosenCurve}
             <DropdownMenu.Separator />
           {/if}
-          {#if chosenCurve && leafTarget.predicted}
-            {@const predicted = leafTarget.predicted}
+          {#if chosenCurve && inner.predicted}
+            {@const predicted = inner.predicted}
             <DropdownMenu.Item onclick={() => clearCurveChoice(predicted)}>
               Use the default forecast
             </DropdownMenu.Item>
           {/if}
-          {#if isNot || isSustained}
-            <DropdownMenu.Item onclick={() => unwrapChild(parent, index)}>
-              {isNot ? "Remove NOT" : "Remove “for at least”"}
-            </DropdownMenu.Item>
-          {/if}
+          {@render unwrapItem()}
           {#if stored?.clear_margin != null}
             <DropdownMenu.Item
               onclick={() => {
@@ -488,6 +512,7 @@
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Root>
+      {@render inWords()}
     </div>
   {/if}
 </div>
