@@ -10,14 +10,15 @@ namespace Nocturne.API.Services.V4;
 /// since a span does not say what ended it. A status that arrives after such an end can contradict it.
 /// </summary>
 /// <remarks>
-/// <para>One that says suspended repeats the last that says, so it is no transition, and without this the pump would read as
-/// delivering until it resumed and was suspended again. It opens a suspension at its own time, when the end does not
-/// count it and the expired suspension is still the latest one before it. It starts there and not at the end, so the time
-/// between reads as delivered: a status that says delivering can still arrive for it, and to withhold basal the pump
-/// delivered puts insulin on board too low (<see cref="PumpSuspensions.Until"/>). The end counts a status that was sent
-/// before the one that gave it, or that an end at the limit of an expiry is not before.</para>
-/// <para>A person's correction holds. An end a person set is no expiry's, and none opens when a person deleted or edited
-/// one that a status after the end opened.</para>
+/// <para>A status that says suspended after such an end repeats the last that says, so it is no transition, and the pump
+/// would read as delivering until it resumed and was suspended again. It opens a suspension, unless the end counts it or a
+/// later suspension than the expired one is before it. The end counts the statuses sent before the one that gave it and,
+/// when the limit of an expiry gave it, those sent by the limit.</para>
+/// <para>The suspension starts at the time of the status, not at the end. No status says what the pump did between, and one
+/// that says delivering can still arrive: to withhold basal the pump delivered puts insulin on board too low, the unsafe
+/// direction (<see cref="PumpSuspensions.Until"/>).</para>
+/// <para>A person's correction holds. An end a person set is no expiry's, and none opens when a person deleted, or edited
+/// and ended, the suspension of a status after the end.</para>
 /// </remarks>
 internal sealed class ExpiredSuspensions(
     IPumpSnapshotRepository snapshots, IStateSpanService stateSpans, DateTime? storedBy)
@@ -71,7 +72,7 @@ internal sealed class ExpiredSuspensions(
         CancellationToken ct)
     {
         if (await ExpiredAsync(latest, openerOf, ct) is not { } expired || status.SentAt is not { } sent
-            || sent <= expired.CountedThrough || status.At <= latest.EndTimestamp && sent <= latest.EndTimestamp)
+            || sent <= expired.CountedThrough)
             return false;
 
         var run = (await snapshots.GetSuspendedRunAsync(sent, storedBy, ct)).Where(p => p.At > expired.CountedThrough).ToList();

@@ -158,11 +158,11 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
             .OrderBy(f => f.Pump.Timestamp)
             .ToList();
 
-        IReadOnlyList<PumpSnapshot> snapshots = [.. timeline, .. reported.Snapshots];
+        var openers = timeline.Concat(reported.Snapshots).DistinctBy(p => p.Id).ToDictionary(p => p.Id);
         var expired = new ExpiredSuspensions(pumpSnapshots, stateSpans, storedBy);
-        folds = await WithSuspendsAfterAnExpiryAsync(folds, expired, spans, snapshots, successors.ContainsKey, ct);
+        folds = await WithSuspendsAfterAnExpiryAsync(folds, expired, spans, openers, successors.ContainsKey, ct);
         await ReadGuardedSpansAsync(folds, spans, ct);
-        var openerOf = await OpenersAsync(spans, snapshots, ct);
+        var openerOf = await OpenersAsync(spans, openers, ct);
         // A snapshot that ended nothing before the batch arrived is no resume.
         var replaced = reported.Replaced.Select(TransitionOf).Where(t => spans[StateSpanCategory.PumpMode]
             .Any(s => PumpModeSpanClock.EndedSuspension(s) && t.Ended(s, openerOf(s))));
@@ -215,7 +215,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
     /// pump is still suspended and opens one again (<see cref="ExpiredSuspensions"/>). The ones after it repeat it.
     /// </summary>
     private async Task<List<PumpFold>> WithSuspendsAfterAnExpiryAsync(
-        List<PumpFold> folds, ExpiredSuspensions expired, SpanState spans, IReadOnlyList<PumpSnapshot> snapshots,
+        List<PumpFold> folds, ExpiredSuspensions expired, SpanState spans, Dictionary<Guid, PumpSnapshot> openers,
         Func<Guid, bool> foldedAgain, CancellationToken ct)
     {
         var pumpModes = spans[StateSpanCategory.PumpMode];
@@ -223,14 +223,14 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         if (repeats.Count == 0)
             return folds;
 
-        var openerOf = await OpenersAsync(spans, snapshots, ct);
+        var openerOf = await OpenersAsync(spans, openers, ct);
         repeats.RemoveAll(f => ExpiredSuspensions.Holds(
             ExpiredSuspensions.LatestBefore(TransitionOf(f.Pump), pumpModes, openerOf), TransitionOf(f.Pump)));
         if (repeats.Count == 0)
             return folds;
 
         await expired.ReadAroundAsync([.. repeats.Select(f => TransitionOf(f.Pump))], pumpModes, ct);
-        openerOf = await OpenersAsync(spans, snapshots, ct);
+        openerOf = await OpenersAsync(spans, openers, ct);
         var opening = new Dictionary<PumpFold, StateSpan>(ReferenceEqualityComparer.Instance);
         foreach (var fold in repeats)
         {
@@ -536,13 +536,12 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
 
     /// <summary>
     /// The transition of the snapshot that opened a pump-mode span, for the spans <paramref name="spans"/> holds
-    /// and those the batch opens, whose snapshots are in <paramref name="timeline"/>. <see cref="PumpModeSpanClock"/>
+    /// and those the batch opens, whose snapshots are in <paramref name="openers"/>, which takes those read. <see cref="PumpModeSpanClock"/>
     /// orders it against each transition. A span another source wrote has none.
     /// </summary>
     private async Task<Func<StateSpan, PumpModeSpanClock.Transition?>> OpenersAsync(
-        SpanState spans, IReadOnlyList<PumpSnapshot> timeline, CancellationToken ct)
+        SpanState spans, Dictionary<Guid, PumpSnapshot> openers, CancellationToken ct)
     {
-        var openers = timeline.DistinctBy(p => p.Id).ToDictionary(p => p.Id);
         var missing = spans[StateSpanCategory.PumpMode].Select(OpenerId).OfType<Guid>()
             .Where(id => !openers.ContainsKey(id)).Distinct().ToList();
         if (missing.Count > 0)
