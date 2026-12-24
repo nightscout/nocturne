@@ -107,6 +107,7 @@ const pageData: HarnessProps["data"] = {
   firstSummary: null,
   statistics: null,
   streamedChartData: null,
+  pulse: null,
   servedAt: null,
   PeoplePage: null,
 };

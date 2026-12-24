@@ -9,8 +9,8 @@ import { render } from "vitest-browser-svelte";
  * between gets the text in its own first field, and the field of the test keeps what it had. A menu
  * takes the focus back from the item an arrow key moved to.
  *
- * A click presses and releases at one point. An overlay that moves in between is released on another
- * element, and its button gets no click.
+ * A click presses and releases at one point. An overlay that moves in between is released on
+ * another element, and its button gets no click.
  *
  * Before a dialog opens again, wait until it has gone: it closes with the focus still in it, which
  * passes here at once.

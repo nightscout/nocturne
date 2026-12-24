@@ -40,6 +40,8 @@ vi.mock("#lib/api/generated/connectorStatus.generated.remote.js", () => ({
   getStatus: () => remoteQuery(() => []),
 }));
 
+import { openDocument } from "#lib/test-utils/document-pulse.js";
+import { ARRIVAL_LIMIT_MS } from "#lib/utils/served-with-document.js";
 import DashboardPageHarness from "./DashboardPageHarness.test.svelte";
 
 type HarnessProps = ComponentProps<typeof DashboardPageHarness>;
@@ -121,6 +123,7 @@ const pageData: HarnessProps["data"] = {
   firstSummary: null,
   statistics: null,
   streamedChartData: null,
+  pulse: null,
   servedAt: null,
   PeoplePage: null,
 };
@@ -248,6 +251,25 @@ describe("dashboard page", () => {
 
     await expect.element(glucoseChart()).toHaveAttribute("data-readings", "1");
     await expect.element(glucoseChart()).toHaveAttribute("data-pending", "false");
+  });
+
+  it("waits for the chart's data as long as the server says that it still reads it", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { pulse, outlastLimit } = openDocument();
+      const streamedChartData = new Promise<never>(() => {});
+      await renderDashboard(
+        {},
+        { data: { ...pageData, initialChartData: null, streamedChartData, pulse } }
+      );
+      await outlastLimit();
+      expect(glucoseChart().element().getAttribute("data-pending")).toBe("true");
+
+      await vi.advanceTimersByTimeAsync(ARRIVAL_LIMIT_MS);
+      expect(glucoseChart().element().getAttribute("data-pending")).toBe("false");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows the first-reading empty state when the readings loaded with none", async () => {
