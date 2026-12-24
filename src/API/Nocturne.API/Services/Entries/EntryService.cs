@@ -200,7 +200,7 @@ internal class EntryService : IEntryService
         if (resent.Mgdl == 0)
             carried.Remove("mgdl");
 
-        JsonMergePatch.ApplyInPlace(stored, JsonSerializer.SerializeToElement(carried), CarrySgvAndMgdl);
+        JsonMergePatch.ApplyInPlace(stored, JsonSerializer.SerializeToElement(carried), CarryValue);
         return stored;
     }
 
@@ -456,24 +456,38 @@ internal class EntryService : IEntryService
         var originalId = entry.Id;
         var originalType = entry.Type;
 
-        JsonMergePatch.ApplyClientPatch(entry, patchData, CarrySgvAndMgdl);
+        JsonMergePatch.ApplyClientPatch(entry, patchData);
         processing.SanitizeNamed(entry, JsonMergePatch.NamesOf(patchData));
 
         entry.Id = originalId;
         if (EntryTypePatch.KeepsStoredType(patchData))
             entry.Type = originalType;
+        CarryValue(entry, patchData);
         EntryTypePatch.SettleCalibration(entry, originalType, patchData.TryGetProperty("isCalibration", out _));
     }
 
-    private static void CarrySgvAndMgdl(Entry patched, JsonElement patchData)
+    /// <summary>
+    /// Carries a value the patch names as <c>mgdl</c>, or as the field its type holds, to the other of the two: they are
+    /// one stored value.
+    /// </summary>
+    private static void CarryValue(Entry patched, JsonElement patchData)
     {
-        // The existing entry's sgv and mgdl are one stored value, so a patch that moves only one of them carries the other.
-        var patchesSgv = patchData.TryGetProperty("sgv", out _);
-        var patchesMgdl = patchData.TryGetProperty("mgdl", out _);
-        if (patchesSgv && !patchesMgdl && patched.Sgv is { } sgv)
-            patched.Mgdl = sgv;
-        else if (patchesMgdl && !patchesSgv && patched.Mgdl != 0)
-            patched.Sgv = patched.Mgdl;
+        var isMeter = string.Equals(patched.Type, "mbg", StringComparison.OrdinalIgnoreCase);
+        bool Patches(string field) => patchData.TryGetProperty(field, out _);
+
+        if (!Patches("mgdl"))
+        {
+            // A sensor reading that the patch makes a meter reading has its value in sgv.
+            if ((Patches("sgv") || Patches("mbg")) && (isMeter ? patched.Mbg ?? patched.Sgv : patched.Sgv) is { } own)
+                patched.Mgdl = own;
+        }
+        else if (patched.Mgdl != 0)
+        {
+            if (isMeter && !Patches("mbg"))
+                patched.Mbg = patched.Mgdl;
+            else if (!isMeter && !Patches("sgv"))
+                patched.Sgv = patched.Mgdl;
+        }
     }
 
     /// <inheritdoc />
