@@ -297,6 +297,23 @@ public class CarbIntakeRepositoryTests : IDisposable
         (await _repo.GetAsync(null, null, null, null)).Select(c => c.Id).Should().Equal(live.Id);
     }
 
+    /// <summary>A log restored before a restore released the other form has the user's mark on its held row still.</summary>
+    [Fact]
+    public async Task HoldFoodLogAsync_BesideAHeldIntakeAPersonDeleted_StoresTheEdit()
+    {
+        var log = Guid.CreateVersion7();
+        var held = await FoodLogAsync(DateTime.UtcNow, FoodLogCarbs.Held(log));
+        await _repo.DeleteAsync(held.Id, WriteOrigin.Live);
+        var served = await FoodLogAsync(DateTime.UtcNow, FoodLogCarbs.Live(log));
+        await MarkDeletedByUserAsync(held.Id, true);
+
+        (await _repo.HoldFoodLogAsync(served.Id, HeldForm(served, log, 45), WriteOrigin.Live))!.Carbs.Should().Be(45);
+
+        (await _repo.GetAsync(null, null, null, null)).Select(c => (c.SyncIdentifier, c.Carbs))
+            .Should().Equal((FoodLogCarbs.Held(log), 45d));
+        (await _repo.IsRecreationBlockedAsync(DataSources.GoogleHealthConnector, FoodLogCarbs.Held(log))).Should().BeFalse();
+    }
+
     /// <summary>The restore takes the user's mark off the held row, so only the live form refuses it.</summary>
     [Fact]
     public async Task BulkCreateAsync_OfAFoodLogRestoredInItsOtherForm_IsRefused()
