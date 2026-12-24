@@ -516,6 +516,37 @@ public class NightscoutOpenSpanRecheckTests
         harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo(FourGone[2..]);
     }
 
+    /// <summary>A sync reads one page of the open spans, so a waiting one that is not on it can still be open.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Overrides_that_wait_are_counted_on_while_other_pages_are_read(bool missingFirst)
+    {
+        var harness = new Harness("15.0.8");
+        void Missing(double hours) => harness.Open.AddRange(
+            FourGone.Select((id, i) => new StoredTreatmentKey(id, DaysAgo.AddHours(hours).AddMinutes(i).UtcDateTime)));
+        if (missingFirst)
+            Missing(0);
+        for (var i = 0; i < PerSync; i++)
+        {
+            var id = $"dddddddddddddddddddd{i:x4}";
+            harness.Upstream.Add(id, DaysAgo.AddHours(1).AddMinutes(i), Indefinite);
+            harness.Open.Add(new StoredTreatmentKey(id, DaysAgo.AddHours(1).AddMinutes(i).UtcDateTime));
+        }
+        if (!missingFirst)
+            Missing(2);
+
+        for (var round = 0; round < 3; round++)
+        {
+            harness.Deleted.Should().BeEmpty();
+            harness.Upstream.Add($"ccccccccccccccccccccccc{round}", harness.Clock.GetUtcNow().AddHours(6), Carbs);
+            await SyncAfterAsync(harness, TimeSpan.FromHours(7));
+            await harness.SyncAsync();
+        }
+
+        harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo(FourGone);
+    }
+
     /// <summary>The ones that wait count, or the one left over would go at once as the only one missing.</summary>
     [Fact]
     public async Task One_of_many_missing_that_is_looked_up_later_than_the_others_waits_as_they_do()
@@ -573,10 +604,14 @@ public class NightscoutOpenSpanRecheckTests
         harness.Deleted.SelectMany(d => d).Should().BeEquivalentTo(FourGone);
     }
 
-    [Fact]
-    public async Task Overrides_that_wait_with_nothing_to_vouch_for_the_lookup_are_not_asked_for_at_every_sync()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Overrides_that_wait_with_nothing_to_vouch_for_the_lookup_are_not_asked_for_at_every_sync(bool trio)
     {
         var harness = FourMissingBesideOne();
+        for (var i = 1; trio && i < harness.Open.Count; i++)
+            harness.Open[i] = harness.Open[i] with { Trio = true, End = Now.AddDays(3).UtcDateTime };
         await harness.SyncAsync();
         harness.Upstream.Remove(Override1);
         harness.Open.RemoveAt(0);
@@ -680,6 +715,28 @@ public class NightscoutOpenSpanRecheckTests
         asked.Should().Equal(ids[..3]);
         await SyncAfterAsync(harness, TimeSpan.FromMinutes(5));
         asked.Should().Equal(ids);
+    }
+
+    [Fact]
+    public async Task Lookups_of_single_overrides_end_when_answers_have_used_up_their_time()
+    {
+        var harness = new Harness("15.0.8");
+        for (var i = 0; i < 5; i++)
+            harness.Open.Add(new StoredTreatmentKey($"0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e6{i}", DaysAgo.AddMinutes(i).UtcDateTime));
+        var asked = 0;
+        harness.Upstream.BeforeAnswer = (query, _) =>
+        {
+            if (query.Contains("find[i", StringComparison.Ordinal))
+            {
+                asked++;
+                harness.Clock.Advance(TimeSpan.FromSeconds(4.9));
+            }
+            return Task.CompletedTask;
+        };
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        asked.Should().BeInRange(6, 8, "four overrides have two finds each, and the fifth has no time left");
     }
 
     /// <summary>The canary that vouches for the lookup cannot be asked for, which says nothing of the override read already.</summary>
