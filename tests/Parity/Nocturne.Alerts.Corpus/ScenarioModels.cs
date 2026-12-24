@@ -273,7 +273,7 @@ public sealed record ScenarioPumpMode(
     [property: JsonPropertyName("mode")] string Mode,
     [property: JsonPropertyName("started_at")] DateTime StartedAt);
 
-/// <summary>As <see cref="ScenarioStateSpan"/>, with no span: a null state covers its category.</summary>
+/// <summary>As <see cref="ScenarioStateSpan"/>, with no span: a key that has no answer.</summary>
 public sealed record ScenarioStateSpanKey(
     [property: JsonPropertyName("category")] string Category,
     [property: JsonPropertyName("state")] string? State = null);

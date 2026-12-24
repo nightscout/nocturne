@@ -1731,9 +1731,9 @@ fn state_span_case() -> BoxedStrategy<Case> {
                     "active_state_spans_unknown",
                     "overrun_state_spans",
                 ]
-                    .into_iter()
-                    .flat_map(|named| recognised_spans(&ctx, named))
-                    .collect();
+                .into_iter()
+                .flat_map(|named| recognised_spans(&ctx, named))
+                .collect();
                 let (category, state) = if from_context && !present.is_empty() {
                     present[index.index(present.len())].clone()
                 } else {

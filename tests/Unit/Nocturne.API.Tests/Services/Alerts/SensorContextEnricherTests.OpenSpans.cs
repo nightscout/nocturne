@@ -45,6 +45,20 @@ public partial class SensorContextEnricherTests
     }
 
     [NativeFact]
+    public async Task An_open_span_past_its_longest_run_leaves_the_rules_on_other_states_and_the_pass_decided()
+    {
+        SpansStored(SpanOf(StateSpanCategory.Exercise, Now.AddHours(-30)));
+        var any = SpanRule(StateSpanCategory.Exercise, isActive: false);
+        var other = SpanRule(StateSpanCategory.Exercise, isActive: false, state: "Walking");
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [any, other], CancellationToken.None);
+
+        (await EvaluatedAsync(any, enriched)).ConditionUnknown.Should().BeTrue();
+        (await EvaluatedAsync(other, enriched)).ConditionMet.Should().BeTrue();
+        enriched.HasUnreadFacts.Should().BeFalse();
+    }
+
+    [NativeFact]
     public async Task A_span_with_an_end_is_active_to_it_however_long()
     {
         SpansStored(SpanOf(StateSpanCategory.Exercise, Now.AddHours(-29), Now.AddHours(1)));

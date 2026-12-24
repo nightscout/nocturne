@@ -137,10 +137,9 @@ public static class ScenarioConversions
                         s.State,
                         Utc(s.StartedAt)!.Value))
                 ?? new Dictionary<(StateSpanCategory, string?), StateSpanSnapshot>(),
-            OverrunStateSpans = ctx.OverrunStateSpans?
-                    .Select(s => (ParseWireEnum<StateSpanCategory>(s.Category)!.Value, s.State))
-                    .ToHashSet()
-                ?? [],
+            OverrunStateSpans = (ctx.OverrunStateSpans ?? [])
+                .Select(s => (ParseWireEnum<StateSpanCategory>(s.Category)!.Value, s.State))
+                .ToHashSet(),
             ActiveTrackersUnknown = ctx.ActiveTrackersUnknown ?? false,
             ActiveTrackers = ctx.ActiveTrackers?.ToDictionary(
                     t => t.TrackerDefinitionId,
