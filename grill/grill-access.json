@@ -2,6 +2,253 @@
  "area": "access: sign-in, members, roles, sharing, guests, tokens, admin pages, privacy and audit",
  "issues": [
   {
+   "n": 6898,
+   "title": "v1 status answers 200 to a wrong token or secret, so clients report a working connection",
+   "why_first": "LoopFollow checks a new address and token with this call, so a typing mistake looks like a working setup until every read fails.",
+   "today": "GET /api/v1/status.json is open to everyone (StatusController has AllowAnonymous). AuthenticationMiddleware turns a refused credential into an ordinary visitor and does not pass on that something was refused. So status.json?token=phone-0123456789abcdef with a wrong token gets 200 and the normal status without a filled-in 'authorized', and GET /api/v1/entries.json with the same token gets 401. The v3 status already answers 401. The web app reads the v4 status, so it does not depend on this route.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#6898, checking a login on v1 status. A person sets up LoopFollow and mistypes the token. LoopFollow calls /api/v1/status.json, which answers 200 to everybody, so the setup looks fine and then every read fails with 401. Nightscout answers 401 to a wrong secret always, and to a wrong or missing token when the site is closed to visitors, as every Nocturne site is. When should v1 status answer 401?",
+     "header": "v1 status",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Only a refused credential (Recommended)",
+       "description": "A wrong token, secret or Bearer token gets 401, so LoopFollow says the token is invalid. No credential still gets 200. LoopFollow still does not say when a token is missing. The tests that pin 200 for a wrong token change."
+      },
+      {
+       "label": "Also with no credential",
+       "description": "As a closed Nightscout. LoopFollow also says when a token is missing. The install scripts wait for a 200 from this address without a login, our install guide has the same check, and people's uptime checks may use it. All of them must move."
+      },
+      {
+       "label": "Keep 200 for all",
+       "description": "No code changes. The difference is written into ParityDivergences, our list of known differences from Nightscout. A mistyped token still looks like a working one."
+      }
+     ]
+    },
+    {
+     "question": "#6898, the canRead answer of v1 verifyauth. A token made with Nightscout's 'readable' role reads entries and treatments here, but /api/v1/verifyauth answers canRead: false for it. Nightscout answers true. Our check also asks for alerts, reports and identity, which the stored 'readable' role does not list. Classic socket clients get the same false as their read answer. We know no client that is hurt. What should change?",
+     "header": "canRead",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Ask only Nightscout's data (Recommended)",
+       "description": "canRead and the socket's read answer become true when the token reads everything Nightscout has data for. No token gets more access. The meaning of 'reads everything' gets a second, smaller list to keep up."
+      },
+      {
+       "label": "Widen the readable role",
+       "description": "New 'readable' tokens also read alerts, reports and identity, so canRead becomes true. This gives real extra access, on every site of the server, because the role is shared. Tokens made before still answer false."
+      },
+      {
+       "label": "Leave it, write it down",
+       "description": "verifyauth keeps false and ParityDivergences, our list of known differences, says why. No work, but a client that trusts canRead can call a working token useless."
+      }
+     ]
+    },
+    {
+     "question": "#6898, the text sent with a 401 on v1. Reading /api/v1/entries.json with no credential answers 401 in both systems. Nightscout's body is {\"status\":401,\"message\":\"Unauthorized\",\"description\":\"Invalid/Missing\"}. Ours is the general web error format, with 'status' and 'title' but no 'message'. v3 already sends Nightscout's v3 body. We know no client that reads the v1 body. Which body should a v1 401 have?",
+     "header": "401 body",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Nightscout's body on v1 (Recommended)",
+       "description": "Every v1 401 gets the three Nightscout fields. Small change in the handler that already does this for v3. v2 keeps the general web error format, a difference that goes into ParityDivergences."
+      },
+      {
+       "label": "Nightscout's body on v1, v2",
+       "description": "v2 changes too, with the same small change. We did not measure what Nightscout's v2 sends. Our own web app reads the v2 summary, so its error handling must be checked first."
+      },
+      {
+       "label": "Keep today's body",
+       "description": "No work. The difference goes into ParityDivergences, our list of known differences. A script that shows 'message' to its user shows nothing."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 6920,
+   "title": "v1 adminnotifies: failed sign-ins are not reported, and no credential reads the notices",
+   "why_first": "When an uploader stops because its secret changed, nothing in Nocturne tells the owner why the data stopped.",
+   "today": "For a refused api-secret or token the server writes only a debug log line, which the owner does not see (ApiKeyHandler, DirectGrantTokenHandler). So a phone that sends an old secret every 5 minutes from 203.0.113.7 gets 401 all day and the owner sees no reason. Nightscout keeps one notice for each address in its admin list. Nocturne has that list too (LegacyNotificationStore: in memory, at most 500 per site, 9 hours), but nothing in our web app shows it. The audit log page shows changes and reads, not sign-ins, so the owner has nowhere to look.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#6920, telling somebody about refused uploads. An owner changes the API secret and forgets one phone. The phone gets 401 every 5 minutes and nothing in Nocturne says so. Nightscout puts 'Failed authentication' in its admin list, /api/v1/adminnotifies. We have that route, but our own app does not show it, and no page of the app shows failed sign-ins from the log. Where should a refused secret or token be reported?",
+     "header": "Where shown",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "App bell and v1 list (Recommended)",
+       "description": "Every owner sees it in the app's notifications, and Nightscout tools that read the admin list see it too. Needs a new notice type with translated text, and a memory of recent refusals."
+      },
+      {
+       "label": "Only the v1 list",
+       "description": "Same as Nightscout and the least work. A person who uses only the Nocturne app never sees it, so the forgotten phone stays a riddle for most owners."
+      },
+      {
+       "label": "Only a sign-in log",
+       "description": "Each refusal, grouped so it cannot fill the table, goes to the sign-in log in the database. Nobody is told, and the app needs a new page before an owner can look."
+      }
+     ]
+    },
+    {
+     "question": "#6920, how refused uploads are grouped if the app's notifications show them. The issue suggests one notice for each address, as in Nightscout's list. But a phone on mobile data changes address often: one forgotten phone can be 203.0.113.7 in the morning and 198.51.100.20 at noon, which makes two notices for one problem. How should the app group them?",
+     "header": "Grouping",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "One notice per site (Recommended)",
+       "description": "One notice with a count and the latest addresses, at most 10. It goes 8 hours after the last refusal. If dismissed while refusals go on, it comes back after 8 hours. A second broken device only adds a line to it."
+      },
+      {
+       "label": "One notice per address",
+       "description": "As the issue suggests. Each address has its own count, 8 hours and dismissal, so a second broken device stands out. One phone on mobile data can make several notices a day, and an upper limit for each site is needed."
+      }
+     ]
+    },
+    {
+     "question": "#6920, which refusals are reported. A person who mistypes a key once fixes it a minute later. A forgotten phone sends its old key every 5 minutes. Some apps, such as AAPS, trade their token for a pass that lasts 1 hour, and a pass that has run out is refused too, although nothing is wrong with the token. Which refusals should be reported?",
+     "header": "What counts",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Wrong keys, after 3 tries (Recommended)",
+       "description": "Wrong, revoked or expired secrets and tokens, once a site has refused 3 in one hour. The forgotten phone is reported after about 10 minutes, a typing mistake is not. An app that tries only once an hour is never reported."
+      },
+      {
+       "label": "Wrong keys, first try",
+       "description": "The same keys, reported at once. Simplest to build, and it also finds an app that tries rarely. Each typing mistake during a setup is reported too."
+      },
+      {
+       "label": "Also passes that ran out",
+       "description": "Every refusal at the first try. It also finds an app that never renews its pass, but an app that works well can be reported each time its pass runs out."
+      },
+      {
+       "label": "Only keys that once worked",
+       "description": "Only a key this site accepted before and that was revoked or ran out. Almost no false reports, but a new phone with a mistyped secret is not reported."
+      }
+     ]
+    },
+    {
+     "question": "#6920, what the app says about a refused upload. Nightscout names only the address: 'A device at IP address 203.0.113.7 attempted authenticating...'. We also get the program name an app sends with each request, which can be missing, general or faked. We keep revoked keys, so for an old key we can find the label its owner gave it. What should the app show?",
+     "header": "Notice text",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Address, app and old key (Recommended)",
+       "description": "For example: 'Refused 12 times: 203.0.113.7, xDrip+, revoked key Kitchen tablet.' The label tells the owner which device to fix. Needs a second lookup when a key is refused. The sent secret is never shown."
+      },
+      {
+       "label": "Address and app",
+       "description": "For example: 'Refused 12 times: 203.0.113.7, xDrip+.' No extra lookup. With two phones on the same app, the owner must work out which one it is."
+      },
+      {
+       "label": "Address only",
+       "description": "The same as Nightscout. The least to build, but most people cannot match an address to a device."
+      }
+     ]
+    },
+    {
+     "question": "#6920, reading the admin list without a login. GET /api/v1/adminnotifies with no credential answers 200 in Nightscout, with an empty list and only the number of notices, for example notifyCount: 2. Nocturne answers 401, as for its other data. We know no client that needs the 200. What should we do?",
+     "header": "No login",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep 401, write it down (Recommended)",
+       "description": "No code change except a line in ParityDivergences, our list of known differences from Nightscout. A client that polls this without a login keeps getting 401."
+      },
+      {
+       "label": "Answer 200 with a count",
+       "description": "Exactly as Nightscout. The texts stay hidden, but anybody who knows the address can read how many notices the site has."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7085,
+   "title": "Legacy uploads: a `secret` or `token` sent in the body is stored and served with the record",
+   "why_first": "A site's key can sit in ordinary records and be read by everybody who may read those records.",
+   "today": "Nightscout also takes the API secret from the body of an upload and removes it before it stores the document. Nocturne looks only at the header and the address line. A treatment {\"eventType\":\"Note\",\"notes\":\"walk\",\"secret\":\"made-up-secret-123\"} sent with a valid header is stored, and GET /api/v1/treatments.json gives the secret back. The unknown fields land in the extra-fields part of treatments, device statuses, activities, profiles and v3 settings. DocumentProcessingService cleans HTML from the text on the way in but removes no field.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7085, a secret inside an uploaded record. Nightscout reads 'secret' and 'token' from the body when the header and address have none, signs the request in with them, and removes them. Nocturne does not read them there: such an upload gets 401, and with a valid header the field is stored. We will remove both fields. Should a secret in the body also sign the request in?",
+     "header": "Body login",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "No, only remove it (Recommended)",
+       "description": "An old script that sends its secret only in the body still gets 401 and must move it to the api-secret header. Nothing new to protect. The difference is written into ParityDivergences, our list of known differences."
+      },
+      {
+       "label": "Yes, as Nightscout",
+       "description": "Such old scripts work without a change. Every v1 upload must then be read before the login check, also from strangers, which is a larger change to the sign-in code. We know no current app that needs it."
+      }
+     ]
+    },
+    {
+     "question": "#7085, 'secret' and 'token' in v3 settings documents. The issue lists settings among the five collections to clean, after a check of AAPS. AAPS keeps remote control documents there, with a key inside. In our tests that key is one level down (key.secret), but nobody has read the AAPS source for this. Nightscout's v3 stores these documents whole. In the other four, only the top level is cleaned. What about v3 settings?",
+     "header": "v3 settings",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Leave settings alone (Recommended)",
+       "description": "AAPS remote control cannot break, now or later, and it matches Nightscout's v3. The settings box of the issue closes as an exception with a test. A script that puts its secret there still has it stored and served. We know no such script."
+      },
+      {
+       "label": "Remove, except from AAPS",
+       "description": "Documents whose 'app' field is AAPS stay whole, all others lose both names. Closes the gap for scripts. Needs a special case, and a look at which 'app' names AAPS and its follower app send."
+      },
+      {
+       "label": "Remove from all",
+       "description": "One rule for all five, as the issue lists. Somebody must first read the AAPS source. If a later AAPS uses one of these names at the top level, its remote control stops without an error."
+      }
+     ]
+    },
+    {
+     "question": "#7085, records that already hold a secret. The fix only stops new ones. A treatment from March with \"secret\":\"made-up-secret-123\" is still given to everybody who may read treatments. What should happen to records stored before the fix?",
+     "header": "Old records",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "One-time clean-up, own PR (Recommended)",
+       "description": "First the fix, then a second pull request that removes both names from stored records. The rest of a record stays. It cannot be undone, and it does not reach backups or data that apps already fetched."
+      },
+      {
+       "label": "Hide them on read",
+       "description": "Old rows stay as they are and the two names are left out when a record is served. Nothing is rewritten, but the secret stays in the database and each new read route must remember the rule."
+      },
+      {
+       "label": "Leave old records",
+       "description": "No work and no risk for old data. A secret that was stored once stays readable until its owner replaces it, and nobody tells them."
+      }
+     ]
+    },
+    {
+     "question": "#7085, telling owners about a secret that was stored. Whatever happens to the old records, somebody may have read the secret before. Only a new secret helps against that. A search of the old records can find the sites that have one, and can test whether the found value still opens the site. Should owners be told?",
+     "header": "Tell owners",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Notice when still valid (Recommended)",
+       "description": "Owners get an app notice only when a found secret or token still opens their site, with a link to replace it. The search must run as a job in the app, not as a plain database script, and needs a new translated text."
+      },
+      {
+       "label": "Notice for every find",
+       "description": "Owners get a notice also for a value that no longer works or was never a key. Simpler, but some people change a good secret on every device for nothing."
+      },
+      {
+       "label": "Release notes only",
+       "description": "One line in the release notes. No search and no code. Most owners will not read it, so an exposed secret stays in use."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 7095,
    "title": "auth: activity and treatment uploads can write a state span of a category they have no scope for",
    "why_first": "An app that may only write treatments can put glucose back into the statistics that a person left out.",
