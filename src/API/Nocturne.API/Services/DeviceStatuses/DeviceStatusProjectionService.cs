@@ -368,6 +368,9 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
             {
                 ProjectOpenApsData(ds, aps, logger);
             }
+
+            if (!string.IsNullOrEmpty(aps.OverrideJson))
+                ds.Override = DeserializeOrNull<OverrideStatus>(aps.OverrideJson, logger);
         }
 
         // Project pump data
@@ -437,9 +440,6 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
                 RecommendedBolus = aps.RecommendedBolus,
             };
         }
-
-        if (!string.IsNullOrEmpty(aps.OverrideJson))
-            ds.Override = DeserializeOrNull<OverrideStatus>(aps.OverrideJson, logger);
     }
 
     private static void ProjectOpenApsData(DeviceStatus ds, ApsSnapshot aps, ILogger? logger = null)

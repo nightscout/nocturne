@@ -1,83 +1,143 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { overlayFocused } from "#lib/test-utils/overlay-focus.js";
+import { contextQuery, remoteCommand, remoteForm } from "#lib/test-stubs/remote-resource.js";
 
-const { createEntry, updateEntry } = vi.hoisted(() => ({
-  createEntry: vi.fn(async (_input: unknown) => ({})),
-  updateEntry: vi.fn(async (_input: unknown) => ({})),
+const start = Date.UTC(2026, 0, 5, 9, 0);
+
+const remote = vi.hoisted(() => ({
+  submit: vi.fn(),
+  refusal: null as string | null,
+  bulkDelete: vi.fn(),
+  refresh: vi.fn(),
 }));
-const mills = Date.UTC(2026, 2, 1, 8, 30);
+const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 
-vi.mock("svelte-sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock("./data.remote", async () => {
-  const { remoteForm, remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
-  return {
-    getTreatmentsData: () =>
-      remoteQuery(() => ({
-        boluses: [{ id: "b1", mills, insulin: 4, correlationId: "group-1" }],
-        carbIntakes: [
-          { id: "c1", mills: mills - 60_000, carbs: 45, correlationId: "group-1" },
-          { id: "c2", mills: mills - 120_000, carbs: 30, correlationId: "group-2" },
-        ],
-        bgChecks: [],
-        notes: [{ id: "n1", mills: mills - 180_000, text: "Walk" }],
-        deviceEvents: [],
-        basalInjections: [],
-        dateRange: { from: "2026-03-01", to: "2026-03-01", dayCount: 1 },
-      })),
-    deleteEntryForm: remoteForm(),
-    bulkDeleteEntries: vi.fn(),
-    createEntry,
-    updateEntry,
-  };
-});
-vi.mock("#lib/api/generated/treatmentLogs.generated.remote.js", async () => {
-  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
-  return { getStats: () => remoteQuery(() => ({ counts: {} })) };
-});
-vi.mock("#lib/api/generated/patientRecords.generated.remote.js", async () => {
-  const { remoteForm, remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
-  return { getInsulins: () => remoteQuery(() => []), createInsulin: remoteForm() };
-});
-vi.mock("#lib/api/generated/insulinCatalogs.generated.remote.js", async () => {
-  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
-  return { getCatalog: () => remoteQuery(() => []), getNameMatch: () => remoteQuery(() => ({})) };
-});
+vi.mock("svelte-sonner", () => ({ toast: toasts }));
+vi.mock("./data.remote", () => ({
+  getTreatmentsData: vi.fn(),
+  deleteEntryForm: remoteForm(
+    {
+      "~standard": {
+        version: 1,
+        vendor: "test",
+        validate: (value: unknown) =>
+          remote.refusal ? { issues: [{ message: remote.refusal }] } : { value },
+      },
+    } as never,
+    (data: unknown) => remote.submit(data)
+  ),
+  bulkDeleteEntries: remoteCommand((items) => remote.bulkDelete(items)),
+  updateEntry: remoteCommand(vi.fn()),
+  createEntry: remoteCommand(vi.fn()),
+}));
+vi.mock("#lib/api/generated/treatmentLogs.generated.remote.js", () => ({ getStats: vi.fn() }));
+vi.mock("#lib/components/treatments/index.js", async () => ({
+  TreatmentsDataTable: (await import("#lib/components/treatments/TreatmentsDataTable.svelte"))
+    .default,
+  TreatmentCategoryTabs: (await import("#lib/components/treatments/TreatmentCategoryTabs.svelte"))
+    .default,
+  TreatmentEditDialog: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
+  TreatmentStatsCard: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
+}));
+vi.mock("#lib/reports/document-answers.svelte.js", () => ({
+  documentAnswers: () => ({ over: () => vi.fn() }),
+}));
 vi.mock("#lib/hooks/date-params.svelte.js", () => ({
-  requireDateParamsContext: () => ({
-    dateRangeInput: { from: "2026-03-01", to: "2026-03-01" },
-    dateRange: { start: new Date(mills), end: new Date(mills) },
-  }),
+  requireDateParamsContext: () => ({ dateRangeInput: {} }),
 }));
-// Closing the dialog steps browser history back, which in the test runner leaves the test page.
-vi.mock("#lib/hooks/dialog-history.svelte.js", () => ({ useDialogHistory: () => {} }));
+vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
+  contextResource: () =>
+    contextQuery(
+      () => ({
+        boluses: [{ id: "bolus-1", insulin: 3, mills: start }],
+        overrides: [
+          { id: "override-1", state: "Custom", givenName: "Jogging", startMills: start - 60_000 },
+        ],
+        temporaryTargets: [],
+        dateRange: { from: "2026-01-01", to: "2026-01-07", dayCount: 7 },
+      }),
+      {
+        date: { from: new Date(start), to: new Date(start) } as never,
+        refresh: () => remote.refresh(),
+      }
+    ),
+}));
 
 import TreatmentsPage from "./+page.svelte";
 
-describe("a row of the treatment log", () => {
+const rowOf = (text: string) => page.getByTestId("treatment-row").filter({ hasText: text });
+const dialog = page.getByRole("dialog");
+
+describe("Treatment Log page", () => {
   beforeEach(() => {
-    createEntry.mockClear();
-    updateEntry.mockClear();
+    vi.clearAllMocks();
+    remote.refusal = null;
   });
 
-  it("opens with the records of its own group, and a save updates its record", async () => {
+  it("deletes an override from its row once the person confirms", async () => {
+    remote.submit.mockResolvedValue({ success: true });
     await render(TreatmentsPage);
 
-    await page.getByRole("cell", { name: "45g", exact: true }).click();
-    await overlayFocused();
-    const dialog = page.getByRole("dialog");
-    await expect.element(dialog.getByRole("button", { name: "4.00U" })).toBeVisible();
-    await expect.element(dialog.getByRole("button", { name: "30g" })).not.toBeInTheDocument();
-    await expect.element(dialog.getByRole("button", { name: "Walk" })).not.toBeInTheDocument();
+    await rowOf("Jogging").getByRole("button", { name: "Delete" }).click();
+    await expect.element(dialog).toMatchTextContent(/Overrides/);
+    await expect.element(dialog).toMatchTextContent(/Jogging · No end/);
+    await expect.element(dialog).toMatchTextContent(/does not stop an override/);
+    expect(remote.submit).not.toHaveBeenCalled();
 
-    await dialog.getByLabelText("Carbs (g)").fill("50");
-    await dialog.getByRole("button", { name: "Save changes" }).click();
+    await dialog.getByRole("button", { name: "Delete" }).click();
 
-    await vi.waitFor(() => expect(updateEntry).toHaveBeenCalledOnce());
-    expect(updateEntry.mock.calls[0]).toMatchObject([
-      { kind: "carbs", id: "c1", data: { carbs: 50 } },
-    ]);
-    expect(createEntry).not.toHaveBeenCalled();
+    await expect.poll(() => remote.submit.mock.calls.length).toBe(1);
+    expect(remote.submit.mock.calls[0][0]).toMatchObject({
+      entryId: "override-1",
+      entryKind: "override",
+    });
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(remote.refresh).toHaveBeenCalled();
+  });
+
+  it("says that a refused delete failed, and keeps the dialog", async () => {
+    remote.refusal = "The entry was not deleted.";
+    await render(TreatmentsPage);
+
+    await rowOf("Jogging").getByRole("button", { name: "Delete" }).click();
+    await dialog.getByRole("button", { name: "Delete" }).click();
+
+    await expect.poll(() => toasts.error.mock.calls).toEqual([["The entry was not deleted."]]);
+    expect(toasts.success).not.toHaveBeenCalled();
+    await expect.element(dialog).toBeInTheDocument();
+  });
+
+  it("says nothing of a running override when a bolus is deleted", async () => {
+    await render(TreatmentsPage);
+
+    await rowOf("Bolus").getByRole("button", { name: "Delete" }).click();
+
+    await expect.element(dialog).toBeInTheDocument();
+    await expect.element(dialog).not.toMatchTextContent(/does not stop an override/);
+  });
+
+  it("deletes an override among the selected records", async () => {
+    remote.bulkDelete.mockResolvedValue({
+      success: true,
+      deletedEntryIds: ["bolus-1", "override-1"],
+    });
+    await render(TreatmentsPage);
+
+    await page.getByRole("checkbox", { name: "Select all" }).click();
+    await page.getByRole("button", { name: /Delete selected/ }).click();
+    await expect.element(dialog).toMatchTextContent(/does not stop an override/);
+    await dialog.getByRole("button", { name: "Delete" }).click();
+
+    await expect
+      .poll(() => remote.bulkDelete.mock.calls)
+      .toEqual([
+        [
+          [
+            { id: "bolus-1", kind: "bolus" },
+            { id: "override-1", kind: "override" },
+          ],
+        ],
+      ]);
   });
 });

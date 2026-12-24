@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
@@ -1504,11 +1505,148 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             observing[^1].Timestamp, observing[0].Timestamp, OverrideQueryLimit, silent, ct);
         var stored = result.StoredRecords.OfType<V4Models.IV4Record>().ToLookup(r => r.CorrelationId);
 
+        var deleted = await ReadDeletedOverridesAsync(observing, spans, ct);
+
         foreach (var status in observing)
         {
             var key = status.LegacyId ?? GroupKey(stored[status.CorrelationId]);
-            foreach (var span in FoldOverride(status, key, spans, marks))
+            foreach (var span in FoldOverride(status, key, spans, marks, deleted))
                 owners[span] = status.CorrelationId;
+        }
+    }
+
+    private const int SentOverridePage = 500;
+
+    /// <summary>An override a person deleted, which an observation of it opens no span for.</summary>
+    /// <param name="Device">The device whose statuses reported it, or null when a treatment did.</param>
+    /// <param name="Metadata">What it was sent with.</param>
+    /// <param name="Span">The span deleted, whose source's next override ends one a treatment left open.</param>
+    private sealed record DeletedOverride(
+        string? Device, Dictionary<string, object> Metadata, DateTime From, DateTime? Through, StateSpan Span)
+    {
+        public bool IsRepeatedBy(string? device, DateTime at, Dictionary<string, object> observed, SpanState spans)
+        {
+            if (at < From || at > Through)
+                return false;
+            if (!Span.Metadata.IsFromTreatment())
+                return Device == device && IsSameSentOverride(Metadata, observed);
+            return Metadata.IsSameOverrideAs(observed)
+                && !spans[StateSpanCategory.Override].Any(s =>
+                    s.Source == Span.Source && s.StartTimestamp > From && s.StartTimestamp <= at);
+        }
+    }
+
+    /// <summary>
+    /// The overrides a person deleted that <paramref name="observing"/> can repeat. A deleted span takes no more
+    /// observations, so how long its override went on is read from the statuses around it: they repeat it until one
+    /// reports none or another one, or comes after the end the ones before it declared. An override from a treatment
+    /// states its own end, as in <see cref="FoldOverride"/>.
+    /// </summary>
+    /// <remarks>A span whose own status is gone is not one of them: a client that deletes a status deletes its span too.</remarks>
+    private async Task<IReadOnlyList<DeletedOverride>> ReadDeletedOverridesAsync(
+        IReadOnlyList<BatchStatus> observing, SpanState spans, CancellationToken ct)
+    {
+        var opening = observing.Where(s => s.Status.Override!.Active == true && !IsHeld(s)).ToList();
+        if (opening.Count == 0)
+            return [];
+
+        var (from, through) = (opening[^1].Timestamp, opening[0].Timestamp);
+        var devices = opening.Select(s => s.Status.Device).Distinct().ToList();
+        var result = new List<DeletedOverride>();
+        foreach (var span in await _stateSpanService.GetDeletedOverridesAsync(devices, from, through, OverrideQueryLimit, ct))
+        {
+            if (span.Metadata.IsFromTreatment())
+            {
+                result.Add(new DeletedOverride(null, span.Metadata!, span.StartTimestamp, span.EndTimestamp, span));
+                continue;
+            }
+
+            foreach (var device in devices.Where(d => StateSpan.StoredSource(d) == span.Source))
+            {
+                if (await RunOfAsync(span, device, from, through, ct) is { } run)
+                    result.Add(run);
+            }
+        }
+
+        return result;
+
+        bool IsHeld(BatchStatus status) => spans[StateSpanCategory.Override].Any(s =>
+            IsUploaderSpan(s, status.Status.Device) && s.StartTimestamp <= status.Timestamp
+            && !(s.EndTimestamp < status.Timestamp) && NamesOverride(s.Metadata, BuildOverrideMetadata(status.Status.Override!)));
+    }
+
+    /// <summary>
+    /// The time the statuses of <paramref name="device"/> reported the override of <paramref name="deleted"/>, read no
+    /// further than <paramref name="from"/> and <paramref name="through"/>; null when no status reports it where it starts.
+    /// </summary>
+    private async Task<DeletedOverride?> RunOfAsync(
+        StateSpan deleted, string? device, DateTime from, DateTime through, CancellationToken ct)
+    {
+        Dictionary<string, object>? sent = null;
+        DateTime? end = null;
+        await foreach (var status in SentOverridesAsync(device, deleted.StartTimestamp, forward: true, ct))
+        {
+            var at = status.Mark.Timestamp;
+            // As in the fold, an override object that does not say whether it is active says nothing.
+            if (DeviceStatusProjectionService.DeserializeOrNull<OverrideStatus>(status.OverrideJson, Logger) is not { Active: { } active } said)
+                continue;
+            var reported = active ? said : null;
+            if (sent is null)
+            {
+                if (at != deleted.StartTimestamp)
+                    return null;
+                if (reported is null)
+                    continue;
+                sent = BuildOverrideMetadata(reported);
+                end = DeclaredOverrideEnd(reported, at);
+                continue;
+            }
+
+            if (at > through || at > end)
+                break;
+            if (at == deleted.StartTimestamp)
+                continue;
+            if (reported is null || !IsSameSentOverride(sent, BuildOverrideMetadata(reported)))
+            {
+                end = at;
+                break;
+            }
+
+            var declared = DeclaredOverrideEnd(reported, at);
+            end = declared is null || declared > end ? declared : end;
+        }
+
+        if (sent is null)
+            return null;
+
+        var start = deleted.StartTimestamp;
+        if (from < start)
+        {
+            await foreach (var status in SentOverridesAsync(device, start, forward: false, ct))
+            {
+                var at = status.Mark.Timestamp;
+                if (at < from
+                    || ReportedOverride(status.OverrideJson) is not { } reported
+                    || !IsSameSentOverride(sent, BuildOverrideMetadata(reported))
+                    || DeclaredOverrideEnd(reported, at) < start)
+                    break;
+                start = at;
+            }
+        }
+
+        return new DeletedOverride(device, sent, start, end, deleted);
+    }
+
+    private async IAsyncEnumerable<V4Models.SentOverride> SentOverridesAsync(
+        string? device, DateTime from, bool forward, [EnumeratorCancellation] CancellationToken ct)
+    {
+        for (var offset = 0; ; offset += SentOverridePage)
+        {
+            var page = await _apsRepo.GetSentOverridesAsync(device, from, forward, offset, SentOverridePage, ct);
+            foreach (var status in page)
+                yield return status;
+            if (page.Count < SentOverridePage)
+                yield break;
         }
     }
 
@@ -1524,7 +1662,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// </remarks>
     /// <returns>The spans the observation opened or changed.</returns>
     private List<StateSpan> FoldOverride(
-        BatchStatus status, string? key, SpanState spans, IReadOnlyList<V4Models.ApsSnapshotMark> marks)
+        BatchStatus status, string? key, SpanState spans, IReadOnlyList<V4Models.ApsSnapshotMark> marks,
+        IReadOnlyList<DeletedOverride> deleted)
     {
         var (ds, _, _, at) = status;
         var device = ds.Device;
@@ -1600,6 +1739,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             return touched;
         }
 
+        if (deleted.Any(d => d.IsRepeatedBy(device, at, observed, spans)))
+            return touched;
+
         var opened = BuildOverrideSpan(ds.Override!, device, at, key);
 
         if (next is not null
@@ -1631,10 +1773,12 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     internal V4Models.ApsSnapshot? MapToApsSnapshot(
         DeviceStatus ds, string? legacyId, string? source, Guid? correlationId)
     {
-        if (ds.OpenAps != null)
-            return MapToApsSnapshotFromOpenAps(ds, legacyId, source, correlationId);
-
-        return ds.Loop != null ? MapToApsSnapshotFromLoop(ds, legacyId, source, correlationId) : null;
+        var snapshot = ds.OpenAps != null ? MapToApsSnapshotFromOpenAps(ds, legacyId, source, correlationId)
+            : ds.Loop != null ? MapToApsSnapshotFromLoop(ds, legacyId, source, correlationId)
+            : null;
+        if (snapshot is not null)
+            snapshot.OverrideJson = ds.Override is null ? null : JsonSerializer.Serialize(ds.Override, JsonOptions);
+        return snapshot;
     }
 
     private V4Models.ApsSnapshot MapToApsSnapshotFromOpenAps(
@@ -1717,7 +1861,6 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         };
         ApsSnapshotCurves.FillColumns(snapshot, ds.Loop);
         snapshot.LoopJson = ApsSnapshotCurves.SerializeLoop(ds.Loop, snapshot, JsonOptions);
-        snapshot.OverrideJson = ds.Override is null ? null : JsonSerializer.Serialize(ds.Override, JsonOptions);
         return snapshot;
     }
 

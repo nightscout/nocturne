@@ -1,5 +1,5 @@
 import { beforeEach, describe, it, expect, vi } from "vitest";
-import type { Bolus, CarbIntake } from "#lib/api/index.js";
+import type { Bolus, CarbIntake, StateSpan } from "#lib/api/index.js";
 
 const boluses: Bolus[] = [
   { id: "b-pump", insulin: 4, mills: 1_000, device: "pump-a" },
@@ -12,39 +12,41 @@ const carbIntakes: CarbIntake[] = [
 const bgChecks = [{ id: "g-pump", mgdl: 110, mills: 5_000, device: "pump-a" }];
 const notes = [{ id: "n-1", text: "walk", mills: 6_000 }];
 
+const overrides: StateSpan[] = [{ id: "o-1", startMills: 7_000 }];
+const temporaryTargets: StateSpan[] = [{ id: "t-1", startMills: 8_000 }];
+
+const deletedFrom = vi.hoisted(() => vi.fn<(client: string, id: string) => Promise<void>>());
+const deletes = (client: string) => (id: string) => deletedFrom(client, id);
+
 const kinds = ["bolus", "carbs", "bgCheck", "note", "deviceEvent", "basalInjection"] as const;
 
-/** What the API was asked, as the kind, the operation and its arguments. */
+/** What the API was asked besides deletes, as the kind, the operation and its arguments. */
 const asked: unknown[][] = [];
-const refused = new Set<string>();
-
-const reads =
-  <T>(kind: string, data: T[]) =>
-  (...args: unknown[]) => {
+const client = <T>(kind: (typeof kinds)[number], data: T[]) => ({
+  getAll: async (...args: unknown[]) => {
     asked.push([kind, "getAll", ...args]);
-    return Promise.resolve({ data });
-  };
-const writes = (kind: string) =>
-  Object.fromEntries(
-    ["create", "update", "delete"].map((operation) => [
-      operation,
-      async (...args: unknown[]) => {
-        asked.push([kind, operation, ...args]);
-        if (refused.has(String(args[0]))) throw new Error("refused");
-      },
-    ])
-  );
+    return { data };
+  },
+  create: async (...args: unknown[]) => void asked.push([kind, "create", ...args]),
+  update: async (...args: unknown[]) => void asked.push([kind, "update", ...args]),
+});
+const page = <T>(data: T[]) => Promise.resolve({ data });
 
 vi.mock("$app/server", () => ({
   getRequestEvent: () => ({
     locals: {
       apiClient: {
-        bolus: { ...writes("bolus"), getAll: reads("bolus", boluses) },
-        carbIntake: { ...writes("carbs"), getAll: reads("carbs", carbIntakes) },
-        bGCheck: { ...writes("bgCheck"), getAll: reads("bgCheck", bgChecks) },
-        note: { ...writes("note"), getAll: reads("note", notes) },
-        deviceEvent: { ...writes("deviceEvent"), getAll: reads("deviceEvent", []) },
-        basalInjection: { ...writes("basalInjection"), getAll: reads("basalInjection", []) },
+        bolus: { ...client("bolus", boluses), delete: deletes("bolus") },
+        carbIntake: { ...client("carbs", carbIntakes), delete: deletes("carbIntake") },
+        bGCheck: { ...client("bgCheck", bgChecks), delete: deletes("bGCheck") },
+        note: { ...client("note", notes), delete: deletes("note") },
+        deviceEvent: { ...client("deviceEvent", []), delete: deletes("deviceEvent") },
+        basalInjection: { ...client("basalInjection", []), delete: deletes("basalInjection") },
+        stateSpans: {
+          getOverrides: () => page(overrides),
+          getTemporaryTargetRuns: () => Promise.resolve(temporaryTargets),
+          deleteStateSpan: deletes("stateSpans"),
+        },
       },
     },
   }),
@@ -65,13 +67,12 @@ vi.mock("#lib/api/report-range.js", async (importOriginal) => ({
     }),
 }));
 
-const { bulkDeleteEntries, createEntry, getTreatmentsData, updateEntry } =
+const { bulkDeleteEntries, createEntry, deleteEntryForm, getTreatmentsData, updateEntry } =
   await import("./data.remote");
 
 describe("Treatment Log data", () => {
   beforeEach(() => {
     asked.length = 0;
-    refused.clear();
   });
 
   it("returns every entry kind and the resolved range the stats endpoint is asked for", async () => {
@@ -83,6 +84,8 @@ describe("Treatment Log data", () => {
         notes: unknown[];
         deviceEvents: unknown[];
         basalInjections: unknown[];
+        overrides: StateSpan[];
+        temporaryTargets: StateSpan[];
         dateRange: { from: string; to: string; dayCount: number };
       }>
     )();
@@ -93,6 +96,8 @@ describe("Treatment Log data", () => {
     expect(data.notes).toHaveLength(1);
     expect(data.deviceEvents).toEqual([]);
     expect(data.basalInjections).toEqual([]);
+    expect(data.overrides).toEqual(overrides);
+    expect(data.temporaryTargets).toEqual(temporaryTargets);
     expect(data.dateRange).toEqual({
       from: "2026-01-01T00:00:00.000Z",
       to: "2026-01-03T23:59:59.999Z",
@@ -120,17 +125,48 @@ describe("Treatment Log data", () => {
       ]);
     }
   );
+});
 
-  it("deletes each record of a bulk delete by its kind, and names the ones that failed", async () => {
-    vi.spyOn(console, "error").mockImplementationOnce(() => {});
-    refused.add("carbs-1");
-    const items = kinds.map((kind) => ({ kind, id: `${kind}-1` }));
+describe("Treatment Log delete", () => {
+  const clients = [
+    ["bolus", "bolus"],
+    ["carbs", "carbIntake"],
+    ["bgCheck", "bGCheck"],
+    ["note", "note"],
+    ["deviceEvent", "deviceEvent"],
+    ["basalInjection", "basalInjection"],
+    ["override", "stateSpans"],
+    ["temporaryTarget", "stateSpans"],
+  ] as const;
 
-    expect(await bulkDeleteEntries(items)).toEqual({
+  beforeEach(() => {
+    deletedFrom.mockReset().mockResolvedValue();
+  });
+
+  it.each(clients)("deletes a record of kind %s through %s", async (entryKind, client) => {
+    const submit = deleteEntryForm as unknown as (input: object, issue: object) => Promise<unknown>;
+
+    await submit({ entryId: "x-1", entryKind }, {});
+
+    expect(deletedFrom.mock.calls).toEqual([[client, "x-1"]]);
+  });
+
+  it("deletes a mixed selection and names the records that failed", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    deletedFrom.mockImplementation((_, id) =>
+      id === "t-1" ? Promise.reject(new Error("refused")) : Promise.resolve()
+    );
+
+    const result = await bulkDeleteEntries([
+      { id: "b-pen", kind: "bolus" },
+      { id: "o-1", kind: "override" },
+      { id: "t-1", kind: "temporaryTarget" },
+    ]);
+
+    expect(result).toEqual({
       success: false,
-      deletedEntryIds: ["bolus-1", "bgCheck-1", "note-1", "deviceEvent-1", "basalInjection-1"],
-      failedEntryIds: ["carbs-1"],
+      deletedEntryIds: ["b-pen", "o-1"],
+      failedEntryIds: ["t-1"],
     });
-    expect(asked).toEqual(kinds.map((kind) => [kind, "delete", `${kind}-1`]));
   });
 });
