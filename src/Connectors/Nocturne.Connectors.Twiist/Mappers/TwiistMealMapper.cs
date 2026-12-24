@@ -66,7 +66,8 @@ public class TwiistMealMapper(ILogger logger)
     /// Otherwise nothing says which row it was, so it takes an id that is free.
     /// </summary>
     /// <remarks>
-    /// Carbs a person changed say nothing of which meal of twiist they were. A gap in the ids is a meal that a person
+    /// Carbs a person changed match no meal, so their row goes first to one that is left, which the store then does not
+    /// write over them. Added beside them, the meal would count twice. A gap in the ids is a meal that a person
     /// deleted, which must not come back in the row of another.
     /// </remarks>
     private IEnumerable<CarbIntake?> Named(
@@ -79,20 +80,23 @@ public class TwiistMealMapper(ILogger logger)
         var ids = new Dictionary<TwiistMeal, string>(ReferenceEqualityComparer.Instance);
         foreach (var meal in meals)
             if (rows.Find(id => stored[id] is var row
-                    && row.EditedFields?.Contains(nameof(CarbIntake.Carbs)) != true
+                    && !HasCarbsOfPerson(row)
                     && row.Carbs == (double)meal.Grams!.Value) is { } held)
             {
                 ids[meal] = held;
                 rows.Remove(held);
             }
 
-        var left = new Queue<string>(sameCount ? rows : free);
+        var ofPerson = rows.Where(id => HasCarbsOfPerson(stored[id])).ToList();
+        var left = new Queue<string>([.. ofPerson, .. sameCount ? rows.Except(ofPerson) : free]);
         foreach (var meal in meals.Where(meal => !ids.ContainsKey(meal)))
             if (left.TryDequeue(out var id))
                 ids[meal] = id;
 
         return meals.Where(ids.ContainsKey).Select(meal => ConvertMeal(meal, start, ids[meal]));
     }
+
+    private static bool HasCarbsOfPerson(CarbIntake row) => row.EditedFields?.Contains(nameof(CarbIntake.Carbs)) == true;
 
     private CarbIntake? ConvertMeal(TwiistMeal meal, DateTime start, string legacyId)
     {

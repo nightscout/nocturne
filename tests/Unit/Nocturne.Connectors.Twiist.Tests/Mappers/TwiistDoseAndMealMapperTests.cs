@@ -79,6 +79,23 @@ public class TwiistDoseAndMealMapperTests
             .Select(meal => (meal.LegacyId, meal.Carbs)).Should().BeEquivalentTo([(ids[0], 30.0), (ids[1], 15.0)]);
     }
 
+    /// <summary>A person changed the first stored meal from 45 g to 30 g, and the second is one of 15 g or none.</summary>
+    [Theory]
+    [InlineData(new[] { 45 }, true, "1:45")]
+    [InlineData(new[] { 45, 20 }, false, "1:45 2:20")]
+    public void MapMeals_AMealWhoseCarbsAPersonChanged_IsNotAddedBesideThem(int[] sent, bool second, string expected)
+    {
+        List<TwiistMeal> meals = [.. sent.Select((grams, i) => new TwiistMeal { StartDate = At, AddedDate = At.AddMinutes(i), Grams = grams })];
+        var mapper = new TwiistMealMapper(NullLogger.Instance);
+        var ids = mapper.StoredIds(meals).ToList();
+        var stored = new Dictionary<string, CarbIntake> { [ids[0]] = new() { Carbs = 30, EditedFields = [nameof(CarbIntake.Carbs)] } };
+        if (second)
+            stored[ids[1]] = new() { Carbs = 15 };
+
+        string.Join(' ', mapper.MapMeals(meals, stored).Select(meal => $"{ids.IndexOf(meal.LegacyId!) + 1}:{meal.Carbs}").Order())
+            .Should().Be(expected);
+    }
+
     /// <summary>The ids are those of one start time, in order, and the stored carbs are under the first ones. 0 is a meal that a person deleted.</summary>
     [Theory]
     [InlineData(new[] { 45 }, new[] { 30 }, "1:30")]
