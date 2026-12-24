@@ -1166,6 +1166,157 @@
    ]
   },
   {
+   "n": 7300,
+   "title": "The published report films are behind their scripts: an old name of the GRI and old figures",
+   "why_first": "The docs show films from October: 60 of their 97 notes no longer match the scripts, and 7 report pages have no film.",
+   "today": "The docs show 14 report films from src/Web/packages/video/published, which date from 24 October. The film scripts in src/films were rewritten on 23 December from new recordings. The new films were rendered then as a test, but the videos were not published. Example: the comparison film says the risk index fell from 37 to 29, and its script now says it rose from 21 to 24. In all, 60 of the 97 notes in the 14 films differ. Seven more report films have a script and play in CI, but were never published, so their docs pages show none.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7300 is about the report films in the docs. Today 14 of the 21 report films are published, from October, and 60 of their 97 notes differ from the newer scripts. Readings, treatments, week to week, year overview, sleep, steps and site change impact have a docs page and a finished script, but no film there. The plan in October was to publish these seven later. Which films do we render and publish now, after #7304 has corrected the name of the risk index in the scripts?",
+     "header": "Which films",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "All 21 report films (Recommended)",
+       "description": "Every report page gets a film that matches its script. At the size of today's films, this adds about 45 MB to the repository for good, on about 465 MB now. A person must look at each film once."
+      },
+      {
+       "label": "The 14 published ones",
+       "description": "The old figures go away everywhere. Seven report pages stay without a film. Adds about 30 MB."
+      },
+      {
+       "label": "Only the two named",
+       "description": "Insulin dosing profile and comparison are corrected, for about 4 MB. The other 12 films keep notes that differ from their scripts."
+      }
+     ]
+    },
+    {
+     "question": "#7300 also touches the check video-build. It builds the report and feature films and plays them, and main requires it today. On 24 December it ran for 41 groups in the merge queue, about 10 minutes each. In the groups looked at, the other tests took longer, so it added no wait. Two groups failed in it, both because the C# code did not compile, not because of a film. If a page change breaks a film, that pull request cannot merge until the film is repaired. Does the check stay required?",
+     "header": "Film check",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep it required (Recommended)",
+       "description": "A film cannot break unseen, as eight feature films did. The cost: who renames a button or adds a data request on a filmed page must also repair the film before the merge."
+      },
+      {
+       "label": "Require the build only",
+       "description": "A film that does not build stops a merge. A film that builds but no longer plays only shows a red mark, and someone must repair it later. The check must be split in two."
+      },
+      {
+       "label": "Not required",
+       "description": "No pull request waits for a film. Films can then break unseen again, and publishing starts with repairs."
+      }
+     ]
+    },
+    {
+     "question": "#7300: a film is rendered by hand today, on a computer with Chrome and ffmpeg, and the files are then committed. Nothing was published this way since October. The docs screenshots work differently: you start a job on GitHub, and it opens a pull request with the new pictures. The films play from stored recordings, so such a job needs no running Nocturne. How do we render films from now on?",
+     "header": "Rendering",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "A job you start (Recommended)",
+       "description": "You name the films, and the job opens a pull request with them to look at. One new workflow to build. Nobody has measured the render time there. As with the screenshots, you close and reopen the pull request to start its checks."
+      },
+      {
+       "label": "By hand, as today",
+       "description": "Nothing to build. Each update needs someone with a strong computer, so films can fall behind again."
+      },
+      {
+       "label": "By itself after changes",
+       "description": "Films are always current. Each run adds about 2 MB per film to the repository for good, and nobody looks at a film before it is published."
+      }
+     ]
+    },
+    {
+     "question": "#7300: nothing notices when a published film falls behind. The published notes are in manifest.json and the current ones in the script, so CI can compare them in a moment. Example: a pull request corrects one word in the script of the AGP film, and the film in the docs keeps the old word. What should happen then?",
+     "header": "Old films",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "A notice, no block (Recommended)",
+       "description": "The pull request shows which published films now have old notes. It can merge, and you start a render when it suits. A notice can be overlooked. A page that only looks different gives no notice."
+      },
+      {
+       "label": "Block until published",
+       "description": "The notes in the docs never differ from the scripts. Even a one word correction then needs a new render, about 2 MB, in the same pull request."
+      },
+      {
+       "label": "No comparison",
+       "description": "Nothing to build. Old figures are found by chance, as this time after two months."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7025,
+   "title": "Eight of the twelve feature films no longer play",
+   "why_first": "Eight films that explain sharing, clocks, food and snooze are broken, and none of the twelve feature films is shown anywhere.",
+   "today": "The twelve feature films replay real app pages or drawn scenes from recordings (src/Web/packages/video/src/features.js). CI plays only the four that work: alert simulator, bots, community and trackers (play:features in package.json). The other eight stop, most of them because the app changed. Example: the caregivers film clicks a button named 'Create Invite Link', but the page now says 'Create invite link', and the film needs an exact match. No feature film is in the published folder, so no visitor has seen any of them in the docs.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7025 is about eight broken feature films: caregivers, guest links, public link, clocks, duplicates, smart snooze, food and the Windows widget. The first six need new recordings, and most of them new button or card names. Food finds no meals, probably because of a time zone. The widget film fails on one reading without a value. No feature film is published today. After the repair, CI plays all twelve, and a page change that breaks one stops that pull request. Which of the eight do we repair?",
+     "header": "Which films",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "All eight (Recommended)",
+       "description": "Each of these features has a film that works. It costs six new recordings from a test site, a new look at each note, and eight more films to keep working when pages change."
+      },
+      {
+       "label": "Only the sharing films",
+       "description": "Caregivers, guest links and public link film the same page, so one session records them. The other five are deleted. Less to keep working, but no film of clocks, duplicates, snooze, food or the widget."
+      },
+      {
+       "label": "None, delete them",
+       "description": "The four working films stay. No repair and less upkeep. The eight scripts are lost, and a later film starts from zero."
+      }
+     ]
+    },
+    {
+     "question": "#7025: the plan from October was to publish the feature films later. It did not happen, and no docs page shows one. All but the film about the community have a fitting page, for example guest links under Sharing and the alert simulator under Alerts, Testing. At the size of today's report films, eleven films add about 22 MB to the repository for good. Where do people see the films that work?",
+     "header": "Where shown",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "On their docs pages (Recommended)",
+       "description": "Each film sits on the page about its feature, with its notes as text below, as the reports have. No new design is needed."
+      },
+      {
+       "label": "Docs and Features page",
+       "description": "As the first choice, and the Features page of the website shows some of them too, so people see them before they install. That page then needs a place designed for films."
+      },
+      {
+       "label": "Nowhere yet",
+       "description": "CI keeps them working and nothing is published. We pay the upkeep, and nobody sees a film."
+      }
+     ]
+    },
+    {
+     "question": "#7025: the film about the community plays, but it is out of date. One of its two parts invites people to the HackDiabetes event from 14 to 16 November, which is over. The other shows counts from 24 October, for example 31 people who gave code and 678 merged pull requests. It was never published, and no docs page is about this. What do we do with it?",
+     "header": "Community",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Delete it (Recommended)",
+       "description": "One film less to keep working, and nothing old can be published by mistake. Its script stays in the git history if you want a film for the next event."
+      },
+      {
+       "label": "Update without the event",
+       "description": "The film shows only the community, with new counts, and could go on the Get Involved page. The counts are old again after some weeks, and each update needs a new render."
+      },
+      {
+       "label": "Keep it as it is",
+       "description": "No work now. CI keeps playing it. It must not be published before someone changes it."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 3275,
    "title": "LICENSE file is missing",
    "why_first": "The repository has no LICENSE file, and its texts give different answers on how the code may be used.",
@@ -1692,6 +1843,138 @@
       {
        "label": "In Advanced, closed",
        "description": "The least change. A person must still open Advanced to find out what to choose."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 4585,
+   "title": "web: default buttons and inputs are 36px high, below the 44px touch size",
+   "why_first": "Most buttons and fields are smaller than a fingertip needs, and people use the app with one hand during a low.",
+   "today": "A normal button and a text field are 36 px high on every device, and a small button is 32 px (button/index.ts and input/index.ts in src/Web/packages/ui). Three touch sizes of 44 px exist, but a page must ask for them, and only 70 of about 1100 buttons in the app do. They also shrink again when their card is wider than 448 px. Example: on a tablet with a 700 px card, even a touch button is 36 px. Text fields have no touch size.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#4585 is about buttons and fields of 36 px, where a finger needs 44 px. The existing touch sizes look at the width of the card: 44 px below 448 px, else 36 px. So a tablet with a 700 px card gets small buttons, and a computer with a mouse gets large ones in a narrow card. The browser can also tell whether a finger is the main way to point. When should the larger size apply?",
+     "header": "When larger",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Only on touch devices (Recommended)",
+       "description": "Phones and tablets always get 44 px. With a mouse nothing grows, and the 70 touch buttons go back to 36 or 32 px in narrow cards too. The touch sizes can go. A laptop with a touch screen and a touchpad stays at 36 px."
+      },
+      {
+       "label": "Touch or narrow card",
+       "description": "As the issue says. Phones and tablets are covered too. On a computer, buttons in a narrow card or window grow to 44 px, so a dense page can show two heights side by side."
+      },
+      {
+       "label": "Only in narrow cards",
+       "description": "The rule of the 70 touch buttons today, for every page. Phones get 44 px. Tablets often stay at 36 px, also when used with one hand."
+      }
+     ]
+    },
+    {
+     "question": "#4585: the issue names the default size, 36 px. The app has about 470 buttons of that size, but also about 380 small ones of 32 px, about 90 very small ones of 28 px and 32 large ones of 40 px. Example: the menu button at the top of every report and the Edit button of a chart entry are small ones. If only the default size grows, these stay at 32 px under a finger. Large ones grow in any case, so that they are not below the default. Which other sizes become 44 px on touch?",
+     "header": "Which sizes",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Default and small (Recommended)",
+       "description": "About 850 buttons and nearly all text fields are easy to hit. Very small ones, for example in table rows, stay at 28 px. More rows get taller or wrap on a phone, so more screens need a look."
+      },
+      {
+       "label": "Default only",
+       "description": "About 470 buttons and the normal text fields grow. The change is safer for dense screens, but many buttons in lists, dialogs and reports stay hard to hit."
+      },
+      {
+       "label": "All sizes",
+       "description": "Very small buttons also get 44 px, only links inside a text stay as they are. Table rows and chips get much taller, so a phone shows fewer rows on a screen."
+      }
+     ]
+    },
+    {
+     "question": "#4585: buttons and text fields share a row with other controls, which have the same 36 px today so that the row lines up. Example: a filter bar with a field and a selection list would become 44 px next to 36 px. Checkboxes are 16 px, switches 18 px and the cross that closes a dialog 16 px high, and the space around them takes no tap unless a label is linked. You can pick several: which other controls join the change?",
+     "header": "Also change",
+     "multiSelect": true,
+     "options": [
+      {
+       "label": "Lists and toggles (Recommended)",
+       "description": "Selection lists and toggle buttons get the same height as fields and buttons, so rows stay level. Little extra work, because their sizes have the same names."
+      },
+      {
+       "label": "Tabs and menu rows",
+       "description": "Tabs and the rows of open menus are also 44 px on touch. Long menus then scroll sooner on a phone."
+      },
+      {
+       "label": "Checkboxes, switches, close crosses",
+       "description": "They look the same, but the area that takes a tap grows to 44 px. Where two stand close together the areas could overlap, so those places need more space."
+      }
+     ]
+    },
+    {
+     "question": "#4585: some phone rows are already full. Example: on the People page, the list of saved views shows a name and four small icon buttons (up, down, rename, delete) in one row. On a phone 360 px wide, the name has about 134 px now. With buttons of 44 px it has about 86 px, so it is cut off sooner. What is the rule where larger buttons do not fit?",
+     "header": "Full rows",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Buttons wrap below (Recommended)",
+       "description": "The name keeps its line, and the buttons go to a second line when space is short. All stay visible and easy to hit. Such lists get longer on a phone."
+      },
+      {
+       "label": "Move into a menu",
+       "description": "The row keeps one button that opens a menu with the actions. The list stays short, but each action takes one more tap, and each such row must be rebuilt."
+      },
+      {
+       "label": "Keep them small there",
+       "description": "The row stays as it is, at 32 px. No redesign, but the fullest rows, where a wrong tap is most likely, do not improve."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 2066,
+   "title": "Export to PDF on Reports",
+   "why_first": "Seven days of readings on an upright page are hard to read on paper or in a PDF.",
+   "today": "Every report prints through the browser, on light paper, at the width of an upright A4 page: 186 mm (paper.ts and report-print.svelte.ts in src/Web/packages/app). The Readings report prints its whole period as one chart. Example: after the scales and margins, 7 days get about 21 mm for each day, and 30 days about 5 mm. On a page turned sideways, the width that fits both A4 and Letter is about 255 mm, so 7 days get about 31 mm each.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#2066 is about printing reports or saving them as PDF. You decided that wide charts such as Readings print sideways, and the issue says 'Readings at least'. The other wide charts fit an upright page by getting smaller. Example: a full year in the Year overview has squares of about 3 mm there, and sideways about 4.5 mm. Heart rate, steps and sleep print one thin row for each day, each row 48 hours wide. Which reports print sideways?",
+     "header": "Sideways",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Readings and Year overview (Recommended)",
+       "description": "The two reports that gain most get about 40% more width for their charts. All others stay upright. Two reports to check on paper."
+      },
+      {
+       "label": "Readings only",
+       "description": "The smallest change. The squares of the Year overview stay at about 3 mm."
+      },
+      {
+       "label": "Also the daily rows",
+       "description": "Heart rate, steps and sleep turn sideways too, so their rows are wider. Fewer days then fit on a page, so a 90 day report needs more paper."
+      }
+     ]
+    },
+    {
+     "question": "#2066: the Readings report prints the whole period as one chart. Sideways helps with 7 days, about 31 mm for each day. But a person can also choose 14, 30 or 90 days. Then a day gets about 15, 7 or 2 mm even sideways, so meals and lows run together. How should a period longer than 7 days print?",
+     "header": "Long periods",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "One chart per week (Recommended)",
+       "description": "Each 7 days get their own chart, one below the other, as wide as a 7 day report. 30 days become 5 charts, and 90 days 13, on many pages. More to build, as the report draws only one chart now."
+      },
+      {
+       "label": "One chart, as today",
+       "description": "Nothing more to build, and always one chart to look at. With 30 days a care team sees the general shape, but not the single days."
+      },
+      {
+       "label": "One chart, with a note",
+       "description": "As today, and before printing the app says that up to 7 days print best. Cheap, but the person must print several times to get a month."
       }
      ]
     }
