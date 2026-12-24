@@ -76,21 +76,39 @@ public class PebbleIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutp
         (await GetAsync("/api/v4/glucose/sensor?limit=1"))["data"]![0]!["direction"]!.GetValue<string>().Should().Be("CgmError");
     }
 
+    /// <summary>
+    /// The upload sent again, which v3 stores over the first, keeps the answer. A change is of the key it names.
+    /// </summary>
     [Fact]
-    public async Task OfBothBatteries_TheFlattenedOneIsServed_UntilAnEditChangesTheOther()
+    public async Task OfBothBatteries_TheFlattenedOneIsServed_AfterAResendToo_UntilAChangeOfTheOther()
     {
-        var id = Nocturne.Core.Models.MongoObjectId.NewObjectId();
         await PostReadingAsync(1, "Flat");
-        await PostAsync("/api/v1/devicestatus", new
+        var upload = new
         {
-            _id = id, device = "phone", created_at = Iso(1), uploader = new { battery = 60 }, uploaderBattery = 40,
-        });
+            app = "integration", device = "phone", date = _now.AddMinutes(-1).ToUnixTimeMilliseconds(),
+            uploader = new { battery = 60 }, uploaderBattery = 40,
+        };
+        async Task<string> BatteryAsync() => (await GetAsync("/pebble"))["bgs"]![0]!["battery"]!.GetValue<string>();
 
-        (await GetAsync("/pebble"))["bgs"]![0]!["battery"]!.GetValue<string>().Should().Be("40");
+        for (var sent = 0; sent < 3; sent++)
+        {
+            await PostAsync("/api/v3/devicestatus", upload);
+            (await BatteryAsync()).Should().Be("40", $"it was sent {sent + 1} times");
+        }
 
-        var edit = await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/devicestatus/{id}", new { uploader = new { battery = 55 } });
-        edit.IsSuccessStatusCode.Should().BeTrue(await edit.Content.ReadAsStringAsync());
+        var stored = (await GetAsync("/api/v3/devicestatus?limit=10"))["result"]!.AsArray();
+        var id = stored.Should().ContainSingle().Subject!["identifier"]!.GetValue<string>();
+        async Task PatchAsync(object change)
+        {
+            var answer = await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/devicestatus/{id}", change);
+            answer.IsSuccessStatusCode.Should().BeTrue(await answer.Content.ReadAsStringAsync());
+        }
 
-        (await GetAsync("/pebble"))["bgs"]![0]!["battery"]!.GetValue<string>().Should().Be("55");
+        await PatchAsync(new { uploader = new { battery = 55 } });
+        (await BatteryAsync()).Should().Be("55");
+        await PatchAsync(new { uploaderBattery = 30 });
+        (await BatteryAsync()).Should().Be("30");
+        await PatchAsync(new { uploader = new { battery = 70 }, uploaderBattery = 20 });
+        (await BatteryAsync()).Should().Be("20");
     }
 }

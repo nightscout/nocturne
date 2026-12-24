@@ -15,9 +15,8 @@ namespace Nocturne.Core.Models.V4;
 /// </para>
 /// <para>
 /// <see cref="Mmol"/> is computed from <see cref="Mgdl"/> using
-/// <see cref="GlucoseConstants.MgdlPerMmol"/>. <see cref="Trend"/> is computed by casting
-/// <see cref="Direction"/> to its integer equivalent, providing a 1:1 mapping between
-/// <see cref="GlucoseDirection"/> and <see cref="GlucoseTrend"/>.
+/// <see cref="GlucoseConstants.MgdlPerMmol"/>. <see cref="Trend"/> is computed from
+/// <see cref="Direction"/>.
 /// </para>
 /// </remarks>
 /// <seealso cref="Entry"/>

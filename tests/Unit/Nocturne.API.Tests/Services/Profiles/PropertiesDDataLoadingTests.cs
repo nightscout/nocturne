@@ -255,6 +255,20 @@ public class PropertiesDDataLoadingTests
     }
 
     [Theory]
+    [InlineData("flat", "Flat")]
+    [InlineData("NotComputable", "NOT COMPUTABLE")]
+    [InlineData("sideways", "sideways")]
+    [InlineData(null, "NONE")]
+    public async Task Direction_IsNormalizedWhenKnownAndAsUploadedOtherwise(string? uploaded, string expected)
+    {
+        StoreSgvs((120, uploaded!, Now.ToUnixTimeMilliseconds()));
+
+        var properties = await Properties(DDataService()).GetPropertiesAsync(["direction"]);
+
+        ((Dictionary<string, object?>)properties["direction"])["value"].Should().Be(expected);
+    }
+
+    [Theory]
     [InlineData("iob", 1)]
     [InlineData("cob", 1)]
     [InlineData("bwp", 1)]

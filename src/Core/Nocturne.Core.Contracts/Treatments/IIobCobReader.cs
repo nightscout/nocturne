@@ -39,9 +39,9 @@ public interface IIobCobReader
 
     /// <summary>
     /// The live <see cref="ReadTotalAsync"/> calculated at <paramref name="now"/> and never answered from the
-    /// cache, so a dose counts on the next read. Every read of one person's current totals uses it; the overview of
-    /// several people and the custom reports take the cached one. The answer replaces the cached one, unless that one
-    /// is of a later instant.
+    /// cache, so a dose counts on the next read. Every read of one person's current totals uses it; the cached one
+    /// is for a read that spans people or many figures. The answer replaces the cached one, unless that one is of a
+    /// later instant.
     /// </summary>
     Task<IobCobReading> ReadFreshTotalAsync(long now, CancellationToken ct = default);
 

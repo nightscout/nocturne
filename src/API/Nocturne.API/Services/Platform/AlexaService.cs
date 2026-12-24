@@ -531,7 +531,13 @@ public class AlexaService : IAlexaService
             await _glucoseUnits.UsesMmolAsync(request.CancellationToken)
                 ? LegacyMmol.FromMgdl(latest.GlucoseMgdl())
                 : GlucoseUnits.FromMgdl(latest.GlucoseMgdl(), GlucoseUnit.MgDl),
-            Translate(latest.Direction ?? "NONE", request.Locale),
+            // Nightscout has no phrase for a triple arrow.
+            Translate((latest.DirectionEnum switch
+            {
+                Direction.TripleUp => Direction.DoubleUp,
+                Direction.TripleDown => Direction.DoubleDown,
+                var direction => direction,
+            }).ToWireString(), request.Locale),
             MomentRelativeTime.From(
                 DateTimeOffset.FromUnixTimeMilliseconds(latest.Mills),
                 request.Now

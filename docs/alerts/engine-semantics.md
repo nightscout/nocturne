@@ -977,9 +977,9 @@ in §3 plus:
   Replay derives by the same rule from the readings it loads.
 - `TrendBucket` is the bucket of `TrendRate` (`> 3` rising_fast, `> 1` rising, `>= -1`
   flat, `>= -3` falling, else falling_fast, mg/dL/min). With `TrendRate` null it is the
-  bucket of the reading's stored arrow (`DoubleUp` rising_fast, `SingleUp`/`FortyFiveUp`
-  rising, `Flat` flat, `FortyFiveDown`/`SingleDown` falling, `DoubleDown` falling_fast;
-  any other arrow, or none, gives null). The arrow never becomes a `TrendRate`.
+  bucket of the reading's stored arrow (`TripleUp`/`DoubleUp` rising_fast,
+  `SingleUp`/`FortyFiveUp` rising, `Flat` flat, `FortyFiveDown`/`SingleDown` falling,
+  `DoubleDown`/`TripleDown` falling_fast; any other arrow, or none, gives null). The arrow never becomes a `TrendRate`.
 - **Forecast series.** `Predictions[]` (wire `predictions`, an array of `{offset_minutes,
   mgdl}`) is the `default` series, in the shape it has always had. `PredictionCurves` (wire
   `prediction_curves`, an object from curve name to such an array) holds the named curves. A

@@ -430,7 +430,10 @@ public class PropertiesService : IPropertiesService
         properties["direction"] = new Dictionary<string, object?>
         {
             ["display"] = null,
-            ["value"] = currentEntry.Direction ?? "NONE",
+            // Nightscout's direction.js normalizes the spelling of a direction it knows and sends any other as uploaded.
+            ["value"] = DirectionExtensions.TryParse(currentEntry.Direction, out var known)
+                ? known.ToWireString()
+                : currentEntry.Direction ?? "NONE",
             ["label"] = directionInfo.Label,
             ["entity"] = directionInfo.Entity,
         };
@@ -442,7 +445,7 @@ public class PropertiesService : IPropertiesService
         {
             return await _iobCobReader.ReadFreshTotalAsync(now, cancellationToken);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogError(ex, "Error reading IOB and COB; leaving both properties out");
             return null;

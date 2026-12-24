@@ -429,6 +429,19 @@ public class AlexaServiceTests
         Assert.Equal("95 and dropping as of a minute ago.", Speech(result));
     }
 
+    [Theory]
+    [InlineData("TripleDown", "rapidly dropping")]
+    [InlineData("TripleUp", "rapidly rising")]
+    [InlineData("flat", "holding")]
+    public async Task MetricNow_Bg_SpeaksADirectionWithNoPhraseOfItsOwnAsTheNearest(string direction, string spoken)
+    {
+        LatestEntry(95, direction, minutesAgo: 1);
+
+        var result = await MetricNow(ResolvedMetric("my sugar", "bg"));
+
+        Assert.Equal($"95 and {spoken} as of a minute ago.", Speech(result));
+    }
+
     [Fact]
     public async Task MetricNow_UnresolvedSlot_FallsBackToTheRawValue()
     {
