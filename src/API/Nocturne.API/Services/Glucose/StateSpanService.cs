@@ -254,10 +254,8 @@ public class StateSpanService : IStateSpanService
     public async Task<IReadOnlyList<StateSpan>> GetTemporaryTargetRunsAsync(
         DateTime from, DateTime to, int limit, CancellationToken cancellationToken = default)
     {
-        var spans = await _repository.GetStateSpansInCategoriesAsync(
-            [StateSpanCategory.TemporaryTarget], state: null, from, to: null, source: null, active: null,
-            count: int.MaxValue, skip: 0, descending: true, cancellationToken);
-        var ran = TemporaryTargetRuns.Of(spans)
+        var spans = await _repository.GetByCategories([StateSpanCategory.TemporaryTarget], from, to: null, cancellationToken);
+        var ran = TemporaryTargetRuns.Of(spans[StateSpanCategory.TemporaryTarget])
             .Where(run => run.Span.StartTimestamp <= to && (run.EndMills is null || run.EndMills >= from.ToMills()))
             .Reverse().Take(limit).ToList();
         foreach (var (span, end) in ran)

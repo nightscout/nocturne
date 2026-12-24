@@ -17,6 +17,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Mappers;
+using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -1288,15 +1289,6 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
     [Fact]
     public async Task AnOverrideAPersonDeleted_StaysDeletedWhenItsStatusesAreOfAnOpenApsApp_OrSayNothingOfIt()
     {
-        static DeviceStatus OpenAps(int slot, OverrideStatus reported)
-        {
-            var status = Snapshot(slot, "Exercise");
-            status.Loop = null;
-            status.OpenAps = new OpenApsStatus();
-            status.Override = reported;
-            return status;
-        }
-
         var active = new OverrideStatus { Active = true, Name = "Exercise" };
         await DecomposeEachAsync([OpenAps(0, active)]);
         await DeleteAsAPersonAsync("ds-0");
@@ -1304,5 +1296,36 @@ public class DeviceStatusDecomposerOverrideSpanTests : IDisposable
         await DecomposeEachAsync([OpenAps(1, active), OpenAps(2, new OverrideStatus()), OpenAps(3, active)]);
 
         (await OverrideSpansAsync()).Should().BeEmpty();
+    }
+
+    private static DeviceStatus OpenAps(int slot, OverrideStatus reported)
+    {
+        var status = Snapshot(slot, "Exercise");
+        status.Loop = null;
+        status.OpenAps = new OpenApsStatus();
+        status.Override = reported;
+        return status;
+    }
+
+    /// <summary>A client that edits a status sends back what it read.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReplaceAsync_OfAnOpenApsStatusAsItWasRead_KeepsTheOverrideItSent(bool deleted)
+    {
+        await DecomposeEachAsync(
+            [.. Enumerable.Range(0, 2).Select(slot => OpenAps(slot, new OverrideStatus { Active = true, Name = "Exercise" }))]);
+        if (deleted)
+            await DeleteAsAPersonAsync("ds-0");
+        var id = deleted ? "ds-0" : "ds-1";
+        var row = await _context.ApsSnapshots.AsNoTracking().SingleAsync(a => a.LegacyId == id);
+        var read = DeviceStatusProjectionService.ProjectFromSnapshots(
+            ApsSnapshotMapper.ToDomainModel(row), null, null, (await OverrideSpansAsync()).SingleOrDefault(), null);
+
+        await _decomposer.ReplaceAsync(id, read, WriteOrigin.Live);
+        await DecomposeEachAsync([OpenAps(2, new OverrideStatus { Active = true, Name = "Exercise" })]);
+
+        (await _context.ApsSnapshots.AsNoTracking().SingleAsync(a => a.LegacyId == id)).OverrideJson.Should().Be(row.OverrideJson);
+        (await OverrideSpansAsync()).Should().HaveCount(deleted ? 0 : 1);
     }
 }
