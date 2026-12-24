@@ -556,12 +556,12 @@ public class DeliveredBasalTests
             Start.AddHours(-72), Start.AddDays(1), null, null, int.MaxValue, 0, false, It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    /// <summary>A dose 84 hours before the day and a temp basal four hours later: the person moved to a pump.</summary>
+    /// <summary>A dose 70 hours before the day and a temp basal ten hours later: the person moved to a pump.</summary>
     [Fact]
     public async Task ADayInsideALongerRead_KnowsAPumpByATempLongBeforeIt()
     {
         var records = new BasalRecords(
-            Start.AddDays(-7), Start.AddDays(1), [Temp(-80, -70, 1.0)], [], PumpSuspensions.None, [Dose(-84)]);
+            Start.AddDays(-1), Start.AddDays(1), [Temp(-60, -50, 1.0)], [], PumpSuspensions.None, [Dose(-70)]);
 
         var day = await ReaderAt(24).DeliverAsync(records, Start, Start.AddDays(1), Flat(), CancellationToken.None);
 

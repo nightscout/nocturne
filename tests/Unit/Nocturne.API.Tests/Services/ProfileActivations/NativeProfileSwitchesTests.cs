@@ -122,11 +122,12 @@ public sealed class NativeProfileSwitchesTests : IDisposable
         ProfileActivationOrigin origin,
         ProfileActivationPhase phase = ProfileActivationPhase.Requested,
         string? legacyId = null,
-        string? dataSource = null)
+        string? dataSource = null,
+        double startHours = -1)
     {
         var activation = new ProfileActivation
         {
-            StartTimestamp = T0.AddHours(-1),
+            StartTimestamp = T0.AddHours(startHours),
             Phase = phase,
             Origin = origin,
             BaseProfileName = "Rhys",
@@ -320,6 +321,20 @@ public sealed class NativeProfileSwitchesTests : IDisposable
         status.Reported!.Id.Should().Be(reported.Id);
         status.Recorded!.Id.Should().Be(recorded.Id);
         status.RecordedSwitchesApply.Should().BeFalse();
+    }
+
+    /// <summary>AAPS reports what its pump runs from 02:00 on, so a request of 03:00 that it never reported does not apply.</summary>
+    [Fact]
+    public async Task ASourcesRequests_StopApplyingAtItsFirstReport_NotItsNewest()
+    {
+        var before = await StoreAsync(ProfileActivationOrigin.Uploader, legacyId: "6500000000000000000000d1", startHours: 1);
+        var first = await StoreAsync(
+            ProfileActivationOrigin.Uploader, ProfileActivationPhase.Effective, legacyId: "6500000000000000000000d2", startHours: 2);
+        await StoreAsync(ProfileActivationOrigin.Uploader, legacyId: "6500000000000000000000d3", startHours: 3);
+        await StoreAsync(ProfileActivationOrigin.Uploader, ProfileActivationPhase.Effective, legacyId: "6500000000000000000000d4", startHours: 4);
+
+        (await AppliesAtAsync(T0.AddHours(1.5))).Should().Be(before.Id);
+        (await AppliesAtAsync(T0.AddHours(3.5))).Should().Be(first.Id);
     }
 
     [Fact]
