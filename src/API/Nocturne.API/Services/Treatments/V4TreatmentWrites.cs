@@ -168,8 +168,8 @@ internal sealed class V4TreatmentWrites(
     }
 
     /// <summary>
-    /// <paramref name="parts"/> with each meal of which one half is among <paramref name="connectors"/> as the other alone,
-    /// and without those of which nothing else is left and nothing was written.
+    /// <paramref name="parts"/> with each meal of which a half or the extended part is among <paramref name="connectors"/> as
+    /// the rest alone, and without those of which nothing else is left and nothing was written.
     /// </summary>
     private static List<Part> WithoutConnectorsHalves(List<Part> parts, V4TreatmentChanges changes, IReadOnlySet<Guid> connectors)
     {
@@ -181,15 +181,14 @@ internal sealed class V4TreatmentWrites(
 
         Part WithoutConnectorsHalf(Part part)
         {
-            var halves = part.Rows.Where(row => row.Model == typeof(Bolus) || row.Model == typeof(CarbIntake)).ToList();
-            if (halves.Select(row => row.Model).Distinct().Count() < 2
-                || halves.Where(row => !connectors.Contains(row.Id)).ToList() is not [var half])
+            var doses = part.Rows.Where(row => row.Model == typeof(Bolus) || row.Model == typeof(CarbIntake) || IsExtended(row)).ToList();
+            var added = doses.Where(row => !connectors.Contains(row.Id)).ToList();
+            if (added.Count == 0 || added.DistinctBy(row => row.Model).Count() < added.Count
+                || doses.GroupBy(row => row.Model).All(kind => kind.Any(added.Contains)))
                 return part;
 
-            List<Row> own = [.. part.Rows.Where(row => !connectors.Contains(row.Id))];
-            var alone = ServedOf(
-                part, [half, .. own.Where(IsExtended)], parts.SelectMany(p => p.Rows).Where(row => !connectors.Contains(row.Id)));
-            return new Part(alone, own);
+            var alone = ServedOf(part, added, parts.SelectMany(p => p.Rows).Where(row => !connectors.Contains(row.Id)));
+            return new Part(alone, [.. part.Rows.Where(row => !connectors.Contains(row.Id))]);
         }
     }
 

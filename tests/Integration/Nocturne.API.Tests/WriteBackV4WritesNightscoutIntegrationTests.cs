@@ -612,6 +612,41 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         (await TreatmentsUpstreamAsync()).Should().BeEmpty();
     }
 
+    /// <summary>The extended part stays here with the bolus its connector stored, or alone when nothing was given at once.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CarbsAPersonAddsToAConnectorsComboBolus_AreSentWithoutItsExtendedPart(bool withBolus)
+    {
+        const string remote = DataSources.NocturneRemoteConnector;
+        var group = Guid.CreateVersion7();
+        await using (var scope = OpenScope())
+        {
+            var treatments = scope.ServiceProvider.GetRequiredService<IConnectorPublisher>().Treatments;
+            if (withBolus)
+                (await treatments.PublishBolusesAsync(
+                    [new Bolus { Id = Guid.CreateVersion7(), Timestamp = _at.UtcDateTime, Insulin = 1.2, DataSource = remote, LegacyId = "combo-1", CorrelationId = group }],
+                    remote, WriteOrigin.Live)).Should().BeTrue();
+            (await treatments.PublishTempBasalsAsync(
+                [
+                    new TempBasal
+                    {
+                        Id = Guid.CreateVersion7(), StartTimestamp = _at.UtcDateTime, EndTimestamp = _at.UtcDateTime.AddHours(1), Rate = 0.8,
+                        ExtendedBolusRate = 0.8, Origin = TempBasalOrigin.ExtendedBolus, DataSource = remote, LegacyId = "combo-1", CorrelationId = group,
+                    },
+                ],
+                remote, WriteOrigin.Live)).Should().BeTrue();
+        }
+
+        await CreateV4Async(Carbs, CarbsOf(30, group));
+
+        var sent = await TreatmentUpstreamAsync();
+        Number(sent, "carbs").Should().Be(30);
+        (Number(sent, "insulin") ?? 0).Should().Be(0);
+        (Number(sent, "relative") ?? 0).Should().Be(0);
+        (Number((await StoredAsync(Treatments)).Should().ContainSingle().Subject, "relative") ?? 0).Should().Be(0.8);
+    }
+
     /// <summary>
     /// The carbs were served with another bolus, and the document that still holds them is the deleted one's. Up to
     /// 15.0.6 it has to go first when it is of the same time and event type.
