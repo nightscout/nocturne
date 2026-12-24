@@ -24,7 +24,6 @@ internal class EntryReadService : IEntryStore
     private readonly IMeterGlucoseRepository _mgRepo;
     private readonly ICalibrationRepository _calRepo;
     private readonly DemoReadScope _demoData;
-    private readonly IDecomposedEntryKeys _keys;
     private readonly ILogger<EntryReadService> _logger;
 
     /// <summary>
@@ -35,14 +34,12 @@ internal class EntryReadService : IEntryStore
         IMeterGlucoseRepository mgRepo,
         ICalibrationRepository calRepo,
         DemoReadScope demoData,
-        IDecomposedEntryKeys keys,
         ILogger<EntryReadService> logger)
     {
         _sgRepo = sgRepo;
         _mgRepo = mgRepo;
         _calRepo = calRepo;
         _demoData = demoData;
-        _keys = keys;
         _logger = logger;
     }
 
@@ -495,7 +492,7 @@ internal class EntryReadService : IEntryStore
 
     private static IEnumerable<HistoryRecord<IV4Record>> Widen<T>(IEnumerable<HistoryRecord<T>> rows)
         where T : IV4Record =>
-        rows.Select(r => new HistoryRecord<IV4Record>(r.Record, r.Deleted));
+        rows.Select(r => new HistoryRecord<IV4Record>(r.Record, r.Deleted) { Moved = r.Moved });
 
     private static int HistoryTypeOrder(IV4Record record) => record switch
     {
@@ -510,7 +507,7 @@ internal class EntryReadService : IEntryStore
     /// readings (<see cref="ISensorGlucoseRepository.GetCanonicalModifiedSinceAsync"/>), and every
     /// deleted or untrusted one, delivered with <c>isValid: false</c>: the reading it was may have been delivered
     /// while it won, and a client that never saw it ignores the delete. A deleted row an edit moved its
-    /// reading from is not delivered while that reading is live (<see cref="MovedAsync"/>). Each bucket a
+    /// reading from is seldom delivered (<see cref="LeavesAnotherReading"/>). Each bucket a
     /// deleted reading leaves also sends its canonical reading again (<see cref="CanonicalSuccessorsAsync"/>).
     /// </summary>
     private async Task<List<Entry>> VisibleHistoryEntriesAsync(
@@ -522,12 +519,12 @@ internal class EntryReadService : IEntryStore
                 : !excludeDemo || !DataSources.IsEphemeral(r.Record.DataSource))
             .ToList();
 
-        var moved = await MovedAsync([.. visible.Where(r => r.Deleted).Select(r => r.Record)], ct);
-        var entries = visible.Where(r => !moved.Contains(r.Record.Id)).Select(ToEntry).ToList();
+        var deleted = visible.Where(r => r.Deleted).Select(r => r.Record).OfType<SensorGlucose>().ToList();
+        var successors = await CanonicalSuccessorsAsync(deleted, source, excludeDemo, ct);
+        var entries = visible.Where(r => !r.Moved || LeavesAnotherReading(r.Record, successors)).Select(ToEntry).ToList();
 
         var inPage = page.Select(r => r.Record.Id).ToHashSet();
-        var deleted = visible.Where(r => r.Deleted).Select(r => r.Record).OfType<SensorGlucose>().ToList();
-        foreach (var (reading, stamp) in await CanonicalSuccessorsAsync(deleted, source, excludeDemo, ct))
+        foreach (var (reading, stamp) in successors)
         {
             if (!inPage.Add(reading.Id))
                 continue;
@@ -540,63 +537,18 @@ internal class EntryReadService : IEntryStore
     }
 
     /// <summary>
-    /// The ids of the deleted rows of <paramref name="page"/> an edit that changed the type retired
-    /// (<see cref="V4.EntryDecomposer"/>): those whose served id a live reading of another type holds, written
-    /// after the delete, as a move writes the reading after it retires the row. A client that read their
-    /// delete would drop that reading. A delete written after the live reading of another type, as of an
-    /// invalid upload of the id, is a delete of its own type and is delivered.
+    /// Whether the row an edit moved its reading from (<see cref="HistoryRecord{T}.Moved"/>) is delivered as deleted. A
+    /// move is no delete: the client that read one would drop the reading, live under the same id in its new type's
+    /// table. But when the time slot a sgv left sends another source's reading under its own id, the client would hold
+    /// both as sgvs, so it is told to drop the first; the moved reading is stamped no earlier than that delete
+    /// (<see cref="IMovableRecordRepository{T}.MoveHereAsync"/>), so it is read after it.
     /// </summary>
-    /// <remarks>
-    /// A move writes the reading under the retired row's correlation id, so only a row whose correlation id a
-    /// live reading of another type holds can be one, and only those have their served ids resolved.
-    /// </remarks>
-    private async Task<HashSet<Guid>> MovedAsync(IReadOnlyList<IV4Record> page, CancellationToken ct)
-    {
-        List<Guid> correlationIds = [.. page.Select(r => r.CorrelationId).OfType<Guid>().Distinct()];
-        if (correlationIds.Count == 0)
-            return [];
-        var held = await _keys.GetLiveTypesByCorrelationIdAsync(correlationIds, ct);
-        List<IV4Record> deleted =
-        [
-            .. page.Where(r => r.CorrelationId is { } correlationId
-                && held.TryGetValue(correlationId, out var types)
-                && types.Any(t => t != EntryTypeOf(r))),
-        ];
-        if (deleted.Count == 0)
-            return [];
+    private static bool LeavesAnotherReading(
+        IV4Record moved, IReadOnlyList<(SensorGlucose Reading, long Stamp)> successors) =>
+        moved is SensorGlucose sgv
+        && successors.Any(s => BucketOf(s.Reading) == BucketOf(sgv) && ServedIdOf(s.Reading) != ServedIdOf(sgv));
 
-        List<string> served = [.. deleted.Select(ServedIdOf).Distinct(StringComparer.Ordinal)];
-        List<string> keyed =
-        [
-            .. deleted.Select(r => r.LegacyId).OfType<string>().Where(id => !MongoObjectId.IsObjectId(id))
-                .Distinct(StringComparer.Ordinal),
-        ];
-        var live = new List<IV4Record>();
-        live.AddRange(await _sgRepo.GetByServedIdsAsync(served, ct));
-        live.AddRange(await _mgRepo.GetByServedIdsAsync(served, ct));
-        live.AddRange(await _calRepo.GetByServedIdsAsync(served, ct));
-        if (keyed.Count > 0)
-        {
-            live.AddRange(await _sgRepo.GetByLegacyIdsAsync(keyed, ct));
-            live.AddRange(await _mgRepo.GetByLegacyIdsAsync(keyed, ct));
-            live.AddRange(await _calRepo.GetByLegacyIdsAsync(keyed, ct));
-        }
-
-        return
-        [
-            .. deleted.Where(d => live.Any(h => ServedIdOf(h) == ServedIdOf(d)
-                    && h.GetType() != d.GetType()
-                    && h.ModifiedAt > d.ModifiedAt))
-                .Select(d => d.Id),
-        ];
-    }
-
-    private static string EntryTypeOf(IV4Record record) => record switch
-    {
-        SensorGlucose => "sgv",
-        MeterGlucose => "mbg",
-        _ => "cal",
-    };
+    private static long BucketOf(SensorGlucose reading) => reading.Timestamp.Ticks / CanonicalGlucoseStream.BucketSize.Ticks;
 
     private static string ServedIdOf(IV4Record record) =>
         MongoObjectId.Coerce(EntryProjection.ServedId(record.Id, record.LegacyId))!;
@@ -614,9 +566,8 @@ internal class EntryReadService : IEntryStore
         if (deleted.Count == 0)
             return [];
 
-        var size = CanonicalGlucoseStream.BucketSize.Ticks;
         var stamps = deleted
-            .GroupBy(r => r.Timestamp.Ticks / size)
+            .GroupBy(BucketOf)
             .ToDictionary(g => g.Key, g => g.Max(r => r.ModifiedAt.ToMills()));
 
         var successors = new List<(SensorGlucose, long)>();
@@ -625,8 +576,8 @@ internal class EntryReadService : IEntryStore
             var stored = await _sgRepo.GetForEntriesAsync(
                 from, to, device: null, source, MaxFilterFetch, 0, false, null, null, ct, streams: Canonical(excludeDemo));
             successors.AddRange(stored
-                .Where(r => stamps.ContainsKey(r.Timestamp.Ticks / size))
-                .Select(r => (r, stamps[r.Timestamp.Ticks / size])));
+                .Where(r => stamps.ContainsKey(BucketOf(r)))
+                .Select(r => (r, stamps[BucketOf(r)])));
         }
 
         return successors;
@@ -639,7 +590,7 @@ internal class EntryReadService : IEntryStore
     private static List<(DateTime From, DateTime To)> CanonicalBucketRuns(IReadOnlyList<SensorGlucose> readings)
     {
         var size = CanonicalGlucoseStream.BucketSize.Ticks;
-        var buckets = readings.Select(r => r.Timestamp.Ticks / size).Distinct().Order().ToList();
+        var buckets = readings.Select(BucketOf).Distinct().Order().ToList();
 
         DateTime At(long bucket) => new(bucket * size, DateTimeKind.Utc);
 

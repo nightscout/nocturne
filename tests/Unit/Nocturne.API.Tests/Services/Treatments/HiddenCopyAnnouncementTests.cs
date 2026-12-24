@@ -1508,6 +1508,53 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await HoldsWhatReadsServeAsync();
     }
 
+    /// <summary>The V4 delete tells legacy clients too, before the late event or after it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_copy_shown_after_an_announced_v4_delete_that_overlaps_an_edit_is_created_once(bool deleteIsLate)
+    {
+        var first = Dose("Correction Bolus", Pump);
+        var key = first.Id!;
+        await UploadAsync(first);
+        await UploadAsync(Dose("Correction Bolus", OtherPump));
+        var row = (await ShownRecordsAsync()).OfType<Bolus>().Single().Id;
+        await using (var db = await _contexts.CreateAsync())
+            await db.Boluses.Where(b => b.Id == row).ExecuteUpdateAsync(s => s.SetProperty(b => b.SyncIdentifier, "sync"));
+        Task Edit(ITreatmentService service) =>
+            service.CreateTreatmentsAsync([Detailed(Resent(Dose("Correction Bolus", Pump), key))]);
+        Task Delete(ITreatmentService service) => service.AnnouncingRowsAsync(
+            typeof(Bolus), () => Task.FromResult<IReadOnlyCollection<Guid>>([row]),
+            () => V4Boluses().WithdrawBySyncIdentifierAsync(Pump, "sync", WriteOrigin.Live));
+
+        if (deleteIsLate)
+            await Delete(Writer(new Between(WriteStep.BeforeTheSend, () => Edit(Service))));
+        else
+            await Edit(Writer(new Between(WriteStep.BeforeTheSend, () => Delete(Service))));
+
+        _v1.Should().ContainSingle();
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>The delete is stored, and its event comes after that of the restore.</summary>
+    [Theory]
+    [MemberData(nameof(Doses))]
+    public async Task A_dose_restored_before_the_event_of_its_delete_stays_on_clients(string eventType)
+    {
+        var id = await UploadAsync(Dose(eventType, Pump));
+        var row = (await ShownRecordsAsync()).Single().Id;
+        var model = eventType == "Carb Correction" ? typeof(CarbIntake) : typeof(Bolus);
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, () => Service.AnnouncingRowsAsync(
+            model, () => Task.FromResult<IReadOnlyCollection<Guid>>([row]),
+            async () => model == typeof(Bolus)
+                ? (object)await V4Boluses().RestoreAsync(row, WriteOrigin.Live)
+                : await V4Carbs().RestoreAsync(row, WriteOrigin.Live))));
+
+        await writer.DeleteTreatmentAsync(id);
+
+        await HoldsWhatReadsServeAsync(id);
+    }
+
     /// <summary>Another write makes the dose a part of a meal, or the Note a part of a dose, and removes its document.</summary>
     [Theory]
     [InlineData("Carb Correction", "Meal Bolus")]

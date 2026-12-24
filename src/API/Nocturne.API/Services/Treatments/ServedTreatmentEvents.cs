@@ -12,7 +12,7 @@ namespace Nocturne.API.Services.Treatments;
 /// <param name="overlapping">The writes that overlap this scope's; none in tests of one write.</param>
 /// <param name="read">What reads serve some rows as now.</param>
 internal sealed class ServedTreatmentEvents(
-    IDataEventSink<Treatment> events, OverlappingWrites? overlapping, Func<IReadOnlyCollection<Guid>, Task<ServedRows>> read)
+    IDataEventSink<Treatment> events, OverlappingWrites? overlapping, Func<IReadOnlyCollection<Guid>, Task<ServedByRows>> read)
 {
     /// <param name="told">What to tell.</param>
     /// <param name="rows">The rows the write inserted, wrote over or deleted.</param>
@@ -43,6 +43,7 @@ internal sealed class ServedTreatmentEvents(
         var changes = AsClientsHold(told, overlapping, began);
         await SendAsync(changes, told.Removed);
         List<ServedChange> sent = [.. changes];
+        var deleted = told.Removed.Select(t => t.Id).OfType<string>().ToHashSet();
         await overlapping.CorrectAsync([.. all.Except(heldElsewhere)], async moved =>
         {
             var now = await read(moved);
@@ -67,7 +68,7 @@ internal sealed class ServedTreatmentEvents(
                 .Concat(sent.Select(change => change.Served.CarbsRecordId).OfType<Guid>())
                 .SelectMany(CopiesOf).ToHashSet();
             var corrected = AsClientsHold(
-                new ToldChanges([.. served.Select(t => new ServedChange(t, Created: TakesThePlaceOfOneSent(t)))])
+                new ToldChanges([.. served.Select(t => new ServedChange(t, Created: deleted.Contains(t.Id!) || TakesThePlaceOfOneSent(t)))])
                 {
                     Groups = now.Groups,
                     Removed = gone,
@@ -78,6 +79,7 @@ internal sealed class ServedTreatmentEvents(
             gone.RemoveAll(t => now.Served.Any(meal => meal.CarbsRecordId == t.RecordId) && !carbs.Contains(t.RecordId));
             await SendAsync(corrected, [.. gone.Select(Deleted)]);
             goneIds = gone.Select(t => t.Id!).ToHashSet();
+            deleted.ExceptWith(corrected.Select(change => change.Served.Id!));
             sent = [.. sent.Where(change => !goneIds.Contains(change.Served.Id!)), .. corrected];
 
             bool IsFolded(Treatment t) => t.RecordId is { } record && now.Folded.Contains(record) && !partsLeftAlone.Contains(record);

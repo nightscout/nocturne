@@ -9,10 +9,15 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.MeterGlucose
 /// </summary>
 [Table(TableName)]
-public class MeterGlucoseEntity : V4TimeSeriesEntityBase, IDeviceAttributedEntity, IWriteBackSent, IUpstreamFingerprinted
+public class MeterGlucoseEntity : V4TimeSeriesEntityBase, IDeviceAttributedEntity, IWriteBackSent, IUpstreamFingerprinted, IMovedRow
 {
     /// <summary>The table's name, as a <see cref="Nocturne.Core.Models.StoredTombstone"/> names it.</summary>
     public const string TableName = "meter_glucose";
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("moved")]
+    public bool Moved { get; set; }
 
     /// <inheritdoc />
     [AuditIgnored]

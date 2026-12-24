@@ -405,7 +405,7 @@ internal class TreatmentReadService : ITreatmentStore
         _projection.GetServedCopiesAsync(write, ct);
 
     /// <inheritdoc />
-    public Task<ServedRows> ReadServedRowsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default) =>
+    public Task<ServedByRows> ReadServedRowsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default) =>
         _projection.GetServedRowsAsync(rows, ct);
 
     /// <inheritdoc />
