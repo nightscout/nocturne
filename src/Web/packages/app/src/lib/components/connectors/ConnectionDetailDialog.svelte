@@ -30,6 +30,7 @@
   import Clock from "@lucide/svelte/icons/clock";
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import Info from "@lucide/svelte/icons/info";
+  import ListOrdered from "@lucide/svelte/icons/list-ordered";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import Trash2 from "@lucide/svelte/icons/trash-2";
@@ -46,6 +47,7 @@
   import { formatMediumDate, formatNumber } from "#lib/utils/formatting.js";
   import { accessEndDate } from "#lib/components/members/access-end.js";
   import ConnectionLogo from "./ConnectionLogo.svelte";
+  import { latestRecordsHref } from "./latest-records-href.js";
   import ConnectionStatusLabel from "./ConnectionStatusLabel.svelte";
   import ConnectionTime from "./ConnectionTime.svelte";
   import DeleteRecordsConfirmDialog from "./DeleteRecordsConfirmDialog.svelte";
@@ -522,6 +524,18 @@
               {/each}
             </ul>
           </section>
+        {/if}
+
+        {#if connection.id}
+          <Button
+            variant="outline"
+            size="sm"
+            href={latestRecordsHref(connection.id)}
+            onclick={() => (open = false)}
+          >
+            <ListOrdered class="size-4" aria-hidden="true" />
+            Latest records
+          </Button>
         {/if}
 
         {#if connection.direction !== ConnectionDirection.NoRecords}

@@ -74,6 +74,7 @@ public class RequireInteractiveSessionTests
         { typeof(CustomReportsController), nameof(CustomReportsController.DeleteCustomReport) },
         { typeof(ExerciseAdjustmentsController), nameof(ExerciseAdjustmentsController.SaveExerciseAdjustments) },
         { typeof(ServicesController), nameof(ServicesController.GetConnections) },
+        { typeof(ServicesController), nameof(ServicesController.GetLatestRecords) },
         { typeof(GuestLinkController), nameof(GuestLinkController.CreateGuestLink) },
         { typeof(ShareLinkController), nameof(ShareLinkController.RevealShareLink) },
         { typeof(ShareLinkController), nameof(ShareLinkController.RotateShareLink) },

@@ -1,7 +1,7 @@
 using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Connectors;
-using Nocturne.Core.Models.Services;
 
 namespace Nocturne.API.Models;
 

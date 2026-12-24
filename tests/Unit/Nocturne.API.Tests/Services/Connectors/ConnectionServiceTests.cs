@@ -850,4 +850,21 @@ public class ConnectionServiceTests
         _dataSources.Verify(d => d.DeleteWrittenDataAsync(
             It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
     }
+
+    [Fact]
+    public async Task ASourceWithNoConnectionNamesTheKeyItsLatestRecordsAreReadBy()
+    {
+        var token = Grant(OAuthGrantTypes.Direct, "AAPS");
+        _grantRecords.Add(token);
+        _buckets.AddRange(
+        [
+            Bucket(SourceDataTypes.Glucose, null, null, "loop://iPhone", 5),
+            Bucket(SourceDataTypes.Glucose, token.Id, null, "AAPS", 5),
+        ]);
+
+        var overview = await ListAsync();
+
+        overview.OtherSources.Should().ContainSingle().Which.RecordsKey.Should().Be("source:loop://iPhone");
+        overview.Connections.Should().ContainSingle().Which.Streams.Should().ContainSingle().Which.RecordsKey.Should().BeNull();
+    }
 }

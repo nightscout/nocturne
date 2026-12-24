@@ -122,11 +122,13 @@ public class ServicesController : ControllerBase
     /// It says which credential or connector wrote a record, which is the account holder's to read, as the list of
     /// connections is. The caller reads only the record types that their scopes read.
     /// </remarks>
+    /// <param name="latestRecords">Reads the records.</param>
     /// <param name="source">The id of a connection, or the <c>recordsKey</c> of a source with no connection.</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>The last records of each type, or 404 when there is no such connection.</returns>
     [HttpGet("connections/latest-records")]
     [RequireInteractiveSession]
+    [DenyNoAccountViewer]
     [RequireScope(Scope.DevicesRead)]
     [RemoteQuery]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]

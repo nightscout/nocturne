@@ -434,3 +434,13 @@ describe("ConnectionDetailDialog", () => {
     });
   });
 });
+
+describe("latest records", () => {
+  it("links any viewer to the page of this connection", async () => {
+    await renderDialog(token, VIEWER);
+
+    await expect
+      .element(page.getByRole("link", { name: "Latest records" }))
+      .toHaveAttribute("href", `/settings/connectors/latest-records?source=token%3A${ownGrant}`);
+  });
+});
