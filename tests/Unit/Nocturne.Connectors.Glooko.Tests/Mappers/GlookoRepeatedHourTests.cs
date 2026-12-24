@@ -17,7 +17,10 @@ public class GlookoRepeatedHourTests
 
     private static GlookoBasal Basal(string wall, double rate, int minutes = 60, string? offset = null) => new()
     {
-        Timestamp = $"2026-11-01T{wall}:00.000Z", Rate = rate, Duration = minutes * 60, PumpTimestampUtcOffset = offset,
+        Timestamp = $"2026-11-01T{wall}:00.000Z",
+        Rate = rate,
+        Duration = minutes * 60,
+        PumpTimestampUtcOffset = offset,
     };
 
     private static List<TempBasal> Map(GlookoBatchData batch, GlookoTimeMapper? time = null) =>
@@ -81,6 +84,50 @@ public class GlookoRepeatedHourTests
     [Fact]
     public void A_basal_from_before_the_hour_that_runs_through_it_leaves_the_second_showing_to_the_next() =>
         Runs(Basal("01:30", 0.9, 30), Basal("00:30", 0.3, 120)).Should().Equal("06:30-07:00 0.9", "04:30-06:30 0.3");
+
+    [Fact]
+    public void A_third_basal_at_one_time_fits_neither_hour_and_stays_in_the_first() =>
+        Runs(Basal("01:00", 0.5), Basal("01:00", 0.9), Basal("01:00", 0.7))
+            .Should().Equal("05:00-06:00 0.5", "06:00-07:00 0.9", "05:00-06:00 0.7");
+
+    /// <summary>The clocks of the Azores go back from 01:00 to 00:00, so the basal before comes from the day before.</summary>
+    [Fact]
+    public void A_basal_of_the_day_before_that_runs_through_the_hour_counts_too()
+    {
+        var spans = Map(
+            new GlookoBatchData
+            {
+                ScheduledBasals =
+                [
+                    new GlookoBasal { Timestamp = "2026-10-24T23:30:00.000Z", Rate = 0.3, Duration = 7200 },
+                    new GlookoBasal { Timestamp = "2026-10-25T00:45:00.000Z", Rate = 0.9, Duration = 900 },
+                ],
+            },
+            OneZoneGlookoTime.In("Atlantic/Azores"));
+
+        spans.Select(span => span.StartTimestamp).Should().Equal(
+            new DateTime(2026, 10, 24, 23, 30, 0, DateTimeKind.Utc), new DateTime(2026, 10, 25, 1, 45, 0, DateTimeKind.Utc));
+    }
+
+    [Theory]
+    [InlineData("+01:00", 0)]
+    [InlineData("01:00", 0)]
+    [InlineData("+00:00", 1)]
+    [InlineData("-01:00", 1)]
+    public void An_offset_east_of_UTC_is_read_with_its_sign(string offset, int utcHour)
+    {
+        GlookoBasal At(string? pumpOffset, double rate) => new()
+        {
+            Timestamp = "2026-10-25T01:00:00.000Z",
+            Rate = rate,
+            Duration = 3600,
+            PumpTimestampUtcOffset = pumpOffset,
+        };
+
+        var spans = Map(new GlookoBatchData { ScheduledBasals = [At(null, 0.9), At(offset, 0.5)] }, OneZoneGlookoTime.In("Europe/London"));
+
+        spans.Select(span => span.StartTimestamp.Hour).Should().Equal(1 - utcHour, utcHour);
+    }
 
     /// <summary>A pump whose lengths are a few seconds long does not run two basals at a time.</summary>
     [Fact]

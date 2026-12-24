@@ -32,12 +32,12 @@ public class GlookoSettingsProfileMapperTests
         double activeInsulinTime = 10800,
         bool basalCurrent = true,
         bool bolusCurrent = true) => new()
-    {
-        Guid = guid,
-        PumpTimestamp = timestamp,
-        SoftDeleted = softDeleted,
-        ActiveInsulinTime = activeInsulinTime,
-        BasalSettings =
+        {
+            Guid = guid,
+            PumpTimestamp = timestamp,
+            SoftDeleted = softDeleted,
+            ActiveInsulinTime = activeInsulinTime,
+            BasalSettings =
         [
             new GlookoSsv2BasalSettings
             {
@@ -47,7 +47,7 @@ public class GlookoSettingsProfileMapperTests
                 Segments = [new GlookoSsv2BasalSegment { Start = 0, End = 86399, SegmentId = "0", Rate = 1 }],
             },
         ],
-        BolusSettings =
+            BolusSettings =
         [
             new GlookoSsv2BolusSettings
             {
@@ -62,7 +62,7 @@ public class GlookoSettingsProfileMapperTests
                     [new GlookoSsv2TargetBgSegment { Start = 0, End = 86399, SegmentId = "0", TargetBg = 10809 }],
             },
         ],
-    };
+        };
 
     [Fact]
     public void TransformSettingsToProfile_MapsBasalCarbRatioIsfAndTarget()
