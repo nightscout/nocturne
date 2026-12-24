@@ -60,6 +60,9 @@ public class DeviceStatusDecomposerExpiredSuspensionTests
     [InlineData("0 S0 | 72 S72 | 73 S30", "0-24 30-54 72-open")]
     [InlineData("0 D0 | 45 S45 | 45:05 S6", "6-30 45-open")]
     [InlineData("0 D0 | 60 S60 | 60:05 S30 | 60:10 D60:10", "30-54 60-60:10")]
+    // A suspended status that the end counted opens when that end is cut, up to the delivering one stored after it.
+    [InlineData("0 S0 | 27 D27 | 28 S24 | 29 D1", "0-1 24-27")]
+    [InlineData("0 S0 | 10 U10@9:50 | 26 D26 | 27 S9:55 | 28 D3", "0-3 9:55-26")]
     // A late delivering status cuts at its own time, and what is suspended after it stays.
     [InlineData("0 S0 | 44:05 U44:05 | 45 D1", "0-1")]
     [InlineData("0 S0 | 5 S5 | 10 S10 | 15 S15 | 20 S20 | 44:05 U44:05 | 45 D1", "0-1 5-24")]
@@ -87,6 +90,7 @@ public class DeviceStatusDecomposerExpiredSuspensionTests
     }
 
     private const string ExpiredByADelivering = "0 S0 | 10 U10 | 34:30 D34:30";
+    private const string ExpiredByAClockBehind = "0 S0 | 10 U10@9:50 | 26 D26";
     private const string ExpiredByASuspended = "0 S0 | 45 S45";
     private const string ExpiredAtItsLimit = "0 S0 | 5 S5 | 15 S15 | 44:05 U44:05";
 
@@ -103,6 +107,8 @@ public class DeviceStatusDecomposerExpiredSuspensionTests
 
             foreach (var late in AroundTheLimit)
                 data.Add(ExpiredAtItsLimit, late);
+            foreach (var late in AroundAnEndByAClockBehind)
+                data.Add(ExpiredByAClockBehind, late);
             foreach (var late in BeforeANewOne)
                 data.Add(ExpiredByASuspended, late);
             return data;
@@ -111,6 +117,8 @@ public class DeviceStatusDecomposerExpiredSuspensionTests
 
     private static readonly string[] AroundTheLimit =
         ["D1 D7", "D1 D7 D16", "D7 S30", "D16 S20 D22", "S26 D28 S30", "D1 S10 D12 S40", "S30 D31 S46"];
+
+    private static readonly string[] AroundAnEndByAClockBehind = ["S9:55 D3", "S9:55 S10:05 D3", "S9:55 D3 D20"];
 
     private static readonly string[] BeforeANewOne = ["S30", "S19 S20", "S10 S12 S40", "S5 D19 S20", "S26 U30 D31"];
 
