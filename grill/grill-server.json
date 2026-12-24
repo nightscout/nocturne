@@ -255,6 +255,313 @@
    ]
   },
   {
+   "n": 6818,
+   "title": "The Prelude links give a 404 to people outside the project",
+   "why_first": "The watchface link must be right before the first Pebble store release, and servers already show the other two.",
+   "today": "Three places link to github.com/nightscout/prelude: the watchface manifest (src/Pebble/package.json:76), the consent page through src/Core/Nocturne.Core.Models/Authorization/KnownOAuthClients.cs:153, and the connect page through src/Web/packages/app/src/lib/components/quick-connect/quick-connect-apps.svelte.ts:29. Example: a parent opens /connect/prelude, reads 'Prelude not installed?', selects 'Download Prelude' (ConnectPage.svelte:92) and gets a 'page not found' from GitHub. The 404 is what the issue reports; it could not be checked again from here.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#6818, links to Prelude that lead nowhere: the watchface file, the page where you approve an app, and the connect page link to github.com/nightscout/prelude. The issue reports that people outside the project get 'page not found' there. Example: a parent opens the connect page, selects 'Download Prelude' and cannot get the app. The watchface link must be settled before the first Pebble store release. What should happen with the links?",
+     "header": "Links",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Remove them for now (Recommended)",
+       "description": "The download row, the address on the approval page and the watchface link go until there is a public download. Small change, but nobody has tried to build the watchface without its link. Servers not updated keep the dead link."
+      },
+      {
+       "label": "Make the repository public first",
+       "description": "The links then work, also on servers already installed. Needs a check of its whole history and a license, and the Pebble release waits. #5541 names another home for the code, so it may have to move."
+      },
+      {
+       "label": "Link to our own page",
+       "description": "A page on getnocturne.dev says how to get Prelude, or that it is not public yet. The links stay right if the app moves later. One more page to write and keep up to date."
+      }
+     ]
+    },
+    {
+     "question": "#6818, Prelude in the list of apps to connect: Nocturne offers Prelude to everybody as 'CGM follower app for Android'. Example: somebody selects it, gets a QR code and the text 'Scan the QR with Prelude', but has no way to get the app. Most other apps in this list have a website button; Prelude has none. How should the list treat Prelude while the public cannot download it?",
+     "header": "App list",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep it, with a note (Recommended)",
+       "description": "The dialog and the connect page say that Prelude is not publicly available yet. Testers can still pair their phones. One sentence to add now, and to remove at the release."
+      },
+      {
+       "label": "Hide it from the list",
+       "description": "Nobody is offered an app they cannot get. Testers must start in Prelude itself or open the connect page by its address. Phones already connected keep working."
+      },
+      {
+       "label": "Leave it as it is",
+       "description": "No work. People without the app still reach a QR code they cannot use, and may ask for help."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 5543,
+   "title": "Pebble watchface: verify on real hardware and add CI for src/Pebble",
+   "why_first": "These answers set the bar for the first store release.",
+   "today": "The watchface builds for seven kinds of Pebble (src/Pebble/package.json:22), but only one real watch has run it, a Pebble Time 2 with an Android phone, from the build of pull request #6768. That pull request is still open and now conflicts with main; without it a Nocturne server cannot feed the watch on Android. No job in .github/workflows builds src/Pebble or runs its tests (one .NET test only compares its 12 minute limit for old readings), so a change that breaks the watchface can pass every check. Example: #6768 repairs timers that worked in the Node tests but failed in the phone's web view.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#5543, what to check before the first store release: the issue lists seven checks on real watches. So far #6768 reports install, settings, sign-in and Prelude's readings on one Pebble Time 2 with Android. Not yet checked: for example, whether a reading from your Nocturne site arrives every five minutes, and whether signing out clears the old number. #6768 plans an unlisted first release, and the store has no review. Which checks must pass before it?",
+     "header": "Before store",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Main checks on one watch (Recommended)",
+       "description": "Nocturne readings on every poll, a vibration for a Prelude alert, 'No phone' when disconnected, and sign-out clears the number. Battery, iPhone and older watches follow before the listing becomes public."
+      },
+      {
+       "label": "All seven checks",
+       "description": "The first release is the safest, but it waits for a day of battery measurement and for somebody with an iPhone. The issue asks for an old black and white watch and a round one only if available."
+      },
+      {
+       "label": "None for unlisted",
+       "description": "People with the link can test at once. They may be the first to find that an old number stays on the watch or that an alert does not vibrate."
+      }
+     ]
+    },
+    {
+     "question": "#5543, watches and phones that nobody has tried: the package installs on all seven kinds of Pebble, but only the Pebble Time 2 with Android has been tried for real. The others ran in the emulator only. Example: somebody with an old Pebble Steel and an iPhone installs it, and nobody knows if the sign-in works there. What should the release do about models and phones without a test?",
+     "header": "Untested",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Offer all, say untested (Recommended)",
+       "description": "The store text and the docs name what was tried and ask for reports. Owners of old watches can use it, and some may find faults first."
+      },
+      {
+       "label": "Only tried watch models",
+       "description": "The package leaves out other models until one is tried. Fewer surprises, but their owners cannot install it. iPhones cannot be shut out this way, so the text must still name them."
+      },
+      {
+       "label": "Wait for testers",
+       "description": "The public listing waits until an iPhone, one old and one round watch have been tried. No date can be given for that."
+      }
+     ]
+    },
+    {
+     "question": "#5543, battery use: the issue asks that battery use over 24 hours is 'acceptable', but gives no number, and nobody has measured it. Today the phone asks the server for a new reading about every five minutes, and the watch redraws the face every minute. Example: a watch that goes from 80% to 72% in a day has used 8 points, so a full charge would last about 12 days. What result should count as good enough?",
+     "header": "Battery",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "At most 10 points daily (Recommended)",
+       "description": "About ten days on a charge. One person wears the Pebble Time 2 for 24 hours and writes the number in the issue. The limit is a guess, and older watches may differ."
+      },
+      {
+       "label": "Twice a plain watchface",
+       "description": "Wear a simple face for one day and Nocturne for the next. Fairer for old batteries, but takes two days for each watch."
+      },
+      {
+       "label": "No limit, publish it",
+       "description": "The measured number goes in the docs and stops nothing. A user can decide, but heavy use would still be released."
+      }
+     ]
+    },
+    {
+     "question": "#5543, automatic checks for the watchface: today no check on a pull request runs its tests. Example: a change that breaks the sign-in code on the phone side can be merged with every check green. The phone tests and the watch logic tests need only Node and Rust. The full package needs a container that downloads the Pebble tools from outside servers, so an outage there would also fail the check. What should run?",
+     "header": "CI",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Tests now, package on main (Recommended)",
+       "description": "Both sets of tests run on pull requests that touch the watchface. The full package is built after the merge, so an outage blocks nobody, but a broken build shows up late."
+      },
+      {
+       "label": "Everything on pull requests",
+       "description": "A broken package is found before the merge. Slower, by a time nobody has measured, and an outage of the Pebble servers stops watchface changes."
+      },
+      {
+       "label": "Only the tests",
+       "description": "Least to maintain. The person who makes a release is the first to see that the package no longer builds."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 5544,
+   "title": "Pebble watchface: deferred review nits",
+   "why_first": "Two of the four points need a choice; the other two do not.",
+   "today": "The first point (units) is already done on main: the phone reads the site's units from the server's status (src/Pebble/src/pkjs/nocturne.js:274), which gives the owner's saved units, then the choice made at setup, then mg/dL (src/API/Nocturne.API/Services/Identity/TenantGlucoseUnits.cs:30). The fourth point (one extra request after a save) is harmless and needs no choice. The other two are open. Example: a watch that runs 10 minutes slow at 14:00 shows 13:50; a reading from 13:58 is then 8 minutes ahead, more than the allowed 5, and is dropped without a word (src/Pebble/watch/core/src/state.rs:458). If the watch still holds a reading from 13:53, it shows that one with an age of 0 minutes, and calls it old only after 14:05 on its own clock, which is 14:15 in real time.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#5544, a watch whose clock is slow: the watch drops a reading that is more than 5 minutes ahead of its own clock. Example: it is 14:00, but the watch says 13:50. The reading from 13:58 is 8 minutes ahead, so it is dropped. The reading from 13:53 stays and looks fresh until 14:15 in real time, because the watch counts its age with the slow clock. A Nocturne site never sends a time more than 5 minutes ahead of its own clock, so there the watch is the slow one. What should the wearer see?",
+     "header": "Slow clock",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Say it at once (Recommended)",
+       "description": "'Watch clock is behind' replaces the date and insulin line in the footer after a dropped reading, until one is accepted. An alert still comes first. If Prelude sends one reading with a wrong time, the text can be wrong for a few minutes."
+      },
+      {
+       "label": "Say it once stale",
+       "description": "The text shows only when the old number is marked stale, or in place of the waiting text. Same rule as the other messages, but in the example the wearer sees an old number without a hint until 14:15."
+      },
+      {
+       "label": "Say nothing",
+       "description": "No work. A person with a slow watch sees old numbers and must find the cause alone."
+      }
+     ]
+    },
+    {
+     "question": "#5544, the sign-in code hidden by Prelude: when Prelude feeds the watch with a fresh number, a waiting Nocturne sign-in code does not show there. Example: you type your site in the settings, look for the code, and see only 6.4 from Prelude. Pull request #6768 (still open) shows the code and a sign-in button in the phone settings, so the watch is no longer needed for it. Should the watch show the code too?",
+     "header": "Sign-in code",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "No, phone is enough (Recommended)",
+       "description": "This point closes when #6768 is merged. The watch keeps its glucose number and footer. With an old Pebble app, you save and open the settings again to see the code."
+      },
+      {
+       "label": "Yes, in the footer",
+       "description": "The code replaces the date and the insulin line while the sign-in waits. There is little room for the address, and an alert still comes first. New watch code to test on every screen size."
+      },
+      {
+       "label": "Yes, a short hint",
+       "description": "The footer says 'Sign in on the phone' and shows no code. Fits small screens better, but also hides the insulin line until you sign in or the sign-in is refused."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 6606,
+   "title": "The Pebble README reads as if only PebbleKit JS may send Forget",
+   "why_first": "The README cannot be finished without knowing what Prelude should do at sign-out.",
+   "today": "'Forget' is the message that tells the watch to drop the number and graph of one sender. The watch accepts it from the Nocturne part or from Prelude, and only for the sender's own number (src/Pebble/watch/core/src/state.rs:410, test at 630). The README names only the Nocturne part as a sender (src/Pebble/README.md:121), and its Prelude section does not mention the message. Example: you sign out of Prelude at 14:00 with 6.4 on the watch; if Prelude sends nothing, 6.4 stays, marked stale after about 12 minutes.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#6606, what Prelude does with the watch at sign-out: the watch drops the last number and graph when the app that sent them says 'forget'. The issue already asks the README to say that every sender should do this. Example: you sign out of Prelude with 6.4 on the watch. Without that message 6.4 and its graph stay, marked as old, also after a restart. Prelude's code is not in this repository, so I could not check if it sends the message. What should happen if it does not?",
+     "header": "Prelude",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Change Prelude too (Recommended)",
+       "description": "Prelude gets a task to send it at sign-out and on a new server, and the README names the gap until that is done. The next person who wears the watch does not see the old number. Needs work in Prelude."
+      },
+      {
+       "label": "Only write it down",
+       "description": "The README says that Prelude does not send it, and that the old number stays until another reading replaces it. No change in Prelude, but the next person who wears the watch can see the number."
+      }
+     ]
+    },
+    {
+     "question": "#6606, an alert on the watch after sign-out: 'forget' removes the number and the graph, but not an alert in the footer. Example: Prelude sends 'Urgent low' at 14:00 and you sign out at 14:02. If Prelude says 'forget', the number goes, but 'Urgent low' stays until 14:10, because an alert shows for ten minutes. The watch does not record who sent an alert; today only Prelude sends them. Should 'forget' from Prelude also remove the alert?",
+     "header": "Old alert",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Yes, remove it too (Recommended)",
+       "description": "Nothing of the old account stays on the watch. Small change in the watch code and one test. It works only if Prelude sends 'forget'. What Prelude's own alarm on the phone does at sign-out does not change."
+      },
+      {
+       "label": "No, let it lapse",
+       "description": "The alert stays for the rest of its ten minutes. Only the README changes, and it states this. An alert of the old account can show for some minutes."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 3275,
+   "title": "LICENSE file is missing",
+   "why_first": "Without a license file nobody can tell what they may do with the code, and the project's own texts now disagree.",
+   "today": "There is no LICENSE file at the root, and GitHub reports no license. In #12 (April) the owner decided on AGPL plus a commercial license, and in #109 (October) said it was not quite set up. A bot asks people who open pull requests to sign a Contributor License Agreement. Pull request #7110 (merged 23 December) changed no license, but removed its name from the README, terms, FAQ, features, footer, SDK introduction and support pages. Package files still name it: src/Directory.Build.props:3, src/Web/packages/app/package.json:25 and crates/nocturne-alerts-core/Cargo.toml:6 say AGPL-3.0-only; the SDKs (sdk/typescript/config.yaml:17) and src/Pebble/package.json:6 say version 3 or later. Example: a clinic reads 'You can self-host Nocturne non-commercially at no cost' (src/Web/packages/portal/src/routes/faq/+page.svelte:23), but the server package says AGPL, which allows commercial use.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#3275, which license the main LICENSE file states: there is no such file. In #12 you chose AGPL plus a commercial license; in #109 you said that was not quite set up. On 23 December #7110 took the license name out of the README and website. Example: somebody who wants to fork finds 'AGPL version 3 only' in the server package, 'version 3 or later' in the client SDKs and the Pebble watchface, and nothing in the README. What should happen now?",
+     "header": "License",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "AGPL version 3 only (Recommended)",
+       "description": "The file is added now and matches the server, web and alert engine packages. Anyone may use the code, also commercially, if they offer their source to its users. A commercial license can still be offered beside it. The SDKs keep 'or later'."
+      },
+      {
+       "label": "AGPL version 3 or later",
+       "description": "The file has the same text, but the server, web and alert engine packages change to 'or later', like the SDKs and the watchface. People may then also use a later version of the AGPL that nobody has seen yet."
+      },
+      {
+       "label": "Wait for the commercial terms",
+       "description": "The file comes when both licenses are ready. Until then GitHub shows no license, and people who ask get the same answer as in #109."
+      },
+      {
+       "label": "A non-commercial license",
+       "description": "Fits the new FAQ sentence, but replaces the plan from #12 and is not open source in the usual sense. Code by others may need their consent. Copies already given out under AGPL stay AGPL."
+      }
+     ]
+    },
+    {
+     "question": "#3275, where the license is named again: #7110 took it out of the README, terms, FAQ, features page, website footer, support page and SDK introduction. The FAQ now answers 'Is Nocturne free?' with 'You can self-host Nocturne non-commercially at no cost.' Example: if the file says AGPL, that sentence is too narrow, because a company may host it too if it offers its source to the users. Which texts should change together with the file?",
+     "header": "Where named",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "README and FAQ (Recommended)",
+       "description": "The README gets a short section that links to the file, and the FAQ stops saying non-commercially. The other pages stay as #7110 left them. Small change, and no text contradicts the file."
+      },
+      {
+       "label": "Every place from before",
+       "description": "Also puts it back in the terms, features, footer, support and SDK texts. A visitor sees the license everywhere, but there are more texts to keep in step, and the terms get a new date."
+      },
+      {
+       "label": "Only the file",
+       "description": "GitHub shows the license by itself. Nothing else changes, so the FAQ keeps a sentence that does not fit the AGPL."
+      }
+     ]
+    },
+    {
+     "question": "#3275, commercial licenses and code from others: a bot asks people who open a pull request to sign a Contributor License Agreement. Its first comment I found is on #103 (April). Before that, 16 merged pull requests came from three other people. The README does not mention the agreement. I could not open its text, so I do not know if it allows a commercial license. Example: a company buys one, but the author of an early change never agreed to that. What should the project do?",
+     "header": "Outside code",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Explain it, check code (Recommended)",
+       "description": "The README names the agreement and says why it exists. You check that its text allows a commercial license and covers earlier code, and ask early authors who did not sign. Some reading and a few messages."
+      },
+      {
+       "label": "Leave it to the bot",
+       "description": "No work. New contributors learn of the agreement when they open a pull request. Whether a commercial license can cover the early code stays unclear."
+      },
+      {
+       "label": "Drop the commercial license",
+       "description": "Everybody gets the AGPL only, and the agreement may no longer be needed. This reverses #12. The page for hosting providers must change: it lists nocturne.run with a commercial license."
+      }
+     ]
+    },
+    {
+     "question": "#3275, the watercolor library inside this repository: the folder src/Web/vendor/water-ui is a copy of your separate project ryceg/water-ui, and the web app and website are built with it. Its README says 'No licence is granted. All rights reserved.' Example: somebody builds the web app under the AGPL and publishes it, but one part of it gives no permission to copy. A LICENSE file at the root would not clearly settle that. What should apply to this library?",
+     "header": "water-ui",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Same license as Nocturne (Recommended)",
+       "description": "The library's own project gets the license, then the copy here is updated. The whole web app can then be shared under one license. Others may then reuse the artwork code on the same terms."
+      },
+      {
+       "label": "A permissive license, like MIT",
+       "description": "Can be combined with the AGPL too. Anyone may then use the library in closed products, without giving anything back."
+      },
+      {
+       "label": "Keep all rights reserved",
+       "description": "The root file names this folder as an exception. Others then have no clear permission to share a built web app, unless they remove the library."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 1569,
    "title": "Stress test Nocturne on low-end hardware (Raspberry Pi, small VPS)",
    "why_first": "Nobody has posted a measurement yet, and the issue does not say how many results are enough.",
