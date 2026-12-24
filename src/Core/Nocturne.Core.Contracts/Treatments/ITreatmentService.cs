@@ -390,13 +390,18 @@ public interface ITreatmentService
     );
 
     /// <summary>
-    /// Runs <paramref name="write"/>, which deletes or restores the stored rows <paramref name="ids"/> of
+    /// Runs <paramref name="write"/>, which edits, deletes or restores the stored rows <paramref name="ids"/> of
     /// <paramref name="recordType"/> around this service, and tells v1 and v3 clients what it changed of the treatments
     /// they hold. A type no treatment is served from is only written. A delete of a whole data source does not go
     /// through here.
     /// </summary>
+    /// <param name="recordType">The records' type.</param>
+    /// <param name="ids">The rows, looked up once the write has its turn.</param>
+    /// <param name="write">The write.</param>
+    /// <param name="joins">The correlation id an edit moves the rows to, whose other records they are then served with.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
     Task<T> AnnouncingRowsAsync<T>(
-        Type recordType, Func<Task<IReadOnlyCollection<Guid>>> ids, Func<Task<T>> write,
+        Type recordType, Func<Task<IReadOnlyCollection<Guid>>> ids, Func<Task<T>> write, Guid? joins = null,
         CancellationToken cancellationToken = default);
 }
 

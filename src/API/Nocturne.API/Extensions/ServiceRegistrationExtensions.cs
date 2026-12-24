@@ -898,6 +898,7 @@ public static class ServiceRegistrationExtensions
 
         // Core domain services
         services.AddScoped<HiddenTreatmentCopies>();
+        services.AddScoped<TreatmentTelling>();
         services.AddScoped<IRecordChangeSubscriber>(sp => sp.GetRequiredService<HiddenTreatmentCopies>());
         services.AddScoped<ServedRowChanges>();
         services.AddScoped<V4TreatmentWrites>();
@@ -1213,6 +1214,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IRecordChangeSubscriber, SignalRRecordChangeSubscriber>();
         services.AddScoped<IRecordChangeSubscriber, StateSpanRecordChangeSubscriber>();
         services.AddScoped<IRecordChangeSubscriber, SettledSpanTreatments>();
+        services.AddScoped<IRecordChangeSubscriber, TreatmentRecordAnnouncer>();
         services.AddScoped<IRecordChangeSubscriber, LegacyStorageRecordChangeSubscriber>();
         services.AddScoped<IRecordChangeSubscriber, AnnouncementRecordChangeSubscriber>();
         services.AddScoped<IGlucoseReadingBroadcaster, HomeAssistantGlucoseBroadcaster>();

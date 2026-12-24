@@ -51,31 +51,43 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
     {
         foreach (var change in batch.Changes)
         {
-            if (change.Origin != WriteOrigin.Live || !LegacyTreatmentTables.Models.Contains(change.RecordType))
-                continue;
-            Keep(_hidden, change.Hidden);
-            Keep(_joined, change.Joined);
-            Keep(_inserted, change.Created.Select(RowOf).OfType<Guid>());
-            Keep(_deleted, change.Deleted.Select(RowOf).OfType<Guid>());
-            Keep(_deletedCopies, change.DeletedCopies);
-            Keep(_dosed, DosedBy(change));
-            foreach (var half in change.Deleted.Where(record => record is Bolus or CarbIntake).Select(V4TreatmentChanges.RowOf).OfType<V4TreatmentChanges.Row>())
-                _deletedHalves.Enqueue(half);
-            var updated = change.Updated.OfType<IV4Record>().ToLookup(record => record.Id);
-            foreach (var before in change.Vacated.OfType<IV4Record>())
-            {
-                if (before.CorrelationId is not null && updated[before.Id].Any(after => AmountOf(after) != AmountOf(before)))
-                    _resized.Enqueue(before);
-            }
-
-            void Keep(ConcurrentQueue<(Type Model, Guid Id)> kept, IEnumerable<Guid> ids)
-            {
-                foreach (var id in ids)
-                    kept.Enqueue((change.RecordType, id));
-            }
+            if (change.Origin == WriteOrigin.Live && LegacyTreatmentTables.Models.Contains(change.RecordType))
+                Keep(change);
         }
 
         return Task.CompletedTask;
+    }
+
+    /// <summary>What <paramref name="change"/> alone did.</summary>
+    public static LinkedCopies Of(RecordTypeChange change)
+    {
+        var copies = new HiddenTreatmentCopies();
+        copies.Keep(change);
+        return copies.Take();
+    }
+
+    private void Keep(RecordTypeChange change)
+    {
+        Keep(_hidden, change.Hidden);
+        Keep(_joined, change.Joined);
+        Keep(_inserted, change.Created.Select(RowOf).OfType<Guid>());
+        Keep(_deleted, change.Deleted.Select(RowOf).OfType<Guid>());
+        Keep(_deletedCopies, change.DeletedCopies);
+        Keep(_dosed, DosedBy(change));
+        foreach (var half in change.Deleted.Where(record => record is Bolus or CarbIntake).Select(V4TreatmentChanges.RowOf).OfType<V4TreatmentChanges.Row>())
+            _deletedHalves.Enqueue(half);
+        var updated = change.Updated.OfType<IV4Record>().ToLookup(record => record.Id);
+        foreach (var before in change.Vacated.OfType<IV4Record>())
+        {
+            if (before.CorrelationId is not null && updated[before.Id].Any(after => AmountOf(after) != AmountOf(before)))
+                _resized.Enqueue(before);
+        }
+
+        void Keep(ConcurrentQueue<(Type Model, Guid Id)> kept, IEnumerable<Guid> ids)
+        {
+            foreach (var id in ids)
+                kept.Enqueue((change.RecordType, id));
+        }
     }
 
     private static IEnumerable<Guid> DosedBy(RecordTypeChange change)
@@ -136,7 +148,7 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
         _ => null,
     };
 
-    private static Guid? RowOf(object record) => record switch
+    public static Guid? RowOf(object record) => record switch
     {
         IV4Record { Id: var id } => id,
         StateSpan { RecordId: var id } => id,

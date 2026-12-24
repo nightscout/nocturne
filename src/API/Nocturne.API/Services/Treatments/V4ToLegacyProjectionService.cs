@@ -342,13 +342,19 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     /// they are served as part of whatever was found.
     /// </remarks>
     public async Task<ServedRows> GetServedAroundAsync(
-        IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct = default)
+        IReadOnlyCollection<StoredTreatmentRow> rows, Guid? joins = null, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
         return await db.LookUpPlannedForAsync(rows.Count, async token =>
         {
             var noteTable = LegacyTreatmentTables.KeyedTableOf<Note>();
             var around = await WithCopiesAsync(db, rows, token);
+            if (joins is { } joined)
+            {
+                foreach (var table in LegacyTreatmentTables.CorrelatedTables)
+                    around.AddRange(await table.LiveByCorrelationAsync(db, [joined], token));
+            }
+
             var noteKeys = around.Select(r => r.Record).OfType<Note>().Select(n => n.LegacyId).OfType<string>().Distinct().ToList();
             if (noteKeys.Count > 0)
             {
@@ -527,10 +533,19 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     public async Task<ServedByRows> GetServedRowsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        return await db.LookUpPlannedForAsync(rows.Count, token => ReadServedRowsAsync(db, rows, token), ct);
+        return await db.LookUpPlannedForAsync(rows.Count, token => ReadServedRowsAsync(db, _ => rows, token), ct);
     }
 
-    private async Task<ServedByRows> ReadServedRowsAsync(NocturneDbContext db, IReadOnlyCollection<Guid> rows, CancellationToken ct)
+    /// <inheritdoc />
+    public async Task<ServedByRows> GetServedRecordsAsync(IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        return await db.LookUpPlannedForAsync(
+            rows.Count, token => ReadServedRowsAsync(db, table => IdsOf(rows, table), token), ct);
+    }
+
+    private async Task<ServedByRows> ReadServedRowsAsync(
+        NocturneDbContext db, Func<ILegacyTreatmentTable, IReadOnlyCollection<Guid>> rowsOf, CancellationToken ct)
     {
         var none = new HashSet<Guid>();
         var groups = new List<ShownCopies>();
@@ -540,6 +555,10 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         var deleted = new List<(FetchedRecord Row, IReadOnlySet<string> Ids)>();
         foreach (var table in LegacyTreatmentTables.All)
         {
+            var rows = rowsOf(table);
+            if (rows.Count == 0)
+                continue;
+
             var copies = await table.CopiesAsync(db, rows, inserted: none, ct);
             groups.AddRange(copies);
             shown.AddRange(copies.Select(g => g.Shown));

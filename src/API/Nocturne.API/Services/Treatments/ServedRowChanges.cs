@@ -12,15 +12,16 @@ using Nocturne.Infrastructure.Data.Services;
 namespace Nocturne.API.Services.Treatments;
 
 /// <summary>
-/// Tells v1 and v3 clients what a delete or restore that names stored rows, not one treatment, changed of the
-/// treatments reads serve: a time range, a v4 delete or restore. A row need not be a treatment of its own. It
+/// Tells v1 and v3 clients what a write that names stored rows, not one treatment, changed of the
+/// treatments reads serve: a time range, a v4 edit, delete or restore. A row need not be a treatment of its own. It
 /// can be a copy another source's record is served in place of, half of a meal, or a treatment's Note, so what clients
 /// hold is read before the write and again after it, and the difference is sent.
 /// </summary>
 /// <remarks>
 /// <para>
 /// A write that names treatments is told from the records it published (<see cref="HiddenTreatmentCopies"/>). That
-/// does not do here: a restore publishes no deleted record, and a time range can take more rows than are published.
+/// does not do here: a restore publishes no deleted record, a time range can take more rows than are published, and an
+/// edit can move a record to another meal, which is not published at all.
 /// </para>
 /// <para>
 /// Write-back is told nothing of a treatment that takes a deleted one's place, since no one wrote it
@@ -36,9 +37,10 @@ namespace Nocturne.API.Services.Treatments;
 /// <param name="services">The caller's services.</param>
 /// <param name="logger">Told of a failed read.</param>
 /// <param name="overlapping">The writes that overlap this scope's; none in tests of one write.</param>
+/// <param name="telling">Told that this tells of the write; none in tests where no one else would.</param>
 internal sealed class ServedRowChanges(
     IV4ToLegacyProjectionService projection, IDataEventSink<Treatment> events, IServiceProvider services,
-    ILogger<ServedRowChanges> logger, OverlappingWrites? overlapping = null)
+    ILogger<ServedRowChanges> logger, OverlappingWrites? overlapping = null, TreatmentTelling? telling = null)
 {
     /// <summary>Rows whose treatments are read together.</summary>
     internal const int RowsPerRead = 1_000;
@@ -64,19 +66,23 @@ internal sealed class ServedRowChanges(
         new() { NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals };
 
     /// <summary>
-    /// Runs <paramref name="write"/>, a live delete or restore of <paramref name="rows"/>, and sends what it changed,
+    /// Runs <paramref name="write"/>, a live edit, delete or restore of <paramref name="rows"/>, and sends what it changed,
     /// whatever ended it: it can fail after its commit. The rows are looked up once the write has its turn, since a
     /// time range deletes what is in it by then. When what clients hold cannot be read, before or after, nothing is sent
     /// and the write stands: a guess could take a dose that a copy still serves from a client.
     /// </summary>
+    /// <param name="rows">The rows the write names.</param>
+    /// <param name="write">The write.</param>
+    /// <param name="ct">Cancels the first read and the write.</param>
+    /// <param name="joins">The correlation id the write moves the rows to, if any.</param>
     public async Task<T> AnnounceAsync<T>(
-        Func<Task<IReadOnlyCollection<StoredTreatmentRow>>> rows, Func<Task<T>> write, CancellationToken ct)
+        Func<Task<IReadOnlyCollection<StoredTreatmentRow>>> rows, Func<Task<T>> write, CancellationToken ct, Guid? joins = null)
     {
         var gate = Gates.GetOrAdd(services.GetService<ITenantAccessor>()?.TenantId ?? Guid.Empty, _ => new SemaphoreSlim(1, 1));
         var entered = await gate.WaitAsync(TurnWithin, ct);
         try
         {
-            return await AnnounceInTurnAsync(rows, write, ct);
+            return await AnnounceInTurnAsync(rows, write, joins, ct);
         }
         finally
         {
@@ -86,15 +92,16 @@ internal sealed class ServedRowChanges(
     }
 
     private async Task<T> AnnounceInTurnAsync<T>(
-        Func<Task<IReadOnlyCollection<StoredTreatmentRow>>> rows, Func<Task<T>> write, CancellationToken ct)
+        Func<Task<IReadOnlyCollection<StoredTreatmentRow>>> rows, Func<Task<T>> write, Guid? joins, CancellationToken ct)
     {
+        using var told = telling?.ByTheWriter();
         var began = overlapping?.Begin();
         var before = await TryReadAsync(
             async projection =>
             {
                 List<ServedRows> served = [];
                 foreach (var chunk in (await rows()).Distinct().Chunk(RowsPerRead))
-                    served.Add(await projection.GetServedAroundAsync(chunk, ct));
+                    served.Add(await projection.GetServedAroundAsync(chunk, joins, ct));
                 return served;
             },
             []);
@@ -142,6 +149,66 @@ internal sealed class ServedRowChanges(
             .TellAsync(told, [.. before.SelectMany(b => b.Written).Select(row => row.Id)], began);
     }
 
+    /// <summary>
+    /// Sends what <paramref name="change"/>, a committed write, changed of the treatments reads serve.
+    /// </summary>
+    /// <remarks>
+    /// Nothing was read before the write, whose rows are known only from it. A treatment is new to clients when the row
+    /// that leads it was inserted and joined no stored duplicate group (<see cref="ServedCopies"/>); what the write took
+    /// from other treatments is read apart (<see cref="ServedReshape"/>).
+    /// </remarks>
+    /// <param name="change">The write.</param>
+    /// <param name="began"><see cref="OverlappingWrites.Begin"/> of the write; the start of the scope when it has none.</param>
+    internal async Task TellOfAsync(RecordTypeChange change, long? began)
+    {
+        var copies = HiddenTreatmentCopies.Of(change);
+        var inserted = copies.Inserted[change.RecordType].ToHashSet();
+        var updated = change.Updated.Select(HiddenTreatmentCopies.RowOf).OfType<Guid>().ToHashSet();
+        Guid[] written = [.. inserted.Union(updated).Except(copies.Deleted[change.RecordType])];
+        var told = await ReadAsync(projection => WrittenAsync(projection, change.RecordType, written, copies, inserted, updated));
+        await new ServedTreatmentEvents(
+                events, overlapping,
+                rows => ReadAsync(projection => projection.GetServedRowsAsync(rows, CancellationToken.None)),
+                (write, besideStored) => ReadAsync(projection => projection.GetReshapedAsync(write, besideStored, CancellationToken.None)),
+                logger)
+            .TellWriteAsync(told, [], copies, began, inserted, written);
+    }
+
+    private static async Task<ToldChanges> WrittenAsync(
+        IV4ToLegacyProjectionService projection, Type model, IReadOnlyCollection<Guid> written, LinkedCopies copies,
+        IReadOnlySet<Guid> inserted, IReadOnlySet<Guid> updated)
+    {
+        if (written.Count == 0)
+            return ToldChanges.None;
+
+        var now = await projection.GetServedRecordsAsync(
+            [.. written.Select(id => new StoredTreatmentRow(model, id))], CancellationToken.None);
+        var grouped = now.Groups.SelectMany(group => group).Where(written.Contains).ToList();
+        var linked = grouped.Count == 0
+            ? null
+            : await projection.GetServedCopiesAsync(
+                new CopyWrite(copies, inserted, updated, grouped.ToLookup(_ => model)), CancellationToken.None);
+        var changes = now.Served
+            .Where(t => linked?.Records.Contains(t.RecordId ?? Guid.Empty) != true && CarriesAWritten(t))
+            .Select(t => new ServedChange(t, Created: t.RecordId is { } lead && inserted.Contains(lead)))
+            .Concat(linked?.Changes ?? []);
+        return new ToldChanges(
+        [
+            .. changes.GroupBy(change => change.Served.Id)
+                .Select(same => new ServedChange(same.First().Served, same.Any(change => change.Created))),
+        ])
+        {
+            Groups = now.Groups,
+            Untold = linked?.Untold ?? new HashSet<Guid>(),
+        };
+
+        bool CarriesAWritten(Treatment t) =>
+            t.RecordId is not { } lead
+            || written.Contains(lead)
+            || (t.CarbsRecordId is { } carbs && written.Contains(carbs))
+            || now.Calculations[lead].Any(written.Contains);
+    }
+
     private static Dictionary<string, Treatment> ById(IEnumerable<Treatment> served) =>
         served.Where(t => t.Id is not null).DistinctBy(t => t.Id).ToDictionary(t => t.Id!, StringComparer.Ordinal);
 
@@ -160,7 +227,10 @@ internal sealed class ServedRowChanges(
         }
     }
 
-    private async Task<T> ReadAsync<T>(Func<IV4ToLegacyProjectionService, Task<T>> read)
+    /// <summary>
+    /// What v1 and v3 clients of the tenant are served, read as no one when the caller's history clamp would hide a part.
+    /// </summary>
+    internal async Task<T> ReadAsync<T>(Func<IV4ToLegacyProjectionService, Task<T>> read)
     {
         if (services.GetService<ICategoryReadContext>() is not { IsHistoryClamped: true })
             return await read(projection);

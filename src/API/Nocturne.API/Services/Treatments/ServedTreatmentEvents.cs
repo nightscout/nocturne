@@ -1,6 +1,7 @@
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Treatments;
 
@@ -11,9 +12,63 @@ namespace Nocturne.API.Services.Treatments;
 /// <param name="events">The sends.</param>
 /// <param name="overlapping">The writes that overlap this scope's; none in tests of one write.</param>
 /// <param name="read">What reads serve some rows as now.</param>
+/// <param name="reshape">
+/// What a write changed of the treatments beside those it stored; none for a caller that uses only <see cref="TellAsync"/>.
+/// </param>
+/// <param name="logger">Told of a failed read of <paramref name="reshape"/>.</param>
 internal sealed class ServedTreatmentEvents(
-    IDataEventSink<Treatment> events, OverlappingWrites? overlapping, Func<IReadOnlyCollection<Guid>, Task<ServedByRows>> read)
+    IDataEventSink<Treatment> events, OverlappingWrites? overlapping, Func<IReadOnlyCollection<Guid>, Task<ServedByRows>> read,
+    Func<LinkedCopies, IReadOnlySet<Guid>, Task<ServedReshape>>? reshape = null, ILogger? logger = null)
 {
+    /// <summary>
+    /// Tells clients what a write changed of the treatments reads serve, each once: <paramref name="written"/>, what
+    /// it changed by storing records, and what the records it deleted or resized, and those of
+    /// <paramref name="besideStored"/> it inserted for a treatment that keeps a stored record, changed of the others. A treatment of
+    /// <paramref name="deleted"/> that is still served, because only a part of it went or a copy took its place, is
+    /// not deleted for them.
+    /// </summary>
+    /// <param name="written">What the write changed by storing records.</param>
+    /// <param name="deleted">The treatments it deleted.</param>
+    /// <param name="copies">What it did to the stored records.</param>
+    /// <param name="began"><see cref="OverlappingWrites.Begin"/> of the write; the start of the scope when it has none.</param>
+    /// <param name="besideStored">The rows it inserted for a treatment that keeps a stored record.</param>
+    /// <param name="rows">The rows it stored, beside those <paramref name="written"/> names.</param>
+    /// <returns>What the write changed of the treatments beside those it wrote.</returns>
+    public async Task<ServedReshape> TellWriteAsync(
+        ToldChanges written, IReadOnlyList<Treatment> deleted, LinkedCopies? copies, long? began,
+        IReadOnlySet<Guid>? besideStored = null, IEnumerable<Guid>? rows = null)
+    {
+        var reshaped = ServedReshape.None;
+        if (reshape is not null && copies is not null && copies.Deleted.Count + copies.Resized.Count + (besideStored?.Count ?? 0) > 0)
+        {
+            try
+            {
+                reshaped = await reshape(copies, besideStored ?? new HashSet<Guid>());
+            }
+            catch (Exception ex) when (StoreFailure.Is(ex))
+            {
+                logger?.LogWarning(ex, "What reads serve of the records beside those a write changed could not be read");
+            }
+        }
+
+        List<ServedChange> changes =
+        [
+            .. written.Changes.Concat(reshaped.Changes)
+                .GroupBy(change => change.Served.Id)
+                .Select(same => new ServedChange(same.First().Served, same.Any(change => change.Created))),
+        ];
+        var served = changes.Select(change => change.Served.Id).Concat(reshaped.Served).ToHashSet();
+        List<Treatment> removed =
+            [.. deleted.Concat(reshaped.Removed).Where(treatment => !served.Contains(treatment.Id)).DistinctBy(treatment => treatment.Id)];
+        await TellAsync(
+            written with { Changes = changes, Removed = removed },
+            [
+                .. (rows ?? []).Concat(copies?.Deleted.SelectMany(ids => ids) ?? [])
+                    .Concat(copies?.Resized.Select(record => record.Id) ?? []),
+            ], began);
+        return reshaped;
+    }
+
     /// <param name="told">What to tell.</param>
     /// <param name="rows">The rows the write inserted, wrote over or deleted.</param>
     /// <param name="began"><see cref="OverlappingWrites.Begin"/> of the write; the start of the scope when it has none.</param>

@@ -470,7 +470,9 @@ public class StateSpansController : ControllerBase
 
         try
         {
-            var result = await _stateSpanService.UpdateStateSpanAsync(id, updated, WriteOrigin.Live, cancellationToken);
+            var result = await this.AnnouncingRowsAsync(
+                typeof(StateSpan), existing.RecordId is { } rowId ? [rowId] : [],
+                () => _stateSpanService.UpdateStateSpanAsync(id, updated, WriteOrigin.Live, cancellationToken), cancellationToken);
             return Ok(result);
         }
         catch (StateSpanEndsBeforeStartException refused)

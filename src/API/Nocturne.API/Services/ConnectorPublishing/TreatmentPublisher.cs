@@ -44,8 +44,9 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         PublishSkipTally skips,
         ITenantAccessor tenantAccessor,
         IDocumentProcessingService processing,
-        ILogger<TreatmentPublisher> logger)
-        : base(auditContext, skips, tenantAccessor, processing, logger)
+        ILogger<TreatmentPublisher> logger,
+        TreatmentTelling? telling = null)
+        : base(auditContext, skips, tenantAccessor, processing, logger, telling)
     {
         _treatmentService = treatmentService ?? throw new ArgumentNullException(nameof(treatmentService));
         _repositories = repositories ?? throw new ArgumentNullException(nameof(repositories));

@@ -11,7 +11,8 @@ internal class MealMatchLinker(
     IConnectorFoodEntryRepository foodEntryRepository,
     ICarbIntakeRepository carbIntakeRepository,
     ILogger<MealMatchLinker> logger,
-    V4TreatmentChanges? changes = null
+    V4TreatmentChanges? changes = null,
+    ServedRowChanges? rows = null
 ) : IMealMatchLinker
 {
     public async Task<AcceptMatchOutcome> LinkAsync(
@@ -50,7 +51,11 @@ internal class MealMatchLinker(
             CarbsPerPortion = foodEntry.Servings > 0 ? carbs / foodEntry.Servings : null,
         };
 
-        var outcome = await foodEntryRepository.AcceptMatchAsync(foodEntryId, treatmentFood, ct);
+        Task<AcceptMatchOutcome> AcceptAsync() => foodEntryRepository.AcceptMatchAsync(foodEntryId, treatmentFood, ct);
+        var outcome = rows is null
+            ? await AcceptAsync()
+            : await rows.AnnounceAsync(
+                () => Task.FromResult<IReadOnlyCollection<StoredTreatmentRow>>([new(typeof(CarbIntake), carbIntakeId)]), AcceptAsync, ct);
 
         if (outcome == AcceptMatchOutcome.Linked)
             changes?.FoodsWritten(carbIntakeId);

@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.Audit;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
@@ -23,11 +24,13 @@ internal abstract class ConnectorPublisherBase
     private readonly IAuditContext _auditContext;
     private readonly PublishSkipTally _skips;
     private readonly IDocumentProcessingService _processing;
+    private readonly TreatmentTelling? _telling;
 
     protected ConnectorPublisherBase(
         IAuditContext auditContext, PublishSkipTally skips, ITenantAccessor tenantAccessor,
-        IDocumentProcessingService processing, ILogger logger)
+        IDocumentProcessingService processing, ILogger logger, TreatmentTelling? telling = null)
     {
+        _telling = telling;
         _processing = processing ?? throw new ArgumentNullException(nameof(processing));
         _auditContext = auditContext ?? throw new ArgumentNullException(nameof(auditContext));
         _skips = skips ?? throw new ArgumentNullException(nameof(skips));
@@ -49,9 +52,19 @@ internal abstract class ConnectorPublisherBase
     /// <summary>
     /// System attribution for a write this base does not itself perform — an upsert loop rather
     /// than a bulk create. Same scope <see cref="PublishAsync"/> writes under, so a connector write
-    /// is never attributed to whichever user's request happened to trigger the sync.
+    /// is never attributed to whichever user's request happened to trigger the sync, and v1 and v3 clients are told of it
+    /// as of a sync (<see cref="TreatmentTelling.OfASync"/>).
     /// </summary>
-    protected IDisposable PushSystemAudit() => SystemAuditScope.Push(_auditContext);
+    protected IDisposable PushSystemAudit() => new SyncWrite(SystemAuditScope.Push(_auditContext), _telling?.OfASync());
+
+    private sealed class SyncWrite(IDisposable audit, IDisposable? telling) : IDisposable
+    {
+        public void Dispose()
+        {
+            telling?.Dispose();
+            audit.Dispose();
+        }
+    }
 
     /// <summary>
     /// Records what a write this base does not itself perform left out because the user had deleted
@@ -99,7 +112,7 @@ internal abstract class ConnectorPublisherBase
 
             Purify(recordList);
 
-            using (SystemAuditScope.Push(_auditContext))
+            using (PushSystemAudit())
             {
                 if (beforeWrite is not null)
                     await beforeWrite(recordList);
@@ -145,7 +158,7 @@ internal abstract class ConnectorPublisherBase
         var moved = new List<TRecord>();
         try
         {
-            using (SystemAuditScope.Push(_auditContext))
+            using (PushSystemAudit())
             {
                 moved.AddRange((await StoredRedate.ReadAsync(repository, wanted.Keys, source, ct))
                     .Where(pair => redate(pair.Value, wanted[pair.Key]))

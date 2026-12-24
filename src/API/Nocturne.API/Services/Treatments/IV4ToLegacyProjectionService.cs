@@ -98,7 +98,11 @@ internal interface IV4ToLegacyProjectionService
     /// change: the copies of each, live or deleted, the halves of its meal, its calculation, and the Notes and records of its
     /// treatment. The difference from <see cref="GetServedNowAsync"/> after the write is what it changed.
     /// </summary>
-    Task<ServedRows> GetServedAroundAsync(IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct = default);
+    /// <param name="rows">The rows the write names.</param>
+    /// <param name="joins">The correlation id the write moves them to, whose other records they are then served with.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    Task<ServedRows> GetServedAroundAsync(
+        IReadOnlyCollection<StoredTreatmentRow> rows, Guid? joins = null, CancellationToken ct = default);
 
     /// <summary>
     /// The treatments reads serve now from the rows of <paramref name="before"/>, and from the copies linked with the
@@ -114,6 +118,9 @@ internal interface IV4ToLegacyProjectionService
     /// with them or shown in place of a deleted one, each once. A row the caller cannot read is left out.
     /// </summary>
     Task<ServedByRows> GetServedRowsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default);
+
+    /// <summary>As <see cref="GetServedRowsAsync"/>, reading only the tables the rows are in.</summary>
+    Task<ServedByRows> GetServedRecordsAsync(IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct = default);
 
     /// <summary>
     /// What <paramref name="write"/> changed of the treatments stored records are served as, by the records it deleted

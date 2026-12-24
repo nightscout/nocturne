@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Treatments;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -52,8 +53,9 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         PublishSkipTally skips,
         ITenantAccessor tenantAccessor,
         IDocumentProcessingService processing,
-        ILogger<DevicePublisher> logger)
-        : base(auditContext, skips, tenantAccessor, processing, logger)
+        ILogger<DevicePublisher> logger,
+        TreatmentTelling? telling = null)
+        : base(auditContext, skips, tenantAccessor, processing, logger, telling)
     {
         _deviceStatuses = deviceStatuses ?? throw new ArgumentNullException(nameof(deviceStatuses));
         _deviceEventRepository = deviceEventRepository ?? throw new ArgumentNullException(nameof(deviceEventRepository));
