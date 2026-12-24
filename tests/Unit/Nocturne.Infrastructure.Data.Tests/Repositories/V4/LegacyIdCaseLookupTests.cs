@@ -114,6 +114,18 @@ public class LegacyIdCaseLookupTests : IDisposable
         (await _context.HeldKeysAsync<BGCheckEntity>(RecreationBlockKind.OriginalId, [Uuid])).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task ARecordErasedDownToItsBlockStillCountsAsDeleted()
+    {
+        _context.RecreationBlocks.Add(new RecreationBlockEntity
+        {
+            TenantId = TenantId, RecordTable = Table, KeyKind = RecreationBlockKind.LegacyId, Key = "Uploader-ABC",
+        });
+        await _context.SaveChangesAsync();
+
+        (await _bgChecks.GetDeletedLegacyIdsAsync(["Uploader-ABC", "Uploader-DEF"])).Should().Equal("Uploader-ABC");
+    }
+
     private BGCheckEntity Seed(string legacyId, bool deleted, bool storedUpper = false)
     {
         var entity = new BGCheckEntity
