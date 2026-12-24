@@ -75,6 +75,8 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         {
             var list = devices.ToList();
             if (list.Count == 0) return true;
+            foreach (var device in list)
+                device.Id = await _patientDeviceRepository.StoredIdAsync(device.Id, cancellationToken);
 
             Purify(list);
 

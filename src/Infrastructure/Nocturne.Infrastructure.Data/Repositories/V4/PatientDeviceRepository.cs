@@ -2,8 +2,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Core.Contracts.V4;
@@ -154,6 +156,15 @@ public class PatientDeviceRepository : IPatientDeviceRepository
         ctx.PatientDevices.Add(entity);
         await SaveAsync(ctx, IsCgm(entity.DeviceCategory), ct);
         return PatientDeviceMapper.ToDomainModel(entity);
+    }
+
+    /// <inheritdoc />
+    public async Task<Guid> StoredIdAsync(Guid sourceId, CancellationToken ct = default)
+    {
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        var held = await ctx.PatientDevices.IncludingDeleted().AnyAsync(e => e.Id == sourceId, ct)
+            || (await ctx.HeldKeysAsync<PatientDeviceEntity>(RecreationBlockKind.Id, [sourceId.ToString()], ct)).Count > 0;
+        return held ? sourceId : RecordIdKey.ParseIdToGuid($"patient-device:{ctx.TenantId}:{sourceId}");
     }
 
     /// <summary>
