@@ -598,7 +598,7 @@ public class IobCobReaderTests
             insulinFrom, to, null, null, 5000, 0, false,
             It.IsAny<DateTime?>(), It.IsAny<Guid?>(), cts.Token), Times.Once);
         _timelines.Verify(r => r.BuildAsync(
-            SeriesFirstTick - 8 * Hour, Series.LastTick + 1, It.IsAny<string?>(), cts.Token), Times.Once);
+            SeriesFirstTick - 8 * Hour, Series.LastTick + 1 + 8 * Hour, It.IsAny<string?>(), cts.Token), Times.Once);
         _stateSpans.Verify(r => r.GetByCategories(
             It.Is<IEnumerable<StateSpanCategory>>(c => c.SequenceEqual(new[] { StateSpanCategory.Override })),
             insulinFrom, to, cts.Token), Times.Once);
