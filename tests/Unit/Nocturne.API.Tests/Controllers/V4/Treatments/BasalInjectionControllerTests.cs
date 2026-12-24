@@ -280,7 +280,6 @@ public class BasalInjectionControllerTests
     }
 
     [Theory]
-<<<<<<< HEAD
     // 10 March there, 11 March in UTC.
     [InlineData("America/Los_Angeles", "2026-03-11T03:00:00Z", true)]
     [InlineData("America/Los_Angeles", "2026-03-11T08:00:00Z", false)]
@@ -303,7 +302,15 @@ public class BasalInjectionControllerTests
         await CreateController(timeZone).Create(new CreateBasalInjectionRequest
         {
             Timestamp = DateTimeOffset.Parse(timestamp, System.Globalization.CultureInfo.InvariantCulture),
-=======
+            PatientInsulinId = insulin.Id,
+            Units = 10,
+        });
+
+        stored?.InsulinContext?.PatientInsulinId.Should().Be(insulin.Id);
+        (stored is not null).Should().Be(taken);
+    }
+
+    [Theory]
     [InlineData("2026-03-09", false)]
     [InlineData("2026-03-10", true)]
     [InlineData("2026-03-20", true)]
@@ -317,15 +324,10 @@ public class BasalInjectionControllerTests
         var result = await CreateController().Create(new CreateBasalInjectionRequest
         {
             Timestamp = DateTimeOffset.Parse($"{day}T12:00:00Z", System.Globalization.CultureInfo.InvariantCulture),
->>>>>>> origin/main
             PatientInsulinId = insulin.Id,
             Units = 10,
         });
 
-<<<<<<< HEAD
-        stored?.InsulinContext?.PatientInsulinId.Should().Be(insulin.Id);
-        (stored is not null).Should().Be(taken);
-=======
         result.Result.Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(accepted ? 201 : 400);
     }
 
@@ -360,7 +362,6 @@ public class BasalInjectionControllerTests
         var result = await CreateController().CreateBulk([DoseOn(first), DoseOn(second)]);
 
         result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
->>>>>>> origin/main
     }
 
     [Fact]
