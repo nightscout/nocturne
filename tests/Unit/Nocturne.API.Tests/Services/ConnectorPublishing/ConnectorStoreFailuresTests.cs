@@ -288,8 +288,8 @@ public class ConnectorStoreFailuresTests
             .Should().BeSameAs(scope.ServiceProvider.GetRequiredService<IConnectorConfigurationService>());
     }
 
-    /// <summary>Built by the loader and the verifier from the view they hold; never resolved from the container.</summary>
-    private static readonly string[] ConstructedFromTheView = ["ConnectorConfigurationReader`1"];
+    /// <summary>Built by the loader, the verifier and the people reader from the view they hold; never resolved from the container.</summary>
+    private static readonly string[] ConstructedFromTheView = ["ConnectorConfigurationReader`1", "SubmittedConfiguration`1"];
 
     [Fact]
     public void No_connector_class_takes_the_raw_configuration_service_from_the_container()

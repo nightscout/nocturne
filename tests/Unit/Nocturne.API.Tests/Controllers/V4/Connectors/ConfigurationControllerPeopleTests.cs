@@ -71,14 +71,6 @@ public class ConfigurationControllerPeopleTests
     }
 
     [Fact]
-    public async Task GetPeople_AnUnknownConnector_IsNotFound()
-    {
-        var result = await GetPeople("nothing", new VerifyConnectorCredentialsRequest());
-
-        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(404);
-    }
-
-    [Fact]
     public async Task GetPeople_AValueTheSchemaRefuses_SignsInNowhere()
     {
         var result = await GetPeople("librelinkup", new VerifyConnectorCredentialsRequest

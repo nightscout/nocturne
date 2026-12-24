@@ -190,6 +190,8 @@ public class ConfigurationControllerUnknownConnectorTests : IDisposable
                 await _controller.SaveSecrets(connectorName, Password(), ct),
             nameof(ConfigurationController.VerifyCredentials) =>
                 (await _controller.VerifyCredentials(connectorName, new VerifyConnectorCredentialsRequest(), [], ct)).Result,
+            nameof(ConfigurationController.GetPeople) =>
+                (await _controller.GetPeople(connectorName, new VerifyConnectorCredentialsRequest(), [], ct)).Result,
             nameof(ConfigurationController.SetActive) => await SetActiveAsync(connectorName, true),
             nameof(ConfigurationController.DeleteConfiguration) =>
                 await _controller.DeleteConfiguration(connectorName, ct),
