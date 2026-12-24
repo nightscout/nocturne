@@ -4,7 +4,7 @@ import type { Config } from "@sveltejs/kit/vite";
 export const CSP_REPORT_URI = "/api/otel/errors";
 
 /**
- * The report-only policy SvelteKit sends with a nonce added to `script-src` for each script it
+ * The enforced policy, which SvelteKit sends with a nonce added to `script-src` for each script it
  * emits. Each directive holds only what the app is known to need: the realtime socket and the API
  * proxy share the page origin, so do the fonts, and the watercolour engine compiles wasm.
  * Directives the app has no audited basis for are left out.
@@ -17,14 +17,23 @@ export const CSP_REPORT_URI = "/api/otel/errors";
  *   `onload` and `onerror`, a spread or a `use:` on an element that loads something. Listen with
  *   `imageSettled`.
  */
-export const REPORT_ONLY_DIRECTIVES = {
+const DIRECTIVES = {
   "script-src": ["self", "wasm-unsafe-eval"],
   "object-src": ["none"],
   "base-uri": ["self"],
   "connect-src": ["self"],
   "font-src": ["self"],
   "report-uri": [CSP_REPORT_URI],
-} satisfies NonNullable<NonNullable<Config["csp"]>["reportOnly"]>;
+} satisfies NonNullable<NonNullable<Config["csp"]>["directives"]>;
 
-/** The `kit.csp` option: nothing is enforced, so no `directives` block exists. */
-export const KIT_CSP = { mode: "auto", reportOnly: REPORT_ONLY_DIRECTIVES } as const;
+/** The `kit.csp` option. */
+export const KIT_CSP = { mode: "auto", directives: DIRECTIVES } as const;
+
+/** `policy` without the directive that has the browser post its violations to the app. */
+export function withoutReports(policy: string): string {
+  return policy
+    .split(";")
+    .map((directive) => directive.trim())
+    .filter((directive) => !/^report-uri(\s|$)/.test(directive))
+    .join("; ");
+}

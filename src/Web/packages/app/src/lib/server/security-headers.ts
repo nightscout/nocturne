@@ -1,3 +1,5 @@
+import { withoutReports } from "./content-security-policy.js";
+
 /**
  * The public glucose clock face is meant to be framed: the desktop companion hosts
  * `/clock/{id}?embed=1` in an iframe of its own window. The pages beneath it are not.
@@ -52,8 +54,8 @@ export function parseFrameAncestors(raw: string | undefined): string[] {
  * none are configured.
  *
  * The wrapped host sends no referrer either, so a referral link's site never sees the token, and
- * asks not to be indexed or archived. It is not framed, and sends no report-only policy, whose only
- * effect is a violation report: its pages send the app no report of any kind.
+ * asks not to be indexed or archived. It is not framed, and its policy names no address for
+ * violations: its pages send the app no report of any kind.
  */
 export function applySecurityHeaders(
   headers: Headers,
@@ -70,7 +72,8 @@ export function applySecurityHeaders(
     headers.set("Referrer-Policy", "no-referrer");
     headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
     headers.set("X-Frame-Options", "DENY");
-    headers.delete("Content-Security-Policy-Report-Only");
+    const policy = headers.get("Content-Security-Policy");
+    if (policy !== null) headers.set("Content-Security-Policy", withoutReports(policy));
     return;
   }
 
@@ -87,7 +90,8 @@ export function applySecurityHeaders(
     return;
   }
   if (frameAncestors.length > 0) {
-    headers.set("Content-Security-Policy", `frame-ancestors 'self' ${frameAncestors.join(" ")}`);
+    // A policy of its own beside SvelteKit's: a browser enforces each one.
+    headers.append("Content-Security-Policy", `frame-ancestors 'self' ${frameAncestors.join(" ")}`);
   } else {
     headers.set("X-Frame-Options", "DENY");
   }

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { CSP_REPORT_URI, KIT_CSP, REPORT_ONLY_DIRECTIVES } from "./content-security-policy";
+import { CSP_REPORT_URI, KIT_CSP } from "./content-security-policy";
 import { applySecurityHeaders, parseFrameAncestors } from "./security-headers";
 
 function apply(
@@ -94,27 +94,30 @@ describe("applySecurityHeaders", () => {
   });
 });
 
-describe("report-only Content-Security-Policy", () => {
-  const REPORT_ONLY = "Content-Security-Policy-Report-Only";
-  const FROM_KIT = "script-src 'self' 'wasm-unsafe-eval' 'nonce-abc'; report-uri /api/otel/errors";
+describe("Content-Security-Policy", () => {
+  const CSP = "Content-Security-Policy";
+  const FROM_KIT = "script-src 'self' 'nonce-abc'; font-src 'self'; report-uri /api/otel/errors";
 
-  it("is left as SvelteKit wrote it, beside the enforced frame-ancestors", () => {
+  it("keeps SvelteKit's policy and adds the configured frame ancestors as a second one", () => {
     const headers = apply("/", {
       frameAncestors: ["https://ha.example.com"],
-      initial: { [REPORT_ONLY]: FROM_KIT },
+      initial: { [CSP]: FROM_KIT },
     });
-    expect(headers.get(REPORT_ONLY)).toBe(FROM_KIT);
-    expect(headers.get("Content-Security-Policy")).toBe(
-      "frame-ancestors 'self' https://ha.example.com"
-    );
+    expect(headers.get(CSP)).toBe(`${FROM_KIT}, frame-ancestors 'self' https://ha.example.com`);
   });
 
-  it("is not sent on the wrapped host, whose pages report nothing", () => {
-    expect(
-      apply("/0123456789abcdef", { isWrappedHost: true, initial: { [REPORT_ONLY]: FROM_KIT } }).has(
-        REPORT_ONLY
-      )
-    ).toBe(false);
+  it("protects the wrapped host too, whose pages report nothing", () => {
+    for (const policy of [
+      FROM_KIT,
+      "script-src 'self' 'nonce-abc'; report-uri /api/otel/errors; font-src 'self'",
+    ]) {
+      const headers = apply("/0123456789abcdef", {
+        isWrappedHost: true,
+        initial: { [CSP]: policy },
+      });
+      expect(headers.get(CSP)).toBe("script-src 'self' 'nonce-abc'; font-src 'self'");
+    }
+    expect(apply("/robots.txt", { isWrappedHost: true }).has(CSP)).toBe(false);
   });
 
   it("is left alone where framing is allowed and where it is forbidden", () => {
@@ -123,39 +126,31 @@ describe("report-only Content-Security-Policy", () => {
       ["/", true],
       ["/settings", false],
     ] as const) {
-      expect(
-        apply(path, { isShareHost, initial: { [REPORT_ONLY]: FROM_KIT } }).get(REPORT_ONLY)
-      ).toBe(FROM_KIT);
+      expect(apply(path, { isShareHost, initial: { [CSP]: FROM_KIT } }).get(CSP)).toBe(FROM_KIT);
     }
   });
 
-  it("is sent by SvelteKit as report-only with a nonce and never enforced", async () => {
+  it("is enforced by SvelteKit, with a nonce and a place to report to", async () => {
     (globalThis as { __SVELTEKIT_DEV__?: boolean }).__SVELTEKIT_DEV__ = false;
     const { Csp } = await import(
       // @ts-expect-error Kit publishes no declarations for its internal CSP module
       "../../../node_modules/@sveltejs/kit/src/runtime/server/page/csp.js"
     );
-    const csp = new Csp(
-      { directives: {}, ...KIT_CSP, reportOnly: { ...KIT_CSP.reportOnly } },
-      { prerender: false }
-    );
+    const csp = new Csp({ directives: {}, reportOnly: {}, ...KIT_CSP }, { prerender: false });
 
     await csp.add_script("hydrate()");
 
     expect(csp.script_needs_nonce).toBe(true);
-    expect(csp.csp_provider.get_header()).toBe("");
-    const header = csp.report_only_provider.get_header();
-    expect(header).toMatch(/script-src 'self' 'wasm-unsafe-eval' 'nonce-[^']+'/);
-    expect(header).toContain("object-src 'none'");
-    expect(header).toContain("base-uri 'self'");
-    expect(header).toContain(`report-uri ${CSP_REPORT_URI}`);
-    expect(header).not.toContain("unsafe-inline");
-  });
-
-  it("is configured as report-only: no enforcing directives block", () => {
-    expect(KIT_CSP.mode).toBe("auto");
-    expect(KIT_CSP).not.toHaveProperty("directives");
-    expect(KIT_CSP.reportOnly).toBe(REPORT_ONLY_DIRECTIVES);
+    expect(csp.report_only_provider.get_header()).toBe("");
+    const nonce = `'nonce-${csp.nonce}'`;
+    expect(csp.csp_provider.get_header().split("; ")).toEqual([
+      `script-src 'self' 'wasm-unsafe-eval' ${nonce}`,
+      "object-src 'none'",
+      "base-uri 'self'",
+      "connect-src 'self'",
+      "font-src 'self'",
+      `report-uri ${CSP_REPORT_URI}`,
+    ]);
   });
 });
 
