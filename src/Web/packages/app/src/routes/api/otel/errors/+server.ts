@@ -66,6 +66,50 @@ function safeUri(value: unknown, documentOrigin: string | null): string {
   return redactShareHosts(url.origin);
 }
 
+/** The first path segment of every page. Any other could be text that a person typed. */
+const PAGE_AREAS = new Set([
+  "alerts",
+  "auth",
+  "calendar",
+  "clock",
+  "community",
+  "connect",
+  "food",
+  "goals",
+  "guest",
+  "join",
+  "meals",
+  "notifications",
+  "oauth",
+  "people",
+  "privacy",
+  "reports",
+  "settings",
+  "setup",
+  "share",
+  "start",
+  "teams",
+  "tenant",
+  "tenants",
+  "terms",
+  "time-spans",
+  "tools",
+  "trackers",
+  "wrapped",
+]);
+
+/** The area of the app the page belongs to: `reports`, `home` for the first page, or `other`. */
+function pageArea(documentUri: unknown): string {
+  let segment: string;
+  try {
+    segment = new URL(clampField(documentUri)).pathname.split("/")[1];
+  } catch {
+    return "";
+  }
+  if (segment === "") return "home";
+  return PAGE_AREAS.has(segment) ? segment : "other";
+}
+
 const EXTENSION_SCHEME = /^(?:[a-z-]*-extension|webkit-masked-url):?$/i;
 
 /**
@@ -94,6 +138,7 @@ function recordCspViolation(violation: CspViolationBody): void {
       "csp.blocked_uri": safeUri(violation["blocked-uri"], documentOrigin),
       "csp.violated_directive": clampField(violation["violated-directive"]),
       "csp.effective_directive": effectiveDirective,
+      "csp.page_area": pageArea(violation["document-uri"]),
       "csp.source_kind": sourceKind(violation["source-file"], documentOrigin),
     },
   });
