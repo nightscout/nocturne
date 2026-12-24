@@ -103,6 +103,7 @@ public static partial class ConnectorErrorCategory
             ConnectorSyncReason.EversenseFollowsSeveral => Config,
             ConnectorSyncReason.TwiistFollowsNobody => Config,
             ConnectorSyncReason.TwiistFollowsSeveral => Config,
+            ConnectorSyncReason.MyLifePatientUnknown => Config,
             ConnectorSyncReason.GoogleHealthNotConnected => Auth,
             ConnectorSyncReason.GoogleHealthNoClient => Config,
             ConnectorSyncReason.GoogleHealthClientChanged => Auth,

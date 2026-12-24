@@ -95,7 +95,7 @@ internal sealed class AlertSnoozeService(
             foreach (var claim in claims)
             {
                 var excursionId = instances.Single(i => i.Id == claim.InstanceId).AlertExcursionId;
-                await broadcastService.BroadcastAlertEventAsync("alert_snoozed", new
+                await broadcastService.BroadcastAlertEventAsync(HubEvent.AlertSnoozed, new
                 {
                     tenantId,
                     excursionId,

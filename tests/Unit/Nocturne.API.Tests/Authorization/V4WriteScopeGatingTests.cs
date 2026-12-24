@@ -187,10 +187,6 @@ public class V4WriteScopeGatingTests
 
             ["DeduplicationController"] = NotDataCategory.SuperuserAttribute,
             ["MigrationController"] = NotDataCategory.SuperuserAttribute,
-
-            // CompatibilityController repeats [RequireSuperuser] per action rather than carrying it on
-            // the class.
-            ["CompatibilityController"] = NotDataCategory.SuperuserAttribute,
             ["RejectedUploadsController"] = NotDataCategory.TenantSettingsScope,
 
             ["DevAdminController"] = NotDataCategory.DevelopmentOnly,
@@ -272,10 +268,6 @@ public class V4WriteScopeGatingTests
     private static readonly IReadOnlyDictionary<string, string> GateExemptWriteActions =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            // The rest of DiscrepancyController is [RequireSuperuser]; the ingest route is deliberately
-            // [AllowAnonymous], so there is no credential whose scopes could be checked.
-            ["DiscrepancyController.IngestDiscrepancy"] = NotDataCategory.AnonymousByDeclaration,
-
             // The caller's own notification bookkeeping: MarkAsRead / MarkAllAsRead set read_at,
             // DismissNotification sets the archive flags. Each is confined to a row whose UserId is
             // the caller's subject (InAppNotificationService checks it, and the mark-all repository

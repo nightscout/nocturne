@@ -1,5 +1,4 @@
 using Nocturne.Core.Contracts.Repositories;
-using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
@@ -609,11 +608,11 @@ public partial class SensorContextEnricherTests
         // One IOB read, the shared reader's window ending at the tick, serves both, and a
         // replay tick is not the live instant.
         _bolusRepository.Verify(r => r.GetAsync(
-            tick.AddMilliseconds(-DailyProfileCalculator.ActingMs), tick, null, null, It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+            tick.AddHours(-IIobCobReader.InsulinLookbackHours), tick, null, null, It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
             It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()),
             Times.Once);
         _bolusRepository.Verify(r => r.GetExtendedRunningAtAsync(
-            tick.AddMilliseconds(-DailyProfileCalculator.ActingMs), It.IsAny<CancellationToken>()), Times.Once);
+            tick.AddHours(-IIobCobReader.InsulinLookbackHours), It.IsAny<CancellationToken>()), Times.Once);
         _bolusRepository.VerifyNoOtherCalls();
         _iobCalculator.Verify(s => s.CalculateTotalAsync(
             It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), expectedMills, It.IsAny<long?>(), false,
@@ -953,7 +952,8 @@ public partial class SensorContextEnricherTests
     /// <summary>
     /// Stores <paramref name="spans"/>, read as the repository reads them: a range read keeps a span that
     /// ends at or after <c>from</c> and starts at or before <c>to</c>, and an at-read one that contains the instant,
-    /// for a temporary target by <see cref="TemporaryTargetRuns"/>.
+    /// for a temporary target by <see cref="TemporaryTargetRuns"/> and for an open span by
+    /// <see cref="StateSpanLongestRun"/>.
     /// The suspensions are read from the same spans as the repository reads them.
     /// </summary>
     private void SpansStored(params StateSpan[] spans)
@@ -996,9 +996,20 @@ public partial class SensorContextEnricherTests
                 : spans.Where(s => s.Category == category
                                  && (state is null || s.State == state)
                                  && s.StartTimestamp <= at
-                                 && (s.EndTimestamp is null || s.EndTimestamp > at))
+                                 && (s.EndTimestamp > at || (s.EndTimestamp is null && !PastLongestRun(s, at))))
                     .MaxBy(s => s.StartTimestamp));
+        _stateSpanService.Setup(s => s.IsOverrunAtAsync(
+                It.IsAny<StateSpanCategory>(), It.IsAny<string?>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((StateSpanCategory category, string? state, DateTime at, CancellationToken _) =>
+                spans.Where(s => s.Category == category && s.StartTimestamp <= at)
+                    .GroupBy(s => s.StartTimestamp)
+                    .MaxBy(g => g.Key)
+                    ?.Any(s => s.EndTimestamp is null && PastLongestRun(s, at) && (state is null || s.State == state))
+                ?? false);
     }
+
+    private static bool PastLongestRun(StateSpan span, DateTime at) =>
+        at - span.StartTimestamp > StateSpanLongestRun.Of(span.Category);
 
     private async Task<IReadOnlyList<PumpModeSnapshot>> PumpModesFor(string ruleMode)
     {
@@ -1157,18 +1168,36 @@ public partial class SensorContextEnricherTests
     }
 
     [NativeTheory]
-    [InlineData(AlertConditionType.PumpSuspended, SuspendedRule)]
-    [InlineData(AlertConditionType.PumpState, SuspendedModeRule)]
+    [InlineData(AlertConditionType.PumpSuspended, SuspendedRule, 2)]
+    [InlineData(AlertConditionType.PumpSuspended, SuspendedRule, 5)]
+    [InlineData(AlertConditionType.PumpState, SuspendedModeRule, 2)]
+    [InlineData(AlertConditionType.PumpState, SuspendedModeRule, 5)]
     public async Task An_open_suspension_a_fast_clock_dates_within_the_tolerance_fires(
-        AlertConditionType type, string conditionParams)
+        AlertConditionType type, string conditionParams, int minutesAhead)
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
 
-        var evaluation = await EvaluatedWithSpansAsync(type, conditionParams, PumpSpan("Suspended", now.AddMinutes(2)));
+        var evaluation = await EvaluatedWithSpansAsync(type, conditionParams, PumpSpan("Suspended", now.AddMinutes(minutesAhead)));
 
         evaluation.ConditionMet.Should().BeTrue();
         evaluation.ConditionUnknown.Should().BeFalse();
         evaluation.ClockAnomalies.Should().BeEmpty();
+    }
+
+    /// <summary>Two uploaders can each report the suspension, and a repeat never makes it last longer.</summary>
+    [NativeTheory]
+    [InlineData(2, false)]
+    [InlineData(6, true)]
+    public async Task A_suspension_reported_twice_lasts_from_the_later_start(int laterMinutesAgo, bool fires)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+        var evaluation = await EvaluatedWithSpansAsync(
+            AlertConditionType.PumpSuspended, SuspendedFiveMinutesRule,
+            PumpSpan("Suspended", now.AddMinutes(-20)), PumpSpan("Suspended", now.AddMinutes(-laterMinutesAgo)));
+
+        evaluation.ConditionMet.Should().Be(fires);
+        evaluation.ConditionUnknown.Should().BeFalse();
     }
 
     [NativeTheory]
@@ -1332,12 +1361,14 @@ public partial class SensorContextEnricherTests
         evaluation.ConditionMet.Should().BeTrue();
     }
 
-    [Fact]
-    public async Task A_device_status_override_that_ends_before_it_starts_is_not_sent()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task A_device_status_override_that_ends_before_or_at_its_start_is_not_sent(int endsMinutesAhead)
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         var span = OverrideSpan(now.AddMinutes(2), StateSpanMetadataExtensions.DeviceStatusCollection);
-        span.EndTimestamp = now.AddMinutes(1);
+        span.EndTimestamp = now.AddMinutes(endsMinutesAhead);
 
         var (context, _) = await OverrideRuleOverAsync(span);
 
@@ -1892,14 +1923,16 @@ public partial class SensorContextEnricherTests
             Times.Never);
     }
 
-    [Fact]
-    public async Task Stale_pump_snapshot_nulls_active_suspension_projection()
+    [Theory]
+    [InlineData(10)]
+    [InlineData(11)]
+    public async Task Stale_pump_snapshot_nulls_active_suspension_projection(int minutesAgo)
     {
         var enricher = BuildEnricher();
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        // 11 minutes is past the configured PumpFreshnessThreshold (default 10 minutes).
+        // The default PumpFreshnessThreshold is 10 minutes.
         _pumpSnapshotRepository.Setup(r => r.GetLatestAsync(null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new PumpSnapshot { Timestamp = now.AddMinutes(-11), BatteryPercent = 50 });
+            .ReturnsAsync(new PumpSnapshot { Timestamp = now.AddMinutes(-minutesAgo), BatteryPercent = 50 });
         SpansStored(PumpSpan(PumpModeState.Suspended.ToString(), now.AddMinutes(-30)));
         var rule = MakeRule(AlertConditionType.PumpSuspended, """{"schema_version":2,"is_active":true}""");
 
@@ -1941,6 +1974,19 @@ public partial class SensorContextEnricherTests
         _stateSpanService.Verify(s => s.GetActiveAtAsync(
             StateSpanCategory.Profile, It.IsAny<string?>(),
             It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [NativeFact]
+    public async Task A_rule_on_no_active_profile_fires_when_no_profile_was_ever_activated()
+    {
+        _profileActivations.Setup(r => r.GetAtAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ResolvedProfileActivation?)null);
+        var rule = MakeRule(AlertConditionType.StateSpanActive,
+            """{"schema_version":2,"category":"Profile","is_active":false}""");
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [rule], CancellationToken.None);
+
+        (await EvaluatedAsync(rule, enriched)).ConditionMet.Should().BeTrue();
     }
 
     [Fact]
@@ -2215,6 +2261,25 @@ public partial class SensorContextEnricherTests
         enriched.TransmitterVoltageB.Should().Be(271m);
         enriched.TransmitterResistance.Should().BeNull();
         enriched.TransmitterDays.Should().Be(95m);
+    }
+
+    [NativeFact]
+    public async Task A_rule_on_the_transmitters_resistance_fires_on_the_one_it_reported()
+    {
+        _uploaderSnapshotRepository
+            .Setup(r => r.GetLatestOfTypeAsync(TransmitterStatus.UploaderType, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UploaderSnapshot
+            {
+                Timestamp = Now.AddMinutes(-30),
+                Type = TransmitterStatus.UploaderType,
+                AdditionalProperties = new() { ["resistance"] = System.Text.Json.JsonSerializer.SerializeToElement(1450) },
+            });
+        var rule = MakeRule(AlertConditionType.TransmitterBattery,
+            """{"schema_version":2,"metric":"resistance","operator":">","value":1400}""");
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [rule], CancellationToken.None);
+
+        (await EvaluatedAsync(rule, enriched)).ConditionMet.Should().BeTrue();
     }
 
     [Fact]
@@ -3159,10 +3224,12 @@ public partial class SensorContextEnricherTests
             }).ToList());
 
     /// <summary>A record of 0 mL is not a drink, so the newest one with a volume is the last fluid.</summary>
-    [Fact]
-    public async Task A_fluid_rule_reads_the_newest_record_with_a_volume()
+    [Theory]
+    [InlineData(250)]
+    [InlineData(1)]
+    public async Task A_fluid_rule_reads_the_newest_record_with_a_volume(int volumeMl)
     {
-        FluidRecordsAre((10, 0m), (45, 250m), (90, 300m));
+        FluidRecordsAre((10, 0m), (45, volumeMl), (90, 300m));
 
         var enriched = await BuildEnricher().EnrichAsync(BaseContext(), [FluidRule], CancellationToken.None);
 

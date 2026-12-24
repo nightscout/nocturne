@@ -20,11 +20,8 @@ namespace Nocturne.Core.Contracts.Entries;
 public interface IEntryService
 {
     /// <summary>
-    /// Get entries with optional filtering and pagination
+    /// Get entries, optionally filtered by the MongoDB query <paramref name="find"/>, a page at a time
     /// </summary>
-    /// <param name="find">Optional MongoDB query filter</param>
-    /// <param name="count">Maximum number of entries to return</param>
-    /// <param name="skip">Number of entries to skip for pagination</param>
     Task<IEnumerable<Entry>> GetEntriesAsync(
         string? find = null,
         int? count = null,
@@ -36,17 +33,14 @@ public interface IEntryService
     Task<Entry?> GetEntryByIdAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Find the stored entry an upload would duplicate: one of the same type, from the same device,
-    /// at the same millisecond.
+    /// Find the stored entry an upload would duplicate: one of the same type, from the same device (any
+    /// device when <paramref name="device"/> is null), at the same Unix millisecond.
     /// </summary>
     /// <remarks>
     /// A duplicate has the same type, device and millisecond, whatever its value. Nightscout keys an
     /// entry on its exact time and type, and uploaders post one reading at a time, so on a flat
     /// trace consecutive readings carry the same value and any window would discard real ones.
     /// </remarks>
-    /// <param name="device">Device identifier to match, or <c>null</c> to match any device.</param>
-    /// <param name="type">Entry type (e.g., "sgv", "mbg", "cal")</param>
-    /// <param name="mills">Timestamp in milliseconds since Unix epoch</param>
     /// <returns>Existing entry if duplicate found, null otherwise</returns>
     Task<Entry?> CheckForDuplicateEntryAsync(
         string? device,
@@ -75,6 +69,7 @@ public interface IEntryService
     /// <param name="processed">The batch after document processing, in submission order.</param>
     /// <param name="uploader">The uploading client's User-Agent, named in the log line that reports a
     /// client re-sending its stored backlog.</param>
+    /// <param name="cancellationToken">Stops the write.</param>
     Task<EntryUploadResult> UpsertUploadAsync(
         IReadOnlyList<Entry> processed,
         string? uploader,
@@ -82,12 +77,10 @@ public interface IEntryService
     );
 
     /// <summary>
-    /// Create new entries with WebSocket broadcasting
+    /// Create new entries with WebSocket broadcasting. With <see cref="WriteOrigin.Backfill"/> as
+    /// <paramref name="origin"/> there is no real-time broadcast, so a historical import doesn't flood
+    /// connected clients.
     /// </summary>
-    /// <param name="origin">
-    /// Write origin for the decomposed records. <see cref="WriteOrigin.Backfill"/> suppresses
-    /// the real-time broadcast so a historical import doesn't flood connected clients.
-    /// </param>
     /// <returns>
     /// The accepted entries, carrying how many of their records were not written because the user
     /// had deleted them, and in <see cref="BulkWrite{TRecord}.Rejected"/> the entries refused for a
@@ -123,7 +116,6 @@ public interface IEntryService
     /// <summary>
     /// Update an existing entry with WebSocket broadcasting
     /// </summary>
-    /// <param name="entry">Updated entry data</param>
     /// <returns>Updated entry if successful, null otherwise</returns>
     Task<Entry?> UpdateEntryAsync(
         string id,
@@ -139,7 +131,6 @@ public interface IEntryService
     /// see <see cref="Treatments.ITreatmentService.PatchTreatmentAsync"/> for the equivalent treatments implementation
     /// this mirrors.
     /// </remarks>
-    /// <param name="patchData">JSON merge-patch data</param>
     /// <returns>Patched entry if successful, null otherwise</returns>
     Task<Entry?> PatchEntryAsync(
         string id,
@@ -157,9 +148,8 @@ public interface IEntryService
     Task<IReadOnlyList<StoredTombstone>> GetEntryTombstonesAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Delete multiple entries with optional filtering
+    /// Delete multiple entries matching the optional MongoDB query <paramref name="find"/>
     /// </summary>
-    /// <param name="find">Optional MongoDB query filter</param>
     /// <returns>Number of entries deleted</returns>
     Task<long> DeleteEntriesAsync(
         string? find = null,
@@ -186,6 +176,7 @@ public interface IEntryService
     /// </summary>
     /// <param name="cursorMills">The client's cursor, in Unix milliseconds.</param>
     /// <param name="limit">The page size; a page may exceed it to finish its last millisecond.</param>
+    /// <param name="cancellationToken">Stops the read.</param>
     Task<ModifiedSincePage<Entry>> GetEntriesModifiedSinceAsync(
         long cursorMills,
         int limit,
@@ -195,9 +186,10 @@ public interface IEntryService
     /// <summary>Entries matching <paramref name="query"/>, in the order it asks for.</summary>
     Task<IEnumerable<Entry>> QueryEntriesAsync(EntryQuery query, CancellationToken cancellationToken = default);
 
-    /// <summary>Counts entries matching the optional filter and type.</summary>
-    /// <param name="find">Optional MongoDB-style find query for time-range extraction.</param>
-    /// <param name="type">Optional entry type filter ("sgv", "mbg", "cal").</param>
+    /// <summary>
+    /// Counts entries matching the optional MongoDB-style <paramref name="find"/>, read for its time range,
+    /// and the optional <paramref name="type"/> ("sgv", "mbg", "cal").
+    /// </summary>
     Task<long> CountEntriesAsync(
         string? find = null,
         string? type = null,

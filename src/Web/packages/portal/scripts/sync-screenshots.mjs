@@ -6,7 +6,9 @@ import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const packageRoot = dirname(fileURLToPath(import.meta.resolve("@nocturne/screenshots/manifest.json")));
+const packageRoot = dirname(
+  fileURLToPath(import.meta.resolve("@nocturne/screenshots/manifest.json"))
+);
 
 const src = resolve(packageRoot, "images");
 const destRoot = resolve(here, "../static/screenshots");
@@ -17,4 +19,6 @@ mkdirSync(dest, { recursive: true });
 
 cpSync(src, dest, { recursive: true, filter: (path) => !basename(path).startsWith(".") });
 
-console.log(`[screenshots] synced ${readdirSync(dest).length} image(s) to static/screenshots/images`);
+console.log(
+  `[screenshots] synced ${readdirSync(dest).length} image(s) to static/screenshots/images`
+);

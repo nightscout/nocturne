@@ -3,8 +3,8 @@
   import type { ToggleSize, ToggleVariant } from "../toggle/index.js";
 
   /**
-   * `segmented` sits the items in a muted track and raises the selected one,
-   * the same look as a TabsList, for switching between views of one thing.
+   * `segmented` sits the items in a muted track and raises the selected one, the same look as a
+   * TabsList, for switching between views of one thing.
    */
   export type ToggleGroupVariant = ToggleVariant | "segmented";
 
@@ -48,8 +48,9 @@
   });
 </script>
 
-<!-- eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- bits-ui types value as a union keyed by `type`, which destructuring for $bindable splits apart -->
-<ToggleGroupPrimitive.Root bind:value={value as never}
+<!-- eslint-disable @typescript-eslint/consistent-type-assertions -- bits-ui types value as a union keyed by `type`, which destructuring for $bindable splits apart -->
+<ToggleGroupPrimitive.Root
+  bind:value={value as never}
   bind:ref
   data-slot="toggle-group"
   data-variant={variant}
@@ -63,3 +64,4 @@
   )}
   {...restProps}
 />
+<!-- eslint-enable @typescript-eslint/consistent-type-assertions -->

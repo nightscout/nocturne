@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Repositories;
@@ -34,13 +35,11 @@ namespace Nocturne.API.Services.Notifications.External;
 /// </remarks>
 public interface IExternalNotificationService
 {
-    /// <param name="sender">Who sends it.</param>
-    /// <param name="tenant">The tenant whose members receive it.</param>
-    /// <param name="request">The notice.</param>
-    /// <param name="grantingSubjectId">
-    /// For an app, the member who granted it: the default audience, and whose owner or administrator
-    /// role allows naming an audience. Null for the operator.
-    /// </param>
+    /// <summary>
+    /// Sends the notice to members of <paramref name="tenant"/>. <paramref name="grantingSubjectId"/> is, for an app,
+    /// the member who granted it: the default audience, and whose owner or administrator role allows naming an
+    /// audience. It is null for the operator.
+    /// </summary>
     Task<ExternalNotificationOutcome<ExternalNotificationSendResult>> SendAsync(
         ExternalNotificationSender sender,
         TenantContext tenant,
@@ -64,6 +63,7 @@ public sealed class ExternalNotificationService(
     IServiceScopeFactory scopes,
     IExternalNotificationLedger ledger,
     ITenantMembershipRepository memberships,
+    ISubjectRepository subjects,
     TimeProvider clock,
     ILogger<ExternalNotificationService> logger) : IExternalNotificationService
 {
@@ -92,6 +92,7 @@ public sealed class ExternalNotificationService(
         if (audience.Refusal is { } refusal)
             return Refused<ExternalNotificationSendResult>(refusal);
 
+        var languages = await LanguagesAsync(request, audience.Recipients, ct);
         var claim = await ledger.ClaimAsync(
             sender, tenant.TenantId, request.Key, audience.Recipients, sender.DailyLimit, now, ct);
         if (claim.RetryAfter is { } retryAfter)
@@ -111,7 +112,7 @@ public sealed class ExternalNotificationService(
         foreach (var entry in audience.Recipients.Select(r => claim.Entries.First(e => e.SubjectId == r)))
         {
             results.Add(entry.IsNew
-                ? await CreateAsync(notifications, sender, tenant, request, urgency, expiresAt, entry, ct)
+                ? await CreateAsync(notifications, sender, tenant, request, languages.GetValueOrDefault(entry.SubjectId), urgency, expiresAt, entry, ct)
                 : await ExistingAsync(stored, entry, ct));
         }
 
@@ -198,11 +199,23 @@ public sealed class ExternalNotificationService(
         return (recipients.Select(p => p.SubjectId).Distinct().ToList(), null);
     }
 
+    /// <summary>The language each recipient set, read only for a notice that has more than one.</summary>
+    private async Task<Dictionary<Guid, string?>> LanguagesAsync(
+        ExternalNotificationRequest request, IReadOnlyList<Guid> recipients, CancellationToken ct)
+    {
+        LocalizedText?[] texts = [request.Title, request.Body, request.Link?.Label];
+        if (recipients.Count == 0 || texts.All(t => t is null or { Plain: not null }))
+            return [];
+
+        return (await subjects.GetManyAsync(recipients, ct)).ToDictionary(s => s.Id, s => s.PreferredLanguage);
+    }
+
     private async Task<ExternalNotificationRecipient> CreateAsync(
         IInAppNotificationService notifications,
         ExternalNotificationSender sender,
         TenantContext tenant,
         ExternalNotificationRequest request,
+        string? language,
         ExternalNotificationUrgency urgency,
         DateTime expiresAt,
         ExternalNotificationEntry entry,
@@ -216,16 +229,16 @@ public sealed class ExternalNotificationService(
             created = await notifications.CreateNotificationAsync(
                 userId: userId,
                 type: sender.NotificationType,
-                title: request.Title,
+                title: request.Title.For(language),
                 category: category,
                 urgency: storedUrgency,
                 icon: Icon,
                 source: sender.NotificationSource,
-                subtitle: request.Body,
+                subtitle: request.Body.For(language),
                 sourceId: request.Key,
-                actions: Actions(request.Link),
+                actions: Actions(request.Link, language),
                 resolutionConditions: new ResolutionConditions { ExpiresAt = expiresAt },
-                metadata: Metadata(sender, request.Link),
+                metadata: Metadata(sender, request.Link, language),
                 cancellationToken: ct);
         }
         catch
@@ -269,21 +282,21 @@ public sealed class ExternalNotificationService(
     /// </summary>
     internal static (NotificationCategory Category, NotificationUrgency Urgency) Presentation(
         ExternalNotificationUrgency urgency) => urgency switch
-    {
-        ExternalNotificationUrgency.Warn => (NotificationCategory.Reminder, NotificationUrgency.Warn),
-        _ => (NotificationCategory.Informational, NotificationUrgency.Info),
-    };
+        {
+            ExternalNotificationUrgency.Warn => (NotificationCategory.Reminder, NotificationUrgency.Warn),
+            _ => (NotificationCategory.Informational, NotificationUrgency.Info),
+        };
 
-    private static List<NotificationActionDto> Actions(ExternalNotificationLink? link)
+    private static List<NotificationActionDto> Actions(ExternalNotificationLink? link, string? language)
     {
         var actions = new List<NotificationActionDto>();
         if (link is not null)
-            actions.Add(new NotificationActionDto { ActionId = NotificationActionId.Navigate.ToWireString(), Label = link.Label, Variant = "default" });
+            actions.Add(new NotificationActionDto { ActionId = NotificationActionId.Navigate.ToWireString(), Label = link.Label.For(language), Variant = "default" });
         actions.Add(new NotificationActionDto { ActionId = NotificationActionId.Dismiss.ToWireString(), Label = NotificationLabel.Dismiss.ToWireString(), Variant = "outline" });
         return actions;
     }
 
-    private static Dictionary<string, object> Metadata(ExternalNotificationSender sender, ExternalNotificationLink? link)
+    private static Dictionary<string, object> Metadata(ExternalNotificationSender sender, ExternalNotificationLink? link, string? language)
     {
         var metadata = new Dictionary<string, object>
         {
@@ -293,7 +306,7 @@ public sealed class ExternalNotificationService(
         if (link is not null)
         {
             metadata[ExternalNotificationSender.LinkUrlKey] = link.Url;
-            metadata[ExternalNotificationSender.LinkLabelKey] = link.Label;
+            metadata[ExternalNotificationSender.LinkLabelKey] = link.Label.For(language);
         }
 
         return metadata;

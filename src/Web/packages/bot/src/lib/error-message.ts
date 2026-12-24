@@ -7,12 +7,8 @@ export function errorMessage(error: unknown): string {
 const failureMaxLength = MarkFailedRequestSchema.shape.error.unwrap().maxLength;
 
 export function fitFailureError(error: string): string {
-  if (failureMaxLength === null)
-    throw new Error("MarkFailedRequest.error has no maximum length");
+  if (failureMaxLength === null) throw new Error("MarkFailedRequest.error has no maximum length");
   if (error.length <= failureMaxLength) return error;
   const cut = error.charCodeAt(failureMaxLength - 1);
-  return error.slice(
-    0,
-    cut >= 0xd800 && cut <= 0xdbff ? failureMaxLength - 1 : failureMaxLength,
-  );
+  return error.slice(0, cut >= 0xd800 && cut <= 0xdbff ? failureMaxLength - 1 : failureMaxLength);
 }

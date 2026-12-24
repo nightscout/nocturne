@@ -145,6 +145,10 @@ public static class LegacyWireIdLookups
         return ranges;
     }
 
+    /// <summary>The ids among <paramref name="ranges"/> that name the row <paramref name="id"/>: its uuid and that uuid's prefix may both.</summary>
+    public static IEnumerable<string> NamesOf(Guid id, IEnumerable<(string Id, Guid Low, Guid High)> ranges) =>
+        ranges.Where(r => id >= r.Low && id <= r.High).Select(r => r.Id);
+
     /// <summary>Whether a row's own id falls in any of <paramref name="ranges"/>.</summary>
     public static Expression<Func<TEntity, bool>> IdInAnyRange<TEntity>(IEnumerable<(string Id, Guid Low, Guid High)> ranges)
         where TEntity : class, IIdentified
@@ -187,7 +191,7 @@ public static class LegacyWireIdLookups
                 .Select(e => new { e.Id, LegacyId = e.LegacyId! })
                 .ToListAsync(ct);
             foreach (var row in found.OrderBy(r => r.Id))
-                resolved.Add(new WireLegacyId(chunk.First(r => row.Id >= r.Low && row.Id <= r.High).Id, row.LegacyId));
+                resolved.AddRange(NamesOf(row.Id, chunk).Select(name => new WireLegacyId(name, row.LegacyId)));
         }
 
         return resolved;

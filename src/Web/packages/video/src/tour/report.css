@@ -14,7 +14,12 @@
 }
 
 /* A dialog or sheet a film opens stays above the band its heading and notes sit in. */
-:is([data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-slot="sheet-overlay"], [data-slot="drawer-overlay"]) {
+:is(
+  [data-slot="dialog-overlay"],
+  [data-slot="alert-dialog-overlay"],
+  [data-slot="sheet-overlay"],
+  [data-slot="drawer-overlay"]
+) {
   bottom: auto !important;
   height: 860px !important;
 }

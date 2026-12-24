@@ -1,24 +1,14 @@
 <script lang="ts">
-  import type {
-    HTMLInputAttributes,
-    HTMLInputTypeAttribute,
-  } from "svelte/elements";
+  import type { HTMLInputAttributes, HTMLInputTypeAttribute } from "svelte/elements";
   import { cn, type WithElementRef } from "../../../utils";
-  import {
-    inputVariants,
-    type InputSize,
-    type InputVariant,
-  } from "./index.js";
+  import { inputVariants, type InputSize, type InputVariant } from "./index.js";
 
   type InputType = Exclude<HTMLInputTypeAttribute, "file">;
 
   // The native `size` attribute (width in characters) gives way to the design-system size.
   type Props = WithElementRef<
     Omit<HTMLInputAttributes, "type" | "size"> &
-      (
-        | { type: "file"; files?: FileList }
-        | { type?: InputType; files?: undefined }
-      ) & {
+      ({ type: "file"; files?: FileList } | { type?: InputType; files?: undefined }) & {
         size?: InputSize;
         variant?: InputVariant;
         /** Marks a value confirmed as acceptable; aria-invalid still wins. */
@@ -62,7 +52,11 @@
     data-slot="input"
     data-size={size}
     data-valid={valid || undefined}
-    class={cn(inputVariants({ size, variant }), variant !== "inline" && "bg-background py-1", className)}
+    class={cn(
+      inputVariants({ size, variant }),
+      variant !== "inline" && "bg-background py-1",
+      className
+    )}
     {type}
     bind:value
     {...restProps}

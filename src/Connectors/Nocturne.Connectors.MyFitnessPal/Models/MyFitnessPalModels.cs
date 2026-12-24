@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Nocturne.Connectors.MyFitnessPal.Models;
@@ -38,7 +39,25 @@ public class MfpGraphQlResponse<T>
 public class MfpGraphQlError
 {
     [JsonPropertyName("message")]
-    public string Message { get; set; } = string.Empty;
+    public string? Message { get; set; }
+
+    [JsonPropertyName("extensions")]
+    public JsonElement Extensions { get; set; }
+
+    /// <summary>
+    /// Whether the error refuses the session itself, by the code GraphQL servers commonly give for that or by a
+    /// message that says nothing else. No refusal from this host was seen, so a longer text, which can be about
+    /// one field, does not count.
+    /// </summary>
+    public bool RefusesSession =>
+        IsRefusal(Message)
+        || (Extensions.ValueKind == JsonValueKind.Object
+            && Extensions.TryGetProperty("code", out var code)
+            && code.ValueKind == JsonValueKind.String
+            && IsRefusal(code.GetString()));
+
+    private static bool IsRefusal(string? text) =>
+        text?.Trim().TrimEnd('.').ToUpperInvariant() is "UNAUTHENTICATED" or "UNAUTHORIZED";
 }
 
 /// <summary>

@@ -320,7 +320,7 @@ public class NightscoutWriteBackSinkEndpointTests
             new Treatment { Id = "1", EventType = "Correction Bolus", DataSource = "nocturne" });
         await DeviceStatusSink(deviceStatus).OnCreatedAsync(new DeviceStatus { Id = "1", Device = "pump" });
 
-        _breaker.IsOpen(Guid.Empty, NightscoutBreakerTraffic.WriteBack).Should().BeTrue();
+        _breaker.IsWriteBackOpen(Guid.Empty).Should().BeTrue();
         treatments.RequestCount.Should().Be(0);
         deviceStatus.RequestCount.Should().Be(0);
     }
@@ -347,7 +347,7 @@ public class NightscoutWriteBackSinkEndpointTests
         await EntrySink(tenantB, tenantBConfig, Guid.NewGuid())
             .OnCreatedAsync(new Entry { Id = "2", Sgv = 130, DataSource = "nocturne" });
 
-        _breaker.IsOpen(tenantAId, NightscoutBreakerTraffic.WriteBack).Should().BeTrue();
+        _breaker.IsWriteBackOpen(tenantAId).Should().BeTrue();
         tenantB.RequestCount.Should().Be(1);
     }
 

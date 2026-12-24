@@ -207,15 +207,15 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     /// </summary>
     /// <remarks>
     /// The caller never read the row, so a resend whose device has since become ambiguous, or could not be
-    /// looked up, would otherwise unattribute it (<see cref="V4RepositoryBase{TModel,TEntity}.SettleDeviceLink"/>).
+    /// looked up, would otherwise unattribute it (<see cref="V4RepositoryBase{TModel,TEntity}.SettleDeviceLinks"/>).
     /// </remarks>
     private void WriteSyncUpsert(TEntity existing, TModel model, bool hidden)
     {
         var storedLegacyId = existing.LegacyId;
         var storedCorrelationId = existing.CorrelationId;
-        var storedDeviceLink = DeviceLinkOf(existing);
+        var storedDeviceLinks = DeviceLinks.Of(existing);
         WriteOnto(existing, () => ApplySyncUpsert(existing, model));
-        SettleDeviceLink(existing, storedDeviceLink);
+        SettleDeviceLinks(existing, storedDeviceLinks);
         if (!string.IsNullOrEmpty(storedLegacyId))
             existing.LegacyId = storedLegacyId;
         if (hidden || existing.CorrelationId is null)
@@ -374,7 +374,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
 
     /// <summary>
     /// SyncId-upsert split: intra-batch keep-last per (DataSource, SyncIdentifier), or keep-newest where
-    /// <see cref="NewestDocumentCounts"/>, the kept record taking the device link of another when it has none of its
+    /// <see cref="NewestDocumentCounts"/>, the kept record taking each device link of another when it has none of its
     /// own, then match existing rows in the DB by that key and apply the write to them. Persists the updates inside the
     /// transaction before returning so the base's insert loop (which clears the tracker) doesn't lose them.
     /// A key held by a row the user deleted drops the record from the batch, per
@@ -402,8 +402,11 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
             {
                 // Starts at the last, so that one whose age is not known counts only when it is read last.
                 var kept = g.Aggregate(g.Last(), (kept, next) => IsOlder(kept, next) ? next : kept);
+                var links = DeviceLinks.Of(kept).Or(g.Select(DeviceLinks.Of).Aggregate((earlier, later) => later.Or(earlier)));
+                if (kept is IDeviceLinkedEntity device)
+                    device.DeviceId = links.DeviceId;
                 if (kept is IPatientDeviceLinkedEntity linked)
-                    linked.PatientDeviceId ??= g.Select(DeviceLinkOf).LastOrDefault(link => link is not null);
+                    linked.PatientDeviceId = links.PatientDeviceId;
                 heldByAnother.AddRange(g.Where(e => !string.IsNullOrEmpty(e.LegacyId) && e.LegacyId != kept.LegacyId));
                 return kept;
             })

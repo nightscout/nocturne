@@ -296,10 +296,11 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
         await Repository(tenant).MarkInstanceSuppressedAsync(instance, "dnd:all", CancellationToken.None);
 
     [Theory]
-    [InlineData(Renotification.SnoozeLapse)]
-    [InlineData(Renotification.Release)]
-    [InlineData(Renotification.Repeat)]
-    public async Task A_recorded_re_notification_clears_the_mark_of_a_silenced_opening(Renotification kind)
+    [InlineData(Renotification.SnoozeLapse, AlertRenotifyCauses.SnoozeLapse)]
+    [InlineData(Renotification.Release, AlertRenotifyCauses.Release)]
+    [InlineData(Renotification.Repeat, AlertRenotifyCauses.Interval)]
+    public async Task A_recorded_re_notification_says_why_it_is_sent_and_clears_the_mark_of_a_silenced_opening(
+        Renotification kind, string cause)
     {
         var (tenant, excursion, instance) = await SeedSnoozedAsync();
         await SuppressAsync(tenant, instance);
@@ -307,18 +308,21 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
         (await RenotifyAsync(kind, tenant, excursion, instance, Lapsed.AddMinutes(1)))
             .Should().Be(QuietEnd.EndedHoldingOpening);
 
-        (await InstanceAsync(tenant, instance)).SuppressionReason.Should().BeNull();
+        var sent = await InstanceAsync(tenant, instance);
+        (sent.SuppressionReason, sent.RenotifyCause).Should().Be(((string?)null, cause));
     }
 
     [Theory]
-    [InlineData(Renotification.SnoozeLapse)]
-    [InlineData(Renotification.Release)]
-    public async Task A_quiet_that_ends_without_a_send_keeps_the_mark_of_a_silenced_opening(Renotification kind)
+    [InlineData(Renotification.SnoozeLapse, null)]
+    [InlineData(Renotification.SnoozeLapse, "dnd:lows")]
+    [InlineData(Renotification.Release, null)]
+    [InlineData(Renotification.Release, "dnd:lows")]
+    public async Task A_quiet_that_ends_without_a_send_keeps_the_mark_of_a_silenced_opening(Renotification kind, string? mutedBy)
     {
         var (tenant, excursion, instance) = await SeedSnoozedAsync();
         await SuppressAsync(tenant, instance);
 
-        (await RenotifyAsync(kind, tenant, excursion, instance, renotifyAt: null)).Should().Be(QuietEnd.Ended);
+        (await RenotifyAsync(kind, tenant, excursion, instance, renotifyAt: null, mutedBy)).Should().Be(QuietEnd.Ended);
 
         (await InstanceAsync(tenant, instance)).SuppressionReason.Should().Be("dnd:all");
     }
@@ -334,6 +338,40 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
             .Should().Be(QuietEnd.Ended);
 
         (await InstanceAsync(tenant, instance)).SuppressionReason.Should().Be("dnd:all");
+    }
+
+    [Fact]
+    public async Task An_opening_keeps_the_first_reason_it_was_silenced_for()
+    {
+        var (tenant, _, instance) = await SeedSnoozedAsync();
+        await SuppressAsync(tenant, instance);
+
+        await Repository(tenant).MarkInstanceSuppressedAsync(instance, "dnd:lows", CancellationToken.None);
+
+        (await InstanceAsync(tenant, instance)).SuppressionReason.Should().Be("dnd:all");
+    }
+
+    /// <summary>A send is recorded on the instance returned here, so it is one that is stored.</summary>
+    [Theory]
+    [InlineData(TransactionFault.AfterCommit)]
+    [InlineData(TransactionFault.BeforeCommit)]
+    public async Task A_new_instance_whose_commit_reports_failure_is_stored_once_beside_another_alerts(TransactionFault at)
+    {
+        var (tenant, excursion, _) = await SeedSnoozedAsync();
+        var opening = Guid.CreateVersion7();
+        var rule = await RuleAsync(tenant, excursion);
+        await using (var seed = Context(tenant))
+        {
+            seed.AlertExcursions.Add(new() { Id = opening, TenantId = tenant, AlertRuleId = rule.Id, StartedAt = Lapsed });
+            await seed.SaveChangesAsync();
+        }
+        var (repository, fault) = LosingItsCommit(tenant, at);
+
+        var opened = await repository.EnsureInstanceAsync(opening, Lapsed, whileOpen: true, [], CancellationToken.None);
+
+        fault.Fired.Should().BeTrue();
+        await using var db = Context(tenant);
+        (await db.AlertInstances.SingleAsync(i => i.AlertExcursionId == opening)).Id.Should().Be(opened!.Id);
     }
 
     [Fact]

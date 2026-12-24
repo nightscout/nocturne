@@ -34,7 +34,6 @@ const ALLOWED: Record<string, [reason: string, hits: number]> = {
     "server hook: the placeholder name of a guest session, in code that has no translation context",
     1,
   ],
-  "server/telemetry-redaction.ts": ["a URL path placeholder the redactor matches, never shown", 1],
   "../../node_modules/@nocturne/ui/src/lib/components/ui/input/index.ts": [
     "the classes of the input's title variant, not text",
     1,
