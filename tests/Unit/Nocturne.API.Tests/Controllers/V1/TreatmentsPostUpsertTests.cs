@@ -627,6 +627,20 @@ public class TreatmentsPostUpsertTests : IDisposable
         (await StoredAsync()).Select(t => t.Insulin).Should().BeEquivalentTo([2d, 3d]);
     }
 
+    [Fact]
+    public async Task Post_WithASyncIdentifierAConnectorsRowHolds_LeavesTheConnectorsRow()
+    {
+        var connectors = Synced(2, BothIds);
+        connectors["data_source"] = "tidepool-connector";
+        await PostAsync(connectors);
+
+        await PostAsync(Synced(3));
+
+        _context.ChangeTracker.Clear();
+        (await _context.Boluses.AsNoTracking().Select(b => new { b.LegacyId, b.Insulin }).ToListAsync())
+            .Should().BeEquivalentTo([new { LegacyId = BothIds, Insulin = 2d }, new { LegacyId = "s1", Insulin = 3d }]);
+    }
+
     [Theory]
     [InlineData(Route.Post)]
     [InlineData(Route.Put)]

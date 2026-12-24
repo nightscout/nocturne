@@ -2,7 +2,11 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.V4;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -103,14 +107,18 @@ public class V1SyncIdentifierResendIntegrationTests(ApiIntegrationTestFixture fi
     [InlineData("tandem-connector", Resend.PostInOneBatch)]
     public async Task A_dose_hidden_behind_another_sources_copy_and_resent_counts_once(string source, Resend resend)
     {
-        var pump = Treatment("Correction Bolus", "pump");
-        pump.Remove("syncIdentifier");
-        pump["_id"] = "bbbbbbbbbbbbbbbbbbbbbbbb";
-        pump["data_source"] = source;
-        await SendAsync(HttpMethod.Post, pump);
+        await WithTenantScopeAsync(sp => sp.GetRequiredService<IBolusRepository>().CreateAsync(new Bolus
+        {
+            Timestamp = DateTimeOffset.Parse(At).UtcDateTime,
+            LegacyId = "pump-bolus",
+            DataSource = source,
+            Insulin = 2,
+            BolusType = BolusType.Normal,
+        }, WriteOrigin.Live));
         var copied = Treatment("Correction Bolus", "copied");
+        copied.Remove("notes");
+        var sent = new Dictionary<string, object?>(copied);
         copied["_id"] = "aaaaaaaaaaaaaaaaaaaaaaaa";
-        var sent = Treatment("Correction Bolus", "sent again");
 
         if (resend == Resend.PostInOneBatch)
         {
