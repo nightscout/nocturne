@@ -348,6 +348,7 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
     /// <summary>A long download is read in windows, and nothing reads the days at their borders again.</summary>
     [Theory]
     [InlineData(-10)]
+    [InlineData(2)]
     [InlineData(10)]
     [InlineData(0)]
     public async Task Carbs_at_the_border_of_two_windows_of_one_sync_are_stored_once(int borderMinute)
