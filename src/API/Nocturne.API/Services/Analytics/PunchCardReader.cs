@@ -1,5 +1,7 @@
+using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Analytics;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -37,6 +39,7 @@ public sealed class PunchCardReader(
     ISensorGlucoseRepository sensorGlucoseRepository,
     ICarbIntakeRepository carbIntakeRepository,
     InsulinDeliveryReader insulinDelivery,
+    IStateSpanRepository stateSpans,
     IStatisticsService statisticsService,
     TimeProvider timeProvider)
 {
@@ -48,12 +51,17 @@ public sealed class PunchCardReader(
     /// False for a caller that may not read therapy settings: the basal schedule is not read, and the card's basal is
     /// then not exact (<see cref="PunchCardResponse.IsBasalEstimated"/>).
     /// </param>
+    /// <param name="excludedDays">
+    /// Whether to look for the days whose readings are all left out (<see cref="PunchCardDay.HasOnlyExcludedReadings"/>);
+    /// false for a caller that may not read glucose, whom an exclusion is not shown to.
+    /// </param>
     /// <param name="startDate">First local day of the card.</param>
     /// <param name="endDate">Last local day of the card, inclusive.</param>
     /// <param name="timeZone">The tenant zone that bounds each day.</param>
     /// <param name="ct">Cancels the reads.</param>
     public async Task<PunchCardRead> ReadAsync(
-        DateOnly startDate, DateOnly endDate, TimeZoneInfo timeZone, bool treatments, bool schedule, CancellationToken ct)
+        DateOnly startDate, DateOnly endDate, TimeZoneInfo timeZone, bool treatments, bool schedule, bool excludedDays,
+        CancellationToken ct)
     {
         var (startUtc, endUtc) = StatisticsService.PunchCardRange(startDate, endDate, timeZone);
 
@@ -99,6 +107,33 @@ public sealed class PunchCardReader(
             }
         }
 
+        if (excludedDays)
+            await MarkExcludedDaysAsync(card, ct);
+
         return new PunchCardRead(card, glucose, insulin, carbs, basal.ScheduleRead);
+    }
+
+    private async Task MarkExcludedDaysAsync(PunchCardResponse card, CancellationToken ct)
+    {
+        var empty = card.Months.SelectMany(m => m.Days).Where(d => d.TotalReadings == 0).ToList();
+        if (empty.Count == 0)
+            return;
+
+        var spans = await stateSpans.GetDataExclusionsAsync(
+            empty.Min(d => d.Timestamp).ToUtcDateTime(), empty.Max(d => d.EndTimestamp).ToUtcDateTime(), ct);
+        var excluded = IntervalSet.Of(spans.Select(s => new MillsInterval(s.StartMills, s.EndMills ?? long.MaxValue)));
+        var candidates = empty.Where(d => excluded.Overlaps(d.Timestamp, d.EndTimestamp)).ToList();
+        if (candidates.Count == 0)
+            return;
+
+        var readings = await sensorGlucoseRepository.GetTrustedTimesAsync(
+            candidates.Min(d => d.Timestamp).ToUtcDateTime(), (candidates.Max(d => d.EndTimestamp) - 1).ToUtcDateTime(), ct);
+        var times = readings.Select(r => r.ToMills()).Order().ToList();
+        foreach (var day in candidates)
+        {
+            var at = times.BinarySearch(day.Timestamp);
+            var next = at < 0 ? ~at : at;
+            day.HasOnlyExcludedReadings = next < times.Count && times[next] < day.EndTimestamp;
+        }
     }
 }

@@ -1,7 +1,6 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Nocturne.Core.Contracts.Devices;
 using Nocturne.Services.Demo.Configuration;
 using Nocturne.Services.Demo.Services;
 using Xunit;
@@ -10,13 +9,12 @@ namespace Nocturne.API.Tests.Services.Seeding;
 
 public class DemoPhysiologyTests
 {
-    private static readonly OrefProfile Profile = new()
+    private static readonly DemoPhysiologyProfile Profile = new()
     {
         Dia = 5,
         CurrentBasal = 1,
         Sens = 40,
         CarbRatio = 10,
-        Curve = "rapid-acting",
         Peak = 75,
     };
 
@@ -61,6 +59,20 @@ public class DemoPhysiologyTests
             .Sum(i => simulator.CalculateCarbAbsorptionRate(Start.AddMinutes(5 * i)));
 
         rise.Should().BeApproximately(50 * 4.0, 10);
+    }
+
+    [Fact]
+    public void Simulator_CarbsCarryOverToTheNextDay_AndThoseAlreadyAbsorbedCountAsNone()
+    {
+        var evening = new OrefPhysiologySimulator(NullLogger<OrefPhysiologySimulator>.Instance, Profile);
+        var eaten = Start.AddHours(11);
+        evening.AddCarbs(eaten, 60, 3);
+        var night = new OrefPhysiologySimulator(NullLogger<OrefPhysiologySimulator>.Instance, Profile);
+
+        night.CarryOverFrom(evening);
+
+        night.CalculateCob(eaten.AddHours(2)).Should().BeApproximately(20, 1e-9);
+        night.CalculateCob(eaten.AddHours(4)).Should().Be(0);
     }
 
     /// <summary>

@@ -16,6 +16,7 @@
   import HeatmapLegend from "#lib/components/reports/year-overview/HeatmapLegend.svelte";
   import YearHeatmap from "#lib/components/reports/year-overview/YearHeatmap.svelte";
   import VisibleChart from "#lib/components/reports/year-overview/VisibleChart.svelte";
+  import ExcludedTimeNotice from "#lib/components/reports/ExcludedTimeNotice.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import type {
     DailySummaryDay,
@@ -42,6 +43,7 @@
   import { fade } from "svelte/transition";
   import { YearLoader } from "#lib/components/reports/year-overview/year-loader.js";
   import { toggled } from "#lib/utils/collections.js";
+  import { reportToday, reportYear } from "#lib/reports/report-day.js";
   import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import {
     getReportPrintContext,
@@ -363,6 +365,8 @@
   const unitLabel = $derived(getUnitLabel(units));
   const sortedYears = $derived([...availableYears].sort((a, b) => b - a));
 
+  let excludedTime = $state<ExcludedTimeNotice>();
+
   setReportPrintMeta(() => {
     if (sortedYears.length === 0) return {};
     const first = sortedYears.at(-1);
@@ -451,6 +455,8 @@
       throw new Error("Year overview filters changed");
     }
     await tick();
+    // The note reads the years only once this has read which years there are.
+    await excludedTime?.settle();
   });
 
   function clearAndReload() {
@@ -577,7 +583,7 @@
 
   onMount(() => {
     // Nearly always the newest year with data, so it need not wait for the list of years.
-    void loadYearData(new Date().getFullYear());
+    void loadYearData(Number(reportToday().slice(0, 4)));
     void (async () => {
       await loadMetadata();
       if (disposed) return;
@@ -655,6 +661,12 @@
         {showAllDataTypes}
       />
     </div>
+
+    <ExcludedTimeNotice
+      bind:this={excludedTime}
+      periods={sortedYears.map(reportYear)}
+      class="mb-4"
+    />
 
     <!-- Color Legend -->
     <HeatmapLegend

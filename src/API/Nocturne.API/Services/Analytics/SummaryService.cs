@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Services.Profiles;
+using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Analytics;
@@ -22,13 +23,14 @@ namespace Nocturne.API.Services.Analytics;
 /// computation to <see cref="IPropertiesService"/>.
 /// </summary>
 /// <seealso cref="ISummaryService"/>
-public class SummaryService : ISummaryService
+internal sealed class SummaryService : ISummaryService
 {
     private readonly IDDataService _ddataService;
     private readonly IPropertiesService _propertiesService;
     private readonly IIobCobReader _iobCobReader;
     private readonly IActiveProfileResolver _activeProfileResolver;
     private readonly ITherapySettingsRepository _therapySettingsRepository;
+    private readonly ProfileVersionCache _versions;
     private readonly IProfileProjectionService _profileProjection;
     private readonly TimeProvider _time;
     private readonly ILogger<SummaryService> _logger;
@@ -55,6 +57,7 @@ public class SummaryService : ISummaryService
         IIobCobReader iobCobReader,
         IActiveProfileResolver activeProfileResolver,
         ITherapySettingsRepository therapySettingsRepository,
+        ProfileVersionCache versions,
         IProfileProjectionService profileProjection,
         TimeProvider timeProvider,
         ILogger<SummaryService> logger
@@ -66,6 +69,7 @@ public class SummaryService : ISummaryService
         _iobCobReader = iobCobReader;
         _activeProfileResolver = activeProfileResolver;
         _therapySettingsRepository = therapySettingsRepository;
+        _versions = versions;
         _profileProjection = profileProjection;
         _logger = logger;
     }
@@ -96,7 +100,7 @@ public class SummaryService : ISummaryService
             currentTime,
             cancellationToken
         );
-        var profile = await ResolveActiveProfileAsync(profileName, cancellationToken);
+        var profile = await ResolveActiveProfileAsync(profileName, currentTime, cancellationToken);
         var treatments = ProcessTreatments(ddata.Treatments, profile, hours);
         var state = await ConstructStateAsync(
             ddata,
@@ -166,7 +170,7 @@ public class SummaryService : ISummaryService
                             Math.Round(treatment.TargetTop ?? 0, MidpointRounding.AwayFromZero),
                         TargetBottom = (int)
                             Math.Round(treatment.TargetBottom ?? 0, MidpointRounding.AwayFromZero),
-                        Duration = (int)((treatment.Duration ?? 0) * 60),
+                        Duration = (int)(treatment.LengthInMilliseconds / 1000),
                         Mills = treatment.Mills,
                     }
                 );
@@ -198,6 +202,7 @@ public class SummaryService : ISummaryService
         }
 
         result.Treatments = result.Treatments.OrderBy(t => t.Mills).ToList();
+        result.Targets = result.Targets.OrderBy(t => t.Mills).ToList();
 
         result.TempBasals = ProcessTempBasals(profileData, tempBasals, dataCap);
         return result;
@@ -502,19 +507,19 @@ public class SummaryService : ISummaryService
     }
 
     /// <summary>
-    /// The store entry read now (<see cref="IActiveProfileResolver.GetProfileNameAsync"/>), or the
+    /// The version in force now of the store entry read (<see cref="IActiveProfileResolver.GetProfileNameAsync"/>), or the
     /// <see cref="Nocturne.Core.Models.V4.TherapySettings.IsDefault"/> row's when that store has no entry.
     /// Entries are assembled from their rows, not read out of the newest projected documents, which
     /// Profile Switch snapshots can crowd out.
     /// </summary>
     private async Task<ProfileData?> ResolveActiveProfileAsync(
         string profileName,
+        long currentTime,
         CancellationToken cancellationToken
     )
     {
-        var row = (
-            await _therapySettingsRepository.GetByProfileNameAsync(profileName, cancellationToken)
-        ).FirstOrDefault();
+        var row = await _versions.GetActiveAtAsync(
+            _therapySettingsRepository, profileName, currentTime.ToUtcDateTime(), cancellationToken);
         if (await EntryOfAsync(row, cancellationToken) is { } entry)
             return entry;
 

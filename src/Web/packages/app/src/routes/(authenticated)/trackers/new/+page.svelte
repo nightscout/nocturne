@@ -3,7 +3,7 @@
   import { expoOut } from "svelte/easing";
   import { prefersReducedMotion } from "svelte/motion";
   import { fly } from "svelte/transition";
-  import { beforeNavigate, goto } from "$app/navigation";
+  import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { createDefinition, getTemplates } from "#lib/api/generated/trackers.generated.remote.js";
@@ -27,6 +27,7 @@
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import X from "@lucide/svelte/icons/x";
+  import UnsavedGuard from "#lib/components/shared/UnsavedGuard.svelte";
 
   const TYPE = 0;
   const SETTINGS = 1;
@@ -140,15 +141,6 @@
       });
     });
   }
-
-  beforeNavigate((navigation) => {
-    // A move between steps keeps the page; only a move off it loses the tracker.
-    if (!draft || created || navigation.shallow) return;
-    // A reload or a closed tab cannot show a prompt of ours; cancelling shows the browser's.
-    if (navigation.willUnload || !confirm("Leave without creating this tracker?")) {
-      navigation.cancel();
-    }
-  });
 
   function heading(index: number): string {
     switch (index) {
@@ -286,3 +278,5 @@
     {/if}
   </form>
 </div>
+
+<UnsavedGuard dirty={!!draft && !created} />

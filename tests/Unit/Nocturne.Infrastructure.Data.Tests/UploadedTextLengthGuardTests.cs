@@ -1,0 +1,150 @@
+using Microsoft.EntityFrameworkCore.Metadata;
+using Nocturne.Infrastructure.Data.Entities.V4;
+
+namespace Nocturne.Infrastructure.Data.Tests;
+
+/// <summary>
+/// Every text column of limited length that an upload writes says what happens to a longer text: it is cut on
+/// save (<see cref="FitToColumnAttribute"/>), or it is in one of the lists here with the reason. Without either, one
+/// long text refuses every record of its upload.
+/// </summary>
+/// <remarks>
+/// The tables are those of <see cref="V4RecordTables"/> and <see cref="OtherUploadTables"/>. A new upload table
+/// outside both is not seen, and neither is whether a reason is true. Three tables are left out because no legacy
+/// upload writes them: <c>patient_devices</c>, <c>device_clock_observations</c> and <c>timezone_timeline</c>. A
+/// connector can store a text of its service there unchecked, so a longer one fails that write. The V4 bodies are
+/// guarded by <c>ValidatorColumnCapTests</c>.
+/// </remarks>
+[Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
+public class UploadedTextLengthGuardTests
+{
+    private static readonly Type[] OtherUploadTables =
+    [
+        typeof(DeviceStatusExtrasEntity), typeof(DeviceEntity), typeof(FoodEntity), typeof(TreatmentFoodEntity),
+        typeof(SettingsEntity), typeof(ConnectorFoodEntryEntity), typeof(SystemEventEntity), typeof(SleepSessionEntity),
+    ];
+
+    /// <summary>Refused with the whole upload today, second pull request. That one empties this list.</summary>
+    private static readonly string[] RefusedWithTheWholeUpload =
+    [
+        .. Column("legacy_id",
+            "sensor_glucose", "meter_glucose", "calibrations", "boluses", "carb_intakes", "bolus_calculations",
+            "device_events", "bg_checks", "notes", "aps_snapshots", "pump_snapshots", "uploader_snapshots",
+            "sensor_state_reports", "temp_basals", "basal_injections", "site_placements", "profile_activations",
+            "therapy_settings", "basal_schedules", "carb_ratio_schedules", "sensitivity_schedules",
+            "target_range_schedules"),
+        .. Column("data_source",
+            "sensor_glucose", "meter_glucose", "calibrations", "boluses", "carb_intakes", "bolus_calculations",
+            "device_events", "bg_checks", "notes", "aps_snapshots", "pump_snapshots", "uploader_snapshots",
+            "sensor_state_reports", "temp_basals", "basal_injections", "site_placements", "profile_activations",
+            "therapy_settings", "basal_schedules", "carb_ratio_schedules", "sensitivity_schedules",
+            "target_range_schedules", "heart_rates", "step_counts", "fluid_intakes", "body_weights", "sleep_sessions"),
+        .. Column("sync_identifier",
+            "sensor_glucose", "boluses", "carb_intakes", "device_events", "bg_checks", "notes", "aps_snapshots",
+            "pump_snapshots", "uploader_snapshots", "temp_basals", "basal_injections", "profile_activations",
+            "heart_rates", "step_counts", "fluid_intakes", "body_weights"),
+        .. Column("original_id", "state_spans", "sleep_sessions"),
+        .. Column("profile_name",
+            "therapy_settings", "basal_schedules", "carb_ratio_schedules", "sensitivity_schedules",
+            "target_range_schedules"),
+        "therapy_settings.timezone", "therapy_settings.units", "therapy_settings.start_date",
+        "profile_activations.base_profile_name",
+        "foods.external_id",
+        "connector_food_entries.external_entry_id", "connector_food_entries.external_food_id",
+        "system_events.original_id",
+        "settings.key", "settings.created_at",
+    ];
+
+    private const string ParsedValue = "the name of a value the upload is parsed to";
+    private const string ObjectId = "only a 24-character ObjectId is stored in it";
+    private const string ConnectorConstant = "a constant of the connector";
+    private const string SleepLabel = "written by a health import or a V4 body, not by a legacy upload";
+
+    /// <summary>Columns no text of an upload reaches at a length of its sender's choice, each with the reason.</summary>
+    private static readonly Dictionary<string, string> NotTooLong = new()
+    {
+        ["devices.type"] = "DeviceService resolves a longer type to no device",
+        ["devices.serial"] = "DeviceService resolves a longer serial to no device",
+        ["devices.category"] = ParsedValue,
+        ["state_spans.state"] = "the setter of StateSpan cuts it",
+        ["state_spans.source"] = "the setter of StateSpan cuts it",
+        ["state_spans.category"] = ParsedValue,
+        ["sensor_glucose.direction"] = ParsedValue,
+        ["sensor_glucose.quality"] = ParsedValue,
+        ["sensor_glucose.glucose_processing"] = ParsedValue,
+        ["sensor_glucose.outside_sensor_range"] = ParsedValue,
+        ["boluses.bolus_type"] = ParsedValue,
+        ["boluses.bolus_kind"] = ParsedValue,
+        ["boluses.pump_record_id"] = "a number, or the sequence numbers a pump gives one bolus",
+        ["bolus_calculations.calculation_type"] = ParsedValue,
+        ["device_events.event_type"] = ParsedValue,
+        ["aps_snapshots.aps_system"] = ParsedValue,
+        ["sensor_state_reports.state"] = ParsedValue,
+        ["sensor_state_reports.reported_field"] = "the name of the field the state was read from",
+        ["temp_basals.origin"] = ParsedValue,
+        ["temp_basals.origin_evidence"] = ParsedValue,
+        ["temp_basals.pump_record_id"] = "a number",
+        ["basal_injections.notes"] = "written by a V4 body or a connector's own text, not by a legacy upload",
+        ["site_placements.kind"] = ParsedValue,
+        ["site_placements.body_site"] = ParsedValue,
+        ["site_placements.orientation"] = ParsedValue,
+        ["profile_activations.phase"] = ParsedValue,
+        ["profile_activations.origin"] = ParsedValue,
+        ["profile_activations.ended_by"] = "the name of the person who ended it, from subjects.name, which holds one character less",
+        ["heart_rates.original_id"] = ObjectId,
+        ["step_counts.original_id"] = ObjectId,
+        ["fluid_intakes.original_id"] = ObjectId,
+        ["body_weights.original_id"] = ObjectId,
+        ["foods.original_id"] = ObjectId,
+        ["settings.original_id"] = ObjectId,
+        ["body_weights.created_at"] = "a time a connector formats, or a V4 body",
+        ["foods.external_source"] = ConnectorConstant,
+        ["connector_food_entries.connector_source"] = ConnectorConstant,
+        ["system_events.event_type"] = ParsedValue,
+        ["system_events.category"] = ParsedValue,
+        ["system_events.code"] = "a code of the connector's service, or a V4 body",
+        ["system_events.source"] = ConnectorConstant,
+        ["sleep_sessions.timezone"] = SleepLabel,
+        ["sleep_sessions.source_device"] = SleepLabel,
+        ["sleep_sessions.source_app"] = SleepLabel,
+        ["sleep_sessions.type"] = ParsedValue,
+        ["sleep_sessions.detection_method"] = ParsedValue,
+        ["sleep_sessions.source"] = ParsedValue,
+    };
+
+    private static readonly IModel Model =
+        new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>().UseNpgsql("Host=unused").Options).Model;
+
+    private static IEnumerable<string> Column(string column, params string[] tables) =>
+        tables.Select(table => $"{table}.{column}");
+
+    /// <summary>The text columns of limited length of the upload tables that a save does not cut.</summary>
+    private static HashSet<string> UncutColumns() =>
+        [.. V4RecordTables.All.Select(t => t.Entity).Concat(OtherUploadTables).Distinct()
+            .Select(entity => Model.FindEntityType(entity)!)
+            .SelectMany(entity => entity.GetProperties()
+                .Where(p => p.ClrType == typeof(string) && p.GetMaxLength() is not null
+                    && p.PropertyInfo?.IsDefined(typeof(FitToColumnAttribute), inherit: true) != true)
+                .Select(p => $"{entity.GetTableName()}.{p.GetColumnName()}"))];
+
+    [Fact]
+    public void EveryLimitedTextColumnAnUploadWritesIsCutOrListedWithAReason()
+    {
+        UncutColumns().Except(RefusedWithTheWholeUpload).Except(NotTooLong.Keys).Should().BeEmpty(
+            "a longer text in one of these refuses every record of its upload: cut it with [FitToColumn] when it is only read, or check it before the write");
+    }
+
+    [Fact]
+    public void EveryListedColumnIsStillAnUncutColumnOfAnUploadTable()
+    {
+        RefusedWithTheWholeUpload.Concat(NotTooLong.Keys).Except(UncutColumns()).Should().BeEmpty(
+            "a column that is cut now, or is gone, leaves the list");
+    }
+
+    [Fact]
+    public void NoColumnIsInBothLists()
+    {
+        RefusedWithTheWholeUpload.Intersect(NotTooLong.Keys).Should().BeEmpty();
+    }
+}

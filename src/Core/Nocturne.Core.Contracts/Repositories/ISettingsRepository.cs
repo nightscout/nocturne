@@ -12,29 +12,8 @@ public interface ISettingsRepository
     /// <returns>Collection of all settings entries</returns>
     Task<IEnumerable<Settings>> GetSettingsAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// Get settings entries with advanced filtering options
-    /// </summary>
-    /// <param name="count">Maximum number of settings entries to return</param>
-    /// <param name="skip">Number of settings entries to skip</param>
-    /// <param name="reverseResults">Whether to reverse the order of results</param>
-    /// <returns>Collection of settings entries matching the filter</returns>
-    Task<IEnumerable<Settings>> GetSettingsWithAdvancedFilterAsync(
-        int count = 10,
-        int skip = 0,
-        string? findQuery = null,
-        bool reverseResults = false,
-        CancellationToken cancellationToken = default
-    );
-
     /// <returns>The settings entry if found, null otherwise</returns>
     Task<Settings?> GetSettingsByIdAsync(string id, CancellationToken cancellationToken = default);
-
-    /// <returns>The settings entry if found, null otherwise</returns>
-    Task<Settings?> GetSettingsByKeyAsync(
-        string key,
-        CancellationToken cancellationToken = default
-    );
 
     /// <summary>
     /// Create multiple settings entries

@@ -47,7 +47,7 @@ public class EngineAlarmRelayTests
     {
         var alarm = EngineAlarmRelay.Map(Payload(AlertRuleSeverity.Critical), useMmol: false, At);
 
-        alarm!.EventName.Should().Be(EngineAlarmEvents.UrgentAlarm);
+        alarm!.Event.Should().Be(HubEvent.EngineUrgentAlarm);
         alarm.Notify.Level.Should().Be(2);
         alarm.Notify.Group.Should().Be("0192a3b4-0000-7000-8000-000000000001");
         alarm.Notify.Plugin.Should().Be("signal_loss");
@@ -58,12 +58,30 @@ public class EngineAlarmRelayTests
         alarm.Notify.Clear.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(RuleScopeClass.Low, "low")]
+    [InlineData(RuleScopeClass.High, "high")]
+    [InlineData(RuleScopeClass.Composite, "threshold")]
+    [InlineData(RuleScopeClass.Undirected, "threshold")]
+    public async Task An_alarm_with_one_glucose_direction_is_named_by_it(RuleScopeClass scope, string eventName)
+    {
+        var raised = EngineAlarmRelay.Map(
+            Payload(AlertRuleSeverity.Critical) with { AlertType = AlertConditionType.Threshold, ScopeClass = scope },
+            useMmol: false, At)!;
+        await _tenant.SeedAsync(scopeClass: scope);
+        var replayed = await _tenant.Relay().HighestAlarmingAsync(CancellationToken.None);
+
+        raised.Notify.EventName.Should().Be(eventName);
+        raised.Notify.Plugin.Should().Be("threshold");
+        replayed!.Notify.EventName.Should().Be(eventName);
+    }
+
     [Fact]
     public void A_warning_rule_raises_an_alarm()
     {
         var alarm = EngineAlarmRelay.Map(Payload(AlertRuleSeverity.Warning), useMmol: false, At);
 
-        alarm!.EventName.Should().Be(EngineAlarmEvents.Alarm);
+        alarm!.Event.Should().Be(HubEvent.EngineAlarm);
         alarm.Notify.Level.Should().Be(1);
     }
 
@@ -111,6 +129,17 @@ public class EngineAlarmRelayTests
     public async Task Raising_an_info_rule_sends_nothing()
     {
         await _tenant.Relay().RaiseAsync(Payload(AlertRuleSeverity.Info), CancellationToken.None);
+
+        _tenant.Sent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Raising_a_notice_about_a_rule_sends_nothing_however_severe_the_rule()
+    {
+        var notices = Enum.GetValues<AlertPayloadKind>().Where(k => k != AlertPayloadKind.Excursion);
+
+        foreach (var kind in notices)
+            await _tenant.Relay().RaiseAsync(Payload(AlertRuleSeverity.Critical, mgdl: null) with { Kind = kind }, CancellationToken.None);
 
         _tenant.Sent.Should().BeEmpty();
     }
@@ -199,6 +228,7 @@ public class EngineAlarmRelayTests
     [Fact]
     public async Task A_change_to_an_excursion_that_raised_no_alarm_sends_no_all_clear()
     {
+        await _tenant.SeedAsync(AlertRuleSeverity.Critical, "Ended earlier", resolved: true);
         var info = await _tenant.SeedAsync(AlertRuleSeverity.Info, "Note");
         var test = await _tenant.SeedAsync(AlertRuleSeverity.Critical, isTest: true);
         await _tenant.ResolveAsync(info.ExcursionId);
@@ -221,7 +251,7 @@ public class EngineAlarmRelayTests
 
         var alarm = await _tenant.Relay().HighestAlarmingAsync(CancellationToken.None);
 
-        alarm!.EventName.Should().Be(EngineAlarmEvents.UrgentAlarm);
+        alarm!.Event.Should().Be(HubEvent.EngineUrgentAlarm);
         alarm.Notify.Group.Should().Be(newest.ExcursionId.ToString());
         alarm.Notify.Title.Should().Be("Urgent low");
         alarm.Notify.Message.Should().Be("BG Now: 50 mg/dL");
@@ -236,7 +266,7 @@ public class EngineAlarmRelayTests
 
         var alarm = await _tenant.Relay().HighestAlarmingAsync(CancellationToken.None);
 
-        alarm!.EventName.Should().Be(EngineAlarmEvents.UrgentAlarm);
+        alarm!.Event.Should().Be(HubEvent.EngineUrgentAlarm);
         alarm.Notify.Group.Should().Be(unreadable.ExcursionId.ToString(), "both read as critical, so the newer one leads");
     }
 
@@ -409,7 +439,7 @@ public class EngineAlarmRelayTests
         var closing = await _tenant.SeedAsync(AlertRuleSeverity.Warning, "High");
         await _tenant.ResolveAsync(closing.ExcursionId);
         _tenant.Broadcast
-            .Setup(b => b.BroadcastEngineAlarmAsync(EngineAlarmEvents.ClearAlarm, It.IsAny<NotificationBase>()))
+            .Setup(b => b.BroadcastEngineAlarmAsync(HubEvent.EngineClearAlarm, It.IsAny<NotificationBase>()))
             .ThrowsAsync(defect);
 
         var clear = () => _tenant.Relay().ClearIfQuietAsync([closing.ExcursionId], CancellationToken.None);
@@ -564,5 +594,24 @@ public class EngineAlarmRelayTests
 
         (await DisplayedAsync(muter))!.SilenceExpiresMills.Should().BeNull();
         (await DisplayedAsync())!.SilenceExpiresMills.Should().Be(new DateTimeOffset(until).ToUnixTimeMilliseconds());
+    }
+
+    [Theory]
+    [InlineData(SensorRangeSide.Above, 401, true, "BG Now: HIGH")]
+    [InlineData(SensorRangeSide.Below, 39, false, "BG Now: LOW")]
+    public void A_reading_past_the_sensors_range_is_said_as_the_word_without_a_unit(
+        SensorRangeSide side, int mgdl, bool useMmol, string message)
+    {
+        EngineAlarmRelay.Map(Payload(AlertRuleSeverity.Critical, mgdl) with { OutsideSensorRange = side }, useMmol, At)!
+            .Notify.Message.Should().Be(message);
+    }
+
+    [Fact]
+    public async Task A_new_subscriber_hears_the_word_for_such_a_reading()
+    {
+        await _tenant.SeedAsync(AlertRuleSeverity.Critical);
+        _tenant.LatestReading(mgdl: 401, outside: SensorRangeSide.Above);
+
+        (await _tenant.Relay().HighestAlarmingAsync(CancellationToken.None))!.Notify.Message.Should().Be("BG Now: HIGH");
     }
 }

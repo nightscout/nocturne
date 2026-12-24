@@ -37,6 +37,10 @@ describe("connector sync reasons", () => {
     }
   );
 
+  it("names both settings that select a server", () => {
+    expect(syncReasonText(ConnectorSyncReason.SignInWrongServer)).toContain("Server or Region");
+  });
+
   it("names the API secret or token, not a password, for a refused secret", () => {
     const text = syncReasonText(ConnectorSyncReason.SignInSecretRefused);
     expect(text).toContain("API secret or token");
@@ -46,6 +50,10 @@ describe("connector sync reasons", () => {
   it.each([
     [ConnectorSyncReason.EversenseFollowsNobody, "does not follow anyone in Eversense NOW"],
     [ConnectorSyncReason.EversenseFollowsSeveral, "set Patient username"],
+    [
+      ConnectorSyncReason.GlookoOtherPatient,
+      "Use the Glooko account of the person whose data you want",
+    ],
     [ConnectorSyncReason.TwiistFollowsNobody, "Nobody shares Twiist data"],
     [ConnectorSyncReason.TwiistFollowsSeveral, "from more than one person"],
   ])("names the follow problem for %s", (reason, words) => {

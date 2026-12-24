@@ -2000,8 +2000,11 @@ describe('SocketIOServer v3 /storage namespace', () => {
     expect(socket.join).toHaveBeenCalledWith('storage:rhys:entries');
   });
 
-  it('disconnects on auth failure so subscribe is not a credential-guessing oracle', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 401 }));
+  it.each([
+    ['does not know the token', 401, 'Missing or bad accessToken'],
+    ['refuses the token every collection', 403, 'Unauthorized to receive any collection'],
+  ])('disconnects when the API %s, so subscribe is not a credential-guessing oracle', async (_case, status, message) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status }));
     const server = makeStorageServer();
     const socket = storageSocket('rhys');
     const ack = vi.fn();
@@ -2012,7 +2015,7 @@ describe('SocketIOServer v3 /storage namespace', () => {
       ack,
     );
 
-    expect(ack).toHaveBeenCalledWith({ success: false, message: 'Unauthorized to receive any collection' });
+    expect(ack).toHaveBeenCalledWith({ success: false, message });
     expect(socket.join).not.toHaveBeenCalled();
     expect(socket.disconnect).toHaveBeenCalledWith(true);
     expect(socket.data.tenantSlug).toBeUndefined();
@@ -2044,6 +2047,51 @@ describe('SocketIOServer v3 /storage namespace', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(ack).toHaveBeenCalledWith({ success: false, message: 'no resolvable tenant' });
     expect(socket.disconnect).toHaveBeenCalledWith(true);
+  });
+
+  it.each([[[]], [['bogus']], [[7]]])('refuses a subscribe for the collections %j', async (collections) => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+    vi.stubGlobal('fetch', fetchMock);
+    const server = makeStorageServer();
+    const socket = storageSocket('rhys');
+    const ack = vi.fn();
+
+    await server.handleStorageSubscribe(socket as never, { accessToken: 'tok', collections }, ack);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(ack).toHaveBeenCalledWith({ success: false, message: 'Unauthorized to receive any collection' });
+    expect(socket.disconnect).toHaveBeenCalledWith(true);
+  });
+
+  it('adds the collections of a later subscribe to those of the first', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200 }));
+    const server = makeStorageServer();
+    const socket = { ...storageSocket('rhys'), leave: vi.fn() };
+    const ack = vi.fn();
+
+    await server.handleStorageSubscribe(socket as never, { accessToken: 'tok', collections: ['food'] }, ack);
+    await server.handleStorageSubscribe(socket as never, { accessToken: 'tok', collections: ['entries'] }, ack);
+
+    expect(ack.mock.calls).toEqual([
+      [{ success: true, collections: ['food'] }],
+      [{ success: true, collections: ['entries'] }],
+    ]);
+    expect(socket.join.mock.calls.map(([room]) => room)).toEqual(['storage:rhys:food', 'storage:rhys:entries']);
+    expect(socket.leave).not.toHaveBeenCalled();
+    expect(socket.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('keeps a socket that subscribes to a collection under its other spelling in one room', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200 }));
+    const server = makeStorageServer();
+    const socket = { ...storageSocket('rhys'), leave: vi.fn() };
+
+    await server.handleStorageSubscribe(socket as never, { accessToken: 'tok', collections: ['food'] });
+    await server.handleStorageSubscribe(socket as never, { accessToken: 'tok', collections: ['foods'] });
+
+    expect(socket.join).toHaveBeenLastCalledWith('storage:rhys:foods');
+    expect(socket.leave.mock.calls).toEqual([['storage:rhys:food']]);
+    expect([...(socket.data.readmission as { collections: Map<string, unknown> }).collections.keys()]).toEqual(['foods']);
   });
 
   it('probes each collection against its own v3 endpoint, not a single blanket probe', async () => {
@@ -2540,6 +2588,7 @@ describe('SocketIOServer v3 /alarm namespace', () => {
       id: 'alarm-1',
       data: { pendingTenantSlug } as Record<string, unknown>,
       join: vi.fn(),
+      leave: vi.fn(),
       disconnect: vi.fn(),
     };
   }
@@ -2559,6 +2608,19 @@ describe('SocketIOServer v3 /alarm namespace', () => {
     expect(ack).toHaveBeenCalledWith({ success: true, message: 'Subscribed for alarms' });
     expect(socket.join).toHaveBeenCalledWith('alarm:rhys');
     expect(socket.data.tenantSlug).toBe('rhys');
+  });
+
+  it.each([
+    ['reads treatments', { categories: ['entries', 'treatments'], historyClamped: false }, true],
+    ['reads no treatments', { categories: ['entries'], historyClamped: false }, false],
+    ['reads only the last day', { categories: ['treatments'], historyClamped: true }, false],
+  ])('sends a subscriber that %s the announcements written as treatments: %o', async (_case, body, hears) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(admission({ tenantRelay: true, ...body })));
+    const socket = alarmSocket('rhys');
+
+    await makeAlarmServer().handleAlarmSubscribe(socket as never, { accessToken: 'tok' });
+
+    expect(socket.join.mock.calls.some(([room]) => room === 'alarm:rhys:treatments')).toBe(hears);
   });
 
   it('sends a socket that subscribes after an alarm was raised the alarm still sounding', async () => {
@@ -2664,14 +2726,87 @@ describe('SocketIOServer v3 /alarm namespace', () => {
     expect(socket.disconnect).toHaveBeenCalledWith(true);
   });
 
-  it('disconnects when no accessToken is supplied', async () => {
+  const refusedProbe = { ok: false, status: 401 };
+
+  /** The credential each admission probe carried. */
+  function probedWith(fetchMock: ReturnType<typeof vi.fn>) {
+    return fetchMock.mock.calls.map(([url, init]) => ({
+      secret: init.headers['api-secret'],
+      bearer: init.headers['Authorization'],
+      token: new URL(String(url)).searchParams.get('token') ?? undefined,
+    }));
+  }
+
+  it.each([
+    ['API secret', { secret: 'sha1' }, [{ secret: 'sha1' }]],
+    ['JWT', { jwtToken: 'jwt' }, [{ bearer: 'Bearer jwt' }]],
+    ['JWT beside the text null as its secret', { secret: 'null', jwtToken: 'jwt' }, [{ bearer: 'Bearer jwt' }]],
+  ])('subscribes a web client with its %s and says what it may do', async (_case, payload, probes) => {
+    const fetchMock = vi.fn().mockResolvedValue(admission({ tenantRelay: true, mayAck: true }));
+    vi.stubGlobal('fetch', fetchMock);
+    const server = makeAlarmServer();
+    const socket = alarmSocket('rhys');
+    const ack = vi.fn();
+
+    await server.handleAlarmSubscribe(socket as never, payload, ack);
+
+    expect(ack).toHaveBeenCalledWith({ success: true, message: 'Subscribed for alarms', read: true, ack: true });
+    expect(socket.join).toHaveBeenCalledWith('alarm:rhys');
+    expect(probedWith(fetchMock)).toEqual(probes.map((probe) => ({ secret: undefined, bearer: undefined, token: undefined, ...probe })));
+  });
+
+  it('says that a web client may not silence alarms when its admission does not let it', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(admission({ tenantRelay: true })));
+    const ack = vi.fn();
+
+    await makeAlarmServer().handleAlarmSubscribe(alarmSocket('rhys') as never, { secret: 'sha1' }, ack);
+
+    expect(ack).toHaveBeenCalledWith({ success: true, message: 'Subscribed for alarms', read: true, ack: false });
+  });
+
+  it('tries a refused secret, then the JWT, then the secret as an access token', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(refusedProbe);
+    vi.stubGlobal('fetch', fetchMock);
+    const socket = alarmSocket('rhys');
+    const ack = vi.fn();
+
+    await makeAlarmServer().handleAlarmSubscribe(socket as never, { secret: 's', jwtToken: 'j' }, ack);
+
+    expect(probedWith(fetchMock)).toEqual([
+      { secret: 's', bearer: undefined, token: undefined },
+      { secret: undefined, bearer: 'Bearer j', token: undefined },
+      { secret: undefined, bearer: undefined, token: 's' },
+    ]);
+    expect(ack).toHaveBeenCalledWith({ success: false, message: 'Missing or bad accessToken' });
+    expect(socket.disconnect).toHaveBeenCalledWith(true);
+  });
+
+  it('subscribes a socket again on its new credential, and does not sound the alarm twice', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(admission({ tenantRelay: true, mayAck: false }));
+    vi.stubGlobal('fetch', fetchMock);
+    const server = makeAlarmServer();
+    server.currentAlarm = vi.fn().mockResolvedValue({ event: 'alarm', alarm: { level: 1 } });
+    const socket = { ...alarmSocket('rhys'), emit: vi.fn() };
+    const ack = vi.fn();
+
+    await server.handleAlarmSubscribe(socket as never, { accessToken: 'old' });
+    fetchMock.mockResolvedValue(admission({ tenantRelay: true, mayAck: true }));
+    await server.handleAlarmSubscribe(socket as never, { accessToken: 'new' }, ack);
+
+    expect(ack).toHaveBeenCalledWith({ success: true, message: 'Subscribed for alarms' });
+    expect(socket.data.mayAck).toBe(true);
+    expect(socket.emit).toHaveBeenCalledTimes(1);
+    expect(socket.disconnect).not.toHaveBeenCalled();
+  });
+
+  it.each([[{}], [{ secret: null }], [{ secret: 'null' }], [undefined]])('disconnects a subscribe that presents no credential: %j', async (payload) => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     const server = makeAlarmServer();
     const socket = alarmSocket('rhys');
     const ack = vi.fn();
 
-    await server.handleAlarmSubscribe(socket as never, {}, ack);
+    await server.handleAlarmSubscribe(socket as never, payload, ack);
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(ack).toHaveBeenCalledWith({ success: false, message: 'Missing or bad accessToken' });
@@ -2854,6 +2989,34 @@ describe('SocketIOServer v3 /alarm broadcast fan-out', () => {
     expect(alarmEmit).toHaveBeenNthCalledWith(1, 'urgent_alarm', expect.objectContaining(engineAlarm));
     expect(alarmEmit).toHaveBeenNthCalledWith(2, 'alarm', expect.objectContaining({ level: 1, group: engineAlarm.group }));
     expect(tenantEmit).not.toHaveBeenCalled();
+    server.getIO()!.close();
+  });
+
+  it('relays an announcement written as a treatment only to the /alarm sockets that may read treatments', async () => {
+    const server = await startedServer();
+    const io = server.getIO()!;
+    const emit = vi.fn();
+    const tenantTo = vi.spyOn(io, 'to');
+    const alarmTo = vi.spyOn(io.of('/alarm'), 'to').mockReturnValue({ emit } as never);
+    const announcement = { level: 0, title: 'Announcement', message: 'Pod expired', group: 'Announcement', isAnnouncement: true };
+
+    new MessageTranslator(server, 'rhys').handleTreatmentAnnouncement(announcement);
+
+    expect(alarmTo).toHaveBeenCalledExactlyOnceWith('alarm:rhys:treatments');
+    expect(emit).toHaveBeenCalledExactlyOnceWith('announcement', announcement);
+    expect(tenantTo).not.toHaveBeenCalled();
+    io.close();
+  });
+
+  it('relays the all-clear of the overlay to the web tenant room only, never /alarm', async () => {
+    const server = await startedServer();
+    const { translator, tenantEmit, alarmEmit } = relayTo(server);
+    const clear = { clear: true, title: 'All Clear', group: 'default' };
+
+    translator.handleOverlayClearAlarm(clear);
+
+    expect(tenantEmit).toHaveBeenCalledExactlyOnceWith('clear_alarm', clear);
+    expect(alarmEmit).not.toHaveBeenCalled();
     server.getIO()!.close();
   });
 

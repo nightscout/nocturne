@@ -6,6 +6,7 @@ using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Alerts.Engines;
 
@@ -58,20 +59,27 @@ internal static class RustEnvelopeMapper
     /// repeat policy is sent only with <paramref name="opening"/>, a tracker with no active
     /// excursion, so the engine starts the clock of the excursion it opens; the evaluation tracker
     /// carries none of the lifecycle a repeat reads, so this host takes repeats from the sweep
-    /// (<see cref="AlertRepeatCheck"/>).
+    /// (<see cref="AlertRepeatCheck"/>). An auto-resolve tree that reads one of
+    /// <paramref name="deletedRules"/> is sent as switched off (<see cref="RuleReferenceResolver"/>).
     /// </summary>
-    public static RustAlertRule BuildRule(AlertRule rule, bool opening = false) => new()
+    public static RustAlertRule BuildRule(AlertRule rule, bool opening = false, IReadOnlySet<Guid>? deletedRules = null)
     {
-        Renotify = opening ? BuildRenotify(rule.Renotify) : null,
-        Id = rule.Id,
-        ConditionType = AlertConditionTypeNames.ToWireString(rule.ConditionType),
-        ConditionParams = ParseJson(rule.ConditionParams),
-        AutoResolveEnabled = rule.AutoResolveEnabled,
-        AutoResolveParams = rule.AutoResolveEnabled ? RuleTrees.AutoResolve(rule.AutoResolveParams) : null,
-        OnUnknown = rule.OnUnknown,
-        GlucoseFreshnessMinutes = rule.GlucoseFreshnessMinutes,
-        EnabledAt = rule.EnabledAt,
-    };
+        var autoResolves = rule.AutoResolveEnabled
+            && !(deletedRules is { Count: > 0 }
+                 && RuleReferenceResolver.ReadsDeletedRule(RuleTrees.AutoResolveLeaves(rule.AutoResolveParams), deletedRules));
+        return new RustAlertRule
+        {
+            Renotify = opening ? BuildRenotify(rule.Renotify) : null,
+            Id = rule.Id,
+            ConditionType = AlertConditionTypeNames.ToWireString(rule.ConditionType),
+            ConditionParams = ParseJson(rule.ConditionParams),
+            AutoResolveEnabled = autoResolves,
+            AutoResolveParams = autoResolves ? RuleTrees.AutoResolve(rule.AutoResolveParams) : null,
+            OnUnknown = rule.OnUnknown,
+            GlucoseFreshnessMinutes = rule.GlucoseFreshnessMinutes,
+            EnabledAt = rule.EnabledAt,
+        };
+    }
 
     public static RustRenotify? BuildRenotify(AlertRenotify? renotify) =>
         renotify is null
@@ -90,7 +98,7 @@ internal static class RustEnvelopeMapper
                 Supersedes = supersession.Supersedes.ToDictionary(r => r.Key, r => r.Value.ToList()),
                 Severities = new Dictionary<Guid, AlertRuleSeverity>(supersession.Severities),
                 Open = [.. supersession.Open],
-                Muted = [.. supersession.Muted],
+                Muted = [.. supersession.Unheard],
             };
 
     /// <summary>
@@ -240,6 +248,7 @@ internal static class RustEnvelopeMapper
             GlucoseSeries = ctx.GlucoseSeries.Count == 0
                 ? null
                 : ctx.GlucoseSeries.Select(p => new WireSeriesPoint(Utc(p.At)!.Value, p.Mgdl)).ToList(),
+            ActiveAlertsUnknown = ctx.ActiveAlertsUnknown ? true : null,
             ActiveAlerts = ctx.ActiveAlerts.Count == 0
                 ? null
                 : ctx.ActiveAlerts
@@ -304,6 +313,10 @@ internal static class RustEnvelopeMapper
             ActiveStateSpansUnknown = ctx.ActiveStateSpansUnknown.Count == 0
                 ? null
                 : ctx.ActiveStateSpansUnknown.Select(k => new WireStateSpanKey(WireEnum(k.Category), k.State)).ToList(),
+            OverrunStateSpans = ctx.OverrunStateSpans.Count == 0
+                ? null
+                : ctx.OverrunStateSpans.Select(k => new WireStateSpanKey(WireEnum(k.Category), k.State)).ToList(),
+            ActiveTrackersUnknown = ctx.ActiveTrackersUnknown ? true : null,
             ActiveTrackers = ctx.ActiveTrackers.Count == 0
                 ? null
                 : ctx.ActiveTrackers
@@ -334,9 +347,11 @@ internal static class RustEnvelopeMapper
     /// <summary>
     /// The engine's <c>met_by</c> as typed points. An entry whose kind, curve or limit fact this host
     /// has no member for is dropped: it can only come from an engine newer than the host, and the payload
-    /// member is optional.
+    /// member is optional. <paramref name="latestOutside"/> is the side of the reading the evaluation read
+    /// (<see cref="SensorContext.LatestOutsideSensorRange"/>).
     /// </summary>
-    public static IReadOnlyList<AlertMetPoint> MetByFromWire(IReadOnlyList<RustMetPoint>? wire)
+    public static IReadOnlyList<AlertMetPoint> MetByFromWire(
+        IReadOnlyList<RustMetPoint>? wire, SensorRangeSide? latestOutside)
     {
         if (wire is null || wire.Count == 0)
             return [];
@@ -361,7 +376,8 @@ internal static class RustEnvelopeMapper
             }
             points.Add(new AlertMetPoint(
                 point.LeafId, kind, curve, point.OffsetMinutes, point.Value, point.Limit, limitFact,
-                limitFact is null ? null : point.LimitOffset));
+                limitFact is null ? null : point.LimitOffset,
+                kind == AlertConditionType.CarbsRequired ? null : latestOutside));
         }
         return points;
     }
@@ -457,6 +473,7 @@ internal static class RustEnvelopeMapper
         [JsonPropertyName("aps_determination")] public WireApsDetermination? ApsDetermination { get; init; }
         [JsonPropertyName("glucose_series")] public List<WireSeriesPoint>? GlucoseSeries { get; init; }
         [JsonPropertyName("active_alerts")] public List<WireActiveAlert>? ActiveAlerts { get; init; }
+        [JsonPropertyName("active_alerts_unknown")] public bool? ActiveAlertsUnknown { get; init; }
         [JsonPropertyName("last_aps_cycle_at")] public DateTime? LastApsCycleAt { get; init; }
         [JsonPropertyName("last_aps_enacted_at")] public DateTime? LastApsEnactedAt { get; init; }
         [JsonPropertyName("pump_battery_percent")] public decimal? PumpBatteryPercent { get; init; }
@@ -490,7 +507,9 @@ internal static class RustEnvelopeMapper
         [JsonPropertyName("active_pump_modes_unknown")] public bool? ActivePumpModesUnknown { get; init; }
         [JsonPropertyName("active_state_spans")] public List<WireStateSpan>? ActiveStateSpans { get; init; }
         [JsonPropertyName("active_state_spans_unknown")] public List<WireStateSpanKey>? ActiveStateSpansUnknown { get; init; }
+        [JsonPropertyName("overrun_state_spans")] public List<WireStateSpanKey>? OverrunStateSpans { get; init; }
         [JsonPropertyName("active_trackers")] public List<WireTrackerReference>? ActiveTrackers { get; init; }
+        [JsonPropertyName("active_trackers_unknown")] public bool? ActiveTrackersUnknown { get; init; }
         [JsonPropertyName("sleep_session_active")] public bool SleepSessionActive { get; init; }
         [JsonPropertyName("sleep_session_unknown")] public bool? SleepSessionUnknown { get; init; }
         [JsonPropertyName("sensor_state")] public WireSensorState? SensorState { get; init; }

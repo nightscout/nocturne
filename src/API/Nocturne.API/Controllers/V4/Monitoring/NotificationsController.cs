@@ -102,32 +102,30 @@ public class NotificationsController : ControllerBase
             return this.BadRequestProblem($"'{request.Type}' is not a notification type.");
         }
 
-        try
+        if (NotificationSubjectNaming.NamesSomeone(type))
         {
-            var notification = await _notificationService.CreateNotificationAsync(
-                userId,
-                type,
-                request.Title,
-                category: request.Category,
-                urgency: request.Urgency,
-                icon: request.Icon,
-                source: request.Source,
-                subtitle: request.Subtitle,
-                sourceId: request.SourceId,
-                actions: request.Actions,
-                resolutionConditions: request.ResolutionConditions,
-                metadata: request.Metadata,
-                cancellationToken: cancellationToken);
+            return this.BadRequestProblem($"A notification of type '{request.Type}' names a person, so it cannot be created here.");
+        }
 
-            return Created(
-                $"/api/v4/notifications/{notification.Id}",
-                await _actionAccess.ServeAsync(
-                    HttpContext.GetAlertAcknowledgementAuthority(), notification, cancellationToken));
-        }
-        catch (ArgumentException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
+        var notification = await _notificationService.CreateNotificationAsync(
+            userId,
+            type,
+            request.Title,
+            category: request.Category,
+            urgency: request.Urgency,
+            icon: request.Icon,
+            source: request.Source,
+            subtitle: request.Subtitle,
+            sourceId: request.SourceId,
+            actions: request.Actions,
+            resolutionConditions: request.ResolutionConditions,
+            metadata: request.Metadata,
+            cancellationToken: cancellationToken);
+
+        return Created(
+            $"/api/v4/notifications/{notification.Id}",
+            await _actionAccess.ServeAsync(
+                HttpContext.GetAlertAcknowledgementAuthority(), notification, cancellationToken));
     }
 
     /// <inheritdoc cref="IInAppNotificationService.GetActiveNotificationsAsync"/>
@@ -323,7 +321,6 @@ public class NotificationsController : ControllerBase
 
     /// <inheritdoc cref="IInAppNotificationService.ArchiveNotificationAsync"/>
     [HttpDelete("{id:guid}")]
-    [RemoteCommand]
     [Authorize]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]

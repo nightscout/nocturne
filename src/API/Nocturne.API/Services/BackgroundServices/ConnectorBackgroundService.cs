@@ -30,7 +30,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// the source has new data then. A sync that throws or times out fails the run, and the ledger
 /// retries it after its backoff, capped at <see cref="ConnectorMaxBackoff"/>. A sync that returns a
 /// failure comes due at the later of the interval and the same backoff, counted over the failures in
-/// a row, and a configuration write starts the count again.
+/// a row, unless current glucose arrived with it, and a configuration write starts the count again.
 /// </para>
 /// <para>
 /// Every tenant gets a row, and most tenants never configure most connectors. A tenant with no stored
@@ -273,7 +273,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     protected virtual TimeSpan MinimumAlignedSyncSpacing => TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// Called after each successful sync to say when the tenant should next be synced, ahead of
+    /// Called after each sync that brought current data to say when the tenant should next be synced, ahead of
     /// <c>SyncIntervalMinutes</c>, or <c>null</c> to leave the interval in charge. For a connector
     /// that declares a sensor cadence this is just after its next reading should reach the cloud (see
     /// <see cref="SensorSyncAlignment"/>, whose own jitter spreads it), worked out from the newest
@@ -301,6 +301,33 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             return null;
 
         return SensorSyncAlignment.NextSyncAt(reading.AsUtc(), cadence, now, Random.Shared.NextDouble());
+    }
+
+    /// <summary>
+    /// Whether the source's newest stored reading is no older than <see cref="ConnectorMaxBackoff"/>. A
+    /// count of saved readings does not say so, since every run saves the last few again. A failed read
+    /// is logged and answers false, which leaves the backoff in charge.
+    /// </summary>
+    private async Task<bool> GlucoseIsCurrentAsync(
+        IServiceProvider scopeProvider, string tenantSlug, CancellationToken cancellationToken)
+    {
+        if (scopeProvider.GetService<IGlucosePublisher>() is not { } publisher)
+            return false;
+
+        try
+        {
+            var now = UtcNow;
+            return await NewestReadingAsync(publisher, now, cancellationToken) is { } newest
+                   && now - newest.AsUtc() <= ConnectorMaxBackoff;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogWarning(
+                ex,
+                "Could not read the newest {ConnectorName} reading of tenant {TenantSlug}; backing off",
+                ConnectorName, tenantSlug);
+            return false;
+        }
     }
 
     private static Task<DateTime?> NewestReadingAsync(
@@ -366,25 +393,93 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         if (isAlive(existing))
             return false;
 
-        clients.TryRemove(tenantId, out _);
-
         Logger.LogWarning(
             "{ConnectorName} real-time listener for tenant {TenantSlug} is no longer connected; polling only until it is re-established",
             ConnectorName, tenantSlug);
+        await RemoveListenerAsync(clients, tenantId, existing, disposeAsync);
+        return true;
+    }
 
+    /// <summary>What each tenant's tracked listener connected with.</summary>
+    private readonly ConcurrentDictionary<Guid, ListenerTarget> _listenerTargets = new();
+
+    /// <summary>Tracks a connected listener, unless the tenant has one.</summary>
+    private protected bool TrackListener<TClient>(
+        ConcurrentDictionary<Guid, TClient> clients, Guid tenantId, TClient client, ListenerTarget target)
+    {
+        if (!clients.TryAdd(tenantId, client))
+            return false;
+
+        _listenerTargets[tenantId] = target;
+        return true;
+    }
+
+    /// <summary>
+    /// Whether the tenant's tracked listener is connected with <paramref name="wanted"/>, what its stored
+    /// settings say now, or null when they want no listener. One connected with anything else is stopped.
+    /// Each instance reads the settings on each supervision pass, so a save reaches the listeners of every
+    /// instance and not only of the one that took it.
+    /// </summary>
+    private protected async Task<bool> ListenerIsCurrentAsync<TClient>(
+        ConcurrentDictionary<Guid, TClient> clients,
+        Guid tenantId,
+        string tenantSlug,
+        ListenerTarget? wanted,
+        Func<TClient, Task> disposeAsync)
+    {
+        if (!clients.TryGetValue(tenantId, out var existing))
+            return false;
+
+        if (wanted is not null && _listenerTargets.GetValueOrDefault(tenantId) == wanted)
+            return true;
+
+        Logger.LogInformation(
+            "Stopping the {ConnectorName} real-time listener for tenant {TenantSlug}, as its settings changed",
+            ConnectorName, tenantSlug);
+        await RemoveListenerAsync(clients, tenantId, existing, disposeAsync);
+        return false;
+    }
+
+    /// <summary>Stops the listeners of the tenants that are not in <paramref name="active"/>.</summary>
+    protected async Task StopInactiveListenersAsync<TClient>(
+        ConcurrentDictionary<Guid, TClient> clients,
+        IReadOnlyList<ActiveTenant> active,
+        Func<TClient, Task> disposeAsync)
+    {
+        var activeIds = active.Select(tenant => tenant.Id).ToHashSet();
+        foreach (var (tenantId, client) in clients)
+        {
+            if (activeIds.Contains(tenantId))
+                continue;
+
+            Logger.LogInformation(
+                "Stopping the {ConnectorName} real-time listener for tenant {TenantId}, which is not active",
+                ConnectorName, tenantId);
+            await RemoveListenerAsync(clients, tenantId, client, disposeAsync);
+        }
+    }
+
+    private async Task RemoveListenerAsync<TClient>(
+        ConcurrentDictionary<Guid, TClient> clients,
+        Guid tenantId,
+        TClient client,
+        Func<TClient, Task> disposeAsync)
+    {
+        if (!clients.TryRemove(new KeyValuePair<Guid, TClient>(tenantId, client)))
+            return;
+
+        _listenerTargets.TryRemove(tenantId, out _);
         try
         {
-            await disposeAsync(existing);
+            await disposeAsync(client);
         }
         catch (Exception ex)
         {
             Logger.LogWarning(
                 ex,
-                "Error disposing dead {ConnectorName} real-time listener for tenant {TenantSlug}",
-                ConnectorName, tenantSlug);
+                "Error disposing a {ConnectorName} real-time listener for tenant {TenantId}",
+                ConnectorName, tenantId);
         }
-
-        return true;
     }
 
     /// <summary>
@@ -665,6 +760,19 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             lastErrorAt: UtcNow,
             cancellationToken: stoppingToken);
 
+        // A longer wait would only delay the readings and the alerts on them. A source that limits the
+        // rate asked for the wait.
+        if (signInFailure == null
+            && result.Reason != ConnectorSyncReason.RateLimited
+            && result.ItemsSynced.GetValueOrDefault(SyncDataType.Glucose) > 0
+            && await GlucoseIsCurrentAsync(run.Services, tenantSlug, stoppingToken))
+        {
+            _failedResultsByTenant.TryRemove(tenantId, out _);
+            return JobOutcome.Resume(
+                null,
+                TimeBounds.Earlier(intervalDue, await AlignedSyncAtAsync(run.Services, tenantSlug, config, stoppingToken)));
+        }
+
         var failedInARow = _failedResultsByTenant.AddOrUpdate(tenantId, 1, (_, n) => n + 1);
         return JobOutcome.Resume(
             null,
@@ -674,7 +782,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     /// <summary>
     /// When the connector says its source next has new data, no sooner than
     /// <see cref="MinimumAlignedSyncSpacing"/> from now, or null. A failure here is logged and costs
-    /// only the alignment: the sync already succeeded, and the plain interval still stands.
+    /// only the alignment: the run already saved what it read, and the plain interval still stands.
     /// </summary>
     private async Task<DateTimeOffset?> AlignedSyncAtAsync(
         IServiceProvider scopeProvider,

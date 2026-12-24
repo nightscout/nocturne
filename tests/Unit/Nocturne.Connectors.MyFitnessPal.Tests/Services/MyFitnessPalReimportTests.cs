@@ -212,6 +212,39 @@ public class MyFitnessPalReimportTests
         StoredReadsShouldBe(Times.Never());
     }
 
+    [Theory]
+    [InlineData("""{"items":null}""")]
+    [InlineData("""{"items":[null]}""")]
+    [InlineData("""{"items":[null,{"type":"diary_meal","diary_meal":"Dinner","nutritional_contents":{"energy":{"unit":"calories","value":100},"protein":5}}]}""")]
+    [InlineData("null")]
+    public async Task A_day_whose_meals_cannot_be_read_costs_that_day_its_meal_names_only(string answer)
+    {
+        var source = MyFitnessPalDiary.Of([new("good", "2026-07-18"), new("bad", "2026-07-17")])
+            .NamingMeal("2026-07-18", "Breakfast")
+            .On("/v2/diary?entry_date=2026-07-17", _ => FakeHttpHandler.Json(answer));
+
+        var result = await ScheduledAsync(source);
+
+        result.Success.Should().BeTrue();
+        source.CallsTo("entry_date=2026-07-17").Should().Be(1);
+        _imported.Select(e => (e.ExternalEntryId, e.MealName)).Should().Equal(("good", "Breakfast"), ("bad", null));
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("[null]")]
+    public async Task A_diary_page_with_an_unreadable_entry_fails_the_run_and_withdraws_nothing(string edges)
+    {
+        Stored("stored");
+        var source = MyFitnessPalDiary.Answering(
+            $$$"""{"data":{"batchSync":{"foodDiaryEntries":{"edges":{{{edges}}},"pageInfo":{"hasPreviousPage":false} } } } }""");
+
+        var result = await ScheduledAsync(source);
+
+        (result.Success, result.Reason).Should().Be((false, ConnectorSyncReason.FetchFailed));
+        WithdrawalsShouldBe(Times.Never());
+    }
+
     [Fact]
     public async Task A_scheduled_run_never_asks_what_is_stored()
     {
@@ -374,6 +407,23 @@ public class MyFitnessPalReimportTests
         manual.CallsTo("entry_date=2026-01-10").Should().Be(0);
     }
 
+    /// <summary>The day's totals cover the entry that is not stored too, so the day is still asked for.</summary>
+    [Fact]
+    public async Task A_reimport_names_a_stored_entry_on_a_day_that_also_holds_one_that_is_not()
+    {
+        Stored("stored");
+        var source = MyFitnessPalDiary.Of(new("stored", "2026-07-18"), new("not-stored", "2026-07-18"))
+            .On("/v2/diary?entry_date=2026-07-18", _ => FakeHttpHandler.Json(
+                """
+                {"items":[{"type":"diary_meal","date":"2026-07-18","diary_meal":"Breakfast",
+                  "nutritional_contents":{"energy":{"unit":"calories","value":200},"protein":10}}]}
+                """));
+
+        await ReimportAsync(source);
+
+        _imported.Select(e => (e.ExternalEntryId, e.MealName, e.ConsumedAt.Hour)).Should().Equal(("stored", "Breakfast", 8));
+    }
+
     [Fact]
     public async Task A_diary_that_ends_on_the_last_page_allowed_is_a_finished_reimport()
     {
@@ -503,6 +553,28 @@ public class MyFitnessPalReimportTests
         WithdrawalsShouldBe(Times.Never());
     }
 
+    [Theory]
+    [InlineData(-3, true)]
+    [InlineData(-11, false)]
+    public async Task A_reimport_that_stops_past_its_range_is_cut_short_by_a_stored_entry_of_the_range_it_did_not_read(
+        int storedDaysAgo, bool cutShort)
+    {
+        _state.Resume[MyFitnessPalConstants.FullWalkStamp] = Now.UtcDateTime;
+        Stored("recent", "further-back");
+        _storedAt["further-back"] = Now.AddDays(storedDaysAgo);
+        var source = MyFitnessPalDiary.OfPages(
+            [[Entry("recent")], .. PagesBeforeTheWindow(MyFitnessPalConstants.PreWindowPageLookahead - 1),
+             [new("old", "2023-02-01", "12:00:00", "2025-03-04T05:06:00Z")], [Entry("further-back", "2025-03-03T00:00:00Z")]]);
+
+        var result = await ReimportAsync(source, from: Now.AddDays(-10));
+
+        MyFitnessPalDiary.PagesRead(source).Should().Be(MyFitnessPalConstants.PreWindowPageLookahead + 1);
+        (result.Success, result.Reason, result.UnreadBefore).Should().Be(cutShort
+            ? (false, ConnectorSyncReason.ReimportCutShort, new DateTimeOffset(2025, 3, 4, 5, 6, 0, TimeSpan.Zero))
+            : (true, null, null));
+        _imported.Select(e => e.ExternalEntryId).Should().Equal("recent");
+    }
+
     [Fact]
     public async Task A_run_that_covers_its_window_on_the_last_page_allowed_succeeds()
     {
@@ -515,6 +587,24 @@ public class MyFitnessPalReimportTests
 
         MyFitnessPalDiary.PagesRead(source).Should().Be(MyFitnessPalConstants.MaxPagesPerSync);
         ShouldBeCovered(result, stored: inside);
+    }
+
+    /// <summary>
+    /// Pages run by last change, so an old entry edited lately can stand beside or ahead of the window's own.
+    /// Only pages that hold nothing of the window, one after the other, end the read.
+    /// </summary>
+    [Fact]
+    public async Task Old_entries_among_the_recent_ones_do_not_end_the_read()
+    {
+        _state.Resume[MyFitnessPalConstants.FullWalkStamp] = Now.UtcDateTime;
+        var old = PagesBeforeTheWindow(1)[0];
+        var source = MyFitnessPalDiary.WithMoreAfter(
+            [[.. old, Entry("a")], [.. old, Entry("b")], [.. old, Entry("c")], old, old, [Entry("d")], old, [Entry("e")], old, old, old]);
+
+        var result = await ScheduledAsync(source);
+
+        _imported.Select(e => e.ExternalEntryId).Should().Equal("a", "b", "c", "d", "e");
+        ShouldBeCovered(result, stored: 5);
     }
 
     [Fact]

@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Nocturne.API.Controllers.V4.DevOnly;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.API.Tests.Infrastructure;
@@ -16,14 +17,13 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// the first list cannot be stepped around. A new member is added deliberately or not at all.
 /// </summary>
 /// <remarks>
-/// The scan is syntactic, so these are not seen: a <c>refresh_tokens</c> row added through a set or a
-/// type the source does not name (<c>db.Add(new() { ... })</c>); the store's insert called, in a
-/// member of a holder, on a name not declared with the store's type; an expiry moved in an object
-/// initializer, or a revocation cleared with a value not written as <c>null</c> or <c>default</c>.
-/// An allowlist key names a member, not an overload, so a new overload of a listed member shares its
-/// entry.
+/// Each use is bound, so an alias, a <c>using static</c>, a target-typed <c>new(...)</c> and a <c>with</c> copy
+/// count. Not seen: a <c>refresh_tokens</c> write <see cref="EntityWrites"/> does not see, or a revocation cleared
+/// with a value not written as <c>null</c> or <c>default</c>. An allowlist key names a member, not an
+/// overload, so a new overload of a listed member shares its entry.
 /// </remarks>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public partial class SessionIssueAllowlistTests
 {
     private const string Api = "src/API/Nocturne.API/";
@@ -58,7 +58,10 @@ public partial class SessionIssueAllowlistTests
                 DevOnly + "; calls the controller's own IssueSessionAsync",
             [Api + "Controllers/V4/DevOnly/DevAdminController.cs: DevAdminController.SeedTenant"] = DevOnly,
         },
-        source => SourceMentions.Calling(source, [nameof(ISessionService.IssueSessionAsync)]));
+        AllowlistFence.Using(
+            [nameof(ISessionService.IssueSessionAsync)],
+            symbol => symbol.IsMemberOrImplementation(typeof(ISessionService), nameof(ISessionService.IssueSessionAsync))
+                || symbol.IsMember(typeof(DevAuthController), nameof(ISessionService.IssueSessionAsync))));
 
     /// <summary>
     /// The members that name <see cref="LoginCodePurpose.Login"/>: a code of that purpose is what the
@@ -86,16 +89,11 @@ public partial class SessionIssueAllowlistTests
             [Repositories + "SubjectRepository.cs: SubjectRepository.SetupOwnerRefusedCodePurposes"] =
                 "reads the purpose: a subject holding a live Login code is not adopted as the setup owner",
         },
-        source => SourceMentions.Reading(source, nameof(LoginCodePurpose), nameof(LoginCodePurpose.Login)));
-
-    private const string TokenStore = nameof(IFirstPartyTokenRepository);
+        AllowlistFence.Using(typeof(LoginCodePurpose), nameof(LoginCodePurpose.Login)));
 
     /// <summary>
-    /// The members that name the store of <c>refresh_tokens</c> rows. Its insert takes a record, which
-    /// a target-typed <c>new(...)</c> or a <c>with</c> copy builds without naming the type, so who
-    /// holds the store is pinned, and <see cref="RefreshRowWriters"/> reports its insert on any name a
-    /// holder declares with the store's type. The implementation, which names the store only in its
-    /// base list, is not a holder.
+    /// The members that name the store of <c>refresh_tokens</c> rows. The implementation, which names the
+    /// store only in its base list, is not a holder.
     /// </summary>
     private static readonly AllowlistFence TokenStoreHolders = new(
         "the refresh_tokens store is held only by the session services and the readers listed",
@@ -106,7 +104,8 @@ public partial class SessionIssueAllowlistTests
             [Api + "Services/Auth/RefreshTokenService.cs: RefreshTokenService._repository"] = RefreshService,
             [Api + "Services/Auth/RefreshTokenService.cs: RefreshTokenService.RefreshTokenService"] = RefreshService,
             [Api + "Services/Auth/RefreshTokenCleanupJob.cs: RefreshTokenCleanupJob.RunAsync"] =
-                "deletes only: rows that expired longer ago than the job's retention (PruneExpiredAsync)",
+                "deletes, or clears the client details of, rows that expired longer ago than the job's retention "
+                + "(PruneExpiredAsync, ClearExpiredClientDetailsAsync)",
             [Api + "Services/Demo/DemoTenantService.cs: DemoTenantService._sessions"] = DemoReset,
             [Api + "Services/Demo/DemoTenantService.cs: DemoTenantService.DemoTenantService"] = DemoReset,
             [Api + "Hubs/HubCredentialVerifier.cs: HubCredentialVerifier.HasSessionAsync"] =
@@ -115,7 +114,7 @@ public partial class SessionIssueAllowlistTests
             [Api + "Services/Auth/CallerSessionLiveness.cs: CallerSessionLiveness._sessions"] = MintLiveness,
             [Api + "Services/Auth/CallerSessionLiveness.cs: CallerSessionLiveness.CallerSessionLiveness"] = MintLiveness,
         },
-        source => SourceMentions.Naming(source, [TokenStore]));
+        AllowlistFence.Naming(typeof(IFirstPartyTokenRepository)));
 
     private const string RefreshService =
         "RefreshTokenService: issues and rotates rows for SessionService, and revokes them";
@@ -130,11 +129,14 @@ public partial class SessionIssueAllowlistTests
         "rotation: the successor of a live, unexpired row of the same session, for an active subject, written in "
         + "the transaction that revokes the row it replaces; it continues a session and starts none";
 
+    private static readonly EntityWrites RefreshRows = new(typeof(RefreshTokenEntity));
+
     private static readonly string[] RefreshRowCalls =
     [
         nameof(IRefreshTokenService.CreateRefreshTokenAsync),
         nameof(IRefreshTokenService.RotateRefreshTokenAsync),
         nameof(IFirstPartyTokenRepository.TryRotateAsync),
+        nameof(IFirstPartyTokenRepository.CreateAsync),
     ];
 
     /// <summary>
@@ -154,55 +156,66 @@ public partial class SessionIssueAllowlistTests
             [Api + "Services/Auth/RefreshTokenService.cs: RefreshTokenService.RotateRefreshTokenAsync"] = Rotation,
             [Repositories + "EfFirstPartyTokenRepository.cs: EfFirstPartyTokenRepository.AddAsync"] =
                 "the one place a row is added, for CreateAsync and TryRotateAsync",
+            [Repositories + "EfFirstPartyTokenRepository.cs: EfFirstPartyTokenRepository.ToRecord"] =
+                "reads only: the record of a stored row, for the store's readers",
         },
-        source => SourceMentions.Calling(source, RefreshRowCalls)
-            .Concat(SourceMentions.Constructing(source, ["RefreshTokenRecord", "RefreshTokenEntity"]))
-            .Concat(StoreInserts(source))
-            .Concat(!MentionsRefreshRows(source) ? [] : SourceMentions.Where(source, node => node switch
-            {
-                MemberAccessExpressionSyntax { Name.Identifier.ValueText: var write, Expression: var set } =>
-                    SetWrites.Contains(write) && IsRefreshTokenSet(set),
-                InvocationExpressionSyntax
-                {
-                    Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "SetProperty" },
-                    ArgumentList.Arguments: [{ Expression: LambdaExpressionSyntax { Body: ExpressionSyntax property } }, var value],
-                } => ExtendsOrRevives(property, value.Expression),
-                AssignmentExpressionSyntax { Left: MemberAccessExpressionSyntax property, Right: var value } =>
-                    ExtendsOrRevives(property, value),
-                AssignmentExpressionSyntax { Left: IdentifierNameSyntax property, Right: var value, Parent.Parent: WithExpressionSyntax } =>
-                    ExtendsOrRevives(property, value),
-                _ => false,
-            }))
-            .Concat(SqlInserts(source)));
+        RefreshRowWrites);
 
-    private static readonly string[] SetWrites = ["Add", "AddAsync", "AddRange", "AddRangeAsync", "Attach", "Update"];
-
-    private static bool MentionsRefreshRows(SourceFile source) =>
-        source.Text.Contains("RefreshTokens", StringComparison.Ordinal)
-        || source.Text.Contains("RefreshTokenEntity", StringComparison.Ordinal)
-        || source.Text.Contains("RefreshTokenRecord", StringComparison.Ordinal);
-
-    private static bool IsRefreshTokenSet(ExpressionSyntax set) => set switch
+    private static MemberUses RefreshRowWrites(CSharpCompilation compilation, SourceFile source)
     {
-        MemberAccessExpressionSyntax or IdentifierNameSyntax => SourceMentions.Rightmost(set) == "RefreshTokens",
-        InvocationExpressionSyntax { Expression: var invoked } =>
-            (invoked is MemberAccessExpressionSyntax { Name: var name } ? name : invoked) is GenericNameSyntax
+        var model = compilation.GetSemanticModel(source.Tree);
+        var writes = !MentionsRefreshRows(source) ? [] : source.Tree.GetRoot().DescendantNodes().Where(node => node switch
+        {
+            InvocationExpressionSyntax { ArgumentList.Arguments: [{ Expression: LambdaExpressionSyntax { Body: ExpressionSyntax property } }, var value] } call
+                when model.BoundLoosely(call) is IMethodSymbol { Name: "SetProperty" } => ExtendsOrRevives(model, property, value.Expression),
+            InvocationExpressionSyntax call => RefreshRows.IsAdd(model, call),
+            AssignmentExpressionSyntax assignment =>
+                ExtendsOrRevives(model, assignment.Left, assignment.Right) || RefreshRows.IsTrackedWrite(model, assignment),
+            _ => false,
+        });
+
+        return MemberUses.Of(
+        [
+            compilation.MembersUsing(source, RefreshRowCalls, symbol => RefreshRowCalls.Any(call =>
+                symbol.IsMemberOrImplementation(typeof(IRefreshTokenService), call)
+                || symbol.IsMemberOrImplementation(typeof(IFirstPartyTokenRepository), call))),
+            compilation.MembersConstructing(source, typeof(RefreshTokenRecord), typeof(RefreshTokenEntity)),
+            new(
+                [.. writes.Select(node => $"{source.Path}: {EnclosingMember.Of(node)}"), .. SqlInserts(source)],
+                MentionsRefreshRows(source) ? [.. EntityWrites.Unbound(model, source.Tree.GetRoot()), .. UnboundEdits(model, source)] : []),
+        ]);
+    }
+
+    /// <summary>The setters and assignments that may move an expiry or clear a revocation, and that the model cannot bind.</summary>
+    private static IEnumerable<string> UnboundEdits(SemanticModel model, SourceFile source) =>
+        source.Tree.GetRoot().DescendantNodes()
+            .Where(node => node switch
             {
-                Identifier.ValueText: "Set",
-                TypeArgumentList.Arguments: [var entity],
-            } && LastName(entity) == "RefreshTokenEntity",
-        _ => false,
-    };
+                InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "SetProperty" } } call =>
+                    model.BoundLoosely(call) is null,
+                AssignmentExpressionSyntax { Left: MemberAccessExpressionSyntax { Name.Identifier.ValueText: nameof(RefreshTokenEntity.ExpiresAt) or nameof(RefreshTokenEntity.RevokedAt) } target } =>
+                    model.BoundLoosely(target) is null,
+                _ => false,
+            })
+            .Select(node => $"{source.Path}: {EnclosingMember.Of(node)}");
+
+    /// <summary>
+    /// The files read: those that name the rows' set, the entity or the record. One that takes a row from another
+    /// type's method into a <c>var</c> and names none of them is not seen.
+    /// </summary>
+    private static bool MentionsRefreshRows(SourceFile source) => source.Text.Contains("RefreshToken", StringComparison.Ordinal);
 
     /// <summary>
     /// A write that moves an expiry, or sets a revocation to nothing. A revoke sets <c>RevokedAt</c>
     /// to a time, which this does not count.
     /// </summary>
-    private static bool ExtendsOrRevives(ExpressionSyntax property, ExpressionSyntax value) =>
-        SourceMentions.Rightmost(property) switch
+    private static bool ExtendsOrRevives(SemanticModel model, ExpressionSyntax target, ExpressionSyntax value) =>
+        model.BoundLoosely(target) is IPropertySymbol property
+        && (RefreshRows.Is(property.ContainingType) || property.ContainingType.Is(typeof(RefreshTokenRecord)))
+        && property.Name switch
         {
-            "ExpiresAt" => true,
-            "RevokedAt" => IsNothing(value),
+            nameof(RefreshTokenEntity.ExpiresAt) => true,
+            nameof(RefreshTokenEntity.RevokedAt) => IsNothing(value),
             _ => false,
         };
 
@@ -215,45 +228,6 @@ public partial class SessionIssueAllowlistTests
         DefaultExpressionSyntax => true,
         _ => false,
     };
-
-    /// <summary>
-    /// The members that call the store's insert on a name the source declares with the store's type,
-    /// or on a store a service provider resolves in place.
-    /// </summary>
-    private static IEnumerable<string> StoreInserts(SourceFile source)
-    {
-        if (!source.Text.Contains(TokenStore, StringComparison.Ordinal))
-            return [];
-
-        var held = source.Tree.GetRoot().DescendantNodes()
-            .SelectMany(node => node switch
-            {
-                VariableDeclarationSyntax variables => variables.Variables
-                    .Where(v => IsStore(variables.Type) || v.Initializer?.Value.ToString().Contains(TokenStore) == true)
-                    .Select(v => v.Identifier.ValueText),
-                ParameterSyntax { Type: { } type } parameter when IsStore(type) => [parameter.Identifier.ValueText],
-                PropertyDeclarationSyntax property when IsStore(property.Type) => [property.Identifier.ValueText],
-                _ => Enumerable.Empty<string>(),
-            })
-            .ToHashSet();
-
-        return SourceMentions.Where(source, node => node switch
-        {
-            MemberAccessExpressionSyntax { Name.Identifier.ValueText: nameof(IFirstPartyTokenRepository.CreateAsync) } call =>
-                IsHeld(call.Expression),
-            MemberBindingExpressionSyntax { Name.Identifier.ValueText: nameof(IFirstPartyTokenRepository.CreateAsync) } binding =>
-                binding.FirstAncestorOrSelf<ConditionalAccessExpressionSyntax>() is { } conditional && IsHeld(conditional.Expression),
-            _ => false,
-        });
-
-        bool IsHeld(ExpressionSyntax store) =>
-            held.Contains(SourceMentions.Rightmost(store)) || store.ToString().Contains(TokenStore, StringComparison.Ordinal);
-    }
-
-    private static bool IsStore(TypeSyntax type) =>
-        LastName(type is NullableTypeSyntax nullable ? nullable.ElementType : type) == TokenStore;
-
-    private static string LastName(TypeSyntax type) => type.ToString().Split('.')[^1];
 
     private const string SessionShape =
         "session shape (IJwtService.GenerateAccessToken without scopes)";
@@ -285,7 +259,7 @@ public partial class SessionIssueAllowlistTests
             [Api + "Controllers/V4/Connectors/CareLinkConnectController.cs: CareLinkConnectController.DesktopToken"] =
                 GrantShape + ": a ten-minute connector-scoped token for the signed-in caller's desktop CareLink connect",
         },
-        source => SourceMentions.Calling(source, [nameof(IJwtService.GenerateAccessToken)]));
+        AllowlistFence.Using(typeof(IJwtService), nameof(IJwtService.GenerateAccessToken)));
 
     private static readonly IReadOnlyDictionary<string, AllowlistFence> Fences =
         new Dictionary<string, AllowlistFence>
@@ -301,132 +275,157 @@ public partial class SessionIssueAllowlistTests
 
     [Theory]
     [MemberData(nameof(FenceNames))]
-    [Trait("Category", "Guard")]
-    public void OnlyTheAllowlistDoesIt(string fence)
-    {
-        Fences[fence].Unlisted(RepoSources.Src).Should().BeEmpty(
-            $"{Fences[fence].Rule}; send a person's sign-in through SignInCompletion, and allowlist any other member "
-            + $"in {fence} with its reason: the proof it holds, or why it is not a person's sign-in");
-    }
+    public void OnlyTheAllowlistDoesIt(string fence) => Fences[fence].ShouldAdmitOnlyTheListed(
+        "send a person's sign-in through SignInCompletion, and allowlist any other member with its reason: the proof it "
+        + "holds, or why it is not a person's sign-in");
 
     [Theory]
     [MemberData(nameof(FenceNames))]
-    [Trait("Category", "Guard")]
-    public void EveryAllowlistEntryStillDoesIt(string fence)
-    {
-        Fences[fence].Stale(RepoSources.Src).Should().BeEmpty(
-            "a stale entry would silently cover a future call in that member");
-    }
+    public void EveryAllowlistEntryStillDoesIt(string fence) => Fences[fence].ShouldHaveNoStaleEntry();
+
+    private const string Usings = """
+        global using Nocturne.Core.Contracts.Auth;
+        global using Nocturne.Infrastructure.Data;
+        global using Nocturne.Infrastructure.Data.Entities;
+        global using Microsoft.EntityFrameworkCore;
+        """;
+
+    private const string Record = "new RefreshTokenRecord(default, null!, default, null, null, null, null, default, default, null, null, null, null)";
 
     [Theory]
-    [InlineData(nameof(Issuers), "class Elsewhere { Task M(ISessionService s) => s.IssueSessionAsync(id, new SessionContext()); }")]
-    [InlineData(nameof(LoginCodes), "class Elsewhere { Task M(ILoginCodeService c) => c.IssueAsync(db, s, LoginCodePurpose.Login, ct); }")]
-    [InlineData(nameof(TokenStoreHolders), "class Elsewhere { Task M(IServiceProvider p) => p.GetRequiredService<IFirstPartyTokenRepository>().HasLiveSessionAsync(s, null, t, ct); }")]
-    [InlineData(nameof(RefreshRowWriters), "class Elsewhere { Task M(IFirstPartyTokenRepository r, RefreshTokenRecord old) => r.CreateAsync(old with { Id = id }); }")]
-    [InlineData(nameof(AccessTokenMinters), "class Elsewhere { string M(IJwtService j) => j.GenerateAccessToken(s, [], []); }")]
+    [InlineData(nameof(Issuers), "class Elsewhere { Task M(ISessionService s) => s.IssueSessionAsync(default, null!); }")]
+    [InlineData(nameof(LoginCodes), "class Elsewhere { object M() => LoginCodePurpose.Login; }")]
+    [InlineData(nameof(TokenStoreHolders), "class Elsewhere { object M(IServiceProvider p) => p.GetRequiredService<IFirstPartyTokenRepository>(); }")]
+    [InlineData(nameof(RefreshRowWriters), "class Elsewhere { Task M(IFirstPartyTokenRepository r, RefreshTokenRecord old) => r.CreateAsync(old with { Id = default }); }")]
+    [InlineData(nameof(AccessTokenMinters), "class Elsewhere { string M(IJwtService j) => j.GenerateAccessToken(null!, [], []); }")]
     public void AnUnlistedMemberIsReported(string fence, string source)
     {
         var elsewhere = new SourceFile(Api + "Controllers/V4/Elsewhere.cs", source);
 
-        Fences[fence].Unlisted([elsewhere]).Should().Equal(Api + "Controllers/V4/Elsewhere.cs: Elsewhere.M");
+        Fences[fence].Unlisted(elsewhere, Usings).Should().Equal(Api + "Controllers/V4/Elsewhere.cs: Elsewhere.M");
     }
 
     [Theory]
     [InlineData(
         nameof(Issuers), "Controllers/Authentication/LoginHandoffController.cs", "LoginHandoffController.ExchangeLoginCode",
         "class LoginHandoffController { Task ExchangeLoginCode() => Task.CompletedTask; }",
-        "class LoginHandoffController { Task ExchangeLoginCode() => _sessionService.IssueSessionAsync(id, c); }")]
+        "class LoginHandoffController { Task ExchangeLoginCode(ISessionService s) => s.IssueSessionAsync(default, null!); }")]
     [InlineData(
         nameof(LoginCodes), "Controllers/V4/PlatformAdmin/TenantController.cs", "TenantController.IssueLoginCode",
-        "class TenantController { Task IssueLoginCode() => IssueCodeAsync(id, s, LoginCodePurpose.OperatorRecovery); }",
-        "class TenantController { Task IssueLoginCode() => IssueCodeAsync(id, s, LoginCodePurpose.Login); }")]
+        "class TenantController { object IssueLoginCode() => LoginCodePurpose.OperatorRecovery; }",
+        "class TenantController { object IssueLoginCode() => LoginCodePurpose.Login; }")]
     [InlineData(
         nameof(TokenStoreHolders), "Hubs/HubCredentialVerifier.cs", "HubCredentialVerifier.HasSessionAsync",
         "class HubCredentialVerifier { Task<bool> HasSessionAsync() => Task.FromResult(true); }",
-        "class HubCredentialVerifier { Task<bool> HasSessionAsync() => services.GetRequiredService<IFirstPartyTokenRepository>().HasLiveSessionAsync(s, i, n, ct); }")]
+        "class HubCredentialVerifier { object HasSessionAsync(IServiceProvider s) => s.GetRequiredService<IFirstPartyTokenRepository>(); }")]
     [InlineData(
         nameof(RefreshRowWriters), "Services/Auth/RefreshTokenService.cs", "RefreshTokenService.CreateRefreshTokenAsync",
-        "class RefreshTokenService { IFirstPartyTokenRepository _repository; Task CreateRefreshTokenAsync() => _repository.HasLiveSessionAsync(s, i, n, ct); }",
-        "class RefreshTokenService { IFirstPartyTokenRepository _repository; Task CreateRefreshTokenAsync(RefreshTokenRecord r) => _repository.CreateAsync(r); }")]
+        "class RefreshTokenService { Task CreateRefreshTokenAsync(IFirstPartyTokenRepository r) => r.HasLiveSessionAsync(default, null!, default); }",
+        "class RefreshTokenService { Task CreateRefreshTokenAsync(IFirstPartyTokenRepository s, RefreshTokenRecord r) => s.CreateAsync(r); }")]
     public void AnEntryWhoseMemberNoLongerDoesItIsStale(string fence, string file, string member, string without, string with)
     {
         var entry = $"{Api}{file}: {member}";
 
-        Fences[fence].Stale([new SourceFile(Api + file, without)]).Should().Contain(entry);
-        Fences[fence].Stale([new SourceFile(Api + file, with)]).Should().NotContain(entry);
+        Fences[fence].Stale(new SourceFile(Api + file, without), Usings).Should().Contain(entry);
+        Fences[fence].Stale(new SourceFile(Api + file, with), Usings).Should().NotContain(entry);
     }
 
     [Theory]
-    [InlineData("class C { Task M(ISessionService s) => s.IssueSessionAsync(id, c); }", "C.M")]
-    [InlineData("class C { Task M(SessionService s) => s.IssueSessionAsync(id, c); }", "C.M")]
-    [InlineData("class C { Task? M(ISessionService? s) => s?.IssueSessionAsync(id, c); }", "C.M")]
-    [InlineData("class C { void M(ISessionService s) => Use(s.IssueSessionAsync); }", "C.M")]
-    [InlineData("class C { Func<Task> F = () => s.IssueSessionAsync(id, c); }", "C.F")]
-    [InlineData("class O { class C { C(ISessionService s) => s.IssueSessionAsync(id, c); } }", "O.C.C")]
-    [InlineData("class C { Task M(ISessionService s) => s.RotateSessionAsync(t, c); }", null)]
-    public void FindsTheIssuingMember(string source, string? expected) =>
-        Found(Issuers, source).Should().Equal(expected is null ? [] : [$"src/X.cs: {expected}"]);
+    [InlineData("class C { Task M(ISessionService s) => s.IssueSessionAsync(default, null!); }", "C.M")]
+    [InlineData("class C { Task M(Nocturne.API.Services.Auth.SessionService s) => s.IssueSessionAsync(default, null!); }", "C.M")]
+    [InlineData("class C { Task? M(ISessionService? s) => s?.IssueSessionAsync(default, null!); }", "C.M")]
+    [InlineData("class C { void Use(Delegate d) { } void M(ISessionService s) => Use(s.IssueSessionAsync); }", "C.M")]
+    [InlineData("class C { static ISessionService s = null!; Func<Task> F = () => s.IssueSessionAsync(default, null!); }", "C.F")]
+    [InlineData("class O { class C { C(ISessionService s) => s.IssueSessionAsync(default, null!); } }", "O.C.C")]
+    [InlineData("using S = Nocturne.Core.Contracts.Auth.ISessionService;\nclass C { Task M(S s) => s.IssueSessionAsync(default, null!); }", "C.M")]
+    [InlineData("class C { object M(ISessionService s) => s.RotateSessionAsync(null!, null!); }", null)]
+    [InlineData("class Other { public void IssueSessionAsync() { } } class C { void M(Other o) => o.IssueSessionAsync(); }", null)]
+    public void FindsTheIssuingMember(string source, string? expected) => Finds(Issuers, source, expected);
 
     [Theory]
-    [InlineData("class C { Task M(IRefreshTokenService r) => r.CreateRefreshTokenAsync(id); }", "C.M")]
-    [InlineData("class C { Task M(IFirstPartyTokenRepository r) => r.TryRotateAsync(id, s); }", "C.M")]
-    [InlineData("class C { object M() => new RefreshTokenRecord(id, h, s, null, null, null, t, t, null, null, null, null); }", "C.M")]
-    [InlineData("class C { object M() => new Nocturne.Infrastructure.Data.Entities.RefreshTokenEntity { Id = id }; }", "C.M")]
-    [InlineData("class C { void M(NocturneDbContext db) => db.RefreshTokens.Add(e); }", "C.M")]
-    [InlineData("class C { void M(SubjectEntity s) => s.RefreshTokens.AddRange(e); }", "C.M")]
+    [InlineData("class C { object M(IRefreshTokenService r) => r.CreateRefreshTokenAsync(default); }", "C.M")]
+    [InlineData("class C { object M(IFirstPartyTokenRepository r) => r.TryRotateAsync(default, null!); }", "C.M")]
+    [InlineData("class C { object M() => " + Record + "; }", "C.M")]
+    [InlineData("class C { object M() => new Nocturne.Infrastructure.Data.Entities.RefreshTokenEntity { Id = default }; }", "C.M")]
+    [InlineData("class C { RefreshTokenEntity M() => new(); }", "C.M")]
+    [InlineData("using Row = Nocturne.Infrastructure.Data.Entities.RefreshTokenEntity;\nclass C { object M() => new Row(); }", "C.M")]
+    [InlineData("class C { void M(NocturneDbContext db, RefreshTokenEntity e) => db.RefreshTokens.Add(e); }", "C.M")]
+    [InlineData("class C { void M(NocturneDbContext db, RefreshTokenEntity e) => db.Add(e); }", "C.M")]
+    [InlineData("class C { void M(NocturneDbContext db, RefreshTokenEntity e) => db.Entry(e).State = EntityState.Added; }", "C.M")]
+    [InlineData("class C { void M(SubjectEntity s, RefreshTokenEntity e) => s.RefreshTokens.Add(e); }", "C.M")]
     [InlineData("class C { const string Sql = \"INSERT INTO refresh_tokens (id) VALUES (@id)\"; }", "C.Sql")]
-    [InlineData("class C { string M() => $\"insert into public.\\\"refresh_tokens\\\" (id) values ({id})\"; }", "C.M")]
-    [InlineData("class C { bool M(NocturneDbContext db) => db.RefreshTokens.Any(t => t.SubjectId == id); }", null)]
+    [InlineData("class C { string M(int id) => $\"insert into public.\\\"refresh_tokens\\\" (id) values ({id})\"; }", "C.M")]
+    [InlineData("class C { bool M(NocturneDbContext db) => db.RefreshTokens.Any(t => t.SubjectId == default); }", null)]
     [InlineData("class C { void M(NocturneDbContext db) => db.OAuthRefreshTokens.Add(new OAuthRefreshTokenEntity()); }", null)]
     [InlineData("class C { const string Sql = \"INSERT INTO oauth_refresh_tokens (id) VALUES (@id)\"; }", null)]
-    [InlineData("class C { IFirstPartyTokenRepository _r; Task M() => _r.CreateAsync(new(id, h, s)); }", "C.M")]
-    [InlineData("class C { IFirstPartyTokenRepository? R { get; } Task M() => this.R!.CreateAsync(r); }", "C.M")]
-    [InlineData("class C { IFirstPartyTokenRepository? _r; Task? M() => _r?.CreateAsync(r); }", "C.M")]
-    [InlineData("class C { Task M(IServiceProvider p) { var r = p.GetRequiredService<IFirstPartyTokenRepository>(); return r.CreateAsync(x); } }", "C.M")]
-    [InlineData("class C { Task M(IServiceProvider p) => p.GetRequiredService<IFirstPartyTokenRepository>().CreateAsync(x); }", "C.M")]
-    [InlineData("class C { IFirstPartyTokenRepository _r; Task M(ITenantRepository t) => t.CreateAsync(x); }", null)]
-    [InlineData("class C { Task M(ITenantRepository t) => t.CreateAsync(x); }", null)]
-    [InlineData("class C { Task M(NocturneDbContext db) => db.Set<RefreshTokenEntity>().AddAsync(e); }", "C.M")]
-    [InlineData("class C { Task M(NocturneDbContext db) => db.Set<OAuthRefreshTokenEntity>().AddAsync(e); }", null)]
-    [InlineData("class C { Task M(NocturneDbContext db) => db.RefreshTokens.Where(t => t.Id == id).ExecuteUpdateAsync(u => u.SetProperty(t => t.ExpiresAt, later)); }", "C.M")]
+    [InlineData("class C { IFirstPartyTokenRepository _r = null!; Task M(RefreshTokenRecord r) => _r.CreateAsync(r); }", "C.M")]
+    [InlineData("class C { IFirstPartyTokenRepository? R { get; } Task M(RefreshTokenRecord r) => this.R!.CreateAsync(r); }", "C.M")]
+    [InlineData("class C { IFirstPartyTokenRepository? _r = null; Task? M(RefreshTokenRecord r) => _r?.CreateAsync(r); }", "C.M")]
+    [InlineData("class C { Task M(IServiceProvider p, RefreshTokenRecord r) { var s = p.GetRequiredService<IFirstPartyTokenRepository>(); return s.CreateAsync(r); } }", "C.M")]
+    [InlineData("class C { Task M(IServiceProvider p, RefreshTokenRecord r) => p.GetRequiredService<IFirstPartyTokenRepository>().CreateAsync(r); }", "C.M")]
+    [InlineData("class Other { public Task CreateAsync(object x) => Task.CompletedTask; } class C { IFirstPartyTokenRepository _r = null!; Task M(Other t) => t.CreateAsync(1); }", null)]
+    [InlineData("class C { object M(NocturneDbContext db, RefreshTokenEntity e) => db.Set<RefreshTokenEntity>().AddAsync(e); }", "C.M")]
+    [InlineData("class C { object M(NocturneDbContext db, OAuthRefreshTokenEntity e) => db.Set<OAuthRefreshTokenEntity>().AddAsync(e); }", null)]
+    [InlineData("class C { Task M(NocturneDbContext db) => db.RefreshTokens.Where(t => t.Id == default).ExecuteUpdateAsync(u => u.SetProperty(t => t.ExpiresAt, DateTime.UtcNow)); }", "C.M")]
     [InlineData("class C { Task M(NocturneDbContext db) => db.RefreshTokens.ExecuteUpdateAsync(u => u.SetProperty(t => t.RevokedAt, (DateTime?)null)); }", "C.M")]
-    [InlineData("class C { Task M(NocturneDbContext db) => db.RefreshTokens.ExecuteUpdateAsync(u => u.SetProperty(t => t.RevokedAt, now)); }", null)]
+    [InlineData("class C { Task M(NocturneDbContext db) => db.RefreshTokens.ExecuteUpdateAsync(u => u.SetProperty(t => t.RevokedAt, DateTime.UtcNow)); }", null)]
     [InlineData("class C { void M(RefreshTokenEntity e) => e.RevokedAt = null; }", "C.M")]
     [InlineData("class C { void M(RefreshTokenEntity e) => e.RevokedAt = DateTime.UtcNow; }", null)]
-    [InlineData("class C { void M(RefreshTokenEntity e) => e.ExpiresAt = later; }", "C.M")]
-    [InlineData("class C { object M(RefreshTokenRecord r) => r with { ExpiresAt = later }; }", "C.M")]
+    [InlineData("class C { void M(RefreshTokenEntity e) => e.ExpiresAt = default; }", "C.M")]
+    [InlineData("class C { object M(RefreshTokenRecord r) => r with { ExpiresAt = default }; }", "C.M")]
     [InlineData("class C { object M(RefreshTokenRecord r) => r with { RevokedAt = default }; }", "C.M")]
-    [InlineData("class C { void M(LoginCodeEntity c) => c.ExpiresAt = later; }", null)]
-    public void FindsTheMemberWritingARefreshRow(string source, string? expected) =>
-        Found(RefreshRowWriters, source).Should().Equal(expected is null ? [] : [$"src/X.cs: {expected}"]);
+    [InlineData("class C { void M(RefreshTokenEntity e, LoginCodeEntity c) => c.ExpiresAt = default; }", null)]
+    public void FindsTheMemberWritingARefreshRow(string source, string? expected) => Finds(RefreshRowWriters, source, expected);
 
     [Theory]
-    [InlineData("class C { string M(IJwtService j) => j.GenerateAccessToken(s, [], []); }", "C.M")]
-    [InlineData("class C { string M(IJwtService j) => j.GenerateAccessToken(s, [], [], scopes: [\"x\"]); }", "C.M")]
-    [InlineData("class C { bool M(IJwtService j) => j.ValidateAccessToken(t).IsValid; }", null)]
-    public void FindsTheMemberMintingAnAccessToken(string source, string? expected) =>
-        Found(AccessTokenMinters, source).Should().Equal(expected is null ? [] : [$"src/X.cs: {expected}"]);
+    [InlineData("class C { string M(IJwtService j) => j.GenerateAccessToken(null!, [], []); }", "C.M")]
+    [InlineData("class C { string M(IJwtService j) => j.GenerateAccessToken(null!, [], [], scopes: [\"x\"]); }", "C.M")]
+    [InlineData("class C { string M(Nocturne.API.Services.Auth.JwtService j) => j.GenerateAccessToken(null!, [], []); }", "C.M")]
+    [InlineData("class C { object M(IJwtService j) => j.ValidateAccessToken(\"t\"); }", null)]
+    [InlineData("class Other { public void GenerateAccessToken() { } } class C { void M(Other o) => o.GenerateAccessToken(); }", null)]
+    public void FindsTheMemberMintingAnAccessToken(string source, string? expected) => Finds(AccessTokenMinters, source, expected);
 
     [Theory]
-    [InlineData("class C { Task M(ILoginCodeService c) => c.IssueAsync(db, s, LoginCodePurpose.Login, ct); }", "C.M")]
+    [InlineData("class C { object M() => LoginCodePurpose.Login; }", "C.M")]
     [InlineData("class C { LoginCodePurpose[] P = [Nocturne.Infrastructure.Data.Entities.LoginCodePurpose.Login]; }", "C.P")]
     [InlineData("class C { bool M(LoginCodeEntity c) => c.Purpose == LoginCodePurpose.Login; }", "C.M")]
-    [InlineData("class C { Task M(ILoginCodeService c) => c.IssueAsync(db, s, LoginCodePurpose.Recovery, ct); }", null)]
-    [InlineData("class C { Task M(IAuthAuditService a) => a.LogAsync(AuthAuditEventType.Login, s, true); }", null)]
-    public void FindsTheMemberNamingALoginCode(string source, string? expected) =>
-        Found(LoginCodes, source).Should().Equal(expected is null ? [] : [$"src/X.cs: {expected}"]);
+    [InlineData("using static Nocturne.Infrastructure.Data.Entities.LoginCodePurpose;\nclass C { bool M(LoginCodeEntity c) => c.Purpose is Login; }", "C.M")]
+    [InlineData("using P = Nocturne.Infrastructure.Data.Entities.LoginCodePurpose;\nclass C { object M() => P.Login; }", "C.M")]
+    [InlineData("class C { object M() => LoginCodePurpose.OperatorRecovery; }", null)]
+    [InlineData("class C { object M() => AuthAuditEventType.Login; }", null)]
+    public void FindsTheMemberNamingALoginCode(string source, string? expected) => Finds(LoginCodes, source, expected);
 
     [Theory]
-    [InlineData("class C { private readonly IFirstPartyTokenRepository _r; }", "C._r")]
+    [InlineData("class C { private readonly IFirstPartyTokenRepository _r = null!; }", "C._r")]
     [InlineData("class C { C(IFirstPartyTokenRepository r) { } }", "C.C")]
     [InlineData("class C { object M(IServiceProvider p) => p.GetRequiredService<IFirstPartyTokenRepository>(); }", "C.M")]
+    [InlineData("using Store = Nocturne.Core.Contracts.Auth.IFirstPartyTokenRepository;\nclass C { C(Store r) { } }", "C.C")]
     [InlineData("class C : IFirstPartyTokenRepository { }", null)]
     [InlineData("class C { C(IOAuthTokenRepository r) { } }", null)]
-    public void FindsTheMemberHoldingTheStore(string source, string? expected) =>
-        Found(TokenStoreHolders, source).Should().Equal(expected is null ? [] : [$"src/X.cs: {expected}"]);
+    public void FindsTheMemberHoldingTheStore(string source, string? expected) => Finds(TokenStoreHolders, source, expected);
 
-    private static IReadOnlyList<string> Found(AllowlistFence fence, string source) =>
-        fence.FoundIn([new SourceFile("src/X.cs", source)]);
+    [Theory]
+    [InlineData("class C { void M(NocturneDbContext db) => db.RefreshTokens.AddRange(Missing.Rows()); }")]
+    [InlineData("class C { object M(NocturneDbContext db) => db.RefreshTokens.ExecuteUpdateAsync(u => u.SetProperty(t => t.ExpiresAt, Missing.Later())); }")]
+    [InlineData("class C { void M(Missing row, RefreshTokenEntity e) => row.RevokedAt = null; }")]
+    public void ARowWriteTheScanCannotBindIsReported(string source)
+    {
+        var found = RefreshRowWriters.FoundIn(new SourceFile("src/X.cs", source), Usings);
+
+        found.Unbound.Concat(found.Members).Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public void ANameTheScanCannotBindIsReported() =>
+        Issuers.FoundIn(new SourceFile("src/X.cs", "class C { object M(Missing m) => m.IssueSessionAsync(); }")).Unbound.Should().ContainSingle();
+
+    private static void Finds(AllowlistFence fence, string source, string? expected)
+    {
+        var found = fence.FoundIn(new SourceFile("src/X.cs", source), Usings);
+
+        found.Unbound.Should().BeEmpty();
+        found.Members.Should().Equal(expected is null ? [] : [$"src/X.cs: {expected}"]);
+    }
 
     private static IEnumerable<string> SqlInserts(SourceFile source) =>
         source.Text.Contains("refresh_tokens", StringComparison.OrdinalIgnoreCase)

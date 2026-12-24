@@ -1,5 +1,6 @@
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Alerts;
 
@@ -16,10 +17,12 @@ internal static class AlertPayloads
         DateTime now) => new()
     {
         AlertType = rule.ConditionType,
+        ScopeClass = rule.ScopeClass,
         RuleName = rule.Name,
         GlucoseValue = context.LatestValue,
+        OutsideSensorRange = context.LatestOutsideSensorRange,
         Trend = null,
-        TrendRate = context.TrendRate,
+        TrendRate = ShownRate(context),
         ReadingTimestamp = context.LatestTimestamp ?? now,
         ExcursionId = excursionId,
         InstanceId = instanceId,
@@ -28,6 +31,15 @@ internal static class AlertPayloads
         ActiveExcursionCount = activeExcursionCount,
         Severity = rule.Severity,
     };
+
+    /// <summary>
+    /// The rate the alert's texts draw an arrow for: none for a flat one beside LOW or HIGH (<see cref="SensorRangeSide"/>).
+    /// </summary>
+    private static decimal? ShownRate(SensorContext context) =>
+        context.TrendRate is { } rate && context.LatestOutsideSensorRange is not null
+            && DirectionExtensions.FromRate(rate) == Direction.Flat
+            ? null
+            : context.TrendRate;
 
     /// <summary>
     /// The notice that a rule cannot be evaluated, or with <paramref name="kind"/>

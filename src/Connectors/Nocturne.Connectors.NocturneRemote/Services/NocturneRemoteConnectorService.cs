@@ -245,7 +245,8 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
         // own endpoint. An explicit range (request.To set, as a cursor reset sends) bypasses the
         // catch-up bounds entirely.
         Task<DateTime?> BoundAsync(SyncDataType type, Func<DateTime?> resumePoint) =>
-            ResumeFromAsync(request, () => ResumePointAsync(type.ToString(), resumePoint(), cancellationToken));
+            ResumeFromAsync(request, () => ResumePointAsync(
+                type.ToString(), resumePoint(), cancellationToken, request.Resume.IsEstimate(ResumeKey.Of(type))));
 
         Task<DateTime?> ResumeBoundAsync(SyncDataType type) =>
             BoundAsync(type, () => WatermarkResumed.TryGetValue(type, out var point)
@@ -317,7 +318,7 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
             type.ToString(), from, to, pages, timeOf, page => publish(page.ToList()),
             pageSize ?? config.MaxCount, cancellationToken);
 
-        RecordPublishOutcome(result, type, outcome.Count, outcome.Success);
+        RecordPublishOutcome(result, type, outcome);
         return outcome;
     }
 
@@ -518,11 +519,15 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
         await CrawlAsync(SyncDataType.Activity, from, to,
             (pageFrom, pageTo) => FetchPagesAsync<Activity>(NocturneRemoteConstants.Activity, pageFrom, pageTo, config, ct, ActivityTime),
             ActivityTime,
-            page =>
+            async page =>
             {
                 var kept = page.Where(activity => !IsReadFromItsOwnEndpoint(activity, activeTypes)).ToList();
+                if (!await PublishByRouteAsync(ImportHelper.PrepareActivitiesForImport(kept), config, ct))
+                    return false;
+
+                // Only a page the crawl counted holds records to take off the count again.
                 readElsewhere += page.Count - kept.Count;
-                return PublishByRouteAsync(ImportHelper.PrepareActivitiesForImport(kept), config, ct);
+                return true;
             },
             config, result, ct);
 

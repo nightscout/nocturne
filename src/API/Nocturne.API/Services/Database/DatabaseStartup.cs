@@ -89,6 +89,7 @@ internal static class DatabaseStartup
         await steps.ProtectKeyRing(ct);
         await steps.ValidateConfiguration(ct);
         await steps.SyncConfigProviders(ct);
+        await steps.CheckProviderSecrets(ct);
 
         if (ahead.Count > 0)
         {
@@ -167,9 +168,10 @@ internal static class DatabaseStartup
                 ct),
             ProtectKeyRing: ct => KeyRingProtection.RunAsync(services, ct),
             // RLS, ownership, default privileges, and the context pool's isolation under the app role.
-            ValidateConfiguration: ct => services.ValidateDatabaseConfigurationAsync(ct),
+            ValidateConfiguration: ct => services.ValidateDatabaseConfigurationAsync(migrator, ct),
             // Config-managed OIDC providers, which foreign keys reference.
             SyncConfigProviders: _ => OidcProviderService.SyncConfigProvidersAsync(services),
+            CheckProviderSecrets: ct => OidcClientSecrets.CheckStoredAsync(services, ct),
             RunDataPasses: async ct =>
             {
                 await CredentialAtRestStartupTask.RunAsync(services, ct);
@@ -215,6 +217,9 @@ internal static class DatabaseStartup
 /// (<see cref="KeyRingProtection"/>). It runs after the migrations, which create its table, and before
 /// anything protects or unprotects a payload: given a key it cannot decrypt, Data Protection makes a new
 /// key and carries on, which leaves every stored payload unreadable while the server looks healthy.</param>
+/// <param name="CheckProviderSecrets">Records which sign-in providers' client secrets cannot be read
+/// (<see cref="OidcClientSecrets.CheckStoredAsync"/>). It runs after the key ring step, and before the
+/// API serves and the platform admin bootstrap runs, which ask who can sign in.</param>
 internal sealed record DatabaseSteps(
     Func<bool, CancellationToken, Task<IReadOnlyList<string>>> Migrate,
     Func<CancellationToken, Task<IReadOnlyList<string>>> Verify,
@@ -223,4 +228,5 @@ internal sealed record DatabaseSteps(
     Func<CancellationToken, Task> ProtectKeyRing,
     Func<CancellationToken, Task> ValidateConfiguration,
     Func<CancellationToken, Task> SyncConfigProviders,
+    Func<CancellationToken, Task> CheckProviderSecrets,
     Func<CancellationToken, Task<IReadOnlyList<string>>> RunDataPasses);

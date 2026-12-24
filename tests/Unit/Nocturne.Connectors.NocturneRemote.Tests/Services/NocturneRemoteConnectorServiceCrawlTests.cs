@@ -1202,6 +1202,27 @@ public class NocturneRemoteConnectorServiceCrawlTests
     }
 
     /// <summary>
+    /// An activity page with heart rates in it, which the run reads from their own endpoint, counts the
+    /// rest when its save succeeded and nothing when it failed.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task SyncDataAsync_AnActivityPageWithHeartRates_CountsWhatWasSaved(bool lands, int counted)
+    {
+        var handler = new RemoteFakeHandler()
+            .Serve(NocturneRemoteConstants.Activity,
+                RemoteFakeHandler.ActivityPageWithHeartRates("2026-01-03T08:05:00Z", "2026-01-03T08:00:00Z", "2026-01-03T07:55:00Z"));
+        var fixture = new ServiceFixture(handler, activityLands: lands);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Activity, SyncDataType.HeartRate] }, fixture.Config, CancellationToken.None);
+
+        fixture.PublishedActivityBatchSizes.Should().Equal(1);
+        result.ItemsSynced[SyncDataType.Activity].Should().Be(counted);
+    }
+
+    /// <summary>
     /// A merged read stops serving at its window, so a range holding more than that is read again
     /// from its first page under the oldest time served. Every record arrives, none past the cap is
     /// lost, and the crawl records the range as covered only because it read all of it.
@@ -1572,6 +1593,31 @@ public class NocturneRemoteConnectorServiceCrawlTests
             fixture.Config, CancellationToken.None);
         DeviceStatusCrawls(handler).First().Should().NotContain("$gte");
     }
+
+    /// <summary>
+    /// With every bolus moved by a person, the store has only an estimate of what the source gave. How far the
+    /// crawls reached is the source's own time, so it stands, whichever of the two is later; with none recorded
+    /// the estimate does, and the run is not a first sync.
+    /// </summary>
+    [Theory]
+    [InlineData("2026-01-03T12:00:00Z", "2026-01-03T15:00:00Z", "2026-01-03T11:55:00Z")]
+    [InlineData("2026-01-03T12:00:00Z", "2026-01-03T09:00:00Z", "2026-01-03T11:55:00Z")]
+    [InlineData(null, "2026-01-03T15:00:00Z", "2026-01-03T14:55:00Z")]
+    public async Task SyncDataAsync_WhenAPersonMovedEveryBolus_ResumesFromWhereTheCrawlsReached(
+        string? reached, string moved, string from)
+    {
+        var handler = new RemoteFakeHandler();
+        var fixture = new ServiceFixture(handler, movedBolus: Utc(moved));
+        if (reached is not null)
+            fixture.Marks["Boluses.Through"] = Utc(reached);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Boluses] }, fixture.Config, CancellationToken.None);
+
+        handler.CrawlOf(NocturneRemoteConstants.Boluses).Should().Contain($"from={Utc(from):o}");
+    }
+
+    private static DateTime Utc(string time) => DateTimeOffset.Parse(time, System.Globalization.CultureInfo.InvariantCulture).UtcDateTime;
 
     private static List<string> DeviceStatusCrawls(RemoteFakeHandler handler) =>
         handler.Requests.Where(u => u.Contains(RemoteFakeHandler.V1DeviceStatus)).ToList();
@@ -1952,16 +1998,16 @@ public class NocturneRemoteConnectorServiceCrawlTests
         bool syncGlucose = true,
         bool syncActivity = true,
         int maxRetryAttempts = 1) => new()
-    {
-        Url = RemoteFakeHandler.BaseUrl,
-        AccessToken = "direct-grant-token",
-        MaxCount = RemoteFakeHandler.PageSize,
-        // One attempt unless a test is about the budget, so each scripted response answers exactly
-        // one request and a crawl script reads in the order the crawl makes them.
-        MaxRetryAttempts = maxRetryAttempts,
-        SyncGlucose = syncGlucose,
-        SyncActivity = syncActivity,
-    };
+        {
+            Url = RemoteFakeHandler.BaseUrl,
+            AccessToken = "direct-grant-token",
+            MaxCount = RemoteFakeHandler.PageSize,
+            // One attempt unless a test is about the budget, so each scripted response answers exactly
+            // one request and a crawl script reads in the order the crawl makes them.
+            MaxRetryAttempts = maxRetryAttempts,
+            SyncGlucose = syncGlucose,
+            SyncActivity = syncActivity,
+        };
 
     /// <summary>Wires the connector service and a recording publisher onto one fake handler.</summary>
     private sealed class ServiceFixture
@@ -1992,8 +2038,10 @@ public class NocturneRemoteConnectorServiceCrawlTests
             DateTime? latestDeviceStatus = null,
             DateTime? latestActivity = null,
             Action? onDeviceStatusPublished = null,
+            bool activityLands = true,
             TimeProvider? time = null,
-            bool glucoseWatermarkFollowsPublishes = false)
+            bool glucoseWatermarkFollowsPublishes = false,
+            DateTime? movedBolus = null)
         {
             Config = config ?? NewConfig();
 
@@ -2027,6 +2075,9 @@ public class NocturneRemoteConnectorServiceCrawlTests
                 .ReturnsAsync(true);
 
             var treatments = new Mock<ITreatmentPublisher>();
+            treatments
+                .Setup(p => p.GetMovedTreatmentPointAsync(SyncDataType.Boluses, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(movedBolus);
             var watermark = treatments.Setup(p => p.GetLatestTreatmentTimestampAsync(
                 It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()));
             var typeWatermark = treatments.Setup(p => p.GetLatestTreatmentTimestampAsync(
@@ -2061,7 +2112,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
                         PublishedActivities.AddRange(records);
                         PublishedActivityBatchSizes.Add(records.Count);
                     })
-                .ReturnsAsync(true);
+                .ReturnsAsync(activityLands);
             metadata
                 .Setup(p => p.GetLatestStateSpanTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(latestStateSpan);
@@ -2221,6 +2272,11 @@ public class NocturneRemoteConnectorServiceCrawlTests
         internal static HttpResponseMessage ActivityPage(int total, params string[] timestamps) =>
             Page(total, timestamps.Select(t =>
                 $$"""{"_id":"{{Guid.NewGuid()}}","mills":{{DateTimeOffset.Parse(t).ToUnixTimeMilliseconds()}},"type":"Walking"}"""));
+
+        /// <summary>A walk at the first of <paramref name="timestamps"/> and a heart rate at each other.</summary>
+        internal static HttpResponseMessage ActivityPageWithHeartRates(params string[] timestamps) =>
+            Page(timestamps.Length, timestamps.Select((t, i) =>
+                $$"""{"_id":"{{Guid.NewGuid()}}","mills":{{DateTimeOffset.Parse(t).ToUnixTimeMilliseconds()}},"type":"{{(i == 0 ? "Walking" : "heartrate")}}"{{(i == 0 ? "" : ",\"bpm\":70")}}}"""));
 
         internal static HttpResponseMessage DeviceStatusPage(params string[] createdAt) =>
             Json("[" + string.Join(",", createdAt.Select(t =>

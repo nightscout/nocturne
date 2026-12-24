@@ -14,6 +14,7 @@ using Nocturne.Core.Models;
 using AuthRole = Nocturne.Core.Models.Authorization.Role;
 using Nocturne.Core.Models.Authorization;
 using DecompositionResult = Nocturne.Core.Models.V4.DecompositionResult;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Events;
@@ -975,6 +976,7 @@ internal class MigrationJob
                 RequestEncrypted = StoredRequest,
                 StartedBySubjectId = Starter?.SubjectId,
                 StarterAccessEndsAt = Starter?.AccessEndsAt,
+                StarterReadAsMember = Starter?.ReadAsMember ?? false,
             };
             db.MigrationRuns.Add(run);
         }
@@ -1610,7 +1612,7 @@ internal class MigrationJob
     private MigrationFailureCause? _abandonedAfter;
 
     /// <summary>
-    /// Whether <paramref name="cause"/> ends the whole run. Only while nothing has been imported:
+    /// Whether <paramref name="cause"/> ends the whole run. A removed starter always does. Any other only while nothing has been imported:
     /// there is no partial success to preserve, and a connection-level cause defeats every
     /// remaining collection anyway. Once records are in, the run keeps them and completes — a
     /// connection-level cause then abandons the collections it has not reached rather than
@@ -1618,6 +1620,9 @@ internal class MigrationJob
     /// </summary>
     private bool IsFatal(MigrationFailureCause cause)
     {
+        if (cause is MigrationFailureCause.StarterRemoved)
+            return true;
+
         if (_collectionProgress.Values.Any(c => c.DocumentsMigrated > 0))
             return false;
 
@@ -2996,7 +3001,8 @@ internal class MigrationJob
     /// Whether a migrated food is already held: live, or deleted by the user, whose delete a
     /// re-import must not undo (<see cref="SoftDeleteDedupExtensions.WhereBlocksRecreation{TEntity}"/>).
     /// A food is held under its id as the food write path stores it (<see cref="RecordIdKey.Matching{T}"/>),
-    /// or under its name and type.
+    /// or under its name and type. A name or type as long as its column may be the cut of another, so such a food is
+    /// held under its id alone.
     /// </summary>
     internal static async Task<bool> FoodImportBlockedAsync(
         NocturneDbContext dbContext, string? originalId, string name, string type, CancellationToken ct)
@@ -3007,7 +3013,8 @@ internal class MigrationJob
                 && ((await dbContext.HeldKeysAsync<FoodEntity>(RecreationBlockKind.OriginalId, [originalId], ct)).Count > 0
                     || (await dbContext.HeldKeysAsync<FoodEntity>(
                         RecreationBlockKind.Id, [RecordIdKey.ParseIdToGuid(originalId).ToString()], ct)).Count > 0))
-            || await held.AnyAsync(f => f.Name == name && f.Type == type, ct);
+            || (name.Length < ColumnLengths.Food.Name - 1 && type.Length < ColumnLengths.Food.Type - 1
+                && await held.AnyAsync(f => f.Name == name && f.Type == type, ct));
     }
 
     /// <summary>
@@ -3164,6 +3171,11 @@ internal class MigrationJob
                 totalMigrated++;
                 UpdateCollectionProgress(collectionName, subjects.Length, totalMigrated, totalFailed, false);
                 UpdateOverallProgress();
+            }
+            catch (MemberAccessChangedException ex)
+            {
+                throw new MigrationSourceException(
+                    "Whoever started the import is no longer a member.", MigrationFailureCause.StarterRemoved, ex);
             }
             catch (Exception ex)
             {

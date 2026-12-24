@@ -470,8 +470,8 @@ public class AuthenticationMiddleware
                 "NocturneInvite"));
 
         _logger.LogInformation(
-            "MemberInviteAudit: {Event} invite_id={InviteId} tenant_id={TenantId} subject_id={SubjectId}",
-            "invite_identity_kept", invite.Id, resolvedAuth.TenantId, resolvedAuth.SubjectId);
+            "Kept the identity of subject {SubjectId}, who holds invite {InviteId} of tenant {TenantId}",
+            resolvedAuth.SubjectId, invite.Id, resolvedAuth.TenantId);
 
         return true;
     }

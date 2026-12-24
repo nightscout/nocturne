@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Xunit;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.Connectors.Nightscout.Tests.Services;
 
@@ -284,7 +285,7 @@ public class NightscoutPagerBoundaryTests
             Logger.Verify(l => l.Log(
                     LogLevel.Warning,
                     It.IsAny<EventId>(),
-                    It.Is<It.IsAnyType>((state, _) => naming.All(n => state!.ToString()!.Contains(n))),
+                    It.Is<It.IsAnyType>((state, _) => naming.All(n => LoggedState.Text(state).Contains(n))),
                     It.IsAny<Exception?>(),
                     It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
                 times);

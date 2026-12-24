@@ -25,7 +25,7 @@ using Xunit;
 
 namespace Nocturne.Connectors.CareLink.Tests.Services;
 
-public class CareLinkConnectorServiceTests
+public partial class CareLinkConnectorServiceTests
 {
     /// <summary>
     /// Authentication succeeds but every data endpoint fails. A working CareLink account always
@@ -233,6 +233,7 @@ public class CareLinkConnectorServiceTests
             MonitorDataJson = """
                 {
                   "currentServerTime": 1767261600000,
+                  "sMedicalDeviceTime": "2026-01-01T10:00:00",
                   "lastSG": {},
                   "markers": [
                     {
@@ -277,6 +278,7 @@ public class CareLinkConnectorServiceTests
             MonitorDataJson = """
                 {
                   "currentServerTime": 1767261600000,
+                  "sMedicalDeviceTime": "2026-01-01T10:00:00",
                   "lastSG": {},
                   "lastAlarm": {
                     "type": "PUMP_SUSPEND",
@@ -287,7 +289,7 @@ public class CareLinkConnectorServiceTests
                 }
                 """
         };
-        var fixture = new ServiceFixture(handler, AlarmOnlyConfiguration());
+        var fixture = new ServiceFixture(handler, AlarmOnlyConfiguration(), withPublisher: true) { SystemEventsLand = false };
 
         var first = await fixture.Service.SyncDataAsync(
             new SyncRequest(), fixture.Config, CancellationToken.None);
@@ -298,8 +300,8 @@ public class CareLinkConnectorServiceTests
         first.Errors.Should().Contain("DeviceEvents publish failed");
         second.Errors.Should().Contain("DeviceEvents publish failed",
             "an alarm that was never published is offered again");
-        second.ItemsSynced.GetValueOrDefault(SyncDataType.DeviceEvents).Should().Be(1,
-            "the second cycle must attempt the same alarm again");
+        fixture.PublishedSystemEvents.Should().HaveCount(2, "the second cycle must attempt the same alarm again");
+        second.ItemsSynced[SyncDataType.DeviceEvents].Should().Be(0, "the alarm was not saved");
     }
 
     /// <summary>
@@ -314,14 +316,13 @@ public class CareLinkConnectorServiceTests
     {
         var config = AlarmOnlyConfiguration();
         config.SyncDeviceEvents = syncDeviceEvents;
-        var fixture = new ServiceFixture(SystemEventHandler(NotificationBeforeAlarm), config);
+        var fixture = new ServiceFixture(SystemEventHandler(NotificationBeforeAlarm), config, withPublisher: true);
 
         var result = await fixture.Service.SyncDataAsync(
             new SyncRequest(), fixture.Config, CancellationToken.None);
 
         result.ItemsSynced.GetValueOrDefault(SyncDataType.DeviceEvents).Should().Be(expectedCount);
-        result.Errors.Contains("DeviceEvents publish failed").Should().Be(expectedCount > 0,
-            "a switched-off type is never handed to the publisher, so it cannot fail");
+        fixture.PublishedSystemEvents.Should().HaveCount(expectedCount, "a switched-off type is never handed to the publisher");
     }
 
     /// <summary>
@@ -339,6 +340,7 @@ public class CareLinkConnectorServiceTests
             MonitorDataJson = """
                 {
                   "currentServerTime": 1767261600000,
+                  "sMedicalDeviceTime": "2026-01-01T10:00:00",
                   "lastSG": {}
                 }
                 """
@@ -376,6 +378,7 @@ public class CareLinkConnectorServiceTests
             MonitorDataJson = """
                 {
                   "currentServerTime": 1767261600000,
+                  "sMedicalDeviceTime": "2026-01-01T10:00:00",
                   "lastSG": { "sg": 120, "datetime": "2026-01-01T10:00:00", "kind": "SG" },
                   "sgs": [
                     { "sg": 100, "datetime": "2026-01-01T09:50:00", "kind": "SG" },
@@ -410,6 +413,7 @@ public class CareLinkConnectorServiceTests
             MonitorDataJson = """
                 {
                   "currentServerTime": 1767261600000,
+                  "sMedicalDeviceTime": "2026-01-01T10:00:00",
                   "lastSG": {}
                 }
                 """
@@ -445,6 +449,7 @@ public class CareLinkConnectorServiceTests
             MonitorDataJson = """
                 {
                   "currentServerTime": 1767261600000,
+                  "sMedicalDeviceTime": "2026-01-01T10:00:00",
                   "lastMedicalDeviceDataUpdateServerTime": 1767258000000,
                   "lastSG": { "sg": 120, "datetime": "2026-01-01T09:00:00", "kind": "SG" },
                   "sgs": [
@@ -463,6 +468,7 @@ public class CareLinkConnectorServiceTests
             [SyncDataType.Glucose] = 0,
         });
         fixture.PublishedGlucose.Should().BeEmpty("stale readings are deliberately not published");
+        result.Success.Should().BeTrue("a pump that is out of reach is no failure of the connector");
     }
 
     /// <summary>
@@ -478,6 +484,7 @@ public class CareLinkConnectorServiceTests
             MonitorDataJson = """
                 {
                   "currentServerTime": 1767261600000,
+                  "sMedicalDeviceTime": "2026-01-01T10:00:00",
                   "lastMedicalDeviceDataUpdateServerTime": 1767258000000,
                   "lastSG": { "sg": 120, "datetime": "2026-01-01T09:00:00", "kind": "SG" }
                 }
@@ -506,6 +513,7 @@ public class CareLinkConnectorServiceTests
             MonitorDataJson = """
                 {
                   "currentServerTime": 1767261600000,
+                  "sMedicalDeviceTime": "2026-01-01T10:00:00",
                   "lastSG": { "sg": 120, "datetime": "2026-01-01T10:00:00", "kind": "SG" },
                   "sgs": [
                     { "sg": 120, "datetime": "2026-01-01T10:00:00", "kind": "SG" }
@@ -545,6 +553,7 @@ public class CareLinkConnectorServiceTests
             MonitorDataJson = """
                 {
                   "currentServerTime": 1767261600000,
+                  "sMedicalDeviceTime": "2026-01-01T10:00:00",
                   "lastSG": {},
                   "markers": [
                     { "type": "INSULIN", "dateTime": "2026-01-01T09:30:00", "id": 1,
@@ -574,6 +583,7 @@ public class CareLinkConnectorServiceTests
             MonitorDataJson = $$"""
                 {
                   "currentServerTime": 1767261600000,
+                  "sMedicalDeviceTime": "2026-01-01T10:00:00",
                   "lastSG": { "sg": 120, "datetime": "2026-01-01T10:00:00", "kind": "SG" },
                   "sgs": [
                     { "sg": 100, "datetime": "2026-01-01T09:50:00", "kind": "SG" },
@@ -638,6 +648,7 @@ public class CareLinkConnectorServiceTests
             MonitorDataJson = $$"""
                 {
                   "currentServerTime": {{uploadedAt}},
+                  "sMedicalDeviceTime": "{{DateTimeOffset.FromUnixTimeMilliseconds(uploadedAt):yyyy-MM-ddTHH:mm:ss}}",
                   "lastMedicalDeviceDataUpdateServerTime": {{uploadedAt}},
                   "medicalDeviceFamily": "BLE",
                   "medicalDeviceSerialNumber": "{{serial}}",
@@ -1027,6 +1038,7 @@ public class CareLinkConnectorServiceTests
         MonitorDataJson = $$"""
             {
               "currentServerTime": 1767261600000,
+              "sMedicalDeviceTime": "2026-01-01T10:00:00",
               "lastSG": {},
               "lastAlarm": {
                 "type": "PUMP_SUSPEND",
@@ -1376,10 +1388,52 @@ public class CareLinkConnectorServiceTests
         logger.Warnings.Should().ContainSingle(w => w.Contains("pump time does not read"));
     }
 
-    private static string MonitorDataWithTempBasals(string? serverTime) => $$"""
+    private static string MonitorDataWithNoPumpTime(string? pumpTime) =>
+        MonitorDataWithNoServerTime("2026-07-15T14:30:00").Replace(
+            "\"sMedicalDeviceTime\": \"2026-07-15T14:30:00\",",
+            $"\"currentServerTime\": {ServerTimeOfTempBasals}," + (pumpTime is null ? "" : $"\"sMedicalDeviceTime\": \"{pumpTime}\","),
+            StringComparison.Ordinal);
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("not a time")]
+    public async Task SyncDataAsync_WithAnUnreadablePumpTime_PlacesRecordsByTheTenantZone(string? pumpTime)
+    {
+        var fixture = new ServiceFixture(
+            new CareLinkFakeHandler { MonitorDataJson = MonitorDataWithNoPumpTime(pumpTime) },
+            AllTimedStepsConfiguration(), withPublisher: true,
+            timezoneTimeline: TimelineService(SydneyTimeline()).Object);
+
+        var result = await fixture.Service.SyncDataAsync(AllTimedStepsRequest, fixture.Config, CancellationToken.None);
+
+        var expected = new DateTime(2026, 7, 15, 4, 30, 0, DateTimeKind.Utc);
+        result.Success.Should().BeTrue();
+        fixture.PublishedGlucose.Should().ContainSingle().Which.Timestamp.Should().Be(expected);
+        fixture.PublishedBoluses.Should().ContainSingle().Which.Timestamp.Should().Be(expected);
+        fixture.PublishedSystemEvents.Should().NotBeEmpty().And.OnlyContain(e => e.Mills == new DateTimeOffset(expected).ToUnixTimeMilliseconds());
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WithAnUnreadablePumpTimeAndNoTenantZone_FailsTheRunStoringNothingAndWarnsOnce()
+    {
+        var logger = new ListLogger<CareLinkConnectorService>();
+        var fixture = new ServiceFixture(
+            new CareLinkFakeHandler { MonitorDataJson = MonitorDataWithNoPumpTime("not a time") },
+            AllTimedStepsConfiguration(), withPublisher: true, logger: logger);
+
+        var result = await fixture.Service.SyncDataAsync(AllTimedStepsRequest, fixture.Config, CancellationToken.None);
+
+        AssertNothingStored(fixture);
+        result.Success.Should().BeFalse();
+        result.Errors.Should().ContainSingle().Which.Should()
+            .Contain("no pump time that reads").And.Contain("tenant has no time zone");
+        logger.Warnings.Should().ContainSingle().Which.Should().NotContain("not a time");
+    }
+
+    private static string MonitorDataWithTempBasals(string? serverTime, string? pumpTime = "2026-07-15T14:30:00") => $$"""
         {
           {{(serverTime is null ? "" : $"\"currentServerTime\": {serverTime},")}}
-          "sMedicalDeviceTime": "2026-07-15T14:30:00",
+          "sMedicalDeviceTime": "{{pumpTime}}",
           "lastSG": { "sg": 120, "datetime": "2026-07-15T14:30:00", "kind": "SG" },
           "markers": [
             { "type": "AUTO_BASAL_DELIVERY", "dateTime": "2026-07-15T14:20:00", "id": 1, "bolusAmount": 0.1 },
@@ -1407,6 +1461,17 @@ public class CareLinkConnectorServiceTests
     }
 
     [Fact]
+    public async Task SyncDataAsync_WithAnUnreadablePumpTime_DeletesNoTempBasalAndWarnsOnce()
+    {
+        var (fixture, logger) = await SyncTempBasalsAsync(ServerTimeOfTempBasals, pumpTime: "not a time");
+
+        fixture.PublishedTempBasals.Should().HaveCount(2);
+        fixture.TempBasalReconciles.Should().Equal(false);
+        logger.Warnings.Should().ContainSingle().Which.Should().Contain("has no pump time that reads")
+            .And.NotContain("Sydney").And.NotContain("not a time");
+    }
+
+    [Fact]
     public async Task SyncDataAsync_WithServerTime_ReconcilesTempBasalsAndWarnsOfNothing()
     {
         var (fixture, logger) = await SyncTempBasalsAsync(ServerTimeOfTempBasals);
@@ -1428,13 +1493,13 @@ public class CareLinkConnectorServiceTests
     }
 
     private static async Task<(ServiceFixture Fixture, ListLogger<CareLinkConnectorService> Logger)> SyncTempBasalsAsync(
-        string? serverTime, SyncRequest? request = null)
+        string? serverTime, SyncRequest? request = null, string? pumpTime = "2026-07-15T14:30:00")
     {
         var config = GlucoseOnlyConfiguration();
         config.SyncTempBasals = true;
         var logger = new ListLogger<CareLinkConnectorService>();
         var fixture = new ServiceFixture(
-            new CareLinkFakeHandler { MonitorDataJson = MonitorDataWithTempBasals(serverTime) },
+            new CareLinkFakeHandler { MonitorDataJson = MonitorDataWithTempBasals(serverTime, pumpTime) },
             config, withPublisher: true, logger: logger,
             timezoneTimeline: TimelineService(SydneyTimeline()).Object);
 
@@ -1494,6 +1559,7 @@ public class CareLinkConnectorServiceTests
         internal List<Nocturne.Core.Models.DeviceStatus> PublishedDeviceStatuses { get; } = [];
         internal List<Bolus> PublishedBoluses { get; } = [];
         internal List<SystemEvent> PublishedSystemEvents { get; } = [];
+        internal bool SystemEventsLand { get; init; } = true;
         internal List<TempBasal> PublishedTempBasals { get; } = [];
         internal List<TempBasal> RedatedTempBasals { get; } = [];
 
@@ -1596,7 +1662,7 @@ public class CareLinkConnectorServiceTests
                         It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                     .Callback<IEnumerable<SystemEvent>, string, WriteOrigin, CancellationToken>(
                         (batch, _, _, _) => PublishedSystemEvents.AddRange(batch))
-                    .ReturnsAsync(true);
+                    .ReturnsAsync(() => SystemEventsLand);
 
                 var mock = new Mock<IConnectorPublisher>();
                 mock.Setup(p => p.IsAvailable).Returns(true);

@@ -40,7 +40,10 @@ namespace Nocturne.Connectors.Nightscout.Tests.TestSupport;
 /// <item><c>find[_id][$in][n]=v</c>: up to 15.0.6 an object is never cast, so every value matches a
 /// string <c>_id</c> only. From 15.0.7 each 24-hex value is cast to an ObjectId and any other is
 /// compared as a string.</item>
+/// <item><c>find[_id][$regex]=p</c>: a pattern is not 24-hex, so no version casts it, and MongoDB matches it with a
+/// string <c>_id</c> only.</item>
 /// </list>
+/// The query parser of either version makes an object of a list of more than 20 values, which <c>[$in]</c> refuses, a 500.
 /// A find on <c>id</c> (equal to, or <c>[$in]</c>) matches that field. Reads serve an ObjectId as
 /// lowercase hex, as a string <c>_id</c> is served, newest <c>created_at</c> first, and honour
 /// <c>count</c>. A treatment whose <c>created_at</c> is missing or not a date is outside every
@@ -53,8 +56,8 @@ namespace Nocturne.Connectors.Nightscout.Tests.TestSupport;
 /// </para>
 /// <para>
 /// A document seeded with <c>asObjectId: false</c> keeps a string <c>_id</c>, as 15.0.6 stored the one
-/// a client sent. Under 15.0.8 a 24-hex one is then found by no find by <c>_id</c>, as at 15.0.7 and
-/// 15.0.8, which have no <c>matchEitherForm</c>.
+/// a client sent. Under 15.0.8 a 24-hex one is then found by <c>find[_id][$regex]</c> alone, as at 15.0.7
+/// and 15.0.8, which have no <c>matchEitherForm</c>.
 /// </para>
 /// </remarks>
 internal sealed class FakeNightscoutTreatments(string version, string collection = "treatments") : HttpMessageHandler
@@ -191,6 +194,10 @@ internal sealed class FakeNightscoutTreatments(string version, string collection
         if (bounds.Count == 0 && !find.Any(p => p.Key.StartsWith("find[_id]", StringComparison.Ordinal) || p.Key.StartsWith("find[dateString]", StringComparison.Ordinal)))
             bounds.Add(("[$gte]", Now - TimeSpan.FromDays(4)));
 
+        if (find.Where(p => p.Key.Contains("[$in]", StringComparison.Ordinal))
+            .GroupBy(p => p.Key[..p.Key.IndexOf("[$in]", StringComparison.Ordinal)]).Any(list => list.Count() > 20))
+            return null;
+
         var identifiers = find
             .Where(p => p.Key == "find[identifier]" || p.Key.StartsWith("find[identifier][$in]", StringComparison.Ordinal))
             .Select(p => p.Value)
@@ -203,7 +210,9 @@ internal sealed class FakeNightscoutTreatments(string version, string collection
         if (id is not null && version != "15.0.8" && !ObjectIdShape.IsMatch(id) && id.Length != 12)
             return null;
         var idIn = find.Where(p => p.Key.StartsWith("find[_id][$in]", StringComparison.Ordinal)).Select(p => p.Value).ToList();
+        var idPattern = find.Where(p => p.Key == "find[_id][$regex]").Select(p => p.Value).FirstOrDefault();
         return Documents
+            .Where(d => idPattern is null || (!d.IsObjectId && Regex.IsMatch(d.Id, idPattern)))
             .Where(d => (id is null || IdMatches(d, id)) && (idIn.Count == 0 || idIn.Any(v => IdInMatches(d, v))))
             .Select(d => d.Document)
             .Where(d =>

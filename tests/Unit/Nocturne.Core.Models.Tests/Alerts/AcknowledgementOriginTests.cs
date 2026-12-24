@@ -34,4 +34,13 @@ public class AcknowledgementOriginTests
     [Fact]
     public void No_time_stays_no_time() =>
         new AcknowledgementOrigin("App", null).CredibleGivenAt(Opened, Arrived).Should().BeNull();
+
+    [Theory]
+    [InlineData(-1, true)]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(null, false)]
+    public void ItIsGivenBeforeAnAlertThatOpenedLater(int? givenSeconds, bool before) =>
+        new AcknowledgementOrigin("App", givenSeconds is { } seconds ? Opened.AddSeconds(seconds) : null)
+            .GivenBefore(Opened).Should().Be(before);
 }

@@ -15,8 +15,9 @@ public sealed class RowRefusal : IAsyncDisposable
     /// <param name="operation"><c>INSERT</c>, <c>UPDATE</c> or <c>DELETE</c>.</param>
     /// <param name="table">The table written.</param>
     /// <param name="when">The rows refused, as a trigger's <c>WHEN</c> over <c>NEW</c> or <c>OLD</c>.</param>
+    /// <param name="sqlState">The error code of the refusal; by default the one of a plain <c>RAISE EXCEPTION</c>.</param>
     public static async Task<RowRefusal> OfAsync(
-        string migratorConnectionString, string operation, string table, string when)
+        string migratorConnectionString, string operation, string table, string when, string sqlState = "P0001")
     {
         var name = $"refuse_{Guid.NewGuid():N}";
         await NpgsqlTestCommands.ExecuteAsync(
@@ -24,7 +25,7 @@ public sealed class RowRefusal : IAsyncDisposable
             $"""
             CREATE FUNCTION {name}() RETURNS trigger LANGUAGE plpgsql AS $refuse$
             BEGIN
-                RAISE EXCEPTION 'refused by the test';
+                RAISE EXCEPTION 'refused by the test' USING ERRCODE = '{sqlState}';
             END
             $refuse$;
             CREATE TRIGGER {name} BEFORE {operation} ON {table} FOR EACH ROW WHEN ({when}) EXECUTE FUNCTION {name}();

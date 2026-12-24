@@ -186,6 +186,12 @@ async function runLoad(situation: Situation) {
           return answer;
         },
       },
+      patientTimezone: {
+        getPatientTimezone: async () => {
+          apiCalls.push("patientTimezone");
+          return { timezone: "Pacific/Kiritimati" };
+        },
+      },
       passkey: {
         getAuthStatus: async () => {
           if (typeof situation.authStatus === "number") throw { status: situation.authStatus };
@@ -837,7 +843,12 @@ describe("(authenticated) layout load: backup sign-in prompt", () => {
   it("starts the read with the status call rather than after it", async () => {
     await runLoad({ host: `sam.${BASE}`, ...tenant, backupSignInPrompt: { show: true } });
 
-    expect(apiCalls.slice(0, 3).sort()).toEqual(["myTenants", "prompt", "status"]);
+    expect(apiCalls.slice(0, 4).sort()).toEqual([
+      "myTenants",
+      "patientTimezone",
+      "prompt",
+      "status",
+    ]);
   });
 
   it("hides the prompt rather than failing the shell when the read fails", async () => {
@@ -959,5 +970,23 @@ describe("(authenticated) layout load: the sidebar's open state", () => {
     const data = await runLoad({ ...tenant, cookies: { "sidebar:state": "true" } });
 
     expect(data).toMatchObject({ sidebarOpen: true });
+  });
+});
+
+describe("(authenticated) layout load — the zone reports cut their days on", () => {
+  it("is the patient's, for the page's own range", async () => {
+    const data = (await runLoad({
+      host: `acme.${BASE}`,
+      status: { status: "ok", tenantSlug: "acme" },
+      authStatus: { onboardingCompleted: true },
+    })) as { reportTimeZone: string | null };
+
+    expect(data.reportTimeZone).toBe("Pacific/Kiritimati");
+  });
+
+  it("is not asked for on a host with no patient behind it", async () => {
+    await runLoad({ host: BASE, ...populatedTenantless });
+
+    expect(apiCalls).not.toContain("patientTimezone");
   });
 });

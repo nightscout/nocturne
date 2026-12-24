@@ -3,24 +3,26 @@
   the chapters pass, and a painted horizon in each chapter's palette.
 
   A chapter's sky fades in over the one before, and its horizon fades in over the last one, so a
-  chapter change only composites. Each horizon is painted once, as a still: the current one first,
-  then the story's others while the page is idle, so no chapter change waits on the paint.
+  chapter change only composites. The story's horizons load together, so each is ready before its
+  chapter.
 -->
 <script lang="ts">
   import { untrack } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import { prefersReducedMotion } from "svelte/motion";
-  import { mountPlayer, type PaletteId, type PlayerState } from "water-ui";
   import { CHAPTERS } from "./chapters.js";
   import type { ChapterId } from "./chapter-ids.js";
-  import { horizonScene } from "./horizon-wash.js";
+  import { HORIZONS, type HorizonPalette } from "./paintings.js";
+  import { imageSettled } from "#lib/utils/image-settled.js";
+  import { incidentalWatercolour } from "#lib/watercolour-deferral.svelte.js";
 
   let {
     chapter,
     ahead = [],
   }: {
     chapter: ChapterId;
-    /** The story's horizon palettes in chapter order, painted ahead while the page is idle. */
-    ahead?: readonly PaletteId[];
+    /** The story's horizon palettes in chapter order, loaded before their chapters. */
+    ahead?: readonly HorizonPalette[];
   } = $props();
 
   const palette = $derived(CHAPTERS[chapter].palette);
@@ -44,67 +46,8 @@
 
   /** Every horizon the story may show, in a fixed order so a layer never moves. */
   const horizons = $derived([...new Set([...ahead, palette])]);
-  /** Horizons whose painted still stays on its canvas. */
-  let kept = $state<PaletteId[]>([]);
-  let painted = $state<PaletteId[]>([]);
-  const mounted = $derived(kept.includes(palette) ? kept : [...kept, palette]);
-
-  let idle: (() => void) | undefined;
-  $effect(() => () => idle?.());
-
-  /** The next horizon to paint, from the current one on. */
-  function nextHorizon(): PaletteId | undefined {
-    const from = Math.max(0, horizons.indexOf(palette));
-    for (let k = 0; k < horizons.length; k++) {
-      const p = horizons[(from + k) % horizons.length]!;
-      if (!mounted.includes(p)) return p;
-    }
-    return undefined;
-  }
-
-  function paintAheadWhenIdle() {
-    idle?.();
-    const paint = () => {
-      idle = undefined;
-      const next = nextHorizon();
-      if (next) kept = [...kept, next];
-    };
-    if (typeof requestIdleCallback === "function") {
-      const handle = requestIdleCallback(paint, { timeout: 4000 });
-      idle = () => cancelIdleCallback(handle);
-    } else {
-      const handle = setTimeout(paint, 500);
-      idle = () => clearTimeout(handle);
-    }
-  }
-
-  function done(p: PaletteId) {
-    if (!kept.includes(p)) kept = [...kept, p];
-    if (!painted.includes(p)) painted = [...painted, p];
-    paintAheadWhenIdle();
-  }
-
-  function horizon(p: PaletteId) {
-    return (frame: HTMLElement) => {
-      const canvas = frame.querySelector("canvas");
-      if (!canvas) return;
-      let settled = false;
-      return mountPlayer(frame, canvas, {
-        scene: (module, width, height, dpr) =>
-          horizonScene(module, width, height, { palette: p, dpr }),
-        fit: "fill",
-        surface: "dark",
-        autoplay: "never",
-        releaseAfterFinish: true,
-        liveStill: true,
-        onStateChange: (state: PlayerState) => {
-          if (settled || !(state.finished || state.mode === "none" || state.error)) return;
-          settled = true;
-          done(p);
-        },
-      });
-    };
-  }
+  const art = incidentalWatercolour();
+  const loaded = new SvelteSet<HorizonPalette>();
 </script>
 
 <div class="sky" aria-hidden="true">
@@ -124,14 +67,16 @@
       ></div>
     </div>
   {/each}
-  {#each horizons as p (p)}
-    <div class={["horizon", { shown: p === palette && painted.includes(p) }]}>
-      {#if mounted.includes(p)}
-        <div class="wash" data-testid="wrapped-horizon" data-palette={p} {@attach horizon(p)}>
-          <canvas class="block size-full"></canvas>
-        </div>
-      {/if}
-    </div>
+  {#each art.shown ? horizons : [] as p (p)}
+    <img
+      class={["horizon", { shown: p === palette && loaded.has(p) }]}
+      src={HORIZONS[p]}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      data-palette={p}
+      {@attach imageSettled({ loaded: () => loaded.add(p) })}
+    />
   {/each}
 </div>
 
@@ -177,20 +122,25 @@
     width: min(max(100vw, 100dvh * 9 / 16 * 1.5), 100dvh * 0.66 * 3);
     aspect-ratio: 3;
     max-height: 22dvh;
+    /* Wider than an upright screen, so the faded ends fall outside it. */
+    max-width: none;
     transform: translateX(-50%);
     opacity: 0;
     transition: opacity 1.8s ease;
-    mask-image: linear-gradient(to right, transparent, black 12%, black 88%, transparent);
+    object-fit: cover;
+    object-position: bottom;
+    pointer-events: none;
+    mask-image:
+      linear-gradient(to right, transparent, black 12%, black 88%, transparent),
+      linear-gradient(to bottom, transparent, black 38%);
+    mask-composite: intersect;
+  }
+  /* The server cannot know the preference; without a box a lazy image is not fetched. */
+  :global(:root:not([data-hydrated]):is([data-save-data], [data-nwc-presentation="off"])) .horizon {
+    display: none;
   }
   .horizon.shown {
     opacity: 0.75;
-  }
-  .wash {
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-    pointer-events: none;
-    mask-image: linear-gradient(to bottom, transparent, black 38%);
   }
   @media (prefers-reduced-motion: reduce) {
     .layer:not(:first-child) {

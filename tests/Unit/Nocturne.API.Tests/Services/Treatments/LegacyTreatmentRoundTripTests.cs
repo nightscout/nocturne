@@ -48,6 +48,7 @@ public class LegacyTreatmentRoundTripTests : IDisposable
     private readonly TreatmentService _service;
     private readonly BolusRepository _bolusRepo;
     private readonly NoteRepository _noteRepo;
+    private readonly BolusCalculationRepository _calculations;
 
     public LegacyTreatmentRoundTripTests()
     {
@@ -69,7 +70,7 @@ public class LegacyTreatmentRoundTripTests : IDisposable
         var bgCheckRepo = new BGCheckRepository(ctxFactory, dedup, caller, NullLogger<BGCheckRepository>.Instance);
         var noteRepo = _noteRepo = new NoteRepository(ctxFactory, dedup, caller, NullLogger<NoteRepository>.Instance);
         var deviceEventRepo = new DeviceEventRepository(ctxFactory, dedup, caller, NullLogger<DeviceEventRepository>.Instance);
-        var bolusCalcRepo = new BolusCalculationRepository(ctxFactory, dedup, caller, NullLogger<BolusCalculationRepository>.Instance);
+        var bolusCalcRepo = _calculations = new BolusCalculationRepository(ctxFactory, dedup, caller, NullLogger<BolusCalculationRepository>.Instance);
 
         var tempBasalRepo = new TempBasalRepository(ctxFactory, dedup, caller, NullLogger<TempBasalRepository>.Instance);
 
@@ -210,6 +211,59 @@ public class LegacyTreatmentRoundTripTests : IDisposable
         var patched = (await ReadAsync()).Should().ContainSingle().Subject;
         patched.EnteredBy.Should().Be("someone");
         Served(patched).GetProperty(field.Name).GetRawText().Should().Be(field.Value.GetRawText());
+    }
+
+    /// <summary>v1 serves the parts of a recommendation and has no field for the whole of it.</summary>
+    [Theory]
+    [InlineData("tconnectsync-connector", 3.14, 0.64, """{"notes":"x"}""", 3.14, 0.64)]
+    [InlineData("tconnectsync-connector", 3.14, null, """{"notes":"x"}""", 3.14, null)]
+    [InlineData(null, 2.0, null, """{"notes":"x"}""", 2.0, null)]
+    [InlineData("tconnectsync-connector", 3.14, 0.64, """{"insulinRecommendationForCorrection":1}""", 1.0, 1.0)]
+    public async Task ARecommendation_SurvivesAPatchThatLeavesItsPartsAsServed(
+        string? source, double recommended, double? forCorrection, string patch, double? keptRecommended, double? keptForCorrection)
+    {
+        await _calculations.CreateAsync(new V4Models.BolusCalculation
+        {
+            LegacyId = "6a0000000000000000000001",
+            Timestamp = DateTime.Parse(At, System.Globalization.CultureInfo.InvariantCulture).ToUniversalTime(),
+            DataSource = source,
+            InsulinRecommendation = recommended,
+            InsulinRecommendationForCarbs = 2.5,
+            InsulinRecommendationForCorrection = forCorrection,
+        }, WriteOrigin.Live);
+        var id = (await ReadAsync()).Should().ContainSingle().Subject.Id!;
+
+        await _service.PatchTreatmentAsync(id, JsonDocument.Parse(patch).RootElement);
+
+        var stored = _context.BolusCalculations.AsNoTracking().Single();
+        (stored.InsulinRecommendation, stored.InsulinRecommendationForCorrection, stored.InsulinRecommendationForCarbs)
+            .Should().Be((keptRecommended, keptForCorrection, 2.5));
+    }
+
+    /// <summary>A bolus and its calculation are one treatment in v1.</summary>
+    [Fact]
+    public async Task ARecommendation_ServedWithItsBolus_SurvivesAPatchOfAnotherField()
+    {
+        var at = DateTime.Parse(At, System.Globalization.CultureInfo.InvariantCulture).ToUniversalTime();
+        var group = Guid.CreateVersion7();
+        await _bolusRepo.CreateAsync(new V4Models.Bolus
+        {
+            LegacyId = "tandem_bolus_7", SyncIdentifier = "tandem_bolus_7", DataSource = "tconnectsync-connector",
+            Timestamp = at, CorrelationId = group, Insulin = 3.14,
+        }, WriteOrigin.Live);
+        await _calculations.CreateAsync(new V4Models.BolusCalculation
+        {
+            LegacyId = "tandem_boluscalc_7", DataSource = "tconnectsync-connector", Timestamp = at, CorrelationId = group,
+            InsulinRecommendation = 3.14, InsulinRecommendationForCarbs = 2.5, InsulinRecommendationForCorrection = 0.64,
+        }, WriteOrigin.Live);
+        var served = (await ReadAsync()).Single(t => t.InsulinRecommendationForCarbs is not null);
+        served.InsulinRecommendationForCorrection.Should().Be(0.64);
+
+        await _service.PatchTreatmentAsync(served.Id!, JsonDocument.Parse("""{"notes":"x"}""").RootElement);
+
+        _context.BolusCalculations.AsNoTracking().Where(c => c.DeletedAt == null).ToList()
+            .Should().ContainSingle().Which.Should().Match<Nocturne.Infrastructure.Data.Entities.V4.BolusCalculationEntity>(c =>
+                c.InsulinRecommendation == 3.14 && c.InsulinRecommendationForCorrection == 0.64 && c.InsulinRecommendationForCarbs == 2.5);
     }
 
     /// <summary>Left as it was, the field would say the dose the edit replaced.</summary>
@@ -697,11 +751,12 @@ public class LegacyTreatmentRoundTripTests : IDisposable
     }
 
     [Fact]
-    public async Task BolusWizard_StillServesItsBolusAsACorrectionBolus()
+    public async Task BolusWizard_IsServedWithItsBolus()
     {
         await UploadAsync(Upload("Bolus Wizard", insulin: 2.0));
 
-        (await ReadAsync()).Select(t => t.EventType).Should().BeEquivalentTo("Bolus Wizard", "Correction Bolus");
+        var served = (await ReadAsync()).Should().ContainSingle().Subject;
+        (served.EventType, served.Insulin).Should().Be(("Bolus Wizard", 2.0));
     }
 
     #endregion

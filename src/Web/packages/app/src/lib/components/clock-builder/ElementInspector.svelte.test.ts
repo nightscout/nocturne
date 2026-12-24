@@ -47,7 +47,7 @@ describe("ElementInspector: chart settings", () => {
   it("offers the line color only for a single color", async () => {
     await show({ lineColorMode: "threshold" });
 
-    expect(page.getByLabelText("Line color").elements()).toHaveLength(0);
+    expect(page.getByLabelText("Single line color").elements()).toHaveLength(0);
   });
 
   it("saves the line color picked for a single color", async () => {
@@ -56,7 +56,7 @@ describe("ElementInspector: chart settings", () => {
       lineColor: "#22c55e",
     });
 
-    const picker = page.getByLabelText("Line color").first().element();
+    const picker = page.getByLabelText("Single line color").first().element();
     expect(picker).toBeInstanceOf(HTMLInputElement);
     if (!(picker instanceof HTMLInputElement)) return;
     picker.value = "#112233";
@@ -101,7 +101,7 @@ describe("ElementInspector: chart settings", () => {
         .elements()
         .map((option) => option.textContent?.trim());
       await userEvent.keyboard("{Escape}");
-      await vi.waitFor(() => expect(page.getByRole("option").elements()).toHaveLength(0));
+      await expect.element(page.getByRole("option")).not.toBeInTheDocument();
       return names;
     };
 
@@ -147,7 +147,7 @@ describe("ElementInspector: chart settings", () => {
         .map((option) => option.textContent?.trim())
     ).toEqual(["2 hours", "5 hours"]);
     await userEvent.keyboard("{Escape}");
-    await vi.waitFor(() => expect(page.getByRole("option").elements()).toHaveLength(0));
+    await expect.element(page.getByRole("option")).not.toBeInTheDocument();
 
     await page.getByText("30 minutes").click();
     expect(
@@ -157,7 +157,7 @@ describe("ElementInspector: chart settings", () => {
         .map((option) => option.textContent?.trim())
     ).toEqual(["45 minutes", "90 minutes"]);
     await userEvent.keyboard("{Escape}");
-    await vi.waitFor(() => expect(page.getByRole("option").elements()).toHaveLength(0));
+    await expect.element(page.getByRole("option")).not.toBeInTheDocument();
   });
 
   it("offers nothing to pick, and names no default, until the server answers", async () => {

@@ -182,6 +182,7 @@ public sealed record ScenarioContext
     [JsonPropertyName("aps_determination")] public ScenarioApsDetermination? ApsDetermination { get; init; }
     [JsonPropertyName("glucose_series")] public List<ScenarioSeriesPoint>? GlucoseSeries { get; init; }
     [JsonPropertyName("active_alerts")] public List<ScenarioActiveAlert>? ActiveAlerts { get; init; }
+    [JsonPropertyName("active_alerts_unknown")] public bool? ActiveAlertsUnknown { get; init; }
     [JsonPropertyName("last_aps_cycle_at")] public DateTime? LastApsCycleAt { get; init; }
     [JsonPropertyName("last_aps_enacted_at")] public DateTime? LastApsEnactedAt { get; init; }
     [JsonPropertyName("pump_battery_percent")] public decimal? PumpBatteryPercent { get; init; }
@@ -216,7 +217,9 @@ public sealed record ScenarioContext
     [JsonPropertyName("active_pump_modes_unknown")] public bool? ActivePumpModesUnknown { get; init; }
     [JsonPropertyName("active_state_spans")] public List<ScenarioStateSpan>? ActiveStateSpans { get; init; }
     [JsonPropertyName("active_state_spans_unknown")] public List<ScenarioStateSpanKey>? ActiveStateSpansUnknown { get; init; }
+    [JsonPropertyName("overrun_state_spans")] public List<ScenarioStateSpanKey>? OverrunStateSpans { get; init; }
     [JsonPropertyName("active_trackers")] public List<ScenarioTrackerReference>? ActiveTrackers { get; init; }
+    [JsonPropertyName("active_trackers_unknown")] public bool? ActiveTrackersUnknown { get; init; }
     [JsonPropertyName("sleep_session_active")] public bool SleepSessionActive { get; init; }
     [JsonPropertyName("sleep_session_unknown")] public bool? SleepSessionUnknown { get; init; }
     [JsonPropertyName("sensor_state")] public ScenarioSensorState? SensorState { get; init; }
@@ -270,7 +273,7 @@ public sealed record ScenarioPumpMode(
     [property: JsonPropertyName("mode")] string Mode,
     [property: JsonPropertyName("started_at")] DateTime StartedAt);
 
-/// <summary>As <see cref="ScenarioStateSpan"/>, with no span: a null state covers its category.</summary>
+/// <summary>As <see cref="ScenarioStateSpan"/>, with no span: a key that has no answer.</summary>
 public sealed record ScenarioStateSpanKey(
     [property: JsonPropertyName("category")] string Category,
     [property: JsonPropertyName("state")] string? State = null);

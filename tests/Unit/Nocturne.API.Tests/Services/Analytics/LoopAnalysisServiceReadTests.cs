@@ -37,6 +37,7 @@ public class LoopAnalysisServiceReadTests
     private readonly Mock<IApsSnapshotRepository> _snapshots = new();
     private readonly Mock<IPatientDeviceRepository> _devices = new();
     private readonly Mock<IBasalSeriesBuilder> _series = new();
+    private readonly List<SensorGlucose> _glucose = [];
     private readonly List<TempBasal> _seriesTemps = [];
     private readonly List<ScaleFactorInterval> _seriesOverrides = [];
     private readonly List<StateSpan> _overrideSpans = [];
@@ -94,7 +95,7 @@ public class LoopAnalysisServiceReadTests
             .Setup(r => r.GetForAnalyticsAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
                 It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()))
-            .ReturnsAsync([]);
+            .ReturnsAsync(() => [.. _glucose]);
         var timeline = new Mock<ITherapyTimelineResolver>();
         timeline
             .Setup(t => t.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
@@ -125,6 +126,7 @@ public class LoopAnalysisServiceReadTests
             cobCalculator: Mock.Of<ICobCalculator>(),
             therapySettingsRepository: therapySettings ?? Mock.Of<ITherapySettingsRepository>(),
             patientRecordRepository: patientRecords ?? Mock.Of<IPatientRecordRepository>(),
+            profileVersions: new ProfileVersionCache(TestTenantCache.Create()),
             aidSystemMetrics: MetricsReader(),
             deviceDates: DeviceDateClockDoubles.Utc(),
             deviceEventRepository: _deviceEvents.Object,
@@ -310,7 +312,7 @@ public class LoopAnalysisServiceReadTests
         await Service().GetDailyProfileAsync(new LoopAnalysisFilter { From = From, To = To, Now = To }, Utc);
 
         _timelineStarts.Should().NotBeEmpty().And.OnlyContain(start =>
-            start == new DateTimeOffset(From).ToUnixTimeMilliseconds() - DailyProfileCalculator.ActingMs);
+            start == new DateTimeOffset(From.AddHours(-24)).ToUnixTimeMilliseconds());
     }
 
     [Fact]
@@ -320,14 +322,14 @@ public class LoopAnalysisServiceReadTests
 
         await Service().GetDailyProfileAsync(new LoopAnalysisFilter { From = from, To = To, Now = To }, Utc);
 
-        var insulinFrom = From.AddHours(-8);
-        var tempBasalFrom = From.AddHours(-32);
+        var insulinFrom = From.AddHours(-24);
+        var tempBasalFrom = From.AddHours(-48);
         _boluses.Verify(r => r.GetAsync(
             insulinFrom, It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
             It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
         _boluses.Verify(r => r.GetExtendedRunningAtAsync(insulinFrom, It.IsAny<CancellationToken>()), Times.Once);
         _carbs.Verify(r => r.GetAsync(
-            insulinFrom, It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+            From.AddHours(-8), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
             It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
         _tempBasals.Verify(r => r.GetAsync(
             tempBasalFrom, It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
@@ -526,6 +528,35 @@ public class LoopAnalysisServiceReadTests
         report.Primary.Cohorts.Single().Anchors.Should().Be(1);
     }
 
+    [Fact]
+    public async Task RecurringEvents_CountASiteFromTheFirstRecordOfTheLastSiteChange()
+    {
+        // A slow climb, so the high follows no unannounced rise: above 180 mg/dL from 08:05 to 16:00.
+        for (var minute = 0; minute < 24 * 60; minute += 5)
+            _glucose.Add(new SensorGlucose
+            {
+                Timestamp = From.AddMinutes(minute),
+                Mgdl = minute >= 16 * 60 ? 120 : Math.Min(200, 100 + minute / 6.0),
+            });
+        var dayBeforeTheHigh = From.AddHours(8).AddMinutes(5).AddDays(-1);
+        _deviceEvents
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<Guid?>(),
+                It.IsAny<IReadOnlyCollection<DeviceEventType>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new Core.Models.V4.DeviceEvent { Timestamp = dayBeforeTheHigh.AddMinutes(-30), EventType = DeviceEventType.PodChange },
+                new Core.Models.V4.DeviceEvent { Timestamp = dayBeforeTheHigh.AddMinutes(30), EventType = DeviceEventType.PodActivated },
+                new Core.Models.V4.DeviceEvent { Timestamp = From.AddHours(1), EventType = DeviceEventType.ReservoirChange },
+            ]);
+
+        var report = await Service().GetRecurringEventsAsync(
+            new LoopAnalysisFilter { From = From, To = To, Now = To.AddDays(1) }, Utc, siteChanges: true);
+
+        report.Primary!.Events.Single(e => e.Kind == RecurringEventKind.LongHigh)
+            .Occurrences.Single().SiteDay.Should().Be(2);
+    }
+
     [Theory]
     [InlineData(EventAnchorKind.SleepStart, true)]
     [InlineData(EventAnchorKind.Wake, true)]
@@ -612,8 +643,7 @@ public class LoopAnalysisServiceReadTests
             .TargetRangesAsync([span], [], To.ToMills(), CancellationToken.None);
 
         var active = ActiveProfileResolverMock.WithDefault();
-        active.Setup(r => r.GetActiveSchedulesAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync(span.Schedules);
-        active.Setup(r => r.GetCircadianAdjustmentAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync(span.Adjustment);
+        active.SetupActive(adjustment: span.Adjustment, schedules: span.Schedules);
         using var cache = new MemoryCache(new MemoryCacheOptions());
         var resolver = new TargetRangeResolver(
             schedules.Object, therapy.Object, patient.Object, active.Object,

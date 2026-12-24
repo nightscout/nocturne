@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Alerts.Conditions;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models;
 
@@ -17,6 +18,12 @@ public record SensorContext
     /// </summary>
     [ReplayFact("latest_glucose", Scope.GlucoseRead, decimals: 0)]
     public required decimal? LatestValue { get; init; }
+
+    /// <summary>
+    /// The side of the sensor's range the most recent reading was past, so <see cref="LatestValue"/> is a stand-in.
+    /// The value conditions still compare the stand-in, so a low or high rule fires on it.
+    /// </summary>
+    public SensorRangeSide? LatestOutsideSensorRange { get; init; }
 
     /// <summary>
     /// Timestamp of the most recent glucose reading.
@@ -131,6 +138,19 @@ public record SensorContext
     /// </summary>
     public IReadOnlyDictionary<Guid, ActiveAlertSnapshot> ActiveAlerts { get; init; } =
         new Dictionary<Guid, ActiveAlertSnapshot>();
+
+    /// <summary>As <see cref="ActiveOverrideUnknown"/>, for every alert not in <see cref="ActiveAlerts"/>.</summary>
+    public bool ActiveAlertsUnknown { get; init; }
+
+    /// <summary>
+    /// The rules an alert-state condition of the evaluated rules names that do not exist. It is not sent to
+    /// the engine, which reads each as not firing: the host does not use an auto-resolve or smart-snooze
+    /// tree that names one (docs/alerts/engine-semantics.md §1.4).
+    /// </summary>
+    public IReadOnlySet<Guid> DeletedAlertRules { get; init; } = new HashSet<Guid>();
+
+    /// <summary>Whether <see cref="DeletedAlertRules"/> could not be read, and so holds every rule named.</summary>
+    public bool DeletedAlertRulesUnread { get; init; }
 
     // ----- Looping facts -----
 
@@ -329,6 +349,15 @@ public record SensorContext
         = new HashSet<(StateSpanCategory, string?)>();
 
     /// <summary>
+    /// The keys with no entry in <see cref="ActiveStateSpans"/> because an open span is past its
+    /// <see cref="StateSpanLongestRun"/>, so it is not known whether it still runs. A leaf reads such a key as
+    /// unknown. Unlike an entry of <see cref="ActiveStateSpansUnknown"/>, one covers its own key only, and
+    /// deciding again would not answer it, so it is not among <see cref="HasUnreadFacts"/>.
+    /// </summary>
+    public IReadOnlySet<(StateSpanCategory Category, string? State)> OverrunStateSpans { get; init; }
+        = new HashSet<(StateSpanCategory, string?)>();
+
+    /// <summary>
     /// True when a sleep session (from the sleep_sessions tables) has
     /// <c>StartTime &lt;= now &lt;= EndTime</c> for the tenant. Populated by the enricher only
     /// when a rule references the <c>sleep_session_active</c> condition; false otherwise.
@@ -339,20 +368,25 @@ public record SensorContext
     public bool SleepSessionUnknown { get; init; }
 
     /// <summary>
-    /// Whether a span, a sleep session or Do Not Disturb could not be read, so a rule that reads it is decided
+    /// Whether a fact whose absence is an answer could not be read, so a rule that reads it is decided
     /// without it and is worth deciding again. It is not sent to the engine.
     /// </summary>
     public bool HasUnreadFacts =>
         ActiveOverrideUnknown || ActivePumpSuspensionUnknown || ActiveDoNotDisturbUnknown
-        || ActivePumpModesUnknown || ActiveStateSpansUnknown.Count > 0 || SleepSessionUnknown;
+        || ActivePumpModesUnknown || ActiveStateSpansUnknown.Count > 0 || SleepSessionUnknown
+        || ActiveTrackersUnknown || ActiveAlertsUnknown;
 
     /// <summary>
     /// The active tracker instance per tracker definition. Populated by the enricher for every
     /// definition referenced by a <c>tracker_age</c> leaf in the rules being evaluated. An
-    /// absent key means no active instance — the leaf evaluates false.
+    /// absent key means no active instance, so the leaf evaluates false, unless
+    /// <see cref="ActiveTrackersUnknown"/>.
     /// </summary>
     public IReadOnlyDictionary<Guid, ActiveTrackerReference> ActiveTrackers { get; init; }
         = new Dictionary<Guid, ActiveTrackerReference>();
+
+    /// <summary>As <see cref="ActiveOverrideUnknown"/>, for every tracker not in <see cref="ActiveTrackers"/>.</summary>
+    public bool ActiveTrackersUnknown { get; init; }
 
     /// <summary>
     /// The sensor's state, or null when nothing is known of it, which the glucose leaves read as
@@ -1144,11 +1178,22 @@ public record AlertPayload
     /// </summary>
     public required AlertConditionType? AlertType { get; init; }
 
+    /// <summary>The firing rule's glucose direction. Not part of the payload a channel receives.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Alerts.RuleScopeClass ScopeClass { get; init; } = Alerts.RuleScopeClass.Undirected;
+
     /// <summary>Human-readable name of the <see cref="AlertRule"/> that fired.</summary>
     public required string RuleName { get; init; }
 
     /// <summary>Current glucose value in mg/dL at the time of the alert.</summary>
     public required decimal? GlucoseValue { get; init; }
+
+    /// <summary>
+    /// Set when glucose was past what the sensor can measure: <see cref="GlucoseValue"/> is then a stand-in, and a
+    /// message says LOW or HIGH in its place. Absent otherwise.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public SensorRangeSide? OutsideSensorRange { get; init; }
 
     /// <summary>Glucose trend direction string (e.g., "Flat", "SingleUp").</summary>
     public required string? Trend { get; init; }

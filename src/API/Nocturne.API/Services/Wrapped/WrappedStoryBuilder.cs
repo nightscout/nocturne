@@ -73,7 +73,6 @@ public static class WrappedStoryBuilder
         return new WrappedStory
         {
             Year = opening.Year,
-            Final = opening.Final,
             From = opening.From,
             To = opening.To,
             TimeZone = parts.TimeZone,
