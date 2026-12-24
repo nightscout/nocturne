@@ -79,6 +79,8 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "This account gets Twiist data from more than one person, and Nocturne cannot choose one. Use an account that gets data only from the person whose data you want.",
   [ConnectorSyncReason.MyLifePatientUnknown]:
     "Nocturne does not know whose data to use from this mylife account, so it stored no data. In the connector settings, set Patient ID to the email address or the mylife patient ID of the person whose data you want.",
+  [ConnectorSyncReason.RemoteDeletesHeld]:
+    "More than 100 of your entries are not on the other Nocturne now. Nocturne did not delete them here. Make sure that the address in the connector settings is correct.",
   [ConnectorSyncReason.GoogleHealthNotConnected]: "Connect Google Health first.",
   [ConnectorSyncReason.GoogleHealthNoClient]:
     "Google Health is not enabled on this Nocturne server.",

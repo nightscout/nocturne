@@ -356,7 +356,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
                 """));
         var store = new StoringConnectorPublisher();
         var publisher = new Mock<IConnectorPublisher>();
-        publisher.Setup(p => p.Copied).Returns(Mock.Of<ICopiedRecords>());
+        publisher.Setup(p => p.Copied).Returns(new NothingCopied());
         publisher.Setup(p => p.IsAvailable).Returns(true);
         publisher.Setup(p => p.Glucose).Returns(store.Glucose);
         publisher.Setup(p => p.Treatments).Returns(store.Treatments);
@@ -475,7 +475,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
         var glucose = new Mock<IGlucosePublisher>(MockBehavior.Strict);
         var store = new StoringConnectorPublisher();
         var publisher = new Mock<IConnectorPublisher>();
-        publisher.Setup(p => p.Copied).Returns(Mock.Of<ICopiedRecords>());
+        publisher.Setup(p => p.Copied).Returns(new NothingCopied());
         publisher.Setup(p => p.IsAvailable).Returns(true);
         publisher.Setup(p => p.Glucose).Returns(glucose.Object);
         publisher.Setup(p => p.Treatments).Returns(treatments.Object);
@@ -2171,7 +2171,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
 
             var publisher = new Mock<IConnectorPublisher>();
 
-            publisher.Setup(p => p.Copied).Returns(Mock.Of<ICopiedRecords>());
+            publisher.Setup(p => p.Copied).Returns(new NothingCopied());
             publisher.Setup(p => p.IsAvailable).Returns(true);
             publisher.Setup(p => p.Glucose).Returns(glucose.Object);
             publisher.Setup(p => p.Treatments).Returns(treatments.Object);

@@ -18,6 +18,9 @@ public abstract record StoredRecord(string LegacyId, Guid RecordId, DateTime At,
     /// <summary>Whether <paramref name="document"/>, one of this record, still holds what the record holds.</summary>
     public abstract bool IsHeldBy(Treatment document);
 
+    /// <summary>The answer when the read by time has none and the finds by id, which some releases refuse, could not be made.</summary>
+    public virtual bool HeldWhenNotSearched => false;
+
     /// <summary>What tells two questions of one kind about one record apart.</summary>
     public virtual string? AskedAs => null;
 }
@@ -71,6 +74,9 @@ public sealed record OutdatedCopy(
     public override bool IsAbout(Treatment document) => Outranks(document);
 
     public override bool IsHeldBy(Treatment document) => true;
+
+    /// <remarks>An old dose must not take the place of the stored one on a search that was not made.</remarks>
+    public override bool HeldWhenNotSearched => true;
 
     public override string AskedAs => Name;
 }

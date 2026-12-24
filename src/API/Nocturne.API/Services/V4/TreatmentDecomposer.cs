@@ -561,10 +561,17 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return plans;
 
         // With no source to ask, as in an import, nothing tells an old dose from an edit, and the stored one stays.
-        async Task<bool> IsOutdatedAsync(Treatment treatment, OlderName<Treatment> name) =>
-            !ServedRecords.CanAsk
-            || await ServedRecords.StillServedAsync(
-                new OutdatedCopy(name.Key, name.Row.Id, name.Row.At, name.Name, name.Outranks, treatment), ct);
+        async Task<bool> IsOutdatedAsync(Treatment treatment, OlderName<Treatment> name)
+        {
+            if (ServedRecords.CanAsk)
+                return await ServedRecords.StillServedAsync(
+                    new OutdatedCopy(name.Key, name.Row.Id, name.Row.At, name.Name, name.Outranks, treatment), ct);
+
+            Logger.LogWarning(
+                "Kept treatment {LegacyId} as it is: the document read is under an id an earlier write-back used, and can be older than the record",
+                LogText.Sanitize(name.Key));
+            return true;
+        }
     }
 
     /// <summary>The planned identity of <paramref name="treatment"/> when it is an upstream edit of a record write-back sent.</summary>

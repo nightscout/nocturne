@@ -6,7 +6,7 @@ namespace Nocturne.Connectors.Core.Interfaces;
 
 /// <summary>
 ///     The records a connector copied from another store under that store's own ids, for a connector that
-///     follows what the other store deletes.
+///     follows what the other store deletes and corrects.
 /// </summary>
 public interface ICopiedRecords
 {
@@ -18,9 +18,27 @@ public interface ICopiedRecords
         string source, DateTime? notAfter, int limit, CancellationToken cancellationToken = default)
         where T : class, IV4Record;
 
+    /// <summary>
+    ///     The records of <paramref name="source"/> from <paramref name="from"/> to <paramref name="to"/> that a person
+    ///     edited or deleted, by legacy id, each with its time.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, DateTime>> GetChangedByPersonAsync<T>(
+        string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
+        where T : class, IV4Record;
+
     /// <summary>Which of <paramref name="legacyIds"/> a live record holds, or one a person deleted.</summary>
     Task<HeldLegacyIds> GetHeldAsync<T>(
         IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
+        where T : class, IV4Record;
+
+    /// <summary>
+    ///     Gives each live record of <paramref name="source"/> that a record names by legacy id the time and the values
+    ///     of that record, where they differ. What a person edited stays: the field where the table marks edited fields,
+    ///     else the whole record.
+    /// </summary>
+    /// <returns>Whether the store took the corrections.</returns>
+    Task<bool> CorrectAsync<T>(
+        IReadOnlyCollection<T> records, string source, CancellationToken cancellationToken = default)
         where T : class, IV4Record;
 
     /// <summary>

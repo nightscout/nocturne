@@ -1539,19 +1539,52 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.DeleteFromSourceAsync" />
-    public Task<int> DeleteFromSourceAsync(
-        string source, IReadOnlyCollection<string> legacyIds, WriteOrigin origin, CancellationToken ct = default) =>
-        DeleteFromSourceAsync(source, legacyIds, (_, rows) => rows, origin, ct);
+    public async Task<int> DeleteFromSourceAsync(
+        string source, IReadOnlyCollection<string> legacyIds, WriteOrigin origin, CancellationToken ct = default)
+    {
+        if (legacyIds.Count == 0)
+            return 0;
+
+        string[] keys = [.. legacyIds.Distinct(StringComparer.Ordinal)];
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await AuditedSoftDeleteAndBroadcastAsync(
+            ctx,
+            ctx.Set<TEntity>().FromSource(source, keys),
+            $"data_source={source};legacy_id={string.Join(",", keys)}",
+            DuplicateDelete.PromoteSurvivor, origin, ct);
+    }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.DeleteUneditedFromSourceAsync" />
-    public Task<int> DeleteUneditedFromSourceAsync(
-        string source, IReadOnlyCollection<string> legacyIds, WriteOrigin origin, CancellationToken ct = default) =>
-        DeleteFromSourceAsync(
-            source, legacyIds, (ctx, rows) => rows.WhereEdited(ctx, edited: false), origin, ct);
+    /// <remarks>
+    /// The rows are locked before the edited ones are left out: an edit that committed first is then seen, and one that
+    /// did not waits and finds the row deleted. An update to its own value is the lock, as it needs no SQL of its own.
+    /// </remarks>
+    public async Task<int> DeleteUneditedFromSourceAsync(
+        string source, IReadOnlyCollection<string> legacyIds, DateTime? auditedSince, WriteOrigin origin,
+        CancellationToken ct = default)
+    {
+        if (legacyIds.Count == 0)
+            return 0;
+
+        string[] keys = [.. legacyIds.Distinct(StringComparer.Ordinal)];
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var result = await ctx.ExecuteInTransactionAsync(
+            async token =>
+            {
+                var rows = ctx.Set<TEntity>().FromSource(source, keys);
+                await rows.ExecuteUpdateAsync(s => s.SetProperty(e => e.DeletedAt, e => e.DeletedAt), token);
+                return await ctx.AuditedSoftDeleteWithEntitiesAsync(
+                    rows.WhereEdited(ctx, edited: false, auditedSince), AuditContext,
+                    $"data_source={source};legacy_id={string.Join(",", keys)}", DuplicateDelete.PromoteSurvivor, ct: token);
+            },
+            ct: ct);
+        await BroadcastDeleteAsync(ctx, result, origin, ct);
+        return result.Count;
+    }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetNewestCopiedAsync" />
     public async Task<IReadOnlyList<CopiedRecord>> GetNewestCopiedAsync(
-        string source, DateTime? notAfter, int limit, CancellationToken ct = default)
+        string source, DateTime? notAfter, int limit, DateTime? auditedSince, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var newest = await ctx.Set<TEntity>().AsNoTracking()
@@ -1562,25 +1595,23 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             .Select(e => new { e.Id, e.LegacyId, e.Timestamp })
             .ToListAsync(ct);
         Guid[] ids = [.. newest.Select(e => e.Id)];
-        var edited = (await ctx.Set<TEntity>().Where(e => ids.Contains(e.Id)).WhereEdited(ctx, edited: true)
+        var edited = (await ctx.Set<TEntity>().Where(e => ids.Contains(e.Id)).WhereEdited(ctx, edited: true, auditedSince)
             .Select(e => e.Id).ToListAsync(ct)).ToHashSet();
         return [.. newest.Select(e => new CopiedRecord(e.LegacyId!, e.Timestamp, edited.Contains(e.Id)))];
     }
 
-    private async Task<int> DeleteFromSourceAsync(
-        string source, IReadOnlyCollection<string> legacyIds,
-        Func<NocturneDbContext, IQueryable<TEntity>, IQueryable<TEntity>> narrow, WriteOrigin origin, CancellationToken ct)
+    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetChangedByPersonAsync" />
+    public async Task<IReadOnlyDictionary<string, DateTime>> GetChangedByPersonAsync(
+        string source, DateTime from, DateTime to, DateTime? auditedSince, CancellationToken ct = default)
     {
-        if (legacyIds.Count == 0)
-            return 0;
-
-        string[] keys = [.. legacyIds.Distinct(StringComparer.Ordinal)];
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await AuditedSoftDeleteAndBroadcastAsync(
-            ctx,
-            narrow(ctx, ctx.Set<TEntity>().FromSource(source, keys)),
-            $"data_source={source};legacy_id={string.Join(",", keys)}",
-            DuplicateDelete.PromoteSurvivor, origin, ct);
+        var rows = ctx.Set<TEntity>().AsNoTracking().InWindow(from, to).Where(e => e.DataSource == source && e.LegacyId != null);
+        var changed = await rows.WhereEdited(ctx, edited: true, auditedSince).StoredAt().ToListAsync(ct);
+        changed.AddRange(await rows.IncludingDeleted()
+            .Where(e => e.DeletedAt != null && EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty))
+            .StoredAt().ToListAsync(ct));
+        return changed.GroupBy(row => row.LegacyId, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First().At, StringComparer.Ordinal);
     }
 
     /// <summary>

@@ -104,6 +104,7 @@ public static partial class ConnectorErrorCategory
             ConnectorSyncReason.TwiistFollowsNobody => Config,
             ConnectorSyncReason.TwiistFollowsSeveral => Config,
             ConnectorSyncReason.MyLifePatientUnknown => Config,
+            ConnectorSyncReason.RemoteDeletesHeld => Upstream,
             ConnectorSyncReason.GoogleHealthNotConnected => Auth,
             ConnectorSyncReason.GoogleHealthNoClient => Config,
             ConnectorSyncReason.GoogleHealthClientChanged => Auth,

@@ -165,7 +165,7 @@ public class NocturneRemoteStateSpanMirrorTests
         internal Task<SyncResult> SyncAsync(string remoteSpan)
         {
             var publisher = new Mock<IConnectorPublisher>();
-            publisher.Setup(p => p.Copied).Returns(Mock.Of<ICopiedRecords>());
+            publisher.Setup(p => p.Copied).Returns(new NothingCopied());
             publisher.Setup(p => p.IsAvailable).Returns(true);
             publisher.Setup(p => p.Glucose).Returns(_publisher.Glucose);
             publisher.Setup(p => p.Treatments).Returns(_publisher.Treatments);

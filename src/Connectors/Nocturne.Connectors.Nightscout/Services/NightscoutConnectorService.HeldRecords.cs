@@ -108,7 +108,8 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     /// <summary>
     ///     Whether a find by an id write-back sends the record under serves it at any time. Releases differ in the
     ///     shapes of id a find takes, so one that fails decides nothing. Each is tried once, and the first that fails
-    ///     ends them. With <paramref name="allowance"/> used up none is sent, which decides nothing either.
+    ///     ends them. With <paramref name="allowance"/> used up none is sent, which decides nothing either. The answer is
+    ///     then the question's own (<see cref="StoredRecord.HeldWhenNotSearched"/>).
     /// </summary>
     private async Task<bool> FindMovedRecordAsync(
         StoredRecord record, RecordFindAllowance allowance, CancellationToken cancellationToken)
@@ -116,7 +117,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         if (allowance.Left <= TimeSpan.Zero)
         {
             allowance.SkipRecord();
-            return false;
+            return record.HeldWhenNotSearched;
         }
 
         var id = record.LegacyId;
@@ -164,7 +165,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                 "[{ConnectorSource}] A find of a stored record by id failed; the read by time found none", ConnectorSource);
         }
 
-        return false;
+        return record.HeldWhenNotSearched;
     }
 
     /// <summary>

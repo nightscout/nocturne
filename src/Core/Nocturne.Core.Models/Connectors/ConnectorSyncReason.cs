@@ -169,6 +169,11 @@ public enum ConnectorSyncReason
     /// <summary>The account sees several people and no patient ID is set, or the one set does not name one of them.</summary>
     MyLifePatientUnknown,
 
+    /// <summary>
+    /// More stored records are missing from the remote Nocturne instance than one comparison deletes, so none was.
+    /// </summary>
+    RemoteDeletesHeld,
+
     GoogleHealthNotConnected,
     GoogleHealthNoClient,
     GoogleHealthClientChanged,

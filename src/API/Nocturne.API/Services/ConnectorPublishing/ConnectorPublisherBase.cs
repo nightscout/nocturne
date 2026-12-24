@@ -138,7 +138,8 @@ internal abstract class ConnectorPublisherBase
         string source,
         Func<TRecord, TRecord, bool> redate,
         CancellationToken ct,
-        Func<List<TRecord>, CancellationToken, Task>? beforeWrite = null)
+        Func<List<TRecord>, CancellationToken, Task>? beforeWrite = null,
+        WriteOrigin origin = WriteOrigin.Backfill)
         where TRecord : class, IV4Record
     {
         var wanted = StoredRedate.ByLegacyId(records);
@@ -160,12 +161,12 @@ internal abstract class ConnectorPublisherBase
                 {
                     var live = (await StoredRedate.ReadAsync(repository, rows.Select(row => row.LegacyId!), source, ct))
                         .Values.Select(row => row.Id).ToHashSet();
-                    await repository.BulkUpsertAsync(rows.Where(row => live.Contains(row.Id)), WriteOrigin.Backfill, ct);
+                    await repository.BulkUpsertAsync(rows.Where(row => live.Contains(row.Id)), origin, ct);
                 }
             }
 
             Logger.LogInformation(
-                "Moved {Count} stored {RecordType} records of {Source} to the times the source now reads",
+                "Gave {Count} stored {RecordType} records of {Source} what the source now reads for them",
                 moved.Count, typeof(TRecord).Name, source);
             return true;
         }

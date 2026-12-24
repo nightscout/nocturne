@@ -490,7 +490,7 @@ public class NocturneRemoteHeartRateSleepTests
         internal Fixture(RemoteFake remote)
         {
             var publisher = new Mock<IConnectorPublisher>();
-            publisher.Setup(p => p.Copied).Returns(Mock.Of<ICopiedRecords>());
+            publisher.Setup(p => p.Copied).Returns(new NothingCopied());
             publisher.Setup(p => p.IsAvailable).Returns(true);
             publisher.Setup(p => p.Glucose).Returns(Publisher.Glucose);
             publisher.Setup(p => p.Treatments).Returns(Publisher.Treatments);

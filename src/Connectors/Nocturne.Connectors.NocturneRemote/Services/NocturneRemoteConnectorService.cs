@@ -247,6 +247,7 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
         var result = new SyncResult { Success = true };
 
         var activeTypes = ResolveActiveTypes(request, config);
+        var crawledTypes = new List<SyncDataType>();
 
         // Glucose resolves its bound through GlucoseFromAsync, and every other type through
         // ResumeFrom from the request and its own resume point, because each is fetched from its
@@ -270,13 +271,21 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
             var crawled = await CrawlAsync(type, from, request.To,
                 (pageFrom, pageTo) => FetchPagesAsync<T>(endpoint, pageFrom, pageTo, config, cancellationToken),
                 r => r.Timestamp,
-                page => PublishByRouteAsync(ImportHelper.PrepareForImport(page), config, cancellationToken),
+                async page => await PublishByRouteAsync(
+                    ImportHelper.PrepareForImport(await WithoutReplacementsAsync(page, cancellationToken)), config, cancellationToken),
                 config, result, cancellationToken);
-
-            // A first sync has stored nothing the remote could have deleted since.
-            if (crawled.Success && from is not null && request.To is null && !Recorrecting)
-                await FollowDeletesAsync<T>(type, endpoint, config, result, cancellationToken);
+            Crawled(type, from, crawled);
         }
+
+        // A first sync has stored nothing the remote could have deleted since.
+        void Crawled(SyncDataType type, DateTime? from, PagedCrawlOutcome outcome)
+        {
+            if (outcome.Success && (from is not null || request.To is not null))
+                crawledTypes.Add(type);
+        }
+
+        async Task CrawlTempBasalsAsync(DateTime? from) =>
+            Crawled(SyncDataType.TempBasals, from, await SyncTempBasalsAsync(from, request.To, config, result, cancellationToken));
 
         foreach (var type in activeTypes)
         {
@@ -289,7 +298,7 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
                     SyncDataType.Glucose => CrawlV4Async<SensorGlucose>(type, NocturneRemoteConstants.SensorGlucose, await GlucoseFromAsync(request, type.ToString(), cancellationToken)),
                     SyncDataType.ManualBG => CrawlV4Async<BGCheck>(type, NocturneRemoteConstants.BGChecks, await ResumeBoundAsync(type)),
                     SyncDataType.Boluses => CrawlV4Async<Bolus>(type, NocturneRemoteConstants.Boluses, await ResumeBoundAsync(type)),
-                    SyncDataType.TempBasals => SyncTempBasalsAsync(await ResumeBoundAsync(type), request.To, config, result, cancellationToken),
+                    SyncDataType.TempBasals => CrawlTempBasalsAsync(await ResumeBoundAsync(type)),
                     SyncDataType.BasalInjections => CrawlV4Async<BasalInjection>(type, NocturneRemoteConstants.BasalInjections, await ResumeBoundAsync(type)),
                     SyncDataType.CarbIntake => CrawlV4Async<CarbIntake>(type, NocturneRemoteConstants.CarbIntake, await ResumeBoundAsync(type)),
                     SyncDataType.BolusCalculations => CrawlV4Async<BolusCalculation>(type, NocturneRemoteConstants.BolusCalculations, await ResumeBoundAsync(type)),
@@ -309,6 +318,15 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
             {
                 RecordTypeSyncError(result, type.ToString(), ex);
             }
+        }
+
+        try
+        {
+            await CompareAsync(crawledTypes, request, config, result, cancellationToken);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
+        {
+            RecordTypeSyncError(result, "comparison", ex);
         }
 
         return result;
@@ -344,7 +362,7 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
     ///     are published again as a complete read once a page starts below them or the pages end, which shows that
     ///     no more of them are to come. A crawl that stops earlier leaves them to the one that resumes there.
     /// </remarks>
-    private Task SyncTempBasalsAsync(
+    private Task<PagedCrawlOutcome> SyncTempBasalsAsync(
         DateTime? from, DateTime? to, NocturneRemoteConnectorConfiguration config, SyncResult result,
         CancellationToken ct)
     {

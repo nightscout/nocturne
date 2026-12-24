@@ -398,11 +398,30 @@ public interface ILegacyKeyedRepository<TRecord>
     /// The live records of <paramref name="source"/> stored under a legacy id and timed at or before
     /// <paramref name="notAfter"/>, or all of them when it is null, newest first and at most <paramref name="limit"/>.
     /// </summary>
+    /// <param name="source">The source whose records are read.</param>
+    /// <param name="notAfter">The newest time read, or null for no bound.</param>
+    /// <param name="limit">The most records read.</param>
+    /// <param name="auditedSince">
+    /// The earliest time from which the mutation audit log is complete, or null when it is never purged. In a table that
+    /// marks no edited fields a record changed since it was stored, and stored before that, reads as edited: the log can
+    /// no longer tell.
+    /// </param>
+    /// <param name="ct">Cancels the read.</param>
     Task<IReadOnlyList<CopiedRecord>> GetNewestCopiedAsync(
-        string source, DateTime? notAfter, int limit, CancellationToken ct = default);
+        string source, DateTime? notAfter, int limit, DateTime? auditedSince, CancellationToken ct = default);
+
+    /// <summary>
+    /// The records of <paramref name="source"/> from <paramref name="from"/> to <paramref name="to"/> that a person
+    /// edited or deleted, by legacy id, each with its time.
+    /// </summary>
+    /// <inheritdoc cref="GetNewestCopiedAsync" path="/param[@name='auditedSince']"/>
+    Task<IReadOnlyDictionary<string, DateTime>> GetChangedByPersonAsync(
+        string source, DateTime from, DateTime to, DateTime? auditedSince, CancellationToken ct = default);
 
     /// <summary>As <see cref="DeleteFromSourceAsync"/>, but a record a person edited stays.</summary>
+    /// <inheritdoc cref="GetNewestCopiedAsync" path="/param[@name='auditedSince']"/>
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteUneditedFromSourceAsync(
-        string source, IReadOnlyCollection<string> legacyIds, WriteOrigin origin, CancellationToken ct = default);
+        string source, IReadOnlyCollection<string> legacyIds, DateTime? auditedSince, WriteOrigin origin,
+        CancellationToken ct = default);
 }

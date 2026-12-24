@@ -163,18 +163,23 @@ public static class PersonEdits
 
     /// <summary>
     /// The rows that hold a person's edit, or the others. A table that marks no edited fields is read from the audit log,
-    /// so an edit is known there for as long as the log keeps it.
+    /// and a row of it stored before <paramref name="auditedSince"/> and changed since counts as edited: the log no longer
+    /// holds all that was done to it.
     /// </summary>
-    internal static IQueryable<T> WhereEdited<T>(this IQueryable<T> rows, NocturneDbContext context, bool edited)
-        where T : class, IIdentified
+    internal static IQueryable<T> WhereEdited<T>(
+        this IQueryable<T> rows, NocturneDbContext context, bool edited, DateTime? auditedSince)
+        where T : class, IIdentified, ISystemTimestamped
     {
         if (typeof(IPersonEditedEntity).IsAssignableFrom(typeof(T)))
             return rows.Where(row => ((string?)EF.Property<object?>(row, nameof(IPersonEditedEntity.EditedFields)) != null) == edited);
 
         var type = MutationAuditInterceptor.EntityName(typeof(T));
-        return rows.Where(row => context.MutationAuditLog.Any(a =>
-            a.EntityType == type && a.EntityId == row.Id && a.Action == "update"
-            && a.ActorSubjectId != null && PersonAuthTypes.Contains(a.AuthType!)) == edited);
+        var since = auditedSince ?? DateTime.MinValue.ToUniversalTime();
+        return rows.Where(row =>
+            ((row.SysCreatedAt < since && row.SysUpdatedAt > row.SysCreatedAt)
+                || context.MutationAuditLog.Any(a =>
+                    a.EntityType == type && a.EntityId == row.Id && a.Action == "update"
+                    && a.ActorSubjectId != null && PersonAuthTypes.Contains(a.AuthType!))) == edited);
     }
 
     private static Field<T> Time<T>() where T : V4TimeSeriesEntityBase =>

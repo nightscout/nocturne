@@ -43,12 +43,15 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
     }
 
     /// <summary>Runs <paramref name="edit"/> as a signed-in person's write.</summary>
-    private Task AsPersonAsync(TenantContext tenant, Func<IServiceProvider, Task> edit) => InScopeAsync(tenant, async services =>
+    private Task AsPersonAsync(TenantContext tenant, Func<IServiceProvider, Task> edit) => AsAsync(tenant, AuthType.SessionCookie, edit);
+
+    private Task AsAsync(TenantContext tenant, AuthType authType, Func<IServiceProvider, Task> edit) => InScopeAsync(tenant, async services =>
     {
         var actor = (AuditContext)services.GetRequiredService<IAuditContext>();
         actor.IsSystem = false;
         actor.SubjectId = Guid.CreateVersion7();
-        actor.AuthType = nameof(AuthType.SessionCookie);
+        actor.AuthType = authType.ToString();
+        actor.TokenId = authType == AuthType.SessionCookie ? null : Guid.CreateVersion7();
         await edit(services);
     });
 
@@ -63,6 +66,7 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
             case BasalInjection injection: injection.Units = 10 + (minutes / 100); break;
             case BolusCalculation calculation: calculation.CarbInput = 10 + minutes; break;
             case SensorGlucose glucose: glucose.Mgdl = 100 + minutes; break;
+            case TempBasal temp: (temp.Rate, temp.EndTimestamp) = (1 + (minutes / 1000), temp.StartTimestamp.AddMinutes(30)); break;
             case Note note: note.Text = $"note {id}"; break;
             case DeviceEvent change: change.EventType = DeviceEventType.SiteChange; break;
         }
@@ -102,6 +106,10 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
     public Task Device_events() => FollowsAsync<DeviceEvent, IDeviceEventRepository>(
         (p, r) => p.Device.PublishDeviceEventsAsync(r, Source, WriteOrigin.Live), e => e.Notes = "changed");
 
+    [Fact]
+    public Task Temp_basals() => FollowsAsync<TempBasal, ITempBasalRepository>(
+        (p, r) => p.Treatments.PublishTempBasalsAsync(r, Source, WriteOrigin.Live, reconcile: false), t => t.Rate += 1);
+
     private async Task FollowsAsync<T, TRepository>(
         Func<IConnectorPublisher, IEnumerable<T>, Task<bool>> publish, Action<T> edit)
         where T : class, IV4Record, new()
@@ -124,8 +132,8 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
             await repository.UpdateAsync(stored.Id, stored, WriteOrigin.Live);
             await repository.DeleteByLegacyIdAsync(deletedByPerson, WriteOrigin.Live);
         });
-        // The connector's own write is no person's edit.
-        await InScopeAsync(tenant, async services =>
+        // An app's own write is no person's edit.
+        await AsAsync(tenant, AuthType.DirectGrant, async services =>
         {
             var repository = services.GetRequiredService<TRepository>();
             var stored = (await repository.GetByLegacyIdAsync(rewritten))!;
@@ -144,6 +152,9 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
                 new CopiedRecord(plain, _t0, false));
             (await copied.GetNewestAsync<T>(Source, _t0.AddMinutes(200), 2)).Select(r => r.LegacyId).Should().Equal(rewritten, edited);
             (await copied.GetNewestAsync<T>("another-source", null, 10)).Should().BeEmpty();
+            (await copied.GetChangedByPersonAsync<T>(Source, _t0, _t0.AddMinutes(400))).Should().Equal(
+                new Dictionary<string, DateTime> { [edited] = _t0.AddMinutes(100), [deletedByPerson] = _t0.AddMinutes(300) });
+            (await copied.GetChangedByPersonAsync<T>(Source, _t0, _t0.AddMinutes(299))).Keys.Should().Equal(edited);
             var held = await copied.GetHeldAsync<T>([.. ids, "unknown"]);
             held.Held.Should().BeEquivalentTo(ids);
 
@@ -157,6 +168,91 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
         await InScopeAsync(tenant, async services =>
             (await services.GetRequiredService<IConnectorPublisher>().Copied.GetNewestAsync<T>(Source, null, 10))
                 .Select(r => r.LegacyId).Should().Equal(reappearing, edited));
+    }
+
+    /// <summary>The remote says another value and time for each record: the person's value stays, the rest follows.</summary>
+    [Fact]
+    public async Task A_correction_leaves_the_field_a_person_edited()
+    {
+        var tenant = await NewTenantAsync();
+        string[] ids = [.. Enumerable.Range(0, 3).Select(_ => Guid.CreateVersion7().ToString())];
+        CarbIntake[] Served(double more, double later) => [.. ids.Select((id, i) =>
+        {
+            var carbs = Record<CarbIntake>(id, (100 * i) + later);
+            (carbs.Carbs, carbs.FatGrams) = (40 + more, 5 + more);
+            return carbs;
+        })];
+        await InScopeAsync(tenant, services => services.GetRequiredService<IConnectorPublisher>().Treatments
+            .PublishCarbIntakesAsync(Served(0, 0), Source, WriteOrigin.Live));
+        await AsPersonAsync(tenant, async services =>
+        {
+            var repository = services.GetRequiredService<ICarbIntakeRepository>();
+            var stored = (await repository.GetByLegacyIdAsync(ids[1]))!;
+            stored.Carbs = 42;
+            await repository.UpdateAsync(stored.Id, stored, WriteOrigin.Live);
+            await repository.DeleteByLegacyIdAsync(ids[2], WriteOrigin.Live);
+        });
+
+        for (var i = 0; i < 2; i++)
+            await InScopeAsync(tenant, async services =>
+                (await services.GetRequiredService<IConnectorPublisher>().Copied.CorrectAsync(Served(5, 1), Source)).Should().BeTrue());
+
+        await InScopeAsync(tenant, async services =>
+            (await services.GetRequiredService<ICarbIntakeRepository>().GetByLegacyIdsAsync(ids))
+                .OrderBy(c => c.Timestamp).Select(c => (c.LegacyId, c.Carbs, c.FatGrams, c.Timestamp)).Should().Equal(
+                    (ids[0], 45d, 10d, _t0.AddMinutes(1)), (ids[1], 42d, 10d, _t0.AddMinutes(101))));
+    }
+
+    /// <summary>A basal injection marks no edited field, so what a person edited stays whole. The insulin it was given with stays.</summary>
+    [Fact]
+    public async Task A_correction_leaves_a_basal_injection_a_person_edited()
+    {
+        var tenant = await NewTenantAsync();
+        string[] ids = [.. Enumerable.Range(0, 2).Select(_ => Guid.CreateVersion7().ToString())];
+        BasalInjection[] Served(double units) => [.. ids.Select((id, i) =>
+        {
+            var injection = Record<BasalInjection>(id, 100 * i);
+            injection.Units = units;
+            return injection;
+        })];
+        await InScopeAsync(tenant, services => services.GetRequiredService<IConnectorPublisher>().Treatments
+            .PublishBasalInjectionsAsync(Served(12), Source, WriteOrigin.Live));
+        await AsPersonAsync(tenant, async services =>
+        {
+            var repository = services.GetRequiredService<IBasalInjectionRepository>();
+            var stored = (await repository.GetByLegacyIdAsync(ids[1]))!;
+            stored.Units = 14;
+            await repository.UpdateAsync(stored.Id, stored, WriteOrigin.Live);
+        });
+
+        await InScopeAsync(tenant, async services =>
+            (await services.GetRequiredService<IConnectorPublisher>().Copied.CorrectAsync(Served(10), Source)).Should().BeTrue());
+
+        await InScopeAsync(tenant, async services =>
+            (await services.GetRequiredService<IBasalInjectionRepository>().GetByLegacyIdsAsync(ids))
+                .OrderBy(i => i.Timestamp).Select(i => i.Units).Should().Equal(10, 14));
+    }
+
+    /// <summary>Once the audit log is purged past it, nothing tells a person's edit of a note from any other change.</summary>
+    [Fact]
+    public async Task A_record_changed_before_what_the_audit_log_still_holds_counts_as_edited()
+    {
+        var tenant = await NewTenantAsync();
+        string[] ids = [.. Enumerable.Range(0, 2).Select(_ => Guid.CreateVersion7().ToString())];
+        await InScopeAsync(tenant, services => services.GetRequiredService<IConnectorPublisher>().Metadata
+            .PublishNotesAsync([Record<Note>(ids[0], 0), Record<Note>(ids[1], 1)], Source, WriteOrigin.Live));
+        await InScopeAsync(tenant, async services =>
+        {
+            var repository = services.GetRequiredService<INoteRepository>();
+            var stored = (await repository.GetByLegacyIdAsync(ids[1]))!;
+            stored.Text += " changed";
+            await repository.UpdateAsync(stored.Id, stored, WriteOrigin.Live);
+
+            var purgedSince = DateTime.UtcNow.AddMinutes(1);
+            (await repository.GetNewestCopiedAsync(Source, null, 10, purgedSince)).Select(r => r.EditedByPerson).Should().Equal(true, false);
+            (await repository.GetNewestCopiedAsync(Source, null, 10, null)).Select(r => r.EditedByPerson).Should().Equal(false, false);
+            (await repository.DeleteUneditedFromSourceAsync(Source, ids, purgedSince, WriteOrigin.Live)).Should().Be(1);
+        });
     }
 
     [Fact]

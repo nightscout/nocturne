@@ -49,7 +49,7 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public ITreatmentPublisher Treatments => this;
     public IDevicePublisher Device => this;
     public IMetadataPublisher Metadata => this;
-    public ICopiedRecords Copied => throw new NotSupportedException();
+    public ICopiedRecords Copied { get; } = new NothingCopied();
     public IConnectorStateStore State { get; } = state ?? new InMemoryConnectorStateStore();
     public int SkippedDeleted => 0;
 

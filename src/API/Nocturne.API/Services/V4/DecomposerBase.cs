@@ -596,6 +596,8 @@ public abstract class DecomposerBase
         if (isOutdated is null)
             return plans;
 
+        // Two copies under one current form, by _id and by identifier, are not asked about: the connector lets the _id count
+        // when it reads both, which is not how they rank here.
         var underOlderName = all
             .Where(d => plans[d].UpstreamEdit)
             .Select(d => (Document: d, Name: named[d]!, Key: KeyOf(named[d]!)))

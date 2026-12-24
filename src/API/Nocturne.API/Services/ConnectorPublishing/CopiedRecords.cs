@@ -1,7 +1,10 @@
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Legacy;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -19,30 +22,68 @@ internal sealed class CopiedRecords(
     LegacyTreatmentRepositories repositories,
     IBasalInjectionRepository basalInjections,
     ISensorGlucoseRepository sensorGlucose,
-    IAuditContext auditContext) : ICopiedRecords
+    MutationAuditHorizon auditHorizon,
+    IAuditContext auditContext,
+    PublishSkipTally skips,
+    ITenantAccessor tenantAccessor,
+    IDocumentProcessingService processing,
+    ILogger<CopiedRecords> logger)
+    : ConnectorPublisherBase(auditContext, skips, tenantAccessor, processing, logger), ICopiedRecords
 {
     private readonly object[] _repositories =
     [
         repositories.Boluses, repositories.CarbIntakes, repositories.BGChecks, repositories.BolusCalculations,
-        repositories.Notes, repositories.DeviceEvents, basalInjections, sensorGlucose,
+        repositories.Notes, repositories.DeviceEvents, repositories.TempBasals, basalInjections, sensorGlucose,
     ];
 
-    public Task<IReadOnlyList<CopiedRecord>> GetNewestAsync<T>(
+    public async Task<IReadOnlyList<CopiedRecord>> GetNewestAsync<T>(
         string source, DateTime? notAfter, int limit, CancellationToken cancellationToken = default)
         where T : class, IV4Record =>
-        RepositoryOf<T>().GetNewestCopiedAsync(source, notAfter, limit, cancellationToken);
+        await RepositoryOf<T>().GetNewestCopiedAsync(
+            source, notAfter, limit, await auditHorizon.CompleteSinceAsync(cancellationToken), cancellationToken);
+
+    public async Task<IReadOnlyDictionary<string, DateTime>> GetChangedByPersonAsync<T>(
+        string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
+        where T : class, IV4Record =>
+        await RepositoryOf<T>().GetChangedByPersonAsync(
+            source, from, to, await auditHorizon.CompleteSinceAsync(cancellationToken), cancellationToken);
 
     public Task<HeldLegacyIds> GetHeldAsync<T>(
         IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
         where T : class, IV4Record =>
         RepositoryOf<T>().GetHeldLegacyIdsAsync(legacyIds, cancellationToken);
 
+    public async Task<bool> CorrectAsync<T>(
+        IReadOnlyCollection<T> records, string source, CancellationToken cancellationToken = default)
+        where T : class, IV4Record
+    {
+        if (records.Count == 0)
+            return true;
+
+        var correctable = records;
+        if (!typeof(IPersonEditable).IsAssignableFrom(typeof(T)))
+        {
+            // By id and not by time: the remote may have moved the record since.
+            var stored = await StoredRedate.ReadAsync(RepositoryOf<T>(), records.Select(r => r.LegacyId!), source, cancellationToken);
+            if (stored.Count == 0)
+                return true;
+            var changed = await GetChangedByPersonAsync<T>(
+                source, stored.Values.Min(r => r.Timestamp), stored.Values.Max(r => r.Timestamp), cancellationToken);
+            correctable = [.. records.Where(r => !changed.ContainsKey(r.LegacyId!))];
+        }
+
+        Purify(correctable);
+        return await RedateAsync(
+            correctable, RepositoryOf<T>(), source, CopiedValues.Take, cancellationToken, origin: WriteOrigin.Live);
+    }
+
     public async Task<int> DeleteAsync<T>(
         string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
         where T : class, IV4Record
     {
-        using (SystemAuditScope.Push(auditContext))
-            return await RepositoryOf<T>().DeleteUneditedFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken);
+        using (PushSystemAudit())
+            return await RepositoryOf<T>().DeleteUneditedFromSourceAsync(
+                source, legacyIds, await auditHorizon.CompleteSinceAsync(cancellationToken), WriteOrigin.Live, cancellationToken);
     }
 
     private ILegacyKeyedRepository<T> RepositoryOf<T>() where T : class, IV4Record =>
