@@ -131,7 +131,6 @@ public class LibreConnectorService(
                 : null,
             async () =>
             {
-                _selectedConnection = null;
                 if (!await session.ReauthenticateAsync())
                     return false;
 
@@ -253,7 +252,11 @@ public class LibreConnectorService(
     ///     The person to read: the configured one, or the only one the account follows. Never another, since
     ///     alerts and doses follow the readings that are stored.
     /// </summary>
-    private static (LibreUserConnection? Chosen, (ConnectorSyncReason Reason, string Error)? Nobody) ChooseConnection(
+    /// <remarks>
+    ///     The detail names the followed people by id alone: it is stored with the connector's health and served
+    ///     with it. Their names go to the log, so an id can be told from another.
+    /// </remarks>
+    private (LibreUserConnection? Chosen, (ConnectorSyncReason Reason, string Error)? Nobody) ChooseConnection(
         IReadOnlyList<LibreUserConnection> connections, string patientId)
     {
         if (patientId.Length > 0)
@@ -272,9 +275,18 @@ public class LibreConnectorService(
                 "This LibreLinkUp account follows several people and no patient ID is configured. " + Followed())),
         };
 
-        string Followed() => connections.Count == 0
-            ? "It follows nobody."
-            : "It follows: " + string.Join(", ", connections.Select(c => $"{c.PatientId} ({c.FirstName} {c.LastName})")) + ".";
+        string Followed()
+        {
+            foreach (var person in connections)
+                _logger.LogWarning(
+                    "The LibreLinkUp account follows {PatientName}, patient ID {PatientId}",
+                    person.FirstName + " " + person.LastName,
+                    person.PatientId);
+
+            return connections.Count == 0
+                ? "It follows nobody."
+                : "It follows: " + string.Join(", ", connections.Select(c => c.PatientId)) + ".";
+        }
     }
 
     private async Task<List<SensorGlucose>?> FetchSensorGlucoseCoreAsync(

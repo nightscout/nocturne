@@ -534,7 +534,9 @@ public class LibreConnectorServiceTests
         string patientId, string[] followed, int? stored, ConnectorSyncReason? reason)
     {
         var store = new StoringConnectorPublisher();
+        var logger = new Mock<ILogger<LibreConnectorService>>();
         var fixture = new ServiceFixture(
+            logger: logger.Object,
             connectionsJson: "{\"data\":[" + string.Join(",", followed) + "]}",
             graphOf: person => GraphOf(person == "patient-1" ? 101 : 102),
             publisher: store,
@@ -550,8 +552,13 @@ public class LibreConnectorServiceTests
             .Should().Equal(stored is { } value ? [(double)value] : []);
         if (reason is not null)
             store.Stored.Should().BeEmpty();
-        foreach (var person in reason is null ? [] : followed)
-            result.Errors.Should().ContainSingle().Which.Should().Contain(person == One ? "patient-1 (A B)" : "patient-2 (C D)");
+        foreach (var (id, name) in (reason is null ? [] : followed)
+                     .Select(person => person == One ? ("patient-1", "A B") : ("patient-2", "C D")))
+        {
+            result.Errors.Should().ContainSingle().Which.Should().Contain(id).And.NotContain(name);
+            logger.Invocations.Select(i => LoggedState.Text(i.Arguments[2]))
+                .Should().Contain(line => line.Contains(id) && line.Contains(name));
+        }
     }
 
     /// <summary>
@@ -568,8 +575,8 @@ public class LibreConnectorServiceTests
         var fixture = new ServiceFixture(
             connectionsAnswers:
             [
-                "{\"data\":[" + One + "]}",
-                patientId.Length > 0 ? "{\"data\":[" + Two + "]}" : "{\"data\":[" + One + "," + Two + "]}",
+                FakeHttpHandler.Json("{\"data\":[" + One + "]}"),
+                FakeHttpHandler.Json(patientId.Length > 0 ? "{\"data\":[" + Two + "]}" : "{\"data\":[" + One + "," + Two + "]}"),
             ],
             graphOf: _ => graphs++ == 0 ? null : GraphOf(101),
             publisher: store,
@@ -583,6 +590,30 @@ public class LibreConnectorServiceTests
         result.Reason.Should().Be(reason);
         store.Stored.Should().BeEmpty();
         graphs.Should().Be(1);
+    }
+
+    /// <summary>A list that did not answer after a new sign-in confirms nobody, so nobody is read.</summary>
+    [Fact]
+    public async Task SyncDataAsync_TheListFailsAfterANewSignIn_NamesItsCauseAndStoresNothing()
+    {
+        var store = new StoringConnectorPublisher();
+        var graphs = 0;
+        var fixture = new ServiceFixture(
+            connectionsAnswers:
+            [
+                FakeHttpHandler.Json("{\"data\":[" + One + "]}"),
+                FakeHttpHandler.Status(HttpStatusCode.ServiceUnavailable),
+            ],
+            graphOf: _ => graphs++ == 0 ? null : GraphOf(101),
+            publisher: store,
+            clock: new FakeTimeProvider(new DateTimeOffset(2024, 1, 1, 1, 0, 0, TimeSpan.Zero)));
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable);
+        store.Stored.Should().BeEmpty();
     }
 
     private sealed class FakeLibreAuthTokenProvider(string? tokenToReturn) : LibreLinkAuthTokenProvider(
@@ -609,7 +640,7 @@ public class LibreConnectorServiceTests
         public ServiceFixture(
             string? tokenToReturn = "valid-token",
             string? connectionsJson = null,
-            string[]? connectionsAnswers = null,
+            HttpResponseMessage[]? connectionsAnswers = null,
             string? graphJson = null,
             Func<string, string?>? graphOf = null,
             HttpResponseMessage[]? graphAnswers = null,
@@ -635,7 +666,7 @@ public class LibreConnectorServiceTests
                         ? FakeHttpHandler.Json(graph)
                         : FakeHttpHandler.Status(HttpStatusCode.Unauthorized));
             if (connectionsAnswers != null)
-                handler.On(LibreLinkUpConstants.ApiPaths.Connections, [.. connectionsAnswers.Select(json => FakeHttpHandler.Json(json))]);
+                handler.On(LibreLinkUpConstants.ApiPaths.Connections, connectionsAnswers);
             if (graphJson != null || onGraph != null)
                 handler.OnAsync("/graph", async (_, cancellationToken) =>
                 {
