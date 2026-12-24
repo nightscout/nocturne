@@ -212,6 +212,32 @@ describe("PatientInsulinManager", () => {
       expect(createInsulin.mock.calls[0][0].concentration).toBe(200);
     });
 
+    it.each([
+      ["inline", "Add insulin"],
+      ["dialog", "Add insulin"],
+    ] as const)(
+      "empties with the formulation's other values when the category changes, %s",
+      async (variant, opener) => {
+        catalogCurrent = [humalogU200];
+        await render(PatientInsulinManager, { variant });
+
+        await page.getByRole("button", { name: opener }).click();
+        if (variant === "dialog") await overlayFocused();
+        await page.getByLabelText("Category").click();
+        await page.getByRole("option", { name: /Rapid acting/ }).click();
+        await page.getByLabelText("Formulation").click();
+        await page.getByRole("option", { name: /Humalog U200/ }).click();
+        await expect.element(page.getByLabelText("Concentration")).toHaveValue(200);
+        await page.getByLabelText("Category").click();
+        await page
+          .getByRole("option", { name: /Long acting/ })
+          .first()
+          .click();
+
+        await expect.element(page.getByLabelText("Concentration")).toHaveValue(null);
+      }
+    );
+
     it("empties again when the person clears the field", async () => {
       catalogCurrent = [humalogU200];
       await render(PatientInsulinManager, { variant: "dialog" });
