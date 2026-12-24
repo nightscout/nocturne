@@ -63,6 +63,19 @@ public class ProfileActivationRepository
         return entities.Select(ProfileActivationMapper.ToDomainModel).ToList();
     }
 
+    /// <summary>
+    /// The live activations that have not ended at <paramref name="at"/>, those that start later included,
+    /// on the caller's context and in its transaction.
+    /// </summary>
+    public static async Task<IReadOnlyList<ProfileActivation>> UnendedAtAsync(
+        NocturneDbContext ctx, DateTime at, CancellationToken ct)
+    {
+        var entities = await ctx.ProfileActivations.AsNoTracking()
+            .Where(e => e.EndTimestamp == null || e.EndTimestamp > at)
+            .ToListAsync(ct);
+        return entities.Select(ProfileActivationMapper.ToDomainModel).ToList();
+    }
+
     public async Task<IReadOnlyList<ProfileActivation>> GetRequestedAtOrBeforeAsync(
         DateTime at, int limit, CancellationToken ct = default)
     {
@@ -80,8 +93,15 @@ public class ProfileActivationRepository
     public async Task<IReadOnlyList<(string? DataSource, string? App, string? EnteredBy, DateTime FirstStart)>> GetEffectiveSourcesAsync(
         CancellationToken ct = default)
     {
-        var effective = nameof(ProfileActivationPhase.Effective);
         await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await EffectiveSourcesOfAsync(ctx, ct);
+    }
+
+    /// <summary>As <see cref="GetEffectiveSourcesAsync"/>, on the caller's context and in its transaction.</summary>
+    public static async Task<IReadOnlyList<(string? DataSource, string? App, string? EnteredBy, DateTime FirstStart)>> EffectiveSourcesOfAsync(
+        NocturneDbContext ctx, CancellationToken ct)
+    {
+        var effective = nameof(ProfileActivationPhase.Effective);
         var rows = await ctx.ProfileActivations.AsNoTracking()
             .Where(e => e.Phase == effective)
             .GroupBy(e => new { e.DataSource, e.App, e.EnteredBy })

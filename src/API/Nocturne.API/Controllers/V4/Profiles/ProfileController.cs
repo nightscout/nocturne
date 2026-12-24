@@ -6,6 +6,7 @@ using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Services.Profiles;
+using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
@@ -188,6 +189,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
                 ? null
                 : await activeProfiles.GetDefaultProfileNameAsync(time.GetUtcNow().ToUnixTimeMilliseconds(), ct),
             Origins = (await _origins.ReadAllAsync(ct)).Values.OrderBy(o => o.ProfileName, StringComparer.Ordinal).ToList(),
+            Standings = await _deletionService.GetStandingsAsync(ct),
             TherapySettings = therapySettings,
             BasalSchedules = basalSchedules,
             CarbRatioSchedules = carbRatioSchedules,
@@ -241,21 +243,28 @@ public class ProfileController : ControllerBase, IWriteScopedController
     }
 
     /// <summary>
-    /// Make the newest settings row of the profile <see cref="ResolveProfile"/> finds for
-    /// <paramref name="profileName"/> the tenant's only default profile. A profile entered by hand is refused
+    /// Make the profile <see cref="ResolveProfile"/> finds for <paramref name="profileName"/> the tenant's
+    /// only default profile. A profile entered by hand is refused
     /// while the default profile is an uploaded one that had an update in the last 30 days.
     /// </summary>
+    /// <remarks>
+    /// The row marked is the profile's version in force now. A mark in a document that starts later moves
+    /// only the default from then on, while one in the document in force moves both.
+    /// </remarks>
     [HttpPost("set-default/{profileName}")]
     [RequireDeclaredWriteScope]
     [RemoteCommand(Invalidates = ["GetProfileSummary", "ProfileActivations_GetActivationStatus"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult> SetDefaultProfile(string profileName, CancellationToken ct = default)
+    public async Task<ActionResult> SetDefaultProfile(
+        string profileName,
+        [FromServices] TimeProvider time,
+        CancellationToken ct = default)
     {
         var all = (await _therapyRepo.GetAsync(null, null, null, null, 1000, 0, true, ct)).ToList();
 
-        var (target, ambiguous) = ResolveProfile(all, profileName);
+        var (target, ambiguous) = ResolveProfile(all, profileName, time.GetUtcNow().UtcDateTime);
 
         if (ambiguous is not null)
             return Problem(
@@ -288,19 +297,21 @@ public class ProfileController : ControllerBase, IWriteScopedController
     /// </remarks>
     /// <param name="all">Therapy settings, newest first.</param>
     /// <param name="profileName">The name the caller asked for.</param>
+    /// <param name="now">The time to read the profile's version at.</param>
     /// <returns>
-    /// The newest record for the resolved name, or the candidate names when the request was
+    /// The resolved name's record in force at <paramref name="now"/>, or the candidate names when the request was
     /// ambiguous. Both are null when nothing matched.
     /// </returns>
     private static (TherapySettings? Target, IReadOnlyList<string>? Ambiguous) ResolveProfile(
         IReadOnlyList<TherapySettings> all,
-        string profileName
+        string profileName,
+        DateTime now
     )
     {
-        var exact = all.FirstOrDefault(ts =>
-            string.Equals(ts.ProfileName, profileName, StringComparison.Ordinal));
+        TherapySettings? InForce(string name) => ProfileVersionCache.ActiveAt(
+            all.Where(ts => string.Equals(ts.ProfileName, name, StringComparison.Ordinal)).ToArray(), now);
 
-        if (exact is not null)
+        if (InForce(profileName) is { } exact)
             return (exact, null);
 
         var candidates = all
@@ -315,7 +326,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
         if (candidates.Count == 0)
             return (null, null);
 
-        return (all.First(ts => string.Equals(ts.ProfileName, candidates[0], StringComparison.Ordinal)), null);
+        return (InForce(candidates[0]), null);
     }
 
     /// <summary>
@@ -345,11 +356,22 @@ public class ProfileController : ControllerBase, IWriteScopedController
                 title: "Cannot delete the only profile",
                 detail: $"'{profileName}' is the only therapy profile. "
                     + "Add or sync another profile before deleting this one."),
-            ProfileDeletionRefusal.ActiveProfile => Problem(
+            ProfileDeletionRefusal.DefaultProfile => Problem(
                 statusCode: StatusCodes.Status409Conflict,
-                title: "Cannot delete the active profile",
-                detail: $"'{profileName}' is the active profile. "
-                    + "Set another profile active first, then delete this one."),
+                title: "Cannot delete the default profile",
+                detail: $"'{profileName}' is the default profile. "
+                    + "Make another profile the default first, then delete this one."),
+            ProfileDeletionRefusal.DefaultLater => Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Cannot delete the next default profile",
+                detail: $"'{profileName}' becomes the default profile at {result.DefaultFrom:yyyy-MM-dd HH:mm} UTC. "
+                    + "Make another profile the default first, then delete this one."),
+            ProfileDeletionRefusal.NamedByProfileSwitch => Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Cannot delete a profile that a profile switch uses",
+                detail: $"A profile switch that is active or planned uses '{profileName}'. "
+                    + "Switch to another profile or end the switch first, then delete this one. "
+                    + "If an app made the switch, change it in that app."),
             _ => NoContent(),
         };
     }
