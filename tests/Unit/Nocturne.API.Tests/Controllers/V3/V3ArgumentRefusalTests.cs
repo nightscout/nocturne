@@ -88,6 +88,7 @@ public class V3ArgumentRefusalTests
         {
             ControllerContext = Context(),
         };
+        controller.Request.Body = new MemoryStream("{}"u8.ToArray());
 
         var context = await ThrownBy(() => controller.CreateEntry(new Entry { Type = "sgv", Sgv = 120 }));
 

@@ -250,6 +250,26 @@ public class StateSpanService : IStateSpanService
         => _repository.IsPumpSuspensionCorrectedAsync(statusKeys, from, through, openSince, since, cancellationToken);
 
     /// <inheritdoc />
+    /// <remarks>Reads on past <paramref name="to"/>, as a target that starts there can have ended one inside it.</remarks>
+    public async Task<IReadOnlyList<StateSpan>> GetTemporaryTargetRunsAsync(
+        DateTime from, DateTime to, int limit, CancellationToken cancellationToken = default)
+    {
+        var spans = await _repository.GetByCategories([StateSpanCategory.TemporaryTarget], from, to: null, cancellationToken);
+        var ran = TemporaryTargetRuns.Of(spans[StateSpanCategory.TemporaryTarget])
+            .Where(run => run.Span.StartTimestamp <= to && (run.EndMills is null || run.EndMills >= from.ToMills()))
+            .Reverse().Take(limit).ToList();
+        foreach (var (span, end) in ran)
+            span.EndTimestamp = end?.ToUtcDateTime();
+        return [.. ran.Select(run => run.Span)];
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<StateSpan>> GetDeletedOverridesAsync(
+        IReadOnlyCollection<string?> sources, DateTime from, DateTime through, int around,
+        CancellationToken cancellationToken = default)
+        => _repository.GetDeletedOverridesAsync(sources, from, through, around, cancellationToken);
+
+    /// <inheritdoc />
     public Task<IReadOnlySet<string>> GetTakenKeysAsync(
         IReadOnlyCollection<string> originalIds,
         CancellationToken cancellationToken = default)
@@ -308,6 +328,14 @@ public class StateSpanService : IStateSpanService
     {
         return await _repository.GetActiveAtAsync(category, state, at, cancellationToken);
     }
+
+    /// <inheritdoc />
+    public Task<bool> IsOverrunAtAsync(
+        StateSpanCategory category,
+        string? state,
+        DateTime at,
+        CancellationToken cancellationToken = default) =>
+        _repository.IsOverrunAtAsync(category, state, at, cancellationToken);
 
     /// <inheritdoc />
     public Task<IReadOnlyList<StateSpan>> GetAllCopiesAsync(

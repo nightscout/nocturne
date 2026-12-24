@@ -74,7 +74,8 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
     public async Task<IReadOnlyDictionary<Activity, PulledCopy>> PointAtStoredAsync(
         IReadOnlyList<Activity> activities, CancellationToken ct = default)
     {
-        var pointed = await ApplyStoredIdentitiesAsync(await PlanAsync(activities, ct), [ActivityTable], ct);
+        var pointed = await ApplyStoredIdentitiesAsync(
+            await PlanAsync(activities, ct), [ActivityTable], changed => PlanAsync(changed, ct), ct);
         foreach (var (activity, planned) in pointed.Where(p => p.Value.UpstreamEdit))
         {
             activity.DataSource = planned.Owner;

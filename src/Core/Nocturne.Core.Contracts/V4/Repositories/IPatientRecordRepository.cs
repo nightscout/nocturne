@@ -39,7 +39,7 @@ public interface IPatientRecordRepository
     /// Sets <see cref="GetCarbAbsorptionRateAsync"/>, or clears it with null, creating the record when
     /// none exists.
     /// </summary>
-    /// <exception cref="ArgumentException"><paramref name="gramsPerHour"/> is zero or less.</exception>
+    /// <exception cref="InputRefusedException"><paramref name="gramsPerHour"/> is zero or less.</exception>
     Task SetCarbAbsorptionRateAsync(int? gramsPerHour, CancellationToken ct = default);
 
     /// <summary>The target group the person chose, or null when they chose none.</summary>
@@ -56,7 +56,7 @@ public interface IPatientRecordRepository
     /// <summary>
     /// Sets <see cref="GetTargetPopulationAsync"/>, or clears it with null, creating the record when none exists.
     /// </summary>
-    /// <exception cref="ArgumentException"><paramref name="group"/> is not one of <see cref="TargetGroups.Choices"/>.</exception>
+    /// <exception cref="InputRefusedException"><paramref name="group"/> is not one of <see cref="TargetGroups.Choices"/>.</exception>
     Task SetTargetGroupAsync(DiabetesPopulation? group, CancellationToken ct = default);
 
     /// <summary>

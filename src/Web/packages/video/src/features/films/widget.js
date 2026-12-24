@@ -1,4 +1,8 @@
-/** The sizes and their names are the widget's own (docs: windows-widget; src/Widgets/Nocturne.Widget.Windows11/Templates); the reading comes from src/fixtures/features/clocks.json. */
+/**
+ * The sizes and their names are the widget's own (docs: windows-widget;
+ * src/Widgets/Nocturne.Widget.Windows11/Templates); the reading comes from
+ * src/fixtures/features/clocks.json.
+ */
 const BOARD = '[data-film="board"]';
 
 export default {

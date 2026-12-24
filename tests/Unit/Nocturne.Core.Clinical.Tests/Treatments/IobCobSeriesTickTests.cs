@@ -83,6 +83,35 @@ public class IobCobSeriesTickTests
         Assert.Equal([null, 0.0], ticks.Select(t => t.Iob));
     }
 
+    [Fact]
+    public void ATickBeforeAProfileSwitch_ReadsTheActionTimeInForceAtTheTick()
+    {
+        var longer = new TherapySnapshot(5, 30, null, null, 0, null, null);
+        List<Bolus> boluses = [new() { Timestamp = At(Now - 2 * Hour), Insulin = 6 }];
+
+        var ticks = IobCobSeries.Build(
+            _iob, _cob, boluses, [], [], PumpSuspensions.None,
+            new TherapyTimeline([new TherapySegment(Now - 24 * Hour, Now, Therapy), new TherapySegment(Now, Now + Hour, longer)]),
+            Scheduled(), null, Now - 10 * Minute, Now, Now, 10 * Minute);
+
+        Assert.Equal(_iob.FromBoluses(boluses, Therapy, Now - 10 * Minute, Now - 10 * Minute).Iob, ticks[0].Iob);
+        Assert.Equal(_iob.FromBoluses(boluses, longer, Now, Now).Iob, ticks[1].Iob);
+        Assert.True(ticks[1].Iob > ticks[0].Iob);
+    }
+
+    [Fact]
+    public async Task ATempBasal_IsOnBoardUntilTheActionTimeAfterItsLastInsulin()
+    {
+        // 4 U/h above the schedule for two hours, ended 20 minutes short of the action time ago.
+        List<TempBasal> temps = [Temp(Now - 280 * Minute, Now - 160 * Minute, rate: 5)];
+
+        var tick = Series([], [], temps, Now, Now, Now).Single();
+        var single = await _iob.CalculateFromTreatmentsAsync([], temps, PumpSuspensions.None, Now);
+
+        Assert.Equal(single.BasalIob, tick.BasalIob);
+        Assert.True(tick.BasalIob > 0);
+    }
+
     private readonly IobCalculator _iob = NewIob();
     private readonly CobCalculator _cob = new(
         NewIob(),

@@ -200,8 +200,13 @@ internal sealed class RollingFiguresDataset : ReportDataset<RollingFiguresParame
         })),
     ];
 
-    /// <summary>The fields of a point beside its time: <see cref="ValueFields"/>, and the mark that says their basal is not exact.</summary>
-    private static readonly IReadOnlyList<ReportField> RowFigures = [.. ValueFields, GlucoseStatisticsDataset.BasalEstimatedField];
+    /// <summary>The fields of a point beside its time: <see cref="ValueFields"/>, and what says their basal is not exact.</summary>
+    private static readonly IReadOnlyList<ReportField> RowFigures =
+    [
+        .. ValueFields,
+        GlucoseStatisticsDataset.BasalEstimatedField,
+        GlucoseStatisticsDataset.BasalScheduleMissingField with { Aggregate = ReportAggregate.Mean },
+    ];
 
     public override string Label => "Rolling figures";
 

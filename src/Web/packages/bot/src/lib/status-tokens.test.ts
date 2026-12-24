@@ -12,9 +12,9 @@ import {
 } from "@nocturne/ui/tokens";
 
 /**
- * The drift guard for `@nocturne/ui`'s status tokens. It lives in this package
- * because the bot is the consumer that needs the resolved bytes and because
- * `@nocturne/ui` ships no test runner of its own.
+ * The drift guard for `@nocturne/ui`'s status tokens. It lives in this package because the bot is
+ * the consumer that needs the resolved bytes and because `@nocturne/ui` ships no test runner of its
+ * own.
  */
 const themeCss = () => {
   const themeEntry = createRequire(import.meta.url).resolve("@nocturne/ui/theme.css");

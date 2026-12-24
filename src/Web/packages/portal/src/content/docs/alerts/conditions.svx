@@ -429,13 +429,22 @@ particular value, and optionally for how long.
 
 - **Good to know:** a state with no recorded end stays active until something
   ends it. An illness, a trip or an override without an end can stay active for
-  weeks. A pump connection problem stays active until its end arrives.
+  weeks.
+- **24-hour limit:** an exercise or a pump connection problem with no recorded
+  end stays active for 24 hours at most. After that, Nocturne does not know
+  whether it still runs. The rule then does what you set in **When data is
+  missing**, both for "is active" and for "is not active". With **Wait**, a rule
+  that also needs this condition does not start an alert during that time. If the
+  other conditions of the rule are often false, Nocturne does not send a message
+  about this. The condition works again when the end arrives, or when Nocturne
+  receives a later record of the same type of state. If you set a time of 24
+  hours or more, a state with no recorded end does not make the condition true.
 - **Temporary target:** the target is active until its planned end, until it is
   canceled, or until the next target starts. The earliest of these ends it.
 - **Exercise:** an exercise that an app sends without a duration ends at its
   start, so it does not make this condition true. An exercise mode on your pump
-  stays active until Nocturne receives the end from the pump. If that end never
-  arrives, the state stays active.
+  stays active until Nocturne receives the end from the pump. If that end does
+  not arrive, the 24-hour limit applies.
 
 ### Sleep session
 

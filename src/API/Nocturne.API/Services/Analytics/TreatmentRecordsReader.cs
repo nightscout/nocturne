@@ -17,14 +17,15 @@ public enum TreatmentRecordKind
     BasalInjection,
     TempBasal,
     Override,
+    TemporaryTarget,
 }
 
 /// <summary>
 /// What <see cref="TreatmentRecordsReader.ReadAsync"/> read: a list per kind, newest first, empty for a kind it did
-/// not read.
+/// not read. <paramref name="Read"/> has the kinds it read: those asked for that the caller's scopes allow.
+/// <paramref name="Limited"/> has the kinds whose read stopped at <see cref="TreatmentRecordsReader.RecordLimit"/>, so
+/// their lists hold only the latest records.
 /// </summary>
-/// <param name="Read">The kinds it read: those asked for that the caller's scopes allow.</param>
-/// <param name="Limited">The kinds whose read stopped at <see cref="TreatmentRecordsReader.RecordLimit"/>, so their lists hold only the latest records.</param>
 public sealed record TreatmentRecords(
     IReadOnlySet<TreatmentRecordKind> Read,
     IReadOnlySet<TreatmentRecordKind> Limited,
@@ -35,7 +36,8 @@ public sealed record TreatmentRecords(
     IReadOnlyList<DeviceEvent> DeviceEvents,
     IReadOnlyList<BasalInjection> BasalInjections,
     IReadOnlyList<TempBasal> TempBasals,
-    IReadOnlyList<StateSpan> Overrides);
+    IReadOnlyList<StateSpan> Overrides,
+    IReadOnlyList<StateSpan> TemporaryTargets);
 
 /// <summary>
 /// The one read of treatment records in a range, which the Treatment Log's figures
@@ -75,8 +77,10 @@ public sealed class TreatmentRecordsReader(IServiceProvider services)
         var temps = Of(read, TreatmentRecordKind.TempBasal, () => Get<ITempBasalRepository>().GetAsync(from, to, null, null, RecordLimit, ct: ct));
         var overrides = Of(read, TreatmentRecordKind.Override, () => Get<IStateSpanService>().GetStateSpansInCategoriesAsync(
             [StateSpanCategory.Override], null, from, to, null, null, RecordLimit, 0, true, ct));
+        var targets = Of(read, TreatmentRecordKind.TemporaryTarget,
+            async () => (IEnumerable<StateSpan>)await Get<IStateSpanService>().GetTemporaryTargetRunsAsync(from, to, RecordLimit, ct));
 
-        await Task.WhenAll(boluses, carbs, bgChecks, notes, deviceEvents, injections, temps, overrides);
+        await Task.WhenAll(boluses, carbs, bgChecks, notes, deviceEvents, injections, temps, overrides, targets);
 
         var counts = new Dictionary<TreatmentRecordKind, int>
         {
@@ -88,12 +92,13 @@ public sealed class TreatmentRecordsReader(IServiceProvider services)
             [TreatmentRecordKind.BasalInjection] = injections.Result.Count,
             [TreatmentRecordKind.TempBasal] = temps.Result.Count,
             [TreatmentRecordKind.Override] = overrides.Result.Count,
+            [TreatmentRecordKind.TemporaryTarget] = targets.Result.Count,
         };
         return new TreatmentRecords(
             read,
             counts.Where(c => c.Value >= RecordLimit).Select(c => c.Key).ToHashSet(),
             boluses.Result, carbs.Result, bgChecks.Result, notes.Result, deviceEvents.Result, injections.Result,
-            temps.Result, overrides.Result);
+            temps.Result, overrides.Result, targets.Result);
     }
 
     private T Get<T>() where T : notnull => services.GetRequiredService<T>();

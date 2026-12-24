@@ -8,6 +8,7 @@ using Nocturne.API.Models.OAuth;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Docs;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Models.Authorization;
 using Xunit;
 
 namespace Nocturne.API.Tests.Authorization;
@@ -98,7 +99,7 @@ public class OAuthControllerRegisterTests
 
         var bad = result.Should().BeOfType<BadRequestObjectResult>().Subject;
         bad.Value.Should().BeOfType<OAuthError>()
-            .Which.Error.Should().Be("invalid_redirect_uri");
+            .Which.Error.Should().Be(OAuthErrorCode.InvalidRedirectUri);
         _clientService.Verify(
             s => s.RegisterClientAsync(
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
@@ -122,7 +123,7 @@ public class OAuthControllerRegisterTests
 
         var bad = result.Should().BeOfType<BadRequestObjectResult>().Subject;
         bad.Value.Should().BeOfType<OAuthError>()
-            .Which.Error.Should().Be("invalid_client_metadata");
+            .Which.Error.Should().Be(OAuthErrorCode.InvalidClientMetadata);
         _clientService.Verify(
             s => s.RegisterClientAsync(
                 It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),

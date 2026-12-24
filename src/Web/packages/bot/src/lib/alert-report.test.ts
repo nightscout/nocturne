@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { REPORT_RETRY_DELAYS_MS, REPORT_TRY_BOUND_MS, reportOutcome } from "./alert-report.js";
 
-/** `RelayDeliveryWatch.Bound`: an urgent or low alert through the relay goes out on its fallback by then. */
+/**
+ * `RelayDeliveryWatch.Bound`: an urgent or low alert through the relay goes out on its fallback by
+ * then.
+ */
 const RELAY_BOUND_MS = 60_000;
 
 /** `ChatBotProvider.ReportBound`: a chat delivery with no report by then is recorded failed. */
@@ -16,9 +19,10 @@ describe("reportOutcome", () => {
     const report = vi.fn().mockRejectedValue(new Error("API restarting"));
     const settled = reportOutcome(report).then(
       () => "reported",
-      (e: Error) => e.message,
+      (e: Error) => e.message
     );
-    for (const delay of REPORT_RETRY_DELAYS_MS.slice(0, -1)) await vi.advanceTimersByTimeAsync(delay);
+    for (const delay of REPORT_RETRY_DELAYS_MS.slice(0, -1))
+      await vi.advanceTimersByTimeAsync(delay);
     report.mockResolvedValue(undefined);
     await vi.runAllTimersAsync();
 
@@ -29,7 +33,9 @@ describe("reportOutcome", () => {
 
   it("tries every few seconds until the relay's fallback is near", () => {
     let at = 0;
-    const tries = [0, ...REPORT_RETRY_DELAYS_MS.map((delay) => (at += delay))].filter((t) => t < RELAY_BOUND_MS);
+    const tries = [0, ...REPORT_RETRY_DELAYS_MS.map((delay) => (at += delay))].filter(
+      (t) => t < RELAY_BOUND_MS
+    );
 
     expect(tries.at(-1)).toBeGreaterThanOrEqual(45_000);
     expect(tries.at(-1)).toBeLessThanOrEqual(50_000);
@@ -55,13 +61,16 @@ describe("reportOutcome", () => {
     expect(report).toHaveBeenCalledTimes(REPORT_RETRY_DELAYS_MS.length + 1);
   });
 
-  it.each([400, 404, 409, 410, 422])("does not repeat a report the API refused with %i", async (status) => {
-    const report = vi.fn().mockRejectedValue(Object.assign(new Error("refused"), { status }));
+  it.each([400, 404, 409, 410, 422])(
+    "does not repeat a report the API refused with %i",
+    async (status) => {
+      const report = vi.fn().mockRejectedValue(Object.assign(new Error("refused"), { status }));
 
-    await expect(reportOutcome(report)).rejects.toThrow("refused");
+      await expect(reportOutcome(report)).rejects.toThrow("refused");
 
-    expect(report).toHaveBeenCalledOnce();
-  });
+      expect(report).toHaveBeenCalledOnce();
+    }
+  );
 
   it.each([401, 403, 429, 503])("repeats a report the API answered with %i", async (status) => {
     const report = vi.fn().mockRejectedValueOnce(Object.assign(new Error("later"), { status }));

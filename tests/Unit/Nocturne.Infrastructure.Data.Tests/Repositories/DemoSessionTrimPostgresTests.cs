@@ -206,13 +206,13 @@ public class DemoSessionTrimPostgresTests(DemoSessionTrimPostgresTests.Database 
         var firstGate = new HoldAfterStatement(BeforeStatement.UpdateOf("refresh_tokens"));
         var secondGate = new HoldAfterStatement(BeforeStatement.UpdateOf("refresh_tokens"));
 
-        var first = Tokens(firstGate).TryRotateAsync(firstId, NewRecord(demoSubjectId, "first-next"));
-        var second = Tokens(secondGate).TryRotateAsync(secondId, NewRecord(demoSubjectId, "second-next"));
+        var first = Tokens(firstGate).RedeemSessionTokenAsync(firstId, NewRecord(demoSubjectId, "first-next"));
+        var second = Tokens(secondGate).RedeemSessionTokenAsync(secondId, NewRecord(demoSubjectId, "second-next"));
         await Task.WhenAll(firstGate.Reached.Task, secondGate.Reached.Task).WaitAsync(Eventually.DefaultPatience);
         firstGate.Release.SetResult();
         secondGate.Release.SetResult();
 
-        (await Task.WhenAll(first, second).WaitAsync(Eventually.DefaultPatience)).Should().Equal(true, true);
+        (await Task.WhenAll(first, second).WaitAsync(Eventually.DefaultPatience)).Should().Equal(RefreshTokenStanding.Live, RefreshTokenStanding.Live);
         (await LabelsAsync(demoSubjectId)).Should().Contain(["first-next", "second-next"]);
     }
 

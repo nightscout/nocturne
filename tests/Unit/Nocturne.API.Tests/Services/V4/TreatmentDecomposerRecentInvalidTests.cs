@@ -350,7 +350,8 @@ public class TreatmentDecomposerRecentInvalidTests : IDisposable
 
     /// <summary>A bolus and carbs of its group stored apart from it; answers the id of the carbs.</summary>
     private async Task<Guid> SeedMealAsync(
-        string? carbsSource = Source, string? carbsKey = CarbsKey, string bolusSource = Source, string? sent = null)
+        string? carbsSource = Source, string? carbsKey = CarbsKey, string bolusSource = Source, string? sent = null,
+        string? carbsSent = null)
     {
         var correlation = Guid.CreateVersion7();
         await SeedBolusAsync(bolusSource, correlation: correlation, sent: sent);
@@ -363,6 +364,7 @@ public class TreatmentDecomposerRecentInvalidTests : IDisposable
             Carbs = 30,
             DataSource = carbsSource,
             CorrelationId = correlation,
+            WriteBackSentFingerprint = carbsSent,
         };
         _context.CarbIntakes.Add(carbs);
         await _context.SaveChangesAsync();
@@ -415,6 +417,21 @@ public class TreatmentDecomposerRecentInvalidTests : IDisposable
     private Task<Guid> SeedSentMealAsync(string? carbsKey = CarbsKey) =>
         SeedMealAsync(Other, carbsKey, Other, WriteBackFingerprint.Accepted(
             null, [WriteBackFingerprint.Of(Document("Meal Bolus"))], DateTimeOffset.UtcNow));
+
+    /// <summary>The source holds the bolus alone, and not because its carbs were removed there, unless they were sent.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_bolus_served_without_a_connectors_carbs_takes_them_only_when_they_were_sent(bool carbsSent)
+    {
+        var sent = WriteBackFingerprint.Accepted(null, [WriteBackFingerprint.Of(Document("Meal Bolus"))], DateTimeOffset.UtcNow);
+        await SeedMealAsync(Other, CarbsKey, Other, sent, carbsSent ? sent : null);
+
+        using (ServedRecords.Open((_, _) => Task.FromResult(false)))
+            await PullAsync(Document("Correction Bolus"));
+
+        (await _context.CarbIntakes.CountAsync()).Should().Be(carbsSent ? 0 : 1);
+    }
 
     [Fact]
     public async Task A_sent_meal_marked_invalid_takes_its_carbs_of_another_source()

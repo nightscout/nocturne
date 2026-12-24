@@ -29,7 +29,7 @@ type OnOutcome = (report: OutcomeReport) => void;
 export class AlertDeliveryHandler {
   constructor(
     private bot: Chat,
-    private api: BotApiClient,
+    private api: BotApiClient
   ) {}
 
   /** The thread or channel an alert goes to; see {@link channelTarget}. */
@@ -52,9 +52,9 @@ export class AlertDeliveryHandler {
   }
 
   /**
-   * Sends the alert and records its outcome. Once the platform took the message, no error reports the
-   * delivery failed: it is in the chat. `onOutcome` gets the report as soon as the outcome is known,
-   * before it is made.
+   * Sends the alert and records its outcome. Once the platform took the message, no error reports
+   * the delivery failed: it is in the chat. `onOutcome` gets the report as soon as the outcome is
+   * known, before it is made.
    */
   async deliver(event: ChatAlertDispatch, onOutcome?: OnOutcome): Promise<void> {
     const { deliveryId, channelType, destination, payload, recipient } = event;
@@ -74,7 +74,9 @@ export class AlertDeliveryHandler {
 
       sentAt = Date.now();
       const card = AlertCard({ payload, recipient });
-      const sent = await withAlertSend(() => withAlertAccent(payload.severity, () => target.post(card)));
+      const sent = await withAlertSend(() =>
+        withAlertAccent(payload.severity, () => target.post(card))
+      );
       sentId = sent?.id;
     } catch (err) {
       logger.error(`Alert delivery failed for ${deliveryId}:`, err);
@@ -90,7 +92,7 @@ export class AlertDeliveryHandler {
         errorMessage(err),
         undefined,
         onOutcome,
-        err instanceof RelayDiscordError ? err : undefined,
+        err instanceof RelayDiscordError ? err : undefined
       );
       return;
     }
@@ -124,8 +126,15 @@ export class AlertDeliveryHandler {
     await this.recordDelivered(deliveryId, sentId, onOutcome, window);
   }
 
-  /** Remembers a sent alert for a later failed status, and gives the failure Meta already reported for it. */
-  private rememberSent(window: WhatsAppWindow, messageId: string, alert: SentAlert): Promise<EarlyFailure | null> {
+  /**
+   * Remembers a sent alert for a later failed status, and gives the failure Meta already reported
+   * for it.
+   */
+  private rememberSent(
+    window: WhatsAppWindow,
+    messageId: string,
+    alert: SentAlert
+  ): Promise<EarlyFailure | null> {
     return window
       .rememberSent(messageId, alert)
       .then(() => window.takeEarlyFailure(messageId))
@@ -135,21 +144,28 @@ export class AlertDeliveryHandler {
       });
   }
 
-  /** `cardWindow`: the message is a WhatsApp card, which a template can replace while this is retried. */
+  /**
+   * `cardWindow`: the message is a WhatsApp card, which a template can replace while this is
+   * retried.
+   */
   private async recordDelivered(
     deliveryId: string,
     platformMessageId: string | undefined,
     onOutcome?: OnOutcome,
-    cardWindow?: WhatsAppWindow | null,
+    cardWindow?: WhatsAppWindow | null
   ): Promise<void> {
     const report: OutcomeReport = async () => {
-      if (cardWindow && platformMessageId && (await cardWindow.isFallbackClaimed(platformMessageId).catch(() => false)))
+      if (
+        cardWindow &&
+        platformMessageId &&
+        (await cardWindow.isFallbackClaimed(platformMessageId).catch(() => false))
+      )
         return;
       await this.api.alerts.markDelivered(deliveryId, { platformMessageId });
     };
     onOutcome?.(report);
     await reportOutcome(report).catch((e: unknown) =>
-      logger.error(`Failed to record alert ${deliveryId} as delivered:`, e),
+      logger.error(`Failed to record alert ${deliveryId} as delivered:`, e)
     );
   }
 
@@ -184,10 +200,12 @@ export class AlertDeliveryHandler {
     window: WhatsAppWindow,
     threadId: string,
     failedCardId?: string,
-    onOutcome?: OnOutcome,
+    onOutcome?: OnOutcome
   ): Promise<void> {
     const adapter = this.whatsapp();
-    const message = adapter?.alertTemplate ? alertTemplateMessage(adapter.alertTemplate, event.payload) : null;
+    const message = adapter?.alertTemplate
+      ? alertTemplateMessage(adapter.alertTemplate, event.payload)
+      : null;
     if (!adapter || !message) {
       await this.fail(event.deliveryId, WINDOW_CLOSED_REASON, failedCardId, onOutcome);
       return;
@@ -236,7 +254,7 @@ export class AlertDeliveryHandler {
     error: string,
     platformMessageId?: string,
     onOutcome?: OnOutcome,
-    relay?: RelayDiscordError,
+    relay?: RelayDiscordError
   ): Promise<void> {
     const report: OutcomeReport = () =>
       this.api.alerts.markFailed(deliveryId, {
@@ -246,6 +264,8 @@ export class AlertDeliveryHandler {
         ...(relay?.relayFault ? { relayFault: true } : {}),
       });
     onOutcome?.(report);
-    await reportOutcome(report).catch((e: unknown) => logger.error("Failed to report delivery failure:", e));
+    await reportOutcome(report).catch((e: unknown) =>
+      logger.error("Failed to report delivery failure:", e)
+    );
   }
 }

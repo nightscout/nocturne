@@ -16,9 +16,10 @@
     inset?: boolean;
     variant?: "default" | "destructive";
     /**
-     * Why a disabled item is not available, shown under its label. bits-ui skips a disabled item in keyboard
-     * navigation, which would hide the reason from a keyboard or screen reader user, so a disabled item with a
-     * reason stays focusable: it is `aria-disabled`, is described by the reason, and ignores a select.
+     * Why a disabled item is not available, shown under its label. bits-ui skips a disabled item in
+     * keyboard navigation, which would hide the reason from a keyboard or screen reader user, so a
+     * disabled item with a reason stays focusable: it is `aria-disabled`, is described by the
+     * reason, and ignores a select.
      */
     reason?: string;
   } = $props();
