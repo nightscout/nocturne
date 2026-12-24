@@ -709,11 +709,11 @@ public class PropertiesService : IPropertiesService
                 };
             }
 
-            if (!string.IsNullOrEmpty(ar2Properties.Level))
-                ar2Dict["level"] = ar2Properties.Level;
-
-            if (!string.IsNullOrEmpty(ar2Properties.EventName))
-                ar2Dict["eventName"] = ar2Properties.EventName;
+            if (ar2Properties.Level is { } level)
+            {
+                ar2Dict["level"] = level;
+                ar2Dict["eventName"] = ar2Properties.EventName ?? "";
+            }
 
             if (!string.IsNullOrEmpty(ar2Properties.DisplayLine))
                 ar2Dict["displayLine"] = ar2Properties.DisplayLine;
@@ -749,84 +749,9 @@ public class PropertiesService : IPropertiesService
         };
     }
 
-    private void SetBatteryProperties(Dictionary<string, object> properties, DData ddata)
-    {
-        var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
-
-        // Only statuses that actually carry an uploader battery: AID systems interleave
-        // pump-only device statuses, and the newest record is often one of those.
-        var batteryReports = (ddata.DeviceStatus ?? [])
-            .Where(d => d.Uploader?.Battery != null)
-            .ToList();
-
-        var weakest = UploaderBatterySelection.Select(
-            batteryReports.Select(ToBatteryReading),
-            now);
-        if (weakest == null)
-        {
-            properties["upbat"] = new Dictionary<string, object>
-            {
-                ["display"] = "?%",
-                ["devices"] = new Dictionary<string, object>(),
-            };
-            return;
-        }
-
-        // The most recent report from each uploader, weakest battery first. Legacy
-        // clients read this list to show more than one phone.
-        var devices = batteryReports
-            .GroupBy(DeviceKey)
-            .Select(g => g.OrderByDescending(d => d.Mills).First())
-            .OrderBy(d => d.Uploader!.Battery)
-            .Select(d => new Dictionary<string, object?>
-            {
-                ["name"] = d.Uploader!.Name ?? DeviceKey(d),
-                ["device"] = DeviceKey(d),
-                ["value"] = d.Uploader.Battery,
-                ["voltage"] = d.Uploader.BatteryVoltage,
-                ["isCharging"] = d.Uploader.IsCharging,
-                ["temperature"] = d.Uploader.Temperature,
-                ["mills"] = d.Mills,
-            })
-            .ToList();
-
-        var upbat = new Dictionary<string, object> { ["devices"] = devices };
-
-        if (UpbatLevel(weakest) is { } level)
-        {
-            upbat["level"] = level;
-            var display = UpbatDisplay(weakest);
-            upbat["display"] = display;
-            upbat["displayLine"] = $"Battery: {display}";
-        }
-
-        properties["upbat"] = upbat;
-    }
-
-    // Nightscout sets nothing for 0% without a voltage, and falls through to 25 for 0% with one.
-    internal static int? UpbatLevel(BatteryReading reading) =>
-        reading.Battery != 0 ? reading.Level
-        : reading.Voltage is > 0 ? 25
-        : null;
-
-    internal static string UpbatDisplay(BatteryReading reading) =>
-        reading.Battery == 0 && reading.Voltage is > 0
-            ? BatteryReading.FormatVoltage(reading.Voltage.Value)
-            : $"{reading.Battery}%";
-
-    private static string DeviceKey(DeviceStatus status) =>
-        string.IsNullOrEmpty(status.Device) ? "unknown" : status.Device;
-
-    internal static BatteryReading ToBatteryReading(DeviceStatus status) =>
-        new()
-        {
-            Device = DeviceKey(status),
-            Battery = status.Uploader!.Battery,
-            Voltage = status.Uploader.BatteryVoltage,
-            IsCharging = status.Uploader.IsCharging ?? false,
-            Temperature = status.Uploader.Temperature,
-            Mills = status.Mills,
-        };
+    private void SetBatteryProperties(Dictionary<string, object> properties, DData ddata) =>
+        properties["upbat"] = UploaderBatteryProperty.Build(
+            ddata.DeviceStatus ?? [], _time.GetUtcNow().ToUnixTimeMilliseconds());
 
     /// <summary>
     /// Set the legacy device-age plugin properties: cannula (cage), sensor (sage),
@@ -842,12 +767,10 @@ public class PropertiesService : IPropertiesService
             // Thresholds/display are per-plugin settings in legacy Nightscout; the
             // properties endpoint reports the service defaults.
             var prefs = new DeviceAgePreferences();
-            var insulinPrefs = new DeviceAgePreferences { Display = "days" };
+            var daysPrefs = new DeviceAgePreferences { Display = "days" };
 
             // The sage plugin always shows days and hours.
-            var sensor = await _deviceAgeService.GetSensorAgeAsync(
-                new DeviceAgePreferences { Display = "days" },
-                ct: cancellationToken);
+            var sensor = await _deviceAgeService.GetSensorAgeAsync(daysPrefs, ct: cancellationToken);
 
             properties["cage"] = ToAgeDictionary(
                 await _deviceAgeService.GetCannulaAgeAsync(prefs, ct: cancellationToken));
@@ -858,9 +781,9 @@ public class PropertiesService : IPropertiesService
                 ["min"] = sensor.Min,
             };
             properties["iage"] = ToAgeDictionary(
-                await _deviceAgeService.GetInsulinAgeAsync(insulinPrefs, ct: cancellationToken));
+                await _deviceAgeService.GetInsulinAgeAsync(daysPrefs, ct: cancellationToken));
             properties["bage"] = ToAgeDictionary(
-                await _deviceAgeService.GetBatteryAgeAsync(prefs, ct: cancellationToken));
+                await _deviceAgeService.GetBatteryAgeAsync(daysPrefs, ct: cancellationToken));
         }
         catch (Exception ex)
         {
@@ -1110,8 +1033,8 @@ public class PropertiesService : IPropertiesService
                 !string.IsNullOrEmpty(t.EventType)
                 && t.EventType.Equals(TreatmentTypes.TempBasal, StringComparison.OrdinalIgnoreCase)
                 && t.Mills <= time
-                && t.Mills + (t.Duration ?? 0) * 60000 > time
-            ) // Duration in minutes, convert to ms
+                && t.LengthInMilliseconds > time - t.Mills
+            )
             .OrderByDescending(t => t.Mills)
             .FirstOrDefault();
 
@@ -1133,8 +1056,8 @@ public class PropertiesService : IPropertiesService
                 !string.IsNullOrEmpty(t.EventType)
                 && t.EventType.Equals(TreatmentTypes.ComboBolus, StringComparison.OrdinalIgnoreCase)
                 && t.Mills <= time
-                && t.Mills + (t.Duration ?? 0) * 60000 > time
-            ) // Duration in minutes, convert to ms
+                && t.LengthInMilliseconds > time - t.Mills
+            )
             .OrderByDescending(t => t.Mills)
             .FirstOrDefault();
 
@@ -1143,9 +1066,9 @@ public class PropertiesService : IPropertiesService
             result.ComboBolusTreatment = comboBolusTreatment;
 
             // Add combo bolus basal component - exact legacy logic
-            if (comboBolusTreatment.Relative != null)
+            if (comboBolusTreatment.SetRelative is { } relative)
             {
-                result.ComboBolusBasal = comboBolusTreatment.Relative.Value;
+                result.ComboBolusBasal = relative;
                 result.TotalBasal += result.ComboBolusBasal;
             }
         }

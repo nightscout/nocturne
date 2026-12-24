@@ -28,9 +28,14 @@ public class ConnectorStatusDto
     public required ConnectionStatus Status { get; set; }
 
     /// <summary>
-    /// Total number of entries imported by this connector over its lifetime.
+    /// Total number of records of every type this connector has imported over its lifetime.
     /// </summary>
     public long TotalEntries { get; set; }
+
+    /// <summary>
+    /// Whether this connector has ever imported a glucose reading or a treatment.
+    /// </summary>
+    public bool HasGlucoseOrTreatment { get; set; }
 
     /// <summary>
     /// Days back from now that <see cref="TotalEntries"/> covers, or null when it counts the connector's lifetime.
@@ -38,12 +43,12 @@ public class ConnectorStatusDto
     public int? TotalEntriesWindowDays { get; set; }
 
     /// <summary>
-    /// Timestamp of the most recent entry imported by this connector.
+    /// Timestamp of the most recent record of any type imported by this connector.
     /// </summary>
     public DateTime? LastEntryTime { get; set; }
 
     /// <summary>
-    /// Number of entries imported in the last 24 hours.
+    /// Number of records of every type from the last 24 hours.
     /// </summary>
     public int EntriesLast24Hours { get; set; }
 

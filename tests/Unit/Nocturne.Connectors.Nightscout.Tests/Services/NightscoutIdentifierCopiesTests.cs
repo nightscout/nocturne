@@ -103,6 +103,22 @@ public class NightscoutIdentifierCopiesTests
         (await harness.PublishedBySyncAsync(SyncDataType.Boluses)).Should().Equal(UuidKey);
     }
 
+    /// <summary>An activity's <c>_id</c> is read in the case it was sent in.</summary>
+    [Fact]
+    public async Task An_activity_under_an_upper_case_uuid_leaves_out_the_copy_that_names_it_in_lower_case()
+    {
+        var harness = new Harness
+        {
+            Documents =
+            [
+                Document(SyncDataType.Activity, Moved, UuidKey, Now.AddMinutes(-3), 3),
+                Document(SyncDataType.Activity, UuidKey.ToUpperInvariant(), null, Now.AddMinutes(-2), 1),
+            ],
+        };
+
+        (await harness.PublishedBySyncAsync(SyncDataType.Activity)).Should().ContainSingle().Which.Should().BeEquivalentTo(UuidKey);
+    }
+
     /// <summary>
     /// A read of more documents than a page holds, with the pair's copies on two pages of it: the
     /// <c>_id</c> copy is <paramref name="newer"/> or older than the other, with a page of documents between.
@@ -474,8 +490,8 @@ public class NightscoutIdentifierCopiesTests
     }
 
     /// <summary>
-    /// A catch-up whose crawl the store refuses still stores what the crawl held back, in the same sync, and counts it
-    /// beside the refused page.
+    /// A catch-up whose crawl the store refuses still stores what the crawl held back, in the same sync, and counts
+    /// that alone.
     /// </summary>
     [Fact]
     public async Task What_a_crawl_the_store_refuses_held_back_is_stored_in_the_same_sync()
@@ -492,7 +508,7 @@ public class NightscoutIdentifierCopiesTests
         };
 
         (await harness.PublishedBySyncAsync(SyncDataType.Boluses, succeeds: false)).Should().BeEquivalentTo([Upload(1), Upload(2)]);
-        harness.Result!.ItemsSynced[SyncDataType.Boluses].Should().Be(3);
+        harness.Result!.ItemsSynced[SyncDataType.Boluses].Should().Be(2);
     }
 
     /// <summary>
@@ -1058,6 +1074,9 @@ public class NightscoutIdentifierCopiesTests
             treatments
                 .Setup(p => p.GetOpenSpanTreatmentsAsync(It.IsAny<string>(), It.IsAny<StoredTreatmentKey?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync([]);
+            treatments
+                .Setup(p => p.GetClosedSpanTreatmentsAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<StoredTreatmentKey?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
 
             var metadata = new Mock<IMetadataPublisher>();
             metadata
@@ -1079,6 +1098,9 @@ public class NightscoutIdentifierCopiesTests
             publisher.Setup(p => p.Glucose).Returns(glucose.Object);
             publisher.Setup(p => p.Treatments).Returns(treatments.Object);
             var device = new Mock<IDevicePublisher>();
+            device
+                .Setup(p => p.GetStoredDeviceStatusIdsAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new Dictionary<string, DateTime>());
             device
                 .Setup(p => p.PublishDeviceStatusAsync(It.IsAny<IEnumerable<DeviceStatus>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((IEnumerable<DeviceStatus> batch, string _, WriteOrigin _, CancellationToken _) => Record(batch));

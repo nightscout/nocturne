@@ -102,11 +102,23 @@ public interface IStateSpanRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// <see cref="UpsertStateSpanAsync(StateSpan, WriteOrigin, CancellationToken)"/> for a writer who may write only the
+    /// categories in <paramref name="writable"/>. The stored span the original id names, deleted or not, has to be in
+    /// one of them, whatever category <paramref name="stateSpan"/> asks for: it is what the write changes and answers.
+    /// </summary>
+    /// <exception cref="StateSpanCategoryRefusedException">The stored span is in another category.</exception>
+    Task<StateSpan> UpsertStateSpanAsync(
+        StateSpan stateSpan,
+        IReadOnlySet<StateSpanCategory> writable,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Upserts <paramref name="stateSpans"/> by original id with one save, leaving the rows a save per span in
     /// input order would. A fold of a v1 or v3 upload writes over the row its original id names, whatever its
     /// source or category, as Nightscout does, and so does a Nightscout pull, except that a span a person moved
     /// to another category keeps it with its metadata. Any other connector's publish is weighed as
-    /// <see cref="UpsertStateSpanAsync"/> weighs it, a span held by another source answering
+    /// <see cref="UpsertStateSpanAsync(StateSpan, WriteOrigin, CancellationToken)"/> weighs it, a span held by another source answering
     /// <see cref="StateSpanUpsert.HeldByAnotherSource"/>. A stored data exclusion is left as it is, and answers
     /// <see cref="V4.Repositories.UpsertOutcome.Unchanged"/>, where the write would leave it with no end.
     /// </summary>
@@ -127,8 +139,8 @@ public interface IStateSpanRepository
     /// it was.
     /// </remarks>
     /// <returns>
-    /// Per input span, the row it updated, or <c>null</c> where no live row carries its id or that row is no longer the
-    /// span the caller read.
+    /// Per input span, the row it updated, or <c>null</c> where no live row carries its id, that row is no longer
+    /// the span the caller read, or the caller's history clamp hides it.
     /// </returns>
     Task<IReadOnlyList<StateSpan?>> UpdateStateSpansAsync(
         IReadOnlyList<StateSpan> stateSpans,
@@ -142,7 +154,7 @@ public interface IStateSpanRepository
     /// that a superseder had ended stays ended at the first span that follows it while that span starts
     /// before the row's own end, if any; otherwise the row takes the span's own end. A span no such row
     /// is stored under writes nothing. A row a person moved to another category keeps it with its metadata, and
-    /// takes the start, end and state alone, as a publish over one does (<see cref="UpsertStateSpanAsync"/>).
+    /// takes the start, end and state alone, as a publish over one does (<see cref="UpsertStateSpanAsync(StateSpan, WriteOrigin, CancellationToken)"/>).
     /// </summary>
     /// <returns>The original ids of the rows written.</returns>
     Task<IReadOnlyList<string>> RewriteFromUpstreamAsync(
@@ -257,6 +269,41 @@ public interface IStateSpanRepository
     /// </remarks>
     /// <returns>Whether a span was erased.</returns>
     Task<bool> EraseWithdrawnAsync(Guid recordId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Those of <paramref name="keys"/>, the keys of pump suspensions (<see cref="PumpSuspensionSpanKeys"/>), whose
+    /// span a person deleted.
+    /// </summary>
+    /// <remarks>Reads past the caller's history clamp: a fold decides what it writes from them and answers none.</remarks>
+    Task<IReadOnlySet<string>> GetDeletedPumpSuspensionsAsync(
+        IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether a person corrected, at <paramref name="since"/> or later, the pump suspension that statuses from
+    /// <paramref name="from"/> through <paramref name="through"/> repeat: deleted it, or edited it and it has ended. It is keyed to one of
+    /// <paramref name="statusKeys"/>, or a device event opened it and it ran during them. One deleted while it was open
+    /// ran during them when it started no earlier than <paramref name="openSince"/>.
+    /// </summary>
+    /// <remarks>
+    /// An edit is known by the audit row it left under the span's id, so one older than the tenant's audit retention, or
+    /// one of a span a rebuild has replaced since, is not seen. Reads past the caller's history clamp, as
+    /// <see cref="GetDeletedPumpSuspensionsAsync"/> does.
+    /// </remarks>
+    Task<bool> IsPumpSuspensionCorrectedAsync(
+        IReadOnlyCollection<string> statusKeys, DateTime from, DateTime through, DateTime openSince, DateTime since,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The <see cref="StateSpanCategory.Override"/> spans a person deleted that an override reported from
+    /// <paramref name="from"/> through <paramref name="through"/> can repeat: those that overlap that time, and of
+    /// each of <paramref name="sources"/> the last <paramref name="around"/> that start before it and the first
+    /// <paramref name="around"/> that start after it. One that a live span of its source follows before
+    /// <paramref name="from"/> is left out.
+    /// </summary>
+    /// <remarks>Reads past the caller's history clamp, as <see cref="GetDeletedPumpSuspensionsAsync"/> does.</remarks>
+    Task<IReadOnlyList<StateSpan>> GetDeletedOverridesAsync(
+        IReadOnlyCollection<string?> sources, DateTime from, DateTime through, int around,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Those of <paramref name="originalIds"/> that no other span may be keyed to: a live span has the key, or a
@@ -430,9 +477,22 @@ public interface IStateSpanRepository
     /// filtered by <paramref name="state"/> unless it is <c>null</c>, which matches any state. When
     /// multiple spans overlap the instant, the one with the most recent <c>StartTimestamp</c> wins.
     /// Returns <c>null</c> if no span is active. A temporary target is active until it ends or the next target
-    /// or cancel starts, and a cancel never is (<see cref="TemporaryTargetRuns"/>).
+    /// or cancel starts, and a cancel never is (<see cref="TemporaryTargetRuns"/>). A span with no end is active for
+    /// at most the <see cref="StateSpanLongestRun"/> of its category.
     /// </summary>
     Task<StateSpan?> GetActiveAtAsync(
+        StateSpanCategory category,
+        string? state,
+        DateTime at,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Where <see cref="GetActiveAtAsync"/> finds no span, whether that is because it is not known: a span of
+    /// <paramref name="category"/> and <paramref name="state"/> has no end and is past its
+    /// <see cref="StateSpanLongestRun"/>. A later start of the category by <paramref name="at"/>, in any state and
+    /// ended or not, makes it known that the open one is over. Always false for a category with no longest run.
+    /// </summary>
+    Task<bool> IsOverrunAtAsync(
         StateSpanCategory category,
         string? state,
         DateTime at,

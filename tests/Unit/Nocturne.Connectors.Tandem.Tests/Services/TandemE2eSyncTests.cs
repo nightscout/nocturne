@@ -1927,7 +1927,7 @@ public partial class TandemE2eSyncTests
     private static DateTime Utc(int y, int mo, int d, int h, int mi, int s) =>
         new(y, mo, d, h, mi, s, DateTimeKind.Utc);
 
-    private sealed record CapturedRequest(string Path, string? Authorization, string? Origin, string? Referer);
+    private sealed record CapturedRequest(string Path, string? Authorization, string? Origin, string? Referer, string? Server);
 
     /// <param name="servesEveryWindow">
     ///     Whether the pump-logs payload is served whole however narrow the requested window is.
@@ -1959,7 +1959,8 @@ public partial class TandemE2eSyncTests
                 pathAndQuery,
                 request.Headers.Authorization?.ToString(),
                 request.Headers.TryGetValues("Origin", out var origin) ? origin.First() : null,
-                request.Headers.TryGetValues("Referer", out var referer) ? referer.First() : null));
+                request.Headers.TryGetValues("Referer", out var referer) ? referer.First() : null,
+                request.RequestUri?.GetLeftPart(UriPartial.Authority)));
 
             var path = request.RequestUri?.AbsolutePath ?? string.Empty;
             if (timesOutOn is not null && path.Contains(timesOutOn, StringComparison.OrdinalIgnoreCase))
@@ -2224,8 +2225,13 @@ public partial class TandemE2eSyncTests
             Task.FromResult(Latest(FollowsPublishes && NewestTreatment is { } newest ? newest : latestTreatment, notAfter));
         public Task<DateTime?> GetLatestTreatmentTimestampAsync(SyncDataType type, string source, DateTime notAfter, CancellationToken ct = default) =>
             Task.FromResult(Latest(latestTreatment, notAfter));
+        public Task<DateTime?> GetMovedTreatmentPointAsync(SyncDataType? type, string source, CancellationToken ct = default) =>
+            Task.FromResult<DateTime?>(null);
 
         public Task<IReadOnlyList<StoredTreatmentKey>> GetOpenSpanTreatmentsAsync(string source, StoredTreatmentKey? after, int limit, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<StoredTreatmentKey>>([]);
+
+        public Task<IReadOnlyList<StoredTreatmentKey>> GetClosedSpanTreatmentsAsync(string source, DateTime from, DateTime before, StoredTreatmentKey? after, int limit, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<StoredTreatmentKey>>([]);
 
         public Task<IReadOnlyDictionary<string, DateTime>> GetStoredTreatmentIdsAsync(string source, DateTime from, DateTime to, CancellationToken ct = default) =>
@@ -2234,13 +2240,24 @@ public partial class TandemE2eSyncTests
         public Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(string source, IReadOnlyCollection<Treatment> treatments, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyDictionary<Treatment, StoredTreatmentKey>>(new Dictionary<Treatment, StoredTreatmentKey>());
 
-        public Task<IReadOnlyDictionary<string, Guid>> GetStoredCarbIntakeIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyDictionary<string, Guid>>(new Dictionary<string, Guid>());
+        public Task<IReadOnlyDictionary<string, CarbIntake>> GetStoredCarbIntakesAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyDictionary<string, CarbIntake>>(new Dictionary<string, CarbIntake>());
+
+        public Task<IReadOnlyDictionary<string, Bolus>> GetStoredBolusesAsync(string source, IReadOnlyCollection<string> legacyIds, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyDictionary<string, Bolus>>(
+                Boluses.Where(bolus => legacyIds.Contains(bolus.LegacyId)).GroupBy(bolus => bolus.LegacyId!)
+                    .ToDictionary(rows => rows.Key, rows => rows.Last()));
 
         public Task<int?> PublishRecentTreatmentsAsync(IEnumerable<Treatment> treatments, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult<int?>(0);
 
         public Task<int> DeleteTreatmentsAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken ct = default) =>
+            Task.FromResult(0);
+
+        public Task<bool> PublishMealCarbsAsync(IEnumerable<CarbIntake> records, IReadOnlyList<MealEntry> entries, string source, WriteOrigin origin, CancellationToken ct = default) =>
+            PublishCarbIntakesAsync(records, source, origin, ct);
+
+        public Task<int> DeleteBolusesAsync(string source, IReadOnlySet<string> legacyIds, CancellationToken ct = default) =>
             Task.FromResult(0);
 
         public Task<bool> PublishDeviceStatusAsync(IEnumerable<DeviceStatus> deviceStatuses, string source, WriteOrigin origin, CancellationToken ct = default) =>
@@ -2249,6 +2266,10 @@ public partial class TandemE2eSyncTests
             Task.FromResult<int?>(0);
         public Task<bool> PublishDeviceEventsAsync(IEnumerable<DeviceEvent> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Record(DeviceEvents, records);
+        public Task<IReadOnlyDictionary<string, DateTime>> GetStoredDeviceStatusIdsAsync(string source, DateTime from, DateTime to, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
+        public Task<int> DeleteDeviceStatusesAsync(string source, IReadOnlySet<string> ids, CancellationToken ct = default) =>
+            Task.FromResult(0);
         public Task<DateTime?> GetLatestDeviceStatusTimestampAsync(string source, DateTime notAfter, CancellationToken ct = default) =>
             Task.FromResult<DateTime?>(null);
 
@@ -2385,7 +2406,10 @@ public partial class TandemE2eSyncTests
             ITimezoneTimelineService? timezoneTimeline = null,
             bool honoursEventCodes = false,
             bool ownerStateFaults = false,
-            string? leavesUnanswered = null)
+            string? leavesUnanswered = null,
+            string region = "US",
+            string pumpSerialNumber = "11111111", // tconnectsync's "no serial chosen" sentinel
+            bool ignoreZeroUnitBasal = false)
         {
             _cancellation = cancellation;
             // Default watermarks put the catch-up start just before the pump's available range so
@@ -2397,8 +2421,9 @@ public partial class TandemE2eSyncTests
             {
                 Email = "email@example.com",
                 Password = "password",
-                Region = "US",
-                PumpSerialNumber = "11111111", // tconnectsync's "no serial chosen" sentinel
+                Region = region,
+                PumpSerialNumber = pumpSerialNumber,
+                IgnoreZeroUnitBasal = ignoreZeroUnitBasal,
                 TimezoneOffset = timezoneOffset,
                 TimeZoneId = timeZoneId,
             };

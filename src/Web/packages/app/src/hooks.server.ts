@@ -2,6 +2,7 @@ import { isInternalOnlyApiPath } from "#lib/server/internal-only-api-paths.js";
 import { isCrossSiteFormRequest, isProxiedApiPath, isWebAppApiPath } from "#lib/server/csrf.js";
 import { randomUUID } from "#lib/utils/index.js";
 import { isRecord, nonEmptyString } from "#lib/utils/type-guards.js";
+import { fillHeadScripts } from "#lib/server/head-scripts.js";
 import { applySecurityHeaders, parseFrameAncestors } from "#lib/server/security-headers.js";
 import { MARKETING_URL, ALLOWED_FRAME_ANCESTORS } from "$app/env/private";
 import { PUBLIC_DEFAULT_LANGUAGE } from "$app/env/public";
@@ -12,6 +13,7 @@ import {
   type ServerHttpClientOptions,
 } from "#lib/server/api-client-factory.js";
 import { signInAddressForRequest } from "#lib/server/request-sign-in.js";
+import { unexpectedError } from "#lib/api/remote-messages.svelte.js";
 import { answerUnauthorizedCommand, answerUnauthorizedQuery } from "#lib/server/unauthorized.js";
 import { isApiOutage } from "#lib/api/api-outage.js";
 import { forgetSession, getCachedSession, sessionCacheKey } from "#lib/server/session-cache.js";
@@ -41,7 +43,7 @@ import {
 import { isWrappedHost } from "#lib/wrapped-host.js";
 import { WRAPPED_HOST_ATTRIBUTE } from "#lib/wrapped-host-document.js";
 import { wrappedHostAllows } from "#lib/server/wrapped-host-gate.js";
-import { redactCapabilityUrl } from "#lib/server/telemetry-redaction.js";
+import { redactCapabilityText, redactCapabilityUrl } from "#lib/server/telemetry-redaction.js";
 
 import {
   STATIC_ASSET_PREFIXES,
@@ -71,6 +73,10 @@ await loadLocales(js.key, js.loadCount, js.loadCatalog, locales);
 if (dev) {
   process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 }
+
+/** Shown for an error thrown before the request has a language. */
+// @wc-ignore
+const UNEXPECTED_ERROR = "Nocturne could not do this. Try again.";
 
 /**
  * How long the access token must still live once a page's session check is done. A page can send
@@ -572,14 +578,17 @@ export const handleError: HandleServerError = async ({ kind, error, event }) => 
   if (kind === "app" || kind === "validation") return;
 
   const errorId = randomUUID();
-  console.error(`Error ID: ${errorId}`, error);
-  console.log(`Error occurred during request: ${event.request.method} ${event.request.url}`);
+  // SvelteKit's own message names the path.
+  const logged = kind === "framework" ? redactCapabilityText(error.message) : error;
+  console.error(`Error ID: ${errorId}`, logged);
+  const { method, url } = event.request;
+  console.log(`Error occurred during request: ${method} ${redactCapabilityUrl(url) ?? url}`);
 
   // SvelteKit's own errors (a 404, a 405) carry a message meant for the page.
   if (kind === "framework") return { message: error.message, errorId };
 
   // Extract meaningful error message
-  let message = "An unexpected error occurred";
+  let message: string | undefined;
   let details: string | undefined;
 
   if (error instanceof Error) {
@@ -601,8 +610,9 @@ export const handleError: HandleServerError = async ({ kind, error, event }) => 
     message = error;
   }
 
+  // Outside the `locale` handle there is no catalogue, and every text is then empty.
   return {
-    message,
+    message: message ?? (unexpectedError() || UNEXPECTED_ERROR),
     details,
     errorId,
   };
@@ -775,7 +785,7 @@ const rootClassHandle: Handle = async ({ event, resolve }) => {
     transformPageChunk: ({ html }) => {
       link ||= earlyHintsLink(html, event.url);
       const rendered = renderRootClasses(
-        preloadsAfterContent(html, catalog()),
+        preloadsAfterContent(fillHeadScripts(html, event.locals), catalog()),
         cookies,
         event.locals
       );

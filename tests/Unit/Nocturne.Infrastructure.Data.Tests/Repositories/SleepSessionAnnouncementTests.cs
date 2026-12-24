@@ -18,6 +18,8 @@ public class SleepSessionAnnouncementTests : IDisposable
 
     private static readonly DateTime End = new(2026, 9, 1, 8, 0, 0, DateTimeKind.Utc);
 
+    private const string Connector = "nightscout-connector";
+
     private readonly Guid _tenant = Guid.CreateVersion7();
     private readonly SqliteTestDatabase _db;
     private readonly Guid _session;
@@ -36,6 +38,7 @@ public class SleepSessionAnnouncementTests : IDisposable
             Source = SleepSource.Google.ToString(),
             SourceApp = App,
             OriginalId = "night-1",
+            DataSource = Connector,
         });
         db.SaveChanges();
     }
@@ -48,8 +51,8 @@ public class SleepSessionAnnouncementTests : IDisposable
 
     public static TheoryData<string, bool> Writes => new()
     {
-        { "purge", true }, { "retire", true }, { "delete", true },
-        { "purge", false }, { "retire", false }, { "delete", false },
+        { "purge", true }, { "retire", true }, { "delete", true }, { "delete connector", true },
+        { "purge", false }, { "retire", false }, { "delete", false }, { "delete connector", false },
     };
 
     [Theory]
@@ -66,6 +69,8 @@ public class SleepSessionAnnouncementTests : IDisposable
             "retire" => await repository.RetireAsync(SleepSource.Google, app, [_session], End),
             "delete" => await repository.DeleteSourceAppAsync(
                 SleepSource.Google, app, new TestAuditActor(), "data_source=google-health-connector"),
+            "delete connector" => await repository.DeleteDataSourceAsync(
+                matches ? Connector : "other-connector", new TestAuditActor(), $"data_source={Connector}"),
             _ => throw new ArgumentOutOfRangeException(nameof(write)),
         };
 

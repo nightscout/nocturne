@@ -110,7 +110,7 @@ public class GlookoSsv2SyncTests
     }
 
     [Fact]
-    public async Task Ssv2_WhenCursorDoesNotAdvance_StopsInsteadOfLooping()
+    public async Task Ssv2_WhenCursorDoesNotAdvance_StopsInsteadOfLoopingAndSaysThatRecordsAreMissing()
     {
         var cursorStore = new InMemoryConnectorStateStore();
         // Always returns a full, non-last page whose cursor equals the request cursor → must not loop.
@@ -122,9 +122,49 @@ public class GlookoSsv2SyncTests
         var service = BuildService(handler, cursorStore, CapturePublisher(new List<SensorGlucose>()));
         var result = await service.SyncDataAsync(GlucoseRequest(), Config(), CancellationToken.None);
 
-        result.Success.Should().BeTrue();
+        result.Success.Should().BeFalse();
+        result.Errors.Should().Equal("Glooko sent only a part of Glucose");
+        result.ItemsSynced[SyncDataType.Glucose].Should().Be(1);
         handler.EgvsCursors.Should().ContainSingle("the loop guard must stop after one non-advancing page");
         cursorStore.Vendor.Should().NotContainKey("/api/v2/cgm/egvs", "a cursor that never moved must not be persisted");
+    }
+
+    /// <summary>An answer that says nothing of pages is cut off only when it is as long as a page.</summary>
+    [Theory]
+    [InlineData(GlookoConstants.Ssv2PageSize - 1, true)]
+    [InlineData(GlookoConstants.Ssv2PageSize, false)]
+    public async Task Ssv2_AnAnswerWithoutPageFields_IsWholeWhenItIsShorterThanAPage(int records, bool success)
+    {
+        var egvs = string.Join(",", Enumerable.Range(0, records).Select(i =>
+            $"{{\"displayTime\":\"2026-06-01T08:00:00.000Z\",\"glucoseValue\":10000,\"guid\":\"e{i}\"}}"));
+        var handler = new RoutingHandler(path => Json(
+            path.Contains("/api/v2/cgm/egvs") ? $"{{\"egvs\":[{egvs}]}}" : "{\"lastPage\":true}"));
+
+        var result = await BuildService(handler, new InMemoryConnectorStateStore(), CapturePublisher([]))
+            .SyncDataAsync(GlucoseRequest(), Config(), CancellationToken.None);
+
+        result.Success.Should().Be(success);
+        result.ItemsSynced[SyncDataType.Glucose].Should().Be(records);
+    }
+
+    /// <summary>The next incremental run reads on from the stored cursor. A range read stores none, so its rest is lost.</summary>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Ssv2_AReadThatStopsAtThePageCap_IsReportedOnlyForARange(bool range, bool success)
+    {
+        var page = 0;
+        var handler = new RoutingHandler(path => path.Contains("/api/v2/cgm/egvs")
+            ? EgvPage(["e1"], $"c{page++}", "g", lastPage: false)
+            : Json("{\"lastPage\":true}"));
+        var request = new SyncRequest { DataTypes = [SyncDataType.Glucose], To = range ? DateTime.UtcNow : null };
+
+        var result = await BuildService(handler, new InMemoryConnectorStateStore(), CapturePublisher([]))
+            .SyncDataAsync(request, Config(), CancellationToken.None);
+
+        page.Should().Be(GlookoConstants.Ssv2MaxPages);
+        result.Success.Should().Be(success);
+        result.Errors.Should().Equal(success ? [] : ["Glooko sent only a part of Glucose"]);
     }
 
     [Fact]
@@ -492,6 +532,32 @@ public class GlookoSsv2SyncTests
         cursorStore.Vendor.Should().ContainKey("/api/v2/cgm_devices");
     }
 
+    /// <summary>
+    /// A pump event is counted only when its save succeeded, and a save that failed fails the run. The
+    /// type keeps a count of 0, which says that it was checked.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task Ssv2_PumpEvents_AreCountedOnlyWhenTheirSaveSucceeded(bool lands, int counted)
+    {
+        var publisher = new Mock<IConnectorPublisher> { DefaultValue = DefaultValue.Mock };
+        publisher.Setup(p => p.IsAvailable).Returns(true);
+        publisher.Setup(p => p.Device.PublishDeviceEventsAsync(
+                It.IsAny<IEnumerable<DeviceEvent>>(), It.IsAny<string>(),
+                It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(lands);
+        var handler = new RoutingHandler(path => path.Contains(GlookoConstants.Ssv2PumpEventsPath)
+            ? Json("{\"events\":[{\"guid\":\"pe1\",\"type\":\"reservoir_change\",\"pumpTimestamp\":\"2026-06-01T08:00:00.000Z\"}],\"lastPage\":true}")
+            : Json("{\"lastPage\":true}"));
+
+        var result = await BuildService(handler, new InMemoryConnectorStateStore(), publisher)
+            .SyncDataAsync(DeviceEventsRequest(), Config(), CancellationToken.None);
+
+        result.Success.Should().Be(lands, string.Join("; ", result.Errors));
+        result.ItemsSynced[SyncDataType.DeviceEvents].Should().Be(counted);
+    }
+
     private static SyncRequest DeviceEventsRequest() => new() { DataTypes = [SyncDataType.DeviceEvents] };
 
     private static RoutingHandler DeviceHandler(bool softDeleted)
@@ -574,8 +640,8 @@ public class GlookoSsv2SyncTests
             .Should().NotBeEmpty()
             .And.OnlyContain(p => QueryValue(p, "startDate") == string.Empty);
         var sixMonthsBack = now.UtcDateTime.AddMonths(-6).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
-        QueryValue(handler.RequestedPaths.Single(p => p.StartsWith(GlookoConstants.V3GraphDataPath, StringComparison.Ordinal)), "startDate")
-            .Should().Be(sixMonthsBack);
+        handler.RequestedPaths.Where(p => p.StartsWith(GlookoConstants.V3GraphDataPath, StringComparison.Ordinal))
+            .Select(p => QueryValue(p, "startDate")).Min().Should().Be(sixMonthsBack);
     }
 
     private static GlookoConnectorConfiguration Config() => new()
@@ -685,7 +751,8 @@ public class GlookoSsv2SyncTests
             : base(new HttpClient(), new ConnectorTokenCache(TimeProvider.System),
                    new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
                    ResolvedTenant.Accessor(), NullLogger<GlookoAuthTokenProvider>.Instance,
-                   Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System) { }
+                   Mock.Of<IRetryDelayStrategy>(), timeProvider: TimeProvider.System)
+        { }
 
         protected override Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
             GlookoConnectorConfiguration config, CancellationToken cancellationToken)

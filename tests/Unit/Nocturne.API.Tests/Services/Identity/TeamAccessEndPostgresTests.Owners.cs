@@ -43,7 +43,6 @@ public partial class TeamAccessEndPostgresTests
         Mock.Of<IJwtService>(),
         Mock.Of<ITenantRoleService>(),
         new FakeTimeProvider(new DateTimeOffset(Now)),
-        NullLogger<MemberInviteService>.Instance,
         TestDirectMembership.Build(Contexts(site.Tenant, actor), new FakeTimeProvider(new DateTimeOffset(Now))));
 
     private MembershipRequestService Requests(Site site, Guid actor) => new(

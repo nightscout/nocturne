@@ -195,6 +195,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<ExerciseAdjustmentSettingsEntity> ExerciseAdjustmentSettings { get; set; }
 
+    public DbSet<GlucoseProcessingSettingsEntity> GlucoseProcessingSettings { get; set; }
+
     public DbSet<SampleDataTimelineEntity> SampleDataTimelines { get; set; }
 
     public DbSet<StepCountEntity> StepCounts { get; set; }
@@ -1183,10 +1185,11 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             var isAdded = entry.State == EntityState.Added;
 
             EnforceTenantOwnership(entry, isAdded);
-            StripNulCharacters(entry, isAdded, isRelational, ReportTruncation);
-            TruncateRecordTimes(entry);
+            CutToStored(entry, isRelational);
             ApplyUpstreamFingerprint(entry);
             ApplyWrittenLive(entry);
+            if (entry.Entity is IMovedRow { Moved: true } and ISoftDeletable { DeletedAt: null })
+                entry.Property(nameof(IMovedRow.Moved)).CurrentValue = false;
             ApplyLegacyIdCase(entry);
             if (isAdded && entry.Entity is IWriterStamped { WriterGrantId: null } written)
                 written.WriterGrantId = AuditContext?.WriterGrantId;
@@ -1244,11 +1247,21 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
         entry.Property(nameof(IUpstreamFingerprinted.UpstreamFingerprint)).CurrentValue = fingerprint;
     }
 
-    /// <summary>Cuts the record times of a row a save inserts or modifies (<see cref="V4RecordTables.CutRecordTimes"/>).</summary>
-    private static void TruncateRecordTimes(EntityEntry entry)
+    /// <summary>
+    /// Brings the text (<see cref="StripNulCharacters"/>) and the record times
+    /// (<see cref="V4RecordTables.CutRecordTimes"/>) of a row a save inserts or modifies into the form it stores. An
+    /// upsert calls it before it asks whether the row changed, so a record sent again with a text or a time the
+    /// store cut is unchanged.
+    /// </summary>
+    internal void CutToStored(EntityEntry entry) => CutToStored(entry, Database.IsRelational());
+
+    private void CutToStored(EntityEntry entry, bool isRelational)
     {
-        if (entry.State is EntityState.Added or EntityState.Modified)
-            V4RecordTables.CutRecordTimes(entry);
+        if (entry.State is not (EntityState.Added or EntityState.Modified))
+            return;
+
+        StripNulCharacters(entry, isRelational, ReportTruncation);
+        V4RecordTables.CutRecordTimes(entry);
     }
 
     /// <summary>
@@ -1376,13 +1389,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// cut to its length.
     /// </summary>
     private static void StripNulCharacters(
-        EntityEntry entry, bool isAdded, bool isRelational, Action<EntityEntry, string, int> onTruncated)
+        EntityEntry entry, bool isRelational, Action<EntityEntry, string, int> onTruncated)
     {
-        if (!isAdded && entry.State != EntityState.Modified)
-        {
-            return;
-        }
-
         var columns = StringColumns.GetOrAdd(
             entry.Metadata,
             static (entityType, relational) =>
@@ -1420,6 +1428,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             if (!string.Equals(stripped, value, StringComparison.Ordinal))
             {
                 property.CurrentValue = stripped;
+                if (entry.State is EntityState.Modified && string.Equals(property.OriginalValue as string, stripped, StringComparison.Ordinal))
+                    property.IsModified = false;
             }
         }
     }

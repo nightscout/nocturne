@@ -63,6 +63,12 @@ public sealed record RecordTypeChange(
     public IReadOnlyCollection<Guid> DeletedCopies { get; init; } = [];
 
     /// <summary>
+    /// The records of <see cref="Updated"/> as they were stored before the write, where the store kept them. One may be
+    /// a row the writer's history clamp hides, so a subscriber sends none of them to a client.
+    /// </summary>
+    public IReadOnlyList<object> Vacated { get; init; } = [];
+
+    /// <summary>
     /// The records of <see cref="Hidden"/> the write only replaced, for a type whose clients hold a record
     /// under another id than its row's (<see cref="Nocturne.Core.Models.StateSpan"/>); empty for every other.
     /// </summary>
@@ -73,4 +79,10 @@ public sealed record RecordTypeChange(
     /// released. The caller of the write knows of the records it gave, and learns of these only here.
     /// </summary>
     public IReadOnlyCollection<Guid> Settled { get; init; } = [];
+
+    /// <summary>
+    /// Whether the created and updated records are stored rows that reads show again, such as a restored one,
+    /// rather than rows someone wrote or changed.
+    /// </summary>
+    public bool Reannounced { get; init; }
 }

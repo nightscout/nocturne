@@ -191,7 +191,7 @@ public static class DocsSiteCorsTests
         public async Task The_documentation_paths_keep_the_any_origin_policy()
         {
             var response = await CreateClient().SendAsync(
-                Get("/openapi/nocturne.json", DocsSite), CancellationToken.None);
+                Get("/openapi/no-such-document.json", DocsSite), CancellationToken.None);
 
             Header(response, "Access-Control-Allow-Origin").Should().Be("*");
         }

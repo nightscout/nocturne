@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SvelteMap } from "svelte/reactivity";
 import { page as pageState } from "$app/state";
 import type { AlertRuleResponse } from "@nocturne/api-client";
 import {
@@ -33,6 +34,8 @@ const lastCover = {
   coversLow: true,
   isLastLowCover: true,
 } as unknown as AlertRuleResponse;
+/** Answers that replace the rules above and that a test can change while the page is open. */
+const stored = new SvelteMap<string, AlertRuleResponse>();
 const rules = [rule];
 let settingOptions = ALERT_SETTING_OPTIONS;
 const history = { items: [], totalCount: 0 };
@@ -50,7 +53,8 @@ const refusal = vi.hoisted(() => ({
 
 vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
   getRules: () => remoteQuery(() => rules),
-  getRule: (id: string) => remoteQuery(() => (id === OTHER_RULE_ID ? otherRule : rule)),
+  getRule: (id: string) =>
+    remoteQuery(() => stored.get(id) ?? (id === OTHER_RULE_ID ? otherRule : rule)),
   getSettingOptions: () => remoteQuery(() => settingOptions),
   updateRule: remoteCommand((input) => refusal.update(input)),
   deleteRule: remoteCommand(() => refusal.remove()),
@@ -84,7 +88,10 @@ vi.mock("#lib/api/generated/linkedPlatforms.generated.remote.js", () => ({
 }));
 
 vi.mock("#lib/api/generated/systems.generated.remote.js", () => ({
-  getChannelStatuses: () => remoteQuery(() => ({ channels: [] })),
+  getChannelStatuses: () =>
+    remoteQuery(() => ({
+      channels: [{ channelType: "webhook", offered: true, requiresDestination: true }],
+    })),
 }));
 
 vi.mock("#lib/api/generated/clientDevices.generated.remote.js", () => ({
@@ -97,6 +104,7 @@ vi.mock("#lib/api/generated/trackers.generated.remote.js", () => ({
 
 vi.mock("$app/state", () => import("#lib/test-stubs/alert-editor-route.svelte.js"));
 
+import { tryToLeave } from "#lib/test-stubs/app-navigation.js";
 import RuleEditorPage from "./+page.svelte";
 
 function openRule(id: string, effectivePermissions = ["alerts.readwrite"]) {
@@ -118,11 +126,23 @@ describe("alert rule editor", () => {
     refusal.remove = () => Promise.reject(refusal.error);
     rule = original;
     otherRule = originalOther;
+    stored.clear();
     settingOptions = ALERT_SETTING_OPTIONS;
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("asks before it loses a change", async () => {
+    openRule(RULE_ID);
+    await render(RuleEditorPage, {});
+    await expect.element(page.getByRole("heading", { name: "Nighttime low" })).toBeVisible();
+    expect(tryToLeave("/alerts")).toBe(false);
+
+    await page.getByLabelText("Name", { exact: true }).fill("Another name");
+    expect(tryToLeave("/alerts")).toBe(true);
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
   });
 
   it("asks the user to try again when deleting the rule fails", async () => {
@@ -401,6 +421,193 @@ describe("alert rule editor", () => {
       await expect.element(page.getByRole("button", { name: "Delete" })).toBeVisible();
       expect(page.getByTestId("rule-read-only").elements()).toHaveLength(0);
     });
+  });
+
+  describe("a rule that needs a review", () => {
+    const missingValue = { path: "threshold", reason: "field_missing", field: "value" };
+    const review = () => page.getByRole("region", { name: "Needs review" });
+    const save = () => page.getByRole("button", { name: "Save" });
+
+    function store(id: string, fields: Partial<AlertRuleResponse>) {
+      stored.set(id, { ...original, id, ...fields });
+    }
+
+    it("says what is wrong and what to do to a reader who can change it", async () => {
+      store(RULE_ID, {
+        isEnabled: false,
+        reviewReasons: ["condition_type_unrecognized"],
+        conditionIssues: [missingValue],
+      });
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      await expect
+        .element(review())
+        .toMatchTextContent(
+          "Nocturne does not know the condition type of this rule, so the rule does not run. Edit its conditions and save it. A condition is missing a setting it needs. Fill it in and save again."
+        );
+      await expect
+        .element(review().getByRole("heading", { name: "Needs review", level: 2 }))
+        .toBeVisible();
+      await expect.element(page.getByTestId("alert-enabled")).not.toBeChecked();
+      expect(review().element().closest('[role="alert"]')).toBeNull();
+    });
+
+    it("says only what is wrong to a reader who cannot change it", async () => {
+      store(RULE_ID, {
+        reviewReasons: ["condition_type_unrecognized"],
+        conditionIssues: [missingValue],
+      });
+      openRule(RULE_ID, ["alerts.read"]);
+
+      render(RuleEditorPage, {});
+
+      await expect
+        .element(review())
+        .toMatchTextContent(
+          "Nocturne does not know the condition type of this rule, so the rule does not run. A condition is missing a setting it needs."
+        );
+      expect(page.getByText(/Edit its conditions|Fill it in/).elements()).toHaveLength(0);
+    });
+
+    it("shows nothing for a rule with nothing to review", async () => {
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      await expect.element(page.getByLabelText("Name")).toBeVisible();
+      expect(page.getByTestId("rule-review").elements()).toHaveLength(0);
+    });
+
+    it("can be saved after a check without a change, which removes the text", async () => {
+      store(RULE_ID, { reviewReasons: ["severity_unrecognized"] });
+      const update = vi.fn(async (_input: unknown) => store(RULE_ID, {}));
+      refusal.update = update;
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      await expect.element(review()).toBeVisible();
+      await expect.element(save()).toBeEnabled();
+      await save().click();
+
+      await expect.element(page.getByTestId("rule-review")).not.toBeInTheDocument();
+      expect(update).toHaveBeenCalledOnce();
+      expect(update.mock.calls[0][0]).toMatchObject({
+        id: RULE_ID,
+        request: { name: "Nighttime low" },
+      });
+      await expect.element(save()).toBeDisabled();
+    });
+
+    it("cannot be saved without a change when the text asks for an edit", async () => {
+      store(RULE_ID, { reviewReasons: ["condition_type_unrecognized"] });
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      await expect.element(review()).toBeVisible();
+      await expect.element(page.getByLabelText("Name")).toHaveValue("Nighttime low");
+      await expect.element(save()).toBeDisabled();
+    });
+
+    it("says every reason, and needs an edit when one of them does", async () => {
+      store(RULE_ID, { reviewReasons: ["severity_unrecognized", "legacy_threshold_implausible"] });
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      await expect.element(review()).toMatchTextContent("Check its severity and save it.");
+      await expect.element(review()).toMatchTextContent("Correct its threshold and save it.");
+      await expect.element(page.getByLabelText("Name")).toHaveValue("Nighttime low");
+      await expect.element(save()).toBeDisabled();
+    });
+
+    it("keeps the text below the error of a refused save", async () => {
+      store(RULE_ID, { reviewReasons: ["severity_unrecognized"] });
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      await save().click();
+
+      const error = page.getByText("Failed to save the alert rule. Try again.");
+      await expect.element(error).toBeVisible();
+      await expect.element(review()).toBeVisible();
+      expect(
+        error.element().compareDocumentPosition(review().element()) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+    });
+
+    it("shows what is still wrong after a save", async () => {
+      store(RULE_ID, {
+        reviewReasons: ["legacy_condition_converted"],
+        conditionIssues: [missingValue],
+      });
+      refusal.update = async () => store(RULE_ID, { conditionIssues: [missingValue] });
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      await expect.element(review()).toMatchTextContent("Nocturne converted it.");
+      await page.getByLabelText("Name").fill("Night low");
+      await save().click();
+
+      await expect.element(review()).not.toMatchTextContent("Nocturne converted it.");
+      await expect
+        .element(review())
+        .toMatchTextContent(
+          "A condition is missing a setting it needs. Fill it in and save again."
+        );
+    });
+
+    it("does not show the text of one rule on another rule", async () => {
+      store(RULE_ID, { reviewReasons: ["severity_unrecognized"] });
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      await expect.element(review()).toBeVisible();
+      openRule(OTHER_RULE_ID);
+
+      await expect.element(page.getByLabelText("Name")).toHaveValue("Other rule");
+      expect(page.getByTestId("rule-review").elements()).toHaveLength(0);
+    });
+  });
+
+  it("offers to keep a stopped channel only while its stored destination is in the field", async () => {
+    rule = {
+      ...original,
+      channels: [
+        {
+          id: "c0",
+          channelType: "webhook",
+          destination: "https://example.test/a",
+          state: "stopped",
+          typedIn: true,
+          sortOrder: 0,
+        },
+      ],
+    } as unknown as AlertRuleResponse;
+    openRule(RULE_ID);
+
+    render(RuleEditorPage, {});
+
+    const field = page.getByRole("textbox", { name: "Webhook URL" });
+    const keep = page.getByRole("button", { name: "Keep this channel" });
+    await expect.element(keep).toBeVisible();
+
+    await field.fill("https://example.test/b");
+    await expect.element(keep).not.toBeInTheDocument();
+    expect(page.getByTestId("channel-state").elements()).toHaveLength(0);
+
+    await field.fill("https://example.test/a");
+    await expect.element(keep).toBeVisible();
+    await expect
+      .element(page.getByTestId("channel-state"))
+      .toHaveTextContent("This channel has stopped.");
   });
 
   it("adds no channel to a rule that has none when another field is saved", async () => {

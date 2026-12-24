@@ -14,6 +14,7 @@ namespace Nocturne.Connectors.Core.Models;
 public sealed class ResumePoints
 {
     private readonly IReadOnlyDictionary<ResumeKey, Task<DateTime?>> _points;
+    private readonly IReadOnlySet<ResumeKey> _estimates;
 
     internal ResumePoints(bool scheduled)
         : this(scheduled, new Dictionary<ResumeKey, Task<DateTime?>>(), hasRunStart: false, runStart: null)
@@ -24,8 +25,10 @@ public sealed class ResumePoints
         bool scheduled,
         IReadOnlyDictionary<ResumeKey, Task<DateTime?>> points,
         bool hasRunStart,
-        DateTime? runStart)
+        DateTime? runStart,
+        IReadOnlySet<ResumeKey>? estimates = null)
     {
+        _estimates = estimates ?? new HashSet<ResumeKey>();
         Scheduled = scheduled;
         _points = points;
         HasRunStart = hasRunStart;
@@ -52,6 +55,7 @@ public sealed class ResumePoints
     ///     nothing stored, glucose, treatments and state spans give the connector's
     ///     <see cref="Services.BaseConnectorService{TConfig}.FirstSyncStart"/>, and device status and
     ///     activity give its <see cref="Services.BaseConnectorService{TConfig}.HistoryStart"/>.
+    ///     Treatments a person moved, all of them, give an estimate (<see cref="IsEstimate"/>).
     /// </summary>
     /// <exception cref="InvalidOperationException">The connector did not declare the family for this run.</exception>
     /// <remarks>Rethrows the failure of a read that failed.</remarks>
@@ -68,15 +72,23 @@ public sealed class ResumePoints
     ///     These points, with every family of the run starting at <paramref name="start"/>, for a
     ///     connector whose window policy reads all its families in one window.
     /// </summary>
-    public ResumePoints StartingAt(DateTime? start) => new(Scheduled, _points, hasRunStart: true, start);
+    public ResumePoints StartingAt(DateTime? start) => new(Scheduled, _points, hasRunStart: true, start, _estimates);
 
     /// <summary>Whether the base read <paramref name="family"/>'s point for the run.</summary>
     internal bool Holds(ResumeFamily family) => _points.ContainsKey(family);
 
-    internal ResumePoints Resolved(IReadOnlyDictionary<ResumeKey, Task<DateTime?>> points) =>
-        new(Scheduled, points, HasRunStart, RunStart);
+    /// <summary>
+    ///     Whether the point of <paramref name="key"/> is only an estimate
+    ///     (<see cref="Interfaces.ITreatmentPublisher.GetMovedTreatmentPointAsync"/>), which a recorded reach of the
+    ///     crawls beats.
+    /// </summary>
+    public bool IsEstimate(ResumeKey key) => _estimates.Contains(key);
 
-    private DateTime? Point(ResumeKey key) =>
+    internal ResumePoints Resolved(
+        IReadOnlyDictionary<ResumeKey, Task<DateTime?>> points, IReadOnlySet<ResumeKey> estimates) =>
+        new(Scheduled, points, HasRunStart, RunStart, estimates);
+
+    internal DateTime? Point(ResumeKey key) =>
         _points.TryGetValue(key, out var point)
             ? point.GetAwaiter().GetResult()
             : throw new InvalidOperationException(

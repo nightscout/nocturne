@@ -1,7 +1,11 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Tests.Infrastructure;
@@ -15,17 +19,13 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// is decided or carried, never to gate a cache.
 /// </summary>
 [Trait("Category", "Unit")]
+[Trait("Category", "Guard")]
 public class PerOperationContextGuardTests
 {
-    private const string Context = "NocturneDbContext";
-    private const string RawFactory = "IDbContextFactory";
     private const string Clamp = nameof(ICategoryReadContext.IsHistoryClamped);
 
     private static readonly string[] Resolvers =
         ["GetService", "GetRequiredService", "GetKeyedService", "GetRequiredKeyedService", "GetServices"];
-
-    private static readonly string[] InjectionAttributes =
-        ["FromServices", "FromServicesAttribute", "FromKeyedServices", "FromKeyedServicesAttribute"];
 
     /// <summary>
     /// Where the caller's history ceiling is decided, reported, minted into a credential, carried
@@ -39,220 +39,228 @@ public class PerOperationContextGuardTests
         "src/API/Nocturne.API/Controllers/V4/Identity/MyPermissionsController.cs: MyPermissionsController.BuildAsync",
         "src/API/Nocturne.API/Extensions/HttpContextExtensions.cs: HttpContextExtensions.IsCallerHistoryClamped",
         "src/API/Nocturne.API/Services/Identity/AuthorizationService.cs: AuthorizationService.CreateSubjectAsync",
+        // Only a clamped caller can have sent a meal the clamp hides from them, so only theirs is looked up again.
+        "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReplaceHiddenSameEventAsync",
+        // The events of a clamped caller's delete or restore go to clients who are not clamped, so what those hold is read past the clamp.
+        "src/API/Nocturne.API/Services/Treatments/ServedRowChanges.cs: ServedRowChanges.ReadAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/ReaderCachePartition.cs: ReaderCachePartition.Current",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/TenantReadContext.cs: TenantReadContext.HistoryClamped",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/TenantReader.cs: TenantReader.Of",
+        // Whether a scope has been narrowed yet, before a reader is carried into it.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Services/TenantReader.cs: TenantReader.ReadsAsNoOne",
     ];
 
-    private static readonly IReadOnlyList<(string Path, SyntaxTree Tree)> Sources = Load();
+    private static readonly AllowlistFence ConstructorContexts = Nowhere(
+        "open a context per operation from INocturneDbContextFactory", OutsideInfrastructure, TakesContextInConstructor);
+
+    private static readonly AllowlistFence ScopeResolvedContexts = Nowhere(
+        "no context is registered in DI; open one from INocturneDbContextFactory", OutsideInfrastructure, ResolvesContext);
+
+    private static readonly AllowlistFence OwnContexts = Nowhere(
+        "Infrastructure owns the context's options and lifetime; open one from INocturneDbContextFactory",
+        OutsideInfrastructure,
+        CreatesOrRegistersContext);
+
+    private static readonly AllowlistFence RawFactories = Nowhere(
+        "the raw factory's contexts read no scope; a repository reads as its scope's reader, or pins a tenant, through INocturneDbContextFactory",
+        path => OutsideInfrastructure(path) || path.StartsWith("src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/", StringComparison.Ordinal),
+        UsesRawFactory);
+
+    private static readonly AllowlistFence ClampReads = new(
+        $"{Clamp} is read where a caller's ceiling is decided or carried; a cache partitions through ITenantCache",
+        ClampReaders,
+        AllowlistFence.Using(typeof(ICategoryReadContext), Clamp));
 
     [Fact]
-    [Trait("Category", "Guard")]
-    public void NoTypeOutsideInfrastructureTakesAContextInItsConstructor()
-    {
-        OutsideInfrastructure().Where(s => TakesContextInConstructor(s.Tree)).Select(s => s.Path)
-            .Should().BeEmpty("open a context per operation from INocturneDbContextFactory");
-    }
+    public void NoTypeOutsideInfrastructureTakesAContextInItsConstructor() => ConstructorContexts.ShouldAdmitOnlyTheListed();
 
     [Fact]
-    [Trait("Category", "Guard")]
-    public void NothingOutsideInfrastructureResolvesAContextFromAScope()
-    {
-        OutsideInfrastructure().Where(s => ResolvesContext(s.Tree)).Select(s => s.Path)
-            .Should().BeEmpty("no context is registered in DI; open one from INocturneDbContextFactory");
-    }
+    public void NothingOutsideInfrastructureResolvesAContextFromAScope() => ScopeResolvedContexts.ShouldAdmitOnlyTheListed();
 
     [Fact]
-    [Trait("Category", "Guard")]
-    public void NothingOutsideInfrastructureConstructsOrRegistersAContext()
-    {
-        OutsideInfrastructure().Where(s => CreatesOrRegistersContext(s.Tree)).Select(s => s.Path)
-            .Should().BeEmpty("Infrastructure owns the context's options and lifetime; open one from INocturneDbContextFactory");
-    }
+    public void NothingOutsideInfrastructureConstructsOrRegistersAContext() => OwnContexts.ShouldAdmitOnlyTheListed();
 
     [Fact]
-    [Trait("Category", "Guard")]
-    public void NothingOutsideInfrastructureUsesTheRawContextFactory()
-    {
-        OutsideInfrastructure().Where(s => UsesRawFactory(s.Tree)).Select(s => s.Path)
-            .Should().BeEmpty("the raw factory's contexts read no scope; use INocturneDbContextFactory");
-    }
+    public void NothingOutsideInfrastructureAndNoRepositoryUsesTheRawContextFactory() => RawFactories.ShouldAdmitOnlyTheListed();
 
     [Fact]
-    [Trait("Category", "Guard")]
-    public void NoRepositoryUsesTheRawContextFactory()
-    {
-        Sources
-            .Where(s => s.Path.StartsWith("src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/", StringComparison.Ordinal))
-            .Where(s => UsesRawFactory(s.Tree)).Select(s => s.Path)
-            .Should().BeEmpty("a repository reads as its scope's reader, or pins a tenant, through INocturneDbContextFactory");
-    }
-
-    [Fact]
-    [Trait("Category", "Guard")]
     public void OnlyTheAuthorizationSitesReadTheHistoryClamp()
     {
-        var readers = Sources
-            .SelectMany(s => ClampReadingMembers(s.Tree).Select(member => $"{s.Path}: {member}"))
-            .ToList();
-
-        readers.Except(ClampReaders).Should().BeEmpty(
-            $"{Clamp} is read where a caller's ceiling is decided or carried; a cache partitions through ITenantCache");
-        ClampReaders.Except(readers).Should().BeEmpty(
-            "a stale entry would silently cover a future read in that member");
+        ClampReads.ShouldAdmitOnlyTheListed();
+        ClampReads.ShouldHaveNoStaleEntry();
     }
+
+    private const string Usings = """
+        global using Microsoft.AspNetCore.Mvc;
+        global using Microsoft.EntityFrameworkCore;
+        global using Nocturne.Core.Contracts.Multitenancy;
+        global using Nocturne.Core.Models.Authorization;
+        global using Nocturne.Infrastructure.Data;
+        global using Nocturne.Infrastructure.Data.Services;
+        public class OtherContext(DbContextOptions<OtherContext> options) : DbContext(options);
+        """;
 
     [Theory]
     [InlineData("class C { C(NocturneDbContext db) { } }", true)]
     [InlineData("class C { public C(Nocturne.Infrastructure.Data.NocturneDbContext? db) { } }", true)]
-    [InlineData("class C(NocturneDbContext db) { }", true)]
-    [InlineData("record R(NocturneDbContext Db);", true)]
-    [InlineData("class C { C(INocturneDbContextFactory f) { } Task M(NocturneDbContext db) => null; }", false)]
-    public void DetectsAConstructorContext(string source, bool expected) =>
-        TakesContextInConstructor(CSharpSyntaxTree.ParseText(source)).Should().Be(expected);
+    [InlineData("class C(NocturneDbContext db) { NocturneDbContext Db => db; }", true)]
+    [InlineData("record C(NocturneDbContext Db);", true)]
+    [InlineData("using Db = Nocturne.Infrastructure.Data.NocturneDbContext;\nclass C { C(Db db) { } }", true)]
+    [InlineData("class C { C(INocturneDbContextFactory f) { } Task? M(NocturneDbContext db) => null; }", false)]
+    [InlineData("class NocturneDbContext2; class C { C(NocturneDbContext2 db) { } }", false)]
+    public void DetectsAConstructorContext(string source, bool expected) => Detects(ConstructorContexts, source, expected);
 
     [Theory]
-    [InlineData("class C { void M(IServiceProvider sp) => sp.GetRequiredService<NocturneDbContext>(); }", true)]
-    [InlineData("class C { void M(IServiceProvider sp) => sp.GetService<Nocturne.Infrastructure.Data.NocturneDbContext>(); }", true)]
-    [InlineData("class C { void M(IServiceProvider sp) => sp.GetService(typeof(NocturneDbContext)); }", true)]
-    [InlineData("class C { void M(IServiceProvider sp) => sp.GetRequiredService(typeof(Nocturne.Infrastructure.Data.NocturneDbContext)); }", true)]
-    [InlineData("class C { void M(IServiceProvider sp) => sp.GetService(typeof(INocturneDbContextFactory)); }", false)]
-    [InlineData("class C { Task<IActionResult> Get([FromServices] NocturneDbContext db) => null; }", true)]
-    [InlineData("class C { Task<IActionResult> Get([FromKeyedServices(\"k\")] NocturneDbContext db) => null; }", true)]
-    [InlineData("class C { void M(WebApplication app) => app.MapGet(\"/x\", (NocturneDbContext db) => db.Entries); }", true)]
+    [InlineData("class C { object M(IServiceProvider sp) => sp.GetRequiredService<NocturneDbContext>(); }", true)]
+    [InlineData("class C { Func<NocturneDbContext> M(IServiceProvider sp) => sp.GetRequiredService<NocturneDbContext>; }", true)]
+    [InlineData("class C { object? M(IServiceProvider sp) => sp.GetService<Nocturne.Infrastructure.Data.NocturneDbContext>(); }", true)]
+    [InlineData("using Db = Nocturne.Infrastructure.Data.NocturneDbContext;\nclass C { object M(IServiceProvider sp) => sp.GetRequiredService<Db>(); }", true)]
+    [InlineData("class C { NocturneDbContext M(IServiceProvider sp) => Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<NocturneDbContext>(sp); }", true)]
+    [InlineData("class C { object? M(IServiceProvider sp) => sp.GetService(typeof(NocturneDbContext)); }", true)]
+    [InlineData("class C { object M(IServiceProvider sp) => sp.GetRequiredService(typeof(Nocturne.Infrastructure.Data.NocturneDbContext)); }", true)]
+    [InlineData("class C { object? M(IServiceProvider sp) => sp.GetService(typeof(INocturneDbContextFactory)); }", false)]
+    [InlineData("class C { object? Get([FromServices] NocturneDbContext db) => null; }", true)]
+    [InlineData("using Injected = Microsoft.AspNetCore.Mvc.FromServicesAttribute;\nclass C { object? Get([Injected] NocturneDbContext db) => null; }", true)]
+    [InlineData("class C { object? Get([FromKeyedServices(\"k\")] NocturneDbContext db) => null; }", true)]
+    [InlineData("class C { void M(WebApplication app) => app.MapGet(\"/x\", (NocturneDbContext db) => 1); }", true)]
     [InlineData("class C { void M(WebApplication app) => app.MapPost(\"/x\", async (int id, NocturneDbContext? db) => 1); }", true)]
-    [InlineData("class C { Task M(NocturneDbContext db) => null; }", false)]
+    [InlineData("class C { static int Handle(NocturneDbContext db) => 1; void M(WebApplication app) => app.MapGet(\"/x\", Handle); }", true)]
+    [InlineData("class C { Task? M(NocturneDbContext db) => null; }", false)]
     [InlineData("class C { void M(WebApplication app) => app.MapGet(\"/x\", (INocturneDbContextFactory f) => 1); }", false)]
-    [InlineData("class C { void M() => Run((NocturneDbContext db) => db.Entries); }", false)]
-    [InlineData("class C { void M(IServiceProvider sp) => sp.GetRequiredService<INocturneDbContextFactory>(); }", false)]
-    public void DetectsAScopeResolvedContext(string source, bool expected) =>
-        ResolvesContext(CSharpSyntaxTree.ParseText(source)).Should().Be(expected);
+    [InlineData("class C { void Run(Func<NocturneDbContext, int> f) { } void M() => Run((NocturneDbContext db) => 1); }", false)]
+    [InlineData("class C { object M(IServiceProvider sp) => sp.GetRequiredService<INocturneDbContextFactory>(); }", false)]
+    public void DetectsAScopeResolvedContext(string source, bool expected) => Detects(ScopeResolvedContexts, source, expected);
 
     [Theory]
     [InlineData("class C { object M(DbContextOptions<NocturneDbContext> o) => new NocturneDbContext(o); }", true)]
+    [InlineData("class C { NocturneDbContext M(DbContextOptions<NocturneDbContext> o) => new(o); }", true)]
     [InlineData("class C { object M(DbContextOptions<NocturneDbContext> o) => new Nocturne.Infrastructure.Data.NocturneDbContext(o); }", true)]
     [InlineData("class C { void M(IServiceCollection s) => s.AddDbContext<NocturneDbContext>(); }", true)]
     [InlineData("class C { void M(IServiceCollection s) => s.AddDbContextPool<NocturneDbContext>(o => { }); }", true)]
     [InlineData("class C { void M(IServiceCollection s) => s.AddPooledDbContextFactory<NocturneDbContext>(o => { }); }", true)]
     [InlineData("class C { void M(IServiceCollection s) => s.AddDbContextFactory<NocturneDbContext>(o => { }); }", true)]
     [InlineData("class C { void M(IHostApplicationBuilder b) => b.AddNpgsqlDbContext<NocturneDbContext>(\"db\"); }", true)]
+    [InlineData("class C { void M(IServiceCollection s) => s.AddScoped<NocturneDbContext>(); }", true)]
+    [InlineData("class C { void M(IServiceCollection s, NocturneDbContext db) => s.AddSingleton(db); }", true)]
     [InlineData("class C { void M(IServiceCollection s) => s.AddDbContext<OtherContext>(); }", false)]
     [InlineData("class C { object M(DbContextOptions<OtherContext> o) => new OtherContext(o); }", false)]
-    public void DetectsAConstructedOrRegisteredContext(string source, bool expected) =>
-        CreatesOrRegistersContext(CSharpSyntaxTree.ParseText(source)).Should().Be(expected);
+    public void DetectsAConstructedOrRegisteredContext(string source, bool expected) => Detects(OwnContexts, source, expected);
 
     [Theory]
     [InlineData("class C { C(IDbContextFactory<NocturneDbContext> f) { } }", true)]
-    [InlineData("class C { void M(IServiceProvider sp) => sp.GetRequiredService<IDbContextFactory<NocturneDbContext>>(); }", true)]
+    [InlineData("class C { object M(IServiceProvider sp) => sp.GetRequiredService<IDbContextFactory<NocturneDbContext>>(); }", true)]
+    [InlineData("using Raw = Microsoft.EntityFrameworkCore.IDbContextFactory<Nocturne.Infrastructure.Data.NocturneDbContext>;\nclass C { C(Raw f) { } }", true)]
     [InlineData("class C { C(IDbContextFactory<OtherContext> f) { } }", false)]
-    public void DetectsTheRawFactory(string source, bool expected) =>
-        UsesRawFactory(CSharpSyntaxTree.ParseText(source)).Should().Be(expected);
+    public void DetectsTheRawFactory(string source, bool expected) => Detects(RawFactories, source, expected);
 
     [Theory]
     [InlineData("class C { bool M(ICategoryReadContext c) => c.IsHistoryClamped; }", true)]
     [InlineData("class C { bool M(ICategoryReadContext? c) => c?.IsHistoryClamped == true; }", true)]
-    [InlineData("class C { bool M() => MemberScopeResolver.IsHistoryClamped(a, b); }", false)]
+    [InlineData("class C { bool M(ICategoryReadContext c) => c is { IsHistoryClamped: true }; }", true)]
+    [InlineData("class C { bool M(CategoryReadContext c) => c.IsHistoryClamped; }", true)]
+    [InlineData("class C { bool M() => MemberScopeResolver.IsHistoryClamped(false, false, []); }", false)]
     [InlineData("interface I { bool IsHistoryClamped { get; } }", false)]
     [InlineData("/// <see cref=\"ICategoryReadContext.IsHistoryClamped\"/>\nclass C { }", false)]
-    public void DetectsAClampRead(string source, bool expected) =>
-        ClampReadingMembers(CSharpSyntaxTree.ParseText(source)).Any().Should().Be(expected);
+    public void DetectsAClampRead(string source, bool expected) => Detects(ClampReads, source, expected);
 
-    private static IEnumerable<(string Path, SyntaxTree Tree)> OutsideInfrastructure() =>
-        Sources.Where(s => !s.Path.StartsWith("src/Infrastructure/", StringComparison.Ordinal));
+    [Fact]
+    public void AContextTheScanCannotBindIsReported() =>
+        ConstructorContexts.FoundIn(new SourceFile("src/X.cs", "class C { C(NocturneDbContext db) { } }")).Unbound.Should().ContainSingle();
 
-    private static bool IsContext(TypeSyntax? type) => type switch
+    private static void Detects(AllowlistFence fence, string source, bool expected)
     {
-        NullableTypeSyntax nullable => IsContext(nullable.ElementType),
-        IdentifierNameSyntax name => name.Identifier.ValueText == Context,
-        QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText == Context,
-        AliasQualifiedNameSyntax alias => alias.Name.Identifier.ValueText == Context,
+        var found = fence.FoundIn(new SourceFile("src/X.cs", source), Usings);
+
+        found.Unbound.Should().BeEmpty();
+        found.Members.Any().Should().Be(expected);
+    }
+
+    private static bool OutsideInfrastructure(string path) => !path.StartsWith("src/Infrastructure/", StringComparison.Ordinal);
+
+    /// <summary>A fence no member is listed in, around the nodes <paramref name="does"/> accepts in the files <paramref name="covers"/>.</summary>
+    private static AllowlistFence Nowhere(string rule, Func<string, bool> covers, Func<SemanticModel, SyntaxNode, bool> does) => new(
+        rule,
+        Array.Empty<string>(),
+        (compilation, source) =>
+        {
+            if (!covers(source.Path) || source.Path.Contains("/Migrations/", StringComparison.Ordinal))
+                return MemberUses.None;
+
+            var model = compilation.GetSemanticModel(source.Tree);
+            return new(
+                [.. source.Tree.GetRoot().DescendantNodes().Where(node => does(model, node)).Select(node => $"{source.Path}: {EnclosingMember.Of(node)}").Distinct()],
+                [.. source.Tree.GetRoot().DescendantNodes().OfType<SimpleNameSyntax>()
+                    .Where(name => name.Identifier.ValueText is Context or RawFactory or nameof(FromServicesAttribute) or "FromServices"
+                        or nameof(FromKeyedServicesAttribute) or "FromKeyedServices")
+                    .Where(name => model.BoundLoosely(name) is null)
+                    .Select(name => $"{source.Path}: {EnclosingMember.Of(name)}")]);
+        });
+
+    private const string Context = nameof(NocturneDbContext);
+
+    private const string RawFactory = "IDbContextFactory";
+
+    /// <summary>A type argument that is the context, bound on its own so that it counts whether or not the method does.</summary>
+    private static bool TakesContext(SemanticModel model, GenericNameSyntax generic) =>
+        generic.TypeArgumentList.Arguments.Any(argument => IsContext(model.GetTypeInfo(argument).Type));
+
+    private static bool Registers(string name) =>
+        name.StartsWith("Add", StringComparison.Ordinal) || name.StartsWith("TryAdd", StringComparison.Ordinal);
+
+    private static bool IsContext(ITypeSymbol? type) => type.Is(typeof(NocturneDbContext));
+
+    private static bool IsContext(SemanticModel model, ParameterSyntax parameter) =>
+        parameter.Type is { } type && IsContext(model.GetTypeInfo(type).Type);
+
+    private static bool TakesContextInConstructor(SemanticModel model, SyntaxNode node) => node switch
+    {
+        ParameterSyntax { Parent.Parent: ConstructorDeclarationSyntax or TypeDeclarationSyntax } parameter => IsContext(model, parameter),
         _ => false,
     };
 
-    private static bool TakesContextInConstructor(SyntaxTree tree) =>
-        tree.GetRoot().DescendantNodes().Any(node => node switch
-        {
-            ConstructorDeclarationSyntax ctor => ctor.ParameterList.Parameters.Any(p => IsContext(p.Type)),
-            TypeDeclarationSyntax { ParameterList: { } primary } => primary.Parameters.Any(p => IsContext(p.Type)),
-            _ => false,
-        });
-
     /// <summary>
     /// A resolver called with the context as its type argument or as a <c>typeof</c> argument, a
-    /// parameter bound from DI by attribute, or a typed parameter of a minimal-API handler lambda
-    /// (<c>Map*</c>), which the endpoint binds from DI.
+    /// parameter bound from DI by attribute, or a parameter of a minimal-API handler (<c>Map*</c>), a
+    /// lambda or a method group, which the endpoint binds from DI.
     /// </summary>
-    private static bool ResolvesContext(SyntaxTree tree) =>
-        tree.GetRoot().DescendantNodes().Any(node => node switch
-        {
-            GenericNameSyntax generic => Resolvers.Contains(generic.Identifier.ValueText)
-                && generic.TypeArgumentList.Arguments.Any(IsContext),
-            InvocationExpressionSyntax invocation => Resolvers.Contains(InvokedName(invocation))
-                && invocation.ArgumentList.Arguments.Any(a => a.Expression is TypeOfExpressionSyntax t && IsContext(t.Type)),
-            ParameterSyntax parameter => IsContext(parameter.Type)
-                && (IsInjectedByAttribute(parameter) || IsMinimalApiHandlerParameter(parameter)),
-            _ => false,
-        });
-
-    private static bool CreatesOrRegistersContext(SyntaxTree tree) =>
-        tree.GetRoot().DescendantNodes().Any(node => node switch
-        {
-            ObjectCreationExpressionSyntax creation => IsContext(creation.Type),
-            GenericNameSyntax generic => generic.Identifier.ValueText.StartsWith("Add", StringComparison.Ordinal)
-                && generic.Identifier.ValueText.Contains("DbContext", StringComparison.Ordinal)
-                && generic.TypeArgumentList.Arguments.Any(IsContext),
-            _ => false,
-        });
-
-    private static string? InvokedName(InvocationExpressionSyntax invocation) => invocation.Expression switch
+    private static bool ResolvesContext(SemanticModel model, SyntaxNode node) => node switch
     {
-        MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
-        SimpleNameSyntax name => name.Identifier.ValueText,
-        _ => null,
+        GenericNameSyntax generic when Resolvers.Contains(generic.Identifier.ValueText) => TakesContext(model, generic),
+        InvocationExpressionSyntax call when Named(call, name => Resolvers.Contains(name)) =>
+            model.BoundLoosely(call) is IMethodSymbol method && method.TypeArguments.Any(IsContext)
+            || call.ArgumentList.Arguments.Any(argument => argument.Expression is TypeOfExpressionSyntax { Type: var type } && IsContext(model.GetTypeInfo(type).Type)),
+        InvocationExpressionSyntax call when Named(call, name => name.StartsWith("Map", StringComparison.Ordinal)) =>
+            call.ArgumentList.Arguments.Any(argument =>
+                model.BoundLoosely(argument.Expression) is IMethodSymbol handler && handler.Parameters.Any(parameter => IsContext(parameter.Type))),
+        ParameterSyntax parameter => parameter.AttributeLists.Count > 0
+            && IsContext(model, parameter)
+            && model.GetDeclaredSymbol(parameter)!.GetAttributes().Any(attribute =>
+                attribute.AttributeClass.IsOrDerivesFrom(typeof(FromServicesAttribute).FullName!)
+                || attribute.AttributeClass.IsOrDerivesFrom(typeof(FromKeyedServicesAttribute).FullName!)),
+        _ => false,
     };
 
-    private static bool IsInjectedByAttribute(ParameterSyntax parameter) =>
-        parameter.AttributeLists.SelectMany(list => list.Attributes).Any(attribute =>
-            InjectionAttributes.Contains(attribute.Name switch
-            {
-                QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
-                SimpleNameSyntax simple => simple.Identifier.ValueText,
-                _ => null,
-            }));
+    private static bool CreatesOrRegistersContext(SemanticModel model, SyntaxNode node) => node switch
+    {
+        BaseObjectCreationExpressionSyntax creation => IsContext(model.GetTypeInfo(creation).Type),
+        GenericNameSyntax generic when Registers(generic.Identifier.ValueText) => TakesContext(model, generic),
+        InvocationExpressionSyntax call when Named(call, Registers) =>
+            model.BoundLoosely(call) is IMethodSymbol method && method.TypeArguments.Any(IsContext),
+        _ => false,
+    };
 
-    private static bool IsMinimalApiHandlerParameter(ParameterSyntax parameter) =>
-        parameter.Parent?.Parent is LambdaExpressionSyntax lambda
-        && lambda.Parent is ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax invocation }
-        && InvokedName(invocation) is { } name
-        && name.StartsWith("Map", StringComparison.Ordinal);
+    private static bool UsesRawFactory(SemanticModel model, SyntaxNode node) =>
+        node is SimpleNameSyntax and not IdentifierNameSyntax { IsVar: true }
+        && node.FirstAncestorOrSelf<UsingDirectiveSyntax>() is null
+        && model.BoundLoosely(node) is INamedTypeSymbol { Name: RawFactory } factory
+        && factory.ContainingNamespace.ToDisplayString() == typeof(DbContext).Namespace
+        && factory.TypeArguments.Any(IsContext);
 
-    private static bool UsesRawFactory(SyntaxTree tree) =>
-        tree.GetRoot().DescendantNodes().OfType<GenericNameSyntax>().Any(generic =>
-            generic.Identifier.ValueText == RawFactory
-            && generic.TypeArgumentList.Arguments.Any(IsContext));
-
-    /// <summary>
-    /// The members holding a read of the property by name. <c>MemberScopeResolver.IsHistoryClamped(...)</c>,
-    /// the membership rule that decides the clamp, is a call and is not counted.
-    /// </summary>
-    private static List<string> ClampReadingMembers(SyntaxTree tree) =>
-        tree.GetRoot().DescendantNodes()
-            .Where(node => node switch
-            {
-                MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText == Clamp
-                    && member.Parent is not InvocationExpressionSyntax,
-                MemberBindingExpressionSyntax binding => binding.Name.Identifier.ValueText == Clamp
-                    && binding.Parent?.Parent is not InvocationExpressionSyntax,
-                _ => false,
-            })
-            .Select(EnclosingMember.Of)
-            .Distinct()
-            .ToList();
-
-    private static List<(string, SyntaxTree)> Load() =>
-        RepoSources.Src
-            .Where(s => !s.Path.Contains("/Migrations/", StringComparison.Ordinal)
-                && (s.Text.Contains(Context, StringComparison.Ordinal) || s.Text.Contains(Clamp, StringComparison.Ordinal)))
-            .Select(s => (s.Path, s.Tree))
-            .ToList();
+    private static bool Named(InvocationExpressionSyntax call, Func<string, bool> matches) => call.Expression switch
+    {
+        MemberAccessExpressionSyntax access => matches(access.Name.Identifier.ValueText),
+        MemberBindingExpressionSyntax binding => matches(binding.Name.Identifier.ValueText),
+        SimpleNameSyntax name => matches(name.Identifier.ValueText),
+        _ => false,
+    };
 }

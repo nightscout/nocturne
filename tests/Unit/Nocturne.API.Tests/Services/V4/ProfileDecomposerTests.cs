@@ -12,6 +12,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Services.V4;
 
@@ -1272,7 +1273,7 @@ public class ProfileDecomposerTests
             l => l.Log(
                 Microsoft.Extensions.Logging.LogLevel.Warning,
                 It.IsAny<Microsoft.Extensions.Logging.EventId>(),
-                It.Is<It.IsAnyType>((state, _) => state!.ToString()!.Contains("AAPS") && state!.ToString()!.Contains("doc:AAPS")),
+                It.Is<It.IsAnyType>((state, _) => LoggedState.Text(state).Contains("AAPS") && LoggedState.Text(state).Contains("doc:AAPS")),
                 null,
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Exactly(warnings));

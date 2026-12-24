@@ -182,8 +182,19 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             // baseContext.ActiveAlerts before each tick — preserve that as-is.
             if (!isReplay)
             {
-                var activeAlerts = await _deps.Alerts.GetActiveAlertSnapshotsAsync(ct);
-                enriched = enriched with { ActiveAlerts = activeAlerts };
+                enriched = await ReadAsync("active alerts", () => _deps.Alerts.GetActiveAlertSnapshotsAsync(ct), ct) is { } activeAlerts
+                    ? enriched with { ActiveAlerts = activeAlerts }
+                    : enriched with { ActiveAlertsUnknown = true };
+
+                // When the read fails every rule counts as deleted, so no alert is resolved on a guess.
+                var deleted = await ReadAsync(
+                    "rules an alert-state condition names",
+                    () => _deps.Alerts.GetDeletedRuleIdsAsync(needs.ReferencedAlertRules, ct), ct);
+                enriched = enriched with
+                {
+                    DeletedAlertRules = deleted ?? needs.ReferencedAlertRules,
+                    DeletedAlertRulesUnread = deleted is null,
+                };
             }
         }
 
@@ -302,13 +313,22 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         {
             var dict = new Dictionary<(StateSpanCategory, string?), StateSpanSnapshot>(needs.ReferencedStateSpans.Count);
             var unread = new HashSet<(StateSpanCategory, string?)>();
+            var overrun = new HashSet<(StateSpanCategory, string?)>();
             foreach (var key in needs.ReferencedStateSpans)
             {
                 var read = await ReadAsync(
                     "state spans",
-                    async () => new SpanStart(key.Category == StateSpanCategory.Profile
-                        ? await ActiveProfileStartAsync(key.State, now, ct)
-                        : (await _deps.StateSpans.GetActiveAtAsync(key.Category, key.State, now, ct))?.StartTimestamp),
+                    async () =>
+                    {
+                        // Before the active span, so that a span stored between the reads is found active.
+                        var isOverrun = await _deps.StateSpans.IsOverrunAtAsync(key.Category, key.State, now, ct);
+                        var startedAt = key.Category == StateSpanCategory.Profile
+                            ? await ActiveProfileStartAsync(key.State, now, ct)
+                            : (await _deps.StateSpans.GetActiveAtAsync(key.Category, key.State, now, ct))?.StartTimestamp;
+                        if (startedAt is null && isOverrun)
+                            overrun.Add(key);
+                        return new SpanStart(startedAt);
+                    },
                     ct);
                 if (read is null)
                     unread.Add(key);
@@ -317,7 +337,12 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
                     dict[key] = new StateSpanSnapshot(key.Category, key.State, start);
                 }
             }
-            enriched = enriched with { ActiveStateSpans = dict, ActiveStateSpansUnknown = unread };
+            enriched = enriched with
+            {
+                ActiveStateSpans = dict,
+                ActiveStateSpansUnknown = unread,
+                OverrunStateSpans = overrun,
+            };
         }
 
         if (needs.NeedsSleepSession)
@@ -334,9 +359,13 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             // One query for the whole referenced set. `now` is the live clock for
             // orchestrator/sweep passes and the replay tick for replay, so the same
             // fetch answers "active at this instant" in both paths.
-            var references = await _deps.Trackers.GetActiveTrackerReferencesAsync(
-                needs.ReferencedTrackerDefinitions, now, ct);
-            enriched = enriched with { ActiveTrackers = references };
+            var references = await ReadAsync(
+                "trackers",
+                () => _deps.Trackers.GetActiveTrackerReferencesAsync(needs.ReferencedTrackerDefinitions, now, ct),
+                ct);
+            enriched = references is null
+                ? enriched with { ActiveTrackersUnknown = true }
+                : enriched with { ActiveTrackers = references };
         }
 
         return enriched;

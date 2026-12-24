@@ -40,7 +40,6 @@
   import CopyProfileDialog from "#lib/components/profile/CopyProfileDialog.svelte";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import ProfileSchedules from "#lib/components/schedule/ProfileSchedules.svelte";
-  import { hoursText } from "#lib/utils/count-phrases.svelte.js";
   import ProfileSwitchDialog from "#lib/components/profile/ProfileSwitchDialog.svelte";
   import ActiveProfileActivation from "#lib/components/profile/ActiveProfileActivation.svelte";
   import RawMmolSchedulesAlert from "#lib/components/profile/RawMmolSchedulesAlert.svelte";
@@ -161,12 +160,14 @@
 {#snippet carbsHr(value: number | null | undefined)}
   {#if value == null}
     <p class="font-medium">Not set</p>
-    <a
-      class="text-xs underline underline-offset-2"
-      href="{resolve('/(authenticated)/settings/patient')}#carb-absorption-rate"
-    >
-      Set the carbs absorbed per hour
-    </a>
+    {#if canWrite}
+      <a
+        class="text-xs underline underline-offset-2"
+        href="{resolve('/(authenticated)/settings/patient')}#carb-absorption-rate"
+      >
+        Set the carbs absorbed per hour
+      </a>
+    {/if}
   {:else}
     <p class="font-medium">{value} g/hr</p>
   {/if}
@@ -303,7 +304,7 @@
                       </span>
                       {#if isDefault}
                         <Badge variant="success">Default</Badge>
-                      {:else}
+                      {:else if canWrite}
                         <Button
                           variant="subtle"
                           size="inline-xs"
@@ -316,16 +317,18 @@
                           {defaultingProfile === profileName ? "Saving..." : "Make default"}
                         </Button>
                       {/if}
-                      <Button
-                        variant="subtle"
-                        size="inline-xs"
-                        onclick={(e: MouseEvent) => {
-                          e.preventDefault();
-                          openSwitch(profileName);
-                        }}
-                      >
-                        Switch…
-                      </Button>
+                      {#if canWrite}
+                        <Button
+                          variant="subtle"
+                          size="inline-xs"
+                          onclick={(e: MouseEvent) => {
+                            e.preventDefault();
+                            openSwitch(profileName);
+                          }}
+                        >
+                          Switch…
+                        </Button>
+                      {/if}
                       {#if isExternal}
                         <Badge variant="outline">
                           <Lock class="h-3 w-3" />
@@ -440,39 +443,41 @@
                   </CardDescription>
                 {/if}
               </div>
-              <div class="flex flex-col items-end gap-1 shrink-0">
-                <div class="flex items-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onclick={() => openSwitch(selectedProfileName)}
-                  >
-                    Switch…
-                  </Button>
+              {#if canWrite}
+                <div class="flex flex-col items-end gap-1 shrink-0">
+                  <div class="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onclick={() => openSwitch(selectedProfileName)}
+                    >
+                      Switch…
+                    </Button>
 
-                  <Button
-                    variant="ghost-destructive"
-                    size="sm"
-                    disabled={blockedReason !== null || deleting}
-                    onclick={() => {
-                      deleteError = null;
-                      confirmingDelete = true;
-                    }}
-                  >
-                    <Trash2 class="h-4 w-4 mr-2" />
-                    Delete
-                  </Button>
+                    <Button
+                      variant="ghost-destructive"
+                      size="sm"
+                      disabled={blockedReason !== null || deleting}
+                      onclick={() => {
+                        deleteError = null;
+                        confirmingDelete = true;
+                      }}
+                    >
+                      <Trash2 class="h-4 w-4 mr-2" />
+                      Delete
+                    </Button>
+                  </div>
+                  {#if blockedReason}
+                    <p class="text-xs text-muted-foreground max-w-56 text-right">
+                      {blockedReason}
+                    </p>
+                  {/if}
                 </div>
-                {#if blockedReason}
-                  <p class="text-xs text-muted-foreground max-w-56 text-right">
-                    {blockedReason}
-                  </p>
-                {/if}
-              </div>
+              {/if}
             </div>
           </CardHeader>
           <CardContent>
-            <div class="grid grid-cols-2 @xl:grid-cols-4 gap-4">
+            <div class="grid grid-cols-2 @xl:grid-cols-3 gap-4">
               <div class="space-y-1">
                 <span class="text-xs text-muted-foreground">Units</span>
                 <p class="font-medium">
@@ -483,12 +488,6 @@
                 <span class="text-xs text-muted-foreground">Timezone</span>
                 <p class="font-medium">
                   {therapy.timezone ?? "Not set"}
-                </p>
-              </div>
-              <div class="space-y-1">
-                <span class="text-xs text-muted-foreground">DIA</span>
-                <p class="font-medium">
-                  {therapy.dia == null ? "-" : hoursText(therapy.dia)}
                 </p>
               </div>
               <div class="space-y-1">
@@ -505,6 +504,7 @@
           {carbRatio}
           {sensitivity}
           {targetRange}
+          actionTime={{ hours: therapy.dia, inUse: data.actionTime }}
           versionId={origin?.isEditable && canWrite ? therapy.id : undefined}
           wrongUnitRules={data.wrongUnitRules}
         />
@@ -579,13 +579,7 @@
             <CardTitle class="text-sm font-medium">Profile settings</CardTitle>
           </CardHeader>
           <CardContent>
-            <div class="grid grid-cols-2 @xl:grid-cols-4 gap-4 text-sm">
-              <div>
-                <span class="text-muted-foreground">DIA</span>
-                <p class="font-medium">
-                  {therapy.dia == null ? "-" : hoursText(therapy.dia)}
-                </p>
-              </div>
+            <div class="grid grid-cols-2 @xl:grid-cols-3 gap-4 text-sm">
               <div>
                 <span class="text-muted-foreground">Carbs/hr</span>
                 {@render carbsHr(therapy.carbsHr)}

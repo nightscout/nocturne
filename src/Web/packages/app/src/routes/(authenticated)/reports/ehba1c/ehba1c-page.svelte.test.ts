@@ -54,6 +54,7 @@ const labResults = [
 ];
 
 const timeline = {
+  year: 2025,
   points: timelinePoints,
   a1cReferences: {
     minimum: { percent: 4, mmolMol: 20.21865 },
@@ -90,7 +91,30 @@ vi.mock("#lib/api/generated/labHbA1cs.generated.remote.js", () => ({
 import { applyPreferences } from "#lib/stores/appearance-store.svelte.js";
 import { formatLocale, formatLongDate } from "#lib/utils/formatting.js";
 
+const excluded = vi.hoisted(() => ({ asked: [] as string[] }));
+vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
+  getExcludedTime: ({ startDate }: { startDate: string }) => {
+    excluded.asked.push(startDate);
+    return remoteQuery(() => ({ minutes: 90, periods: 1 }));
+  },
+}));
+
+import PrintHarness, {
+  printContexts,
+} from "#lib/components/reports/ReportPrintHarness.test.svelte";
 import EHbA1cPage from "./+page.svelte";
+
+it("holds a print until it can say what each year leaves out", async () => {
+  appPage.data = { effectivePermissions: ["glucose.read"], reportTimeZone: "UTC" };
+  onTestFinished(() => {
+    appPage.data = {};
+  });
+  await render(PrintHarness, { report: EHbA1cPage });
+  await printContexts.at(-1)!.prepare();
+
+  expect(excluded.asked).toEqual(["2025-01-01T00:00:00.000Z"]);
+  await expect.element(page.getByText("2025: 1h 30m")).toBeVisible();
+});
 
 describe("eHbA1c chart tooltips", () => {
   beforeEach(async () => {

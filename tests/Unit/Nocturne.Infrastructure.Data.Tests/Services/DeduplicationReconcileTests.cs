@@ -13,6 +13,7 @@ using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.Infrastructure.Data.Tests.Services;
 
@@ -302,6 +303,25 @@ public class DeduplicationReconcileTests : IDisposable
         links.Select(l => l.CanonicalId).Distinct().Should().HaveCount(expectedMerges == 1 ? 1 : 2);
     }
 
+    [Theory]
+    [InlineData(RecordType.Bolus, 1.00, 1.04, 1)]
+    [InlineData(RecordType.Bolus, 1.00, 1.08, 0)]
+    [InlineData(RecordType.CarbIntake, 20.0, 20.5, 1)]
+    [InlineData(RecordType.CarbIntake, 20.0, 21.5, 0)]
+    [InlineData(RecordType.TempBasal, 1.00, 1.04, 1)]
+    [InlineData(RecordType.TempBasal, 1.00, 1.08, 0)]
+    public async Task MergeDuplicateGroupsAsync_AppliesEachDoseTypesTolerance(
+        RecordType recordType, double first, double second, int expectedMerges)
+    {
+        var mylife = await AddDose(recordType, WideBase, "mylife-connector", first);
+        var glooko = await AddDose(recordType, WideBase.AddSeconds(10), "glooko-connector", second);
+        AddPrimaryLink(recordType, mylife, WideBase.ToMills(), "mylife-connector");
+        AddPrimaryLink(recordType, glooko, WideBase.AddSeconds(10).ToMills(), "glooko-connector");
+        await _context.SaveChangesAsync();
+
+        (await _service.MergeAllAsync(recordType, CancellationToken.None)).Should().Be(expectedMerges);
+    }
+
     [Fact]
     public async Task MergeDuplicateGroupsAsync_DoesNotMergeOutsideWindow()
     {
@@ -470,6 +490,28 @@ public class DeduplicationReconcileTests : IDisposable
             RecordType.DeviceEvent, new HashSet<Guid> { entryGroup }, CancellationToken.None);
 
         merged.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task MergeAllAsync_JoinsAnInferredChangeToTheNearestEntryThatIsNotDeleted()
+    {
+        var t = DateTime.UtcNow.AddHours(-6);
+        var inferred = await AddLinkedDeviceEvent(
+            t, DataSources.CareLinkConnector, "ReservoirChange", inferred: true, latestPossible: t.AddMinutes(40));
+        var further = await AddLinkedDeviceEvent(
+            t.AddMinutes(-100), DeduplicationInput.UnknownDataSource, "ReservoirChange", inferred: false);
+        var deleted = await AddLinkedDeviceEvent(
+            t.AddMinutes(20), DeduplicationInput.UnknownDataSource, "ReservoirChange", inferred: false, deletedAt: t.AddMinutes(25));
+        var nearest = await AddLinkedDeviceEvent(
+            t.AddMinutes(30), DeduplicationInput.UnknownDataSource, "ReservoirChange", inferred: false);
+
+        await _service.MergeAllAsync(RecordType.DeviceEvent, CancellationToken.None);
+
+        var groupOf = await _context.LinkedRecords.AsNoTracking().IgnoreQueryFilters()
+            .Where(l => l.RecordType == "deviceevent").ToDictionaryAsync(l => l.RecordId, l => l.CanonicalId);
+        groupOf[inferred].Should().Be(groupOf[nearest], "the change is shown once, as the entry nearest the inference");
+        groupOf[deleted].Should().NotBe(groupOf[inferred], "a deleted entry takes no change");
+        groupOf[further].Should().NotBe(groupOf[inferred]);
     }
 
     /// <summary>A reservoir topped up twice: the entry between the two rises joins one of them, not both.</summary>
@@ -882,6 +924,27 @@ public class DeduplicationReconcileTests : IDisposable
         links.Select(l => l.CanonicalId).Distinct().Should().HaveCount(2);
     }
 
+    /// <summary>The guard reads each side of a pair on its own, and which is which goes by canonical id.</summary>
+    [Theory]
+    [InlineData(DataSources.MongoDbImport, true)]
+    [InlineData(DataSources.MongoDbImport, false)]
+    [InlineData(DeduplicationInput.UnknownDataSource, true)]
+    public async Task MergeDuplicateGroupsAsync_EqualDosesMinutesApart_StayTwo_WhenOneNamesNoSingleUploader(
+        string unnamed, bool unnamedHasTheLowerCanonicalId)
+    {
+        var lower = Guid.Parse("00000000-0000-0000-0000-00000000000a");
+        var higher = Guid.Parse("00000000-0000-0000-0000-00000000000b");
+        var (unnamedGroup, namedGroup) = unnamedHasTheLowerCanonicalId ? (lower, higher) : (higher, lower);
+        var fromUnnamed = await AddBolus(WideBase, unnamed, 5);
+        var fromGlooko = await AddBolus(WideBase.AddMinutes(7), "glooko-connector", 5);
+        AddLink(RecordType.Bolus, fromUnnamed, WideBase.ToMills(), unnamed, unnamedGroup, isPrimary: true);
+        AddLink(RecordType.Bolus, fromGlooko, WideBase.AddMinutes(7).ToMills(), "glooko-connector", namedGroup, isPrimary: true);
+        await _context.SaveChangesAsync();
+
+        (await _service.MergeAllAsync(RecordType.Bolus, CancellationToken.None))
+            .Should().Be(0, "the two may be two real doses");
+    }
+
     [Fact]
     public async Task MergeDuplicateGroupsAsync_CandidatePath_DefersAPairWhoseGroupTouchesTheLoadBoundary()
     {
@@ -918,25 +981,27 @@ public class DeduplicationReconcileTests : IDisposable
         afterMerge.Select(l => l.CanonicalId).Distinct().Should().HaveCount(1);
     }
 
-    [Fact]
-    public async Task MergeDuplicateGroupsAsync_RefusesWideMerge_WhenTheAmbiguatorSitsBeyondTheCandidateLoad()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public async Task MergeDuplicateGroupsAsync_RefusesWideMerge_WhenTheAmbiguatorSitsBeyondTheCandidateLoad(int direction)
     {
-        // Same shape, but a third same-value group sits past the end of the candidate-bounded load.
+        // Same shape, but a third same-value group sits past either end of the candidate-bounded load.
         // The candidate pass must not merge on the strength of what it happens to have read; the
         // full job then refuses outright, which is the answer the deferral was protecting.
         var candidate = await AddCarb(WideBase, "mylife-connector", 50);
-        var spanningPrimary = await AddCarb(WideBase.AddMinutes(10), "glooko-connector", 50);
-        var spanningMember = await AddCarb(WideBase.AddMinutes(20), "libre-connector", 50);
-        var beyond = await AddCarb(WideBase.AddMinutes(30), "mylife-connector", 50);
+        var spanningPrimary = await AddCarb(WideBase.AddMinutes(10 * direction), "glooko-connector", 50);
+        var spanningMember = await AddCarb(WideBase.AddMinutes(20 * direction), "libre-connector", 50);
+        var beyond = await AddCarb(WideBase.AddMinutes(30 * direction), "mylife-connector", 50);
 
         var candidateCanonical = AddPrimaryLink(
             RecordType.CarbIntake, candidate, WideBase.ToMills(), "mylife-connector");
         var spanningCanonical = AddPrimaryLink(
-            RecordType.CarbIntake, spanningPrimary, WideBase.AddMinutes(10).ToMills(), "glooko-connector");
+            RecordType.CarbIntake, spanningPrimary, WideBase.AddMinutes(10 * direction).ToMills(), "glooko-connector");
         AddLink(
-            RecordType.CarbIntake, spanningMember, WideBase.AddMinutes(20).ToMills(), "libre-connector",
+            RecordType.CarbIntake, spanningMember, WideBase.AddMinutes(20 * direction).ToMills(), "libre-connector",
             spanningCanonical, isPrimary: false);
-        AddPrimaryLink(RecordType.CarbIntake, beyond, WideBase.AddMinutes(30).ToMills(), "mylife-connector");
+        AddPrimaryLink(RecordType.CarbIntake, beyond, WideBase.AddMinutes(30 * direction).ToMills(), "mylife-connector");
         await _context.SaveChangesAsync();
 
         var deferred = await _service.MergeDuplicateGroupsAsync(
@@ -951,6 +1016,36 @@ public class DeduplicationReconcileTests : IDisposable
         merged.Should().Be(0, "the spanning group pairs with both of the others, so nothing is unambiguous");
         var links = await _context.LinkedRecords.AsNoTracking().IgnoreQueryFilters().Where(l => l.RecordType == "carbintake").ToListAsync();
         links.Select(l => l.CanonicalId).Distinct().Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task MergeDuplicateGroupsAsync_CandidatePath_SeesAGroupWhosePrimaryLiesBeyondTheLoad()
+    {
+        var spanningPrimary = await AddCarb(WideBase.AddMinutes(-21), "mylife-connector", 50);
+        var spanningMember = await AddCarb(WideBase.AddMinutes(-12), "glooko-connector", 50);
+        var nearestMember = await AddCarb(WideBase.AddMinutes(-9), "libre-connector", 50);
+        var candidate = await AddCarb(WideBase, "mylife-connector", 50);
+        var later = await AddCarb(WideBase.AddMinutes(5), "glooko-connector", 50);
+
+        var spanningCanonical = AddPrimaryLink(
+            RecordType.CarbIntake, spanningPrimary, WideBase.AddMinutes(-21).ToMills(), "mylife-connector");
+        AddLink(
+            RecordType.CarbIntake, spanningMember, WideBase.AddMinutes(-12).ToMills(), "glooko-connector",
+            spanningCanonical, isPrimary: false);
+        AddLink(
+            RecordType.CarbIntake, nearestMember, WideBase.AddMinutes(-9).ToMills(), "libre-connector",
+            spanningCanonical, isPrimary: false);
+        var candidateCanonical = AddPrimaryLink(
+            RecordType.CarbIntake, candidate, WideBase.ToMills(), "mylife-connector");
+        AddPrimaryLink(RecordType.CarbIntake, later, WideBase.AddMinutes(5).ToMills(), "glooko-connector");
+        await _context.SaveChangesAsync();
+
+        var merged = await _service.MergeDuplicateGroupsAsync(
+            RecordType.CarbIntake,
+            new HashSet<Guid> { candidateCanonical },
+            CancellationToken.None);
+
+        merged.Should().Be(0, "a record of the group before the candidate makes its match with the later record ambiguous");
     }
 
     [Fact]
@@ -1276,9 +1371,9 @@ public class DeduplicationReconcileTests : IDisposable
                 LogLevel.Error,
                 It.IsAny<EventId>(),
                 It.Is<It.IsAnyType>((v, _) =>
-                    v!.ToString()!.Contains(TestTenantId.ToString())
-                    && v.ToString()!.Contains(nameof(RecordType.CarbIntake))
-                    && v.ToString()!.Contains(cursor.Id.ToString())),
+                    LoggedState.Text(v).Contains(TestTenantId.ToString())
+                    && LoggedState.Text(v).Contains(nameof(RecordType.CarbIntake))
+                    && LoggedState.Text(v).Contains(cursor.Id.ToString())),
                 It.IsAny<InvalidOperationException>(),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Once);
@@ -1511,9 +1606,9 @@ public class DeduplicationReconcileTests : IDisposable
                 LogLevel.Error,
                 It.IsAny<EventId>(),
                 It.Is<It.IsAnyType>((v, _) =>
-                    v!.ToString()!.Contains("skipped")
-                    && v.ToString()!.Contains("carbintake")
-                    && (lastLinkId == null || v.ToString()!.Contains(lastLinkId.Value.ToString()))),
+                    LoggedState.Text(v).Contains("skipped")
+                    && LoggedState.Text(v).Contains("carbintake")
+                    && (lastLinkId == null || LoggedState.Text(v).Contains(lastLinkId.Value.ToString()))),
                 It.IsAny<InvalidOperationException>(),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             times);
@@ -2228,6 +2323,35 @@ public class DeduplicationReconcileTests : IDisposable
             _ => throw new ArgumentOutOfRangeException(nameof(recordType), recordType, null)
         };
 
+    private Task<Guid> AddDose(RecordType recordType, DateTime timestamp, string dataSource, double amount) =>
+        recordType switch
+        {
+            RecordType.Bolus => AddBolus(timestamp, dataSource, amount),
+            RecordType.CarbIntake => AddCarb(timestamp, dataSource, amount),
+            RecordType.TempBasal => AddTempBasal(timestamp, dataSource, amount),
+            _ => throw new ArgumentOutOfRangeException(nameof(recordType), recordType, null)
+        };
+
+    /// <summary>
+    /// Inserts a half-hour <see cref="TempBasalEntity"/> for the test tenant and returns its id.
+    /// </summary>
+    private async Task<Guid> AddTempBasal(DateTime timestamp, string dataSource, double rate)
+    {
+        var id = Guid.CreateVersion7();
+        _context.TempBasals.Add(new TempBasalEntity
+        {
+            Id = id,
+            TenantId = TestTenantId,
+            Rate = rate,
+            Origin = "Algorithm",
+            Timestamp = timestamp,
+            EndTimestamp = timestamp.AddMinutes(30),
+            DataSource = dataSource
+        });
+        await _context.SaveChangesAsync();
+        return id;
+    }
+
     /// <summary>
     /// Inserts a <see cref="BolusEntity"/> for the test tenant and returns its id.
     /// </summary>
@@ -2270,7 +2394,8 @@ public class DeduplicationReconcileTests : IDisposable
     /// returns its id.
     /// </summary>
     private async Task<Guid> AddLinkedDeviceEvent(
-        DateTime timestamp, string dataSource, string eventType, bool inferred, DateTime? latestPossible = null)
+        DateTime timestamp, string dataSource, string eventType, bool inferred, DateTime? latestPossible = null,
+        DateTime? deletedAt = null)
     {
         var id = Guid.CreateVersion7();
         _context.DeviceEvents.Add(new DeviceEventEntity
@@ -2282,6 +2407,7 @@ public class DeduplicationReconcileTests : IDisposable
             DataSource = dataSource,
             IsInferred = inferred,
             LatestPossibleMills = latestPossible?.ToMills(),
+            DeletedAt = deletedAt,
         });
         AddPrimaryLink(RecordType.DeviceEvent, id, timestamp.ToMills(), dataSource);
         await _context.SaveChangesAsync();

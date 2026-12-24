@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Options;
 using Nocturne.Core.Alerts.Native;
 using Nocturne.API.Configuration;
+using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -28,6 +29,7 @@ internal sealed class AlertReplayService(
     ITenantAccessor tenantAccessor,
     IOptions<AlertEvaluationOptions> evaluationOptions,
     IAlertReplayEngine replayEngine,
+    IRuleScopeClassifier scopeClassifier,
     ImportedHistory importedHistory,
     TimeProvider timeProvider)
     : IAlertReplayService
@@ -81,6 +83,7 @@ internal sealed class AlertReplayService(
         IReadOnlyList<AlertRuleSnapshot> rules = RuleDataNeeds.Walk([candidate]).NeedsActiveAlerts
             ? Layer(await alertRepository.GetEnabledRulesAsync(ct), candidate)
             : [candidate];
+        rules = await WithoutUnusedAutoResolveAsync(rules, ct);
         var readsSeries = RuleDataNeeds.Walk(rules).NeedsGlucoseSeries;
 
         var started = timeProvider.GetTimestamp();
@@ -120,6 +123,27 @@ internal sealed class AlertReplayService(
     }
 
     /// <summary>
+    /// <paramref name="rules"/> with auto-resolve off for each whose auto-resolve tree reads a rule that is
+    /// deleted now, as live evaluation leaves such a tree out (<see cref="RuleReferenceResolver"/>).
+    /// </summary>
+    private async Task<IReadOnlyList<AlertRuleSnapshot>> WithoutUnusedAutoResolveAsync(
+        IReadOnlyList<AlertRuleSnapshot> rules, CancellationToken ct)
+    {
+        IReadOnlyList<ConditionLeaf> LeavesOf(AlertRuleSnapshot rule) =>
+            RuleTrees.AutoResolveLeaves(rule.AutoResolveEnabled ? rule.AutoResolveParams : null);
+
+        var named = rules.SelectMany(rule => RuleTrees.AlertStateTargets(LeavesOf(rule)))
+            .Except(rules.Select(rule => rule.Id))
+            .ToList();
+        if (named.Count == 0)
+            return rules;
+
+        var deleted = await alertRepository.GetDeletedRuleIdsAsync(named, ct);
+        return [.. rules.Select(rule =>
+            RuleReferenceResolver.ReadsDeletedRule(LeavesOf(rule), deleted) ? rule with { AutoResolveEnabled = false } : rule)];
+    }
+
+    /// <summary>
     /// Shared replay body. The optional <paramref name="ruleOverride"/> is applied to the
     /// rule list before evaluation: when its <c>Id</c> matches an existing rule, the override
     /// replaces it; otherwise the override is appended to the list (with a server-assigned
@@ -153,6 +177,7 @@ internal sealed class AlertReplayService(
         var rules = ruleOverride is null
             ? stored
             : Layer(stored, await OverrideSnapshotAsync(ruleOverride, tenantId, ct));
+        rules = await WithoutUnusedAutoResolveAsync(rules, ct);
         if (rules.Count == 0)
         {
             return new AlertReplayResult(windowStart, windowEnd, []);
@@ -328,6 +353,7 @@ internal sealed class AlertReplayService(
             var baseContext = new SensorContext
             {
                 LatestValue = valueless ? null : current?.Mgdl.ToDecimal(),
+                LatestOutsideSensorRange = valueless ? null : current?.OutsideSensorRange,
                 LatestTimestamp = current?.Timestamp,
                 LatestReceivedAt = current is not null && arrivals.Live(current) ? current.CreatedAt : null,
                 TrendRate = valueless ? null : trend.Rate,
@@ -776,7 +802,8 @@ internal sealed class AlertReplayService(
     /// The override as a snapshot, with a synthesised id when it has none so any
     /// <c>alert_state</c> references the editor seeded resolve against it. Without its own
     /// <c>on_unknown</c> or glucose freshness bound it takes the stored rule's, disabled or not, so
-    /// a replay reads an unknown root and a stale reading as the live engine does.
+    /// a replay reads an unknown root and a stale reading as the live engine does. Its scope class is that
+    /// of the condition it carries, as a save computes it, since the stored one is of the saved condition.
     /// </summary>
     private async Task<AlertRuleSnapshot> OverrideSnapshotAsync(
         ReplayRuleOverride ruleOverride, Guid tenantId, CancellationToken ct)
@@ -797,6 +824,7 @@ internal sealed class AlertReplayService(
             AutoResolveEnabled: ruleOverride.AutoResolveEnabled,
             AutoResolveParams: ruleOverride.AutoResolveParams,
             AllowThroughDnd: ruleOverride.AllowThroughDnd,
+            ScopeClass: scopeClassifier.Classify(ruleOverride.ConditionType, ruleOverride.ConditionParams),
             OnUnknown: ruleOverride.OnUnknown ?? stored?.OnUnknown ?? AlertRuleOnUnknown.Hold,
             GlucoseFreshnessMinutes: ruleOverride.GlucoseFreshnessMinutes ?? stored?.GlucoseFreshnessMinutes);
     }

@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { describe, it, expect, vi } from "vitest";
+import { overlayFocused } from "#lib/test-utils/overlay-focus.js";
 import OidcProviderDialog from "./OidcProviderDialog.svelte";
 import {
   OidcProviderType,
@@ -36,14 +37,6 @@ function default_props(overrides: Record<string, unknown> = {}) {
     onCancel: vi.fn(),
     ...overrides,
   };
-}
-
-/**
- * The dialog moves focus to its first field one frame after it opens. A fill that starts before
- * then can have its keystrokes land in that field instead of the one it selected.
- */
-async function opened() {
-  await expect.element(page.getByLabelText("Name")).toHaveFocus();
 }
 
 describe("OidcProviderDialog", () => {
@@ -82,6 +75,7 @@ describe("OidcProviderDialog", () => {
       throw new Error("refused");
     });
     await render(OidcProviderDialog, default_props({ open: true, onSave }));
+    await overlayFocused();
 
     await page.getByRole("button", { name: "Create provider" }).click();
 
@@ -138,6 +132,19 @@ describe("OidcProviderDialog", () => {
     await expect.element(page.getByLabelText("Enabled")).toBeVisible();
   });
 
+  it("offers to keep the stored secret only when it can be read", async () => {
+    const { rerender } = await render(
+      OidcProviderDialog,
+      default_props({ open: true, editingProvider: make_provider() })
+    );
+    const secret = page.getByLabelText("Client secret");
+    await expect.element(secret).toHaveAttribute("placeholder", "Leave blank to keep existing");
+
+    await rerender({ editingProvider: make_provider({ clientSecretUnreadable: true }) });
+
+    await expect.element(secret).toHaveAttribute("placeholder", "");
+  });
+
   it("leaves email matching to the issuer default on a new provider", async () => {
     const onSave = vi.fn(async (_data: Record<string, unknown>) => true);
     await render(OidcProviderDialog, default_props({ open: true, onSave }));
@@ -183,7 +190,7 @@ describe("OidcProviderDialog", () => {
     );
     const box = page.getByRole("checkbox", { name: "Find accounts by verified email" });
     await expect.element(box).toBeChecked();
-    await opened();
+    await overlayFocused();
 
     await page.getByLabelText("Issuer URL").fill("https://accounts.example.com/");
     await expect.element(box).toBeChecked();
@@ -310,7 +317,7 @@ describe("OidcProviderDialog", () => {
         default_props({ open: true, editingProvider: apple(), onSave })
       );
 
-      await opened();
+      await overlayFocused();
       await page.getByLabelText("Key ID").fill("NEWKEY0001");
       await page.getByRole("button", { name: "Save changes" }).click();
 
@@ -325,7 +332,7 @@ describe("OidcProviderDialog", () => {
     it("does not save without the Primary App ID", async () => {
       await render(OidcProviderDialog, default_props({ open: true, editingProvider: apple() }));
 
-      await opened();
+      await overlayFocused();
       await page.getByLabelText("Primary App ID").fill("");
       await expect.element(page.getByLabelText("Primary App ID")).toHaveValue("");
       await expect.element(page.getByRole("button", { name: "Save changes" })).toBeDisabled();

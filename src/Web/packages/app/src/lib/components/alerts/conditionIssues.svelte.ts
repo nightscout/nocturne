@@ -31,7 +31,7 @@ const PART_SENTENCES: Record<string, { lead: string; oldFormat: IssueText; fix: 
     lead: "The auto-resolve conditions of this rule cannot run as set.",
     oldFormat: {
       wrong: "The auto-resolve conditions of this rule were saved in an old format.",
-      fix: "Check them and save the rule again.",
+      fix: "Set them again and save the rule.",
     },
     fix: "Edit the auto-resolve conditions and save the rule.",
   },
@@ -39,9 +39,20 @@ const PART_SENTENCES: Record<string, { lead: string; oldFormat: IssueText; fix: 
     lead: "The smart snooze conditions of this rule cannot run as set.",
     oldFormat: {
       wrong: "The smart snooze conditions of this rule were saved in an old format.",
-      fix: "Check them and save the rule again.",
+      fix: "Set them again and save the rule.",
     },
     fix: "Edit the smart snooze conditions and save the rule.",
+  },
+};
+
+/**
+ * Sentences for an issue in one of the `PART_SENTENCES` trees where the sentence for the rule's own
+ * conditions says that the rule cannot alert, which is not so for these.
+ */
+const PART_ISSUE_MESSAGES: Record<string, Sentence> = {
+  "not_found:alert_id": {
+    wrong: "An alert-state condition uses a rule that does not exist.",
+    fix: "Choose another rule, or remove the condition.",
   },
 };
 
@@ -122,12 +133,16 @@ const ISSUE_MESSAGES: Record<string, string | IssueText> = {
   "invalid_field:minutes": "A time in a condition must be a whole number of minutes, 0 or more.",
   unsupported_schema: {
     wrong: "This rule's conditions were saved in an old format.",
-    fix: "Check the conditions and save the rule again.",
+    fix: "Set the conditions again and save the rule.",
   },
   "field_missing:child": "A NOT or “for at least” wrapper has nothing inside it.",
   field_missing: {
     wrong: "A condition is missing a setting it needs.",
     fix: "Fill it in and save again.",
+  },
+  "not_found:alert_id": {
+    wrong: "An alert-state condition uses a rule that does not exist, so this rule cannot alert.",
+    fix: "Choose another rule, or remove the condition.",
   },
   "field_missing:alert_id": "An alert-state condition needs a rule chosen.",
   "field_missing:tracker_definition_id": "A tracker condition needs a tracker chosen.",
@@ -297,7 +312,11 @@ function distinct(sentences: string[]): string[] {
 function sentenceFor(issue: RustValidationIssue, options: Options): IssueText | undefined {
   if (issue.scope === "renotify")
     return renotifySentence(issue, options) ?? { wrong: RENOTIFY_MALFORMED };
-  return lookup(ISSUE_MESSAGES, issue, options);
+  const inPart =
+    issue.scope !== undefined && Object.hasOwn(PART_SENTENCES, issue.scope)
+      ? lookup(PART_ISSUE_MESSAGES, issue, options)
+      : undefined;
+  return inPart ?? lookup(ISSUE_MESSAGES, issue, options);
 }
 
 function renotifySentence(issue: RustValidationIssue, options: Options): IssueText | undefined {

@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Services.Alerts;
+using Nocturne.Core.Alerts.Native;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Xunit;
@@ -121,6 +122,27 @@ public class RuleReferenceResolverTests
     }
 
     [NativeFact]
+    public void Missing_targets_are_the_leaves_that_name_no_rule_of_the_tenant()
+    {
+        var (self, present, gone) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        string Leaf(Guid id) => $$"""{ "type": "alert_state", "alert_state": { "alert_id": "{{id}}", "state": "firing" } }""";
+        var body = $$"""{ "schema_version": 2, "operator": "or", "conditions": [{{Leaf(self)}}, {{Leaf(present)}}, {{Leaf(gone)}}] }""";
+
+        var missing = RuleReferenceResolver.MissingTargets(self, AlertConditionType.Composite, body, new HashSet<Guid> { present });
+
+        var issue = missing.Should().ContainSingle().Subject;
+        (issue.Scope, issue.Reason, issue.Field).Should().Be(("condition", "not_found", "alert_id"));
+        issue.Path.Should().Contain("[2]");
+    }
+
+    [NativeFact]
+    public void A_body_the_engine_cannot_read_has_no_missing_targets()
+    {
+        RuleReferenceResolver.MissingTargets(null, AlertConditionType.Composite, "{ broken json", new HashSet<Guid>())
+            .Should().BeEmpty();
+    }
+
+    [NativeFact]
     public void Order_preserved()
     {
         var a = MakeRule(Guid.NewGuid(), AlertConditionType.Threshold, """{"schema_version":2,"operator":">","value":180}""");
@@ -179,4 +201,25 @@ public class RuleReferenceResolverTests
             SortOrder: 0,
             AutoResolveEnabled: false,
             AutoResolveParams: null);
+
+    [NativeFact]
+    public void Each_auto_resolve_and_smart_snooze_leaf_that_names_a_deleted_rule_is_an_issue_of_its_tree()
+    {
+        var (deleted, stored) = (Guid.NewGuid(), Guid.NewGuid());
+
+        RuleReferenceResolver.MissingAuxiliaryTargets(AlertStateTrees.NotFiring(deleted), AlertStateTrees.Snoozing(deleted), id => id == deleted)
+            .Should().Equal(
+                new RustValidationIssue("auto_resolve", "auto_resolve[0].alert_state", "not_found", "alert_id"),
+                new RustValidationIssue("snooze", "snooze[0].not[0].alert_state", "not_found", "alert_id"));
+        RuleReferenceResolver.MissingAuxiliaryTargets(AlertStateTrees.NotFiring(stored), AlertStateTrees.Snoozing(stored), id => id == deleted)
+            .Should().BeEmpty();
+    }
+
+    [NativeFact]
+    public void Snooze_conditions_and_auto_resolve_trees_the_rule_does_not_use_name_nothing()
+    {
+        RuleReferenceResolver.AuxiliaryTargets(null, AlertStateTrees.Snoozing(Guid.NewGuid(), smart: false)).Should().BeEmpty();
+        RuleReferenceResolver.AuxiliaryTargets(null, null).Should().BeEmpty();
+        RuleReferenceResolver.AuxiliaryTargets("{ not json", "{ not json").Should().BeEmpty();
+    }
 }

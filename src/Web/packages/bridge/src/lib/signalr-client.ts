@@ -6,7 +6,7 @@ import {
 import { createHash } from "crypto";
 import logger from "./logger.js";
 import MessageTranslator from "./message-translator.js";
-import { AlarmLevel, EngineAlarmEvents } from "../constants.js";
+import { AlarmLevel, HubEvent } from "../constants.js";
 import { fieldsOf, type Payload } from "./payload.js";
 import type { AlarmEvent } from "../types.js";
 import type { AlarmAckSubscriber } from "./socketio-server.js";
@@ -222,22 +222,22 @@ class SignalRClient {
       this.messageHandler.handleRelayState(await this.subscribeToStorageCollections());
     });
 
-    this.dataConnection.on("dataUpdate", (data: unknown) => {
+    this.dataConnection.on(HubEvent.DataUpdate, (data: unknown) => {
       logger.debug("Received dataUpdate from SignalR:", data);
       this.messageHandler.handleDataUpdate(data);
     });
 
-    this.dataConnection.on("create", (data: unknown) => {
+    this.dataConnection.on(HubEvent.Create, (data: unknown) => {
       logger.debug("Received create from SignalR:", data);
       this.messageHandler.handleStorageCreate(data);
     });
 
-    this.dataConnection.on("update", (data: unknown) => {
+    this.dataConnection.on(HubEvent.Update, (data: unknown) => {
       logger.debug("Received update from SignalR:", data);
       this.messageHandler.handleStorageUpdate(data);
     });
 
-    this.dataConnection.on("delete", (data: unknown) => {
+    this.dataConnection.on(HubEvent.Delete, (data: unknown) => {
       logger.debug("Received delete from SignalR:", data);
       this.messageHandler.handleStorageDelete(data);
     });
@@ -245,7 +245,7 @@ class SignalRClient {
     // Handle in-app notification events. The relayed copy names the recipient as a second
     // argument because the payload itself has no user id.
     this.dataConnection.on(
-      "notificationCreated",
+      HubEvent.NotificationCreated,
       (data: unknown, subjectId?: string) => {
         logger.debug("Received notificationCreated from SignalR:", data);
         this.messageHandler.handleNotificationCreated(data, subjectId);
@@ -253,7 +253,7 @@ class SignalRClient {
     );
 
     this.dataConnection.on(
-      "notificationArchived",
+      HubEvent.NotificationArchived,
       (data: unknown, subjectId?: string) => {
         logger.debug("Received notificationArchived from SignalR:", data);
         this.messageHandler.handleNotificationArchived(data, subjectId);
@@ -261,19 +261,19 @@ class SignalRClient {
     );
 
     this.dataConnection.on(
-      "notificationUpdated",
+      HubEvent.NotificationUpdated,
       (data: unknown, subjectId?: string) => {
         logger.debug("Received notificationUpdated from SignalR:", data);
         this.messageHandler.handleNotificationUpdated(data, subjectId);
       },
     );
 
-    this.dataConnection.on("trackerUpdate", (data: unknown) => {
+    this.dataConnection.on(HubEvent.TrackerUpdate, (data: unknown) => {
       logger.debug("Received trackerUpdate from SignalR:", data);
       this.messageHandler.handleTrackerUpdate(data);
     });
 
-    this.dataConnection.on("trackerDefinitionUpdate", (data: unknown) => {
+    this.dataConnection.on(HubEvent.TrackerDefinitionUpdate, (data: unknown) => {
       logger.debug("Received trackerDefinitionUpdate from SignalR:", data);
       this.messageHandler.handleTrackerDefinitionUpdate(data);
     });
@@ -298,40 +298,48 @@ class SignalRClient {
       await this.subscribeToAlarmHub();
     });
 
-    this.alarmConnection.on("announcement", (message: unknown) => {
+    this.alarmConnection.on(HubEvent.Announcement, (message: unknown) => {
       logger.debug("Received announcement from SignalR:", message);
       this.messageHandler.handleAnnouncement(message);
     });
 
-    this.alarmConnection.on("notification", (notification: unknown) => {
+    this.alarmConnection.on(HubEvent.TreatmentAnnouncement, (announcement: unknown) => {
+      this.messageHandler.handleTreatmentAnnouncement(announcement);
+    });
+
+    this.alarmConnection.on(HubEvent.Notification, (notification: unknown) => {
       logger.debug("Received notification from SignalR:", notification);
       this.messageHandler.handleNotification(notification);
     });
 
-    this.alarmConnection.on("alarm", (alarm: unknown) => {
+    this.alarmConnection.on(HubEvent.Alarm, (alarm: unknown) => {
       logger.debug("Received alarm from SignalR:", alarm);
       this.messageHandler.handleAlarm("alarm", alarm);
     });
 
-    this.alarmConnection.on("urgent_alarm", (alarm: unknown) => {
+    this.alarmConnection.on(HubEvent.UrgentAlarm, (alarm: unknown) => {
       logger.debug("Received urgent_alarm from SignalR:", alarm);
       this.messageHandler.handleAlarm("urgent_alarm", alarm);
     });
 
-    this.alarmConnection.on("clear_alarm", (clear: unknown) => {
+    this.alarmConnection.on(HubEvent.ClearAlarm, (clear: unknown) => {
       logger.debug("Received clear_alarm from SignalR:", clear);
       this.messageHandler.handleClearAlarm(clear);
     });
 
-    this.alarmConnection.on(EngineAlarmEvents.Alarm, (alarm: unknown) => {
+    this.alarmConnection.on(HubEvent.OverlayClearAlarm, (clear: unknown) => {
+      this.messageHandler.handleOverlayClearAlarm(clear);
+    });
+
+    this.alarmConnection.on(HubEvent.EngineAlarm, (alarm: unknown) => {
       this.messageHandler.handleEngineAlarm("alarm", alarm);
     });
 
-    this.alarmConnection.on(EngineAlarmEvents.UrgentAlarm, (alarm: unknown) => {
+    this.alarmConnection.on(HubEvent.EngineUrgentAlarm, (alarm: unknown) => {
       this.messageHandler.handleEngineAlarm("urgent_alarm", alarm);
     });
 
-    this.alarmConnection.on(EngineAlarmEvents.ClearAlarm, (clear: unknown) => {
+    this.alarmConnection.on(HubEvent.EngineClearAlarm, (clear: unknown) => {
       this.messageHandler.handleEngineClearAlarm(clear);
     });
   }
@@ -354,12 +362,12 @@ class SignalRClient {
       await this.subscribeToConfigHub();
     });
 
-    this.configConnection.on("syncProgress", (data: unknown) => {
+    this.configConnection.on(HubEvent.SyncProgress, (data: unknown) => {
       logger.debug("Received syncProgress from SignalR:", data);
       this.messageHandler.handleSyncProgress(data);
     });
 
-    this.configConnection.on("configChanged", (data: unknown) => {
+    this.configConnection.on(HubEvent.ConfigChanged, (data: unknown) => {
       logger.debug("Received configChanged from SignalR:", data);
       this.messageHandler.handleConfigChanged(data);
     });

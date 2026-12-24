@@ -38,7 +38,7 @@
   import { FormError, describeSubmitError, useSubmission } from "#lib/forms/index.js";
   import { EmptyState } from "#lib/components/shared/index.js";
   import DeviceNameCombobox from "./DeviceNameCombobox.svelte";
-  import { trackerNote } from "./device-catalog";
+  import { trackerNote } from "./device-catalog.svelte.js";
   import UsageDateFields from "./UsageDateFields.svelte";
   import { endsBeforeStart } from "./usage-dates";
   import { plural } from "#lib/utils/plural.js";

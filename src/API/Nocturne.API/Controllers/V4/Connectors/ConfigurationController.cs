@@ -234,7 +234,8 @@ public class ConfigurationController : ControllerBase
     /// configuration leaves out keeps its stored value (<see cref="ConnectorAddresses"/>), and the
     /// saved configuration is returned with each address in its shown form. An address with anything
     /// after its origin is refused while secret encryption is not configured
-    /// (<see cref="IConnectorConfigurationService.SaveConfigurationAsync"/>). A save that would keep
+    /// (<see cref="IConnectorConfigurationService.SaveConfigurationAsync"/>). A required field may be left
+    /// out when <see cref="GetEffectiveConfiguration"/> gives it a value and none is stored. A save that would keep
     /// an unreadable address without ciphertext, or a required address that does not decrypt, is
     /// refused. An optional address that does not decrypt keeps its ciphertext when omitted, so it
     /// reads again if the earlier key returns; a blank clears it.
@@ -312,9 +313,8 @@ public class ConfigurationController : ControllerBase
                 return RequireInteractiveSessionAttribute.SignInRequired(HttpContext);
             return this.ProblemWithCode(
                 DelegatedChangeRefusedCode,
-                $"Only a member who can change this site's settings, at their own sign-in, can change {string.Join(", ", refused)}. " +
-                "To use another address, delete the connector and set it up again: it then holds no " +
-                "secret until one is saved.",
+                $"Only a member who can change this site's settings, at their own sign-in, can change {string.Join(", ", refused)}." +
+                (refused.Any(addresses.Contains) ? WhyTheAddressIsLocked(connectorName, configuration) : ""),
                 StatusCodes.Status403Forbidden);
         }
 
@@ -338,6 +338,20 @@ public class ConfigurationController : ControllerBase
         result.Configuration = addresses.Shown(result.Configuration);
         result.LockedKeys = lockedKeys;
         return Ok(result);
+    }
+
+    /// <summary>
+    /// What a guarded caller whose address was refused can do instead, or that the server's settings lock
+    /// it. Setting the connector up again helps only when the same save is allowed with nothing stored.
+    /// </summary>
+    private string WhyTheAddressIsLocked(string connectorName, JsonDocument configuration)
+    {
+        if (_guard.IsGuardedByTheInstance(connectorName))
+            return " The settings of this server already hold a secret or send records for this connector.";
+
+        return _guard.GetGuardedRefusals(connectorName, configuration, stored: null).Count == 0
+            ? " To use another address, delete the connector and set it up again: it then holds no secret until one is saved."
+            : "";
     }
 
     /// <summary>
@@ -424,8 +438,8 @@ public class ConfigurationController : ControllerBase
 
     /// <summary>
     /// Validates the configuration against the connector's schema, as each refused field and why.
-    /// <paramref name="stored"/> yields the stored configuration a number kept as stored is judged
-    /// against, and is awaited only when a number needs it.
+    /// <paramref name="stored"/> yields the stored configuration that a number kept as stored and a required field
+    /// left out are judged against, and is awaited only when one of them needs it.
     /// </summary>
     private async Task<List<(string Field, string Message)>> ValidateConfigurationAsync(
         string connectorName,
@@ -470,12 +484,16 @@ public class ConfigurationController : ControllerBase
 
         var required = ConnectorAddresses.RequiredIn(schemaRoot);
 
-        foreach (var fieldName in required)
+        var leftOut = required
+            .Where(fieldName => !secretFields.Contains(fieldName) && !configRoot.TryGetProperty(fieldName, out _))
+            .ToList();
+        if (leftOut.Count > 0)
         {
-            if (!secretFields.Contains(fieldName) && !configRoot.TryGetProperty(fieldName, out _))
-            {
-                errors.Add((fieldName, $"Required field '{fieldName}' is missing"));
-            }
+            var effective = await _configService.GetEffectiveConfigurationAsync(connectorName, ct);
+            var kept = await stored.Value;
+            errors.AddRange(leftOut
+                .Where(fieldName => !GivesValue(effective, fieldName) || HoldsValue(kept, fieldName))
+                .Select(fieldName => (fieldName, $"Required field '{fieldName}' is missing")));
         }
 
         foreach (var configProp in configRoot.EnumerateObject())
@@ -553,6 +571,24 @@ public class ConfigurationController : ControllerBase
 
         return errors.Distinct().ToList();
     }
+
+    /// <summary>
+    /// Whether <paramref name="stored"/> holds a value of its own for <paramref name="fieldName"/>. A save that
+    /// leaves it out would replace it with the server's: the connector would sign in to another account.
+    /// </summary>
+    private static bool HoldsValue(JsonDocument? stored, string fieldName) =>
+        stored is { RootElement.ValueKind: JsonValueKind.Object }
+        && stored.RootElement.TryGetProperty(fieldName, out var value)
+        && value.ValueKind != JsonValueKind.Null
+        && !(value.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(value.GetString()));
+
+    /// <summary>
+    /// Whether <paramref name="effective"/>, a connector's effective configuration, holds a value for
+    /// <paramref name="fieldName"/>, which a sync uses when none is stored.
+    /// </summary>
+    private static bool GivesValue(Dictionary<string, object?>? effective, string fieldName) =>
+        effective?.GetValueOrDefault(fieldName) is { } value
+        && !(value is string text && string.IsNullOrWhiteSpace(text));
 
     /// <summary>
     /// An <c>http</c>/<c>https</c> URL carrying no <c>user:password@</c> component. A value with no
@@ -727,19 +763,11 @@ public class ConfigurationController : ControllerBase
                 return ValidationRefusal(validationErrors);
         }
 
-        try
-        {
-            var result = await verifier.VerifyAsync(
-                request.Configuration,
-                request.Secrets ?? new Dictionary<string, string>(),
-                request.StoredSecrets ?? [],
-                ct);
-            return Ok(result);
-        }
-        catch (InvalidVerificationRequestException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
+        return Ok(await verifier.VerifyAsync(
+            request.Configuration,
+            request.Secrets ?? new Dictionary<string, string>(),
+            request.StoredSecrets ?? [],
+            ct));
     }
 
     /// <summary>

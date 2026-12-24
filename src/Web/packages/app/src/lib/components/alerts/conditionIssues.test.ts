@@ -160,16 +160,16 @@ describe("conditionIssuesMessage", () => {
     );
   });
 
-  it("tells the person to save again a condition stored in an old format", () => {
+  it("tells the person to set again a condition stored in an old format", () => {
     expect(
       conditionIssuesMessage(rejected(400, [issue("unsupported_schema", "schema_version")]))
     ).toBe(
-      "This rule's conditions were saved in an old format. Check the conditions and save the rule again."
+      "This rule's conditions were saved in an old format. Set the conditions again and save the rule."
     );
     expect(
       storedConditionIssuesMessage([issue("unsupported_schema", "schema_version")], true)
     ).toBe(
-      "This rule's conditions were saved in an old format. Check the conditions and save the rule again."
+      "This rule's conditions were saved in an old format. Set the conditions again and save the rule."
     );
   });
 
@@ -345,6 +345,27 @@ describe("repeat issues", () => {
   });
 });
 
+describe("storedConditionIssuesMessage for a deleted rule", () => {
+  it("says which part of the rule uses a rule that does not exist", () => {
+    const gone = { ...issue("not_found", "alert_id"), scope: "auto_resolve" };
+    expect(storedConditionIssuesMessage([gone], false)).toBe(
+      "The auto-resolve conditions of this rule cannot run as set. An alert-state condition uses a rule that does not exist."
+    );
+    expect(storedConditionIssuesMessage([gone], true)).toContain(
+      "Choose another rule, or remove the condition."
+    );
+  });
+
+  it("does not say that a rule cannot alert when a save is refused for its auto-resolve or snooze", () => {
+    for (const scope of ["auto_resolve", "snooze"]) {
+      const gone = { ...issue("not_found", "alert_id"), scope };
+      expect(conditionIssuesMessage(rejected(400, [gone]))).toBe(
+        "An alert-state condition uses a rule that does not exist. Choose another rule, or remove the condition."
+      );
+    }
+  });
+});
+
 describe("conditionIssueSentence", () => {
   it("gives the sentence for a reason and field", () => {
     expect(conditionIssueSentence("margin_under_sustained", "clear_margin", true)).toBe(
@@ -354,6 +375,16 @@ describe("conditionIssueSentence", () => {
 });
 
 describe("storedConditionIssuesMessage", () => {
+  it("says that a rule reads a rule that is gone, and what to do only to who can change it", () => {
+    const gone = [issue("not_found", "alert_id")];
+    expect(storedConditionIssuesMessage(gone, false)).toBe(
+      "An alert-state condition uses a rule that does not exist, so this rule cannot alert."
+    );
+    expect(storedConditionIssuesMessage(gone, true)).toContain(
+      "Choose another rule, or remove the condition."
+    );
+  });
+
   it("says nothing about a stored rule with no issues", () => {
     expect(storedConditionIssuesMessage(undefined, true)).toBeNull();
     expect(storedConditionIssuesMessage([], true)).toBeNull();
@@ -381,7 +412,7 @@ describe("storedConditionIssuesMessage", () => {
         true
       )
     ).toBe(
-      "The auto-resolve conditions of this rule were saved in an old format. Check them and save the rule again."
+      "The auto-resolve conditions of this rule were saved in an old format. Set them again and save the rule."
     );
     expect(
       storedConditionIssuesMessage(
@@ -396,7 +427,7 @@ describe("storedConditionIssuesMessage", () => {
         true
       )
     ).toBe(
-      "The smart snooze conditions of this rule were saved in an old format. Check them and save the rule again."
+      "The smart snooze conditions of this rule were saved in an old format. Set them again and save the rule."
     );
   });
 

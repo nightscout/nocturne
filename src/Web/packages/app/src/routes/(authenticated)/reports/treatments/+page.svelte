@@ -11,15 +11,23 @@
   } from "#lib/components/treatments/index.js";
   import {
     mergeEntryRecords,
-    countEntryRecords,
-    filterEntryRecords,
-    isEntryCategoryFilter,
+    mergeLogRecords,
+    countLogRecords,
+    filterLogRecords,
+    isEntryRecord,
+    isLogCategoryFilter,
+    recordMills,
     TREATMENT_LOG_CATEGORY,
     type EntryCategoryId,
     type EntryRecord,
+    type LogCategoryFilter,
+    type LogRecord,
     ENTRY_CATEGORIES,
   } from "#lib/constants/entry-categories.js";
-  import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
+  import {
+    categoriesNamed,
+    entryCategoryName,
+  } from "#lib/constants/entry-category-labels.svelte.js";
 
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -60,6 +68,7 @@
   } from "./data.remote";
   import { toCreateEntryInput, toUpdateEntryInput } from "./entry-request";
   import { plural } from "#lib/utils/plural.js";
+  import { spanDetails, spanName } from "#lib/utils/entry-summary.svelte.js";
   import { getStats as getTreatmentLogStats } from "#lib/api/generated/treatmentLogs.generated.remote.js";
 
   // Get shared date params from context (set by reports layout)
@@ -71,7 +80,7 @@
     dateParams: reportsParams,
   });
 
-  const allRows = $derived(
+  const entryRows = $derived(
     mergeEntryRecords({
       boluses: reportsResource.current?.boluses,
       carbIntakes: reportsResource.current?.carbIntakes,
@@ -81,16 +90,22 @@
       basalInjections: reportsResource.current?.basalInjections,
     })
   );
+  const allRows = $derived(
+    mergeLogRecords(entryRows, {
+      overrides: reportsResource.current?.overrides,
+      temporaryTargets: reportsResource.current?.temporaryTargets,
+    })
+  );
   const dateInfo = $derived(reportsResource.date);
 
-  const counts = $derived(countEntryRecords(allRows));
+  const counts = $derived(countLogRecords(allRows));
 
   // State
   const initialCategory = page.url.searchParams.get("category");
   const initialSearch = page.url.searchParams.get("search");
 
-  let activeCategory = $state<EntryCategoryId | "all">(
-    isEntryCategoryFilter(initialCategory) ? initialCategory : "all"
+  let activeCategory = $state<LogCategoryFilter>(
+    isLogCategoryFilter(initialCategory) ? initialCategory : "all"
   );
   let searchQuery = $state(initialSearch || "");
   const debouncedSearch = new Debounced(() => searchQuery.trim(), 300);
@@ -108,6 +123,9 @@
         dayCount: range.dayCount,
         category: TREATMENT_LOG_CATEGORY[activeCategory],
         search: debouncedSearch.current || undefined,
+        kindsNamed: categoriesNamed(debouncedSearch.current).map(
+          (id) => TREATMENT_LOG_CATEGORY[id]
+        ),
       });
     },
     { errorTitle: "Error loading treatments" }
@@ -121,9 +139,9 @@
   // Modal states
   let showDeleteConfirm = $state(false);
   let showBulkDeleteConfirm = $state(false);
-  let rowToDelete = $state<EntryRecord | null>(null);
+  let rowToDelete = $state<LogRecord | null>(null);
   const deleteForm = $derived(deleteEntryForm.for(rowToDelete?.data.id || ""));
-  let rowsToDelete = $state<EntryRecord[]>([]);
+  let rowsToDelete = $state<LogRecord[]>([]);
 
   // Edit dialog states
   let editDialogOpen = $state(false);
@@ -151,7 +169,7 @@
     const sep = token.indexOf(":");
     const kind = sep === -1 ? token : token.slice(0, sep);
     const id = sep === -1 ? "" : token.slice(sep + 1);
-    const found = allRows.find((r) => r.kind === kind && r.data.id === id);
+    const found = entryRows.find((r) => r.kind === kind && r.data.id === id);
     restoredFromUrl = true;
     if (found) {
       editRecord = found;
@@ -167,7 +185,7 @@
 
   const editCorrelatedRecords = $derived.by(() => {
     if (!editRecord?.data.correlationId) return [];
-    return allRows.filter(
+    return entryRows.filter(
       (r) =>
         r.data.correlationId === editRecord!.data.correlationId && r.data.id !== editRecord!.data.id
     );
@@ -177,7 +195,11 @@
   let isLoading = $state(false);
 
   const filteredRows = $derived(
-    filterEntryRecords(allRows, { category: activeCategory, search: searchQuery })
+    filterLogRecords(allRows, {
+      category: activeCategory,
+      search: searchQuery,
+      named: categoriesNamed(searchQuery),
+    })
   );
 
   // Handlers
@@ -192,7 +214,7 @@
     replaceState(url, page.state);
   }
 
-  function setCategory(category: EntryCategoryId | "all") {
+  function setCategory(category: LogCategoryFilter) {
     activeCategory = category;
     setFilterParam("category", category === "all" ? "" : category);
   }
@@ -212,12 +234,12 @@
   const failedText = (count: number) =>
     plural(count, ["# entry was not deleted.", "# entries were not deleted."]);
 
-  function confirmDelete(row: EntryRecord) {
+  function confirmDelete(row: LogRecord) {
     rowToDelete = row;
     showDeleteConfirm = true;
   }
 
-  function confirmBulkDelete(rows: EntryRecord[]) {
+  function confirmBulkDelete(rows: LogRecord[]) {
     rowsToDelete = rows;
     showBulkDeleteConfirm = true;
   }
@@ -299,12 +321,13 @@
 
   let hasActiveFilters = $derived(searchQuery.trim() !== "" || activeCategory !== "all");
 
-  function formatRowTime(record: EntryRecord): string {
-    if (!record.data.mills) return "Unknown";
-    return formatDateTimeCompact(new Date(record.data.mills).toISOString());
+  function formatRowTime(record: LogRecord): string {
+    const mills = recordMills(record);
+    if (!mills) return "Unknown";
+    return formatDateTimeCompact(new Date(mills).toISOString());
   }
 
-  function getDeleteDescription(record: EntryRecord): string {
+  function getDeleteDescription(record: LogRecord): string {
     switch (record.kind) {
       case "bolus":
         return record.data.insulin ? `${formatInsulinDisplay(record.data.insulin)}U` : "Bolus";
@@ -322,9 +345,22 @@
         return record.data.eventType ?? "Device event";
       case "basalInjection":
         return record.data.units ? `${record.data.units}U basal` : "Long-acting injection";
+      case "override":
+      case "temporaryTarget":
+        return `${spanName(record.data)} · ${spanDetails(record.data)}`;
     }
   }
 </script>
+
+{#snippet keepsRunningNote(records: LogRecord[])}
+  {#if records.some((record) => !isEntryRecord(record))}
+    <p class="mt-3 text-sm text-muted-foreground">
+      This does not stop an override or a temporary target in the app that started it. To stop it,
+      use that app. If this record replaced an earlier one, that one can become active again until
+      its own end.
+    </p>
+  {/if}
+{/snippet}
 
 {#if reportsResource.current}
   <div class="@container space-y-6">
@@ -337,8 +373,8 @@
         <span>{formatNumber(allRows.length)} records</span>
       </div>
       <p class="mx-auto max-w-2xl text-center text-muted-foreground">
-        Review and manage your insulin doses, carb entries, BG checks, notes, and device events. Use
-        filters to find specific records.
+        Review and manage your insulin doses, carb entries, BG checks, notes, device events,
+        overrides, and temporary targets. Use filters to find specific records.
       </p>
     </div>
     {#if hasActiveFilters}
@@ -492,6 +528,7 @@
               </div>
             </Alert.Description>
           </Alert.Root>
+          {@render keepsRunningNote([rowToDelete])}
         </Card.Content>
 
         <Card.Footer class="flex gap-3">
@@ -511,7 +548,10 @@
             {...deleteForm.enhance(async ({ submit }) => {
               isLoading = true;
               try {
-                await submit();
+                if (!(await submit())) {
+                  toast.error(deleteForm.fields.allIssues()?.[0]?.message ?? "Failed to delete");
+                  return;
+                }
                 toast.success("Deleted successfully");
                 showDeleteConfirm = false;
                 rowToDelete = null;
@@ -586,6 +626,7 @@
               </div>
             </Alert.Description>
           </Alert.Root>
+          {@render keepsRunningNote(rowsToDelete)}
         </Card.Content>
 
         <Card.Footer class="flex gap-3">

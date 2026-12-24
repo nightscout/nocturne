@@ -222,6 +222,10 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         return DelegatedConfigurationGuard.LockedKeys(baseline, stored.Response.Configuration, stored.HoldsStoredSecret);
     }
 
+    /// <inheritdoc />
+    public bool IsGuardedByTheInstance(string connectorName) =>
+        GuardBaseline(connectorName) is { } baseline && DelegatedConfigurationGuard.Carries(baseline);
+
     /// <summary>
     /// What <see cref="DelegatedConfigurationGuard"/> judges a save against, or null for an unknown
     /// connector. The document is bound over the instance's own settings (<c>CONNECT_{NAME}_*</c>),
@@ -562,12 +566,6 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         return readers;
     }
 
-    /// <inheritdoc />
-    public async Task<ConnectorWriteBackSettings?> GetWriteBackSettingsAsync(string connectorName, CancellationToken ct = default) =>
-        await StoredConfigurationAsync(connectorName, ct) is { } config
-            ? new ConnectorWriteBackSettings(config.Enabled, DelegatedConfigurationGuard.IsSendingRecords(config))
-            : null;
-
     /// <summary>
     /// The tenant's stored configuration bound over the instance's settings as a run binds it, with no
     /// secret or address read; null when the tenant stores none or the connector is unknown. A stored
@@ -608,7 +606,8 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             return null;
 
         var bindingName = configType.GetCustomAttribute<ConnectorRegistrationAttribute>()?.ConnectorName ?? connectorName;
-        _configuration.BindConnectorConfiguration(baseline, bindingName);
+        // The settings it cannot read were logged when the connector was installed at startup.
+        _ = _configuration.BindConnectorConfiguration(baseline, bindingName);
         return baseline;
     }
 

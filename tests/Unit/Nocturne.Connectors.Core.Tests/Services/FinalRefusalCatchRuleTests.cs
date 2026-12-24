@@ -36,7 +36,7 @@ public partial class FinalRefusalCatchRuleTests
             + "GetValidTokenAsync rethrows it in the mode that leaves the refusal to its caller"),
         new("CareLinkConnectorService.cs", 2,
             "the catches around the tenant time zone read and the timeline seed send no vendor request"),
-        new("GlookoConnectorService.cs", 12,
+        new("GlookoConnectorService.cs", 13,
             "every vendor request is sent by FetchFromGlookoEndpoint, which records a final refusal before it "
             + "throws; the rest of these catches send no vendor request"),
         new("GoogleHealthSessionStore.cs", 1,
@@ -45,10 +45,14 @@ public partial class FinalRefusalCatchRuleTests
             "two hold only lookups sent through ExecuteWithRetryAsync, which records a final refusal and returns null; "
             + "CrawlHoldingBackAsync publishes what the crawl held back to the store and rethrows the exception as it came, "
             + "and logs a failure of that publish in place of letting it replace the crawl's"),
+        new("NightscoutConnectorService.ManyMoved.cs", 1,
+            "the try holds only finds sent through ExecuteWithRetryAsync, which records a final refusal and returns null"),
         new("NightscoutConnectorService.HeldRecords.cs", 2,
             "each try holds only reads sent through ExecuteWithRetryAsync, which records a final refusal and returns null"),
         new("NightscoutConnectorService.OpenSpans.cs", 2,
             "each try holds only reads sent through ExecuteWithRetryAsync, which records a final refusal and returns null"),
+        new("NightscoutConnectorService.ClosedSpans.cs", 1,
+            "the try holds only reads sent through ExecuteWithRetryAsync, which records a final refusal and returns null"),
         new("NightscoutWriteBackSink.cs", 1,
             "a write-back is not a run: the refusal is logged with its message and counts against the breaker"),
         new("NocturneRemoteConnectorService.cs", 1,

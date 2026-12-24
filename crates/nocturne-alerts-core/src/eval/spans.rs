@@ -22,9 +22,11 @@ use crate::unknown::UnknownReason;
 /// acknowledged whatever the state. `for_minutes` holds from the
 /// acknowledgement for `acknowledged`, from the end of the last one, if a
 /// long gap ended one, for `unacknowledged`, and from the trigger otherwise.
+/// No snapshot is false, the other alert not firing, unless the host could not
+/// read the alerts.
 pub(super) fn alert_state(p: &AlertStatePayload, ctx: &SensorContext) -> ClockLeaf {
     let Some(snapshot) = ctx.active_alerts.get(&p.alert_id) else {
-        return ClockLeaf::Fixed(Truth::False);
+        return absent_unless_unread(ctx.active_alerts_unknown, ContextFact::ActiveAlerts);
     };
     let firing = snapshot.state.eq_ignore_ascii_case("firing");
     let anchor = match p.state {
@@ -43,6 +45,16 @@ pub(super) fn alert_state(p: &AlertStatePayload, ctx: &SensorContext) -> ClockLe
         (Some(at), Some(m)) => {
             ClockLeaf::Measured(Elapsed::held_for(at, m, ClockAnchor::ActiveAlerts))
         }
+    }
+}
+
+/// The answer of a missing entry that says "none": false, or unknown by `fact`
+/// when the host could not read it.
+pub(super) fn absent_unless_unread(unread: bool, fact: ContextFact) -> ClockLeaf {
+    if unread {
+        ClockLeaf::Unknown(fact, UnknownReason::Absent)
+    } else {
+        ClockLeaf::Fixed(Truth::False)
     }
 }
 
@@ -130,7 +142,8 @@ pub(super) fn pump_state(p: &PumpStatePayload, ctx: &SensorContext) -> ClockLeaf
 /// Generic state-span leaf. The lookup key is the exact `(category, state)`
 /// pair; a null state means "any state of this category". A span of a
 /// category the crate cannot name is not in the map, and cannot be the
-/// category the leaf names. A key the host could not read is unknown.
+/// category the leaf names. A key the host could not read, or whose span
+/// is past its longest run, is unknown.
 pub(super) fn state_span_active(p: &StateSpanPayload, ctx: &SensorContext) -> ClockLeaf {
     let span = ctx.active_state_spans.get(&(p.category, p.state.clone()));
     if span.is_none() && ctx.state_span_unknown(p.category, p.state.as_deref()) {

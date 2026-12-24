@@ -13,6 +13,7 @@ import {
   type WrappedStory,
 } from "@nocturne/api-client";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { overlayFocused } from "#lib/test-utils/overlay-focus.js";
 import type { SlideEntry } from "../engine/story.js";
 import type { CardSize } from "./card-layout.js";
 
@@ -51,7 +52,6 @@ import ShareDialog from "./ShareDialog.svelte";
 
 const story: WrappedStory = {
   year: 2026,
-  final: false,
   unit: WrappedUnit.Mmol,
   hour12: false,
   rangeLowMgdl: 70,
@@ -608,12 +608,13 @@ describe("ShareDialog: the public link", () => {
     const more = dialog().getByRole("button", { name: "More" });
 
     await more.click();
-    await expect.element(page.getByRole("menu")).toBeVisible();
+    await overlayFocused();
     await userEvent.keyboard("{Escape}");
     await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
     await expect.element(dialog()).toBeVisible();
 
     await more.click();
+    await overlayFocused();
     storyKeys = [];
     for (const key of ["{ArrowRight}", "{ArrowLeft}", "{PageDown}", "{PageUp}"])
       await userEvent.keyboard(key);

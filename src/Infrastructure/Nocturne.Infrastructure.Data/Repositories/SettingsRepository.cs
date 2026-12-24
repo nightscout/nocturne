@@ -69,46 +69,6 @@ public class SettingsRepository : ISettingsRepository
     }
 
     /// <summary>
-    /// Get settings with advanced filtering
-    /// </summary>
-    /// <param name="count">The maximum number of settings to return.</param>
-    /// <param name="skip">The number of settings to skip.</param>
-    /// <param name="findQuery">Optional search query string.</param>
-    /// <param name="reverseResults">Whether to reverse the order of results.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>A collection of matching settings.</returns>
-    public async Task<IEnumerable<Settings>> GetSettingsWithAdvancedFilterAsync(
-        int count = 10,
-        int skip = 0,
-        string? findQuery = null,
-        bool reverseResults = false,
-        CancellationToken cancellationToken = default
-    )
-    {
-        await using var db = await _contexts.CreateAsync(cancellationToken);
-        var query = db.Settings.AsNoTracking();
-
-        // Apply find query filter if specified
-        if (!string.IsNullOrEmpty(findQuery))
-        {
-            // Simple text search across key, notes, and value
-            query = query.Where(s =>
-                s.Key.Contains(findQuery)
-                || (s.Notes != null && s.Notes.Contains(findQuery))
-                || (s.Value != null && s.Value.Contains(findQuery))
-            );
-        }
-
-        // Apply ordering
-        query = reverseResults ? query.OrderByDescending(s => s.Key) : query.OrderBy(s => s.Key);
-
-        // Apply pagination
-        var entities = await query.Skip(skip).Take(count).ToListAsync(cancellationToken);
-
-        return entities.Select(SettingsMapper.ToDomainModel);
-    }
-
-    /// <summary>
     /// Get a specific setting by ID
     /// </summary>
     /// <param name="id">The unique identifier (GUID or legacy string ID).</param>
@@ -121,26 +81,6 @@ public class SettingsRepository : ISettingsRepository
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var entity = await FindByIdAsync(db.Settings.AsNoTracking(), id, cancellationToken);
-
-        return entity != null ? SettingsMapper.ToDomainModel(entity) : null;
-    }
-
-    /// <summary>
-    /// Get a specific setting by key
-    /// </summary>
-    /// <param name="key">The setting key.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The setting, or null if not found.</returns>
-    public async Task<Settings?> GetSettingsByKeyAsync(
-        string key,
-        CancellationToken cancellationToken = default
-    )
-    {
-        await using var db = await _contexts.CreateAsync(cancellationToken);
-        var entity = await db.Settings.AsNoTracking().FirstOrDefaultAsync(
-            s => s.Key == key,
-            cancellationToken
-        );
 
         return entity != null ? SettingsMapper.ToDomainModel(entity) : null;
     }

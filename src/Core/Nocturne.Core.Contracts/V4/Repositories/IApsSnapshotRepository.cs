@@ -142,6 +142,16 @@ public interface IApsSnapshotRepository : ILegacyKeyedRepository<ApsSnapshot>
         IReadOnlyCollection<Guid> excluded, CancellationToken ct = default);
 
     /// <summary>
+    /// Up to <paramref name="limit"/> snapshots of <paramref name="device"/> that hold an override object, after the
+    /// first <paramref name="offset"/>: with <paramref name="forward"/> those at <paramref name="from"/> or later,
+    /// earliest first, and without it those before <paramref name="from"/>, latest first. A null device is the
+    /// snapshots with no device.
+    /// </summary>
+    /// <remarks>Reads past the caller's history clamp: a fold decides what it writes from them and answers none.</remarks>
+    Task<IReadOnlyList<SentOverride>> GetSentOverridesAsync(
+        string? device, DateTime from, bool forward, int offset, int limit, CancellationToken ct = default);
+
+    /// <summary>
     /// The mark of the first snapshot after <paramref name="after"/> and before <paramref name="before"/> whose
     /// device a span keeps as <paramref name="spanSource"/> (<see cref="StateSpan.StoredSource"/>), leaving out those
     /// <paramref name="leaving"/> names and <paramref name="excluded"/>, or null when there is none. A null source is

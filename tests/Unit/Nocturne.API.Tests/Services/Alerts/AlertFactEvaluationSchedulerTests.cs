@@ -53,7 +53,8 @@ public sealed class AlertFactEvaluationSchedulerTests : IDisposable
     }
 
     private sealed record Evaluation(
-        Guid TenantId, IReadOnlySet<string> Facts, IReadOnlySet<Guid> Rules, DateTimeOffset At, string? Ambient);
+        Guid TenantId, IReadOnlySet<string> Facts, IReadOnlySet<Guid> Rules, DateTimeOffset At, string? Ambient,
+        bool GlucoseWithoutReading);
 
     private static readonly AsyncLocal<string?> RequestAmbient = new();
 
@@ -69,7 +70,8 @@ public sealed class AlertFactEvaluationSchedulerTests : IDisposable
         /// <summary>Stands for an evaluation pass; <see cref="Hold"/> keeps it inside its delivery.</summary>
         public async Task RunAsync(Guid tenantId, MovedFacts moved, CancellationToken ct)
         {
-            var evaluation = new Evaluation(tenantId, moved.Facts, moved.Rules, Clock!.GetUtcNow(), RequestAmbient.Value);
+            var evaluation = new Evaluation(tenantId, moved.Facts, moved.Rules, Clock!.GetUtcNow(), RequestAmbient.Value,
+                moved.GlucoseWithoutReading);
             lock (Started) Started.Add(evaluation);
             _started.Writer.TryWrite(evaluation);
             try
@@ -125,6 +127,23 @@ public sealed class AlertFactEvaluationSchedulerTests : IDisposable
         evaluation.At.Should().Be(before, "an urgent low waits for no debounce: the fake clock never moved");
         evaluation.Facts.Should().Contain(ContextFactWrites.Glucose);
         evaluation.TenantId.Should().Be(TenantA.TenantId, "the evaluation scope is pinned to the write's tenant");
+    }
+
+    /// <summary>
+    /// An edited target range moves the glucose bucket with no new reading, and the evaluation is told
+    /// so, or its reading watermark would drop the move. The reading after it is a plain one again.
+    /// </summary>
+    [Fact]
+    public async Task AnEditedTargetRangeTellsItsEvaluationThatGlucoseMovedWithoutAReading()
+    {
+        await WriteAsync(TenantA, Change(typeof(TargetRangeSchedule)));
+        var edit = await _evaluator.NextAsync();
+        await WriteAsync(TenantA, Change(typeof(SensorGlucose)));
+        var reading = await _evaluator.NextAsync();
+
+        edit.Facts.Should().Contain(ContextFactWrites.Glucose);
+        edit.GlucoseWithoutReading.Should().BeTrue();
+        reading.GlucoseWithoutReading.Should().BeFalse();
     }
 
     [Fact]

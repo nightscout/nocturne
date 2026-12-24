@@ -141,7 +141,7 @@ public class LibreConnectorService(
         WantsSensorGraph(ResolveActiveTypes(request, config));
 
     protected override IEnumerable<ResumeKey> ResumesFrom(SyncRequest request, LibreLinkUpConnectorConfiguration config) =>
-        WindowResumesFrom(request, ResumeFamily.Glucose);
+        [ResumeFamily.Glucose];
 
     // The sensor arrives with the glucose graph, so a run wanting only device events still fetches it.
     private static bool WantsSensorGraph(HashSet<SyncDataType> activeTypes) =>
@@ -173,7 +173,7 @@ public class LibreConnectorService(
         try
         {
             var sensorGlucose = await FetchSensorGlucoseAsync(
-                config, session, WindowStart(request, ResumeFamily.Glucose), cancellationToken);
+                config, session, GaplessWindowStart(request, ResumeFamily.Glucose), cancellationToken);
 
             if (sensorGlucose == null)
             {
@@ -258,26 +258,21 @@ public class LibreConnectorService(
         var graphResponse = await DeserializeResponseAsync<LibreGraphResponse>(response);
         _currentSensor = graphResponse?.Data?.Connection?.Sensor;
 
-        if (graphResponse?.Data?.GraphData == null || graphResponse.Data.GraphData.Length == 0)
+        var measurements = ConnectorFaults.NonNullRecords(
+            graphResponse?.Data?.GraphData, _logger, ConnectorSource, "LibreLinkUp measurement").ToList();
+
+        if (graphResponse?.Data?.Connection?.GlucoseMeasurement is { } latest)
+        {
+            if (measurements.FirstOrDefault(m => m.FactoryTimestamp == latest.FactoryTimestamp) is not { } existing)
+                measurements.Add(latest);
+            else if (existing.TrendArrow == 0)
+                existing.TrendArrow = latest.TrendArrow;
+        }
+
+        if (measurements.Count == 0)
         {
             _logger.LogDebug("No glucose data returned from LibreLinkUp");
             return [];
-        }
-
-        var measurements = ConnectorFaults.NonNullRecords(
-            graphResponse.Data.GraphData, _logger, ConnectorSource, "LibreLinkUp measurement").ToList();
-        var latestMeasurement = graphResponse.Data.Connection.GlucoseMeasurement;
-
-        var latestTimestamp = latestMeasurement.FactoryTimestamp;
-        if (!measurements.Any(m => m.FactoryTimestamp == latestTimestamp))
-        {
-            measurements.Add(latestMeasurement);
-        }
-        else
-        {
-            var existing = measurements.First(m => m.FactoryTimestamp == latestTimestamp);
-            if (existing.TrendArrow == 0 && latestMeasurement.TrendArrow != 0)
-                existing.TrendArrow = latestMeasurement.TrendArrow;
         }
 
         var glucoseRecords = measurements
@@ -318,12 +313,16 @@ public class LibreConnectorService(
     private class LibreConnectionData
     {
         public required LibreConnection Connection { get; set; }
-        public required LibreGlucoseMeasurement[] GraphData { get; set; }
+
+        /// <summary>The past readings, which a sensor just started has none of.</summary>
+        public LibreGlucoseMeasurement?[]? GraphData { get; set; }
     }
 
     private class LibreConnection
     {
-        public required LibreGlucoseMeasurement GlucoseMeasurement { get; set; }
+        /// <summary>The newest reading, which the graph may not hold yet; null when there is none.</summary>
+        public LibreGlucoseMeasurement? GlucoseMeasurement { get; set; }
+
         public LibreSensor? Sensor { get; set; }
     }
 }

@@ -15,7 +15,7 @@ namespace Nocturne.API.Services.Alerts.Engines;
 /// via <see cref="IAlertTrackerRepository"/>) and threads it through the envelope. A rule
 /// evaluation and an auto-resolve pass persist their tracker decision and timer deltas together
 /// through <see cref="ExcursionTransitionWriter"/>, which drops both when the rule or its state changed
-/// since it was read; one dropped for its timers is evaluated again (<see cref="UntilTimersStandAsync"/>).
+/// since it was read; one dropped where nothing decided the rule is evaluated again (<see cref="ExcursionTransitionWriter.UntilStateStandsAsync"/>).
 /// <see cref="EvaluateSnoozeAsync"/> makes no tracker decision, and is evaluated and written under the
 /// rule's transition lock.
 /// </summary>
@@ -34,31 +34,6 @@ internal sealed class RustBackedAlertEngine(
     ILogger<RustBackedAlertEngine> logger)
     : IAlertEvaluationEngine
 {
-    /// <summary>
-    /// How often a rule is evaluated before a pass gives up on it. Each repeat takes another process
-    /// that moved the rule's timers between this one's read and its write.
-    /// </summary>
-    internal const int MaxEvaluations = 5;
-
-    /// <summary>
-    /// Runs <paramref name="evaluate"/>, which reads the rule's state afresh each time, until the timers
-    /// it read still stood when it was written; it returns null when they had moved.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">
-    /// They moved every time. The rule is undecided, and the caller must not take it as decided.
-    /// </exception>
-    private static async Task<T> UntilTimersStandAsync<T>(Guid ruleId, Func<Task<T?>> evaluate)
-        where T : class
-    {
-        for (var evaluations = 0; evaluations < MaxEvaluations; evaluations++)
-        {
-            if (await evaluate() is { } stands)
-                return stands;
-        }
-        throw new InvalidOperationException(
-            $"The sustained timers of alert rule {ruleId} changed under each of {MaxEvaluations} evaluations");
-    }
-
     /// <inheritdoc/>
     public async Task<AlertEngineEvaluation> EvaluateRuleAsync(
         AlertRuleSnapshot rule,
@@ -67,7 +42,7 @@ internal sealed class RustBackedAlertEngine(
         CancellationToken ct)
     {
         using var lease = await gate.AcquireAsync(rule.Id, ct);
-        return await UntilTimersStandAsync(rule.Id, () => EvaluateRuleOnceAsync(rule, context, options, ct));
+        return await ExcursionTransitionWriter.UntilStateStandsAsync(rule.Id, () => EvaluateRuleOnceAsync(rule, context, options, ct));
     }
 
     private async Task<AlertEngineEvaluation?> EvaluateRuleOnceAsync(
@@ -94,10 +69,17 @@ internal sealed class RustBackedAlertEngine(
         var trackerState = await trackerRepository.GetTrackerStateAsync(rule.Id, ct);
         var arrivals = await ReadArrivalsAsync(trackerState?.Answer, context, ct);
 
+        // Auto-resolve off re-arms a rule, so a rule that waits for its re-arm keeps its tree when the read of
+        // the deleted rules failed.
+        var deletedRules = context.DeletedAlertRulesUnread && trackerState?.AwaitingRearm == true
+            ? null
+            : context.DeletedAlertRules;
+
         var (response, result) = errors.Track("evaluate", () =>
         {
             var response = RustAlertEngine.Evaluate(
-                RustEnvelopeMapper.BuildRule(ruleRow, opening: trackerState?.ActiveExcursionId is null),
+                RustEnvelopeMapper.BuildRule(
+                    ruleRow, opening: trackerState?.ActiveExcursionId is null, deletedRules: deletedRules),
                 RustEnvelopeMapper.BuildContext(context),
                 now,
                 RustEnvelopeMapper.BuildTimers(timers.FirstTrue),
@@ -139,7 +121,7 @@ internal sealed class RustBackedAlertEngine(
                 response.Tracker!.WatchedUntil,
                 response.Tracker.RenotifyFrom),
             stored);
-        if (write.TimersMoved)
+        if (write.StateMoved)
             return null;
 
         return new AlertEngineEvaluation
@@ -157,8 +139,37 @@ internal sealed class RustBackedAlertEngine(
             ClockAnomalies = result.ClockAnomaly?
                 .Select(a => new ClockAnomaly(a.Fact, TimeSpan.FromMilliseconds(a.AheadMs)))
                 .ToList() ?? [],
-            MetBy = RustEnvelopeMapper.MetByFromWire(result.MetBy),
+            MetBy = RustEnvelopeMapper.MetByFromWire(result.MetBy, context.LatestOutsideSensorRange),
         };
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> HoldsAsync(AlertRuleSnapshot rule, SensorContext context, CancellationToken ct)
+    {
+        using var lease = await gate.AcquireAsync(rule.Id, ct);
+
+        if (await trackerRepository.GetRuleAsync(rule.Id, ct) is not { } ruleRow
+            || await trackerRepository.GetTrackerStateAsync(rule.Id, ct) is not { ActiveExcursionId: not null } state)
+            return false;
+        var timers = notTrueFloor.Raise(await trackerRepository.Timers.GetAllForRuleAsync(rule.Id, ct));
+
+        try
+        {
+            var result = errors.Track("evaluate", () => RustAlertEngine.GetRuleResult(
+                RustAlertEngine.Evaluate(
+                    RustEnvelopeMapper.BuildRule(ruleRow, deletedRules: context.DeletedAlertRules),
+                    RustEnvelopeMapper.BuildContext(context),
+                    timeProvider.GetUtcNow().UtcDateTime,
+                    RustEnvelopeMapper.BuildTimers(timers.FirstTrue),
+                    RustEnvelopeMapper.BuildTracker(state),
+                    notTrue: RustEnvelopeMapper.BuildTimers(timers.NotTrue))));
+            return result is { Skipped: false, Root: true, AutoResolved: false };
+        }
+        catch (RustAlertEngineException ex)
+        {
+            logger.LogDebug(ex, "Alert rule {AlertRuleId} cannot be evaluated, so whether it still holds is not known", rule.Id);
+            return false;
+        }
     }
 
     /// <summary>How long one batch of readings can take to store.</summary>
@@ -243,6 +254,9 @@ internal sealed class RustBackedAlertEngine(
         SensorContext context,
         CancellationToken ct)
     {
+        if (RuleReferenceResolver.ReadsDeletedRule(RuleTrees.SnoozeLeaves(conditions), context.DeletedAlertRules))
+            return false;
+
         using var lease = await gate.AcquireAsync(ruleId, ct);
 
         var response = await ExcursionTransitionWriter.EvaluateUnderLockAsync(
@@ -263,7 +277,7 @@ internal sealed class RustBackedAlertEngine(
         CancellationToken ct)
     {
         using var lease = await gate.AcquireAsync(rule.Id, ct);
-        return await UntilTimersStandAsync(rule.Id, () => EvaluateAutoResolveOnceAsync(rule, context, ct));
+        return await ExcursionTransitionWriter.UntilStateStandsAsync(rule.Id, () => EvaluateAutoResolveOnceAsync(rule, context, ct));
     }
 
     private async Task<ExcursionTransition?> EvaluateAutoResolveOnceAsync(
@@ -272,7 +286,9 @@ internal sealed class RustBackedAlertEngine(
         CancellationToken ct)
     {
         var state = await trackerRepository.GetTrackerStateAsync(rule.Id, ct);
-        if (!RustAuxiliaryEvaluation.AttemptsAutoResolve(rule, state))
+        if (!RustAuxiliaryEvaluation.AttemptsAutoResolve(rule, state)
+            || RuleReferenceResolver.ReadsDeletedRule(
+                RuleTrees.AutoResolveLeaves(rule.AutoResolveParams), context.DeletedAlertRules))
             return new ExcursionTransition(ExcursionTransitionType.None);
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
@@ -284,7 +300,7 @@ internal sealed class RustBackedAlertEngine(
         var write = await ExcursionTransitionWriter.ApplyAsync(
             trackerRepository, logger, rule.Id, state, decision, AlertRuleConditions.Of(rule), now, ct,
             timerOps: outcome.Node?.TimerOps, timers: stored);
-        return write.TimersMoved ? null : write.Transition;
+        return write.StateMoved ? null : write.Transition;
     }
 
     /// <summary>

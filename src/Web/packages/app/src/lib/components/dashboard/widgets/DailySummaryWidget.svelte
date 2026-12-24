@@ -10,6 +10,8 @@
   import TrendingDown from "@lucide/svelte/icons/trending-down";
   import Minus from "@lucide/svelte/icons/minus";
   import { plural } from "#lib/utils/plural.js";
+  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
 
   const units = $derived(glucoseUnits.current);
   const unitLabel = $derived(getUnitLabel(units));
@@ -58,7 +60,7 @@
               <span class="text-xs text-muted-foreground ml-1">{unitLabel} avg</span>
             </div>
             <div class="text-right">
-              <span class="text-lg font-semibold text-glucose-in-range">
+              <span class="text-lg font-semibold text-glucose-in-range-text">
                 {wholePercent(day?.analytics?.timeInRange?.percentages?.target ?? 0)}
               </span>
               <span class="text-xs text-muted-foreground ml-1">TIR</span>
@@ -66,8 +68,8 @@
           </div>
 
           <div class="flex justify-between text-xs text-muted-foreground">
-            <span>↓ {bgText(basic.min ?? 0, units)}</span>
-            <span>↑ {bgText(basic.max ?? 0, units)}</span>
+            <span>↓ {shownGlucose(basic.min ?? 0, basic.minOutsideSensorRange, units)}</span>
+            <span>↑ {shownGlucose(basic.max ?? 0, basic.maxOutsideSensorRange, units)}</span>
           </div>
 
           {#if status}
@@ -83,6 +85,7 @@
           <div class="text-xs text-muted-foreground text-right">
             {plural(basic.count ?? 0, ["# reading", "# readings"])}
           </div>
+          <SensorRangeNote share={day?.analytics?.timeInRange?.outsideSensorRange} />
         </div>
       {:else}
         <div class="flex flex-col items-center justify-center text-muted-foreground py-4">

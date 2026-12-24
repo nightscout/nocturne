@@ -1,9 +1,6 @@
 import { ConnectorSyncReason } from "#lib/api/index.js";
+import { ownMessage } from "#lib/utils/own-message.js";
 
-/**
- * Read this only inside a function. A copy made while the module loads is made before the
- * translations load, and shows `[i18n-404:n]` for good.
- */
 const reasonMessages: Record<ConnectorSyncReason, string> = {
   [ConnectorSyncReason.Failed]: "The last sync failed. Try again, or check the connector settings.",
   [ConnectorSyncReason.TurnedOff]: "The connector is turned off.",
@@ -27,7 +24,7 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
   [ConnectorSyncReason.SignInAccountActionRequired]:
     "The account needs your action before Nocturne can sign in. Sign in on the app or website of the service and do the steps that it shows.",
   [ConnectorSyncReason.SignInWrongServer]:
-    "The service did not accept the sign-in on the selected server. Set the server to Automatic, or check the sign-in details.",
+    "The service did not accept the sign-in on the selected server. In the connector settings, set Server or Region to the one of the account, or to Automatic if you can select it. If the setting is correct, check the sign-in details.",
   [ConnectorSyncReason.SignInBlocked]:
     "The service, or a firewall in front of it, blocked Nocturne. Make sure that it accepts connections from Nocturne.",
   [ConnectorSyncReason.SignInWrongAddress]:
@@ -70,6 +67,8 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "Glooko did not give the time zone of the account. Set the time zone in the profile settings, then sync again.",
   [ConnectorSyncReason.GlookoGlucoseUnitUnknown]:
     "Glooko did not give the glucose unit of some CGM readings. Nocturne did not store these readings.",
+  [ConnectorSyncReason.GlookoOtherPatient]:
+    "This Glooko account shows the data of another person, so Nocturne stored no data. Use the Glooko account of the person whose data you want.",
   [ConnectorSyncReason.EversenseFollowsNobody]:
     "This account does not follow anyone in Eversense NOW. Nocturne needs an account that follows the person who wears the sensor. That person can send an invitation from their Eversense app. Accept it in Eversense NOW, then sync again.",
   [ConnectorSyncReason.EversenseFollowsSeveral]:
@@ -140,10 +139,6 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "Google Health is connected, but Nocturne could not finish the set-up. Imports continue. Check the server log if this message stays.",
 };
 
-function isSyncReason(reason: string): reason is ConnectorSyncReason {
-  return Object.hasOwn(reasonMessages, reason);
-}
-
 /**
  * The sentence for a reason the server stored, or the generic failed line for none or an unknown
  * one.
@@ -155,5 +150,5 @@ export function syncReasonText(reason: ConnectorSyncReason | string | null | und
 export function knownSyncReasonText(
   reason: ConnectorSyncReason | string | null | undefined
 ): string | undefined {
-  return reason && isSyncReason(reason) ? reasonMessages[reason] : undefined;
+  return ownMessage(reasonMessages, reason);
 }

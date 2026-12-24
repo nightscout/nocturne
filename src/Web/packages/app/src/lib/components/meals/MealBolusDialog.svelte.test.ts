@@ -32,6 +32,7 @@ vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
   getInsulins: () => remoteQuery(() => []),
 }));
 
+import { STORED_ENTRIES, storedValues } from "#lib/components/entries/stored-entry-fixtures.js";
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import Wrapper from "./meal-bolus-dialog-test-wrapper.svelte";
 
@@ -144,6 +145,27 @@ describe("MealBolusDialog", () => {
     expect(body).not.toHaveProperty("mills");
   });
 
+  it("saves again under the same id after a lost answer, and the next bolus under its own", async () => {
+    createBolus.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await mount();
+    const save = page.getByRole("button", { name: "Save" });
+
+    await page.getByRole("button", { name: "Add bolus" }).click();
+    await save.click();
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalled());
+    await expect.element(save).toBeEnabled();
+    await save.click();
+    await page.getByRole("button", { name: "Add bolus" }).click();
+    await save.click();
+
+    await vi.waitFor(() => expect(createBolus).toHaveBeenCalledTimes(3));
+    const [lost, again, next] = createBolus.mock.calls.map(([body]) => body.recordId);
+    expect(lost).toMatch(/^[0-9a-f-]{36}$/);
+    expect(again).toBe(lost);
+    expect(next).not.toBe(lost);
+    expect(createBolus.mock.calls.map(([body]) => body.isRepeat)).toEqual([false, true, false]);
+  });
+
   it("posts an edited bolus under request, as the update schema takes it", async () => {
     await mount();
 
@@ -184,6 +206,19 @@ describe("MealBolusDialog", () => {
         patientInsulinId,
       },
     });
+  });
+
+  it("posts every field of the stored bolus that the update request takes", async () => {
+    mount({ boluses: [STORED_ENTRIES.bolus.record.data] });
+
+    await page.getByRole("button", { name: "Edit bolus" }).click();
+    await expect
+      .element(page.getByText("Nocturne cannot save a new type for a stored bolus."))
+      .toBeVisible();
+    await page.getByRole("button", { name: "Save" }).click();
+
+    await vi.waitFor(() => expect(updateBolus).toHaveBeenCalledOnce());
+    expect(updateBolus.mock.calls[0][0].request).toEqual(storedValues("bolus"));
   });
 
   it("does not offer a bolus on a meal with no correlation id", async () => {

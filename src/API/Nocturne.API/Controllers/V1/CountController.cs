@@ -10,6 +10,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Queries;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
 using Nocturne.API.Helpers;
 using Nocturne.API.Authorization;
 using Nocturne.Core.Contracts.DeviceStatuses;
@@ -93,6 +94,7 @@ public class CountController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Count of entries matching the criteria</returns>
     [HttpGet("entries/where")]
+    [LegacyQuery("entries", Counts = true)]
     [NightscoutEndpoint("/api/v1/count/entries/where")]
     [ProducesResponseType(typeof(LegacyCountResult[]), 200)]
     [RequireScope(Scope.GlucoseRead)]
@@ -124,6 +126,7 @@ public class CountController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Count of treatments matching the criteria</returns>
     [HttpGet("treatments/where")]
+    [LegacyQuery("treatments", Counts = true)]
     [NightscoutEndpoint("/api/v1/count/treatments/where")]
     [ProducesResponseType(typeof(LegacyCountResult[]), 200)]
     [RequireScope(Scope.TreatmentsRead)]
@@ -154,6 +157,7 @@ public class CountController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Count of device status entries matching the criteria</returns>
     [HttpGet("devicestatus/where")]
+    [LegacyQuery("devicestatus", Counts = true)]
     [NightscoutEndpoint("/api/v1/count/devicestatus/where")]
     [ProducesResponseType(typeof(LegacyCountResult[]), 200)]
     [RequireScope(Scope.DevicesRead)]
@@ -194,6 +198,7 @@ public class CountController : ControllerBase
     /// <c>IActivityService</c>.
     /// </remarks>
     [HttpGet("activity/where")]
+    [LegacyQuery("activity", Counts = true)]
     [ScopeDecidedBy(typeof(ActivityReadScopeGuard))]
     [NightscoutEndpoint("/api/v1/count/activity/where")]
     [ProducesResponseType(typeof(LegacyCountResult[]), 200)]
@@ -237,6 +242,7 @@ public class CountController : ControllerBase
     /// for another. <c>activity</c> merges four categories and keeps the AND below.
     /// </remarks>
     [HttpGet("{storage}/where")]
+    [LegacyQuery(Counts = true)]
     [ScopeDecidedBy(typeof(ActivityReadScopeGuard))]
     [ScopeDecidedBy(typeof(LegacyStorageReadScopes), nameof(LegacyStorageReadScopes.RefuseRead))]
     [NightscoutEndpoint("/api/v1/count/:storage/where")]

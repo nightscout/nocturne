@@ -75,6 +75,7 @@ public class AlertSnoozeServiceTests
         contexts ?? _factory.AsNocturneFactory(),
         SettableTenantAccessor.Resolved(Tenant),
         _repository.Object,
+        new StoredSupersession(_repository.Object),
         _broadcast.Object,
         _alarmRelay.Object,
         new AlertRenotifier(
@@ -223,7 +224,7 @@ public class AlertSnoozeServiceTests
         _repository.Verify(r => r.ExpirePendingDeliveriesAsync(
             It.Is<IReadOnlyList<Guid>>(ids => ids.SequenceEqual(new[] { seeded.InstanceId })),
             It.IsAny<CancellationToken>()), Times.Once);
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_snoozed", It.IsAny<object>()), Times.Once);
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(HubEvent.AlertSnoozed, It.IsAny<object>()), Times.Once);
     }
 
     [Fact]
@@ -352,7 +353,7 @@ public class AlertSnoozeServiceTests
             It.IsAny<AlertActor>(), Now, It.IsAny<CancellationToken>()),
             Times.Exactly(3), "each attempt decides again from a fresh read");
         _repository.Verify(r => r.ExpirePendingDeliveriesAsync(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
-        _broadcast.Verify(b => b.BroadcastAlertEventAsync(It.IsAny<string>(), It.IsAny<object>()), Times.Never);
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(It.IsAny<HubEvent>(), It.IsAny<object>()), Times.Never);
         _alarmRelay.Verify(
             r => r.ClearIfQuietAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -380,6 +381,21 @@ public class AlertSnoozeServiceTests
                 && p.GlucoseValue == 61m
                 && p.RuleName == "Low"),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Resume_sends_the_alert_whose_snooze_lapsed_whatever_else_is_open()
+    {
+        await SeedAsync();
+        var lapsed = await SeedAsync(lapsed: true);
+        await SeedAsync();
+
+        (await CreateService().ResumeAsync(lapsed.InstanceId, CancellationToken.None)).Should().BeTrue();
+
+        _delivery.Verify(d => d.RenotifyAsync(
+            lapsed.InstanceId, It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
+            It.Is<AlertPayload>(p => p.ExcursionId == lapsed.ExcursionId), It.IsAny<CancellationToken>()), Times.Once);
+        _delivery.VerifyNoOtherCalls();
     }
 
     [Fact]

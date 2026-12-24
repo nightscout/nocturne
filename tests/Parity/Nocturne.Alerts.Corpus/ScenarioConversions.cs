@@ -80,6 +80,7 @@ public static class ScenarioConversions
                 : null,
             GlucoseSeries = ctx.GlucoseSeries?.Select(p => new GlucoseSeriesPoint(Utc(p.At)!.Value, p.Mgdl)).ToList()
                 ?? (IReadOnlyList<GlucoseSeriesPoint>)[],
+            ActiveAlertsUnknown = ctx.ActiveAlertsUnknown ?? false,
             ActiveAlerts = ctx.ActiveAlerts?.ToDictionary(
                     a => a.AlertId,
                     a => new ActiveAlertSnapshot(a.State, Utc(a.TriggeredAt)!.Value, Utc(a.AcknowledgedAt), Utc(a.UnacknowledgedSince)))
@@ -136,6 +137,10 @@ public static class ScenarioConversions
                         s.State,
                         Utc(s.StartedAt)!.Value))
                 ?? new Dictionary<(StateSpanCategory, string?), StateSpanSnapshot>(),
+            OverrunStateSpans = (ctx.OverrunStateSpans ?? [])
+                .Select(s => (ParseWireEnum<StateSpanCategory>(s.Category)!.Value, s.State))
+                .ToHashSet(),
+            ActiveTrackersUnknown = ctx.ActiveTrackersUnknown ?? false,
             ActiveTrackers = ctx.ActiveTrackers?.ToDictionary(
                     t => t.TrackerDefinitionId,
                     t => new ActiveTrackerReference(Utc(t.ReferenceAt)!.Value, Utc(t.RecordedAt), t.Scheduled))

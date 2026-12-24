@@ -13,6 +13,7 @@ using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
 using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.Connectors.Core.Tests.Services;
@@ -173,7 +174,7 @@ public class BaseConnectorServiceTests
     private static string[] Messages(Mock<ILogger> logger) =>
         [.. logger.Invocations
             .Where(i => i.Method.Name == nameof(ILogger.Log))
-            .Select(i => i.Arguments[2]!.ToString()!)];
+            .Select(i => LoggedState.Text(i.Arguments[2]))];
 
     [Fact]
     public void TrackIfRefused_AFinalRefusal_RecordsItByOperationAndSaysSo()
@@ -632,6 +633,40 @@ public class BaseConnectorServiceTests
 
         result.ItemsSkipped.Should().Be(4, "only what this run skipped counts, not the scope's earlier runs");
         result.ItemsSynced[SyncDataType.Glucose].Should().Be(10);
+    }
+
+    /// <summary>A reading dated in the future is refused by the store, and the run has to say so.</summary>
+    [Fact]
+    public async Task SyncDataAsync_ReportsWhatTheStoreRefusedDuringTheRun()
+    {
+        var publisher = new Mock<IConnectorPublisher>();
+        publisher.SetupGet(p => p.IsAvailable).Returns(true);
+        var refusedSoFar = 2;
+        publisher.SetupGet(p => p.Refused).Returns(() => refusedSoFar);
+        var service = new ScriptedConnectorService(publisher.Object, () =>
+        {
+            refusedSoFar += 5;
+            return new SyncResult { Success = true };
+        });
+
+        var result = await service.SyncDataAsync(new SyncRequest(), new TestConfig(), CancellationToken.None);
+
+        result.ItemsRefused.Should().Be(5, "only what this run was refused counts, not the scope's earlier runs");
+    }
+
+    [Theory]
+    [InlineData(false, null, ConnectorSyncReason.Failed)]
+    [InlineData(false, ConnectorSyncReason.RateLimited, ConnectorSyncReason.RateLimited)]
+    [InlineData(true, null, null)]
+    public async Task SyncDataAsync_AFailedRunAlwaysHasAReason(
+        bool success, ConnectorSyncReason? given, ConnectorSyncReason? expected)
+    {
+        var service = new ScriptedConnectorService(
+            Mock.Of<IConnectorPublisher>(p => p.IsAvailable), () => new SyncResult { Success = success, Reason = given });
+
+        var result = await service.SyncDataAsync(new SyncRequest(), new TestConfig(), CancellationToken.None);
+
+        result.Reason.Should().Be(expected);
     }
 
     [Fact]

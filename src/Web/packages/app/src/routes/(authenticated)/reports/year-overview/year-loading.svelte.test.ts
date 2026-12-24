@@ -30,6 +30,18 @@ vi.mock("#lib/components/reports/GlycemicRiskIndexChart.svelte", async () => ({
   default: (await import("#lib/components/reports/year-overview/Empty.test-stub.svelte")).default,
 }));
 
+const excluded = vi.hoisted(() => ({
+  asked: [] as string[],
+  answer: (() => ({ minutes: 90, periods: 1 })) as () => { minutes: number; periods: number },
+}));
+vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
+  getExcludedTime: ({ startDate }: { startDate: string }) => {
+    excluded.asked.push(startDate);
+    return createQueryResource(async () => excluded.answer());
+  },
+}));
+
+import { page as pageState } from "$app/state";
 import Harness from "./YearOverview.test-harness.svelte";
 import { openingKey, type PageOpening } from "#lib/reports/opening.js";
 import { ARRIVAL_LIMIT_MS } from "#lib/utils/served-with-document.js";
@@ -70,6 +82,50 @@ function enter(...years: number[]) {
 }
 
 describe("year overview page loading", () => {
+  describe("the note of excluded time", () => {
+    beforeEach(() => {
+      excluded.asked = [];
+      excluded.answer = () => ({ minutes: 90, periods: 1 });
+      pageState.data = { effectivePermissions: ["glucose.read"], reportTimeZone: "UTC" };
+      requests.metadata.mockResolvedValue({ years: [2024, 2025], availableDataSources: [] });
+      requests.daily.mockResolvedValue({ days: [] });
+      requests.gri.mockResolvedValue({ periods: [] });
+      return () => (pageState.data = {});
+    });
+
+    it("asks for each year with data", async () => {
+      await render(Harness);
+
+      await vi.waitFor(() =>
+        expect(excluded.asked).toEqual(["2025-01-01T00:00:00.000Z", "2024-01-01T00:00:00.000Z"])
+      );
+    });
+
+    it("stops the print when it cannot be read, also where Print came before the years", async () => {
+      let discover!: () => void;
+      const years = { years: [2025], availableDataSources: [] };
+      requests.metadata.mockImplementation(
+        () => new Promise((resolve) => (discover = () => resolve(years)))
+      );
+      excluded.answer = () => {
+        throw new Error("down");
+      };
+      const failed = vi.fn((event: PromiseRejectionEvent) => event.preventDefault());
+      window.addEventListener("unhandledrejection", failed);
+      try {
+        await render(Harness);
+        await vi.waitFor(() => expect(requests.metadata).toHaveBeenCalledOnce());
+        await page.getByRole("button", { name: "Prepare print" }).click();
+        discover();
+
+        await vi.waitFor(() => expect(failed).toHaveBeenCalled());
+        await expect.element(page.getByTestId("print-ready")).toMatchTextContent("false");
+      } finally {
+        window.removeEventListener("unhandledrejection", failed);
+      }
+    });
+  });
+
   it("colours the heatmaps on the band edges the API served", async () => {
     requests.metadata.mockResolvedValue({
       years: [2025],

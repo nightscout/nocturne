@@ -150,7 +150,7 @@ public class StateSpanRepositoryTests : IDisposable
         _context.AcceptWrittenEnds(
             new Dictionary<Guid, StateSpanSupersessionExtensions.WrittenEnd>
             {
-                [span.Id] = new(start.AddHours(1), null, stored),
+                [span.Id] = new(start.AddHours(1), null, false, stored),
             },
             [span]);
 
@@ -824,6 +824,89 @@ public class StateSpanRepositoryTests : IDisposable
         await _context.SaveChangesAsync();
 
         (await _repository.GetActiveAtAsync(category, null, start.AddDays(21))).Should().NotBeNull();
+    }
+
+    private static readonly DateTime LimitedAt = new(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>
+    /// Spans of one category as the hours before <see cref="LimitedAt"/> that each starts and ends, with no end
+    /// where that is null.
+    /// </summary>
+    private async Task StoreLimitedAsync(StateSpanCategory category, params (string State, double Start, double? End)[] spans)
+    {
+        _context.StateSpans.AddRange(spans.Select(s => SpanEntity(
+            TestTenantId, category, s.State, LimitedAt.AddHours(-s.Start),
+            s.End is { } end ? LimitedAt.AddHours(-end) : null)));
+        await _context.SaveChangesAsync();
+    }
+
+    private async Task<(string? Active, bool Unknown)> ReadLimitedAsync(StateSpanCategory category, string? state = null) =>
+        ((await _repository.GetActiveAtAsync(category, state, LimitedAt))?.State,
+            await _repository.IsOverrunAtAsync(category, state, LimitedAt));
+
+    [Theory]
+    [InlineData(StateSpanCategory.Exercise, 23.99, true)]
+    [InlineData(StateSpanCategory.Exercise, 24, true)]
+    [InlineData(StateSpanCategory.Exercise, 24.01, false)]
+    [InlineData(StateSpanCategory.PumpConnectivity, 24, true)]
+    [InlineData(StateSpanCategory.PumpConnectivity, 24.01, false)]
+    public async Task AnOpenSpanIsActiveForItsLongestRunAndUnknownAfterIt(
+        StateSpanCategory category, double hoursAgo, bool active)
+    {
+        await StoreLimitedAsync(category, ("A", hoursAgo, null));
+
+        (await ReadLimitedAsync(category)).Should().Be((active ? "A" : null, !active));
+        (await ReadLimitedAsync(category, "A")).Should().Be((active ? "A" : null, !active));
+        (await ReadLimitedAsync(category, "B")).Should().Be(((string?)null, false));
+    }
+
+    [Theory]
+    [InlineData(StateSpanCategory.Illness)]
+    [InlineData(StateSpanCategory.Travel)]
+    [InlineData(StateSpanCategory.Override)]
+    [InlineData(StateSpanCategory.DataExclusion)]
+    [InlineData(StateSpanCategory.Motion)]
+    [InlineData(StateSpanCategory.LoopSuspension)]
+    public async Task AnOpenSpanOfACategoryWithNoLongestRunIsNeverUnknown(StateSpanCategory category)
+    {
+        await StoreLimitedAsync(category, ("A", 24 * 21, null));
+
+        (await ReadLimitedAsync(category)).Should().Be(("A", false));
+    }
+
+    [Fact]
+    public async Task ASpanWithAnEndIsActiveToIt_AlsoBeforeAnOpenOnePastItsLongestRun()
+    {
+        await StoreLimitedAsync(StateSpanCategory.Exercise, ("Closed", 40, -1), ("Open", 30, null));
+
+        (await ReadLimitedAsync(StateSpanCategory.Exercise)).Active.Should().Be("Closed");
+    }
+
+    [Theory]
+    [InlineData(2.0)]
+    [InlineData(3.0)]
+    public async Task ALaterStartOfTheCategoryMakesAnOpenSpanKnownToBeOver(double laterEnd)
+    {
+        await StoreLimitedAsync(StateSpanCategory.Exercise, ("A", 30, null), ("B", 3, laterEnd));
+
+        (await ReadLimitedAsync(StateSpanCategory.Exercise)).Should().Be(((string?)null, false));
+        (await ReadLimitedAsync(StateSpanCategory.Exercise, "A")).Should().Be(((string?)null, false));
+    }
+
+    [Fact]
+    public async Task ASpanThatStartsAfterTheInstantOrWithTheOpenOneLeavesItUnknown()
+    {
+        await StoreLimitedAsync(StateSpanCategory.Exercise, ("A", 30, null), ("B", 30, 29), ("C", -1, null));
+
+        (await ReadLimitedAsync(StateSpanCategory.Exercise)).Should().Be(((string?)null, true));
+    }
+
+    [Fact]
+    public async Task AnOpenSpanWithinItsLongestRunIsActiveBesideANewerOneThatHasEnded()
+    {
+        await StoreLimitedAsync(StateSpanCategory.Exercise, ("A", 5, null), ("B", 3, 2));
+
+        (await ReadLimitedAsync(StateSpanCategory.Exercise)).Should().Be(("A", false));
     }
 
     [Theory]

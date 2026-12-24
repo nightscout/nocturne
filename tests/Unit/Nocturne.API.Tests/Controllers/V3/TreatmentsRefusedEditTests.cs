@@ -32,7 +32,7 @@ public class TreatmentsRefusedEditTests
         var documents = new Mock<IDocumentProcessingService>();
         documents.Setup(d => d.ProcessTreatment(It.IsAny<Treatment>())).Returns((Treatment t) => t);
         _treatments
-            .Setup(s => s.GetTreatmentByIdAsync("abc", It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetTreatmentToEditAsync("abc", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Treatment { Id = "abc", EventType = "Note", Notes = "short", Mills = At });
         var context = new DefaultHttpContext();
         if (body is not null)
@@ -65,7 +65,8 @@ public class TreatmentsRefusedEditTests
                     Rejected = [new BulkWriteRejection<Treatment>(0, sent.Single(), Reason)],
                 });
 
-        var result = await CreateController().CreateTreatment(new Treatment { EventType = "Note", Notes = "long" });
+        var result = await CreateController("""{"eventType":"Note","notes":"long"}""")
+            .CreateTreatment(new Treatment { EventType = "Note", Notes = "long" });
 
         ShouldBeRefusedWithTheReason(result);
     }

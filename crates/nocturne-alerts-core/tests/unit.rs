@@ -772,6 +772,79 @@ fn temp_basal_percent_with_zero_scheduled_rate_is_unknown() {
     );
 }
 
+/// Curves that agree at the point that met the rule are told apart by their
+/// order in the rule: the first listed is named.
+#[test]
+fn an_even_forecast_names_the_first_listed_curve() {
+    let point = json!([{ "offset_minutes": 5, "mgdl": 60 }]);
+    let ctx: SensorContext = serde_json::from_value(json!({
+        "prediction_curves": { "iob": point, "cob": point }
+    }))
+    .unwrap();
+    for selector in ["min_of", "max_of"] {
+        for (first, second) in [("iob", "cob"), ("cob", "iob")] {
+            let params = json!({
+                "schema_version": 2, "operator": "<", "value": 70, "within_minutes": 30,
+                selector: [first, second],
+            });
+            let rule = held_rule(ConditionKind::Predicted, params);
+            let outcome = evaluate_rule(&rule, &ctx, base(), &mut EngineState::new(), false);
+            assert_eq!(outcome.to_json()["met_by"][0]["curve"], first, "{selector}");
+        }
+    }
+}
+
+/// A run that starts under an `or` starts with the earliest child that is
+/// true; one that is false has no start to give.
+#[test]
+fn a_run_over_an_or_starts_with_its_true_child_only() {
+    let start = start_over(
+        json!({ "type": "composite", "composite": { "operator": "or", "conditions": [
+            leaf("temp_basal", json!({ "metric": "rate", "operator": ">", "value": 3 })),
+            leaf("override_active", json!({ "is_active": true })),
+        ] } }),
+        json!({
+            "active_temp_basal": { "rate": 1, "started_at": ago(60) },
+            "active_override": { "started_at": ago(20) },
+        }),
+    );
+    assert_eq!(start, base() - TimeDelta::minutes(20));
+}
+
+/// `[from, to)` in the resolved zone, midnight inside the window or not.
+#[test]
+fn time_of_day_opens_at_its_first_instant_and_is_closed_at_its_last() {
+    let ctx = SensorContext {
+        tenant_time_zone_id: Some("Australia/Sydney".into()),
+        ..Default::default()
+    };
+    // Sydney is ten hours ahead of UTC in June.
+    let utc = |hour, minute, second| {
+        Utc.with_ymd_and_hms(2026, 6, 10, hour, minute, second)
+            .unwrap()
+    };
+    let truth = |window: &Value, now| eval_payload_at(ConditionKind::TimeOfDay, window, &ctx, now);
+    let day = json!({ "from": "08:00", "to": "17:30" });
+    let night = json!({ "from": "22:00", "to": "07:00" });
+    for (window, first, last) in [
+        (day, utc(22, 0, 0), utc(7, 30, 0)),
+        (night, utc(12, 0, 0), utc(21, 0, 0)),
+    ] {
+        assert_eq!(
+            truth(&window, first - TimeDelta::seconds(1)),
+            False,
+            "{window}"
+        );
+        assert_eq!(truth(&window, first), True, "{window}");
+        assert_eq!(
+            truth(&window, last - TimeDelta::seconds(1)),
+            True,
+            "{window}"
+        );
+        assert_eq!(truth(&window, last), False, "{window}");
+    }
+}
+
 #[test]
 fn sleep_session_active_matches_the_asserted_side_of_the_signal() {
     let active = SensorContext {
@@ -1405,6 +1478,25 @@ fn evaluation(rule: &Rule, state: &mut EngineState, minutes: i64, mgdl: i64) -> 
     evaluate_rule(rule, &reading_ctx(minutes, mgdl), at(minutes), state, false)
         .evaluation
         .unwrap()
+}
+
+#[test]
+fn a_stored_resolve_tree_closes_nothing_while_auto_resolve_is_off() {
+    let rule = Rule {
+        auto_resolve_enabled: false,
+        auto_resolve_params: Some(json!({
+            "schema_version": 2,
+            "type": "threshold",
+            "threshold": { "operator": ">", "value": 60 },
+        })),
+        ..relapsing_low_rule()
+    };
+    let mut state = EngineState::new();
+    for minute in [0, 5, 10] {
+        let e = evaluation(&rule, &mut state, minute, 65);
+        assert!(!e.auto_resolved, "at {minute}");
+        assert!(state.tracker.excursion_open(rule_id()), "at {minute}");
+    }
 }
 
 #[test]
@@ -2232,6 +2324,40 @@ fn a_state_span_of_a_category_the_crate_cannot_name_matches_no_leaf() {
             }
         }
     }
+}
+
+#[test]
+fn a_state_span_past_its_longest_run_is_unknown_only_for_its_own_key() {
+    let ctx = context_with(json!({
+        "active_state_spans": [
+            { "category": "Illness", "state": null, "started_at": "2026-01-05T11:00:00Z" },
+        ],
+        "overrun_state_spans": [
+            { "category": "Exercise", "state": null },
+            { "category": "Illness", "state": null },
+            { "category": "NotACategory", "state": null },
+        ],
+    }));
+    let at = |category: &str, state: Value, is_active: bool, for_minutes: Value| {
+        eval_payload(
+            ConditionKind::StateSpanActive,
+            &json!({
+                "category": category, "state": state,
+                "is_active": is_active, "for_minutes": for_minutes
+            }),
+            &ctx,
+        )
+    };
+    for is_active in [true, false] {
+        for for_minutes in [Value::Null, json!(30), json!(2880)] {
+            let truth = at("Exercise", Value::Null, is_active, for_minutes);
+            assert_eq!(Unknown, truth);
+        }
+    }
+    assert_eq!(False, at("Exercise", json!("run"), true, Value::Null));
+    assert_eq!(True, at("Exercise", json!("run"), false, Value::Null));
+    assert_eq!(True, at("Illness", Value::Null, true, Value::Null));
+    assert_eq!(False, at("Travel", Value::Null, true, Value::Null));
 }
 
 #[test]

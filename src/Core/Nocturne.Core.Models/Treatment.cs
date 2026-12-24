@@ -56,6 +56,13 @@ public class Treatment : ProcessableDocumentBase
     public Guid? RecordId { get; set; }
 
     /// <summary>
+    /// The carbs a meal is served with that were not sent in one document with its insulin: a person or another upload
+    /// put the two together. Null for a meal sent as one. Never on the wire.
+    /// </summary>
+    [JsonIgnore]
+    public V4.CarbIntake? CarbsSentApart { get; set; }
+
+    /// <summary>
     /// For the carbs <see cref="PreBolusSplit"/> split off a meal, the meal's legacy id. Never on the wire.
     /// </summary>
     [JsonIgnore]
@@ -381,11 +388,19 @@ public class Treatment : ProcessableDocumentBase
     /// applies <see cref="Percent"/> to the scheduled rate. AAPS sends a percent temp as
     /// <c>percent</c> plus its own conversion in <c>rate</c>, with no <c>absolute</c>.
     /// </remarks>
-    [JsonPropertyName("absolute")]
+    [JsonIgnore]
     public double? Absolute
     {
         get => _absolute ?? (Percent is null ? Rate : null);
         set => _absolute = value;
+    }
+
+    /// <summary>The wire form of <see cref="Absolute"/>; see <see cref="RateOnWire"/>.</summary>
+    [JsonPropertyName("absolute")]
+    public double? AbsoluteOnWire
+    {
+        get => _absolute ?? (Percent is null ? RateOnWire : null);
+        set => Absolute = value;
     }
 
     /// <summary>
@@ -453,7 +468,6 @@ public class Treatment : ProcessableDocumentBase
     /// Note: Nightscout V1 API does not include boluscalc when empty.
     /// </summary>
     [JsonPropertyName("boluscalc")]
-    [NocturneOnly]
     public Dictionary<string, object>? BolusCalc { get; set; }
 
     /// <summary>
@@ -538,8 +552,7 @@ public class Treatment : ProcessableDocumentBase
     /// If not explicitly set, checks Absolute, or attempts to calculate from Insulin / (Duration/60).
     /// Setting <see cref="double.NaN"/> marks one that cannot be read (<see cref="RateIsUnread"/>).
     /// </summary>
-    [JsonPropertyName("rate")]
-    [JsonConverter(typeof(UnreadableAsNaNConverter))]
+    [JsonIgnore]
     public double? Rate
     {
         get
@@ -567,6 +580,18 @@ public class Treatment : ProcessableDocumentBase
             if (!RateIsUnread)
                 _rate = value;
         }
+    }
+
+    /// <summary>
+    /// The wire form of <see cref="Rate"/>: a dose given over a time is not a basal rate, so one derived from its
+    /// insulin and its duration is served for a temp basal only.
+    /// </summary>
+    [JsonPropertyName("rate")]
+    [JsonConverter(typeof(UnreadableAsNaNConverter))]
+    public double? RateOnWire
+    {
+        get => string.IsNullOrWhiteSpace(EventType) || TreatmentTypes.IsTempBasal(EventType) ? Rate : _rate ?? _absolute;
+        set => Rate = value;
     }
 
     /// <summary>
@@ -659,12 +684,24 @@ public class Treatment : ProcessableDocumentBase
     /// <summary>
     /// Relative basal rate change
     /// </summary>
-    [JsonPropertyName("relative")]
+    [JsonIgnore]
     public double? Relative
     {
         get => _relative ?? Rate;
         set => _relative = value;
     }
+
+    /// <summary>The wire form of <see cref="Relative"/>; see <see cref="RateOnWire"/>.</summary>
+    [JsonPropertyName("relative")]
+    public double? RelativeOnWire
+    {
+        get => _relative ?? RateOnWire;
+        set => Relative = value;
+    }
+
+    /// <summary>The <see cref="Relative"/> that was set, not one that stands in for it.</summary>
+    [JsonIgnore]
+    public double? SetRelative => _relative;
 
     /// <summary>
     /// Carb ratio
@@ -889,6 +926,30 @@ public class Treatment : ProcessableDocumentBase
     [JsonPropertyName("durationInMilliseconds")]
     [JsonConverter(typeof(FlexibleNullableLongConverter))]
     public long? DurationInMilliseconds { get; set; }
+
+    /// <summary>
+    /// How long the treatment lasts, never less than zero. The milliseconds count before the minutes, which AAPS cuts
+    /// to whole ones, as Nightscout 15.0.9 has it (<c>lib/treatmentDuration.js</c>, <c>lib/data/ddata.js</c>).
+    /// </summary>
+    [JsonIgnore]
+    public long LengthInMilliseconds =>
+        DurationInMilliseconds is > 0 and var exact ? exact : Math.Max((long)((Duration ?? 0) * 60 * 1000), 0);
+
+    /// <summary>
+    /// Has the length follow an edit that names only one of the two fields that state it, as a v3 PATCH of Nightscout
+    /// does; <paramref name="named"/> are the fields the edit names.
+    /// </summary>
+    public void SettleEditedLength(IReadOnlyCollection<string> named)
+    {
+        var exactly = named.Contains("durationInMilliseconds");
+        if (exactly == named.Contains("duration") || DurationInMilliseconds is null)
+            return;
+
+        if (exactly)
+            Duration = DurationInMilliseconds / 60_000.0;
+        else if (!DurationIsUnread)
+            DurationInMilliseconds = (long)((Duration ?? 0) * 60_000);
+    }
 
     [JsonPropertyName("pumpId")]
     public long? PumpId { get; set; }

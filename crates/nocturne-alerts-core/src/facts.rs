@@ -705,6 +705,11 @@ mod tests {
             } else {
                 HashMap::new()
             },
+            overrun_state_spans: if spans {
+                HashSet::from([(StateSpanCategory::Exercise, None)])
+            } else {
+                HashSet::new()
+            },
             last_site_change_at: has(F::DeviceAges).then(|| ago(80 * 60)),
             last_sensor_start_at: has(F::DeviceAges).then(|| ago(12 * 24 * 60)),
             active_trackers: if has(F::Trackers) {
@@ -714,6 +719,8 @@ mod tests {
             },
             sleep_session_active: has(F::Sleep),
             sleep_session_unknown: has(F::Sleep),
+            active_trackers_unknown: has(F::Trackers),
+            active_alerts_unknown: has(F::ActiveAlerts),
             active_alerts: if has(F::ActiveAlerts) {
                 HashMap::from([(
                     ALERT_ID,

@@ -55,21 +55,19 @@ public class TempBasalRepository : SyncUpsertRepositoryBase<TempBasal, TempBasal
     /// </summary>
     /// <remarks>
     /// The match is made from the incoming record alone — the caller never read the stored row, so a
-    /// retry carries no value for server-resolved links (pump device, resolved insulin context)
+    /// retry carries no value for the insulin context the server resolved
     /// or for identity carried in from an import. Taking the incoming null for those would drop state
     /// the retry never disputed. Fields the request
     /// can carry stay unconditional, so an omitted one still means "clear it".
     /// </remarks>
     protected override void ApplySyncUpsert(TempBasalEntity entity, TempBasal model)
     {
-        var deviceId = entity.DeviceId;
         var legacyId = entity.LegacyId;
         var insulinContextJson = entity.InsulinContextJson;
         var additionalPropertiesJson = entity.AdditionalPropertiesJson;
 
         TempBasalMapper.UpdateEntity(entity, model);
 
-        entity.DeviceId ??= deviceId;
         entity.LegacyId ??= legacyId;
         entity.InsulinContextJson ??= insulinContextJson;
         entity.AdditionalPropertiesJson ??= additionalPropertiesJson;

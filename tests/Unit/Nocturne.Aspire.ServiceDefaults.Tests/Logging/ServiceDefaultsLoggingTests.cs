@@ -150,6 +150,12 @@ public class ServiceDefaultsLoggingTests
             redacted = Prefix + "[redacted]";
             return true;
         }
+
+        public bool TryRedactHost(string text, [NotNullWhen(true)] out string? redacted)
+        {
+            redacted = null;
+            return false;
+        }
     }
 
     [Fact]

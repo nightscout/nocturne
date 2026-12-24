@@ -194,6 +194,7 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
     [InlineData("span")]
     [InlineData("heart rate")]
     [InlineData("steps")]
+    [InlineData("sleep")]
     public async Task A_record_the_Nightscout_connector_pulled_has_no_key_to_delete(string table)
     {
         var row = Row(table, "pulled");

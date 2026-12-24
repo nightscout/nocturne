@@ -43,10 +43,10 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// commits during the wait changed nothing the adoption writes and stays unseen, so the adoption ends the holder's
 /// sessions once more, read committed, after its commit
 /// (<see cref="Repositories.SubjectRepository.AdoptForSetupAsync"/>). Taken after the token, the row would make a refresh wait
-/// for an account deletion that waits for the token. The prune of old tokens and the trim of the demo visitor's
-/// tokens do not hold the subject's row <c>FOR UPDATE</c>, and a refresh that trims already holds its presented
+/// for an account deletion that waits for the token. The prune of old tokens, the clearing of their client
+/// details and the trim of the demo visitor's tokens do not hold the subject's row <c>FOR UPDATE</c>, and a refresh that trims already holds its presented
 /// token, so no order of the tokens would keep two of them apart: each skips a token that another transaction
-/// holds, and waits for none. An end locks the tokens as it reads them, so neither can delete one before the end
+/// holds, and waits for none. An end locks the tokens as it reads them, so none can delete one before the end
 /// writes it.
 /// </para>
 /// <para>
@@ -86,7 +86,8 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// (<see cref="Nocturne.Core.Contracts.Auth.IOAuthGrantRepository.LockConsentAsync"/>). The creation of an alert
 /// invite or a member invite takes its maker's row, then that one membership lock
 /// (<see cref="Repositories.MemberCreations.LockMakerInForceAsync"/>). A member's removal takes that membership's
-/// lock before it reads what the member made, so it finds whatever a creation that held the lock first stored. A credential a
+/// lock before it reads what the member made, so it finds whatever a creation that held the lock first stored. A
+/// person's revocation of a member invite takes only its maker's membership lock. A credential a
 /// member makes (a device token, a saved Nightscout secret, a guest link, a token an import adopts) takes
 /// its maker's row, then their membership lock, before it reads the end it stamps
 /// (<see cref="Repositories.MemberCreations.LockMakerAsync(DbUnitOfWork, Core.Models.Authorization.CredentialMaker, CancellationToken)"/>).

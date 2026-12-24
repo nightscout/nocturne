@@ -21,9 +21,16 @@
     type SharedSides,
   } from "./layered/layered-layout.js";
   import StatTiles from "./StatTiles.svelte";
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import type { ReportViewLabels } from "./report-view-labels.js";
-  import type { ComparisonFigureText, ReportPanel, ReportResult, ReportRow } from "./types.js";
+  import {
+    formatReportFact,
+    type ComparisonFigureText,
+    type ReportPanel,
+    type ReportResult,
+    type ReportRow,
+  } from "./types.js";
 
   interface Props {
     report: ReportResult;
@@ -147,15 +154,16 @@
     data-testid="report-facts"
   >
     {#each panel.facts ?? [] as fact (fact.label)}
+      {@const figure = formatReportFact(fact, zoned)}
       <div class="min-w-0">
         <dt class="truncate text-xs text-muted-foreground">{fact.label}</dt>
         <dd class="mt-0.5 text-base leading-tight font-semibold tabular-nums">
-          {fact.value}{#if fact.unit}
-            <span class="ml-1 text-xs font-normal text-muted-foreground">{fact.unit}</span>
+          {figure.text}{#if figure.unit}
+            <span class="ml-1 text-xs font-normal text-muted-foreground">{figure.unit}</span>
           {/if}
         </dd>
-        {#if fact.note}
-          <dd class="mt-0.5 text-xs text-pretty text-muted-foreground">{fact.note}</dd>
+        {#if figure.note}
+          <dd class="mt-0.5 text-xs text-pretty text-muted-foreground">{figure.note}</dd>
         {/if}
       </div>
     {/each}
@@ -265,6 +273,7 @@
         {ssr}
         {horizon}
         {layerColors}
+        reachedText={labels.reached}
       />
     {:else if panel.kind === "comparison"}
       <ComparisonChart
@@ -306,10 +315,14 @@
         </p>
       {/if}
       {#if !embedded && panel.status === "ok" && panel.summary && panel.summary !== panel.sentence}
-        <details class="text-xs text-muted-foreground" data-testid="report-summary">
+        <details class="group text-xs text-muted-foreground" data-testid="report-summary">
           <summary
-            class="w-fit cursor-pointer rounded-sm select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            class="flex w-fit cursor-pointer list-none items-center gap-1 rounded-sm select-none [&::-webkit-details-marker]:hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
+            <ChevronRight
+              class="size-3.5 shrink-0 transition-transform group-open:rotate-90 print:hidden motion-reduce:transition-none"
+              aria-hidden="true"
+            />
             {labels.fullSummary}
           </summary>
           <p class="mt-1.5 max-w-[80ch] whitespace-pre-line">{panel.summary}</p>
