@@ -26,7 +26,7 @@ public sealed class LegacyAlarmSnoozeStore(TimeProvider timeProvider)
     public bool TrySnooze(Guid tenantId, int level, string group, int silenceTimeMs)
     {
         var now = timeProvider.GetUtcNow();
-        var key = (tenantId, level, ColumnText.Fit(group, MaxGroupLength));
+        var key = Key(tenantId, level, group);
         var silence = TimeSpan.FromMilliseconds(Math.Clamp(silenceTimeMs, 0, AlarmAckHandler.MaxSilence.TotalMilliseconds));
 
         lock (_gate)
@@ -41,6 +41,20 @@ public sealed class LegacyAlarmSnoozeStore(TimeProvider timeProvider)
             return true;
         }
     }
+
+    /// <summary>When the snooze of the alarm ends, or null when none holds it now.</summary>
+    public DateTimeOffset? SnoozedUntil(Guid tenantId, int level, string group)
+    {
+        lock (_gate)
+        {
+            return _snoozedUntil.TryGetValue(Key(tenantId, level, group), out var until) && timeProvider.GetUtcNow() < until
+                ? until
+                : null;
+        }
+    }
+
+    private static (Guid TenantId, int Level, string Group) Key(Guid tenantId, int level, string group) =>
+        (tenantId, level, ColumnText.Fit(group, MaxGroupLength));
 
     private void MakeRoom(Guid tenantId, DateTimeOffset now)
     {

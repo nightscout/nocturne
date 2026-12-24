@@ -852,6 +852,60 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
         (await tenant.AlarmingAsync()).Should().NotBeNull();
     }
 
+    /// <summary>
+    /// "Low" is a Warning, and its backup is Critical: low, unless "Low" is in <paramref name="state"/>.
+    /// </summary>
+    [Theory]
+    [InlineData("delivered", true, true)]
+    [InlineData("delivered", false, false)]
+    [InlineData("firing", true, false)]
+    public async Task A_critical_rule_that_waits_for_a_delivered_alert_is_not_held_back_by_one_Do_Not_Disturb_muted(
+        string state, bool muted, bool opens)
+    {
+        var tenant = await SeedAsync(AlertRuleSeverity.Warning);
+        var excursion = await tenant.OpenAsync();
+        var process = tenant.Process();
+        if (muted)
+            await tenant.HandleOpenedUnderAsync(process, excursion, DndScope.All);
+        else
+            await tenant.HandleOpenedAsync(process, excursion);
+        tenant.Sends.Should().Be(muted ? 0 : 1);
+
+        var backup = tenant.Rule with
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Low backup",
+            Severity = AlertRuleSeverity.Critical,
+            ConditionType = AlertConditionType.Composite,
+            ConditionParams = $$$"""
+                {"schema_version":2,"operator":"and","conditions":[
+                  {"type":"threshold","threshold":{"operator":"<","value":70}},
+                  {"type":"not","not":{"child":{"type":"alert_state","alert_state":{"alert_id":"{{{tenant.Rule.Id}}}","state":"{{{state}}}"} } } } ]}
+                """,
+        };
+        await using (var db = tenant.Context())
+        {
+            db.AlertRules.Add(new AlertRuleEntity
+            {
+                Id = backup.Id, TenantId = tenant.Id, Name = backup.Name, ConditionType = backup.ConditionType,
+                ConditionParams = backup.ConditionParams, Severity = backup.Severity, ScopeClass = RuleScopeClass.Low,
+                IsEnabled = true, CreatedAt = Opened, UpdatedAt = Opened,
+            });
+            await db.SaveChangesAsync();
+        }
+        var context = new SensorContext
+        {
+            LatestValue = 52, LatestTimestamp = Opened, LastReadingAt = Opened, TrendRate = null,
+            ActiveAlerts = await tenant.Repository().GetActiveAlertSnapshotsAsync(CancellationToken.None),
+        };
+
+        var evaluation = await process.GetRequiredService<IAlertEvaluationEngine>()
+            .EvaluateRuleAsync(backup, context, new AlertEngineOptions(), CancellationToken.None);
+
+        evaluation.Transition.Type.Should().Be(
+            opens ? ExcursionTransitionType.ExcursionOpened : ExcursionTransitionType.None);
+    }
+
     [Theory]
     [InlineData(DndScope.Lows, 0)]
     [InlineData(DndScope.Highs, 1)]

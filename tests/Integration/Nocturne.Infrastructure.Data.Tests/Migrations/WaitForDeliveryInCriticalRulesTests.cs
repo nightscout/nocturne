@@ -22,14 +22,14 @@ public class WaitForDeliveryInCriticalRulesFixture : IAsyncLifetime
     private const string Low = """{"type":"threshold","threshold":{"operator":"<","value":70}}""";
 
     private static string State(string state, string extra = "") =>
-        $$"""{"type":"alert_state","_uid":"u1","alert_state":{"alert_id":"00000000-0000-0000-0000-000000000001","state":"{{state}}"{{extra}}}}""";
+        $$$"""{"type":"alert_state","_uid":"u1","alert_state":{"alert_id":"00000000-0000-0000-0000-000000000001","state":"{{{state}}}"{{{extra}}}}}""";
 
-    private static string Not(string child) => $$"""{"type":"not","not":{"child":{{child}}}}""";
+    private static string Not(string child) => $$$"""{"type":"not","not":{"child":{{{child}}}}}""";
 
-    private static string Sustained(string child) => $$"""{"type":"sustained","sustained":{"minutes":5,"child":{{child}}}}""";
+    private static string Sustained(string child) => $$$"""{"type":"sustained","sustained":{"minutes":5,"child":{{{child}}}}}""";
 
     private static string All(string op, params string[] children) =>
-        $$"""{"type":"composite","composite":{"operator":"{{op}}","conditions":[{{string.Join(',', children)}}]}}""";
+        $$$"""{"type":"composite","composite":{"operator":"{{{op}}}","conditions":[{{{string.Join(',', children)}}}]}}""";
 
     private static readonly Dictionary<string, Seed> Seeds = new[]
     {

@@ -478,6 +478,47 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
         active.Should().NotContainKey(seeded.Past.Rule);
     }
 
+    /// <summary>
+    /// The seed marks every instance as muted, and adds a pending delivery to each.
+    /// </summary>
+    [Theory]
+    [InlineData(ChannelType.TelegramDm, "delivered", false, false, true)]
+    [InlineData(ChannelType.Webhook, "delivered", false, false, true)]
+    [InlineData(ChannelType.InApp, "delivered", false, false, false)]
+    [InlineData(ChannelType.DeviceAction, "delivered", false, false, false)]
+    [InlineData(ChannelType.TelegramDm, "pending", false, false, false)]
+    [InlineData(ChannelType.TelegramDm, "failed", false, false, false)]
+    [InlineData(ChannelType.TelegramDm, "expired", false, false, false)]
+    [InlineData(ChannelType.TelegramDm, "delivered", true, false, false)]
+    [InlineData(ChannelType.TelegramDm, "delivered", false, true, false)]
+    public async Task An_active_alert_is_delivered_once_a_service_outside_the_app_took_it_and_it_is_not_muted(
+        ChannelType channel, string status, bool muted, bool test, bool delivered)
+    {
+        var seeded = await SeedAsync(Before.Sounding);
+        await using (var db = Context(seeded.Tenant))
+        {
+            void Send(Alert alert, ChannelType type, string outcome, int minutesAgo, bool isTest = false) =>
+                db.AlertDeliveries.Add(new()
+                {
+                    Id = Guid.CreateVersion7(), TenantId = seeded.Tenant, AlertInstanceId = alert.Instance,
+                    ChannelType = type, Destination = "1", Status = outcome, CreatedAt = Quieted,
+                    DeliveredAt = Now.AddMinutes(-minutesAgo), IsTest = isTest,
+                });
+            Send(seeded.Subject, channel, status, 10, test);
+            Send(seeded.Subject, channel, status, 5, test);
+            Send(seeded.Twin, ChannelType.TelegramDm, "delivered", 15);
+            await db.SaveChangesAsync();
+            if (!muted)
+                await db.AlertInstances.ExecuteUpdateAsync(s => s.SetProperty(i => i.SuppressionReason, (string?)null));
+        }
+
+        var active = await Repository(seeded.Tenant).GetActiveAlertSnapshotsAsync(CancellationToken.None);
+
+        active[seeded.Subject.Rule].DeliveredAt.Should().Be(delivered ? Now.AddMinutes(-10) : null);
+        active[seeded.Subject.Rule].State.Should().Be("firing");
+        active[seeded.Opening.Rule].DeliveredAt.Should().BeNull();
+    }
+
     [Fact]
     public async Task What_is_read_of_one_alert_is_not_anothers()
     {

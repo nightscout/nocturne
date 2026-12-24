@@ -1,5 +1,6 @@
 using System.Globalization;
 using Nocturne.API.Services.Alerts;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Profiles;
@@ -21,6 +22,8 @@ public class NotificationV2Service : INotificationV2Service
     private readonly IProfileProjectionService _profileProjectionService;
     private readonly ILoopService _loopService;
     private readonly IEngineAlarmRelay _engineAlarms;
+    private readonly ITenantAccessor _tenantAccessor;
+    private readonly LegacyAlarmSnoozeStore _snoozes;
     private readonly TimeProvider _time;
 
     // Notification levels (replaces legacy notification levels)
@@ -37,6 +40,8 @@ public class NotificationV2Service : INotificationV2Service
         IProfileProjectionService profileProjectionService,
         ILoopService loopService,
         IEngineAlarmRelay engineAlarms,
+        ITenantAccessor tenantAccessor,
+        LegacyAlarmSnoozeStore snoozes,
         TimeProvider timeProvider
     )
     {
@@ -45,6 +50,8 @@ public class NotificationV2Service : INotificationV2Service
         _profileProjectionService = profileProjectionService;
         _loopService = loopService;
         _engineAlarms = engineAlarms;
+        _tenantAccessor = tenantAccessor;
+        _snoozes = snoozes;
         _time = timeProvider;
     }
 
@@ -111,11 +118,31 @@ public class NotificationV2Service : INotificationV2Service
             // Set default values
             notification.Title = notification.Title ?? "Notification";
             notification.Message = notification.Message ?? "";
-            notification.Group = notification.Group ?? "default";
+            notification.Group = string.IsNullOrEmpty(notification.Group) ? "default" : notification.Group;
             notification.Timestamp =
                 notification.Timestamp == 0
                     ? _time.GetUtcNow().ToUnixTimeMilliseconds()
                     : notification.Timestamp;
+
+            if (SilencedUntil(notification) is { } silencedUntil)
+            {
+                _logger.LogInformation(
+                    "V2 alarm not sent, its level {Level} and group are silenced until {SilencedUntil}",
+                    notification.Level, silencedUntil);
+                return new NotificationV2Response
+                {
+                    Success = true,
+                    Message = "Alarm not sent: its level and group are silenced",
+                    Data = new
+                    {
+                        title = notification.Title,
+                        group = notification.Group,
+                        level = notification.Level,
+                        silenced_until = silencedUntil.ToString("O", CultureInfo.InvariantCulture),
+                    },
+                    Timestamp = _time.GetUtcNow().ToUnixTimeMilliseconds(),
+                };
+            }
 
             // Process the notification (this would integrate with actual notification systems)
             await ProcessNotificationInternalAsync(notification, cancellationToken);
@@ -156,6 +183,16 @@ public class NotificationV2Service : INotificationV2Service
             };
         }
     }
+
+    /// <summary>
+    /// Until when an ack silences this alarm, or null when it is sent. As in Nightscout, an alarm raised while its
+    /// level and group are silenced is dropped, not kept: a source whose cause persists raises it again.
+    /// </summary>
+    private DateTimeOffset? SilencedUntil(NotificationBase notification) =>
+        notification is { Clear: false, IsAnnouncement: false }
+        && (notification.Level == _levels.WARN || notification.Level == _levels.URGENT)
+            ? _snoozes.SnoozedUntil(_tenantAccessor.TenantId, notification.Level, notification.Group)
+            : null;
 
     /// <summary>
     /// Gets the current notification status and configuration
