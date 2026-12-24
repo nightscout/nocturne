@@ -411,6 +411,191 @@
       ]
     },
     {
+      "n": 5136,
+      "title": "Trio fat/protein carb entries are not marked or linked to their meal",
+      "why_first": "Every fat and protein entry in Trio adds grams nobody ate to carb totals, meals and carb ratios.",
+      "today": "Trio turns fat and protein into later carb entries; the decomposer stores each as a normal carb intake with a group id of its own (TreatmentDecomposer.cs:1117-1142), and nothing in src reads fpuID. Example: pizza with 60 g carbs at 18:00, plus 12 g at 19:00, 20:00 and 21:00. The day total is 96 g (StatisticsService.cs:2226, DataOverviewService.cs:1313) and the Meals page shows four meals (MealReadService.cs:63). Nocturne's own COB skips a carb entry until its time comes (CobCalculator.cs:274-275) and is used only when Trio's own reported COB is missing or more than 10 minutes old (DeviceReportedValues.cs:54). The Settings evidence report leaves out hours near any carb entry, these included, when it measures basal, correction factor and carb ratio (ObservedBasalNeed.cs:123, ObservedIsf.cs:112, ObservedCarbRatio.cs:62).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#5136, Trio fat and protein sent as carbs: Trio turns the fat and protein of a meal into later carb entries. A pizza with 60 g carbs can add 12 g at 19:00, 20:00 and 21:00. Nocturne treats all four as eaten: the day shows 96 g, each one can pair with a bolus in the carb ratio, and each one restarts an alert on time since the last carbs. New Trio versions send an id that tells these entries apart. How should Nocturne count them?",
+          "header": "Totals",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Not as eaten carbs (Recommended)",
+              "description": "The day shows 60 g. The extra entries leave totals, the carb ratio and the last-carbs alert. Old reports change. Other apps still get all entries as sent. AAPS extended carbs (#1142) stay counted, as nothing marks them as fat or protein."
+            },
+            {
+              "label": "60 g, extra shown apart",
+              "description": "As the first option, but reports also show \"36 g from fat and protein\" as a separate number. Costs a new number in each report that shows carbs."
+            },
+            {
+              "label": "Count as today",
+              "description": "The day stays 96 g and the ratio and alert do not change. The entries only get a mark and a link to their meal."
+            }
+          ]
+        },
+        {
+          "question": "#5136, Trio fat and protein in calculations: a pizza has 60 g carbs at 18:00, and Trio adds 12 g at 19:00, 20:00 and 21:00 for fat and protein. If Trio's own carbs on board (COB) is missing or over 10 minutes old, Nocturne calculates it: about 19 g at 20:30, or 0 g without the added entries. The Settings evidence report also skips hours near any carb entry when it measures basal, correction factor and carb ratio. If carb totals leave the added entries out, should these calculations still count them?",
+          "header": "COB",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Keep counting them (Recommended)",
+              "description": "COB stays 19 g, also in alerts and the Nightscout API. Settings evidence still skips these hours, so a late rise from fat is not read as too little insulin. COB and carb totals then follow different rules."
+            },
+            {
+              "label": "Leave them out",
+              "description": "One rule everywhere. COB shows 0 g at 20:30, so a COB alert misses the late carbs. Settings evidence can read the late rise as a need for more insulin, which is a risk if a person changes settings by it."
+            }
+          ]
+        },
+        {
+          "question": "#5136, Trio fat and protein on the Meals page: a pizza with 60 g carbs and three later 12 g entries shows as four meals today, for example a Dinner and three more rows. New Trio versions send one shared id for the meal and its later entries. Trio does not send a meal that has 0 g carbs, so some later entries have no meal to belong to. Where should the later entries show?",
+          "header": "Meals page",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Under their meal (Recommended)",
+              "description": "One row for the pizza, with the three entries inside it when opened. Entries with no meal become one row of their own for the whole group."
+            },
+            {
+              "label": "Only under a meal",
+              "description": "One row for the pizza. A group with no meal does not show on this page at all, only on the chart and in the treatment list."
+            },
+            {
+              "label": "Not on this page",
+              "description": "The page lists only eaten food. The entries stay on the chart and in the treatment list, but the link to the pizza is not visible."
+            }
+          ]
+        },
+        {
+          "question": "#5136, deleting a Trio meal in Nocturne: a pizza with 60 g carbs has three later 12 g entries that Trio made from its fat and protein. If a person deletes the pizza in Nocturne today, only the 60 g goes. The three entries stay on the chart and in the calculated carbs on board, because nothing links them. Once they are linked, what should deleting the meal do?",
+          "header": "Delete",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Delete all, say so (Recommended)",
+              "description": "The dialog says that 3 fat and protein entries go too. One step, no leftovers. To keep the three entries is then not possible from this dialog."
+            },
+            {
+              "label": "Ask each time",
+              "description": "The dialog has a choice to also delete the 3 entries. Full control, but one more decision at each delete."
+            },
+            {
+              "label": "Only the meal",
+              "description": "As today. The three entries stay until each one is deleted by hand."
+            }
+          ]
+        },
+        {
+          "question": "#5136, name for Trio's fat and protein entries: Trio turns fat and protein into later carb entries, for example 12 g at 19:00. Nocturne has no word for them on screen and shows them as plain \"12 g\" carbs. They need one name for the chart, the Meals page, the treatment list and the entry dialog. What should the screens call them?",
+          "header": "Name",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Fat and protein carbs (Recommended)",
+              "description": "Plain words that say where the grams come from. Longer, so the chart shows it only in the tooltip."
+            },
+            {
+              "label": "Carb equivalents",
+              "description": "Short and close to the technical term. A reader who does not know the method cannot tell that it means fat and protein."
+            },
+            {
+              "label": "FPU",
+              "description": "The short term many Trio users know (fat-protein unit). Fits on the chart, but means nothing to family or a doctor."
+            }
+          ]
+        },
+        {
+          "question": "#5136, fat and protein entries already stored: new Trio uploads carry a clear mark. Of the stored entries, some have that mark. Older ones only share one id between the entries of a group, with no link to the meal. A single old entry with no partner looks the same as eaten carbs. Marked entries follow the new rules, so past reports can change. Which stored entries should get the mark?",
+          "header": "Old entries",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "All that are certain (Recommended)",
+              "description": "Marks entries with Trio's mark and groups of two or more Trio entries with one id. Old groups have no meal link. Single old entries stay eaten carbs. Past totals change once."
+            },
+            {
+              "label": "Only with Trio's mark",
+              "description": "Marks only stored entries that newer Trio versions sent. Older groups stay eaten carbs, so totals differ before and after the Trio update."
+            },
+            {
+              "label": "Only new uploads",
+              "description": "No past report changes. The same meal counts differently before and after the Nocturne update."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 1142,
+      "title": "Support eCarbs - Feature Request",
+      "why_first": "AAPS users who enter slow carbs see all grams at the start on the chart, and too much, then too little, in the calculated COB.",
+      "today": "The length of a carb entry is now stored and served again on v1 and v3 (UploadedLength.cs:36, LegacyTreatmentTables.cs:2077, V3TreatmentReadBackIntegrationTests.cs:23), but only as an extra property: CarbIntake has no field for it, and neither the chart nor COB reads it. Example: 40 g from 12:00 over 4 hours is one 40 g triangle at 12:00 (ChartDataService.cs:232). At 30 g per hour the calculated COB is about 35 g at 12:30 and 0 g after 13:40 (CobCalculator.cs:280-283, 361-400), while half of the carbs are still to come at 14:00. COB is calculated only when AAPS's own COB is missing or more than 10 minutes old (DeviceReportedValues.cs:54). Screens, COB alerts and the Nightscout API all use this one calculation (IobCobReader.cs, SensorContextEnricher.cs:686, PropertiesService.cs). The forecast normally comes from AAPS; Nocturne's own forecast, if the server turns it on, works out COB apart and also takes all 40 g at the start (PredictionService.cs:171-191).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#1142, AAPS extended carbs (eCarbs) on the chart: in AAPS a person can enter 40 g from 12:00 over 4 hours. Nocturne stores the 4 hours, but the chart draws one 40 g triangle at 12:00, as if all of it was eaten then. The request asks for the grams at the right place, as in AAPS, which spreads them evenly. How should the chart draw such an entry?",
+          "header": "Chart",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Band over the 4 hours (Recommended)",
+              "description": "One marker at 12:00 with \"40 g\" and a bar to 16:00. Shows start, end and total at a glance, and stays one entry to click. Does not look the same as AAPS."
+            },
+            {
+              "label": "Small markers, as AAPS",
+              "description": "Many small carb markers from 12:00 to 16:00 that add up to 40 g. Familiar to AAPS users. Crowds the chart, and the total shows only in the tooltip."
+            },
+            {
+              "label": "Marker with length in text",
+              "description": "The triangle stays at 12:00 and reads \"40 g, 4 h\". Smallest change, but the grams still sit at the start."
+            }
+          ]
+        },
+        {
+          "question": "#1142, AAPS extended carbs in carbs on board (COB): Nocturne shows the COB AAPS reports. If that is missing or over 10 minutes old, it calculates COB with all grams at the start. For 40 g from 12:00 over 4 hours it shows about 35 g at 12:30 and 0 g after 13:40, when over half is still to come. Nightscout also counts all at the start, and apps read this COB through the Nightscout API. Should Nocturne count the grams as they become due?",
+          "header": "COB",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, on Nocturne's screens (Recommended)",
+              "description": "Screens, alerts and Nocturne's own forecast (if turned on) count only grams already due: about 3 to 5 g until 16:00. The Nightscout API still says 35 g at 12:30, so a follower app can differ. Needs two calculations."
+            },
+            {
+              "label": "Yes, everywhere",
+              "description": "The Nightscout API gives the spread number too, about 3 to 5 g until 16:00. One calculation and all apps agree, but it differs from a real Nightscout with the same data."
+            },
+            {
+              "label": "No, leave COB",
+              "description": "Only the chart drawing changes. The calculated COB, COB alerts and Nocturne's own forecast stay too high at the start, and COB is 0 g from 13:40."
+            }
+          ]
+        },
+        {
+          "question": "#1142, the length of AAPS extended carbs in the entry dialog: a person opens an entry of 40 g over 4 hours in Nocturne. The dialog shows 40 g and no length, so it looks like a normal entry. A change to the grams keeps the 4 hours without saying so. Creating extended carbs in Nocturne is outside this issue. What should the dialog do with the length of an existing entry?",
+          "header": "Entry dialog",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Show it, no edit (Recommended)",
+              "description": "The dialog says \"over 4 hours\". To change the length, a person uses AAPS. Little work, and Nocturne cannot send a wrong length back."
+            },
+            {
+              "label": "Show and edit it",
+              "description": "A person can correct 4 hours to 3, or remove the length. The change also goes to a connected Nightscout. More work and more tests."
+            },
+            {
+              "label": "Do not show it",
+              "description": "Only the chart shows the length. No work here, but a person who edits the grams does not see that they are spread."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "n": 6999,
       "title": "Meals: an app that resends only its bolus under a new correlation id leaves its own carbs behind",
       "why_first": "Nightscout can lose the carbs of a meal, while Nocturne still counts them.",
@@ -502,6 +687,87 @@
             {
               "label": "No, leave it as stored",
               "description": "No work, and the same as for pulled records. At 13:00 most of the 5 U counts as used up and loops read the carbs 3 hours too early, until a good upload comes."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7208,
+      "title": "v1 treatments: a Loop edit of a carb entry leaves the old food type and food grams",
+      "why_first": "After an edit in Loop, Nocturne and LoopFollow show the old food, and a later edit in LoopFollow can send it back to Loop.",
+      "today": "An upload's food label becomes one food line, written only for a new carb entry with no line yet (TreatmentDecomposer.cs:4836-4859). Example: Loop sends 45 g \"Pasta\", then edits it to 30 g \"Apple\". The entry becomes 30 g, the line stays \"Pasta\" 45 g, every read serves \"Pasta\" (LegacyTreatmentTables.cs:2066), and the breakdown shows Attributed 45g, Unspecified -15g (TreatmentFoodService.cs:57-66, FoodBreakdown.svelte:142). A label that first arrives with the edit is dropped. A line that a person adds as \"Other\" with a note is stored exactly like an uploaded one (NutritionController.cs:392-405), so only the time it was made can tell old ones apart.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7208, a carb edit in Loop keeps the old food: Loop sends 45 g \"Pasta\" and Nocturne makes one food line from it: Pasta, 45 g. The person then changes it in Loop to 30 g \"Apple\". The entry becomes 30 g, but the line stays Pasta 45 g, so the page says \"Unspecified -15g\" and LoopFollow still shows Pasta. Nightscout shows Apple. Nocturne keeps the line because a person may have edited it. What should a Loop edit do?",
+          "header": "Loop edit",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Update untouched lines only (Recommended)",
+              "description": "The line becomes Apple 30 g, and goes away if Loop removes the label. A line a person added, changed or linked to a food stays, even if its grams no longer match. Nocturne must store which lines came from an upload."
+            },
+            {
+              "label": "Always follow Loop",
+              "description": "The label always matches Nightscout. A food breakdown that a person made in Nocturne is lost at the next Loop edit of that entry."
+            },
+            {
+              "label": "Keep as today",
+              "description": "No line ever changes by an upload. Nocturne records this as a known difference from Nightscout, and the wrong label stays."
+            }
+          ]
+        },
+        {
+          "question": "#7208, a food label that Loop adds later: Loop sends 45 g with no food, and the person then adds \"Apple\" in Loop. Nightscout shows Apple. Nocturne drops it, because it makes a food line only for a new entry. An entry without a line can also be one where a person deleted the line in Nocturne, and Nocturne cannot tell the two apart today. What should happen when an edit brings a label and there is no line?",
+          "header": "New label",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Add it if new (Recommended)",
+              "description": "Nocturne remembers the last label Loop sent. Another label adds a line, the same one does not, so a deleted line stays deleted. For entries from before the update, nothing is remembered, so a deleted line can come back once."
+            },
+            {
+              "label": "Always add it",
+              "description": "Simple, and always matches Nightscout. A line that a person deleted in Nocturne comes back when Loop sends that entry again."
+            },
+            {
+              "label": "Never add it",
+              "description": "As today. A deleted line never comes back, but a label added later in Loop never shows."
+            }
+          ]
+        },
+        {
+          "question": "#7208, the same fault after an edit in Nocturne: Loop sent 45 g \"Pasta\", so the entry has one food line of 45 g that no person made. If a person changes the entry to 30 g in Nocturne, the line stays at 45 g and the page says \"Unspecified -15g\". The help page says Nocturne does not silently change the grams of a food line. Should a line that came from the upload, and that no person changed, follow an edit in Nocturne too?",
+          "header": "In Nocturne",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, same rule (Recommended)",
+              "description": "The line becomes 30 g. One rule for Loop and Nocturne edits, and no negative number. Lines a person made or changed stay. The help page needs one more sentence."
+            },
+            {
+              "label": "No, only uploads",
+              "description": "The line stays 45 g after an edit in Nocturne, and the person corrects it by hand. Matches the help page as written."
+            }
+          ]
+        },
+        {
+          "question": "#7208, entries that already show the wrong food grams: a past Loop edit from 45 g to 30 g left a food line of 45 g, so the page says \"Unspecified -15g\". The new label was not stored, so Nocturne cannot repair the name, only the grams. A line a person typed in, such as \"Bread, 20 g\" of a 45 g meal, is stored like an uploaded one. Only a line made together with its entry, and never changed, is surely from the upload. What should happen to those?",
+          "header": "Old entries",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Repair the grams once (Recommended)",
+              "description": "At the update, each line that is surely from the upload gets the grams of its entry. Lines a person may have typed in stay. The food name can still be the old one, and a few wrong lines can remain."
+            },
+            {
+              "label": "Wait for next edit",
+              "description": "Nothing changes now. An old entry is corrected, name included, only if Loop sends it again. Most old entries stay wrong."
+            },
+            {
+              "label": "Remove those lines",
+              "description": "At the update, each line that is surely from the upload, with other grams than its entry, is removed. No wrong food or number remains there, but a correct name is lost too."
             }
           ]
         }
