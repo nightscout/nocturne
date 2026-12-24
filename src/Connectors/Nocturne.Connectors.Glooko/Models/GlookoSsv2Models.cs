@@ -455,7 +455,7 @@ public class GlookoSsv2IsfSegment : GlookoSsv2Segment
 
 /// <summary>
 ///     A target-BG segment. <see cref="TargetBg"/>/<see cref="TargetBgLow"/>/<see cref="TargetBgHigh"/> are
-///     mg/dL × 100; low/high may be null, in which case the single <see cref="TargetBg"/> is used for both.
+///     mg/dL × 100; low/high may be null or 0, in which case the single <see cref="TargetBg"/> is used for both.
 /// </summary>
 public class GlookoSsv2TargetBgSegment : GlookoSsv2Segment
 {
