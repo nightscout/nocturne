@@ -170,6 +170,12 @@ public class Treatment : ProcessableDocumentBase
     }
 
     /// <summary>
+    /// Whether <see cref="Insulin"/> stands in for an <c>amount</c> sent alone, which Nightscout counts as no insulin.
+    /// </summary>
+    [JsonIgnore]
+    public bool InsulinIsAmount => _insulin is null && _amount is not null;
+
+    /// <summary>
     /// The doses the Nightscout document this was read from holds and this does not. Each reads as null here, as a
     /// dose the document leaves out does. Set by the reads of a Nightscout site alone; never on the wire.
     /// </summary>

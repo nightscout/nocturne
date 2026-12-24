@@ -41,11 +41,15 @@ public static class UploadedRest
     public const string IsBasalInsulin = "isBasalInsulin";
     private const string BolusCalculatorResult = "bolusCalculatorResult";
     private const string Glucose = "glucose";
-    private const string GlucoseType = "glucoseType";
+    private const string TypeOfGlucose = "glucoseType";
     public const string Units = "units";
 
-    /// <summary>The fields a BG check holds itself.</summary>
-    public static readonly IReadOnlyCollection<string> FingerstickFields = [Glucose, GlucoseType, Units];
+    /// <summary>
+    /// The fields a BG check holds itself. One read as no <paramref name="type"/> does not hold what its uploader
+    /// called it, such as the <c>Manual</c> of the Care Portal.
+    /// </summary>
+    public static IReadOnlyCollection<string> FieldsOfBgCheck(GlucoseType? type) =>
+        type is null ? [Glucose, Units] : [Glucose, TypeOfGlucose, Units];
 
     private static readonly HashSet<string> HeldElsewhere = new(StringComparer.Ordinal)
     {
@@ -114,10 +118,10 @@ public static class UploadedRest
         Read(IsBasalInsulin, treatment.IsBasalInsulin);
         Read(BolusCalculatorResult, treatment.BolusCalculatorResult);
         // The BG check of the treatment serves them, and a second record with them would be a second fingerstick.
-        if (!TreatmentTypes.Is(treatment.EventType, TreatmentTypes.BgCheck))
+        if (!TreatmentTypes.Is(treatment.EventType, TreatmentTypes.BgCheck) || stored.Contains(Glucose))
         {
             Read(Glucose, treatment.Glucose);
-            Read(GlucoseType, treatment.GlucoseType);
+            Read(TypeOfGlucose, treatment.GlucoseType);
             Read(Units, treatment.Units);
         }
 
@@ -153,7 +157,7 @@ public static class UploadedRest
         treatment.IsBasalInsulin ??= KeptField.Bool(rest, IsBasalInsulin);
         treatment.BolusCalculatorResult ??= KeptField.String(rest, BolusCalculatorResult);
         treatment.Glucose ??= KeptField.Double(rest, Glucose);
-        treatment.GlucoseType ??= KeptField.String(rest, GlucoseType);
+        treatment.GlucoseType ??= KeptField.String(rest, TypeOfGlucose);
         treatment.Units ??= KeptField.String(rest, Units);
         RestoreUnread(treatment, rest);
     }
@@ -206,16 +210,20 @@ public static class UploadedRest
         }
     }
 
-    /// <summary>What <see cref="Keep"/> keeps, in the metadata of the span or activation a treatment is stored as.</summary>
+    /// <summary>
+    /// What <see cref="Keep"/> keeps, in the metadata of the span or activation a treatment is stored as. The
+    /// <c>units</c> are those of a fingerstick, unless the metadata holds them as a target's.
+    /// </summary>
     public static void KeepInMetadata(IDictionary<string, object> metadata, Treatment treatment) =>
-        KeptField.CopyInto(metadata, Keep(null, treatment, [InsulinType, Units]));
+        KeptField.CopyInto(metadata, Keep(
+            null, treatment, treatment.Glucose is null || metadata.ContainsKey(Units) ? [InsulinType, Units] : [InsulinType]));
 
     public static void RestoreFromMetadata(Treatment treatment, IDictionary<string, object>? metadata) =>
         Restore(treatment, KeptField.OfMetadata(metadata));
 
     private static readonly HashSet<string> ReadByTheModel = new(StringComparer.Ordinal)
     {
-        InsulinType, Automatic, Type, IsBasalInsulin, BolusCalculatorResult, Glucose, GlucoseType, Units,
+        InsulinType, Automatic, Type, IsBasalInsulin, BolusCalculatorResult, Glucose, TypeOfGlucose, Units,
     };
 
     private static void RestoreUnread(Treatment treatment, IReadOnlyDictionary<string, object?> rest)

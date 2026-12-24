@@ -436,6 +436,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         else if (string.Equals(eventType, TreatmentTypes.Announcement, StringComparison.OrdinalIgnoreCase))
         {
             Write<V4Models.Note>();
+            WriteDosesOfNote();
             isAnnouncement = true;
         }
         else if (treatment.IsTrioExercise())
@@ -456,6 +457,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         else if (string.Equals(eventType, TreatmentTypes.Note, StringComparison.OrdinalIgnoreCase))
         {
             Write<V4Models.Note>();
+            WriteDosesOfNote();
         }
         else if (string.Equals(eventType, TreatmentTypes.BolusWizard, StringComparison.OrdinalIgnoreCase))
         {
@@ -486,8 +488,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
 
         // A bolus or carb intake beside a record served under the event type (a wizard's
-        // calculation, a BG check, a note) is served as it was before the type was kept.
-        var keepsUploadedEventType = !Writes<V4Models.BGCheck>() && !Writes<V4Models.Note>() && !Writes<V4Models.BolusCalculation>()
+        // calculation, a BG check) is served as it was before the type was kept. A note is served as part of its
+        // dose, which has the type for both.
+        var keepsUploadedEventType = !Writes<V4Models.BGCheck>() && !Writes<V4Models.BolusCalculation>()
             && !Writes<V4Models.DeviceEvent>() && !delegateToStateSpan;
 
         // Produce a Note record for any treatment with non-empty Notes, unless we're already
@@ -513,6 +516,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             keepsUploadedEventType, isEmptyDose);
 
         bool Writes<TRecord>() where TRecord : V4Models.IV4Record => writes.Contains(typeof(TRecord));
+
+        void WriteDosesOfNote()
+        {
+            Write<V4Models.Bolus>(hasInsulin && !treatment.InsulinIsAmount);
+            Write<V4Models.CarbIntake>(hasNutrition);
+        }
     }
 
     /// <summary>
@@ -1156,6 +1165,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     internal static V4Models.BGCheck MapToBGCheck(Treatment treatment, Guid? correlationId)
     {
+        var glucoseType = ParseGlucoseType(treatment.GlucoseType);
         return new V4Models.BGCheck
         {
             LegacyId = treatment.Id,
@@ -1165,10 +1175,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                         TreatmentUploadedTimestamp.AddTo(TreatmentClientId.ToRecord(treatment), treatment),
                         treatment),
                     treatment),
-                treatment, UploadedRest.FingerstickFields), treatment),
+                treatment, UploadedRest.FieldsOfBgCheck(glucoseType)), treatment),
             Timestamp = treatment.Mills.ToUtcDateTime(),
             Glucose = treatment.Glucose ?? 0,
-            GlucoseType = ParseGlucoseType(treatment.GlucoseType),
+            GlucoseType = glucoseType,
             Units = V4Models.GlucoseUnits.Parse(treatment.Units),
             Device = UploadedDevice(treatment),
             App = UploadedAppFields.AppOf(treatment),

@@ -1865,8 +1865,12 @@ internal static class LegacyTreatmentTables
         var text = notes?.GetValueOrDefault(key);
         if (text is null && deleted)
             text = deletedNotes?.GetValueOrDefault(key);
-        if (text is not null)
-            treatment.Notes = text;
+        if (text is null)
+            return treatment;
+
+        treatment.Notes = text;
+        if (TreatmentTypes.Is(treatment.EventType, TreatmentTypes.Announcement))
+            treatment.IsAnnouncement = true;
         return treatment;
     }
 
