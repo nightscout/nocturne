@@ -391,7 +391,7 @@ public class RuleSaveEvaluationPostgresTests(RuleSaveEvaluationPostgresTests.Dat
     }
 
     [NativeFact]
-    public async Task An_edit_of_only_the_name_and_channels_evaluates_nothing()
+    public async Task An_edit_of_only_the_name_the_channels_and_the_smart_snooze_evaluates_nothing()
     {
         using var tenant = await SeedAsync();
         var rule = await SeedRuleAsync(tenant, Below70, enabled: true);
@@ -399,14 +399,35 @@ public class RuleSaveEvaluationPostgresTests(RuleSaveEvaluationPostgresTests.Dat
             [new() { ChannelType = ChannelType.TelegramDm, Destination = TelegramUserId }];
 
         var saved = await tenant.Controller().UpdateRule(rule, Update(Below70, name: "Renamed", channels: telegram), CancellationToken.None);
+        var snooze = Update(Below70, name: "Renamed");
+        snooze.ClientConfiguration = JsonSerializer.Deserialize<JsonElement>(
+            """{"snooze":{"smartSnooze":true,"conditions":[{"schema_version":2,"type":"trend","trend":{"bucket":"rising"}}]}}""");
+        var snoozed = await tenant.Controller().UpdateRule(rule, snooze, CancellationToken.None);
         await tenant.SettledAsync();
 
         var response = (AlertRuleResponse)((OkObjectResult)saved.Result!).Value!;
         response.Name.Should().Be("Renamed");
         response.Channels.Should().ContainSingle(c => c.ChannelType == ChannelType.TelegramDm);
+        snoozed.Result.Should().BeOfType<OkObjectResult>();
 
         tenant.Evaluations.Should().Be(0, "what the evaluation reads did not change");
         (await tenant.ExcursionsAsync(rule)).Should().Be(0);
+    }
+
+    [NativeFact]
+    public async Task A_save_with_no_transaction_around_it_is_evaluated_without_being_told_of_its_commit()
+    {
+        using var tenant = await SeedAsync();
+        var rule = await SeedRuleAsync(tenant, Below50, enabled: true);
+
+        await using (var unit = await DbUnitOfWork.OpenAsync(tenant.Contexts))
+        {
+            (await unit.Context.AlertRules.SingleAsync(r => r.Id == rule)).ConditionParams = Below70;
+            await tenant.Rearm.SaveAndClearAsync(unit, rule, CancellationToken.None);
+        }
+        await tenant.SettledAsync();
+
+        tenant.Passes.Should().ContainSingle().Which.Should().Equal(rule);
     }
 
     [NativeFact]
