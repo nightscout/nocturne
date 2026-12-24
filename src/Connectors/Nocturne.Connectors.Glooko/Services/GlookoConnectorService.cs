@@ -1239,8 +1239,8 @@ public class GlookoConnectorService
     /// </summary>
     /// <remarks>
     ///     The intake of a meal is one total, so it goes only when every food of the meal is linked elsewhere. A food
-    ///     with no guid waits when any of its twins is linked, since carbs that come one sync late are safer than
-    ///     carbs counted twice.
+    ///     with no guid waits when any of its twins is linked, until Glooko sends it again: carbs that
+    ///     are missing for a time are safer than carbs counted twice.
     /// </remarks>
     /// <returns>Whether the links were read.</returns>
     private async Task<bool> LeaveOutLinkedFoodsAsync(
