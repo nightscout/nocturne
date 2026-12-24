@@ -5,7 +5,6 @@ import {
   notificationTitle,
   resolveNotificationLabel,
 } from "./notification-labels.svelte";
-import { formatShortDate, time } from "./formatting";
 
 describe("resolveNotificationLabel", () => {
   it("words every label the backend files", () => {
@@ -83,8 +82,12 @@ describe("resolveNotificationLabel", () => {
 
   describe("for a label worded with values", () => {
     const at = (day: number, hour: number) => new Date(2026, 6, day, hour, 30).getTime();
-    const text = (label: NotificationLabel, metadata?: Record<string, unknown>) =>
-      resolveNotificationLabel(label, [], metadata);
+    const british = { locale: "en-GB", hour12: false };
+    const text = (
+      label: NotificationLabel,
+      metadata?: Record<string, unknown>,
+      format = british
+    ) => resolveNotificationLabel(label, [], { metadata, format });
 
     beforeEach(() => {
       vi.useFakeTimers({ now: at(21, 15) });
@@ -93,14 +96,15 @@ describe("resolveNotificationLabel", () => {
       vi.useRealTimers();
     });
 
-    it("words the meal's time on the reader's own clock", () => {
-      const meal = (carbIntakeMills: number) =>
-        text(NotificationLabel.MealMatchSuggested, { foodName: "Toast", carbIntakeMills });
+    it("words the meal's time on the reader's own clock and in their format", () => {
+      const meal = (carbIntakeMills: number, format = british) =>
+        text(NotificationLabel.MealMatchSuggested, { foodName: "Toast", carbIntakeMills }, format);
 
-      expect(meal(at(21, 0))).toBe(`Confirm you ate "Toast" at ${time(at(21, 0))}`);
-      expect(meal(at(20, 23))).toBe(`Confirm you ate "Toast" yesterday at ${time(at(20, 23))}`);
-      expect(meal(at(19, 7))).toBe(
-        `Confirm you ate "Toast" on ${formatShortDate(at(19, 7))} at ${time(at(19, 7))}`
+      expect(meal(at(21, 0))).toBe('Confirm you ate "Toast" at 0:30');
+      expect(meal(at(20, 23))).toBe('Confirm you ate "Toast" yesterday at 23:30');
+      expect(meal(at(19, 7))).toBe('Confirm you ate "Toast" on 19 Jul at 7:30');
+      expect(meal(at(19, 7), { locale: "en-US", hour12: true })).toMatch(
+        /^Confirm you ate "Toast" on Jul 19 at 7:30\sAM$/
       );
     });
 
@@ -114,11 +118,8 @@ describe("resolveNotificationLabel", () => {
       expect(text(NotificationLabel.MembershipRequested, { requesterName: "Ada" })).toBe(
         "Membership request from Ada"
       );
-      expect(text(NotificationLabel.AlertResolvedAfterSubtitle, { resolvedAfterMinutes: 1 })).toBe(
-        "Resolved after 1 minute"
-      );
       expect(text(NotificationLabel.AlertResolvedAfterSubtitle, { resolvedAfterMinutes: 40 })).toBe(
-        "Resolved after 40 minutes"
+        "Resolved after 40 min"
       );
       expect(text(NotificationLabel.UpdateAvailable, { Version: "1.2.3" })).toBe(
         "Nocturne 1.2.3 is available"
@@ -149,9 +150,10 @@ describe("resolveNotificationLabel", () => {
       shownInBell: true,
       raisedOnDevice: false,
     };
-    expect(notificationTitle(notice)).toBe("membership_requested");
-    expect(notificationSubtitle(notice)).toBe("dismiss");
-    expect(notificationTitle({ ...notice, type: InAppNotificationType.MembershipRequested })).toBe(
+    const format = { locale: "en-GB", hour12: false };
+    expect(notificationTitle(notice, format)).toBe("membership_requested");
+    expect(notificationSubtitle(notice, format)).toBe("dismiss");
+    expect(notificationTitle({ ...notice, type: InAppNotificationType.MembershipRequested }, format)).toBe(
       "Membership request from Ada"
     );
   });

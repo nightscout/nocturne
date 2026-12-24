@@ -1,5 +1,6 @@
 import type { InAppNotificationDto } from "@nocturne/api-client";
 import { createSystemNotification } from "#lib/audio/alarm-sounds.js";
+import { chartFormat } from "#lib/utils/formatting.js";
 import { notificationSubtitle, notificationTitle } from "#lib/utils/notification-labels.svelte.js";
 import { WebSocketClient } from "#lib/websocket/websocket-client.svelte.js";
 import { BROWSER_SOCKET_TIMING } from "#lib/websocket/socket-options.js";
@@ -19,9 +20,10 @@ export function raiseAlertNotification(
 ): void {
   const id = notification.id;
   if (!notification.raisedOnDevice || !id || shown.has(id)) return;
+  const format = chartFormat();
   const raised = createSystemNotification(
-    notificationTitle(notification),
-    notificationSubtitle(notification, granted),
+    notificationTitle(notification, format),
+    notificationSubtitle(notification, format, granted),
     `alert-${id}`,
     false
   );

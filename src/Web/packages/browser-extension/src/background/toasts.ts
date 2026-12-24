@@ -17,6 +17,12 @@ export interface Toast {
   actions: string[];
 }
 
+/** The browser's own locale and hour cycle. */
+function browserFormat() {
+  const { locale, hour12 } = new Intl.DateTimeFormat(navigator.language, { hour: "numeric" }).resolvedOptions();
+  return { locale, hour12: hour12 ?? false };
+}
+
 /** Whether the server says a device raises this notification, as the app does (`alert-notifications.svelte.ts`). */
 export function isAlertNotification(notification: InAppNotificationDto): boolean {
   return notification.raisedOnDevice;
@@ -51,12 +57,14 @@ export function toastFor(
     .map((action) => ({ actionId: action.actionId!, title: resolveNotificationLabel(action.label) }));
   const shown = features.buttons ? buttons.slice(0, MAX_BUTTONS) : [];
 
+  const format = browserFormat();
+
   return {
     options: {
       type: chrome.notifications.TemplateType.BASIC,
       iconUrl,
-      title: notificationTitle(notification),
-      message: notificationSubtitle(notification),
+      title: notificationTitle(notification, format),
+      message: notificationSubtitle(notification, format),
       contextMessage: external && senderName ? `From ${senderName}` : undefined,
       priority: PRIORITY[notification.urgency ?? NotificationUrgency.Info] ?? 0,
       ...(features.stayOnScreen && {

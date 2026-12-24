@@ -200,7 +200,7 @@ public class NotificationBellTests
         repository.Setup(r => r.CreateAsync(It.IsAny<InAppNotification>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((InAppNotification n, CancellationToken _) => n);
         var service = new InAppNotificationService(
-            repository.Object, _broadcast.Object, Templates, bell, new NotificationActionHandlerTable([]), NullLogger<InAppNotificationService>.Instance);
+            repository.Object, _broadcast.Object, Templates, bell, DeviceText.New(), new NotificationActionHandlerTable([]), NullLogger<InAppNotificationService>.Instance);
         var user = Member.ToString();
 
         await service.CreateNotificationAsync(user, InAppNotificationType.AlertHeld, "held");

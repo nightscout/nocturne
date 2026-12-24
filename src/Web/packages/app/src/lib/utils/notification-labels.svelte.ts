@@ -3,12 +3,11 @@ import {
   NotificationLabel,
   type InAppNotificationDto,
 } from "@nocturne/api-client";
+import { formatClockTime, type ChartFormat } from "@nocturne/charts/core";
 import { canChangeAlertRules } from "#lib/authorization/alert-rules.js";
 import { satisfiesScope } from "#lib/authorization/scopes.js";
 import { toDayString } from "./date-range.js";
-import { formatLocale, formatShortDate, time } from "./formatting.js";
 import { metadataNumber, metadataText } from "./notification-metadata.js";
-import { plural } from "./plural.js";
 
 // Some notifications are created by the backend with i18n keys for their title,
 // subtitle, and action labels (the backend has no copy layer; per project
@@ -97,24 +96,40 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
 
 type Metadata = InAppNotificationDto["metadata"];
 
-function mealMatchText(metadata: Metadata): string | undefined {
+/**
+ * What a label is worded with. The reader's format is given rather than read from the preferences
+ * (`chartFormat`), because the browser extension words labels in a service worker, where the
+ * preference store cannot load.
+ */
+interface LabelValues {
+  metadata: Metadata;
+  format: ChartFormat;
+}
+
+function mealMatchText({ metadata, format }: LabelValues): string | undefined {
   const food = metadataText(metadata, "foodName");
   const mills = metadataNumber(metadata, "carbIntakeMills");
   if (!food || mills === undefined) return undefined;
 
   const day = toDayString(mills);
+  const at = formatClockTime(mills, format);
   const yesterday = new Date();
   yesterday.setDate(yesterday.getDate() - 1);
-  if (day === toDayString()) return `Confirm you ate "${food}" at ${time(mills)}`;
-  if (day === toDayString(yesterday)) return `Confirm you ate "${food}" yesterday at ${time(mills)}`;
-  return `Confirm you ate "${food}" on ${formatShortDate(mills)} at ${time(mills)}`;
+  if (day === toDayString()) return `Confirm you ate "${food}" at ${at}`;
+  if (day === toDayString(yesterday)) return `Confirm you ate "${food}" yesterday at ${at}`;
+  const date = new Date(mills).toLocaleDateString(format.locale, {
+    month: "short",
+    day: "numeric",
+  });
+  return `Confirm you ate "${food}" on ${date} at ${at}`;
 }
 
 /**
  * The text of a label that is worded with values from the notification's metadata, or undefined
  * when the label takes none or a value is missing.
  */
-function labelTextWithValues(label: string, metadata: Metadata): string | undefined {
+function labelTextWithValues(label: string, values: LabelValues): string | undefined {
+  const { metadata, format } = values;
   switch (label) {
     case NotificationLabel.UpdateAvailable: {
       const version = metadataText(metadata, "Version");
@@ -134,19 +149,19 @@ function labelTextWithValues(label: string, metadata: Metadata): string | undefi
       return requester && `Membership request from ${requester}`;
     }
     case NotificationLabel.MealMatchSuggested:
-      return mealMatchText(metadata);
+      return mealMatchText(values);
     case NotificationLabel.MealMatchSuggestedSubtitle: {
       const meal = metadataText(metadata, "mealName");
       const grams = metadataNumber(metadata, "foodEntryCarbs");
       if (!meal || grams === undefined) return undefined;
-      const carbs = grams.toLocaleString(formatLocale(), { maximumFractionDigits: 0 });
+      const carbs = grams.toLocaleString(format.locale, { maximumFractionDigits: 0 });
       return `${meal} · ${carbs}g carbs · via MyFitnessPal`;
     }
     case NotificationLabel.AlertResolvedAfterSubtitle: {
       const minutes = metadataNumber(metadata, "resolvedAfterMinutes");
       return minutes === undefined
         ? undefined
-        : plural(minutes, ["Resolved after # minute", "Resolved after # minutes"]);
+        : `Resolved after ${minutes.toLocaleString(format.locale)} min`;
     }
     default:
       return undefined;
@@ -181,17 +196,17 @@ function ruleInstruction(label: string, granted: readonly string[]): string | un
  * Resolve a notification title/subtitle/action label, mapping known i18n keys to human text and
  * passing through anything already human-readable. A notice about an alert rule also says what to
  * do when the reader's `granted` scopes let them do it; unknown scopes read as none. A label that is
- * worded with values takes them from the notification's `metadata`.
+ * worded with values has its general text without them.
  */
 export function resolveNotificationLabel(
   value: string | undefined | null,
   granted: readonly string[] = [],
-  metadata?: Metadata
+  values?: LabelValues
 ): string {
   if (!value) return "";
   const texts: Readonly<Record<string, string>> = labelTexts();
   if (!Object.hasOwn(texts, value)) return value;
-  const text = labelTextWithValues(value, metadata) ?? texts[value] ?? value;
+  const text = (values && labelTextWithValues(value, values)) ?? texts[value] ?? value;
   const instruction = ruleInstruction(value, granted);
   return instruction ? `${text} ${instruction}` : text;
 }
@@ -207,19 +222,27 @@ export function isExternalNotice(notification: InAppNotificationDto): boolean {
   );
 }
 
-/** The title a reader sees. */
-export function notificationTitle(notification: InAppNotificationDto): string {
+/** The title a reader sees, with its values in the reader's `format`. */
+export function notificationTitle(
+  notification: InAppNotificationDto,
+  format: ChartFormat
+): string {
   if (isExternalNotice(notification)) return notification.title ?? "";
   return (
-    resolveNotificationLabel(notification.title, [], notification.metadata) || "Notification"
+    resolveNotificationLabel(notification.title, [], { metadata: notification.metadata, format }) ||
+    "Notification"
   );
 }
 
 /** The subtitle a reader with the `granted` scopes sees, as {@link resolveNotificationLabel} takes them. */
 export function notificationSubtitle(
   notification: InAppNotificationDto,
+  format: ChartFormat,
   granted?: readonly string[]
 ): string {
   if (isExternalNotice(notification)) return notification.subtitle ?? "";
-  return resolveNotificationLabel(notification.subtitle, granted, notification.metadata);
+  return resolveNotificationLabel(notification.subtitle, granted, {
+    metadata: notification.metadata,
+    format,
+  });
 }

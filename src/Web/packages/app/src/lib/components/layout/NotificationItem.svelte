@@ -2,7 +2,7 @@
   import { page } from "$app/state";
   import { Button } from "#lib/components/ui/button/index.js";
   import { cn } from "#lib/utils/index.js";
-  import { formatLongDate, relativeAge } from "#lib/utils/formatting.js";
+  import { chartFormat, formatLongDate, relativeAge } from "#lib/utils/formatting.js";
   import {
     InAppNotificationType,
     type InAppNotificationDto,
@@ -74,7 +74,7 @@
   );
   const subtitle = $derived(
     (channelNotice ? channelNoticeSubtitle(notification.metadata) : null) ??
-      notificationSubtitle(notification, page.data.effectivePermissions)
+      notificationSubtitle(notification, chartFormat(), page.data.effectivePermissions)
   );
   const forecastOffSetting = $derived.by(() => {
     const setting = notification.metadata?.["missingSetting"]?.toString();
@@ -116,7 +116,7 @@
   <div class="flex-1 min-w-0">
     <div class="flex items-center justify-between gap-2">
       <span class={cn("text-sm truncate", isRead ? "font-normal" : "font-semibold")}>
-        {notificationTitle(notification)}
+        {notificationTitle(notification, chartFormat())}
       </span>
       <span class="text-xs opacity-75 whitespace-nowrap">
         {relativeAge(notification.createdAt)}

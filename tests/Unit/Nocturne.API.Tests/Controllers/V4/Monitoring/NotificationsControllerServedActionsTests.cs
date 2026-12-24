@@ -18,6 +18,10 @@ public class NotificationsControllerServedActionsTests
 {
     private static readonly Guid Subject = NotificationActionHarness.Subject;
 
+    private static readonly string RuleId = Guid.CreateVersion7().ToString();
+
+    private static readonly string TeamId = Guid.CreateVersion7().ToString();
+
     private readonly NotificationActionHarness _harness = new();
 
     private static readonly InAppNotificationDto[] Stored =
@@ -82,9 +86,6 @@ public class NotificationsControllerServedActionsTests
     private static List<InAppNotificationDto> Listed(ActionResult<List<InAppNotificationDto>> result) =>
         (List<InAppNotificationDto>)result.Result.Should().BeOfType<OkObjectResult>().Subject.Value!;
 
-    private static readonly string RuleId = Guid.CreateVersion7().ToString();
-
-    private static readonly string TeamId = Guid.CreateVersion7().ToString();
 
     [Theory]
     [MemberData(nameof(Credentials))]
