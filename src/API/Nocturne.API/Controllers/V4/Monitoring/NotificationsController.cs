@@ -323,6 +323,7 @@ public class NotificationsController : ControllerBase
 
     /// <inheritdoc cref="IInAppNotificationService.ArchiveNotificationAsync"/>
     [HttpDelete("{id:guid}")]
+    [RemoteCommand]
     [Authorize]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]

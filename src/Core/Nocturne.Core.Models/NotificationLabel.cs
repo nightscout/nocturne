@@ -188,6 +188,12 @@ public enum NotificationLabel
 
     [EnumMember(Value = "alert_resolved_after_subtitle"), JsonStringEnumMemberName("alert_resolved_after_subtitle")]
     AlertResolvedAfterSubtitle,
+
+    [EnumMember(Value = "edit_alert"), JsonStringEnumMemberName("edit_alert")]
+    EditAlert,
+
+    [EnumMember(Value = "open_team"), JsonStringEnumMemberName("open_team")]
+    OpenTeam,
 }
 
 public static class NotificationLabelExtensions

@@ -91,6 +91,8 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.MealMatchSuggested]: "Confirm a meal",
   [NotificationLabel.MealMatchSuggestedSubtitle]: "Via MyFitnessPal",
   [NotificationLabel.AlertResolvedAfterSubtitle]: "Resolved",
+  [NotificationLabel.EditAlert]: "Edit this alert",
+  [NotificationLabel.OpenTeam]: "Open the team",
 });
 
 type Metadata = InAppNotificationDto["metadata"];

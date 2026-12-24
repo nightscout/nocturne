@@ -88,8 +88,8 @@ public sealed class NotificationActionAccess(
 
     /// <summary>
     /// Copies of <paramref name="notifications"/> that carry only the actions <paramref name="caller"/>
-    /// can run, and those that only open a page (<see cref="NotificationActionIdExtensions.OnlyOpensPage"/>),
-    /// each with the label it has for the caller.
+    /// can run, and those that open something in the client (<see cref="NotificationDestinations.Of"/>),
+    /// each with its destination and the label it has for the caller.
     /// </summary>
     public async Task<List<InAppNotificationDto>> ServeAsync(
         AlertAcknowledgementAuthority caller,
@@ -102,10 +102,11 @@ public sealed class NotificationActionAccess(
         foreach (var notification in notifications)
         {
             var copy = notification.WithoutActions();
-            foreach (var action in notification.Actions)
+            foreach (var action in LinksFromMetadata(caller, notification).Concat(notification.Actions))
             {
                 var id = action.ActionId.ParseNotificationActionId();
-                if (id?.OnlyOpensPage() != true
+                var destination = NotificationDestinations.Of(notification.Type, id);
+                if (destination is null
                     && Admit(caller, notification.Type, action.ActionId, handlers.For(notification.Type)).Grant
                         == NotificationActionGrant.Refused)
                 {
@@ -118,11 +119,11 @@ public sealed class NotificationActionAccess(
                         tenantAccessor.TenantId, caller, ct)
                         ? NotificationLabel.Acknowledge
                         : NotificationLabel.MuteForMe;
-                    copy.Actions.Add(Relabelled(action, ackLabel.Value));
+                    copy.Actions.Add(Served(action, ackLabel.Value.ToWireString(), destination));
                 }
                 else
                 {
-                    copy.Actions.Add(action);
+                    copy.Actions.Add(Served(action, action.Label, destination));
                 }
             }
 
@@ -139,10 +140,35 @@ public sealed class NotificationActionAccess(
         CancellationToken ct) =>
         (await ServeAsync(caller, [notification], ct))[0];
 
-    private static NotificationActionDto Relabelled(NotificationActionDto action, NotificationLabel label) => new()
+    /// <summary>
+    /// The link to the rule or the team a notification's metadata names, for a caller who can open it.
+    /// </summary>
+    private static IEnumerable<NotificationActionDto> LinksFromMetadata(
+        AlertAcknowledgementAuthority caller, InAppNotificationDto notification)
+    {
+        if (Names(NotificationDestinations.AlertRuleIdKey, NotificationActionId.OpenRule)
+            && Scope.Satisfies(caller.GrantedScopes, Scope.AlertsRead))
+        {
+            yield return Link(NotificationActionId.OpenRule, NotificationLabel.EditAlert);
+        }
+
+        if (Names(NotificationDestinations.TeamIdKey, NotificationActionId.OpenTeam))
+            yield return Link(NotificationActionId.OpenTeam, NotificationLabel.OpenTeam);
+
+        bool Names(string key, NotificationActionId action) =>
+            NotificationDestinations.Of(notification.Type, action) is not null
+            && !string.IsNullOrEmpty(notification.Metadata?.GetValueOrDefault(key)?.ToString());
+
+        static NotificationActionDto Link(NotificationActionId action, NotificationLabel label) =>
+            new() { ActionId = action.ToWireString(), Label = label.ToWireString(), Variant = "outline" };
+    }
+
+    private static NotificationActionDto Served(
+        NotificationActionDto action, string label, NotificationDestination? destination) => new()
     {
         ActionId = action.ActionId,
-        Label = label.ToWireString(),
+        Label = label,
+        Destination = destination,
         Icon = action.Icon,
         Variant = action.Variant,
     };

@@ -93,9 +93,10 @@ export async function pressButton(toast: string, index: number): Promise<void> {
   if (!id) return;
   const entry = (await readRaised())[id];
   const actionId = entry?.actions[index];
-  if (!entry || !actionId) return;
+  const action = entry?.notification.actions?.find((served) => served.actionId === actionId);
+  if (!entry || !action) return;
   await withdraw(id);
-  const page = await runNotificationAction(await nocturne(), entry.notification, actionId);
+  const page = await runNotificationAction(await nocturne(), entry.notification, action);
   if (page) await openServerPage(page);
 }
 
