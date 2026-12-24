@@ -318,8 +318,7 @@ public static class DataSources
         StringComparer.OrdinalIgnoreCase,
         [.. RelayConnectors, .. GlucoseOnlyRelayConnectors]);
 
-    /// <summary>What every connector's source id ends in, in lower case (<see cref="IsConnector"/>).</summary>
-    public const string ConnectorSuffix = "-connector";
+    private const string ConnectorSuffix = "-connector";
 
     /// <summary>
     /// Whether <paramref name="dataSource"/> is the source of a connector, which every connector's

@@ -165,14 +165,13 @@ internal static class HiddenDoseSplit
                         && !other.IsPrimary && other.RecordId.CompareTo(lr.RecordId) < 0))
                 .Select(lr => lr.CanonicalId)
                 .ToArrayAsync(token);
-            return await db.LinkedRecords.AsNoTracking()
-                .Where(lr => lr.RecordType == key && met.Contains(lr.CanonicalId)
-                    && !lr.DataSource.ToLower().EndsWith(DataSources.ConnectorSuffix))
+            var twice = await db.LinkedRecords.AsNoTracking()
+                .Where(lr => lr.RecordType == key && met.Contains(lr.CanonicalId))
                 .GroupBy(lr => new { lr.CanonicalId, Source = lr.DataSource.ToLower() })
                 .Where(g => g.Count() > 1)
-                .Select(g => g.Key.CanonicalId)
-                .Distinct()
-                .ToArrayAsync(token);
+                .Select(g => g.Key)
+                .ToListAsync(token);
+            return twice.Where(g => IsSplit(g.Source)).Select(g => g.CanonicalId).Distinct().ToArray();
         }, ct);
 
     private static async Task<HiddenDoseTally> SplitBatchAsync(
@@ -247,7 +246,7 @@ internal static class HiddenDoseSplit
 
     private static Task<Dictionary<Guid, Row>> RowsAsync(
         NocturneDbContext db, RecordType recordType, HashSet<Guid> ids, CancellationToken ct) =>
-        db.WriteWithHistoryClampLiftedAsync(token => V4RecordTables.Of(recordType)!.SplitRowsAsync(db, ids, token), ct);
+        V4RecordTables.Of(recordType)!.SplitRowsAsync(db, ids, ct);
 
     /// <summary>
     /// The links of each other group within the wide matching window of the group of <paramref name="links"/>, those
