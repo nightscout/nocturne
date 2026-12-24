@@ -29,6 +29,7 @@ internal sealed class AlertReplayService(
     ITenantAccessor tenantAccessor,
     IOptions<AlertEvaluationOptions> evaluationOptions,
     IAlertReplayEngine replayEngine,
+    IRuleScopeClassifier scopeClassifier,
     ImportedHistory importedHistory,
     TimeProvider timeProvider)
     : IAlertReplayService
@@ -800,7 +801,8 @@ internal sealed class AlertReplayService(
     /// The override as a snapshot, with a synthesised id when it has none so any
     /// <c>alert_state</c> references the editor seeded resolve against it. Without its own
     /// <c>on_unknown</c> or glucose freshness bound it takes the stored rule's, disabled or not, so
-    /// a replay reads an unknown root and a stale reading as the live engine does.
+    /// a replay reads an unknown root and a stale reading as the live engine does. Its scope class is that
+    /// of the condition it carries, as a save computes it, since the stored one is of the saved condition.
     /// </summary>
     private async Task<AlertRuleSnapshot> OverrideSnapshotAsync(
         ReplayRuleOverride ruleOverride, Guid tenantId, CancellationToken ct)
@@ -821,6 +823,7 @@ internal sealed class AlertReplayService(
             AutoResolveEnabled: ruleOverride.AutoResolveEnabled,
             AutoResolveParams: ruleOverride.AutoResolveParams,
             AllowThroughDnd: ruleOverride.AllowThroughDnd,
+            ScopeClass: scopeClassifier.Classify(ruleOverride.ConditionType, ruleOverride.ConditionParams),
             OnUnknown: ruleOverride.OnUnknown ?? stored?.OnUnknown ?? AlertRuleOnUnknown.Hold,
             GlucoseFreshnessMinutes: ruleOverride.GlucoseFreshnessMinutes ?? stored?.GlucoseFreshnessMinutes);
     }

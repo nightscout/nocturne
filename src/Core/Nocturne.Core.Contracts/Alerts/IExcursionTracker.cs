@@ -62,7 +62,9 @@ public sealed record OwedRenotification(Guid InstanceId, DateTime At);
 /// </summary>
 /// <remarks>
 /// Excursion state is persisted via <see cref="Nocturne.Core.Contracts.Repositories.IAlertTrackerRepository"/>
-/// so that excursions survive process restarts.
+/// so that excursions survive process restarts. Each method that writes throws
+/// <see cref="InvalidOperationException"/>, having written nothing, when another process moves the
+/// rule's stored state under every attempt.
 /// </remarks>
 /// <seealso cref="IAlertOrchestrator"/>
 public interface IExcursionTracker
@@ -109,6 +111,15 @@ public interface IExcursionTracker
     /// <param name="alertRuleId">The rule that was turned off.</param>
     /// <returns>As <see cref="ForceCloseAsync"/>; <see cref="ExcursionTransitionType.None"/> for a rule that is on.</returns>
     Task<ExcursionTransition> CloseDisabledAsync(Guid alertRuleId, CancellationToken ct);
+
+    /// <summary>
+    /// Closes any active excursion of a rule whose stored row cannot be read, with reason
+    /// <see cref="ExcursionCloseReason.HoldBound"/>. A rule repaired before the close is written keeps
+    /// its excursion.
+    /// </summary>
+    /// <param name="alertRuleId">The rule that cannot be read.</param>
+    /// <returns>As <see cref="ForceCloseAsync"/>; <see cref="ExcursionTransitionType.None"/> for a rule that can be read.</returns>
+    Task<ExcursionTransition> CloseUnreadableAsync(Guid alertRuleId, CancellationToken ct);
 
     /// <summary>
     /// Closes the rule's excursion with reason <see cref="ExcursionCloseReason.Hysteresis"/> when
