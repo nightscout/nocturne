@@ -603,16 +603,16 @@ describe("timeline periods and zones", () => {
     }
   });
 
-  it("prints the days a zoomed period shows", async () => {
+  it("prints the period the chart shows, zoomed or not", async () => {
     labResults.push({ ...labResults[0], id: "late-lab", measuredAt: "2025-08-31" });
     try {
       applyPreferences({ a1cName: "HbA1c", a1cUnits: "percent" });
       await render(PrintHarness, { report: EHbA1cPage });
       await page.getByRole("button", { name: "6 months", exact: true }).click();
       await expect.element(page.getByTestId("ehba1c-reset-zoom")).toBeVisible();
-      expect(printContexts.at(-1)!.meta.period).toEqual({ from: "2025-08-31", to: "2025-08-31" });
+      expect(printContexts.at(-1)!.meta.period).toEqual({ from: "2025-02-28", to: "2025-08-31" });
       await page.getByRole("button", { name: "All", exact: true }).click();
-      expect(printContexts.at(-1)!.meta.period).toEqual({ from: "2025-01-01", to: "2025-01-05" });
+      expect(printContexts.at(-1)!.meta.period).toEqual({ from: "2024-12-30", to: "2025-08-31" });
     } finally {
       labResults.pop();
     }

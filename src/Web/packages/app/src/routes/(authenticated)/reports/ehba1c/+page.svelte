@@ -140,25 +140,23 @@
 
   const chartData = $derived(toChartPoints(points));
 
+  /** The first and last day the chart shows, lab results included. */
   const timelineBounds = $derived.by(() => {
-    const dates = points
-      .map((p) => p.date)
-      .filter((d): d is string => !!d)
-      .sort();
-    return dates.length > 0 ? { from: dates[0], to: dates[dates.length - 1] } : null;
+    const days = [...chartData, ...labChartPoints].map((point) => toDayString(point.date)).sort();
+    return days.length > 0 ? { from: days[0], to: days[days.length - 1] } : null;
   });
 
   setReportPrintMeta(() => {
     if (!timelineBounds) return {};
     if (!zoom) return { period: timelineBounds };
-    const shown = [...chartData, ...labChartPoints]
-      .map((point) => point.date)
-      .filter((date) => date >= zoom![0] && date <= zoom![1])
-      .map((date) => toDayString(date))
-      .sort();
-    return shown.length > 0
-      ? { period: { from: shown[0], to: shown[shown.length - 1] } }
-      : { period: timelineBounds };
+    const from = toDayString(zoom[0]);
+    const to = toDayString(zoom[1]);
+    return {
+      period: {
+        from: from > timelineBounds.from ? from : timelineBounds.from,
+        to: to < timelineBounds.to ? to : timelineBounds.to,
+      },
+    };
   });
   const latest = $derived(chartData.length > 0 ? chartData[chartData.length - 1] : undefined);
 

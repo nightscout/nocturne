@@ -11,6 +11,7 @@
     LinearGradient,
     BrushContext,
     Highlight,
+    type BrushState,
     type ChartState,
   } from "layerchart";
   import { scaleTime, scaleLinear } from "d3-scale";
@@ -98,19 +99,26 @@
     );
   }
 
-  /** A click or a double-click on the strip clears or fills the brush without a brush end. */
-  function handleOverviewChange(e: { brush: { x: Array<number | Date | string | null> } }) {
-    const [start, end] = e.brush.x ?? [];
-    if (start == null || end == null) onZoom(null);
-    else if (coversAll(new Date(start), new Date(end))) onZoom(null);
+  let brush = $state<BrushState>();
+  let dragging = false;
+
+  /**
+   * Applies what the brush now selects, then puts the brush on what was applied: a period shorter
+   * than a day keeps the zoom it had, and the brush does not follow a zoom that did not change.
+   */
+  function commit(x: Array<number | Date | string | null>) {
+    const [start, end] = x;
+    const next =
+      start == null || end == null || coversAll(new Date(start), new Date(end))
+        ? null
+        : (brushedPeriod(new Date(start), new Date(end)) ?? zoom);
+    if (next !== zoom) onZoom(next);
+    brush?.syncFromExternal(next ?? fullDomain, undefined);
   }
 
-  function handleOverview(e: { brush: { x: Array<number | Date | string | null> } }) {
-    const [start, end] = e.brush.x ?? [];
-    if (start == null || end == null) return onZoom(null);
-    if (coversAll(new Date(start), new Date(end))) return onZoom(null);
-    const period = brushedPeriod(new Date(start), new Date(end));
-    if (period) onZoom(period);
+  /** A double-click on the strip fills the brush and reports nothing. */
+  function afterDoubleClick() {
+    queueMicrotask(() => brush && commit(brush.x));
   }
 
   /** Past half a year the ticks name the year too, since a month then recurs along the axis. */
@@ -242,7 +250,11 @@
   </div>
 
   {#if data.length > 1}
-    <div class="h-[64px] w-full print:hidden" data-testid="ehba1c-overview">
+    <div
+      class="h-[64px] w-full print:hidden"
+      data-testid="ehba1c-overview"
+      ondblclickcapture={afterDoubleClick}
+    >
       <Chart
         {data}
         x="date"
@@ -278,8 +290,15 @@
           <BrushContext
             axis="x"
             x={zoom ?? fullDomain}
-            onChange={handleOverviewChange}
-            onBrushEnd={handleOverview}
+            bind:state={brush}
+            onBrushStart={() => (dragging = true)}
+            onChange={(e) => {
+              if (!dragging) commit(e.brush.x);
+            }}
+            onBrushEnd={(e) => {
+              dragging = false;
+              commit(e.brush.x);
+            }}
             classes={{
               range: "bg-primary/20 border border-primary/40 rounded",
               handle: "bg-primary/60 hover:bg-primary/80 rounded-sm",
