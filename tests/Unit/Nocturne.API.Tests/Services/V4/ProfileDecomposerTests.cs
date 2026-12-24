@@ -555,9 +555,7 @@ public class ProfileDecomposerTests
 
     private static TherapySettings StoredDefault(string legacyId, long mills) => new()
     {
-        LegacyId = legacyId,
-        ProfileName = legacyId.Split(':')[1],
-        IsDefault = true,
+        LegacyId = legacyId, ProfileName = legacyId.Split(':')[1], IsDefault = true,
         Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime,
     };
 
@@ -869,12 +867,8 @@ public class ProfileDecomposerTests
     {
         var past = new Nocturne.Core.Models.V4.RemoteControlRegistration
         {
-            DataSource = "trio",
-            DeviceToken = "fake-token-past",
-            BundleIdentifier = "org.example.Trio",
-            IsAPNSProduction = false,
-            RemoteCommands = ["bolus"],
-            ModifiedAt = new DateTime(2026, 12, 1, 8, 0, 0, DateTimeKind.Utc),
+            DataSource = "trio", DeviceToken = "fake-token-past", BundleIdentifier = "org.example.Trio", IsAPNSProduction = false,
+            RemoteCommands = ["bolus"], ModifiedAt = new DateTime(2026, 12, 1, 8, 0, 0, DateTimeKind.Utc),
         };
         var repository = new Mock<IRemoteControlRegistrationRepository>();
         repository.Setup(r => r.GetServedEchoesAsync(It.IsAny<CancellationToken>()))
@@ -1096,22 +1090,22 @@ public class ProfileDecomposerTests
         IReadOnlyList<string>? stores = null,
         long mills = 1700000000000,
         string defaultProfile = "Default") => new()
+    {
+        Id = id,
+        Mills = mills,
+        DefaultProfile = defaultProfile,
+        EnteredBy = "test",
+        Store = (stores ?? ["Default"]).ToDictionary(name => name, _ => new ProfileData
         {
-            Id = id,
-            Mills = mills,
-            DefaultProfile = defaultProfile,
-            EnteredBy = "test",
-            Store = (stores ?? ["Default"]).ToDictionary(name => name, _ => new ProfileData
-            {
-                Dia = 3.0,
-                Timezone = "UTC",
-                Basal = [new TimeValue { Time = "00:00", Value = 1.0 }],
-                CarbRatio = [new TimeValue { Time = "00:00", Value = 10.0 }],
-                Sens = [new TimeValue { Time = "00:00", Value = 50.0 }],
-                TargetLow = [new TimeValue { Time = "00:00", Value = 80.0 }],
-                TargetHigh = [new TimeValue { Time = "00:00", Value = 120.0 }],
-            }),
-        };
+            Dia = 3.0,
+            Timezone = "UTC",
+            Basal = [new TimeValue { Time = "00:00", Value = 1.0 }],
+            CarbRatio = [new TimeValue { Time = "00:00", Value = 10.0 }],
+            Sens = [new TimeValue { Time = "00:00", Value = 50.0 }],
+            TargetLow = [new TimeValue { Time = "00:00", Value = 80.0 }],
+            TargetHigh = [new TimeValue { Time = "00:00", Value = 120.0 }],
+        }),
+    };
 
     [Theory]
     [InlineData("mmol")]

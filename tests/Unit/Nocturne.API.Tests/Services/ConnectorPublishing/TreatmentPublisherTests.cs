@@ -774,11 +774,8 @@ public class TreatmentPublisherTests
         var publisher = CreatePublisher(auditContext);
         var shortened = new Treatment
         {
-            Id = "ov-1",
-            EventType = "Temporary Override",
-            Duration = 30,
-            Created_at = "2026-03-01T12:00:00.000Z",
-            DataSource = "nightscout-connector",
+            Id = "ov-1", EventType = "Temporary Override", Duration = 30,
+            Created_at = "2026-03-01T12:00:00.000Z", DataSource = "nightscout-connector",
         };
         _mockTreatmentService
             .Setup(d => d.SelectForRepublishAsync(

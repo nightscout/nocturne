@@ -354,11 +354,7 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
             var own = Channels.Select(c => c with { Id = Guid.CreateVersion7(), AlertRuleId = higher }).ToList();
             db.AlertRuleChannels.AddRange(own.Select(c => new AlertRuleChannelEntity
             {
-                Id = c.Id,
-                TenantId = Id,
-                AlertRuleId = higher,
-                ChannelType = c.ChannelType,
-                Destination = c.Destination,
+                Id = c.Id, TenantId = Id, AlertRuleId = higher, ChannelType = c.ChannelType, Destination = c.Destination,
                 SortOrder = c.SortOrder,
             }));
             ChannelsOf[higher] = own;

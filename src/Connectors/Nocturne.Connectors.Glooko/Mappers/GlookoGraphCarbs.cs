@@ -6,12 +6,17 @@ namespace Nocturne.Connectors.Glooko.Mappers;
 /// <param name="OfMeals">The points that are carbs of a meal.</param>
 /// <param name="OfBoluses">The points that are carbs of a bolus, or of a meal and a bolus together.</param>
 /// <param name="Alone">The other points.</param>
+/// <param name="AtTheEdge">
+///     The other points so near the start or end of the window that the carbs they draw can lie outside it. A window that
+///     starts elsewhere tells.
+/// </param>
 /// <remarks>
 /// No captured answer shows what the series holds, so this is a guess: a point belongs to the known carbs near it until
 /// their grams are used up, and one with more grams than are left is an entry of its own.
 /// </remarks>
 public sealed record GlookoGraphCarbs(
-    IReadOnlyList<CarbIntake> OfMeals, IReadOnlyList<CarbIntake> OfBoluses, IReadOnlyList<CarbIntake> Alone)
+    IReadOnlyList<CarbIntake> OfMeals, IReadOnlyList<CarbIntake> OfBoluses, IReadOnlyList<CarbIntake> Alone,
+    IReadOnlyList<CarbIntake> AtTheEdge)
 {
     /// <summary>How far a point can be from the carbs it draws.</summary>
     public static readonly TimeSpan Near = TimeSpan.FromMinutes(15);
@@ -20,22 +25,27 @@ public sealed record GlookoGraphCarbs(
     private const double Rounding = 1;
 
     public static GlookoGraphCarbs Sort(
-        IReadOnlyList<CarbIntake> points, IReadOnlyList<CarbIntake> meals, IReadOnlyList<CarbIntake> ofBoluses)
+        IReadOnlyList<CarbIntake> points, IReadOnlyList<CarbIntake> meals, IReadOnlyList<CarbIntake> ofBoluses,
+        DateTime from, DateTime to)
     {
         List<Known> known =
             [.. meals.Select(meal => new Known(meal, IsMeal: true)), .. ofBoluses.Select(carbs => new Known(carbs, IsMeal: false))];
-        List<CarbIntake> asMeal = [], asBolus = [], alone = [];
+        List<CarbIntake> asMeal = [], asBolus = [], alone = [], edge = [];
 
-        // The point nearest to its carbs takes them first, so a snack before a lunch does not use up the lunch.
+        // The point with the grams of its carbs, then the nearest one, takes them first, so a snack before a lunch does
+        // not use up the lunch. A point sent twice is one point: it is stored once.
         foreach (var point in points
-            .OrderBy(point => known.Select(carbs => carbs.Distance(point)).DefaultIfEmpty(TimeSpan.MaxValue).Min())
+            .DistinctBy(point => (point.Timestamp, point.Carbs))
+            .OrderByDescending(point => known.Any(carbs => carbs.Distance(point) <= Near && carbs.HasGramsOf(point)))
+            .ThenBy(point => known.Select(carbs => carbs.Distance(point)).DefaultIfEmpty(TimeSpan.MaxValue).Min())
             .ThenBy(point => point.Timestamp).ThenByDescending(point => point.Carbs))
         {
             var near = known.Where(carbs => carbs.Distance(point) <= Near)
-                .OrderBy(carbs => carbs.Distance(point)).ThenBy(carbs => Math.Abs(carbs.Left - point.Carbs)).ToList();
-            if (near.Count == 0 || near.Sum(carbs => carbs.Left) + Rounding < point.Carbs)
+                .OrderByDescending(carbs => carbs.HasGramsOf(point)).ThenBy(carbs => carbs.Distance(point)).ToList();
+            var left = near.Sum(carbs => carbs.Left);
+            if (left <= 0 || left + Rounding < point.Carbs)
             {
-                alone.Add(point);
+                (point.Timestamp - from < Near || to - point.Timestamp < Near ? edge : alone).Add(point);
                 continue;
             }
 
@@ -51,12 +61,14 @@ public sealed record GlookoGraphCarbs(
             (ofMeal ? asMeal : asBolus).Add(point);
         }
 
-        return new GlookoGraphCarbs(asMeal, asBolus, alone);
+        return new GlookoGraphCarbs(asMeal, asBolus, alone, edge);
     }
 
     private sealed record Known(CarbIntake Carbs, bool IsMeal)
     {
         public double Left { get; set; } = Carbs.Carbs;
+
+        public bool HasGramsOf(CarbIntake point) => Left > 0 && Math.Abs(Left - point.Carbs) <= Rounding;
 
         public TimeSpan Distance(CarbIntake point) => (point.Timestamp - Carbs.Timestamp).Duration();
     }

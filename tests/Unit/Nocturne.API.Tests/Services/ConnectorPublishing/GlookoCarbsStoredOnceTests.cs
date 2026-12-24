@@ -50,6 +50,9 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
 
     private double _offset;
 
+    /// <summary>How many minutes after noon the graph draws the lunch.</summary>
+    private int _pointsAt;
+
     /// <summary>What the graph draws beside the lunch.</summary>
     private string _otherSeries = "";
 
@@ -77,20 +80,20 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
     private HttpResponseMessage Answer(HttpRequestMessage request) => request.RequestUri!.AbsolutePath switch
     {
         GlookoConstants.V3GraphDataPath => FakeHttpHandler.Json(
-            $$$"""{"series":{"carbAll":[{"x":{{{NoonX}}},"y":50,"yOrig":60}{{{_otherSeries}}}]}}"""),
+            $$$"""{"series":{"carbAll":[{"x":{{{NoonX + (_pointsAt * 60)}}},"y":50,"yOrig":60}{{{_otherSeries}}}]}}"""),
         GlookoConstants.V3HistoriesPath => _histories is { } answer
             ? FakeHttpHandler.Json(answer) : FakeHttpHandler.Status(HttpStatusCode.InternalServerError),
         _ => FakeHttpHandler.Json("{}"),
     };
 
-    private Task<SyncResult> SyncAsync(string? histories, bool recorrect = false)
+    private Task<SyncResult> SyncAsync(string? histories, bool recorrect = false, DateTime? from = null)
     {
         _histories = histories;
-        var (from, to) = (Noon.AddDays(-1), Noon.AddDays(1));
+        var (start, to) = (from?.AddDays(1) ?? Noon.AddDays(-1), Noon.AddDays(1).AddHours(1));
         return _service.SyncDataAsync(
             recorrect
-                ? SyncRequest.Recorrection(from, to)
-                : new SyncRequest { DataTypes = [SyncDataType.CarbIntake], From = from, To = to },
+                ? SyncRequest.Recorrection(start, to)
+                : new SyncRequest { DataTypes = [SyncDataType.CarbIntake], From = start, To = to },
             new GlookoConnectorConfiguration
             {
                 Email = "user@example.com",
@@ -215,6 +218,41 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
 
         result.CarbsLeftOut.Should().Be(leftOut);
         (await LiveAsync()).Select(row => row.Carbs).Should().BeEquivalentTo(stored);
+    }
+
+    /// <summary>The snack is stored by the first run, so the count must not say that it is missing.</summary>
+    [Fact]
+    public async Task Graph_carbs_an_earlier_run_stored_are_not_counted_as_left_out()
+    {
+        _otherSeries = $$$""",{"x":{{{NoonX + 3600}}},"yOrig":15}""" + "],\"deliveredBolus\":[";
+        await SyncAsync(NoMeals);
+
+        (await SyncAsync(Lunch)).CarbsLeftOut.Should().Be(0);
+
+        (await LiveAsync()).Select(row => row.Carbs).Should().BeEquivalentTo([60.0, 15]);
+    }
+
+    /// <summary>A sync starts later than the bolus and still reads its point, which is some minutes off.</summary>
+    [Fact]
+    public async Task A_graph_point_whose_bolus_lies_before_the_window_is_not_stored()
+    {
+        _pointsAt = 5;
+
+        (await SyncAsync(NoMeals, from: Noon)).CarbsLeftOut.Should().Be(1);
+
+        (await LiveAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_recorrection_moves_a_graph_row_that_the_run_leaves_out()
+    {
+        await StoreAsync(Row(GraphId(Noon), Noon));
+        _otherSeries = $$$"""],"deliveredBolus":[{"x":{{{NoonX}}},"y":5,"data":{"deliveredUnits":5,"carbsInput":60}}""";
+
+        _offset = 2;
+        (await SyncAsync(NoMeals, recorrect: true)).Success.Should().BeTrue();
+
+        (await LiveAsync()).Select(row => row.At).Should().Equal(Noon.AddHours(-2), Noon.AddHours(-2));
     }
 
     private Task<JobOutcome> RunJobAsync()

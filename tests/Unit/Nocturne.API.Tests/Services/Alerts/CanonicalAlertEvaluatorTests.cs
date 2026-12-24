@@ -417,23 +417,14 @@ public class CanonicalAlertEvaluatorTests
     {
         var latest = new SensorGlucose
         {
-            Id = Guid.NewGuid(),
-            Timestamp = Reading,
-            CreatedAt = Reading,
-            Mgdl = 100,
-            DataSource = "dexcom",
-            Device = "g7",
+            Id = Guid.NewGuid(), Timestamp = Reading, CreatedAt = Reading, Mgdl = 100, DataSource = "dexcom", Device = "g7",
         };
         LatestIs(latest);
         _canonical
             .Setup(c => c.GetStreamPredecessorAsync(latest, Reading - ReadingTrend.MaxGap, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SensorGlucose
             {
-                Id = Guid.NewGuid(),
-                Timestamp = Reading.AddMinutes(-5),
-                Mgdl = 118,
-                DataSource = "dexcom",
-                Device = "g7",
+                Id = Guid.NewGuid(), Timestamp = Reading.AddMinutes(-5), Mgdl = 118, DataSource = "dexcom", Device = "g7",
             });
         SensorContext? seen = null;
         _orchestrator

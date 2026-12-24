@@ -272,6 +272,9 @@ internal sealed class GlookoAccount
                 return Task.FromResult<IReadOnlyList<ConnectorFoodEntry>>([]);
             }
 
+            if (returned == typeof(Task<IReadOnlyDictionary<string, CarbIntake>>))
+                return Task.FromResult<IReadOnlyDictionary<string, CarbIntake>>(new Dictionary<string, CarbIntake>());
+
             if (returned == typeof(Task<DateTime?>))
                 return Task.FromResult(_account.LatestStored);
 
