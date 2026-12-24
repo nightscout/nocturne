@@ -258,8 +258,9 @@ public partial class TandemE2eSyncTests
             clock.Advance(SpreadOverADay);
         }
 
-        StartDates(fixture).Distinct().Should().Equal(
-            ["2026-03-01", "2026-03-29", "2026-05-20"], "the rest is not asked for, but for the newest day");
+        StartDates(fixture).Take(5).Should().Equal(
+            ["2026-03-01", "2026-03-29", "2026-05-20", "2026-04-26", "2026-03-01"],
+            "a round stops at two faults, and the next starts with the window that had no turn");
         var after = OverThreeWindows(ThreeWindowLog, _ => null);
         after.State.Vendor[PositionKey] = fixture.State.Vendor[PositionKey];
         (await after.RunAsync()).Success.Should().BeTrue();
@@ -369,14 +370,15 @@ public partial class TandemE2eSyncTests
     }
 
     [Fact]
-    public async Task A_source_that_limits_the_rate_is_asked_no_further_and_counts_against_no_window()
+    public async Task A_source_that_limits_the_rate_to_the_last_round_ends_the_run_and_counts_against_no_window()
     {
         var fixture = OverThreeWindows(ThreeWindowLog, Refusing(HttpStatusCode.TooManyRequests, MiddleWindow));
 
         var result = await fixture.RunAsync();
 
         result.Reason.Should().Be(ConnectorSyncReason.RateLimited);
-        StartDates(fixture).Should().NotContain("2026-04-26");
+        StartDates(fixture).Should().Equal("2026-03-01", "2026-03-29", "2026-04-26", "2026-03-29", "2026-03-29");
+        fixture.Publisher.PublishedAnything.Should().BeFalse();
         fixture.State.Vendor.Should().NotContainKey(PositionKey);
     }
 

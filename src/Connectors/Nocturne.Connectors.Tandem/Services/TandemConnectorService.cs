@@ -973,7 +973,7 @@ public partial class TandemConnectorService
     /// the connector's retry attempts.
     /// </summary>
     /// <remarks>
-    /// A window is not tried again before the others had their turn: its retries would use up the time of a scheduled run,
+    /// A window is not tried again before the others had their turn, also not in a later round: its retries would use up the time of a scheduled run,
     /// and open the circuit of the client all tenants share, which then refuses the good windows too. Once
     /// <see cref="FaultsThatStopARound"/> windows in a row met a fault the source looks out, and the round ends. After a
     /// fault nothing more is asked for once a scheduled run has spent its
@@ -996,7 +996,7 @@ public partial class TandemConnectorService
         {
             var faults = 0;
             Exception? limited = null;
-            for (var i = 0; i < windows.Count && limited is null; i++)
+            foreach (var i in Enumerable.Range(0, windows.Count).OrderBy(i => answers[i] is not null).ToList())
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (answers[i] is { Settled: true })
@@ -1010,11 +1010,13 @@ public partial class TandemConnectorService
 
                 var answer = await ask(windows[i]);
                 answers[i] = answer with { Asked = answer.Asked || answers[i] is { Asked: true } };
-                limited = answer.Limited;
                 faults = answer.Fault is null ? 0 : faults + 1;
                 _pumpLogFaulted |= answer.Fault is not null;
                 if (answer.Settled)
                     told(windows[i], answer);
+                limited = answer.Limited;
+                if (limited is not null)
+                    break;
             }
 
             if (Array.TrueForAll(answers, answer => answer is { Settled: true }))
