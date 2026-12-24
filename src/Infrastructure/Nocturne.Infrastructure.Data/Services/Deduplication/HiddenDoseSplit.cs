@@ -320,7 +320,7 @@ internal static class HiddenDoseSplit
             .Where(g => g.Where(IsLive).Any(l => live.Any(m => HoldOneValue(m, l)))
                 && !g.Where(IsLive).Any(l => IsOfSource(l, source) && rows[l.RecordId].Sender == sender))
             .ToList();
-        if (PlaceStrays(strays, live, anchors.Count, source, IsLive) is not { } places)
+        if (PlaceStrays(strays, live, anchors.Count, IsLive) is not { } places)
             return new Plan(links, [], Unnamed: false, Unsure: true);
 
         var placed = doses.SelectMany(d => d).ToHashSet();
@@ -374,11 +374,11 @@ internal static class HiddenDoseSplit
     /// clock ahead of the app's by some seconds puts the copy of one dose nearer to the next.
     /// </summary>
     /// <returns>
-    /// Null when no such order is to be had: a source has not one copy per dose, is the one the group is split by,
-    /// whose records never join, or gives a stray another dose than the stray's other source does.
+    /// Null when no such order is to be had: a source has not one copy per dose, or gives a stray another
+    /// dose than the stray's other source does.
     /// </returns>
     private static Dictionary<LinkedRecordEntity, int>? PlaceStrays(
-        IReadOnlyList<IReadOnlyList<LinkedRecordEntity>> strays, List<LinkedRecordEntity> live, int doses, string source,
+        IReadOnlyList<IReadOnlyList<LinkedRecordEntity>> strays, List<LinkedRecordEntity> live, int doses,
         Func<LinkedRecordEntity, bool> isLive)
     {
         var places = new Dictionary<LinkedRecordEntity, int>();
@@ -387,7 +387,7 @@ internal static class HiddenDoseSplit
         {
             var inTime = outside.Concat(live).Where(l => IsOfSource(l, strayed))
                 .OrderBy(l => l.SourceTimestamp).ThenBy(l => l.RecordId).ToList();
-            if (IsOfSource(inTime[0], source) || inTime.Count != doses)
+            if (inTime.Count != doses)
                 return null;
             for (var i = 0; i < inTime.Count; i++)
                 places[inTime[i]] = i;
