@@ -28,11 +28,12 @@ async function recordViolations(context: BrowserContext): Promise<Violation[]> {
   return violations;
 }
 
-/** Opens a page as a new document and waits until it is live. */
+/** Opens a page as a new document and waits until what it loads after hydration has arrived too. */
 async function open(page: Page, url: string): Promise<void> {
   const response = await page.goto(url);
   expect(response?.headers()["content-security-policy-report-only"]).toMatch(/script-src [^;]*'nonce-/);
   await expect(page.locator("html[data-hydrated]")).toBeAttached();
+  await page.waitForLoadState("networkidle");
 }
 
 test.describe("content security policy", () => {
@@ -58,6 +59,17 @@ test.describe("content security policy", () => {
     await open(page, `http://${new URL(link.url).host}/`);
 
     expect(violations).toEqual([]);
+  });
+
+  test("a page outside the shell starts none of the realtime store's reads", async ({ page, seed }) => {
+    const tenant = await seed();
+    await signIn(page, tenant);
+    const initialReads = () => page.evaluate(() => "__nocturneInitialReads" in window);
+
+    await open(page, `${tenant.webUrl}/people/wall`);
+    expect(await initialReads()).toBe(false);
+    await page.goto(`${tenant.webUrl}/no-such-page`);
+    expect(await initialReads()).toBe(false);
   });
 
   test("is seen by this test when a page breaks it", async ({ page, context, seed }) => {

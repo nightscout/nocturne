@@ -1098,10 +1098,9 @@ describe("hooks: the wrapped host", () => {
       handle({
         event,
         resolve: async (_event, opts) => {
-          event.locals.prefetchInitialReads = true;
           html =
             (await opts?.transformPageChunk?.({
-              html: "<html><head>%nocturne.theme% %nocturne.initialReads%</head></html>",
+              html: '<html><head>%nocturne.theme% %nocturne.initialReads%<meta name="initial-reads"/></head></html>',
               done: true,
             })) ?? "";
           return new Response("page");

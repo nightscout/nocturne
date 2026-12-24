@@ -9,26 +9,20 @@ import { codeRoots, forEachCodeNode } from "../test-utils/source-parse";
 import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
 
 /**
- * The content security policy (content-security-policy.ts) runs an inline script only with this
- * request's nonce, and an inline event handler never. A component can break it in two ways:
- *
- * - Svelte writes `onload="this.__e=event"` and the same for `onerror` into the server's HTML of an
- *   element that loads something, where the component listens for them, spreads onto the element or
- *   has a `use:` on it. Listen with `imageSettled`.
- * - A script the component renders has no nonce. Put it in app.html (head-scripts.ts).
- *
- * A component of a package outside this workspace is not read. The end-to-end test
- * `page-policy.e2e-spec.ts` sees what those render on the pages it opens.
+ * No component renders an inline script or an inline event handler (content-security-policy.ts). A
+ * component of a package outside this workspace is not read; `page-policy.e2e-spec.ts` sees what
+ * those render on the pages it opens.
  */
-const WEB = fileURLToPath(new URL("../../../../..", import.meta.url));
-/** What the app renders; the other packages are other sites. */
+const APP = fileURLToPath(new URL("../../..", import.meta.url));
+/** Every place the app takes components from. */
 const ROOTS = [
-  "packages/app/src",
-  "packages/ui/src",
-  "packages/charts/src",
-  "packages/coach/src",
-  "vendor/water-ui/packages/water-ui/src",
-].map((root) => join(WEB, root));
+  "src",
+  "node_modules/@nocturne/ui/src",
+  "node_modules/@nocturne/charts/src",
+  "node_modules/@nocturne/coach/src",
+  "node_modules/@nocturne/cms/src/translations",
+  "node_modules/water-ui/src",
+].map((root) => join(APP, root));
 
 /** Svelte's own list (`is_load_error_element`), which it does not export. */
 const LOADING_ELEMENTS = [
@@ -50,6 +44,10 @@ interface TemplateNode {
   attributes: { type: string; name?: string }[];
 }
 
+/** Whether a script holds JSON, which the browser does not run. */
+const isDataBlock = (text: string, { start }: TemplateNode) =>
+  /^<script\b[^>]*\btype=["']application\/(?:ld\+)?json["']/.test(text.slice(start));
+
 function offences(text: string): string[] {
   const found: string[] = [];
   const line = (at: number) => text.slice(0, at).split("\n").length;
@@ -57,14 +55,10 @@ function offences(text: string): string[] {
   const visit = (value: unknown): void => {
     if (typeof value !== "object" || value === null) return;
     const node = value as TemplateNode;
-    if (
-      (node.type === "RegularElement" || node.type === "SvelteBody") &&
-      Array.isArray(node.attributes)
-    ) {
+    if (node.type === "RegularElement") {
       const has = (type: string, name?: string) =>
         node.attributes.some((a) => a.type === type && (name === undefined || a.name === name));
       if (
-        node.type === "RegularElement" &&
         LOADING_ELEMENTS.includes(node.name) &&
         (has("Attribute", "onload") ||
           has("Attribute", "onerror") ||
@@ -73,7 +67,7 @@ function offences(text: string): string[] {
       ) {
         found.push(`${line(node.start)}: inline handler on <${node.name}>`);
       }
-      if (node.name === "script" && !has("Attribute", "src")) {
+      if (node.name === "script" && !has("Attribute", "src") && !isDataBlock(text, node)) {
         found.push(`${line(node.start)}: script without a nonce`);
       }
     }
@@ -105,7 +99,7 @@ describe("inline handlers and scripts", () => {
         );
         expect(files, root).not.toHaveLength(0);
         return files.flatMap((path) =>
-          offences(readFileSync(path, "utf8")).map((o) => `${path.slice(WEB.length)}:${o}`)
+          offences(readFileSync(path, "utf8")).map((o) => `${path.slice(APP.length)}:${o}`)
         );
       });
       expect(found).toEqual([]);
@@ -146,7 +140,10 @@ describe("inline handlers and scripts", () => {
     expect(offences(template)).toHaveLength(1);
   });
 
-  it("allows a script of the app's own origin", () => {
-    expect(offences('<svelte:head><script src="/a.js"></script></svelte:head>')).toEqual([]);
+  it.each([
+    ['<script src="/a.js"></script>'],
+    ['<script type="application/json">{"a":1}</script>'],
+  ])("allows %s", (script) => {
+    expect(offences(`<svelte:head>${script}</svelte:head>`)).toEqual([]);
   });
 });

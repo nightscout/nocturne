@@ -3,20 +3,22 @@ import prefetchInitialReads from "#lib/stores/initial-reads.prefetch.js?raw";
 
 const THEME = "%nocturne.theme%";
 const INITIAL_READS = "%nocturne.initialReads%";
+/** What InitialReadsPrefetch.svelte renders. */
+const INITIAL_READS_WANTED = '<meta name="initial-reads"';
 
 /**
- * Writes the source of app.html's placeholder scripts. A component cannot read SvelteKit's nonce,
- * so an inline script it renders is one the content security policy refuses: such a script belongs
- * in app.html. Never put the nonce on markup that is already rendered, because an injected script
- * would get it too.
+ * Writes the source of app.html's placeholder scripts, which have the nonce the policy asks for
+ * (content-security-policy.ts). Never put the nonce on markup that is already rendered: an injected
+ * script would get it too.
  *
  * The placeholders stand before `%sveltekit.head%`, so the first match is always app.html's own.
  */
 export function fillHeadScripts(
   html: string,
-  { prefetchInitialReads: prefetch, isShareHost }: App.Locals
+  { isShareHost }: Pick<App.Locals, "isShareHost">
 ): string {
-  const initialReads = prefetch
+  const wanted = html.slice(0, html.indexOf("</head>")).includes(INITIAL_READS_WANTED);
+  const initialReads = wanted
     ? `${isShareHost ? "window.__nocturneShareHost=true;" : ""}${prefetchInitialReads}`
     : "";
   return html

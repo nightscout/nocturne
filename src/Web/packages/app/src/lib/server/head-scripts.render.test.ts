@@ -1,14 +1,30 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
+import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
+import InitialReadsPrefetch from "#lib/components/layout/InitialReadsPrefetch.svelte";
 import { fillHeadScripts } from "./head-scripts";
 
 const appHtml = readFileSync(new URL("../../app.html", import.meta.url), "utf8");
 
-const localsOf = (locals: Partial<App.Locals>) => ({ isShareHost: false, ...locals }) as App.Locals;
-const member = localsOf({ prefetchInitialReads: true });
-const share = localsOf({ prefetchInitialReads: true, isShareHost: true });
-const signedOut = localsOf({});
+/** The document with its head scripts filled, whose layout renders InitialReadsPrefetch or does not. */
+function documentOf({
+  enabled,
+  isShareHost = false,
+}: {
+  enabled?: boolean;
+  isShareHost?: boolean;
+}) {
+  const head =
+    enabled === undefined ? "" : render(InitialReadsPrefetch, { props: { enabled } }).head;
+  return fillHeadScripts(
+    appHtml.replace("%sveltekit.head%", () => head),
+    { isShareHost }
+  );
+}
+const member = { enabled: true };
+const share = { enabled: true, isShareHost: true };
+const outsideTheShell = {};
 
 /** The scripts of a page, in document order. */
 function scriptsOf(html: string): { tag: string; source: string }[] {
@@ -29,7 +45,7 @@ function themeOn({ stored, prefersLight }: { stored?: string; prefersLight: bool
     style: { colorScheme: "" },
     setAttribute: () => {},
   };
-  runInNewContext(scriptsOf(fillHeadScripts(appHtml, signedOut))[0]!.source, {
+  runInNewContext(scriptsOf(documentOf(outsideTheShell))[0]!.source, {
     document: { documentElement: root },
     window: { matchMedia: () => ({ matches: prefersLight }) },
     localStorage: {
@@ -42,15 +58,15 @@ function themeOn({ stored, prefersLight }: { stored?: string; prefersLight: bool
 
 describe("fillHeadScripts", () => {
   it("gives every inline script of the document SvelteKit's nonce", () => {
-    const scripts = scriptsOf(fillHeadScripts(appHtml, member));
+    const scripts = scriptsOf(documentOf(member));
 
     expect(scripts).toHaveLength(3);
     for (const { tag } of scripts) expect(tag).toBe('<script nonce="%sveltekit.nonce%">');
   });
 
   it("leaves no placeholder in the document", () => {
-    for (const locals of [member, share, signedOut]) {
-      expect(fillHeadScripts(appHtml, locals)).not.toContain("%nocturne.");
+    for (const page of [member, share, outsideTheShell]) {
+      expect(documentOf(page)).not.toContain("%nocturne.");
     }
   });
 
@@ -70,17 +86,15 @@ describe("fillHeadScripts", () => {
   });
 
   it("starts the initial reads for a viewer of realtime data, and for nobody else", () => {
-    expect(scriptsOf(fillHeadScripts(appHtml, member))[1]!.source).toContain(
-      "window.__nocturneInitialReads ="
-    );
-    expect(scriptsOf(fillHeadScripts(appHtml, signedOut))[1]!.source).toBe("");
+    expect(scriptsOf(documentOf(member))[1]!.source).toContain("window.__nocturneInitialReads =");
+    for (const page of [{ enabled: false }, outsideTheShell]) {
+      expect(scriptsOf(documentOf(page))[1]!.source).toBe("");
+    }
   });
 
   it("tells the initial reads that they run on a share host, and otherwise does not", () => {
-    const readsOf = (locals: App.Locals) =>
-      scriptsOf(fillHeadScripts(appHtml, locals))[1]!.source.startsWith(
-        "window.__nocturneShareHost=true;"
-      );
+    const readsOf = (page: Parameters<typeof documentOf>[0]) =>
+      scriptsOf(documentOf(page))[1]!.source.startsWith("window.__nocturneShareHost=true;");
 
     expect(readsOf(share)).toBe(true);
     expect(readsOf(member)).toBe(false);
@@ -88,6 +102,8 @@ describe("fillHeadScripts", () => {
 
   it("writes into its own placeholders, not into the same text further down the page", () => {
     const note = "<p>%nocturne.theme% %nocturne.initialReads%</p>";
-    expect(fillHeadScripts(appHtml.replace("%sveltekit.body%", note), member)).toContain(note);
+    expect(
+      fillHeadScripts(appHtml.replace("%sveltekit.body%", note), { isShareHost: false })
+    ).toContain(note);
   });
 });

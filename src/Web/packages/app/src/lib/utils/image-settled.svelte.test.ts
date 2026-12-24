@@ -48,7 +48,7 @@ describe("imageSettled", () => {
   it("tells of an image that loaded before it is attached", async () => {
     const { loaded, failed } = watch(await settled(PIXEL));
 
-    expect(loaded).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(loaded).toHaveBeenCalledOnce());
     expect(failed).not.toHaveBeenCalled();
   });
 

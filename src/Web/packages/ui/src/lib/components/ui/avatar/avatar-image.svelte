@@ -16,8 +16,8 @@
   {...restProps}
 >
   {#snippet child({ props })}
-    <!-- Not a plain <img>: with a spread, the server writes inline load and error handlers on it,
-         which a content security policy refuses. -->
+    <!-- A plain <img> with a spread gets an inline handler from the server; the web app's
+         content-security-policy.ts says why it must not. -->
     <svelte:element this={"img"} {...props} />
   {/snippet}
 </AvatarPrimitive.Image>

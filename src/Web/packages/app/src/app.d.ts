@@ -58,11 +58,6 @@ declare global {
        */
       tenantPresentation?: UserDisplayPreferences | null;
       /**
-       * Whether the page starts the realtime store's reads from its head. Set by the authenticated
-       * layout's load, which runs before the page chunk is written.
-       */
-      prefetchInitialReads?: boolean;
-      /**
        * The sign-in address for this request, returning to the page it belongs to where that is
        * known. See `signInAddressForRequest`.
        */

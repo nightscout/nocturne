@@ -228,7 +228,6 @@ export const load: LayoutServerLoad = async ({
     : locals.isAuthenticated
       ? hasGlucoseReadPermission(locals.effectivePermissions ?? [])
       : publicViewAllowed;
-  locals.prefetchInitialReads = canViewRealtimeData;
 
   const isDemo = status?.isDemo ?? false;
   const nextResetAt = toIsoString(status?.nextResetAt);

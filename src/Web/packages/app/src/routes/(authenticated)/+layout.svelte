@@ -37,6 +37,7 @@
   import { demoSubjectAccess } from "#lib/authorization/demo-subject.js";
   import DemoBanner from "#lib/components/layout/DemoBanner.svelte";
   import ServedAtGuard from "#lib/components/layout/ServedAtGuard.svelte";
+  import InitialReadsPrefetch from "#lib/components/layout/InitialReadsPrefetch.svelte";
   import GuestBanner from "#lib/components/layout/GuestBanner.svelte";
   import BackupSignInPrompt from "#lib/components/layout/BackupSignInPrompt.svelte";
   import RelayDownBanner from "#lib/components/layout/RelayDownBanner.svelte";
@@ -285,6 +286,7 @@
 </script>
 
 <ServedAtGuard servedAt={page.data.servedAt} />
+<InitialReadsPrefetch enabled={data.canViewRealtimeData} />
 
 <CoachMarkProvider
   adapter={coachMarkAdapter}
