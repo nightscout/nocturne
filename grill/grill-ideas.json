@@ -817,7 +817,7 @@
   {
    "n": 4852,
    "title": "Cross-server following: follow a person whose site is on another Nocturne server (tracker)",
-   "why_first": "The base is on main but nobody can use it, and eight slices wait. Two answers decide if a follower's low alert stops at night when another server is down.",
+   "why_first": "Decides if and for whom the next eight slices are built; without a direction none of them should start.",
    "today": "Two servers can already prove who they are to each other: each publishes its public keys at /.well-known/nocturne-peer, and an operator can review, suspend, reinstate and block another server through an API without pages (PeerDirectory.cs, PeerAdminController.cs). An account kind for a person from another server exists and can only hold data roles (RemoteAccountEntity, MembershipReasons.cs). But no button or endpoint links two servers: outside tests nothing calls PinAsync or FindOrCreateAsync. Example: a clinic on clinic.example wants to follow Sam, whose site is on home.example. Today each staff member must make an account on home.example and be let in there.",
    "blocks": [
     4845,
@@ -854,63 +854,6 @@
      ]
     },
     {
-     "question": "#4852, when people first see it: if you build it: after the link slice (#4845) alone, a clinic can be approved, but its staff cannot open the person and see no row for them. That needs the People rows (#4846) and the sign-in (#4847). Example: an owner approves clinic.example on Monday, and nothing visible happens for its nurses. When should the link button appear for users?",
-     "header": "Release",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "After link, rows, sign-in (Recommended)",
-       "description": "The slices land on main one by one with the buttons hidden. The first release that shows them works from start to end, and its notes explain the operator setting."
-      },
-      {
-       "label": "After link and sign-in",
-       "description": "Sooner: staff open the person from a plain list of names, which is a small extra page to build. Glucose rows on the People page come in a later release."
-      },
-      {
-       "label": "With each slice",
-       "description": "Every release shows what is ready. Early users can test, but an approved link does nothing useful at first."
-      }
-     ]
-    },
-    {
-     "question": "#4852, a server that comes back with a new key: a server is known by its address and its key. If clinic.example is reinstalled and shows a new, unannounced key, it is suspended for all sites here, say 40 families, at the next refresh. Only this server's operator can review the new key and lift that. The issue leaves open if each site owner must also agree. Who accepts the changed key?",
-     "header": "Changed key",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Operator only (Recommended)",
-       "description": "As built. The operator checks once and all 40 links work again. Owners are told. Families depend on how fast their operator acts."
-      },
-      {
-       "label": "Operator, then each owner",
-       "description": "After the operator accepts, every owner confirms their own link again. Safest against a taken-over address, but 40 families must act before the clinic can see them."
-      },
-      {
-       "label": "Each owner alone",
-       "description": "An owner accepts the new key for their own link without the operator. Accepted keys are then stored per link, and every signed request is checked against them. More work."
-      }
-     ]
-    },
-    {
-     "question": "#4852, staff who are already in when their server is stopped: a server is suspended by the operator, or by itself when it shows a new unannounced key, for example after a reinstall. The operator can also block it. Then all its requests are refused, but nothing says what happens to its staff who already have access here. Example: a nurse opened Sam's site at 14:00, and her server is suspended at 15:00. If you build it: what happens to her access and alerts?",
-     "header": "Suspended",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Depends on who stops it (Recommended)",
-       "description": "A block or suspension by the operator ends access and alerts at once. An automatic one only refuses renewals, so access ends some hours later and a harmless reinstall does not silence a follower's low alert at once."
-      },
-      {
-       "label": "Always stop at once",
-       "description": "Any suspension or block stops requests, sign-ins and alerts of all accounts from that server until it is reinstated. Strictest, but one reinstall silences every follower's alerts until an operator acts."
-      },
-      {
-       "label": "Access runs out",
-       "description": "Nobody is thrown out. Access ends by itself some hours later, also after a block. After a stolen key that is hours too long."
-      }
-     ]
-    },
-    {
      "question": "#4852, new staff of a clinic on another server: inside one server an owner picks one of three rules for a team's staff: they approve each person, the team decides and owners are told and can decline, or the team is fully trusted. If they pick nothing, it is 'team decides'. For a clinic elsewhere this server cannot check who the staff are. Which rule should the approval screen preselect there?",
      "header": "Staff rule",
      "multiSelect": false,
@@ -930,44 +873,6 @@
      ]
     },
     {
-     "question": "#4852, how long access lasts without a renewal: access from another server is planned to end after 'a few hours' unless the follower's server renews it. Example with 6 hours: clinic.example goes down at 22:00, its staff lose access to Sam's site by 04:00. Short means a dead or stolen server loses access soon. Long means a night of maintenance does not cut anybody off. How long?",
-     "header": "Lease",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "12 hours, renewed hourly (Recommended)",
-       "description": "Longer than the 'few hours' in the plan. A night outage cuts off nobody. A server that is gone for good loses access within half a day. A removed nurse still goes at once while both servers are up."
-      },
-      {
-       "label": "4 hours, renewed hourly",
-       "description": "Closer to the plan and stricter. A server that is down for an evening costs its followers their access until it is back."
-      },
-      {
-       "label": "24 hours, renewed hourly",
-       "description": "A full day of trouble is survived. If the clinic removes a nurse while the servers cannot talk, that nurse can read for up to a day."
-      }
-     ]
-    },
-    {
-     "question": "#4852, alerts when the follower's server goes quiet: a follower gets alerts straight from the person's server, for example by Telegram. The plan ties alerts to access, and access ends some hours after the follower's server stops renewing it. Example with 6 hours: Sam's grandmother follows from family.example. That server crashes at 20:00, her access ends by 02:00, and Sam's low at 07:00 is never sent to her. What should happen to alerts?",
-     "header": "Quiet server",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Alerts last 24 hours longer (Recommended)",
-       "description": "Reading stops, but alerts run on for a day, and she and the owners are told. If her server says her access has ended, alerts stop at once. If it cannot say so, a removed follower can get a day of alerts."
-      },
-      {
-       "label": "Stop, with a warning",
-       "description": "Alerts stop with her access. She gets one last message that says so, and owners see the notice that a channel does not send. A low after that reaches only others."
-      },
-      {
-       "label": "Stop with access",
-       "description": "Simplest, and the same as other access. Only the site owners are told, by the notice that exists today for a channel that does not send."
-      }
-     ]
-    },
-    {
      "question": "#4852, people who cannot be reached, under 'Flagged only': on the People page, people whose rules are still being worked out do not appear under 'Flagged only'. They are only counted as still waiting. Soon a person's server can be slow or down. Example: 12 people, 2 flagged, and 3 on a server that does not answer. If you build it: what does 'Flagged only' show for those 3?",
      "header": "Flagged only",
      "multiSelect": false,
@@ -979,82 +884,6 @@
       {
        "label": "Count them in a line",
        "description": "As with waiting people today: the list shows 2, and one line says that 3 people could not be checked. Shorter, but easier to miss."
-      }
-     ]
-    },
-    {
-     "question": "#4852, which keys prove a sign-in from another server: one click on a person will sign the follower in on that person's server. For this the follower's server signs a short statement. The issue leaves open where the other side finds the key to check it. Every server already publishes such keys, and the other side stored them when the link was approved. What should it use?",
-     "header": "Sign-in keys",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "The stored keys (Recommended)",
-       "description": "One source of trust, with the same check as every other request: a suspended or blocked server cannot sign anybody in. The sign-in code reads our own document, not a standard OpenID one."
-      },
-      {
-       "label": "A new OpenID document",
-       "description": "A separate standard document for other servers. Closer to off-the-shelf sign-in code, but a second list of keys that must always agree with the first."
-      },
-      {
-       "label": "Change the existing document",
-       "description": "Turn today's OpenID document into a real one. It names the issuer of every token apps hold now, so changing it can sign out or break connected apps."
-      }
-     ]
-    },
-    {
-     "question": "#4852, how a server learns another server's new key: today a server reads another's keys again only when an operator asks for it, or at a new approval. Example: clinic.example changes its key in March, and home.example last looked in January. Its renewals are then refused as signed by an unknown key, so access ends and alerts stop within hours. When should a server look again?",
-     "header": "Key refresh",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Daily and on unknown key (Recommended)",
-       "description": "Looks once a day, and also when a request names a key it does not know, at most once an hour per server. A planned key change is not noticed by anybody."
-      },
-      {
-       "label": "Daily only",
-       "description": "Simpler, and nobody outside can trigger a request. A change must be announced at least a day before the new key is used, or followers are cut off for hours."
-      },
-      {
-       "label": "Only when asked",
-       "description": "As today. Operators must tell each other about every key change. A forgotten one cuts off all followers of that server."
-      }
-     ]
-    },
-    {
-     "question": "#4852, when the operator forgets another server: a server that is gone for good, or that filled its 256 key slots, must be removable (#4874). The database refuses that while accounts from it still exist here, and they stay after a link ends. Example: nurse Kim from clinic.example logged a bolus of 3 units on Sam's site last year. What should 'Forget this server' do?",
-     "header": "Forgetting",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Drop keys, keep names (Recommended)",
-       "description": "Links end and all its keys go. The address and accounts stay, so the history still says 'Kim, clinic.example'. If an owner approves it again, it starts with the keys it shows then."
-      },
-      {
-       "label": "Delete accounts too",
-       "description": "Everything about the server goes after a warning that shows how many accounts. The bolus stays and the audit log keeps the name Kim as plain text, but not her server, and the member history loses her."
-      },
-      {
-       "label": "Refuse while accounts exist",
-       "description": "Safest for the history. But accounts are never removed by themselves, so in practice a used server could never be forgotten."
-      }
-     ]
-    },
-    {
-     "question": "#4852, what the feature is called on screen: 'Connection' already means a data source such as Dexcom, and code says 'peer', which means nothing to a family. An owner will read this word on the page that shows who follows from elsewhere, for example with clinic.example and 4 staff. Which words should the screens use?",
-     "header": "Name",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Linked servers (Recommended)",
-       "description": "'clinic.example is a linked server.' Short, and it matches 'link', the word the issues use for the approval. 'Server' can be a strange word for a parent."
-      },
-      {
-       "label": "Followers from other servers",
-       "description": "'Followers from other Nocturne servers.' Says exactly what it is, but is long on buttons and in the menu."
-      },
-      {
-       "label": "Outside access",
-       "description": "'Outside access: clinic.example.' Speaks about what it means for the owner. It can be mixed up with public links and guest links."
       }
      ]
     }
@@ -1362,6 +1191,435 @@
       {
        "label": "Repeats never use them",
        "description": "Outside the 24 hours only the first message of each alert goes to WhatsApp. Saves many, but a person who sleeps through the first one gets no second one there."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 106,
+   "title": "Medtrum integration",
+   "why_first": "A pump and glucose source: a wrong import can count one dose twice, and the website already says 'coming soon'.",
+   "today": "There is no Medtrum connector. The device list knows the TouchCare Nano pumps and the Nano CGM (src/Core/Nocturne.Core.Models/V4/DeviceCatalog.cs), and the website shows Medtrum as a CGM that is 'coming soon' (src/Web/packages/portal/src/lib/data/connectors.ts). Doses of a Medtrum pump that AAPS controls already arrive from AAPS: a temp basal of 1.25 U/h comes with pumpType MEDTRUM_NANO. For a person who uses Medtrum's own app, glucose can only arrive through another tool that sends to Nightscout sites, such as xDrip4iOS or a community script (known from search results of their guides, not tested here).",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#106, Medtrum: Nocturne has no Medtrum connector. AAPS already sends the doses of a pump that it controls. For glucose, search results of the guides say that xDrip4iOS can follow EasyView, Medtrum's web service, and send the readings to a Nightscout site. Nightscout's docs also list a script that does this. Both should work with Nocturne, but nobody here has tested it. What do you want from this issue?",
+     "header": "Goal",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Guide now, connector later (Recommended)",
+       "description": "A docs page explains the two tools after a test. The connector starts only when somebody shows that EasyView works. Little work, but people need an extra tool, for example an iPhone with xDrip4iOS."
+      },
+      {
+       "label": "Glucose connector",
+       "description": "People sign in and glucose arrives, like with Eversense. No dose enters, so none can be counted twice. A new connector to maintain, on a service that Medtrum can change at any time."
+      },
+      {
+       "label": "Glucose and pump data",
+       "description": "Also boluses and basal from the start. The full picture for people who use Medtrum's own app, but much more work, and each dose must be proven right."
+      },
+      {
+       "label": "Close it",
+       "description": "No guide and no connector. 'Coming soon' leaves the website, and people find the other tools by themselves."
+      }
+     ]
+    },
+    {
+     "question": "#106, proof before code: I found no official description of EasyView for developers, and nobody has confirmed that it still works for us. Two public tools (xDrip4iOS and a script) are said to read glucose from it. We have no Medtrum account, and #1583 says that we do not ask people for passwords yet. If you build it: what must we have before somebody starts to write the connector?",
+     "header": "Proof first",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Recorded answers (Recommended)",
+       "description": "A volunteer records the answers of EasyView in their own browser, with names, times and values changed, and gives us those. The code starts from facts. We wait for a volunteer."
+      },
+      {
+       "label": "A test account",
+       "description": "A project account follows a volunteer who agrees and can stop it at any time. We can test by ourselves later too. Needs a rule for who holds the account (#1583)."
+      },
+      {
+       "label": "Only public tools",
+       "description": "Start now from what the two tools show, then ask people to try it. The fastest start, but it may show only glucose, and the first users find the errors."
+      }
+     ]
+    },
+    {
+     "question": "#106, which account signs in: Medtrum has an app, EasyFollow, where another person can follow the wearer after the wearer agrees. The Eversense and twiist connectors use such a follower account. With the wearer's own account, too many wrong passwords might lock the person out of their own app. I could not confirm that a follower account works with EasyView. If you build it: which account do we ask for?",
+     "header": "Account",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Follower, else own (Recommended)",
+       "description": "The setup asks for a follower account. Only if recordings show that this cannot work, we ask for the wearer's own account, with a warning."
+      },
+      {
+       "label": "Follower only",
+       "description": "The wearer's own password is never stored here. If a follower account does not work with EasyView, there is no connector."
+      },
+      {
+       "label": "The wearer's account",
+       "description": "One account and a shorter setup. Nocturne stores the password of the account that the wearer's own app may need."
+      }
+     ]
+    },
+    {
+     "question": "#106, doses from two sources: if AAPS and a Medtrum connector send the same dose, Nocturne joins the two up to 30 seconds apart, or up to 10 minutes apart if the amounts are equal and only one dose fits. Example: 2.5 U at 12:00 from AAPS and at 12:12 from Medtrum stay two doses. The day shows 5 U, and IOB counts both when AAPS sent no recent IOB. If you import pump data: how do we prevent this?",
+     "header": "Double doses",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Off until switched on (Recommended)",
+       "description": "Import of doses is off at first. If another source sent doses in the last days, the setup says so before a person switches it on. A person who ignores this, or adds AAPS later, can still get double doses."
+      },
+      {
+       "label": "On, trust the joining",
+       "description": "Like our other pump connectors. Less to set up, and most doses join. If the two clocks differ by more than 10 minutes, IOB can be too high, and a person can then give too little insulin."
+      },
+      {
+       "label": "Block it",
+       "description": "Doses from Medtrum are refused while another source sends doses. The safest for IOB. A person who changes from AAPS to Medtrum's app must wait or remove the old source."
+      }
+     ]
+    },
+    {
+     "question": "#106, the website: the page with our connectors shows Medtrum in gray as a CGM that is 'coming soon', with a link to this issue. The issue is open since April 2026, no code exists, and one person has already asked for the status. A person can choose Nocturne because of that line. What should the website say until a connector works?",
+     "header": "Website",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Remove it for now (Recommended)",
+       "description": "Medtrum comes back on the day that it works. Nobody plans with something that does not exist. The issue gets fewer visitors who could help to test."
+      },
+      {
+       "label": "Show it as working",
+       "description": "Only after a test of AAPS or xDrip4iOS. Omnipod is listed this way too: its data arrives through other apps, with no sign-in of its own. A person may still expect a Medtrum sign-in and not find it."
+      },
+      {
+       "label": "Keep 'coming soon'",
+       "description": "No change. It shows the plan and brings people to the issue, but it promises something that no one has checked."
+      },
+      {
+       "label": "Say 'help wanted'",
+       "description": "The entry stays and asks for people with a Medtrum account. Honest and useful for testing, but needs a third state next to 'live' and 'coming soon'."
+      }
+     ]
+    },
+    {
+     "question": "#106, when it is done: our automatic tests use no real account. They cannot show that glucose arrives every few minutes for a week, or that a new sensor or a clock change is handled. If you build it: when may we list the connector as ready for everybody?",
+     "header": "Done when",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "After one real week (Recommended)",
+       "description": "One person uses it for 7 days next to Medtrum's own app, with a sensor change if possible, and the readings agree. Until then it is marked as a test version."
+      },
+      {
+       "label": "When the tests pass",
+       "description": "It ships at once for everybody. Faster, but a gap in the readings is first found by a person who may rely on the alerts."
+      },
+      {
+       "label": "After three people",
+       "description": "Three people with different phones or countries report a good week. The strongest proof, but it may never be reached with so few Medtrum users here."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 2055,
+   "title": "Sleep/Heart Rate",
+   "why_first": "The app names Apple Health as a sleep source, but nothing imports it, so iPhone users look for a connector that does not exist.",
+   "today": "Nocturne has no Apple Health import and no phone app of its own. The API can store sleep (src/API/Nocturne.API/Controllers/V4/SleepController.cs) and heart rate (Health/HeartRateController.cs), but nothing in the project sends them from an iPhone. Only the Google Health and Oura imports store sleep from a wearable. Example: a person with an Apple Watch opens the sleep report, reads that sleep arrives from Apple Health, and finds no such connector; the heart rate report shows only '--' and an empty chart.",
+   "blocks": [
+    1994
+   ],
+   "questions": [
+    {
+     "question": "#2055, Apple Health: a person with an Apple Watch opens the sleep and heart rate reports and both are empty. Nocturne has no Apple Health import and no phone app of its own. The API can already store sleep and heart rate, but nothing sends them from an iPhone. Apple keeps this data on the phone, so our server cannot fetch it by itself. What do you want from this issue?",
+     "header": "Goal",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "A route, no app (Recommended)",
+       "description": "iPhone users get one supported way to bring in sleep and heart rate, with a guide. It uses the phone's own export or an existing app. We have no app to maintain."
+      },
+      {
+       "label": "Our own iPhone app",
+       "description": "The best experience: set up once, then it syncs. Costs a new Swift app, App Store reviews and upkeep for each iOS version. Much more work than any connector."
+      },
+      {
+       "label": "Later",
+       "description": "We correct the wrong text now and keep the issue open. iPhone users still have no supported way in."
+      },
+      {
+       "label": "Close it",
+       "description": "We correct the wrong text and say that Apple Health is not planned. People can still write their own sender for the API."
+      }
+     ]
+    },
+    {
+     "question": "#2055, the Google Health detour: search results of Google's help pages say that its iPhone app can now read steps, heart rate and sleep from Apple Health. Our Google Health import asks Google for all sources. So a watch night could go Apple Health, Google Health, Nocturne. I could not open the help pages, and nobody has tested the whole path. Do we test it before we build something?",
+     "header": "Google route",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Test first (Recommended)",
+       "description": "Somebody with an iPhone connects both and checks sleep and heart rate. If they arrive, a docs page is enough. If not, we build. Costs a short test, no code."
+      },
+      {
+       "label": "Build without the test",
+       "description": "The work starts at once and does not depend on Google. We may build what a docs page could solve."
+      },
+      {
+       "label": "Do not use this route",
+       "description": "People do not have to give Google their data, and the server needs no Google client. It means a new import is needed in any case."
+      }
+     ]
+    },
+    {
+     "question": "#2055, what sends the data: if we build an import, I found three ways without our own app (from guides, not tested). Apple's Health app can export everything as a ZIP file. Apple's Shortcuts app can read health samples and send them to a web address. Some paid apps can send health data to an API. The Oura import already works with an uploaded ZIP file. Which way do we support first?",
+     "header": "Sender",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Upload the ZIP file (Recommended)",
+       "description": "Works like Oura: export, upload, see the counts. We can test it without a phone. It is not automatic, and the file holds the whole history, so it can be over today's 40 MB limit."
+      },
+      {
+       "label": "A ready-made Shortcut",
+       "description": "Can run each day. We must keep the Shortcut working on new iOS versions, and Apple blocks health data while the phone is locked, so some runs can bring nothing."
+      },
+      {
+       "label": "Accept one exporter app",
+       "description": "Can sync in the background. The person depends on, and may pay for, an app we do not control, and we must follow its format."
+      }
+     ]
+    },
+    {
+     "question": "#2055, one night in pieces: Apple stores sleep as separate pieces per stage, while Nocturne stores one session per night. The report counts only the longest session of a night. Example: sleep 23:00 to 03:00, awake for 75 minutes, sleep 04:15 to 07:00. As two sessions the report shows 4 h, as one it shows 6 h 45 min. If we import Apple sleep: up to which gap do pieces belong to one session?",
+     "header": "Night gap",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Under 2 hours (Recommended)",
+       "description": "The example shows 6 h 45 min, with the time awake in it. An afternoon nap stays its own session. Two sleeps with a longer break still count as two."
+      },
+      {
+       "label": "Under 1 hour",
+       "description": "Naps close to the night stay apart. The example is split, and the report shows only 4 h."
+      },
+      {
+       "label": "The whole night",
+       "description": "Everything from noon to noon is one session, so no sleep is lost. A nap at 17:00 becomes part of the night and makes the time awake very long."
+      }
+     ]
+    },
+    {
+     "question": "#2055, steps from Apple: an iPhone and a watch both write steps to Apple Health, and the raw records hold both. Nocturne adds up all step records. Example: the phone has 6,000 steps and the watch has 7,000 for the same walk and day, so we would show 13,000. The issue asks only for sleep and heart rate. If we import from Apple: do steps belong in the first version?",
+     "header": "Steps",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "No, leave steps out (Recommended)",
+       "description": "Sleep and heart rate arrive first, as asked. No step total can be too high. The import page says that steps are not included yet."
+      },
+      {
+       "label": "Yes, from one device",
+       "description": "The person picks the device whose steps count, for example the watch. Totals are right for that device. Steps from times without it are missing. Needs one more screen."
+      },
+      {
+       "label": "Yes, best device per hour",
+       "description": "For each hour we use the device with the most steps. No choice to make and few gaps, but the total can differ from the one that Apple shows."
+      }
+     ]
+    },
+    {
+     "question": "#2055, two routes at once: a person can have Google Health connected and also import from Apple. Then one heart rate can arrive twice, with different ids. The reports use one average per minute, so the source with more samples weighs more. For sleep, the report keeps the longest session of the night. #2142 plans a choice of source. If we import from Apple: must that wait for #2142?",
+     "header": "Overlap",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "No, show a warning (Recommended)",
+       "description": "Apple data can arrive soon. If Google Health is connected, the import page says that both can hold the same data. Averages can shift a little until #2142 is done."
+      },
+      {
+       "label": "Yes, wait for #2142",
+       "description": "No mixed heart rate at any time. iPhone users wait for a larger piece of work that has no start date."
+      },
+      {
+       "label": "Allow only one source",
+       "description": "The import is refused while Google Health brings in the same data type. No mixing, but a person with a Fitbit and an iPhone must choose one."
+      }
+     ]
+    },
+    {
+     "question": "#2055, wrong text: the empty sleep report and its docs page say that sleep arrives from Apple Health, Health Connect, Fitbit, Oura, Garmin and Samsung. In fact only two imports bring in sleep from a wearable: Google Health and Oura. Other apps can send sleep through the API. This text can be corrected now, before any import exists. What should it say?",
+     "header": "Sleep text",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Name what works (Recommended)",
+       "description": "It says that sleep comes from Google Health, from an Oura export, or from an app that uses the API, with a link to the connectors page. We must update it with each new import."
+      },
+      {
+       "label": "Name no sources",
+       "description": "It says 'Connect a sleep source' with a link to the connectors page. It can never be wrong, but a person must open that page to see what is possible."
+      },
+      {
+       "label": "Also say what is missing",
+       "description": "As the first choice, plus one line that Apple Health and Garmin have no direct import. It answers this reporter at once, but adds a line to remove later."
+      }
+     ]
+    },
+    {
+     "question": "#2055, the other empty reports: with no data, the sleep report shows a card that says so. The heart rate report shows '--' for each figure and an empty chart, with no reason. The sleep report also has a source menu that always lists Apple, Google, Fitbit, Oura, Garmin, Samsung and Manual, even if only Oura has data. What do we change together with the text?",
+     "header": "Empty state",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Card and shorter menu (Recommended)",
+       "description": "Heart rate and steps get the same kind of card as sleep, and the menu lists only sources that have sleep data. The server must send that list, so it needs a small API change."
+      },
+      {
+       "label": "Only the cards",
+       "description": "An empty heart rate or steps report explains itself. The menu still offers sources that nobody can connect."
+      },
+      {
+       "label": "Neither",
+       "description": "Only the wrong text is corrected. The heart rate report stays blank without a reason, which is what the reporter saw."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 1994,
+   "title": "Fitness connectors",
+   "why_first": "Two people ask for wearable data, and the choice of route decides whether anybody writes a Garmin connector.",
+   "today": "Nocturne has no Garmin connector. The Google Health import (src/Connectors/Nocturne.Connectors.GoogleHealth/Services/GoogleHealthClient.cs) stores steps, heart rate, weight, sleep, meals and drinks, and an Oura export brings sleep, heart rate and steps. Google's 'exercise' and 'heart-rate-variability' types are listed in that file, but are not imported. Example: a run from 17:00 to 17:40 shows as steps and a higher heart rate, but Nocturne does not know that it was exercise.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#1994, fitness trackers: people ask for Garmin, Apple Watch and Oura data next to glucose. Today Google Health brings in steps, heart rate and sleep, and an Oura export does too. News reports say that Garmin shares these with Health Connect on Android, and Google's help says that its app reads from there. Nobody here has confirmed that Garmin data arrives in Nocturne this way. What do you want from this issue?",
+     "header": "Goal",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Use Google Health (Recommended)",
+       "description": "One person with a Garmin tests the path, we document it, and we fill gaps such as workouts. No new connector. It needs a Google account and a server with a Google client."
+      },
+      {
+       "label": "A Garmin connector",
+       "description": "Garmin data comes straight from Garmin, with no Google in between. A large new connector to build and maintain. Whether Garmin allows it must be checked first."
+      },
+      {
+       "label": "Later",
+       "description": "The issue stays open and nothing changes. Garmin users must find the Google path by themselves."
+      },
+      {
+       "label": "Close it",
+       "description": "Google Health and Oura exist, #2055 covers Apple, and #2142 covers double counting. The wish for workouts is then recorded nowhere, unless we open a new issue."
+      }
+     ]
+    },
+    {
+     "question": "#1994, direct access to Garmin: search results say that Garmin now has a Personal API. A person makes a key in Garmin Connect, without approval, to read their own data. The key ends after at most a year. Access for apps with many users is only for businesses and needs approval. I could not open Garmin's pages to check the terms. If we ever read from Garmin directly, which way do you accept?",
+     "header": "Garmin way",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Each person's own key (Recommended)",
+       "description": "Each person pastes a key, and no password is stored. It can sync by itself, but needs a new key at least once a year. First somebody must check that Garmin's terms allow this, above all on a server with many people."
+      },
+      {
+       "label": "Business access only",
+       "description": "We apply, or wait until a group with approval can offer it. The clearest permission. It may never happen, and each server may need its own approval."
+      },
+      {
+       "label": "Upload of the ZIP file",
+       "description": "Works like the Oura import, with the account data that a person requests from Garmin. No key and no password. Not automatic, and people report that each request can take days."
+      },
+      {
+       "label": "Sign in with password",
+       "description": "Works like some of our other connectors and syncs by itself. It uses a service that Garmin did not open to us, so it can stop at any time, and we store a password."
+      }
+     ]
+    },
+    {
+     "question": "#1994, workouts: one person wants Garmin exercise most of all. Google Health has a type for exercise, and our code lists it, but does not import it. A run from 17:00 to 17:40 is then only visible as steps and heart rate. The permission that we already ask for steps also covers exercise. A new type stays off for people who are already connected, as with meals. Do we import workouts from Google Health?",
+     "header": "Workouts",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Yes, off for everybody (Recommended)",
+       "description": "A new switch 'Workouts' on the Google Health page, off like meals and drinks. Nothing changes until a person switches it on. Some people will not find it."
+      },
+      {
+       "label": "Yes, on for new connections",
+       "description": "People who connect later get workouts at once, like steps and sleep. People already connected must switch it on. Loop Analysis can leave out more times for new people without their choice."
+      },
+      {
+       "label": "No",
+       "description": "The import stays as it is. Garmin users see steps and heart rate. Exercise time comes only from a pump, an override or another app."
+      }
+     ]
+    },
+    {
+     "question": "#1994, what a workout changes: Loop Analysis leaves out times with exercise when it works out the observed insulin sensitivity, carb ratio and basal need. Example: a correction of 2 U at 15:00 and a walk at 15:30, so this correction is not used. A watch can record many short walks a day, and then few corrections are left. If we import workouts: which ones count as exercise there?",
+     "header": "Which count",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "All of them (Recommended)",
+       "description": "The same rule as for exercise from a pump. Simple, and no real exercise is missed. A person with many short walks can see 'not enough data' more often."
+      },
+      {
+       "label": "From 10 minutes",
+       "description": "Short walks still show as workouts, but do not remove corrections. Two rules for exercise then exist, and the docs must explain the limit."
+      },
+      {
+       "label": "Only marked ones",
+       "description": "The person marks which kinds count, as they do today for overrides. The most exact, but needs a new list on the settings page, and nothing counts until it is done."
+      }
+     ]
+    },
+    {
+     "question": "#1994, heart rate variability (HRV): the reporter wants to compare HRV with glucose. Nocturne stores HRV only as part of a sleep session. Oura fills it. Sleep from Google Health does not, because we do not read Google's HRV type, so the sleep report shows no HRV for these nights. News reports say that Garmin does not share its HRV status with Google, so this may help only Fitbit and Pixel users. What do we add?",
+     "header": "HRV",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Night HRV from Google (Recommended)",
+       "description": "The sleep report shows HRV for Google nights too, and custom reports can use it. No new storage. HRV from the day is not kept."
+      },
+      {
+       "label": "HRV day and night",
+       "description": "HRV becomes its own record type, like heart rate, with its own chart. Needs a new table, a permission, an API and a decision on sharing."
+      },
+      {
+       "label": "Nothing",
+       "description": "HRV stays an Oura figure. Nights from Google show no HRV."
+      }
+     ]
+    },
+    {
+     "question": "#1994, whose data is it: a night from a Garmin watch that arrives through Google Health is stored as source 'Google'. If two sessions of one night have the same sleep time, the report prefers Oura, then Garmin, and puts Google last. In the source menu the night is under 'Google', not 'Garmin'. If we go with Google Health: how should such a night be named?",
+     "header": "Source name",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Google, with device (Recommended)",
+       "description": "The source stays 'Google'. The page of a single night can already show a device name next to it, so we fill that if Google tells us the watch. Needs a test to see what Google sends."
+      },
+      {
+       "label": "Garmin",
+       "description": "The night is under 'Garmin' in the menu, if Google tells us the watch. The code that updates and deletes Google nights looks for 'Google', so it must change too, and nights already stored stay under 'Google'."
+      },
+      {
+       "label": "Only Google",
+       "description": "No change. The person must remember which watch sent the night."
       }
      ]
     }
@@ -1918,6 +2176,30 @@
   {
    "n": 5060,
    "why": "Direction and the remaining steps are decided in the comments."
+  },
+  {
+   "n": 4845,
+   "why": "The access session asks the questions on changed keys, length of access, alerts and rollout. #4852 here asks only for the direction, the staff rule and the People page."
+  },
+  {
+   "n": 4847,
+   "why": "Covered by the access session."
+  },
+  {
+   "n": 4851,
+   "why": "Covered by the access session."
+  },
+  {
+   "n": 4874,
+   "why": "Covered by the access session."
+  },
+  {
+   "n": 4910,
+   "why": "Covered by the access session."
+  },
+  {
+   "n": 2142,
+   "why": "Covered by the connectors session; #2055 here only asks if Apple data must wait for it."
   }
  ]
 }
