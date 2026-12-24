@@ -28,6 +28,11 @@ namespace Nocturne.API.Services.Treatments;
 /// document of that id, so it carries the dose of each, also when they are served as treatments of their own or one
 /// of them joined another meal.
 /// </para>
+/// <para>
+/// The half of a meal that is a connector's own (<see cref="IWriteBackSentRecords.GetConnectorsOwnRowsAsync"/>) stays
+/// here, whoever gave the other: the meal goes as the half a person or an app added. Once a connector's half went
+/// upstream, because someone changed it, it stays in its document.
+/// </para>
 /// </remarks>
 internal sealed class V4TreatmentWrites(
     ITreatmentStore store,
@@ -77,11 +82,27 @@ internal sealed class V4TreatmentWrites(
     {
         await ReadAgainAsync(changes, ct);
         var rows = await WithSiblingsAsync(changes, ct);
-        var (parts, unsure) = await ApartAsync(to, Parts(rows, await ServedAsync(rows, ct)), changes, ct);
+        KeepTouched(rows, changes);
+        var connectors = (await sentRecords.GetConnectorsOwnRowsAsync([.. rows.Select(r => r.Id)], ct))
+            .Where(id => !changes.Written.ContainsKey(id)).ToHashSet();
+        var whole = Parts(rows, await ServedAsync(rows, ct));
+        var (parts, unsure) = await ApartAsync(to, WithoutConnectorsHalves(whole, changes, connectors), changes, ct);
         var outgoing = await ToWriteAsync(OnePerKey(parts), changes, ct);
+        foreach (var document in outgoing)
+        {
+            // A calculation with a key of its own may have another app's document there. Kept as sent, it would have a
+            // later send of its dose take the place of that document.
+            document.Treatment.CarriedRows =
+                [.. document.Rows.Where(r => r.Model != typeof(BolusCalculation) || r.Key == document.Key).Select(r => r.Id)];
+            document.Treatment.IsHalfOfItsId =
+                rows.Any(r => connectors.Contains(r.Id) && r.Key == document.Key && document.Rows.All(carried => carried.Id != r.Id));
+        }
         var absorbedByNone = await AbsorbDeletedAsync(outgoing, unsure, changes, ct);
 
-        var created = outgoing.Where(o => o.Absorbs.Count == 0 && o.Rows.All(r => changes.Created.ContainsKey(r.Id))).ToList();
+        // A v1 or v3 write can store new rows for a treatment upstream holds as another kind, so it looks for the document.
+        var created = changes.Touched is not null
+            ? []
+            : outgoing.Where(o => o.Absorbs.Count == 0 && o.Rows.All(r => changes.Created.ContainsKey(r.Id))).ToList();
         if (created.Count > 0)
             await to.OnCreatedAsync([.. created.Select(o => o.Treatment)], ct);
         foreach (var update in outgoing.Except(created))
@@ -122,6 +143,88 @@ internal sealed class V4TreatmentWrites(
                     changes.Written.TryRemove(id, out _);
             }
         }
+    }
+
+    /// <summary>
+    /// Takes the rows of its meals whose dose or time a v1 or v3 write gave as written. The row that names a meal is
+    /// written too, since the edit may be of its note or its other fields, but not a connector's, nor one another app's
+    /// document holds when the edit was of the other half.
+    /// </summary>
+    private static void KeepTouched(IReadOnlyList<Row> rows, V4TreatmentChanges changes)
+    {
+        if (changes.Touched is not { } touched)
+            return;
+
+        var groups = rows.Where(row => touched.Contains(row.Id)).Concat(changes.Deleted.Values)
+            .Select(row => row.CorrelationId).OfType<Guid>().ToHashSet();
+        foreach (var row in rows)
+        {
+            if (touched.Contains(row.Id))
+                changes.Written[row.Id] = row;
+            else if (V4TreatmentChanges.IsOfAConnector(row.DataSource)
+                || (DataSources.IsNightscoutConnector(row.DataSource) && row.CorrelationId is { } group && groups.Contains(group)))
+                changes.Written.TryRemove(row.Id, out _);
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="parts"/> with each meal of which one half is among <paramref name="connectors"/> as the other alone,
+    /// and without those of which nothing else is left and nothing was written.
+    /// </summary>
+    private static List<Part> WithoutConnectorsHalves(List<Part> parts, V4TreatmentChanges changes, IReadOnlySet<Guid> connectors)
+    {
+        return
+        [
+            .. parts.Where(part => part.Rows.Any(row => changes.Written.ContainsKey(row.Id) || !connectors.Contains(row.Id)))
+                .Select(WithoutConnectorsHalf),
+        ];
+
+        Part WithoutConnectorsHalf(Part part)
+        {
+            var halves = part.Rows.Where(row => row.Model == typeof(Bolus) || row.Model == typeof(CarbIntake)).ToList();
+            if (halves.Select(row => row.Model).Distinct().Count() < 2
+                || halves.Where(row => !connectors.Contains(row.Id)).ToList() is not [var half])
+                return part;
+
+            var alone = HalfOf(part, half, parts.SelectMany(p => p.Rows).Where(row => !connectors.Contains(row.Id)));
+            return new Part(alone, [.. part.Rows.Where(row => !connectors.Contains(row.Id))]);
+        }
+    }
+
+    /// <summary>
+    /// One half of the meal <paramref name="whole"/> as it is served alone, with what is served as part of it among
+    /// <paramref name="beside"/>: its note, and the calculation of a bolus.
+    /// </summary>
+    /// <remarks>
+    /// An edit through v1 or v3 gives both halves the event type of the whole, which need not fit one alone. Up to
+    /// Nightscout 15.0.6 an event type other than its document's gets an edit of another app's carbs refused.
+    /// </remarks>
+    private static Treatment HalfOf(Part whole, Row half, IEnumerable<Row> beside)
+    {
+        static Treatment Alone(Row row, IEnumerable<IV4Record> beside) =>
+            LegacyTreatmentTables.AssembleWritten([(IV4Record)row.Record, .. beside])[0];
+
+        var treatment = Alone(half, beside.Select(r => r.Record).OfType<IV4Record>()
+            .Where(r => r is Note || (r is BolusCalculation && half.Model == typeof(Bolus))));
+        treatment.SrvCreated = whole.Treatment.SrvCreated;
+        treatment.SrvModified = whole.Treatment.SrvModified;
+        var ofCarbs = half.Model == typeof(CarbIntake);
+        if (whole.Rows.FirstOrDefault(r => r.Model == (ofCarbs ? typeof(Bolus) : typeof(CarbIntake))) is { } other
+            && Alone(other, []).EventType == Alone(half, []).EventType)
+        {
+            treatment.EventType = ofCarbs ? TreatmentTypes.CarbCorrection
+                : treatment.EventType == TreatmentTypes.CarbCorrection ? TreatmentTypes.CorrectionBolus
+                : treatment.EventType;
+        }
+
+        if (ofCarbs)
+        {
+            treatment.FoodType = whole.Treatment.FoodType;
+            treatment.Fat = whole.Treatment.Fat;
+            treatment.Protein = whole.Treatment.Protein;
+        }
+
+        return treatment;
     }
 
     private static List<Part> Parts(IReadOnlyList<Row> rows, IReadOnlyList<Treatment?> served) =>
@@ -216,32 +319,12 @@ internal sealed class V4TreatmentWrites(
                 continue;
             }
 
-            result.Add(new Part(HalfOf(part.Treatment, bolus), [.. part.Rows.Where(r => r != carbs)]));
+            result.Add(new Part(HalfOf(part, bolus, parts.SelectMany(p => p.Rows)), [.. part.Rows.Where(r => r != carbs)]));
             if (shared || changes.Written.ContainsKey(carbs.Id))
-                result.Add(new Part(HalfOf(part.Treatment, carbs), [carbs]));
+                result.Add(new Part(HalfOf(part, carbs, parts.SelectMany(p => p.Rows)), [carbs]));
         }
 
         return (result, unsure);
-
-        Treatment HalfOf(Treatment meal, Row half)
-        {
-            var treatment = LegacyTreatmentTables.AssembleWritten(
-                [
-                    (IV4Record)half.Record,
-                    .. parts.SelectMany(p => p.Rows).Select(r => r.Record).OfType<IV4Record>()
-                        .Where(r => r is Note || (r is BolusCalculation && half.Model == typeof(Bolus))),
-                ])[0];
-            treatment.SrvCreated = meal.SrvCreated;
-            treatment.SrvModified = meal.SrvModified;
-            if (half.Model == typeof(CarbIntake))
-            {
-                treatment.FoodType = meal.FoodType;
-                treatment.Fat = meal.Fat;
-                treatment.Protein = meal.Protein;
-            }
-
-            return treatment;
-        }
     }
 
     /// <summary>

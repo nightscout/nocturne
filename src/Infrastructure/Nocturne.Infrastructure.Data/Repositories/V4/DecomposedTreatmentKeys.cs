@@ -3,6 +3,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Services;
@@ -424,7 +425,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             // Stryker disable once Equality : with no row ids the lookups it skips find nothing
             if (stamp.ByRow.Count > 0)
             {
-                Guid[] rowIds = [.. stamp.ByRow.Keys];
+                Guid[] rowIds = [.. stamp.ByRow.Where(r => r.Value.Rows is null).Select(r => r.Key)];
                 foreach (var table in DecomposedTreatmentTables.All)
                 {
                     foreach (var (id, correlationId) in await table.CorrelationsAsync(db, rowIds, token))
@@ -448,6 +449,33 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     /// <inheritdoc />
     public Task<IReadOnlySet<Guid>> GetSentDeletedRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
         SentRowsAsync(rowIds, deleted: true, ct);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<Guid>> GetConnectorsOwnRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+    {
+        var own = new HashSet<Guid>();
+        if (rowIds.Count == 0)
+            return own;
+
+        await using var db = await contexts.CreateAsync(ct);
+        Guid[] ids = [.. rowIds];
+        await AddAsync(db.Boluses.Where(e => e.WriterGrantId == null && e.EditedFields == null));
+        await AddAsync(db.CarbIntakes.Where(e => e.WriterGrantId == null && e.EditedFields == null));
+        await AddAsync(db.BolusCalculations.Where(e => e.WriterGrantId == null));
+        return own;
+
+        async Task AddAsync<T>(IQueryable<T> rows) where T : V4TimeSeriesEntityBase, IWriteBackSent
+        {
+            var untouched = await rows.AsNoTracking()
+                .Where(e => ids.Contains(e.Id)
+                    && (e.WriteBackSentFingerprint == null || e.WriteBackSentFingerprint.StartsWith(WriteBackFingerprint.NoSendAccepted)))
+                .Select(e => new { e.Id, e.DataSource })
+                .ToListAsync(ct);
+            own.UnionWith(untouched
+                .Where(e => DataSources.IsConnector(e.DataSource) && !DataSources.IsNightscoutConnector(e.DataSource))
+                .Select(e => e.Id));
+        }
+    }
 
     private async Task<IReadOnlySet<Guid>> SentRowsAsync(IReadOnlyCollection<Guid> rowIds, bool deleted, CancellationToken ct)
     {

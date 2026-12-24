@@ -165,14 +165,14 @@ public class ProfileDeletionServiceRecreationTests : IDisposable
     }
 
     [Fact]
-    public async Task Delete_RefusesTheActiveProfile()
+    public async Task Delete_RefusesTheDefaultProfile()
     {
         await Decomposer(User()).DecomposeBatchAsync(
             [UpstreamProfile(defaultProfile: "Default")], WriteOrigin.Live);
 
         var result = await Deletion(User()).DeleteByProfileNameAsync("Default");
 
-        result.Refusal.Should().Be(ProfileDeletionRefusal.ActiveProfile,
+        result.Refusal.Should().Be(ProfileDeletionRefusal.DefaultProfile,
             "the upstream document names Default as its defaultProfile");
         result.DeletedRecords.Should().Be(0);
         (await LiveProfileNames()).Should().Contain("Default");
@@ -232,9 +232,10 @@ public class ProfileDeletionServiceRecreationTests : IDisposable
 
         var deletion = new ProfileDeletionService(
             _factory,
-            new TherapySettingsRepository(_factory, audit, NullLogger<TherapySettingsRepository>.Instance),
+            Stores(audit),
             audit,
             _closedLoop.Object,
+            TimeProvider.System,
             NullLogger<ProfileDeletionService>.Instance,
             new LegacyReadCacheInvalidation(tenantCache, NullLogger<LegacyReadCacheInvalidation>.Instance).AsRecordChanges());
         await deletion.DeleteByProfileNameAsync("Default");
@@ -260,11 +261,15 @@ public class ProfileDeletionServiceRecreationTests : IDisposable
 
     private ProfileDeletionService Deletion(IAuditContext audit, IRecordChangePublisher? changes = null) => new(
         _factory,
-        new TherapySettingsRepository(_factory, audit, NullLogger<TherapySettingsRepository>.Instance),
+        Stores(audit),
         audit,
         _closedLoop.Object,
+        TimeProvider.System,
         NullLogger<ProfileDeletionService>.Instance,
         changes);
+
+    private ProfileStoreTimelineSource Stores(IAuditContext audit) =>
+        new(new TherapySettingsRepository(_factory, audit, NullLogger<TherapySettingsRepository>.Instance));
 
     private async Task<List<string>> LiveProfileNames()
     {

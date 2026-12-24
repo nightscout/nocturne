@@ -18,6 +18,13 @@ public class PaginatedResponse<T>
     /// Pagination metadata describing the current window and, when available, the total result count.
     /// </summary>
     public PaginationInfo Pagination { get; set; } = new();
+
+    /// <summary>
+    /// True when the caller's access does not include these records, so that <see cref="Data"/> is
+    /// empty whether or not there are any. Absent otherwise.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Withheld { get; set; }
 }
 
 /// <summary>

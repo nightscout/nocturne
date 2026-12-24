@@ -309,7 +309,8 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         var pointed = new Dictionary<Entry, PlannedIdentity>(ReferenceEqualityComparer.Instance);
         foreach (var (byType, table) in ByTable(entries))
         {
-            foreach (var (entry, applied) in await ApplyStoredIdentitiesAsync(await PlanAsync(byType, table, ct), [table], ct))
+            foreach (var (entry, applied) in await ApplyStoredIdentitiesAsync(
+                         await PlanAsync(byType, table, ct), [table], changed => PlanAsync(changed, table, ct), ct))
                 pointed[entry] = applied;
         }
 

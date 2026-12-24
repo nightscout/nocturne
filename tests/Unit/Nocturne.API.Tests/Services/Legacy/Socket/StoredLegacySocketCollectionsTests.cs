@@ -87,7 +87,7 @@ public class StoredLegacySocketCollectionsTests
         var activities = new Mock<IActivityService>();
         activities
             .Setup(a => a.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<Activity> sent, WriteOrigin _, CancellationToken _) => sent.ToList());
+            .ReturnsAsync((IEnumerable<Activity> sent, WriteOrigin _, CancellationToken _) => new BulkWrite<Activity>(sent.ToList(), 0));
 
         var stored = await new ActivitySocketCollection(activities.Object, Mock.Of<IActivityDecomposer>()).AddAsync(
             JsonNode.Parse("""{"type":"exercise","mills":1780000000000}""")!.AsObject(), CancellationToken.None);
@@ -489,7 +489,7 @@ public class StoredLegacySocketCollectionsTests
         activities
             .Setup(a => a.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<Activity> sent, WriteOrigin _, CancellationToken _) =>
-                sent.Single().Id == "hidden" ? throw new HistoryClampRefusalException() : sent.ToList());
+                sent.Single().Id == "hidden" ? throw new HistoryClampRefusalException() : new BulkWrite<Activity>(sent.ToList(), 0));
         var decomposer = new Mock<IActivityDecomposer>();
         decomposer.Setup(d => d.RequiredWriteScope(It.IsAny<Activity>())).Returns(Scope.TreatmentsReadWrite);
         var service = new LegacySocketWriteService(
