@@ -26,7 +26,7 @@
     reportDescription,
     reportSubRouteTitle,
     reportTitle,
-    withheldFromShare,
+    withheldFromReport,
   } from "#lib/navigation/report-navigation.svelte.js";
   import Calendar from "@lucide/svelte/icons/calendar";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
@@ -76,9 +76,10 @@
   const useResourceGuard = $derived(page.url.pathname !== "/reports");
 
   const withheld = $derived(
-    page.data.isShareHost
-      ? withheldFromShare(page.url.pathname, page.data.effectivePermissions ?? [])
-      : { scopes: [], whole: false }
+    withheldFromReport(page.url.pathname, {
+      grantedScopes: page.data.effectivePermissions ?? [],
+      isShare: !!page.data.isShareHost,
+    })
   );
 
   const printCtx = createReportPrintContext();

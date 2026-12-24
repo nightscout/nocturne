@@ -34,7 +34,7 @@ describe("GlucoseChartCard access", () => {
     await expect.element(page.getByText(shown)).toBeVisible();
   });
 
-  it("says nothing when no row the chart draws is left out", async () => {
+  it("names a lane that is off by default only once it is shown", async () => {
     await render(Harness, {
       props: {
         initiallyDeferred: false,
@@ -46,6 +46,35 @@ describe("GlucoseChartCard access", () => {
     await expect.element(page.getByTestId("glucose-plot")).toBeVisible();
     await expect.element(page.getByText(/Not available/)).not.toBeInTheDocument();
   });
+
+  it.each([
+    {
+      withheldCategories: [],
+      shown: "Not available with your access: Temporary targets, Pump mode",
+    },
+    {
+      withheldCategories: ["treatments.read"],
+      shown: "Not available with your access: Treatments, Pump mode",
+    },
+    {
+      withheldCategories: ["treatments.read", "devices.read"],
+      shown: "Not available with your access: Treatments, Device status",
+    },
+  ])(
+    "names the state lanes a share never reads beside $withheldCategories",
+    async ({ withheldCategories, shown }) => {
+      await render(Harness, {
+        props: {
+          initiallyDeferred: false,
+          withheldCategories,
+          stateSpansWithheld: true,
+          onready: () => {},
+        },
+      });
+
+      await expect.element(page.getByText(shown, { exact: true })).toBeVisible();
+    }
+  );
 });
 
 describe("GlucoseChartCard inspection dialogs", () => {

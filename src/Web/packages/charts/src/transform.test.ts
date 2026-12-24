@@ -69,6 +69,10 @@ describe("transformChartData", () => {
         .withheldCategories
     ).toEqual(["treatments.read"]);
     expect(transformChartData(noLimits).withheldCategories).toEqual([]);
+    expect(transformChartData(noLimits).stateSpansWithheld).toBe(false);
+    expect(transformChartData({ ...noLimits, stateSpansWithheld: true }).stateSpansWithheld).toBe(
+      true
+    );
   });
 
   it("carries every setting the server says an unknown COB lacked, and none when it gives none", () => {

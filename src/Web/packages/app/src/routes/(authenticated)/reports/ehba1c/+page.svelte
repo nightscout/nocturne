@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import { onMount, tick } from "svelte";
   import { MediaQuery, SvelteMap } from "svelte/reactivity";
   import { LineChart, Tooltip } from "layerchart";
@@ -7,7 +8,7 @@
   import Plus from "@lucide/svelte/icons/plus";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import * as Card from "#lib/components/ui/card/index.js";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, NotAvailable } from "#lib/components/shared/index.js";
   import { labResultArtwork } from "#lib/watercolour-icons.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -605,103 +606,110 @@
     </Card.Content>
   </Card.Root>
 
-  <Card.Root class={labResults.length === 0 ? "print:hidden" : undefined}>
-    <Card.Header>
-      <Card.Title>Lab results</Card.Title>
-      <p class="hidden text-sm text-muted-foreground print:block">
-        Lab {a1cLabel()} draws, shown as triangles on the chart above. They are not included in the
-        {a1cLabel(true)} calculation.
-      </p>
-      <Card.Description class="print:hidden">
-        Enter a lab {a1cLabel()} result here. It shows as a triangle marker on the chart above, so
-        you can see how closely the {a1cLabel(true)} estimate tracks an actual lab draw. Lab results
-        are not included in the {a1cLabel(true)} calculation itself. The date below is the date the
-        blood was drawn, not the date you enter it here.
-      </Card.Description>
-    </Card.Header>
-    <Card.Content class="space-y-4">
-      {#if labResults.length === 0}
-        <EmptyState art={labResultArtwork} size="compact" title="No lab results added yet" />
-      {:else}
-        <ul class="divide-border divide-y">
-          {#each
-            [...labResults].sort((a, b) =>
-              (b.measuredAt ?? "").localeCompare(a.measuredAt ?? "")
-            ) as result (result.id)
-          }
-            <li class="flex items-center justify-between gap-3 py-2">
-              <div>
-                <div class="text-sm font-medium">
-                  {formatA1c(result.a1cDisplay)}
-                  {#if result.note}
-                    <span class="text-muted-foreground font-normal">— {result.note}</span>
-                  {/if}
-                </div>
-                <div class="text-xs text-muted-foreground">
-                  {formatLongDate(labDay(result.measuredAt))}
-                </div>
-              </div>
-              <Button
-                variant="ghost"
-                size="icon"
-                class="print:hidden"
-                aria-label="Delete lab result"
-                onclick={() => (pendingDeleteLabResult = result)}
-              >
-                <Trash2 class="size-4" />
-              </Button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-
-      <div class="grid gap-3 @xl:grid-cols-3 print:hidden">
-        <div class="space-y-1.5">
-          <Label for="lab-date">Date of blood draw</Label>
-          <Input id="lab-date" type="date" bind:value={newLabDate} />
-        </div>
-        <div class="space-y-1.5">
-          <Label for="lab-value">
-            Result ({a1cUnits.current === "percent" ? "%" : "mmol/mol"})
-          </Label>
-          <Input
-            id="lab-value"
-            type="number"
-            step={a1cUnits.current === "percent" ? "0.01" : "0.1"}
-            bind:value={newLabValue}
-            placeholder={a1cUnits.current === "percent" ? "For example, 6.54" : "For example, 50.3"}
-          />
-        </div>
-        <div class="space-y-1.5">
-          <Label for="lab-note">Note (optional)</Label>
-          <Input
-            id="lab-note"
-            type="text"
-            maxlength={500}
-            bind:value={newLabNote}
-            placeholder="For example, GP lab"
-          />
-        </div>
-      </div>
-
-      {#if labResultError}
-        <p class="text-destructive text-sm print:hidden">{labResultError}</p>
-      {/if}
-
-      <Button
-        class="print:hidden"
-        onclick={addLabResult}
-        disabled={savingLabResult || !newLabDate || !newLabValue}
-      >
-        {#if savingLabResult}
-          <Loader2 class="size-4 animate-spin" />
+  <!-- No share reads the lab results, so an empty list would say that there are none. -->
+  {#if page.data.isShareHost}
+    <NotAvailable parts={["Lab results"]} />
+  {:else}
+    <Card.Root class={labResults.length === 0 ? "print:hidden" : undefined}>
+      <Card.Header>
+        <Card.Title>Lab results</Card.Title>
+        <p class="hidden text-sm text-muted-foreground print:block">
+          Lab {a1cLabel()} draws, shown as triangles on the chart above. They are not included in
+          the {a1cLabel(true)} calculation.
+        </p>
+        <Card.Description class="print:hidden">
+          Enter a lab {a1cLabel()} result here. It shows as a triangle marker on the chart above, so
+          you can see how closely the {a1cLabel(true)} estimate tracks an actual lab draw. Lab
+          results are not included in the {a1cLabel(true)} calculation itself. The date below is the
+          date the blood was drawn, not the date you enter it here.
+        </Card.Description>
+      </Card.Header>
+      <Card.Content class="space-y-4">
+        {#if labResults.length === 0}
+          <EmptyState art={labResultArtwork} size="compact" title="No lab results added yet" />
         {:else}
-          <Plus class="size-4" />
+          <ul class="divide-border divide-y">
+            {#each
+              [...labResults].sort((a, b) =>
+                (b.measuredAt ?? "").localeCompare(a.measuredAt ?? "")
+              ) as result (result.id)
+            }
+              <li class="flex items-center justify-between gap-3 py-2">
+                <div>
+                  <div class="text-sm font-medium">
+                    {formatA1c(result.a1cDisplay)}
+                    {#if result.note}
+                      <span class="text-muted-foreground font-normal">— {result.note}</span>
+                    {/if}
+                  </div>
+                  <div class="text-xs text-muted-foreground">
+                    {formatLongDate(labDay(result.measuredAt))}
+                  </div>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  class="print:hidden"
+                  aria-label="Delete lab result"
+                  onclick={() => (pendingDeleteLabResult = result)}
+                >
+                  <Trash2 class="size-4" />
+                </Button>
+              </li>
+            {/each}
+          </ul>
         {/if}
-        Add lab result
-      </Button>
-    </Card.Content>
-  </Card.Root>
+
+        <div class="grid gap-3 @xl:grid-cols-3 print:hidden">
+          <div class="space-y-1.5">
+            <Label for="lab-date">Date of blood draw</Label>
+            <Input id="lab-date" type="date" bind:value={newLabDate} />
+          </div>
+          <div class="space-y-1.5">
+            <Label for="lab-value">
+              Result ({a1cUnits.current === "percent" ? "%" : "mmol/mol"})
+            </Label>
+            <Input
+              id="lab-value"
+              type="number"
+              step={a1cUnits.current === "percent" ? "0.01" : "0.1"}
+              bind:value={newLabValue}
+              placeholder={
+                a1cUnits.current === "percent" ? "For example, 6.54" : "For example, 50.3"
+              }
+            />
+          </div>
+          <div class="space-y-1.5">
+            <Label for="lab-note">Note (optional)</Label>
+            <Input
+              id="lab-note"
+              type="text"
+              maxlength={500}
+              bind:value={newLabNote}
+              placeholder="For example, GP lab"
+            />
+          </div>
+        </div>
+
+        {#if labResultError}
+          <p class="text-destructive text-sm print:hidden">{labResultError}</p>
+        {/if}
+
+        <Button
+          class="print:hidden"
+          onclick={addLabResult}
+          disabled={savingLabResult || !newLabDate || !newLabValue}
+        >
+          {#if savingLabResult}
+            <Loader2 class="size-4 animate-spin" />
+          {:else}
+            <Plus class="size-4" />
+          {/if}
+          Add lab result
+        </Button>
+      </Card.Content>
+    </Card.Root>
+  {/if}
 </div>
 
 {#snippet labMarkers({

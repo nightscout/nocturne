@@ -50,13 +50,17 @@ export interface ReportItem {
    */
   scopes: string[];
   /**
-   * The categories the report's figures are computed from. A share reads no record of a category it
-   * does not hold, whatever else it holds, while `reports.read` gives a member the figures of every
-   * category. Without one of `needs` the report has nothing to show; without one of `uses` a part
-   * of it is empty.
+   * The categories the report draws. A share reads no record of a category it does not hold.
+   * Without one of `needs` the report has nothing to show; without one of `uses` a part of it is
+   * empty.
    */
   needs?: DataCategoryScope[];
   uses?: DataCategoryScope[];
+  /**
+   * The report's reads check these categories for a member too. Without it, `reports.read` gives a
+   * member the figures of every category.
+   */
+  checksMembers?: boolean;
   /**
    * The report reads an endpoint that requires an authenticated caller whatever its scopes (the
    * therapy profile behind IDP), so it is hidden from anonymous share viewers rather than rendered
@@ -325,8 +329,7 @@ export function reportCategories(
           href: "/reports/year-overview",
           keywords: reportKeywords("yearOverview", words),
           scopes: [READ.glucose],
-          needs: [READ.glucose],
-          uses: [READ.treatments],
+          uses: [READ.glucose, READ.treatments],
           icon: CalendarDays,
           status: "available",
         },
@@ -348,6 +351,8 @@ export function reportCategories(
           keywords: reportKeywords("dayInReview", words),
           scopes: [READ.glucose, READ.treatments, READ.reports],
           needs: [READ.glucose, READ.treatments],
+          uses: [READ.devices],
+          checksMembers: true,
           icon: Clock,
           status: "available",
         },
@@ -367,7 +372,9 @@ export function reportCategories(
           href: "/reports/comparison",
           keywords: reportKeywords("comparison", words),
           scopes: [READ.reports],
-          uses: [READ.glucose, READ.treatments],
+          needs: [READ.glucose],
+          uses: [READ.treatments],
+          checksMembers: true,
           icon: ArrowLeftRight,
           status: "available",
         },
@@ -396,6 +403,9 @@ export function reportCategories(
           href: "/reports/steps",
           keywords: reportKeywords("steps", words),
           scopes: [READ.glucose, READ.stepCount],
+          needs: [READ.stepCount],
+          uses: [READ.glucose],
+          checksMembers: true,
           icon: Footprints,
           status: "available",
         },
@@ -405,6 +415,9 @@ export function reportCategories(
           href: "/reports/heart-rate",
           keywords: reportKeywords("heartRate", words),
           scopes: [READ.glucose, READ.heartRate],
+          needs: [READ.heartRate],
+          uses: [READ.glucose],
+          checksMembers: true,
           icon: HeartPulse,
           status: "available",
         },
@@ -415,6 +428,9 @@ export function reportCategories(
           href: "/reports/sleep",
           keywords: reportKeywords("sleep", words),
           scopes: [READ.glucose, READ.sleep],
+          needs: [READ.sleep],
+          uses: [READ.glucose],
+          checksMembers: true,
           icon: Moon,
           status: "available",
         },
@@ -502,6 +518,8 @@ export function reportCategories(
           href: "/reports/battery",
           keywords: reportKeywords("battery", words),
           scopes: [READ.devices],
+          needs: [READ.devices],
+          checksMembers: true,
           icon: BatteryFull,
           status: "available",
         },
@@ -695,25 +713,27 @@ export function visibleReportCategories(viewer: ReportViewer): ReportCategory[] 
 }
 
 /**
- * The categories a report draws that a public share does not hold, and whether the report has
- * nothing to show without them.
+ * The categories a report draws that the viewer's access leaves out, and whether the report has
+ * nothing to show without them. An empty grant is one that could not be read, and leaves out
+ * nothing. A page below a report's own follows that report.
  */
-export function withheldFromShare(
+export function withheldFromReport(
   pathname: string,
-  grantedScopes: readonly string[]
+  viewer: { grantedScopes: readonly string[]; isShare: boolean }
 ): { scopes: DataCategoryScope[]; whole: boolean } {
   const report = reportCategories()
     .flatMap((c) => c.reports)
-    .find((r) => r.href === pathname);
+    .find((r) => pathname === r.href || pathname.startsWith(`${r.href}/`));
+  if (!report || viewer.grantedScopes.length === 0 || !(viewer.isShare || report.checksMembers))
+    return { scopes: [], whole: false };
   const missing = (scopes: DataCategoryScope[] = []) =>
-    scopes.filter((scope) => !satisfiesScope(grantedScopes, scope));
-  const needs = missing(report?.needs);
-  const uses = missing(report?.uses);
+    scopes.filter((scope) => !satisfiesScope(viewer.grantedScopes, scope));
+  const needs = missing(report.needs);
+  const uses = missing(report.uses);
   return {
     scopes: [...needs, ...uses],
     whole:
-      needs.length > 0 ||
-      (!report?.needs && uses.length > 0 && uses.length === report?.uses?.length),
+      needs.length > 0 || (!report.needs && uses.length > 0 && uses.length === report.uses?.length),
   };
 }
 

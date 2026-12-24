@@ -431,7 +431,8 @@
     </GlucoseChartView>
     <ChartAccessNote
       draws={["glucose.read", "treatments.read", "devices.read"]}
-      withheld={engine.withheldCategories}
+      {legend}
+      view={engine}
     />
   </CardContent>
 {/snippet}

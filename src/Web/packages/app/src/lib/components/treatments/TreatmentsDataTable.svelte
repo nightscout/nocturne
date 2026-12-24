@@ -335,7 +335,12 @@
     get data() {
       return rows;
     },
-    columns,
+    get columns() {
+      return columns.filter(
+        (column) =>
+          (onBulkDelete || column.id !== "select") && (onDelete || column.id !== "actions")
+      );
+    },
     getRowId: (row) => row.data.id ?? "",
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),

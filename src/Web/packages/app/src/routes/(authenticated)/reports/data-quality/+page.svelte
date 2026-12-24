@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
+  import { notAvailableText } from "#lib/utils/access-text.svelte.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import {
@@ -96,13 +97,15 @@
       </div>
     </div>
 
-    <FigureStrip
-      figures={[
-        { label: "Pending review", value: String(pendingCount) },
-        { label: "Accepted", value: String(acceptedCount) },
-        { label: "Dismissed", value: String(dismissedCount) },
-      ]}
-    />
+    {#if !page.data.isShareHost}
+      <FigureStrip
+        figures={[
+          { label: "Pending review", value: String(pendingCount) },
+          { label: "Accepted", value: String(acceptedCount) },
+          { label: "Dismissed", value: String(dismissedCount) },
+        ]}
+      />
+    {/if}
 
     <section class="print:hidden" aria-labelledby="data-quality-categories">
       <h2 id="data-quality-categories" class="mb-3 text-lg font-semibold">
@@ -121,8 +124,13 @@
               </div>
 
               <div class="mt-1 text-sm text-muted-foreground tabular-nums">
-                {plural(acceptedCount, ["# event", "# events"])}{#if pendingCount > 0}
-                  · {pendingCount} pending
+                <!-- No share reads the suggestions, so a count of them would be a false 0. -->
+                {#if page.data.isShareHost}
+                  {notAvailableText()}
+                {:else}
+                  {plural(acceptedCount, ["# event", "# events"])}{#if pendingCount > 0}
+                    · {pendingCount} pending
+                  {/if}
                 {/if}
               </div>
             </div>
@@ -240,40 +248,44 @@
       </Card>
     {/if}
 
-    <Card class="print:hidden">
-      <CardHeader>
-        <CardTitle class="text-base">Run detection</CardTitle>
-        <CardDescription>Manually scan a date range for compression lows</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div class="flex flex-wrap items-end gap-4">
-          <div class="flex flex-col gap-1">
-            <label for="start-date" class="text-sm text-muted-foreground">Start date</label>
-            <Input id="start-date" type="date" bind:value={testStartDate} class="w-auto" />
+    {#if !page.data.isShareHost}
+      <Card class="print:hidden">
+        <CardHeader>
+          <CardTitle class="text-base">Run detection</CardTitle>
+          <CardDescription>Manually scan a date range for compression lows</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div class="flex flex-wrap items-end gap-4">
+            <div class="flex flex-col gap-1">
+              <label for="start-date" class="text-sm text-muted-foreground">Start date</label>
+              <Input id="start-date" type="date" bind:value={testStartDate} class="w-auto" />
+            </div>
+            <div class="flex flex-col gap-1">
+              <label for="end-date" class="text-sm text-muted-foreground">
+                End date (optional)
+              </label>
+              <Input
+                id="end-date"
+                type="date"
+                bind:value={testEndDate}
+                min={testStartDate}
+                class="w-auto"
+              />
+            </div>
+            <Button onclick={handleTriggerDetection} disabled={isDetecting || !testStartDate}>
+              <RefreshCw class="mr-2 h-4 w-4 {isDetecting ? 'animate-spin' : ''}" />
+              Run detection
+            </Button>
           </div>
-          <div class="flex flex-col gap-1">
-            <label for="end-date" class="text-sm text-muted-foreground">End date (optional)</label>
-            <Input
-              id="end-date"
-              type="date"
-              bind:value={testEndDate}
-              min={testStartDate}
-              class="w-auto"
-            />
-          </div>
-          <Button onclick={handleTriggerDetection} disabled={isDetecting || !testStartDate}>
-            <RefreshCw class="mr-2 h-4 w-4 {isDetecting ? 'animate-spin' : ''}" />
-            Run detection
-          </Button>
-        </div>
-        {#if detectionResult}
-          <p class="mt-4 text-sm text-muted-foreground">
-            Found {detectionResult.totalSuggestionsCreated} compression low(s) across
-            {detectionResult.nightsProcessed}
-            night(s)
-          </p>
-        {/if}
-      </CardContent>
-    </Card>
+          {#if detectionResult}
+            <p class="mt-4 text-sm text-muted-foreground">
+              Found {detectionResult.totalSuggestionsCreated} compression low(s) across
+              {detectionResult.nightsProcessed}
+              night(s)
+            </p>
+          {/if}
+        </CardContent>
+      </Card>
+    {/if}
   </div>
 {/if}

@@ -116,6 +116,20 @@ it("holds a print until it can say what each year leaves out", async () => {
   await expect.element(page.getByText("2025: 1h 30m")).toBeVisible();
 });
 
+it("tells a share that lab results are not available, and offers no way to add one", async () => {
+  appPage.data = { isShareHost: true, effectivePermissions: ["glucose.read", "reports.read"] };
+  onTestFinished(() => {
+    appPage.data = {};
+  });
+  await render(EHbA1cPage, {});
+
+  await expect.element(page.getByText("Not available with your access: Lab results")).toBeVisible();
+  await expect.element(page.getByText("No lab results added yet")).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("button", { name: "Add lab result" }))
+    .not.toBeInTheDocument();
+});
+
 describe("eHbA1c chart tooltips", () => {
   beforeEach(async () => {
     createLab.mockClear();

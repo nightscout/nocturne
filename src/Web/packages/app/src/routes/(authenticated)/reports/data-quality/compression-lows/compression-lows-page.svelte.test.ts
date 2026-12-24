@@ -61,6 +61,18 @@ describe("compression-lows page", () => {
     pageState.data = {};
   });
 
+  it("tells a share that compression lows are not available, not that there are none", async () => {
+    suggestions = [];
+    pageState.data = { isShareHost: true, effectivePermissions: ["glucose.read", "reports.read"] };
+
+    await render(CompressionLowsPage, {});
+
+    await expect.element(page.getByText("Not available with your access")).toBeVisible();
+    await expect
+      .element(page.getByText("No compression lows detected yet"))
+      .not.toBeInTheDocument();
+  });
+
   it("hides the review controls from a member without glucose.readwrite", async () => {
     pageState.data = { effectivePermissions: ["glucose.read"] };
 

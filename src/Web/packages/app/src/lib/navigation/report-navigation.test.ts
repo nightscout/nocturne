@@ -11,7 +11,7 @@ import {
   reportTitle,
   type ReportViewer,
   withEnglishWords,
-  withheldFromShare,
+  withheldFromReport,
 } from "./report-navigation.svelte";
 
 /** Seed-role grants, as `MemberScopeMiddleware` resolves them. */
@@ -300,15 +300,19 @@ describe("reportDescription", () => {
   });
 });
 
-describe("withheldFromShare", () => {
+describe("withheldFromReport", () => {
   const of = (page: string, ...shared: string[]) =>
-    withheldFromShare(`/reports/${page}`, [...shared, "reports.read"]);
+    withheldFromReport(`/reports/${page}`, {
+      grantedScopes: [...shared, "reports.read"],
+      isShare: true,
+    });
 
   it("leaves a report whole that the share holds every category of", () => {
     for (const href of everyHref) {
-      expect(
-        withheldFromShare(href, ["glucose.read", "treatments.read", "devices.read", "reports.read"])
-      ).toEqual({ scopes: [], whole: false });
+      expect(withheldFromReport(href, { grantedScopes: OWNER, isShare: true })).toEqual({
+        scopes: [],
+        whole: false,
+      });
     }
   });
 
@@ -318,27 +322,53 @@ describe("withheldFromShare", () => {
     ["insulin-delivery", ["glucose.read"], ["treatments.read"]],
     ["basal-analysis", ["glucose.read"], ["treatments.read"]],
     ["site-change-impact", ["devices.read"], ["glucose.read"]],
+    ["comparison", ["treatments.read"], ["glucose.read"]],
     ["comparison", [], ["glucose.read", "treatments.read"]],
+    ["year-overview", [], ["glucose.read", "treatments.read"]],
+    ["battery", ["glucose.read"], ["devices.read"]],
+    ["data-quality/sensor-integrity", ["treatments.read"], ["glucose.read"]],
   ])("withholds all of %s from a share of %j", (report, shared, scopes) => {
     expect(of(report, ...shared)).toEqual({ scopes, whole: true });
   });
 
   it.each([
     ["comparison", ["glucose.read"], ["treatments.read"]],
-    ["comparison", ["treatments.read"], ["glucose.read"]],
     ["year-overview", ["glucose.read"], ["treatments.read"]],
+    ["year-overview", ["treatments.read"], ["glucose.read"]],
+    ["day-in-review", ["glucose.read", "treatments.read"], ["devices.read"]],
+    ["steps", ["stepcount.read"], ["glucose.read"]],
   ])("names the part of %s that a share of %j does not hold", (report, shared, scopes) => {
     expect(of(report, ...shared)).toEqual({ scopes, whole: false });
   });
 
   it("says nothing of a page that is no report", () => {
-    expect(withheldFromShare("/reports", [])).toEqual({ scopes: [], whole: false });
+    expect(withheldFromReport("/reports", { grantedScopes: ["food.read"], isShare: true })).toEqual(
+      {
+        scopes: [],
+        whole: false,
+      }
+    );
+  });
+
+  it("leaves out nothing when the viewer's permissions could not be read", () => {
+    expect(
+      withheldFromReport("/reports/hourly-stats", { grantedScopes: [], isShare: true })
+    ).toEqual({ scopes: [], whole: false });
+  });
+
+  it("names for a member only what reports.read does not give", () => {
+    const member = { grantedScopes: VIEWER, isShare: false };
+    expect(withheldFromReport("/reports/insulin-delivery", member).scopes).toEqual([]);
+    expect(withheldFromReport("/reports/comparison", member)).toEqual({
+      scopes: ["treatments.read"],
+      whole: false,
+    });
   });
 
   it("knows the categories of every report offered to a share", () => {
     const offered = visibleReportCategories({ grantedScopes: OWNER, anonymous: true })
       .flatMap((c) => c.reports)
-      .filter((r) => r.status === "available" && r.scopes.includes("reports.read"));
+      .filter((r) => r.status === "available");
     // The treatment log marks each list by itself.
     expect(offered.filter((r) => !r.needs && !r.uses).map((r) => r.href)).toEqual([
       "/reports/treatments",

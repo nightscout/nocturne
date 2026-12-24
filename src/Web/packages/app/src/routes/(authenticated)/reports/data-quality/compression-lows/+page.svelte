@@ -34,7 +34,7 @@
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, NotAvailable } from "#lib/components/shared/index.js";
   import { bgLabel, formatShortDate, time, bgText } from "#lib/utils/formatting.js";
   import {
     CompressionLowBatchAction,
@@ -370,7 +370,10 @@
       </div>
     </div>
 
-    {#if suggestions.length === 0}
+    {#if page.data.isShareHost}
+      <!-- No share reads the suggestions, so an empty list says nothing. -->
+      <NotAvailable />
+    {:else if suggestions.length === 0}
       <EmptyState
         art="report-pages"
         variant="card"

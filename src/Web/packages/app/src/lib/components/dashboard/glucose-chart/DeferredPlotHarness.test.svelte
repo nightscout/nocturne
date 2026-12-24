@@ -30,6 +30,7 @@
       outsideSensorRange?: string;
     }[];
     withheldCategories?: string[];
+    stateSpansWithheld?: boolean;
     plotSnapshot?: string;
     /** Hands the test the setter for `deferDrawing`. */
     onready: (setDeferred: (deferred: boolean) => void) => void;
@@ -51,6 +52,7 @@
       { time: Date.now() - 5 * 60 * 1000, sgv: 120 },
     ],
     withheldCategories,
+    stateSpansWithheld,
     plotSnapshot,
     onready,
   }: Props = $props();
@@ -72,6 +74,7 @@
       basalSeries,
       thresholds,
       withheldCategories,
+      stateSpansWithheld,
     }),
   };
 

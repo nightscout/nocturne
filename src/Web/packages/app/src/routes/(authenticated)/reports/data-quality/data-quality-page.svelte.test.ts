@@ -23,6 +23,8 @@ describe("data quality page", () => {
     await render(DataQualityPage, {});
 
     await expect.element(erroneousReadings()).toBeVisible();
+    await expect.element(page.getByText("Pending review")).toBeVisible();
+    await expect.element(page.getByText("0 events")).toBeVisible();
   });
 
   it("does not link a share to the erroneous readings, which the server refuses it", async () => {
@@ -32,5 +34,9 @@ describe("data quality page", () => {
 
     await expect.element(page.getByRole("link", { name: "Signal integrity" })).toBeVisible();
     await expect.element(erroneousReadings()).not.toBeInTheDocument();
+    await expect.element(page.getByText("Not available with your access")).toBeVisible();
+    await expect
+      .element(page.getByText(/Pending review|0 events|Run detection/))
+      .not.toBeInTheDocument();
   });
 });

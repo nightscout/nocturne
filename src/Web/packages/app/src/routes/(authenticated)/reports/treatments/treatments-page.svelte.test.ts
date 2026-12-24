@@ -78,6 +78,19 @@ describe("Treatment Log page", () => {
     remote.refusal = null;
     remote.withheld = [];
     pageState.url = new URL("http://localhost/reports/treatments") as typeof pageState.url;
+    pageState.data = { effectivePermissions: ["*"] };
+  });
+
+  it("offers no change of the records to a viewer who may only read them", async () => {
+    pageState.data = { effectivePermissions: ["treatments.read", "glucose.read"] };
+    await render(TreatmentsPage);
+
+    await expect.element(rowOf("Jogging")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Add treatment" }))
+      .not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+    await expect.element(page.getByRole("checkbox")).not.toBeInTheDocument();
   });
 
   it("says which kinds of record the access leaves out, and counts none of them", async () => {

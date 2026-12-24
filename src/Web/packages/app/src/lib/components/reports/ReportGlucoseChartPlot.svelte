@@ -112,7 +112,7 @@
 </div>
 <ChartAccessNote
   draws={insulin ? ["glucose.read", "treatments.read"] : ["glucose.read"]}
-  withheld={engine.withheldCategories}
+  view={engine}
 />
 {#if engine.invalidGlucoseData.length > 0 || key}
   <div class="flex flex-wrap justify-center gap-x-4 gap-y-1 pt-2 text-xs text-muted-foreground">
