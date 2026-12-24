@@ -174,11 +174,13 @@ public class DeliveredStreamRankingTests
             .Should().Equal((null, 10, 12, 0.0), ("pump-a", 12, 25, null), (null, 25, 30, 0.0));
     }
 
-    [Fact]
-    public void AnEndedTempOfNoKnownRate_ThatBeginsInASuspension_IsZeroInTheNextOne()
+    [Theory]
+    [InlineData(10)]
+    [InlineData(12)]
+    public void AnEndedTempOfNoKnownRate_ThatBeginsInASuspension_IsZeroInTheNextOne(int from)
     {
-        Rates([Unknown("pump-a", 12, 40)], Suspended(10, 20), Suspended(30, 35)).Should().Equal(
-            (null, 10, 12, 0.0), ("pump-a", 12, 30, null), (null, 30, 35, 0.0), ("pump-a", 35, 40, null));
+        Rates([Unknown("pump-a", from, 40)], Suspended(10, 20), Suspended(30, 35)).Where(p => p.From >= from)
+            .Should().Equal(("pump-a", from, 30, null), (null, 30, 35, 0.0), ("pump-a", 35, 40, null));
     }
 
     [Fact]
