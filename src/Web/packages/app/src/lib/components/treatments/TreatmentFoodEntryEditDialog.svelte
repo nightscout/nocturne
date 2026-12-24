@@ -50,7 +50,8 @@
 
   // Edit form state
   let editPortions = $state(1);
-  let editCarbs = $state<number>(0);
+  /** Null while the carbs of the entry are unknown and nobody has given any. */
+  let editCarbs = $state<number | null>(0);
   let editOffset = $state<number | undefined>(0);
   let editNote = $state("");
 
@@ -69,7 +70,7 @@
   $effect(() => {
     if (entry && open) {
       editPortions = entry.portions ?? 1;
-      editCarbs = entry.carbs ?? 0;
+      editCarbs = entry.carbsUnknown ? null : (entry.carbs ?? 0);
       editOffset = entry.timeOffsetMinutes ?? 0;
       editNote = entry.note ?? "";
       lastEditedField = "portions";
@@ -88,9 +89,14 @@
     Math.max(0, Math.round((remainingCarbs - (entry?.carbs ?? 0)) * 10) / 10)
   );
 
+  /** The server keeps the food, portions and unknown carbs of the entry when it is sent none of them. */
+  const keepsUnknownCarbs = $derived(editCarbs === null);
+
   // Derived input mode value
   const inputMode = $derived(
-    isOtherEntry
+    keepsUnknownCarbs
+      ? undefined
+      : isOtherEntry
       ? CarbIntakeFoodInputMode.Carbs
       : lastEditedField === "portions"
         ? CarbIntakeFoodInputMode.Portions
@@ -99,9 +105,13 @@
 
   // Derived: which value to submit for portions/carbs based on input mode and entry type
   const submitPortions = $derived(
-    !isOtherEntry && lastEditedField === "portions" ? editPortions : undefined
+    !keepsUnknownCarbs && !isOtherEntry && lastEditedField === "portions"
+      ? editPortions
+      : undefined
   );
-  const submitCarbs = $derived(isOtherEntry || lastEditedField === "carbs" ? editCarbs : undefined);
+  const submitCarbs = $derived(
+    isOtherEntry || lastEditedField === "carbs" ? (editCarbs ?? undefined) : undefined
+  );
 
   // Handle portions input change - recalculate carbs
   function handlePortionsChange(value: number) {
@@ -113,8 +123,9 @@
   }
 
   // Handle carbs input change - recalculate portions
-  function handleCarbsChange(value: number) {
+  function handleCarbsChange(value: number | null) {
     editCarbs = value;
+    if (value === null) return;
     lastEditedField = "carbs";
     if (carbsPerPortion > 0) {
       editPortions = Math.round((value / carbsPerPortion) * 100) / 100;
@@ -156,7 +167,7 @@
   // Handle food saved - update the carbs per portion if changed
   function handleFoodSaved(updatedFood: Food) {
     // Update the local carbsPerPortion calculation based on new food data
-    if (updatedFood.carbs !== undefined) {
+    if (updatedFood.carbs !== undefined && !keepsUnknownCarbs) {
       // Recalculate carbs based on current portions
       const newCarbsPerPortion = updatedFood.carbs;
       editCarbs = Math.round(editPortions * newCarbsPerPortion * 10) / 10;
@@ -185,7 +196,7 @@
         id: carbIntakeId,
         foodEntryId,
         request: {
-          foodId: entry?.foodId ?? null,
+          foodId: keepsUnknownCarbs ? null : (entry?.foodId ?? null),
           portions: submitPortions,
           carbs: submitCarbs,
           timeOffsetMinutes: editOffset ?? 0,
@@ -229,7 +240,7 @@
 
         <div class="flex items-center justify-between rounded-md border p-3 text-sm">
           <div>
-            <div class="font-medium">{entry.foodName ?? "Other"}</div>
+            <div class="font-medium">{entry.foodName ?? entry.note ?? "Other"}</div>
             {#if entry.foodId && carbsPerPortion > 0}
               <div class="text-xs text-muted-foreground">{carbsPerPortion}g carbs per portion</div>
             {/if}
@@ -273,9 +284,18 @@
               min="0"
               value={editCarbs}
               oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-                handleCarbsChange(parseFloat(e.currentTarget.value) || 0)
+                handleCarbsChange(
+                  entry?.carbsUnknown && e.currentTarget.value === ""
+                    ? null
+                    : parseFloat(e.currentTarget.value) || 0
+                )
               }
             />
+            {#if entry.carbsUnknown}
+              <p class="text-xs text-muted-foreground">
+                The carbs of this food are unknown. Leave the field empty to keep them unknown.
+              </p>
+            {/if}
           </div>
         </div>
 
@@ -283,7 +303,7 @@
         {#if !isOtherEntry && remainingCarbs > 0 && carbsPerPortion > 0}
           <Button type="button" variant="outline" size="sm" class="w-full" onclick={scaleToFit}>
             <Scale class="mr-2 h-4 w-4" />
-            {editCarbs > remainingCarbs ? "Scale down" : "Scale"} to fill remaining
+            {(editCarbs ?? 0) > remainingCarbs ? "Scale down" : "Scale"} to fill remaining
             {remainingCarbs}g
           </Button>
         {/if}

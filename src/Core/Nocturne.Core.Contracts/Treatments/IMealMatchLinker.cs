@@ -16,7 +16,10 @@ public interface IMealMatchLinker
     /// </summary>
     /// <param name="foodEntryId">The connector food entry ID.</param>
     /// <param name="carbIntakeId">The carb intake to link the food to.</param>
-    /// <param name="carbs">The carb amount (may be adjusted from original).</param>
+    /// <param name="carbs">
+    /// The carb amount (may be adjusted from original), or null for the amount the entry holds. When that is
+    /// unknown too, the food is linked with none of the carb intake's carbs assigned to it.
+    /// </param>
     /// <param name="timeOffsetMinutes">Minutes offset from the carb intake time (0 = ate at bolus time).</param>
     /// <param name="ct">Stops the write.</param>
     /// <returns>
@@ -27,7 +30,7 @@ public interface IMealMatchLinker
     Task<AcceptMatchOutcome> LinkAsync(
         Guid foodEntryId,
         Guid carbIntakeId,
-        decimal carbs,
+        decimal? carbs,
         int timeOffsetMinutes,
         CancellationToken ct = default);
 }

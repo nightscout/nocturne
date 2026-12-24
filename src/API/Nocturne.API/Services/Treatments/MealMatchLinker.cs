@@ -17,7 +17,7 @@ internal class MealMatchLinker(
     public async Task<AcceptMatchOutcome> LinkAsync(
         Guid foodEntryId,
         Guid carbIntakeId,
-        decimal carbs,
+        decimal? carbs,
         int timeOffsetMinutes,
         CancellationToken ct = default)
     {
@@ -38,16 +38,19 @@ internal class MealMatchLinker(
             return AcceptMatchOutcome.NotFound;
         }
 
+        var assigned = carbs ?? foodEntry.Carbs;
         var treatmentFood = new TreatmentFood
         {
             Id = Guid.CreateVersion7(),
             CarbIntakeId = carbIntakeId,
             FoodId = foodEntry.FoodId,
             Portions = foodEntry.Servings,
-            Carbs = carbs,
+            Carbs = assigned ?? 0,
+            CarbsUnknown = assigned is null,
             TimeOffsetMinutes = timeOffsetMinutes,
-            FoodName = foodEntry.Food?.Name ?? foodEntry.MealName,
-            CarbsPerPortion = foodEntry.Servings > 0 ? carbs / foodEntry.Servings : null,
+            Note = foodEntry.FoodId is null ? foodEntry.FoodName : null,
+            FoodName = foodEntry.FoodName ?? foodEntry.MealName,
+            CarbsPerPortion = foodEntry.Servings > 0 ? assigned / foodEntry.Servings : null,
         };
 
         var outcome = await foodEntryRepository.AcceptMatchAsync(foodEntryId, treatmentFood, ct);

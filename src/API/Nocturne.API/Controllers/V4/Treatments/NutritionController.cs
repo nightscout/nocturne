@@ -360,6 +360,7 @@ public class NutritionController : ControllerBase, IWriteScopedController
                 FoodId = existing.FoodId,
                 Portions = existing.Portions,
                 Carbs = existing.Carbs,
+                CarbsUnknown = existing.CarbsUnknown,
                 TimeOffsetMinutes = timeOffset,
                 Note = note,
             };

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.Treatments;
@@ -88,6 +89,29 @@ public class MealMatchingController : ControllerBase
     }
 
     /// <summary>
+    /// Get the logged foods with no carbs value or 0 g that are not linked to a carb intake
+    /// </summary>
+    /// <remarks>They add nothing to a carb total, so no meal shows them.</remarks>
+    [HttpGet("foods-without-carbs")]
+    [RequireScope(Scope.FoodRead)]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(ConnectorFoodEntry[]), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<ConnectorFoodEntry[]>> GetFoodsWithoutCarbs(
+        [FromQuery] DateTimeOffset? from,
+        [FromQuery] DateTimeOffset? to)
+    {
+        var now = _time.GetUtcNow();
+        var fromDate = (from ?? now.AddDays(-1)).ToUniversalTime();
+        var toDate = (to ?? now).ToUniversalTime();
+        if (this.RejectDateSpan(fromDate.UtcDateTime, toDate.UtcDateTime) is { } overlong)
+            return overlong;
+
+        var foods = await _foodEntryRepository.GetUnlinkedWithoutCarbsAsync(fromDate, toDate, HttpContext.RequestAborted);
+        return Ok(foods.ToArray());
+    }
+
+    /// <summary>
     /// Get suggested meal matches for a date range
     /// </summary>
     [HttpGet("suggestions")]
@@ -152,7 +176,7 @@ public class MealMatchingController : ControllerBase
     /// </remarks>
     [HttpPost("accept")]
     [RequireScope(Scope.TreatmentsReadWrite)]
-    [RemoteCommand(Invalidates = ["GetSuggestions", "Nutrition_GetMeals"])]
+    [RemoteCommand(Invalidates = ["GetSuggestions", "GetFoodsWithoutCarbs", "Nutrition_GetMeals"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -270,7 +294,12 @@ public class AcceptMatchRequest
     /// <summary>The carb intake to link the food to, from <see cref="SuggestedMealMatch.CarbIntakeId"/>.</summary>
     public Guid CarbIntakeId { get; set; }
 
-    public decimal Carbs { get; set; }
+    /// <summary>
+    /// The carbs of the food in grams, or null for the amount the food entry holds. When that is unknown too, the
+    /// food is linked and takes none of the carb intake's carbs.
+    /// </summary>
+    public decimal? Carbs { get; set; }
+
     public int TimeOffsetMinutes { get; set; }
 }
 
@@ -290,7 +319,10 @@ public class SuggestedMealMatch
     public Guid FoodEntryId { get; set; }
     public string? FoodName { get; set; }
     public string? MealName { get; set; }
-    public decimal Carbs { get; set; }
+
+    /// <summary>The carbs of the food entry in grams, or null when unknown: the match is then by time only.</summary>
+    public decimal? Carbs { get; set; }
+
     public DateTimeOffset ConsumedAt { get; set; }
     public Guid CarbIntakeId { get; set; }
     public decimal CarbIntakeCarbs { get; set; }

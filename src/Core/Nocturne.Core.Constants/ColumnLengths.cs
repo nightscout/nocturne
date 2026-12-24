@@ -286,6 +286,7 @@ public static class ColumnLengths
         public const int ConnectorSource = 50;
         public const int ExternalEntryId = 255;
         public const int ExternalFoodId = 255;
+        public const int FoodName = Food.Name;
         public const int MealName = 50;
         public const int ServingDescription = 100;
 

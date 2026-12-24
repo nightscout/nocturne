@@ -160,7 +160,7 @@
             <div class="flex items-start justify-between rounded-md border p-3">
               <div class="space-y-1">
                 <div class="font-medium">
-                  {entry.foodName ?? "Other"}
+                  {entry.foodName ?? entry.note ?? "Other"}
                 </div>
                 <FoodEntryDetails food={entry} class="text-xs text-muted-foreground" />
               </div>

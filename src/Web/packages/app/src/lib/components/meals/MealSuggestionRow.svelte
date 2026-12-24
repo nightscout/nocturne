@@ -41,7 +41,11 @@
         {suggestion.foodName ?? suggestion.mealName ?? "Food entry"}
       </span>
       <span class="text-sm text-muted-foreground ml-2">
-        {suggestion.carbs}g carbs · {wholePercent((suggestion.matchScore ?? 0) * 100)} match
+        {#if suggestion.carbs == null}
+          Carbs unknown · matched by time only
+        {:else}
+          {suggestion.carbs}g carbs · {wholePercent((suggestion.matchScore ?? 0) * 100)} match
+        {/if}
       </span>
     </div>
   </div>

@@ -155,8 +155,9 @@ function labelTextWithValues(label: string, values: LabelValues): string | undef
       return mealMatchText(values);
     case NotificationLabel.MealMatchSuggestedSubtitle: {
       const meal = metadataText(metadata, "mealName");
+      if (!meal) return undefined;
       const grams = metadataNumber(metadata, "foodEntryCarbs");
-      if (!meal || grams === undefined) return undefined;
+      if (grams === undefined) return `${meal} · carbs unknown · via MyFitnessPal`;
       const carbs = grams.toLocaleString(format.locale, { maximumFractionDigits: 0 });
       return `${meal} · ${carbs}g carbs · via MyFitnessPal`;
     }
