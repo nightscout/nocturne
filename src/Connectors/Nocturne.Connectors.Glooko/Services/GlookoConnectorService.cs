@@ -1276,10 +1276,10 @@ public class GlookoConnectorService
 
         if (carbLegacyIdByEntry.Count == 0) return true;
 
-        IReadOnlyDictionary<string, Guid> storedCarbIds;
+        IReadOnlyDictionary<string, CarbIntake> storedCarbs;
         try
         {
-            storedCarbIds = await publisher.Treatments.GetStoredCarbIntakeIdsAsync(
+            storedCarbs = await publisher.Treatments.GetStoredCarbIntakesAsync(
                 [.. carbLegacyIdByEntry.Select(e => e.LegacyId!).Distinct(StringComparer.Ordinal)],
                 cancellationToken);
         }
@@ -1295,13 +1295,13 @@ public class GlookoConnectorService
 
         foreach (var (entry, legacyId) in carbLegacyIdByEntry)
         {
-            if (!storedCarbIds.TryGetValue(legacyId!, out var carbIntakeId))
+            if (!storedCarbs.TryGetValue(legacyId!, out var carbIntake))
                 continue;
 
             try
             {
                 if (await _mealMatchLinker.LinkAsync(
-                        entry.Id, carbIntakeId, entry.Carbs, timeOffsetMinutes: 0, cancellationToken)
+                        entry.Id, carbIntake.Id, entry.Carbs, timeOffsetMinutes: 0, cancellationToken)
                     == AcceptMatchOutcome.Linked)
                     attributedCount++;
             }
@@ -1309,7 +1309,7 @@ public class GlookoConnectorService
             {
                 _logger.LogWarning(ex,
                     "[{ConnectorSource}] Failed to attribute food entry {FoodEntryId} to CarbIntake {CarbIntakeId}",
-                    ConnectorSource, entry.Id, carbIntakeId);
+                    ConnectorSource, entry.Id, carbIntake.Id);
             }
         }
 
