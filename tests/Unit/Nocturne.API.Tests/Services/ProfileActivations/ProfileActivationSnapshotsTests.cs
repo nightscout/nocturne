@@ -122,6 +122,9 @@ public class ProfileActivationSnapshotsTests
         Differ(s => s.Basal!.Single().Value = 1).Should().BeTrue();
         Differ(s => s.CarbRatio!.Single().Value = 1).Should().BeTrue();
         Differ(s => s.Sensitivity!.Single().Value = 1).Should().BeTrue();
+        Differ(s => s.Targets!.Single().Low = 80).Should().BeTrue();
         Differ(s => s.Targets!.Single().High = 100).Should().BeTrue();
+        Differ(s => s.Targets!.Single().Time = "06:00").Should().BeTrue();
+        Differ(s => s.CarbRatio!.Single().Time = "06:00").Should().BeTrue();
     }
 }

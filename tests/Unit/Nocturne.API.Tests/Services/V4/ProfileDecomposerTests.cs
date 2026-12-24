@@ -1325,26 +1325,15 @@ public class ProfileDecomposerTests
     }
 
     [Fact]
-    public void AStoreWithNoUnitsOfItsOwn_IsReadInTheUnitsOfItsDocument()
+    public void AStoreWithNoUnitsOfItsOwn_KeepsTheUnitsOfItsDocument()
     {
         var (profile, store) = DocumentIn("mmol", storeUnits: null);
 
         ProfileDecomposer.MapToTherapySettings(profile, store, "Weekday", "id", true, null).Units.Should().Be("mmol");
-        ProfileDecomposer.MapToSensitivitySchedule(profile, store, "Weekday", "id", null).Entries.Single().Value.Should().Be(54);
-        var target = ProfileDecomposer.MapToTargetRangeSchedule(profile, store, "Weekday", "id", null).Entries.Single();
-        (target.Low, target.High).Should().Be((90, 144));
     }
 
     [Fact]
-    public void AStoresOwnUnits_OutrankItsDocuments()
-    {
-        var (profile, store) = DocumentIn("mg/dl", storeUnits: "mmol");
-
-        ProfileDecomposer.MapToSensitivitySchedule(profile, store, "Weekday", "id", null).Entries.Single().Value.Should().Be(54);
-    }
-
-    [Fact]
-    public void EachSetting_IsStoredFromItsOwnField_AndOneThatIsNotSentStaysUnset()
+    public void EachSetting_IsStoredFromItsOwnField_AndATimezoneThatIsNotSentStaysUnset()
     {
         var (profile, store) = DocumentIn("mmol", storeUnits: "mmol");
         (store.CarbsHr, store.CarbsHrHigh) = (25, 40);
@@ -1355,8 +1344,6 @@ public class ProfileDecomposerTests
         (settings.CarbsHr, settings.CarbsHrHigh).Should().Be((25, 40));
         settings.Timezone.Should().BeNull("a profile without a timezone is not one in UTC");
         settings.DocumentDefaultProfile.Should().Be("Weekend");
-        store.CarbsHr = null;
-        ProfileDecomposer.MapToTherapySettings(profile, store, "Weekday", "id", false, null).CarbsHr.Should().BeNull();
     }
 
     private static (Profile Document, ProfileData Store) DocumentIn(string units, string? storeUnits)

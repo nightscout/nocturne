@@ -1745,7 +1745,7 @@ public class SettingsEvidenceCalculatorTests
         var rise = week.At(6, 19);
         var glucose = week.Glucose;
         week.Glucose = t => t < rise ? glucose(t) : 120 + 80 * Math.Min(1, (t - rise) / (45.0 * Minute));
-        week.Reading = t => t <= rise + Hour;
+        week.Reading = t => t <= rise + 25 * Minute;
 
         var range = week.Run();
 
@@ -1755,7 +1755,9 @@ public class SettingsEvidenceCalculatorTests
 
         var stopped = Corrections();
         stopped.Reading = t => t <= stopped.At(6, 18);
-        Isf(stopped.Run(), SettingsEvidenceBlock.Midday).N.Should().Be(7, "the last reading ends the last correction's window");
+        var midday = Isf(stopped.Run(), SettingsEvidenceBlock.Midday);
+        midday.N.Should().Be(7);
+        midday.Episodes[^1].EndGlucose.Should().Be(120, "the last reading ends the last correction's window");
     }
 
     [Fact]
@@ -1808,6 +1810,7 @@ public class SettingsEvidenceCalculatorTests
         var range = week.Run();
 
         BasalBlock(range, 0).Observed.Should().Be(0.1);
+        SettingsEvidenceCalculator.Lendable(BasalBlock(range, 0)).Should().BeTrue();
         Isf(range, SettingsEvidenceBlock.Midday).Episodes.Should().HaveCount(14).And.OnlyContain(e => e.BasalExcess == 0);
     }
 

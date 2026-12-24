@@ -6,9 +6,9 @@ using Nocturne.Core.Oref.Models;
 namespace Nocturne.API.Tests.Services.Devices;
 
 /// <summary>
-/// What oref is sent for a profile, the glucose, the insulin and carbs on board and the doses, serialized with the options <see cref="OrefService"/> uses. They
-/// are private and every call that uses them goes to the native library, so the test reads them by
-/// reflection.
+/// What oref is sent: the profile, the glucose, the insulin and carbs on board, and the doses, serialized with the
+/// options <see cref="OrefService"/> uses. They are private and every call that uses them goes to the native library,
+/// so the test reads them by reflection.
 /// </summary>
 public class OrefProfileSerializationTests
 {
@@ -76,6 +76,7 @@ public class OrefProfileSerializationTests
             Profile = new OrefProfile
             {
                 Dia = 6, CurrentBasal = 0.8, Sens = 45, CarbRatio = 9, MinBg = 95, MaxBg = 115, MaxIob = 7, MaxBasal = 3, MaxDailyBasal = 1.5,
+                Curve = "ultra-rapid",
             },
             GlucoseStatus = new GlucoseStatus { Glucose = 140, Delta = -3, ShortAvgDelta = -2, LongAvgDelta = -1, Date = 1000 },
             IobData = new IobData { Iob = 1.5, Activity = 0.02, BasalIob = 0.5, BolusIob = 1, Time = 2000 },
@@ -90,6 +91,7 @@ public class OrefProfileSerializationTests
         double Sent(string part, string key) => sent.RootElement.GetProperty(part).GetProperty(key).GetDouble();
         new[] { "dia", "currentBasal", "sens", "carbRatio", "minBg", "maxBg", "maxIob", "maxBasal", "maxDailyBasal" }
             .Select(key => Sent("profile", key)).Should().Equal(6, 0.8, 45, 9, 95, 115, 7, 3, 1.5);
+        sent.RootElement.GetProperty("profile").GetProperty("curve").GetString().Should().Be("ultra-rapid");
         new[] { "glucose", "delta", "shortAvgdelta", "longAvgdelta", "date" }
             .Select(key => Sent("glucoseStatus", key)).Should().Equal(140, -3, -2, -1, 1000);
         new[] { "iob", "activity", "basalIob", "bolusIob", "time" }

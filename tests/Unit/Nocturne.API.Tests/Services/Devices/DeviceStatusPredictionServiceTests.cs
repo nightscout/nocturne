@@ -214,8 +214,13 @@ public class DeviceStatusPredictionServiceTests
     [Theory]
     [InlineData(AidAlgorithm.OpenAps)]
     [InlineData(AidAlgorithm.Loop)]
-    public async Task AForecastWithNoStartOfItsOwn_StartsAtItsSnapshot(AidAlgorithm algorithm) =>
-        (await ServiceFor(Snapshot(algorithm, 1, 2, 100, 110)).GetPredictionsAsync()).Timestamp.Should().Be(new DateTimeOffset(Now));
+    public async Task AForecastWithNoStartOfItsOwn_StartsAtItsSnapshot(AidAlgorithm algorithm)
+    {
+        var snapshot = Snapshot(algorithm, 1, 2, 100, 110);
+        snapshot.Timestamp = Now.AddMinutes(-7);
+
+        (await ServiceFor(snapshot).GetPredictionsAsync()).Timestamp.Should().Be(new DateTimeOffset(Now.AddMinutes(-7)));
+    }
 
     [Fact]
     public async Task EachOrefCurve_IsServedUnderItsOwnName()
