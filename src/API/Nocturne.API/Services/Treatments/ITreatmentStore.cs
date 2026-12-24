@@ -30,6 +30,9 @@ internal interface ITreatmentStore
     /// <inheritdoc cref="ITreatmentService.GetTreatmentToEditAsync"/>
     Task<Treatment?> GetToEditAsync(string id, CancellationToken ct = default);
 
+    /// <summary>The intake held in place of the food log <paramref name="id"/> was served as, as a treatment, for <see cref="ITreatmentService.EditHeldFoodLogAsync"/> alone.</summary>
+    Task<Treatment?> GetHeldFoodLogAsync(string id, CancellationToken ct = default);
+
     /// <summary>
     /// The deleted treatment records <paramref name="id"/> names, under any key
     /// <see cref="GetByIdAsync"/> resolves.

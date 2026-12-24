@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Xunit;
 using Xunit.Abstractions;
@@ -204,6 +205,61 @@ public class CarbFoodTypeIntegrationTests : ApiIntegrationTestBase
 
         await WriteLoopCarbAsync(HttpMethod.Put, time, 20, "Rice");
         ShouldHold(await BreakdownAsync(time), 0, 0, ("Rice", 20));
+    }
+
+    [Fact]
+    public async Task ALineAPersonAdded_WhereTheUploadMadeNone_Stays()
+    {
+        var time = Anchor(2039);
+        await WriteLoopCarbAsync(HttpMethod.Post, time, 45, null);
+        await AgeRowsAsync();
+        var id = (await ReadV4CarbsAsync(time)).Single().GetProperty("id").GetGuid();
+        (await AuthenticatedClient.PostAsJsonAsync($"/api/v4/nutrition/carbs/{id}/foods", new { carbs = 45, note = "Lasagne" }))
+            .IsSuccessStatusCode.Should().BeTrue();
+
+        await WriteLoopCarbAsync(HttpMethod.Post, time, 45, null);
+        ShouldHold(await BreakdownAsync(time), 0, 0, ("Lasagne", 45));
+        await WriteLoopCarbAsync(HttpMethod.Put, time, 30, "Apple");
+        ShouldHold(await BreakdownAsync(time), 0, 15, ("Lasagne", 45));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ALineFromBeforeItsLabelWasKept_FollowsWhenTheUploadMadeIt(bool byTheUpload)
+    {
+        var time = Anchor(2040);
+        await WriteLoopCarbAsync(HttpMethod.Post, time, 45, "Pasta");
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            await db.Database.ExecuteSqlAsync($"UPDATE carb_intakes SET additional_properties = additional_properties - 'uploadedFoodType' WHERE legacy_id = {LoopId}");
+        }
+        if (!byTheUpload)
+            await AgeRowsAsync();
+
+        await WriteLoopCarbAsync(HttpMethod.Put, time, 30, "Apple");
+
+        ShouldHold(await BreakdownAsync(time), 0, byTheUpload ? 0 : 15, byTheUpload ? ("Apple", 30) : ("Pasta", 45));
+    }
+
+    [Fact]
+    public async Task AnUntouchedLine_FollowsAlsoAfterAPersonChangedTheCarbs()
+    {
+        var time = Anchor(2041);
+        await WriteLoopCarbAsync(HttpMethod.Post, time, 45, "Pasta");
+        var id = (await ReadV4CarbsAsync(time)).Single().GetProperty("id").GetGuid();
+        (await AuthenticatedClient.PutAsJsonAsync($"/api/v4/nutrition/carbs/{id}", new { timestamp = time, carbs = 50 }))
+            .IsSuccessStatusCode.Should().BeTrue();
+
+        await WriteLoopCarbAsync(HttpMethod.Put, time, 30, "Apple");
+
+        (await BreakdownAsync(time))["foods"]!.AsArray().Should().ContainSingle().Which!["note"]!.GetValue<string>().Should().Be("Apple");
+    }
+
+    private async Task AgeRowsAsync()
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        await db.Database.ExecuteSqlAsync($"UPDATE carb_intakes SET sys_created_at = sys_created_at - interval '1 hour' WHERE legacy_id = {LoopId}");
     }
 
     [Theory]

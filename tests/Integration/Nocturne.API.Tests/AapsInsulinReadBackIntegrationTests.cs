@@ -128,5 +128,14 @@ public class AapsInsulinReadBackIntegrationTests(ApiIntegrationTestFixture fixtu
 
         edited.IsSuccessStatusCode.Should().BeTrue(await edited.Content.ReadAsStringAsync());
         await ShouldServeAsync(id, Icfg("Humalog", 14_400_000, 4_500_000, 1));
+
+        var resent = Document("Correction Bolus", Icfg());
+        resent["identifier"] = id;
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v3/treatments", resent)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await ShouldServeAsync(id, Icfg("Humalog", 14_400_000, 4_500_000, 1));
+
+        (await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/treatments/{id}", new { notes = "edited" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        await db.Entry(bolus).ReloadAsync();
+        bolus.InsulinContextJson.Should().Contain(insulin.Id.ToString()).And.Contain("rapid-acting");
     }
 }

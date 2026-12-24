@@ -37,6 +37,9 @@ public class TreatmentFood
     [JsonPropertyName("note")]
     public string? Note { get; set; }
 
+    [JsonIgnore]
+    public DateTime CreatedAt { get; set; }
+
     /// <summary>Whether the line is as it was inserted.</summary>
     [JsonIgnore]
     public bool IsUnedited { get; set; }

@@ -41,4 +41,38 @@ describe("FoodBreakdown", () => {
 
     await expect.element(page.getByText("Could not load food breakdown.")).toBeVisible();
   });
+
+  it("says how much more the foods are than the entry", async () => {
+    breakdownImpl = () =>
+      Promise.resolve({
+        foods: [{ id: "f1", note: "Pasta", carbs: 45 }],
+        attributedCarbs: 45,
+        unspecifiedCarbs: 0,
+        excessCarbs: 15,
+      });
+
+    await render(FoodBreakdown, {
+      props: { carbIntakeId: "carb-1", totalCarbs: 30 },
+    });
+
+    await expect.element(page.getByText("The foods are 15g more than the entry.")).toBeVisible();
+    await expect.element(page.getByText(/Unspecified/)).not.toBeInTheDocument();
+  });
+
+  it("shows the carbs no food has when the foods are not more", async () => {
+    breakdownImpl = () =>
+      Promise.resolve({
+        foods: [{ id: "f1", note: "Pasta", carbs: 20 }],
+        attributedCarbs: 20,
+        unspecifiedCarbs: 10,
+        excessCarbs: 0,
+      });
+
+    await render(FoodBreakdown, {
+      props: { carbIntakeId: "carb-1", totalCarbs: 30 },
+    });
+
+    await expect.element(page.getByText("Unspecified 10g")).toBeVisible();
+    await expect.element(page.getByText(/more than the entry/)).not.toBeInTheDocument();
+  });
 });

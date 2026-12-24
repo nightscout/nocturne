@@ -1,3 +1,4 @@
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Models.Queries;
@@ -184,8 +185,14 @@ public interface ICarbIntakeRepository
 }
 
 /// <summary>A served food log intake that a held one replaced.</summary>
-/// <param name="Held">The held intake, or null when a person deleted it.</param>
-public sealed record ReplacedFoodLog(CarbIntake? Held);
+/// <param name="Held">The held intake, or null when a person deleted it or the caller's history clamp hides it.</param>
+public sealed record ReplacedFoodLog(CarbIntake? Held)
+{
+    /// <summary>Whether <paramref name="id"/> has a form a served food log is named by: its row's id, the prefix of it v1 serves, or its key.</summary>
+    public static bool MayBeNamedBy(string id) =>
+        Guid.TryParse(id, out _) || MongoObjectId.IsGuidPrefixShaped(id)
+        || id.StartsWith(FoodLogCarbs.SyncIdentifierPrefix, StringComparison.Ordinal);
+}
 
 /// <summary>
 /// A stored carb intake, whether the caller's history clamp hides it, and the grant that wrote it, which is null for a

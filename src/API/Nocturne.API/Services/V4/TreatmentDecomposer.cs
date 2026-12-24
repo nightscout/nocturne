@@ -4842,8 +4842,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// </summary>
     /// <remarks>
     /// The label a line was made from is kept on the carb intake (<see cref="UploadedFoodLabel"/>), which tells a line a
-    /// person removed from one never made. A carb intake stored before it was kept has none, so there the removed line
-    /// is made again by the next edit that sends a label.
+    /// person removed from one never made. A carb intake stored before it was kept has none, so there a removed line is
+    /// made again by the next edit that sends a label.
     /// </remarks>
     /// <returns>The records whose stored row's lines change, with the label of the line to have in place, or null for none.</returns>
     private async Task<List<FollowedLabel>> FollowFoodLabelsAsync(BatchModels models, StoredRows stored, CancellationToken ct)
@@ -4872,7 +4872,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             // The history clamp may hide the lines, so none read is not none held.
             var follows = held.Length == 0
                 ? made is null && label is not null && !stored.Clamped
-                : held is [var only] && UploadedFoodLabel.IsAsMade(only, row);
+                : held is [var only] && UploadedFoodLabel.IsTheUploads(only, row);
             UploadedFoodLabel.Keep(carbs, follows ? label : made);
             if (follows && (held is not [var line] || line.Note != label || line.Carbs != carbs.Carbs.ToDecimal()))
                 followed.Add(new(carbs, row.Id, label));
@@ -4951,7 +4951,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             .Select(record => (Record: record, Stored: StoredUnder(storedRows, record.LegacyId)))
             .ToList();
         var unstored = accepted.Where(a => a.Stored is null).Select(a => a.Record.LegacyId).OfType<string>()
-            .Where(id => Guid.TryParse(id, out _) || MongoObjectId.IsGuidPrefixShaped(id)).ToList();
+            .Where(ReplacedFoodLog.MayBeNamedBy).ToList();
         var replaced = unstored.Count == 0
             ? new Dictionary<string, ReplacedFoodLog>()
             : await _repositories.CarbIntakes.GetReplacedFoodLogsAsync(unstored, ct);
@@ -4974,11 +4974,16 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             }
         }
 
+        // The text of a meal goes with it, or clients would be served a note in its place.
         void Hold(V4Models.CarbIntake record, Guid? servedId)
         {
-            if (treatmentOf(record) is { } index && !result.Rejected.ContainsKey(index)
-                && models.Classified.Any(t => t.Index == index && t.Classification.Tables.All(table => table == typeof(V4Models.CarbIntake))))
-                result.Hold(index, servedId);
+            if (treatmentOf(record) is not { } index || result.Rejected.ContainsKey(index)
+                || !models.Classified.Any(t => t.Index == index && t.Classification.Tables
+                    .All(table => table == typeof(V4Models.CarbIntake) || table == typeof(V4Models.Note))))
+                return;
+
+            models.Notes.RemoveAll(note => treatmentOf(note) == index);
+            result.Hold(index, servedId);
         }
     }
 

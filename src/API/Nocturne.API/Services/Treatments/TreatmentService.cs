@@ -841,6 +841,21 @@ internal class TreatmentService : ITreatmentService
         return served;
     }
 
+    /// <inheritdoc />
+    public async Task EditHeldFoodLogAsync(
+        string id, Treatment? treatment, JsonElement patchData, CancellationToken cancellationToken = default)
+    {
+        if (await _store.GetHeldFoodLogAsync(id, cancellationToken) is not { } edited)
+            return;
+
+        if (treatment is null)
+            ApplyJsonPatch(edited, patchData, _processing);
+        else
+            edited = treatment.ShallowCopy();
+        edited.Id = id;
+        await CreateAsync([edited], splitPreBolus: false, WriteOrigin.Live, TreatmentWriteMode.Edit, cancellationToken);
+    }
+
     /// <summary>
     /// Announces an edited treatment, or its delete when the edit carried <c>isValid: false</c>, which
     /// stores it deleted.

@@ -76,15 +76,19 @@ public class FoodLogCarbsRestoreIntegrationTests(ApiIntegrationTestFixture fixtu
 
     /// <summary>A loop doses from what these clients are told, and the held carbs are not for it.</summary>
     [Theory]
-    [InlineData("v1 PUT")]
-    [InlineData("v1 POST")]
-    [InlineData("v3 PUT")]
-    [InlineData("v3 PATCH")]
-    public async Task An_edit_of_a_served_entry_by_a_legacy_client_is_a_delete_to_it_and_a_later_one_changes_the_held_copy(string first)
+    [InlineData("v1 PUT", null)]
+    [InlineData("v1 POST", null)]
+    [InlineData("v3 PUT", null)]
+    [InlineData("v3 PATCH", null)]
+    [InlineData("v1 PUT", "pizza")]
+    [InlineData("v1 POST", "pizza")]
+    public async Task An_edit_of_a_served_entry_by_a_legacy_client_is_a_delete_to_it_and_a_later_one_changes_the_held_copy(string first, string? notes)
     {
         await StoreServedAsync();
         var served = JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v1/treatments?count=10"))!.AsArray()
             .Should().ContainSingle().Subject!;
+        if (notes is not null)
+            served["notes"] = notes;
         var log = Fixture.Services.GetRequiredService<BroadcastLog>();
         log.Clear();
 
@@ -97,11 +101,12 @@ public class FoodLogCarbsRestoreIntegrationTests(ApiIntegrationTestFixture fixtu
         NoneCarries(log, 50);
         log.DeletedTreatments.Select(MongoObjectId.Coerce).Should().Contain(served["_id"]!.GetValue<string>());
 
-        foreach (var (again, carbs) in new[] { ("v1 PUT", 50d), ("v1 POST", 50d), ("v1 PUT", 55d), ("v1 POST", 57d) })
+        foreach (var (again, carbs) in new[] { ("v1 PUT", 50d), ("v1 POST", 50d), ("v1 PUT", 55d), ("v1 POST", 57d), ("v3 PUT", 58d), ("v3 PATCH", 59d) })
         {
             log.Clear();
-            var later = await SendAsync(again, served, carbs);
-            (later is JsonArray list ? list.Single() : later)!["isValid"]!.GetValue<bool>().Should().BeFalse();
+            var later = await SendAsync(again, served, carbs, again[..2] == "v3" ? HttpStatusCode.Gone : HttpStatusCode.OK);
+            if (again[..2] == "v1")
+                (later is JsonArray list ? list.Single() : later)!["isValid"]!.GetValue<bool>().Should().BeFalse();
             (await LiveAsync()).Should().Equal((held.Id, carbs));
             NoneCarries(log, carbs);
         }
@@ -112,7 +117,22 @@ public class FoodLogCarbsRestoreIntegrationTests(ApiIntegrationTestFixture fixtu
         (await LiveAsync()).Should().BeEmpty("the person deleted the meal");
     }
 
-    private async Task<JsonNode?> SendAsync(string how, JsonNode served, double carbs)
+    [Fact]
+    public async Task A_clamped_writers_re_send_of_a_replaced_entry_from_before_its_window_stores_no_second_meal()
+    {
+        await StoreServedAsync();
+        var served = JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v1/treatments?count=10"))!.AsArray().Single()!.DeepClone();
+        var held = await EditAsync(45);
+        await ExecuteAsync("UPDATE carb_intakes SET \"timestamp\" = \"timestamp\" - interval '3 days'");
+        using var clamped = await CreateHistoryClampedClientAsync("Uploader");
+
+        using var sent = await clamped.PostAsJsonAsync("/api/v1/treatments", served);
+
+        sent.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await LiveAsync()).Should().Equal((held, 45d));
+    }
+
+    private async Task<JsonNode?> SendAsync(string how, JsonNode served, double carbs, HttpStatusCode expected = HttpStatusCode.OK)
     {
         var document = served.DeepClone();
         document["carbs"] = carbs;
@@ -125,8 +145,8 @@ public class FoodLogCarbsRestoreIntegrationTests(ApiIntegrationTestFixture fixtu
             _ => await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/treatments/{id}", new { carbs }),
         };
         var body = await response.Content.ReadAsStringAsync();
-        response.StatusCode.Should().Be(HttpStatusCode.OK, body);
-        return JsonNode.Parse(body);
+        response.StatusCode.Should().Be(expected, body);
+        return body.Length == 0 ? null : JsonNode.Parse(body);
     }
 
     /// <remarks>The record changes the store publishes, which go to no legacy client, start with their type.</remarks>

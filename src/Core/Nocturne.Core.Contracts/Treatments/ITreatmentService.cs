@@ -325,6 +325,21 @@ public interface ITreatmentService
     );
 
     /// <summary>
+    /// Writes an edit by the id a food log was served under onto the intake held in its place, which no client is
+    /// served; nothing when <paramref name="id"/> names no such log. To the client the treatment stays deleted.
+    /// </summary>
+    /// <param name="id">The id the client names.</param>
+    /// <param name="treatment">The document that replaces it, or null for a patch.</param>
+    /// <param name="patchData">The merge patch, read when <paramref name="treatment"/> is null.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    Task EditHeldFoodLogAsync(
+        string id,
+        Treatment? treatment,
+        JsonElement patchData,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// Delete a treatment with WebSocket broadcasting
     /// </summary>
     /// <returns>True if deleted successfully, false otherwise</returns>
