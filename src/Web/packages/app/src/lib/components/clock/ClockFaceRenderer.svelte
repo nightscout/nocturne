@@ -35,6 +35,7 @@
   } from "#lib/clock-builder/index.js";
   import { faceUnits, renderClockElementValue } from "#lib/components/clock/element-value.js";
   import TrendArrow from "@nocturne/ui/ui/trend-arrow.svelte";
+  import { shownDirection } from "@nocturne/ui/glucose";
   import ClockChart from "#lib/components/clock/ClockChart.svelte";
   import ClockTrackers from "#lib/components/clock/ClockTrackers.svelte";
   import {
@@ -93,6 +94,7 @@
 
   const currentBG = $derived(glucose.currentBG);
   const direction = $derived(glucose.direction);
+  const arrowDirection = $derived(shownDirection(direction, glucose.outsideSensorRange));
   const lastUpdated = $derived(glucose.lastUpdated);
 
   const clock = new Now(1000);
@@ -314,7 +316,9 @@
       style="color: {getElementColor(element, faceStatus, filled)}; opacity: {element.style
         ?.opacity ?? 1.0};{customCss ? ` ${customCss}` : ''}"
     >
-      <TrendArrow {direction} {size} />
+      {#if arrowDirection !== null}
+        <TrendArrow direction={arrowDirection} {size} />
+      {/if}
     </div>
   {:else if element.type === "tracker" || element.type === "trackers"}
     {@const trackers = visibleTrackers(element, faceData.data, clock.current)}
