@@ -141,6 +141,20 @@ describe('TenantRegistry', () => {
     expect(await tenants.holds('rhys', 't1')).toBe(false);
   });
 
+  it('does not confirm a connection it still holds while the tenant list cannot be read', async () => {
+    vi.useFakeTimers();
+    const { tenants, created } = registry([directory({ rhys: 't1' }), new Error('API down'), directory({ rhys: 't1' })]);
+    await tenants.refresh();
+
+    const unread = tenants.confirm('rhys', created[0]);
+    await vi.advanceTimersByTimeAsync(INTERVAL_MS);
+    expect(await unread).toBe(false);
+
+    const read = tenants.confirm('rhys', created[0]);
+    await vi.advanceTimersByTimeAsync(INTERVAL_MS);
+    expect(await read).toBe(true);
+  });
+
   it('does not rediscover for a tenant it already holds', async () => {
     vi.useFakeTimers();
     const { tenants, discover } = registry([directory({ rhys: 't1' })]);
