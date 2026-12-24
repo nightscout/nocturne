@@ -556,6 +556,8 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
         _db.ChangeTracker.Clear();
         await Intakes().DeleteAsync(held.Id, WriteOrigin.Live);
         _db.ChangeTracker.Clear();
+        await _db.CarbIntakes.IgnoreQueryFilters().Where(c => c.Id == held.Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(c => EF.Property<bool>(c, NocturneDbContext.DeletedByUserProperty), true));
         await Intakes().RestoreAsync(served.Id, WriteOrigin.Live);
         _db.ChangeTracker.Clear();
         (await IntakesAsync()).Select(c => c.Id).Should().Equal(served.Id);

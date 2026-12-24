@@ -98,22 +98,29 @@ public class FoodLogCarbsRestoreIntegrationTests(ApiIntegrationTestFixture fixtu
         (await FoodLinesOfAsync()).Should().Equal(_served);
     }
 
-    /// <summary>No index spans the two forms, so only the order of the restores keeps the second out.</summary>
+    /// <summary>
+    /// No index spans the two forms. The first restore is stopped at its save by a lock on its row, past the check
+    /// that no other form is live, and the second runs into it there.
+    /// </summary>
     [Fact]
     public async Task Restores_of_both_forms_at_once_bring_back_one()
     {
-        for (var round = 0; round < 8; round++)
-        {
-            await ExecuteAsync("DELETE FROM carb_intakes WHERE tenant_id = @tenant");
-            await StoreServedAsync();
-            var held = await EditAsync(45);
-            (await AuthenticatedClient.DeleteAsync($"{Carbs}/{held}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await StoreServedAsync();
+        var held = await EditAsync(45);
+        (await AuthenticatedClient.DeleteAsync($"{Carbs}/{held}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await using var blocker = await TenantConnectionAsync();
+        await using var transaction = await blocker.BeginTransactionAsync();
+        await blocker.QueryAsync("SELECT id FROM carb_intakes WHERE id = @served FOR UPDATE", r => r.GetGuid(0), ("served", _served));
 
-            var answers = await Task.WhenAll(RestoreAsync(_served), RestoreAsync(held));
+        var first = RestoreAsync(_served);
+        await PostgresLockWaits.UntilWaitingAsync(Fixture.AppConnectionString, 1, first);
+        var second = RestoreAsync(held);
+        await PostgresLockWaits.UntilWaitingAsync(Fixture.AppConnectionString, 2, first, second);
+        await transaction.RollbackAsync();
 
-            answers.Should().BeEquivalentTo([HttpStatusCode.OK, HttpStatusCode.Conflict]);
-            (await LiveAsync()).Should().ContainSingle();
-        }
+        (await first).Should().Be(HttpStatusCode.OK);
+        (await second).Should().Be(HttpStatusCode.Conflict);
+        (await LiveAsync()).Should().Equal((_served, 40d));
     }
 
     private Task StoreServedAsync() => ExecuteAsync(
