@@ -57,7 +57,7 @@ public class V4TreatmentWritesTests
                 [
                     .. rows.Select(_ => new Treatment
                     {
-                        Id = _bolus.Id.ToString(), RecordId = _bolus.Id, Mills = _bolus.Mills, EventType = TreatmentTypes.MealBolus,
+                        Id = _bolus.Id.ToString(), LegacyId = _bolus.LegacyId, RecordId = _bolus.Id, Mills = _bolus.Mills, EventType = TreatmentTypes.MealBolus,
                         Insulin = _bolus.Insulin, Carbs = _carbsGone ? null : carbs.Carbs,
                     }),
                 ],

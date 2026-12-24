@@ -46,7 +46,6 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     private readonly SqliteTestDatabase _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId);
     private readonly List<(string Action, string Id)> _sent = [];
     private readonly List<(string Action, string Id)> _writeBack = [];
-    private Treatment? _lastUpstream;
     private readonly List<Treatment> _documents = [];
     private readonly List<(string Id, string Json)> _v1 = [];
     private readonly Dictionary<string, string> _v3 = [];
@@ -83,7 +82,6 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             .Callback<Treatment, CancellationToken>((item, _) =>
             {
                 _writeBack.Add(("update", item.Id!));
-                _lastUpstream = item;
                 _documents.Add(item);
             })
             .Returns(Task.CompletedTask);
@@ -1520,12 +1518,11 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await UploadAsync(Dose("Temp Basal", Pump));
         var writer = Writer(new Between(
             WriteStep.BeforeTheSend, () => UploadAsync(Lasting(Dose("Temp Basal", Relay), relayed, minutes: 5))));
-        _lastUpstream = null;
 
         await writer.CreateTreatmentsAsync([Lasting(Dose("Temp Basal", Relay), relayed, minutes: 60)]);
 
-        _lastUpstream!.LegacyId.Should().Be(relayed);
-        _lastUpstream.Duration.Should().Be(5);
+        _documents[^1].LegacyId.Should().Be(relayed);
+        _documents[^1].Duration.Should().Be(5);
     }
 
     /// <summary>The uploader of the hidden record, which took no group over, holds it under that record's id.</summary>
