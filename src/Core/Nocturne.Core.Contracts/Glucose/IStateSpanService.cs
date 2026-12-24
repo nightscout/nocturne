@@ -172,6 +172,19 @@ public interface IStateSpanService
         IReadOnlyCollection<string> statusKeys, DateTime from, DateTime through, DateTime openSince, DateTime since,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The latest <paramref name="limit"/> temporary targets that ran between <paramref name="from"/> and
+    /// <paramref name="to"/>, latest first, each with the end it ran to in place of the planned one
+    /// (<see cref="TemporaryTargetRuns"/>). A cancel is not one of them.
+    /// </summary>
+    Task<IReadOnlyList<StateSpan>> GetTemporaryTargetRunsAsync(
+        DateTime from, DateTime to, int limit, CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetDeletedOverridesAsync"/>
+    Task<IReadOnlyList<StateSpan>> GetDeletedOverridesAsync(
+        IReadOnlyCollection<string?> sources, DateTime from, DateTime through, int around,
+        CancellationToken cancellationToken = default);
+
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetTakenKeysAsync"/>
     Task<IReadOnlySet<string>> GetTakenKeysAsync(
         IReadOnlyCollection<string> originalIds,
@@ -208,6 +221,13 @@ public interface IStateSpanService
 
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetActiveAtAsync"/>
     Task<StateSpan?> GetActiveAtAsync(
+        StateSpanCategory category,
+        string? state,
+        DateTime at,
+        CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.IsOverrunAtAsync"/>
+    Task<bool> IsOverrunAtAsync(
         StateSpanCategory category,
         string? state,
         DateTime at,

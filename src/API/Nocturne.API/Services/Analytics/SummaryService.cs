@@ -170,7 +170,7 @@ internal sealed class SummaryService : ISummaryService
                             Math.Round(treatment.TargetTop ?? 0, MidpointRounding.AwayFromZero),
                         TargetBottom = (int)
                             Math.Round(treatment.TargetBottom ?? 0, MidpointRounding.AwayFromZero),
-                        Duration = (int)((treatment.Duration ?? 0) * 60),
+                        Duration = (int)(treatment.LengthInMilliseconds / 1000),
                         Mills = treatment.Mills,
                     }
                 );
@@ -202,6 +202,7 @@ internal sealed class SummaryService : ISummaryService
         }
 
         result.Treatments = result.Treatments.OrderBy(t => t.Mills).ToList();
+        result.Targets = result.Targets.OrderBy(t => t.Mills).ToList();
 
         result.TempBasals = ProcessTempBasals(profileData, tempBasals, dataCap);
         return result;

@@ -16,6 +16,7 @@
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
   import { glucoseTextColor } from "#lib/utils/glucose-status.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
+  import { shownDirection } from "@nocturne/ui/glucose";
   import { chartSpanStateLabel } from "../chart-labels.svelte";
   import { useApsPrediction } from "./aps-prediction.svelte";
   import InspectionChart from "./InspectionChart.svelte";
@@ -163,7 +164,7 @@
             <!-- eslint-enable shadcn/no-restyle -->
           {/if}
         {/if}
-        {#if direction}
+        {#if direction && shownDirection(direction, side) !== null}
           <span class="text-muted-foreground text-sm">{getDirectionInfo(direction).label}</span>
         {/if}
       </Dialog.Title>

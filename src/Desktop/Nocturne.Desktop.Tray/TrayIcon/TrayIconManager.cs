@@ -8,6 +8,7 @@ using Nocturne.Desktop.Tray.Extensions;
 using Nocturne.Desktop.Tray.Models;
 using Nocturne.Widget.Contracts;
 using DirectionHelper = Nocturne.Widget.Contracts.Helpers.DirectionHelper;
+using GlucoseFormatHelper = Nocturne.Widget.Contracts.Helpers.GlucoseFormatHelper;
 using GlucoseUnit = Nocturne.Widget.Contracts.GlucoseUnit;
 using TimeAgoHelper = Nocturne.Widget.Contracts.Helpers.TimeAgoHelper;
 
@@ -89,13 +90,13 @@ public sealed class TrayIconManager : IDisposable
 
     private static string FormatTooltip(V4GlucoseReading reading, TraySettings settings)
     {
-        var value = GlucoseRangeHelper.FormatValue(reading.Sgv, settings.Unit);
-        var unit = settings.Unit == GlucoseUnit.MmolL ? "mmol/L" : "mg/dL";
-        var arrow = DirectionHelper.GetArrowText(reading.Direction.ToString());
+        var value = GlucoseFormatHelper.FormatReading(reading, settings.Unit);
+        var unit = GlucoseFormatHelper.FormatReadingUnit(reading, settings.Unit);
+        var arrow = DirectionHelper.ShownDirection(reading) is { } direction ? DirectionHelper.GetArrowText(direction) : "";
         var delta = GlucoseRangeHelper.FormatDelta(reading.Delta, settings.Unit);
         var age = TimeAgoHelper.Format(reading.GetTimestamp());
 
-        return $"Nocturne - {value} {unit} {arrow} {delta} ({age})";
+        return string.Join(' ', new[] { "Nocturne -", value, unit, arrow, delta, $"({age})" }.Where(part => part.Length > 0));
     }
 
     public void Dispose()

@@ -141,7 +141,7 @@ public class LibreConnectorService(
         WantsSensorGraph(ResolveActiveTypes(request, config));
 
     protected override IEnumerable<ResumeKey> ResumesFrom(SyncRequest request, LibreLinkUpConnectorConfiguration config) =>
-        WindowResumesFrom(request, ResumeFamily.Glucose);
+        [ResumeFamily.Glucose];
 
     // The sensor arrives with the glucose graph, so a run wanting only device events still fetches it.
     private static bool WantsSensorGraph(HashSet<SyncDataType> activeTypes) =>
@@ -173,7 +173,7 @@ public class LibreConnectorService(
         try
         {
             var sensorGlucose = await FetchSensorGlucoseAsync(
-                config, session, WindowStart(request, ResumeFamily.Glucose), cancellationToken);
+                config, session, GaplessWindowStart(request, ResumeFamily.Glucose), cancellationToken);
 
             if (sensorGlucose == null)
             {

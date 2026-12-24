@@ -43,10 +43,10 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// commits during the wait changed nothing the adoption writes and stays unseen, so the adoption ends the holder's
 /// sessions once more, read committed, after its commit
 /// (<see cref="Repositories.SubjectRepository.AdoptForSetupAsync"/>). Taken after the token, the row would make a refresh wait
-/// for an account deletion that waits for the token. The prune of old tokens and the trim of the demo visitor's
-/// tokens do not hold the subject's row <c>FOR UPDATE</c>, and a refresh that trims already holds its presented
+/// for an account deletion that waits for the token. The prune of old tokens, the clearing of their client
+/// details and the trim of the demo visitor's tokens do not hold the subject's row <c>FOR UPDATE</c>, and a refresh that trims already holds its presented
 /// token, so no order of the tokens would keep two of them apart: each skips a token that another transaction
-/// holds, and waits for none. An end locks the tokens as it reads them, so neither can delete one before the end
+/// holds, and waits for none. An end locks the tokens as it reads them, so none can delete one before the end
 /// writes it.
 /// </para>
 /// <para>

@@ -2,6 +2,7 @@ import { isInternalOnlyApiPath } from "#lib/server/internal-only-api-paths.js";
 import { isCrossSiteFormRequest, isProxiedApiPath, isWebAppApiPath } from "#lib/server/csrf.js";
 import { randomUUID } from "#lib/utils/index.js";
 import { isRecord, nonEmptyString } from "#lib/utils/type-guards.js";
+import { fillHeadScripts } from "#lib/server/head-scripts.js";
 import { applySecurityHeaders, parseFrameAncestors } from "#lib/server/security-headers.js";
 import { MARKETING_URL, ALLOWED_FRAME_ANCESTORS } from "$app/env/private";
 import { PUBLIC_DEFAULT_LANGUAGE } from "$app/env/public";
@@ -42,7 +43,7 @@ import {
 import { isWrappedHost } from "#lib/wrapped-host.js";
 import { WRAPPED_HOST_ATTRIBUTE } from "#lib/wrapped-host-document.js";
 import { wrappedHostAllows } from "#lib/server/wrapped-host-gate.js";
-import { redactCapabilityUrl } from "#lib/server/telemetry-redaction.js";
+import { redactCapabilityText, redactCapabilityUrl } from "#lib/server/telemetry-redaction.js";
 
 import {
   STATIC_ASSET_PREFIXES,
@@ -576,8 +577,11 @@ export const handleError: HandleServerError = async ({ kind, error, event }) => 
   if (kind === "app" || kind === "validation") return;
 
   const errorId = randomUUID();
-  console.error(`Error ID: ${errorId}`, error);
-  console.log(`Error occurred during request: ${event.request.method} ${event.request.url}`);
+  // SvelteKit's own message names the path.
+  const logged = kind === "framework" ? redactCapabilityText(error.message) : error;
+  console.error(`Error ID: ${errorId}`, logged);
+  const { method, url } = event.request;
+  console.log(`Error occurred during request: ${method} ${redactCapabilityUrl(url) ?? url}`);
 
   // SvelteKit's own errors (a 404, a 405) carry a message meant for the page.
   if (kind === "framework") return { message: error.message, errorId };
@@ -780,7 +784,7 @@ const rootClassHandle: Handle = async ({ event, resolve }) => {
     transformPageChunk: ({ html }) => {
       link ||= earlyHintsLink(html, event.url);
       const rendered = renderRootClasses(
-        preloadsAfterContent(html, catalog()),
+        preloadsAfterContent(fillHeadScripts(html, event.locals), catalog()),
         cookies,
         event.locals
       );

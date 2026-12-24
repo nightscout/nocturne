@@ -200,7 +200,8 @@ that exist now. A rule that is turned off still exists: a tree that names one is
 rule not firing.
 
 The crate's `validate` entry point reports every problem in a rule's evaluated trees, in
-pre-order; `AlertRulesController` returns them as a 400, and a rule's stored problems are
+pre-order. A problem with one operand does not hide a problem between others of its node.
+`AlertRulesController` returns them as a 400, and a rule's stored problems are
 shown in the rule editor. Each issue carries its scope (`condition`, `auto_resolve`,
 `snooze`), the node's condition path (§2.3; a null slot's path ends in `.`), the reason
 code and, where there is one, the field. Reason codes never carry payload values.
@@ -385,7 +386,7 @@ as false or true.
 | `time_since_last_fluid` | same | `LastFluidAt` (the newest fluid intake with a volume) | `Compare(now − anchor, op, minutes)`; **null anchor ⇒ unknown** (`fluid`, absent), unlike carbs and boluses: a loop records every carb and bolus it acts on, so none recorded means none, but fluid is only what a person logs, so none recorded says nothing about drinking | `==` against the anchor as for carbs; unknown without one |
 | `day_of_week` | `days: [..]` (`AlertWeekday` names) | `TenantTimeZoneId`, now | local `now.DayOfWeek ∈ days` | tenant tz null/unknown ⇒ UTC; never unknown |
 | `pump_state` | `mode`, `is_active`, `for_minutes?` | `ActivePumpModes`, `ActivePumpModesUnknown` | `is_active:false`: true whenever no active span is of `mode` (**including no active span**). `is_active:true`: a span of `mode` must be active; `for_minutes` anchors at its `StartedAt` (`>=`) | no guard; no active span is an answer; with no span of `mode` and `ActivePumpModesUnknown` ⇒ **unknown** (`state_spans`, `absent`); with no span of `mode` and the modes read, an active span whose mode is a name the engine has no member for (§4) is unknown wherever the answer depends on it (table below) |
-| `state_span_active` | `category`, `state?`, `is_active`, `for_minutes?` | `ActiveStateSpans[(category, state)]`, `ActiveStateSpansUnknown` | `is_active:false`: true iff no snapshot under the exact `(category, state)` key (null state = "any of category": the enricher loads that key shape). `is_active:true`: snapshot must exist; `for_minutes` anchors at `StartedAt` | no guard; no snapshot under the key and the key in `ActiveStateSpansUnknown` ⇒ **unknown** (`state_spans`, `absent`), a key with a null state there covering every state of its category; a span of a category the engine has no member for (§4) is not in the lookup. What the host counts as active is below |
+| `state_span_active` | `category`, `state?`, `is_active`, `for_minutes?` | `ActiveStateSpans[(category, state)]`, `ActiveStateSpansUnknown` | `is_active:false`: true iff no snapshot under the exact `(category, state)` key (null state = "any of category": the enricher loads that key shape). `is_active:true`: snapshot must exist; `for_minutes` anchors at `StartedAt` | no guard; no snapshot under the key and the key in `ActiveStateSpansUnknown` ⇒ **unknown** (`state_spans`, `absent`), a key with a null state there covering every state of its category; the same for the exact key in `OverrunStateSpans`; a span of a category the engine has no member for (§4) is not in the lookup. What the host counts as active or overrun is below |
 | `sensor_state` | `states: [..]` (`SensorState` names), `for_minutes?` | `SensorState`, `LatestValue`, now | the state at `now` (§4: none once its `until` has passed) is one of `states`; then if `for_minutes` set: `now − Since >= for_minutes` | no state and `LatestValue` present: **false** when every listed state is `no_value` (a reading with a value is not `no_value`), else **unknown** (a state no source reported may hold); no state and no value ⇒ **unknown**; a name the engine has no member for ⇒ **unknown**; `for_minutes` set and `Since` null ⇒ **unknown**; a state not listed ⇒ false. Not gated by the sensor's state: it reads it |
 | `eventual_glucose` | `operator`, `value` (mg/dL) or `value_from` | `ApsDetermination.EventualMgdl`, `ApsDetermination.At`, now, and what `value_from` names | `Compare` | no determination, or one without the value ⇒ **unknown** (`absent`); older than the rule's glucose freshness bound ⇒ **unknown** (`stale`, below) |
 | `carbs_required` | `operator`, `value` (grams) | `ApsDetermination.CarbsRequiredGrams`, `ApsDetermination.At`, now | `Compare` | as `eventual_glucose` |
@@ -400,21 +401,43 @@ flag equals `is_active`): no session is the state, unless `SleepSessionUnknown` 
 
 **What an open state span means.** The engine takes a span in `ActiveStateSpans` as active; the host
 decides which ones are, at `now`, and in replay at the past instant (`IStateSpanRepository.GetActiveAtAsync`).
-A span is active from its start until its end, and one stored with no end is active until something
-ends it, however long ago it started. By category:
+A span is active from its start until its end, however long that is, and one stored with no end is
+active until something ends it. For `Exercise` and `PumpConnectivity` a span with no end is active for
+24 hours at most, its longest run (`StateSpanLongestRun`), and unknown after that, as set out under the
+table. By category:
 
 | Category | With no end stored |
 |---|---|
 | `TemporaryTarget` | A cancel is stored as a span with no end, and is never active. A target is active until its own end or the start of the next target or cancel, whichever is first, whoever uploaded that one (`TemporaryTargetRuns`). A cancel at the target's own start does not end it, as in Nightscout. `state: "Cancelled"` therefore never matches: `is_active:true` is always false and `is_active:false` always true. |
 | `Override` | Active until its end, a person or the uploader ends it, or the next override starts. An indefinite override may last weeks. |
 | `Illness`, `Travel` | Active until a person or the uploader ends it. An illness may last weeks. |
-| `Exercise` | A new activity or treatment sent with no duration is stored as ended at its start, so it is never active. An activity edit with no duration leaves a running exercise running, and so does an activity upload over a row that is not known to be the uploader's own. A span another source leaves open, such as a pump's exercise mode, is active until it is ended. |
-| `PumpConnectivity` | Active until the source sends its end. Glooko's length of 0 is an end at the start; no length is no end. |
+| `Exercise` | A new activity or treatment sent with no duration is stored as ended at its start, so it is never active. An activity edit with no duration leaves a running exercise running, and so does an activity upload over a row that is not known to be the uploader's own. A span another source leaves open, such as a pump's exercise mode, is active until it is ended, for its longest run at most. |
+| `PumpConnectivity` | Active until the source sends its end, for its longest run at most. Glooko's length of 0 is an end at the start; no length is no end. |
+| `LoopSuspension` | Active until its end. A loop disabled with no end stays disabled until the next running mode arrives, whoever uploaded it, which may be weeks later. |
 | `DataExclusion`, `Motion` | Active until its end; a motion state also ends where the next one starts. |
 | `Profile` | Not read from state spans: the profile activation in force at `now`. |
 
 A rule with `is_active:false` becomes true at the end of the span, so for a temporary target it becomes
 true at the cancel.
+
+**The longest run of an open span.** Some sources never send the end of an exercise or of a connection
+problem, so past the longest run nobody knows whether the span still runs. The host then sends no span
+and lists the key in `OverrunStateSpans` (`IStateSpanRepository.IsOverrunAtAsync`):
+
+- Up to and including 24 hours after its start an open span is active; later it is unknown, not over.
+- A span of the category that started after the open one, in any state, clears it, also when that later
+  span has ended: the key is then not active, or active by the later span.
+- With several spans active at once, for example open exercises of several sources, the one that started
+  last answers, and `for_minutes` counts from its start. An open span past its longest run is left out,
+  so it never hides one that still runs.
+- A span with no end does not meet a `for_minutes` of 24 hours or more on these two categories: the
+  leaf goes from false to unknown. At exactly 24 hours it is met for one instant, which the sweep does
+  not evaluate but replay does (§8). A span with a stored end can meet it.
+
+From the longest run on, `on_unknown` decides for a rule that the span makes unknown (§6.4). Under
+`hold` an open alert is held and closes at the 24-hour hold bound, unless the state is known again
+before. A rule that joins the span with a condition that is often false, such as low glucose, is known
+to be false in between, which ends each hold: under `hold` it opens no alert and never reaches the bound.
 
 **Forecast curves.** The context carries forecast series by name (`ForecastCurve`, §1.1):
 `default` and the oref curves `iob`, `cob`, `uam` and `zt`. `default` is whatever series the host
@@ -1052,7 +1075,8 @@ in §3 plus:
   - `active_state_spans[].category`: the span is ignored. A `state_span_active` leaf names a
     category the engine knows, and a span of a name the engine does not know is a different
     category, so it can neither be the leaf's span nor stand for its absence. The leaf reads
-    the known spans alone. This assumes a category keeps its name: a host that renames one the
+    the known spans alone. A key of `overrun_state_spans` with such a category is ignored in the same
+    way. This assumes a category keeps its name: a host that renames one the
     engine knows must send the new name only once the engine knows it.
   - `prediction_curves` keys: the curve is dropped. A `predicted` leaf selects only names the
     engine knows (an unknown one is `unknown_value`, §1.4), so a curve of another name is never a
@@ -1097,6 +1121,12 @@ in §3 plus:
   delivery, so a failed read of its settings or windows fails the pass, as it always did, and nothing is
   decided as "off"; when only the tenant's time zone could not be read, the schedule is a guess in UTC,
   which the gate goes on to use, and the leaf is marked unless a manual window answers it.
+- `OverrunStateSpans` (wire `overrun_state_spans`, a list of `{category, state?}`) lists the keys whose
+  newest span has no end and is past its longest run (§3), so nobody knows whether it still runs. The
+  leaf is then unknown, as for an unread key, with two differences: an entry covers its own key only,
+  so one with no state says nothing about a leaf that names a state, and it is what the store answers,
+  so the pass is recorded as complete. It is read only for a key with no span in `ActiveStateSpans`;
+  absent is empty, and an engine older than the member reads the key as not active.
 - `ActiveTempBasal` is what the pump runs at `now`, and `ActiveTempBasalUnknown` says that its
   absence is not an answer. With a temp present the flag is not read, and absent it is false.
   **Host.** The backend reads both from the delivered basal the dashboard shows
@@ -1255,7 +1285,7 @@ reads a rule's kinds the same way.
 | `aps` | `LastApsCycleAt`, `LastApsEnactedAt`, `HasEverApsCycled`, `SensitivityRatio`, `HasEverApsSensitivity` | `loop_stale`, `loop_enaction_stale`, `sensitivity_ratio` |
 | `uploader` | `UploaderBatteryPercent`, `HasEverUploaderSnapshot` | `uploader_battery` |
 | `transmitter` | `TransmitterVoltageA`, `TransmitterVoltageB`, `TransmitterResistance`, `TransmitterDays` | `transmitter_battery` |
-| `state_spans` | `ActiveOverride`, `ActivePumpSuspension`, `ActivePumpModes`, `ActiveStateSpans`, and the `Unknown` mark of each | `override_active`, `pump_suspended`, `pump_state`, `state_span_active` |
+| `state_spans` | `ActiveOverride`, `ActivePumpSuspension`, `ActivePumpModes`, `ActiveStateSpans`, the `Unknown` mark of each, and `OverrunStateSpans` | `override_active`, `pump_suspended`, `pump_state`, `state_span_active` |
 | `device_ages` | `LastSiteChangeAt`, `LastSensorStartAt` | `site_age`, `sensor_age` |
 | `trackers` | `ActiveTrackers`, `ActiveTrackersUnknown` | `tracker_age` |
 | `sleep` | `SleepSessionActive`, `SleepSessionUnknown` | `sleep_session_active` |
@@ -1718,8 +1748,7 @@ leaves the excursion open, and an evaluation reads only rules that are on. The b
 (`CloseDisabledRulesAsync`, every 30 s) closes each excursion that a rule that is off still holds,
 with the same reason (`rule_disabled`), and then releases what it silenced (§6.5.6). The close of a rule that
 was turned off (`CloseDisabledAsync`) is written only while the rule, read under its transition
-lock, is still off: a rule turned on again before it keeps its excursion. The tracker rule sync
-(`TrackerAlertRuleSyncService`) does not make that check yet.
+lock, is still off: a rule turned on again before it keeps its excursion.
 
 ### 6.3 Re-arm after auto-resolve
 
@@ -1896,8 +1925,9 @@ share category, so every one reads as not set there.
 no member is not evaluated at all, so no evaluation, auto-resolve or hysteresis close (§6.1) moves
 its open excursion, and the host keeps it alarming. Its hold is counted from its unevaluable notice
 (§1.4) for that version of the row: once the notice has stood for `HOLD_BOUND`, the sweep
-force-closes the excursion (§6.2) with close reason `hold-bound`. A row fixed before then keeps its
-excursion; a row that changes to another unreadable value starts a new notice and a new count.
+force-closes the excursion (§6.2) with close reason `hold-bound`, only while the row, read under the
+rule's transition lock, still cannot be read. A row fixed before then keeps its excursion;
+a row that changes to another unreadable value starts a new notice and a new count.
 
 ### 6.5 After an excursion opens: acknowledgement and snooze
 
@@ -2459,9 +2489,9 @@ rule's transition lock and stores nothing decided from a changed one. A transiti
 state (its state, excursion, re-arm hold or hysteresis start) drops
 the decision: the other process acted on the rule. Changed timers, a changed next change or a changed
 hold do not say so, as an evaluation that only records one acts on nothing, so the rule is decided
-again from what is stored. A rule whose stored state changes so under five decisions in a row is undecided, as
-one that threw is. A close with no evaluation (§6.1, §6.2) is dropped on any change and left to the host to ask
-for again. The smart snooze's timers (`snooze`) are read only by its own evaluation, which the
+again from what is stored. A close with no evaluation (§6.1, §6.2) is decided the same way, from the tracker state
+alone. A rule whose stored state changes so under five decisions in a row is undecided, as
+one that threw is. The smart snooze's timers (`snooze`) are read only by its own evaluation, which the
 backend runs whole under that lock.
 
 **Stored not-true instants.** A host persists the `not_true` state (or the `clear` ops) each
@@ -2731,6 +2761,7 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
 - A dry-run rule (the editor's unsaved rule) carries its own `OnUnknown` and
   `glucose_freshness_minutes`; without one it takes the stored rule's when it names one, else
   `hold` and the 12-minute default, so it replays as the live engine evaluates.
+  Its scope class, which the Do Not Disturb gate reads, is that of the condition it carries.
 - An excursion closes at the first step after the evaluation that found the condition false
   (§6.1).
 
@@ -2771,7 +2802,7 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
   evaluates the same selections.
 
 **Where replay differs from live.** Replay steps the ideal host of §5.3. The backend differs in
-these, each by at most its 30 s sweep:
+these, each by at most its 30 s sweep where the point does not say otherwise:
 
 - **The sweep's phase.** Replay closes a hysteresis window exactly at its end, and sees a change
   with the clock exactly where it falls; the backend's sweep lands up to 30 s later. So a
@@ -2793,6 +2824,10 @@ these, each by at most its 30 s sweep:
   batch of rules in stored order against one snapshot of the open alerts taken before the batch,
   so a child sees its parent's change at the next sweep, up to 30 s later for each link of a
   chain.
+- **A `for_minutes` as long as a longest run.** Replay evaluates a `state_span_active` leaf at the
+  instant its `for_minutes` is met, with the facts of the last tick. With 24 hours, or a time that ends
+  before the next tick, an open exercise or connection problem is still active there, so replay shows an
+  opening that the backend, which reads the span again, never makes (§3).
 - **A reading's trend.** Replay derives it from the readings before the reading by timestamp,
   among them any stored after the reading's arrival; live derives it from those stored by then.
   This moves `rate_of_change` and `trend` only where uploads interleave out of order.

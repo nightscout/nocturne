@@ -76,10 +76,6 @@ public class ContentContributionsController(
         {
             return StatusCode(201, await submit());
         }
-        catch (ContributionRejectedException ex)
-        {
-            return this.BadRequestProblem(ex.Message);
-        }
         // Same policy as the translation ingresses: a caller that went away is not
         // an upstream failure, and the guard reads the token rather than the type
         // because an HttpClient timeout also surfaces as OperationCanceledException.

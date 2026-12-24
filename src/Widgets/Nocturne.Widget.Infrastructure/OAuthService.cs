@@ -2,6 +2,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Widget.Contracts;
 
 namespace Nocturne.Widget.Infrastructure;
@@ -201,7 +203,7 @@ public class OAuthService : IOAuthService
             var content = new FormUrlEncodedContent(
                 new Dictionary<string, string>
                 {
-                    ["grant_type"] = "urn:ietf:params:oauth:grant-type:device_code",
+                    ["grant_type"] = EnumWireNames<OAuthTokenGrantType>.Of(OAuthTokenGrantType.DeviceCode),
                     ["device_code"] = state.DeviceCode,
                     ["client_id"] = state.ClientId,
                 }
@@ -249,22 +251,22 @@ public class OAuthService : IOAuthService
             var error = await response.Content.ReadFromJsonAsync<OAuthErrorResponse>(JsonOptions);
             var errorCode = error?.Error ?? "unknown_error";
 
-            return errorCode switch
+            return EnumWireNames<OAuthErrorCode>.Parse(error?.Error) switch
             {
-                "authorization_pending" => new DevicePollResult { Success = false, Pending = true },
-                "slow_down" => new DevicePollResult
+                OAuthErrorCode.AuthorizationPending => new DevicePollResult { Success = false, Pending = true },
+                OAuthErrorCode.SlowDown => new DevicePollResult
                 {
                     Success = false,
                     Pending = true,
                     SlowDown = true,
                 },
-                "expired_token" => new DevicePollResult
+                OAuthErrorCode.ExpiredToken => new DevicePollResult
                 {
                     Success = false,
                     Expired = true,
                     Error = "Device code has expired",
                 },
-                "access_denied" => new DevicePollResult
+                OAuthErrorCode.AccessDenied => new DevicePollResult
                 {
                     Success = false,
                     AccessDenied = true,

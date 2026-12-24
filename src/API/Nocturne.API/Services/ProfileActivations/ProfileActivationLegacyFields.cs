@@ -191,16 +191,19 @@ internal static class ProfileActivationLegacyFields
     }
 
     /// <remarks>
-    /// The uploaded <c>duration</c> in minutes, else <c>durationInMilliseconds</c>. A span written
+    /// The uploaded <c>durationInMilliseconds</c>, else <c>duration</c> in minutes
+    /// (<see cref="Treatment.LengthInMilliseconds"/>). A span written
     /// before either was kept carries its length only as its end, unless a later switch set that end.
     /// </remarks>
     private static long? RequestedDurationOf(
         IDictionary<string, object> metadata, ProfileSpanMetadata span, DateTime start, DateTime? end, bool superseded)
     {
+        if (span.DurationInMilliseconds is > 0 and var durationMs)
+            return durationMs;
         if (metadata.TryReadDecimal(StateSpanMetadataExtensions.UploadedDurationKey) is { } minutes)
             return minutes > 0 ? (long)Math.Round(minutes * 60_000) : null;
-        if (span.DurationInMilliseconds is { } durationMs)
-            return durationMs > 0 ? durationMs : null;
+        if (span.DurationInMilliseconds is not null)
+            return null;
         if (end is { } stored && !superseded && stored > start)
             return (long)Math.Round((stored - start).TotalMilliseconds);
         return null;

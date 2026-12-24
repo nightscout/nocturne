@@ -1,4 +1,10 @@
-import { OAuthClient, OAuthScope, type OAuthError } from "@nocturne/api-client";
+import {
+  OAuthClient,
+  OAuthErrorCode,
+  OAuthScope,
+  OAuthTokenGrantType,
+  OAuthTokenTypeHint,
+} from "@nocturne/api-client";
 import { serverError } from "./api-errors";
 import { isRecord } from "./guards";
 import { BROWSER_NAME, TARGET } from "./target";
@@ -150,7 +156,13 @@ export function plainHttp(token?: string) {
   };
 }
 
-function oauthError(error: unknown): OAuthError | null {
+/** An OAuthError as sent: a newer server may answer with a code this build has no OAuthErrorCode for. */
+interface OAuthRefusal {
+  error: string;
+  error_description?: string;
+}
+
+function oauthError(error: unknown): OAuthRefusal | null {
   const body = serverError(error)?.body;
   if (!body || typeof body.error !== "string") return null;
   return {
@@ -159,8 +171,8 @@ function oauthError(error: unknown): OAuthError | null {
   };
 }
 
-function describeOAuth(error: OAuthError): string {
-  return error.error_description ? `${error.error}: ${error.error_description}` : (error.error ?? "unknown_error");
+function describeOAuth(error: OAuthRefusal): string {
+  return error.error_description ? `${error.error}: ${error.error_description}` : error.error;
 }
 
 /** Only the defined fields: the generated client writes every key, so `undefined` would be sent as text. */
@@ -227,7 +239,7 @@ export async function beginLink(server: string): Promise<PendingLink> {
   let clientId = await knownClient(server);
   let device = clientId
     ? await authorize(clientId).catch((error: unknown) => {
-        if (oauthError(error)?.error === "invalid_client") return null;
+        if (oauthError(error)?.error === OAuthErrorCode.InvalidClient) return null;
         throw error;
       })
     : null;
@@ -259,7 +271,7 @@ export async function beginLink(server: string): Promise<PendingLink> {
         try {
           const token = await oauth.token(
             form({
-              grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+              grant_type: OAuthTokenGrantType.DeviceCode,
               device_code: deviceCode,
               client_id: linkedClient,
             }),
@@ -270,13 +282,13 @@ export async function beginLink(server: string): Promise<PendingLink> {
           return link;
         } catch (error) {
           const code = oauthError(error)?.error;
-          if (code === "authorization_pending") continue;
-          if (code === "slow_down") {
+          if (code === OAuthErrorCode.AuthorizationPending) continue;
+          if (code === OAuthErrorCode.SlowDown) {
             intervalMs += 5000;
             continue;
           }
-          if (code === "access_denied") throw new Error("The sign-in request was denied.", { cause: error });
-          if (code === "expired_token") throw new Error("The code expired before it was approved.", { cause: error });
+          if (code === OAuthErrorCode.AccessDenied) throw new Error("The sign-in request was denied.", { cause: error });
+          if (code === OAuthErrorCode.ExpiredToken) throw new Error("The code expired before it was approved.", { cause: error });
           throw error;
         }
       }
@@ -352,13 +364,13 @@ export async function accessToken(options: { force?: boolean } = {}): Promise<{ 
     let refreshed: Link;
     try {
       const token = await new OAuthClient(current.server, plainHttp()).token(
-        form({ grant_type: "refresh_token", refresh_token: current.refreshToken, client_id: current.clientId }),
+        form({ grant_type: OAuthTokenGrantType.RefreshToken, refresh_token: current.refreshToken, client_id: current.clientId }),
         AbortSignal.timeout(REFRESH_TIMEOUT_MS),
       );
       refreshed = linkFrom(current.server, current.clientId, token, current.linkedAt, current.refreshToken);
     } catch (error) {
       const refusal = oauthError(error);
-      if (refusal?.error === "invalid_grant") {
+      if (refusal?.error === OAuthErrorCode.InvalidGrant) {
         await updateLink({ ...current, needsRelink: true });
         throw new NotLinkedError(`The site refused the sign-in (${describeOAuth(refusal)}). Connect it again.`);
       }
@@ -378,7 +390,7 @@ async function signOut(link: Link): Promise<void> {
   if (!link.refreshToken) return;
   try {
     await new OAuthClient(link.server, plainHttp()).revoke(
-      form({ token: link.refreshToken, token_type_hint: "refresh_token" }),
+      form({ token: link.refreshToken, token_type_hint: OAuthTokenTypeHint.RefreshToken }),
       AbortSignal.timeout(REFRESH_TIMEOUT_MS),
     );
   } catch (error) {

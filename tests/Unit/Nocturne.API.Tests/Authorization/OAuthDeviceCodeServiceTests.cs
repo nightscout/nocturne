@@ -737,7 +737,7 @@ public class OAuthDeviceCodeExchangeTests : IDisposable
         var refused = await CreateService(db).ExchangeDeviceCodeAsync(TestDeviceCode, TestClientId);
         var next = await CreateService(db).ExchangeDeviceCodeAsync(TestDeviceCode, TestClientId);
 
-        Assert.Equal(("server_error", "Grant not found."), (refused.Error, refused.ErrorDescription));
+        Assert.Equal(((OAuthErrorCode?)OAuthErrorCode.ServerError, "Grant not found."), (refused.Error, refused.ErrorDescription));
         Assert.Equal((unknown.Error, unknown.ErrorDescription), (next.Error, next.ErrorDescription));
         Assert.False(await db.OAuthRefreshTokens.AnyAsync());
     }
@@ -760,7 +760,7 @@ public class OAuthDeviceCodeExchangeTests : IDisposable
         var refused = await CreateService(db).ExchangeDeviceCodeAsync(TestDeviceCode, TestClientId);
         var next = await CreateService(db).ExchangeDeviceCodeAsync(TestDeviceCode, TestClientId);
 
-        Assert.Equal(("server_error", "Subject not found."), (refused.Error, refused.ErrorDescription));
+        Assert.Equal(((OAuthErrorCode?)OAuthErrorCode.ServerError, "Subject not found."), (refused.Error, refused.ErrorDescription));
         Assert.Equal((unknown.Error, unknown.ErrorDescription), (next.Error, next.ErrorDescription));
         Assert.False(await db.OAuthDeviceCodes.AnyAsync());
         Assert.False(await db.OAuthRefreshTokens.AnyAsync());
@@ -810,7 +810,7 @@ public class OAuthDeviceCodeExchangeTests : IDisposable
 
         // Assert
         Assert.False(result.Success);
-        Assert.Equal("authorization_pending", result.Error);
+        Assert.Equal(OAuthErrorCode.AuthorizationPending, result.Error);
         Assert.Contains("pending", result.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -841,7 +841,7 @@ public class OAuthDeviceCodeExchangeTests : IDisposable
 
         Assert.True(first.Success);
         Assert.False(second.Success);
-        Assert.Equal("invalid_grant", second.Error);
+        Assert.Equal(OAuthErrorCode.InvalidGrant, second.Error);
         Assert.Equal(1, await secondPoll.OAuthRefreshTokens.CountAsync());
         _mockGrantService.Verify(g => g.RevokeGrantAsync(_testGrantId, It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -867,7 +867,7 @@ public class OAuthDeviceCodeExchangeTests : IDisposable
 
         Assert.False(rivalRedemption.Armed);
         Assert.False(result.Success);
-        Assert.Equal("invalid_grant", result.Error);
+        Assert.Equal(OAuthErrorCode.InvalidGrant, result.Error);
         Assert.False(await db.OAuthRefreshTokens.AnyAsync());
         _mockGrantService.Verify(g => g.RevokeGrantAsync(_testGrantId, It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -907,7 +907,7 @@ public class OAuthDeviceCodeExchangeTests : IDisposable
 
         // Assert
         Assert.False(result.Success);
-        Assert.Equal("access_denied", result.Error);
+        Assert.Equal(OAuthErrorCode.AccessDenied, result.Error);
         Assert.Contains("denied", result.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -926,7 +926,7 @@ public class OAuthDeviceCodeExchangeTests : IDisposable
 
         // Assert
         Assert.False(result.Success);
-        Assert.Equal("expired_token", result.Error);
+        Assert.Equal(OAuthErrorCode.ExpiredToken, result.Error);
         Assert.Contains("expired", result.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -946,7 +946,7 @@ public class OAuthDeviceCodeExchangeTests : IDisposable
 
         // Assert
         Assert.False(result.Success);
-        Assert.Equal("slow_down", result.Error);
+        Assert.Equal(OAuthErrorCode.SlowDown, result.Error);
 
         // Verify interval was increased by 5 seconds per RFC 8628
         var entity = await db.OAuthDeviceCodes.AsNoTracking()
@@ -968,7 +968,7 @@ public class OAuthDeviceCodeExchangeTests : IDisposable
 
         // Assert
         Assert.False(result.Success);
-        Assert.Equal("invalid_grant", result.Error);
+        Assert.Equal(OAuthErrorCode.InvalidGrant, result.Error);
         Assert.Contains("Client ID", result.ErrorDescription, StringComparison.OrdinalIgnoreCase);
     }
 }
