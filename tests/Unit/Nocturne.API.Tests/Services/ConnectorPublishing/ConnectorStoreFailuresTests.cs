@@ -16,6 +16,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.GoogleHealth.Services;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Health;
+using Nocturne.Core.Models.V4;
 using Npgsql;
 
 namespace Nocturne.API.Tests.Services.ConnectorPublishing;
@@ -192,6 +193,7 @@ public class ConnectorStoreFailuresTests
             Failing<ITreatmentPublisher>.Of(failure),
             Failing<IDevicePublisher>.Of(failure),
             Failing<IMetadataPublisher>.Of(failure),
+            Failing<ICopiedRecords>.Of(failure),
             Failing<IConnectorStateStore>.Of(failure),
             new PublishSkipTally());
 
@@ -201,13 +203,14 @@ public class ConnectorStoreFailuresTests
             (typeof(ITreatmentPublisher), publisher.Treatments),
             (typeof(IDevicePublisher), publisher.Device),
             (typeof(IMetadataPublisher), publisher.Metadata),
+            (typeof(ICopiedRecords), publisher.Copied),
             (typeof(IConnectorStateStore), publisher.State),
         };
 
         foreach (var (store, held) in handed)
         foreach (var method in store.GetMethods())
         {
-            var raised = await Raised(held, method);
+            var raised = await Raised(held, method.IsGenericMethodDefinition ? method.MakeGenericMethod(typeof(Bolus)) : method);
 
             raised.Should().BeOfType<ConnectorStoreUnavailableException>($"{store.Name}.{method.Name} is held by the connector");
             raised!.InnerException.Should().BeSameAs(failure);

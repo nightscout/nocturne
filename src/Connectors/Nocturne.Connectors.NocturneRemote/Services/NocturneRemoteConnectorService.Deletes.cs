@@ -65,8 +65,8 @@ public partial class NocturneRemoteConnectorService
     ///     mirror compares what it stored with what the remote lists, and asks for each record that is missing.
     ///     Neither answer is proof by itself. A credential limited to 24 hours, and an address that now names
     ///     another instance, list none of the older records and answer that they do not exist. A record is
-    ///     therefore judged only when the remote lists an older one the mirror also holds, and the read by id is
-    ///     trusted only once it finds a record both hold.
+    ///     therefore deleted, or stored, only when the remote lists an older one the mirror also holds, and the read
+    ///     by id is trusted only once it finds a record both hold.
     ///     <para>
     ///     A remote that fails to answer deletes nothing, and leaves the sync's result alone: the crawl before it has
     ///     read what is new.
@@ -98,7 +98,7 @@ public partial class NocturneRemoteConnectorService
             else if (done)
                 await SetResumeStampAsync(WalkedDownToKey(type), next, ct);
         }
-        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct))
+        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogWarning(ex,
                 "[{ConnectorSource}] The remote did not say which {Type} records it still has; following no more deletes in this sync",
@@ -188,21 +188,24 @@ public partial class NocturneRemoteConnectorService
             .Where(record => !record.EditedByPerson && !listed.ContainsKey(record.LegacyId)
                 && !_lookups.LookedUpRecently(LookupSource, record.LegacyId, check.Now))
             .ToList();
-        var allLookedUp = true;
-        if (missing.Count > 0)
-        {
-            var shared = stored.LastOrDefault(record => listed.ContainsKey(record.LegacyId));
-            if (missing[^1].At < (shared?.At ?? DateTime.MaxValue)
-                && await OlderSharedAsync(check, oldest, ct) is { } older)
-                shared = new CopiedRecord(older, DateTime.MinValue, EditedByPerson: false);
+        var uncopied = await UncopiedAsync(check, stored, listed, ct);
+        if (missing.Count == 0 && uncopied.Count == 0)
+            return true;
 
-            missing.RemoveAll(record => shared is null || record.At < shared.At);
-            allLookedUp = missing.Count <= check.LookupsLeft;
-            if (missing.Count > 0 && !await DeleteGoneAsync(check, [.. missing.Take(check.LookupsLeft)], shared!.LegacyId, ct))
-                return false;
-        }
+        var shared = stored.LastOrDefault(record => listed.ContainsKey(record.LegacyId));
+        var lowest = missing.Select(record => record.At).Concat(uncopied.Select(record => record.Timestamp)).Min();
+        if ((shared is null || lowest < shared.At) && await OlderSharedAsync(check, oldest, ct) is { } older)
+            shared = new CopiedRecord(older, DateTime.MinValue, EditedByPerson: false);
+        if (shared is null)
+            return true;
 
-        return await StoreUncopiedAsync(check, stored, listed, ct) && allLookedUp;
+        missing.RemoveAll(record => record.At < shared.At);
+        uncopied.RemoveAll(record => record.Timestamp < shared.At);
+        var allLookedUp = missing.Count <= check.LookupsLeft;
+        if (missing.Count > 0 && !await DeleteGoneAsync(check, [.. missing.Take(check.LookupsLeft)], shared.LegacyId, ct))
+            return false;
+
+        return await StoreAsync(check, uncopied, ct) && allLookedUp;
     }
 
     /// <summary>The id of a record at or before <paramref name="at"/> that the remote lists and the mirror holds, or null.</summary>
@@ -279,33 +282,38 @@ public partial class NocturneRemoteConnectorService
         return true;
     }
 
-    /// <summary>
-    ///     Publishes what the remote lists and no stored record holds, but not one a person deleted here.
-    /// </summary>
-    private async Task<bool> StoreUncopiedAsync<T>(
+    private static string StoredAs(string id) => $"stored:{id}";
+
+    /// <summary>What the remote lists and no record here holds, live or deleted by a person.</summary>
+    private async Task<List<T>> UncopiedAsync<T>(
         DeleteCheck<T> check, List<CopiedRecord> stored, Dictionary<string, T> listed, CancellationToken ct)
         where T : class, IV4Record
     {
-        static string PublishedAs(string id) => $"published:{id}";
+        var copied = stored.Select(record => record.LegacyId).ToHashSet(StringComparer.Ordinal);
+        string[] ids =
+        [
+            .. listed.Keys.Where(id => !copied.Contains(id) && !_lookups.LookedUpRecently(LookupSource, StoredAs(id), check.Now)),
+        ];
+        if (ids.Length == 0)
+            return [];
 
-        foreach (var record in stored)
-            listed.Remove(record.LegacyId);
-        foreach (var id in listed.Keys.Where(id => _lookups.LookedUpRecently(LookupSource, PublishedAs(id), check.Now)).ToList())
-            listed.Remove(id);
-        if (listed.Count == 0)
-            return true;
+        var held = await check.Copied.GetHeldAsync<T>(ids, ct);
+        return [.. ids.Where(id => !held.Held.Contains(id)).Select(id => listed[id])];
+    }
 
-        var held = await check.Copied.GetHeldAsync<T>([.. listed.Keys], ct);
-        var uncopied = listed.Where(record => !held.Held.Contains(record.Key)).ToList();
+    /// <returns>Whether the store took <paramref name="uncopied"/>.</returns>
+    private async Task<bool> StoreAsync<T>(DeleteCheck<T> check, List<T> uncopied, CancellationToken ct)
+        where T : class, IV4Record
+    {
         if (uncopied.Count == 0)
             return true;
 
-        var landed = await PublishByRouteAsync(
-            ImportHelper.PrepareForImport(uncopied.Select(record => record.Value)), check.Config, ct);
-        RecordPublishOutcome(check.Result, check.Type, uncopied.Count, landed);
+        var prepared = ImportHelper.PrepareForImport(uncopied);
+        var landed = await PublishByRouteAsync(prepared, check.Config, ct);
+        RecordPublishOutcome(check.Result, check.Type, prepared.Count, landed);
         if (landed)
-            foreach (var (id, _) in uncopied)
-                _lookups.Remember(LookupSource, PublishedAs(id), check.Now + LookUpAgainAfter);
+            foreach (var record in prepared)
+                _lookups.Remember(LookupSource, StoredAs(record.LegacyId!), check.Now + LookUpAgainAfter);
         return landed;
     }
 }

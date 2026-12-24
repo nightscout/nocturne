@@ -537,6 +537,8 @@ public class NocturneRemoteConnectorServiceCrawlTests
         Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
         NullLogger<NocturneRemoteConnectorService>.Instance,
         Mock.Of<IRetryDelayStrategy>(),
+        new RecordLookups(),
+        Mock.Of<ITenantAccessor>(),
         TimeProvider.System,
         new StoringConnectorPublisher())
     {
