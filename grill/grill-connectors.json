@@ -147,7 +147,7 @@
      "options": [
       {
        "label": "Store no graph carbs (Recommended)",
-       "description": "The run stays marked as failed, and the next good run stores the lunch once. Until then the 60 g are missing from carbs on board, unless they came with a bolus. Smallest change."
+       "description": "The run stays marked as failed, and the next good run stores the lunch once. Until then the 60 g are missing from carbs on board, unless they came with a bolus. The same when the answer holds no meal list at all. Smallest change."
       },
       {
        "label": "Store, then replace",
@@ -181,7 +181,7 @@
      "options": [
       {
        "label": "Daily read removes them (Recommended)",
-       "description": "For each meal it reads, the connector deletes the graph copy with the same second and grams. No migration. Pairs older than 6 months stay, and so do pairs where the grams differ."
+       "description": "For each meal it reads, the connector deletes the graph copy with the same second and grams. No migration. Pairs older than 6 months stay, and pairs where grams or times differ. If list and graph use two clocks (#6343), it finds none."
       },
       {
        "label": "Show them for confirmation",
@@ -222,21 +222,21 @@
    "n": 7307,
    "title": "Glooko V3: carbs that are only in the graph are lost when the window holds a meal",
    "why_first": "Carbs disappear without a word, and a rule for this does not have to wait for a capture. Best built after #7306, in the same lines.",
-   "today": "In the default Glooko mode (V3), each run reads a window of about 3 days, or 14 day pieces in the daily full read. If the window has one meal with carbs, GlookoConnectorService.cs ignores every carb point of the graph; if it has none, it stores all of them. With a 60 g lunch in the meal list and 15 g at 16:00 only on the graph, 60 g are stored, the run is a success, and nothing mentions the 15 g. It is not known if Glooko draws carbs that the meal list lacks, or if the graph repeats carbs that were typed for a bolus.",
+   "today": "In the default Glooko mode (V3), most runs read a window of about 3 days, or 14 day pieces in the daily full read. If the window has one meal with carbs, GlookoConnectorService.cs ignores every carb point of the graph; if it has none, it stores all of them. With a 60 g lunch in the meal list and 15 g at 16:00 only on the graph, 60 g are stored, the run is a success, and nothing mentions the 15 g. It is not known if Glooko draws carbs that the meal list lacks, if the graph repeats carbs that were typed for a bolus, or if the meal list and the graph use the same clock (#6343).",
    "blocks": [],
    "questions": [
     {
-     "question": "#7307 Carbs that only the Glooko graph shows: a window has a 60 g lunch at 12:00 in the meal list, and the graph also shows 15 g at 16:00. Today the 15 g are dropped because the window has a meal. It is not known if Glooko really sends such points. What should happen to a graph point that has no meal and no bolus carbs near it?",
+     "question": "#7307 Carbs that only the Glooko graph shows: a window has a 60 g lunch at 12:00 in the meal list, and the graph also shows 15 g at 16:00. Today the 15 g are dropped because the window has a meal. It is not known if Glooko really sends such points, or if both use the same clock. In a window with a meal, what should happen to a graph point with no known carbs near it?",
      "header": "Graph only",
      "multiSelect": false,
      "options": [
       {
-       "label": "Store it (Recommended)",
-       "description": "The 15 g count. Points near a known meal or bolus are left out and counted in the sync result. If Glooko draws a meal at quite another time than the list, that meal counts twice."
+       "label": "Leave out, but count (Recommended)",
+       "description": "Nothing counts twice, and the sync result says that 1 carb entry was left out. The 15 g stay missing. Safest first step: the counts show if such points are real and if the clocks agree. Storing them can follow."
       },
       {
-       "label": "Leave out, but say so",
-       "description": "Nothing can count twice. The sync result says that 1 carb entry was left out. The 15 g stay missing from carbs on board until a capture shows what the graph holds."
+       "label": "Store it",
+       "description": "The 15 g count. If the graph shows meals at another time than the list, for example one of them in UTC (#6343), every lunch counts twice: 120 g for 60 g, and nobody is told."
       },
       {
        "label": "Wait for a capture",
@@ -245,21 +245,25 @@
      ]
     },
     {
-     "question": "#7307 How near is the same meal: the graph and the meal list have no id in common, only time and grams. The list has a 60 g lunch at 12:00. The graph could show 60 g at 12:00, or 20 g and 40 g for its two foods; what it sends is not known. Within how many minutes of a known meal or bolus should a graph point be taken as the same carbs?",
+     "question": "#7307 How near is the same meal: the graph and the meal list have no id in common, only time and grams. The list has a 60 g lunch at 12:00. The graph could show 60 g at 12:00, or 20 g and 40 g for its two foods; what it sends is not known. This is needed to count such points and to store them. When is a graph point the same carbs as a known meal or bolus?",
      "header": "Same meal",
      "multiSelect": false,
      "options": [
       {
-       "label": "15 minutes (Recommended)",
-       "description": "Safe when the times differ a little or foods are drawn one by one. A real snack that is only on the graph, 10 minutes after lunch, is left out, but it is counted in the sync result."
+       "label": "15 minutes, until grams match (Recommended)",
+       "description": "Points within 15 minutes belong to the lunch until its 60 g are used up. A 15 g snack at 12:10 that comes on top is seen as its own entry. A small rounding rest is ignored. 15 minutes is a guess; the counts can correct it."
+      },
+      {
+       "label": "15 minutes, any grams",
+       "description": "Simplest. Every graph point within 15 minutes of the lunch is taken as the lunch, so a real 15 g snack at 12:10 is hidden."
+      },
+      {
+       "label": "2 minutes, any grams",
+       "description": "The time the mylife connector uses for a carb entry beside a bolus. Hides fewer real snacks. If the two times differ by 3 minutes, the lunch is seen as a second entry."
       },
       {
        "label": "Same second only",
-       "description": "Loses no real snack. If the two times differ by even a minute, the lunch counts twice."
-      },
-      {
-       "label": "Same second, then grams",
-       "description": "At one second, the points must add up to the meal, and any rest is stored. Exact when Glooko sends equal times, but a rounded gram becomes extra carbs."
+       "description": "Hides no real snack. If the two times differ by even a second, the lunch is seen as a second entry."
       }
      ]
     },
@@ -270,7 +274,7 @@
      "options": [
       {
        "label": "Yes, same rule (Recommended)",
-       "description": "A graph point near bolus carbs is left out and counted in the sync result. No double 45 g. Real extra carbs at that same time that are only on the graph would be missing."
+       "description": "A graph point near bolus carbs is left out and counted in the sync result. No double 45 g. Other points are stored as today. Real carbs that are only on the graph, near a bolus, would be missing until somebody reads the count."
       },
       {
        "label": "Only at equal grams",
@@ -289,11 +293,11 @@
      "options": [
       {
        "label": "Equal grams count once (Recommended)",
-       "description": "60 g and 60 g within the same minutes are one entry, and the foods stay linked to it. 60 g and 55 g stay two entries. Two equal real snacks close together would become one."
+       "description": "60 g and 60 g within 15 minutes are one entry, and the foods stay linked to it. 60 g and 55 g stay two. Two equal real snacks close together become one. If the clocks differ (#6343), nothing is merged, as today."
       },
       {
        "label": "Bolus carbs always win",
-       "description": "The rule mylife uses: carbs named on the bolus stand for all entries beside it. Also covers 60 g and 55 g, but a snack that was logged apart just after the bolus is lost."
+       "description": "The rule mylife uses, and its code can be shared: carbs named on the bolus stand for all entries beside it. Also covers 60 g and 55 g, but a snack that was logged apart just after the bolus is lost."
       },
       {
        "label": "Handle in new issue",
@@ -837,7 +841,7 @@
    "n": 7236,
    "title": "Nocturne Remote: a record deleted on the remote stays on the mirror and goes on counting",
    "why_first": "Deleted carbs and insulin go on counting on every mirror, and #5036 adds more types that would have the same fault.",
-   "today": "A mirror is a site that copies another Nocturne site (the remote). NocturneRemoteConnectorService.cs reads each list from 5 minutes before the newest copied record and adds what is new; it never compares older records and never reads what was deleted. Example: at 12:10 a 40 g lunch is copied, and at 12:30 the person deletes it on the remote. A dinner arrives at 18:00, and the mirror still shows 40 g at noon and counts it in the day's total. The live connection (NocturneRemoteConnectorBackgroundService.cs) listens for new and changed records, not for deletes.",
+   "today": "A mirror is a site that copies another Nocturne site (the remote). NocturneRemoteConnectorService.cs reads each list from 5 minutes before the newest copied record and adds what is new; it never compares older records and never reads what was deleted. Example: at 12:10 a 40 g lunch is copied, and at 12:30 the person deletes it on the remote. A dinner arrives at 18:00, and the mirror still shows 40 g at noon and counts it in the day's total. The live connection (NocturneRemoteConnectorBackgroundService.cs) listens for new and changed records, not for deletes. A token that is limited to the last 24 hours hides older records, in lists and also by id, and hidden must not be read as deleted: whatever you choose, the mirror first asks the remote for this limit and compares only what the token can read.",
    "blocks": [],
    "questions": [
     {
@@ -847,11 +851,11 @@
      "options": [
       {
        "label": "Compare recent lists (Recommended)",
-       "description": "The mirror reads the last days again and removes its copies that the remote no longer has. Works with every remote and a read-only token. A delete of a very old record is not seen until somebody syncs that range."
+       "description": "The mirror reads the last days again and removes its copies that the remote no longer has. A read-only token is enough; with one limited to 24 hours, only those hours are compared. An older delete needs a sync of that range by hand."
       },
       {
        "label": "New change list on remote",
-       "description": "The remote gets a new read that names deleted and changed records of any age. Fast and exact, but it does nothing until both sites run the new version, and it shows a read-only token which records were deleted."
+       "description": "The remote gets a new read that names deleted and changed records of any age. Fast and exact, but both sites need the new version. Today the code hides deleted records from read-only tokens on purpose; this would change that."
       },
       {
        "label": "Read the deleted list",
@@ -904,7 +908,7 @@
      "options": [
       {
        "label": "Confirm each, up to 100 (Recommended)",
-       "description": "Each missing record is asked for by its id and goes only when the remote says it is gone. The 25 readings leave the mirror. Above 100 nothing is deleted and the connector card says so. Costs up to 100 small requests."
+       "description": "Each one is asked for by its id and goes only if the remote says it is gone. The 25 readings go. Above 100, all types together, nothing goes and the connector card says so. That also stops most restores of an old backup."
       },
       {
        "label": "Same limits as Nightscout",
@@ -923,7 +927,7 @@
      "options": [
       {
        "label": "One full check of treatments (Recommended)",
-       "description": "After the upgrade each mirror compares all treatments once, in the background. The March bolus goes. Old deleted glucose readings stay, because reading all glucose again would be hundreds of pages."
+       "description": "After the upgrade each mirror compares all treatments once, in the background. The March bolus goes. If more are missing than your limit allows, the card asks a person first. Old deleted glucose readings stay."
       },
       {
        "label": "Only when a person syncs",
@@ -1499,7 +1503,7 @@
      "options": [
       {
        "label": "Always, like normal bolus (Recommended)",
-       "description": "The 45 g are stored with the bolus, also when only carbs are switched on. If the person also logged the meal as food, it counts twice, as for a normal bolus today."
+       "description": "The 45 g are stored with the bolus, also when only carbs are switched on. If the person also logged the meal as food, it counts twice, as for a normal bolus today. #7307 asks about that case."
       },
       {
        "label": "Only without a meal nearby",
@@ -1918,7 +1922,7 @@
    "n": 3355,
    "title": "Glooko sync modes stamp the same record with different ids, so a mode change duplicates it",
    "why_first": "One switch in the Glooko settings can store months of boluses a second time.",
-   "today": "Glooko has three sync modes: V3 (the default), the older V2, and the experimental granular sync (SSV2), set by two switches under Advanced. Each mode builds other ids for the same record (GlookoV4TreatmentMapper.cs, GlookoSensorGlucoseMapper.cs), and two boluses of one source are never merged. With V3, 6 months are stored. If a person then turns granular sync on, it starts at the first record of the account, so a 6.5 U bolus from last week is stored again and counts as 13 U. The settings page does not warn.",
+   "today": "Glooko has three sync modes: V3 (the default), the older V2, and the experimental granular sync (SSV2), set by two switches under Advanced. Each mode builds other ids for the same record (GlookoV4TreatmentMapper.cs, GlookoSensorGlucoseMapper.cs), and two boluses of one source are never merged. With V3, 6 months are stored. If a person then turns granular sync on, it starts at the first record of the account, so a 6.5 U bolus from last week is stored again and counts as 13 U. The settings page does not warn. The existing delete leaves the food log entries of Glooko tied to the deleted carbs, so until #7088 is built, meals that are imported again come back without their foods.",
    "blocks": [],
    "questions": [
     {
@@ -1928,7 +1932,7 @@
      "options": [
       {
        "label": "Delete and import again (Recommended)",
-       "description": "The page asks first, then deletes the Glooko records and imports them in the new mode. Reuses the existing delete with re-import. The history is incomplete until the import is done."
+       "description": "The page asks first, then deletes the Glooko records and imports them again. Build #7088 first, or the meals come back without their foods. Until the import is done, insulin and carbs on board are too low."
       },
       {
        "label": "Match old records",
@@ -1936,7 +1940,7 @@
       },
       {
        "label": "Lock mode once connected",
-       "description": "The mode can be changed only after a person deletes the Glooko data. Little code, nothing can double, but two steps for the person."
+       "description": "The mode can be changed only after a person deletes the Glooko data. Little code, nothing can double, but two steps for the person. Needs #7088 too, or the meals come back without their foods."
       },
       {
        "label": "Only show a warning",
@@ -1985,7 +1989,7 @@
      "options": [
       {
        "label": "Offer the clean-up (Recommended)",
-       "description": "If ids of two modes are stored, the Glooko page says that records can be there twice and offers the same delete and re-import. An account with only hashed ids is not found."
+       "description": "If ids of two modes are stored, the Glooko page says that records can be there twice and offers the same delete and re-import, so #7088 comes first here too. An account with only hashed ids is not found."
       },
       {
        "label": "Clean up by itself",
@@ -2026,7 +2030,7 @@
    "blocks": [],
    "questions": [
     {
-     "question": "#4007 How much to build: all these cases need a Glooko food or meal that arrives without an id. The code allows for it, but nobody has captured one, so it may never happen. Food names of more than 211 characters fail only for foods without an id or in the food list. How much should be built now?",
+     "question": "#4007 How much to build: all these cases need a Glooko food or meal that arrives without an id. The code allows for it, but nobody has captured one, so it may never happen. A food without an id also fails if its name has more than 211 characters. How much should be built now?",
      "header": "How much now",
      "multiSelect": false,
      "options": [
@@ -2383,7 +2387,7 @@
    "n": 5313,
    "title": "Connector stored refresh tokens: bind to the account, guard the secrets write, keep them out of verify",
    "why_first": "The decision that the issue names is still open, and it decides whether people have to connect again.",
-   "today": "A refresh token is a stored key that lets a connector sign in without the password. CareLink and MyFitnessPal use it before the password, and nothing says which account it belongs to (CareLinkAuthTokenProvider.cs, MyFitnessPalAuthTokenProvider.cs). Example: a parent changes only the username from \"anna\" to \"ben\" and leaves the password field as stored. Nocturne goes on reading Anna's data as long as the old token works. Twiist already stores the username beside its token (AccountBoundRefreshToken.cs). The two connector changes of 24 December, #7284 and #7090, did not change this, and #5312 (one key instead of two for the CareLink token) has to be built first and has no open question.",
+   "today": "A refresh token is a stored key that lets a connector sign in without the password. CareLink and MyFitnessPal use it before the password, and nothing says which account it belongs to (CareLinkAuthTokenProvider.cs, MyFitnessPalAuthTokenProvider.cs). Example: a person changes only the MyFitnessPal username from \"user-a\" to \"user-b\" and leaves the password field as stored. Nocturne goes on reading user-a's data as long as the old token works. Twiist already stores the username beside its token (AccountBoundRefreshToken.cs). The two connector changes of 24 December, #7284 and #7090, did not change this, and #5312 (one key instead of two for the CareLink token) has to be built first and has no open question.",
    "blocks": [],
    "questions": [
     {
@@ -2406,7 +2410,7 @@
      ]
     },
     {
-     "question": "#5313 a new username with the old password. Once a token belongs to a username, changing \"anna\" to \"ben\" makes the token unusable. The password field still holds Anna's password unless a new one was typed. Since #7090 one refused sign-in stops the connector until a person acts. What should happen when only the username changes?",
+     "question": "#5313 a new username with the old password. Once a token belongs to a username, changing \"user-a\" to \"user-b\" makes the token unusable. The password field still holds user-a's password unless a new one was typed. Since #7090 one refused sign-in stops the connector until a person acts. What should happen when only the username changes?",
      "header": "New username",
      "multiSelect": false,
      "options": [
@@ -2425,13 +2429,13 @@
      ]
     },
     {
-     "question": "#5313 the username after a CareLink browser sign-in. CareLink reports who signed in, for example \"anna01\", and the server stores that name. If the form already held another text such as an email address, the form keeps it, and the next Save writes it back. A token that belongs to \"anna01\" would then be refused. Which name should count?",
+     "question": "#5313 the username after a CareLink browser sign-in. CareLink reports who signed in, for example \"user-a1\", and the server stores that name. If the form already held another text such as an email address, the form keeps it, and the next Save writes it back. A token that belongs to \"user-a1\" would then be refused. Which name should count?",
      "header": "Login name",
      "multiSelect": false,
      "options": [
       {
        "label": "The name CareLink reports (Recommended)",
-       "description": "The form shows \"anna01\" after the sign-in, also over a typed text, with a short note. Token and settings always agree. If CareLink reports no name, the typed one is used."
+       "description": "The form shows \"user-a1\" after the sign-in, also over a typed text, with a short note. Token and settings always agree. If CareLink reports no name, the typed one is used."
       },
       {
        "label": "The name in the form",
@@ -3025,7 +3029,7 @@
      "options": [
       {
        "label": "Follow the copied rows (Recommended)",
-       "description": "Pump B appears on the mirror and pump A ends in March. Rows that a person added on the mirror are left alone. A change that a person makes to a copied row on the mirror is replaced by the next sync."
+       "description": "Pump B appears on the mirror and pump A ends in March. Rows a person added there are left alone. A change made there to a copied row is replaced by the next sync. A copied row gets an id made from the remote's, so no migration."
       },
       {
        "label": "Follow until somebody edits",
@@ -3057,17 +3061,17 @@
      ]
     },
     {
-     "question": "#5036 the foods inside a meal. A 60 g dinner can have the lines \"pasta 45 g, bread 15 g\". The mirror gets the 60 g and not the lines. The remote gives the lines only one meal at a time, but its meal list already carries the food names, so meals without lines can be left out. How should the mirror read the lines?",
+     "question": "#5036 the foods inside a meal. A 60 g dinner can have the lines \"pasta 45 g, bread 15 g\". The mirror gets the 60 g and not the lines. The remote already gives the lines in two ways: for one meal at a time, and in its meal list, which holds all meals of a period with their lines in one answer. How should the mirror read the lines?",
      "header": "Food lines",
      "multiSelect": false,
      "options": [
       {
-       "label": "One request per such meal (Recommended)",
-       "description": "Works with every remote that runs today. A first copy with 2,000 meals that have lines makes 2,000 small requests, later syncs a few a day. The food list must then also be copied past its first 500 foods."
+       "label": "Read the meal list (Recommended)",
+       "description": "Needs nothing new on the remote. Read month by month, a year is about 12 requests. Meals from a Google Health food log are not in that list. The food list must then also be copied past its first 500 foods."
       },
       {
-       "label": "New list on the remote",
-       "description": "One request brings the lines of hundreds of meals. The remote has to run the new version first; until then the mirror copies no lines. A new API read to document and keep."
+       "label": "One request per meal",
+       "description": "Also reaches meals that the meal list leaves out. A first copy with 2,000 meals makes 2,000 small requests, later syncs a few a day. The food list must also be copied past its first 500 foods."
       },
       {
        "label": "Leave the lines out",
@@ -3223,13 +3227,13 @@
    "blocks": [],
    "questions": [
     {
-     "question": "#6343 Proof for Glooko times: for some fields nobody knows if Glooko sends local time or UTC, and no captured answer exists. In granular sync, records also carry an upload time, which is real UTC. A record that is made after its own upload shows local time. How should the open fields be settled?",
+     "question": "#6343 Proof for Glooko times: for some fields nobody knows if Glooko sends local time or UTC, and no captured answer exists. Records in granular sync, and meals in the default mode, also carry an upload or change time, which is real UTC. East of UTC a local time lies after it; in New York it is always hours before it. How should the open fields be settled?",
      "header": "Proof",
      "multiSelect": false,
      "options": [
       {
        "label": "Count it in the log (Recommended)",
-       "description": "Each sync logs per field how many records fit local time and how many fit UTC. No times or health data in the log. Accounts outside UTC settle it, but somebody must read the logs."
+       "description": "Each sync logs per field which of the two fits. No times or health data in the log. Accounts outside UTC settle it, but somebody must read the logs. Pump settings in the default mode have no such time, so granular sync must show it."
       },
       {
        "label": "Decide from #969 now",
