@@ -1,0 +1,77 @@
+using FluentAssertions;
+using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
+using Xunit;
+
+namespace Nocturne.Core.Clinical.Tests.Statistics;
+
+[Trait("Category", "Unit")]
+public class BasalAnalysisTests
+{
+    private static readonly TimeZoneInfo NewYork = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+
+    /// <summary>Midnight in New York.</summary>
+    private static readonly DateTime Start = new(2026, 7, 6, 4, 0, 0, DateTimeKind.Utc);
+
+    private static TempBasal Temp(
+        double fromHours, double? toHours, double rate, double? scheduled = 1.0, TempBasalOrigin origin = TempBasalOrigin.Algorithm) => new()
+        {
+            StartTimestamp = Start.AddHours(fromHours),
+            EndTimestamp = toHours is { } to ? Start.AddHours(to) : null,
+            Rate = rate,
+            ScheduledRate = scheduled,
+            Origin = origin,
+        };
+
+    private static BasalAnalysisResponse Analyse(
+        IEnumerable<TempBasal> temps, double days = 1, BasalInjection[]? doses = null, double? nowHours = null) =>
+        new StatisticsService(TimeProvider.System).CalculateBasalAnalysis(
+            temps, PumpSuspensions.None, Start, Start.AddDays(days), Start.AddHours(nowHours ?? days * 24).ToMills(), NewYork, doses);
+
+    [Fact]
+    public void ThePercentilesOfAnHour_WeighEachRateByTheTimeItRan()
+    {
+        // Out of order: 1.0 U/h ran for 30 minutes of the hour, and 0.2, 0.4, 0.6, 1.4 and 1.8 for 6 minutes each.
+        var hour = Analyse(
+        [
+            Temp(8.0, 8.1, 1.8), Temp(8.1, 8.2, 0.4), Temp(8.2, 8.7, 1.0), Temp(8.7, 8.8, 0.2), Temp(8.8, 8.9, 1.4), Temp(8.9, 9.0, 0.6),
+        ]).HourlyPercentiles[8];
+
+        (hour.P10, hour.P25, hour.Median, hour.P75, hour.P90, hour.Count).Should().Be((0.2, 0.6, 1.0, 1.0, 1.4, 6));
+    }
+
+    [Fact]
+    public void ATempAtTheScheduledRate_IsNeitherHighNorLow()
+    {
+        var temps = Analyse([Temp(0, 1, 1.0), Temp(1, 2, 1.1), Temp(2, 3, 0.9), Temp(3, 4, 0)]).TempBasalInfo;
+
+        (temps.Total, temps.HighTemps, temps.LowTemps, temps.ZeroTemps).Should().Be((4, 1, 1, 1));
+    }
+
+    [Theory]
+    [InlineData(TempBasalOrigin.Scheduled)]
+    [InlineData(TempBasalOrigin.Inferred)]
+    [InlineData(TempBasalOrigin.ExtendedBolus)]
+    public void WhatIsNotATempAdjustment_IsNotCountedAsATemp(TempBasalOrigin origin)
+    {
+        var analysis = Analyse([Temp(0, 1, 2.0, origin: origin), Temp(1, 2, 2.0)]);
+
+        (analysis.Stats.Count, analysis.TempBasalInfo.Total, analysis.TempBasalInfo.HighTemps).Should().Be((2, 1, 1));
+    }
+
+    [Fact]
+    public void TempsPerDay_KeepsThePartOfADay()
+    {
+        Analyse([Temp(0, 1, 2.0), Temp(5, 6, 2.0), Temp(30, 31, 2.0)], days: 2).TempBasalInfo.PerDay.Should().Be(1.5);
+    }
+
+    [Fact]
+    public void ADoseStillActing_IsOneDelivery_AndRunsOnlyUpToNow()
+    {
+        // 24 U over 24 hours, 6 hours of it past.
+        var stats = Analyse([], doses: [new BasalInjection { Timestamp = Start, Units = 24 }], nowHours: 6).Stats;
+
+        (stats.Count, stats.TotalDelivered, stats.AvgRate).Should().Be((1, 6.0, 1.0));
+    }
+}
