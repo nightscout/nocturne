@@ -781,11 +781,28 @@ public class AlertDeliveryServiceRelayFallbackTests
         VerifyOwnerTold(Times.Never());
     }
 
+    /// <summary>A stored channel of a kind that is no fallback, or with no destination, must not stop the ones that are.</summary>
     [Fact]
-    public async Task An_owner_who_is_also_a_set_fallback_channel_is_told_once()
+    public async Task A_stored_fallback_that_cannot_be_used_is_left_out()
     {
         _relay.Health = TestRelayGate.PlanEnded;
-        var (instance, excursion) = await SeedAsync(fallbackChannels: $$"""[{"channelType":"in_app","destination":"{{Owner}}"}]""");
+        var (instance, excursion) = await SeedAsync(
+            fallbackChannels: """[{"channelType":"telegram_dm","destination":"123"},{"channelType":"webhook","destination":" "}]""");
+
+        await Service().DispatchAsync(instance, [Discord()], Payload(instance, excursion), CancellationToken.None);
+
+        (await DeliveriesAsync()).Where(d => d.FallbackForDeliveryId != null).Should().ContainSingle()
+            .Which.Destination.Should().Be(Owner.ToString());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_owner_who_is_also_a_set_fallback_channel_is_told_once(bool upperCase)
+    {
+        _relay.Health = TestRelayGate.PlanEnded;
+        var set = upperCase ? Owner.ToString().ToUpperInvariant() : Owner.ToString();
+        var (instance, excursion) = await SeedAsync(fallbackChannels: $$"""[{"channelType":"in_app","destination":"{{set}}"}]""");
 
         await Service().DispatchAsync(instance, [Discord()], Payload(instance, excursion), CancellationToken.None);
 

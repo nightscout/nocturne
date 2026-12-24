@@ -245,6 +245,20 @@ public class RelayHealthTests
         health.Transports["discord"].Reason.Should().Be(RelayRegistrationSummary.DiscordWithdrawnReason);
     }
 
+    /// <summary>A delivery's fallback reason tells the owner what to repair.</summary>
+    [Theory]
+    [InlineData(RelayHold.NotConnected, RelayFallbackReason.NotConnected)]
+    [InlineData(RelayHold.KeyRefused, RelayFallbackReason.KeyRefused)]
+    [InlineData(RelayHold.NoPlanToken, RelayFallbackReason.NoPlanToken)]
+    [InlineData(RelayHold.PlanEnded, RelayFallbackReason.PlanEnded)]
+    [InlineData(RelayHold.SendsFailing, RelayFallbackReason.SendsFailing)]
+    [InlineData(RelayHold.TransportFailing, RelayFallbackReason.TransportFailing)]
+    [InlineData(RelayHold.NotReachable, RelayFallbackReason.NotReachable)]
+    public void An_alert_falls_back_for_the_reason_the_relay_is_held(RelayHold hold, RelayFallbackReason reason)
+    {
+        RelayFallbackReasons.Of(hold).Should().Be(reason);
+    }
+
     [Fact]
     public void A_registration_that_cannot_be_read_holds_every_channel_that_may_use_the_relay()
     {
