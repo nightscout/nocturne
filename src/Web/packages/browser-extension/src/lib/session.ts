@@ -378,6 +378,13 @@ export async function accessToken(
         }),
         AbortSignal.timeout(REFRESH_TIMEOUT_MS)
       );
+      const refreshed = linkFrom(
+        current.server,
+        current.clientId,
+        token,
+        current.linkedAt,
+        current.refreshToken
+      );
       await writeLink(refreshed);
       return { server: refreshed.server, token: refreshed.accessToken };
     } catch (error) {
