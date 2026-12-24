@@ -617,6 +617,34 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
                 + await _repositories.BolusCalculations.DeleteFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken);
     }
 
+    /// <inheritdoc />
+    public async Task<MirroredRows?> MirrorPatientInsulinsAsync(
+        IReadOnlyList<PatientInsulin> insulins,
+        IReadOnlyCollection<Guid> copiedBefore,
+        string source,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            Purify(insulins);
+            using (PushSystemAudit())
+            {
+                var (rows, skippedDeleted) = await _patientInsulinRepository.MirrorAsync(insulins, copiedBefore, cancellationToken);
+                RecordSkippedDeleted(skippedDeleted);
+                return rows;
+            }
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            LogPublishFailure(ex, insulins, source);
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> HasPatientInsulinsAsync(CancellationToken cancellationToken = default) =>
+        (await _patientInsulinRepository.GetAllAsync(cancellationToken)).Any();
+
     // ── Patient Insulin resolution helpers ──────────────────────────────
 
     /// <summary>

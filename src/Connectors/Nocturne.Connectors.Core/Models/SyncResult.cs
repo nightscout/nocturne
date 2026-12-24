@@ -75,6 +75,13 @@ public class SyncResult
     /// legacy id. That row is left as it is.
     /// </summary>
     public int ItemsHeldByAnotherSource { get; set; }
+
+    /// <summary>
+    /// The types the run left out because the token the connector signs in with has no right to read them. The run
+    /// is good without them.
+    /// </summary>
+    public List<SyncDataType> TypesNotPermitted { get; init; } = [];
+
     public List<string> Errors { get; init; } = [];
 
     /// <summary>

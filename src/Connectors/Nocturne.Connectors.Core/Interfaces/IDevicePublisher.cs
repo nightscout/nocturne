@@ -81,6 +81,22 @@ public interface IDevicePublisher
         WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Copies every patient device of an instance this tenant mirrors
+    /// (<see cref="Nocturne.Core.Contracts.V4.Repositories.IPatientDeviceRepository.MirrorAsync"/>) and gives the
+    /// records already stored to the devices that now explain them.
+    /// </summary>
+    /// <param name="devices">The devices in priority order, each with the id it has on that instance.</param>
+    /// <param name="copiedBefore">The ids an earlier publish copied.</param>
+    /// <param name="source">The connector data source.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <returns>What the tenant holds now, or null when the store failed.</returns>
+    Task<MirroredRows?> MirrorPatientDevicesAsync(
+        IReadOnlyList<PatientDevice> devices,
+        IReadOnlyCollection<Guid> copiedBefore,
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Returns the timestamp of the most recent device-status record for the current tenant,
     /// used by connectors to resume catch-up from where they left off, or <c>null</c> if none is at
     /// or before <paramref name="notAfter"/>.

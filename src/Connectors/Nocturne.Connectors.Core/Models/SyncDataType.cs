@@ -25,5 +25,7 @@ public enum SyncDataType
     HeartRate,
     BodyWeight,
     Sleep,
-    Hydration
+    Hydration,
+    PatientInsulins,
+    PatientDevices
 }

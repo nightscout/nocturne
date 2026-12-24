@@ -35,7 +35,9 @@ namespace Nocturne.Connectors.NocturneRemote.Configurations;
         SyncDataType.Activity,
         SyncDataType.Food,
         SyncDataType.HeartRate,
-        SyncDataType.Sleep
+        SyncDataType.Sleep,
+        SyncDataType.PatientInsulins,
+        SyncDataType.PatientDevices
     ]
 )]
 public class NocturneRemoteConnectorConfiguration : BaseConnectorConfiguration

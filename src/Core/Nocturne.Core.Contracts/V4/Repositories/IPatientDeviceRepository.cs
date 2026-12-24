@@ -47,9 +47,35 @@ public interface IPatientDeviceRepository
     Task<Guid> StoredIdAsync(Guid sourceId, CancellationToken ct = default);
 
     /// <summary>
+    /// Copies <paramref name="devices"/>, the devices of an instance this tenant mirrors, by the rule of
+    /// <see cref="MirroredRows"/>, in one write.
+    /// </summary>
+    /// <param name="devices">
+    /// Every device of the other instance in its priority order, each with the id it has there. The copies keep the
+    /// order. <see cref="PatientDevice.DeviceId"/> names a row of that instance and is not read: a copy keeps the one
+    /// it was given here while its category, manufacturer, model and serial number stay the same.
+    /// </param>
+    /// <param name="copiedBefore">The ids an earlier sync copied.</param>
+    /// <param name="ct">Cancels the write.</param>
+    Task<MirroredDevices> MirrorAsync(
+        IReadOnlyList<PatientDevice> devices, IReadOnlyCollection<Guid> copiedBefore, CancellationToken ct = default);
+
+    /// <summary>
     /// Assigns <see cref="PatientDevice.Rank"/> in a single batch from an ordered id→rank list.
     /// Ids absent for this tenant are ignored; devices not listed keep their current rank.
     /// </summary>
     /// <returns>The devices whose rank changed.</returns>
     Task<IEnumerable<PatientDevice>> ReorderAsync(IReadOnlyList<(Guid Id, int Rank)> ranks, WriteOrigin origin, CancellationToken ct = default);
 }
+
+/// <summary>What <see cref="IPatientDeviceRepository.MirrorAsync"/> did.</summary>
+/// <param name="Rows">What the tenant holds now.</param>
+/// <param name="SkippedDeleted">How many were left out because the person had deleted their copy.</param>
+/// <param name="Written">Each live copy of a device sent.</param>
+public sealed record MirroredDevices(
+    MirroredRows Rows, int SkippedDeleted, IReadOnlyList<MirroredDevice> Written);
+
+/// <param name="SourceId">The id the device has on the other instance.</param>
+/// <param name="Previous">The copy before the write, or null when it is new.</param>
+/// <param name="Current">The copy as it is stored now.</param>
+public sealed record MirroredDevice(Guid SourceId, PatientDevice? Previous, PatientDevice Current);

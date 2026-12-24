@@ -1,6 +1,7 @@
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.NocturneRemote.Configurations;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
@@ -14,11 +15,12 @@ namespace Nocturne.Connectors.NocturneRemote;
 /// <remarks>
 ///     Every other id a record carries but its correlation id names a row of the remote instance,
 ///     which the local database does not hold, so each is cleared rather than written into a foreign
-///     key it would violate. A record without a patient device is attributed to a local one at
-///     ingest. A bolus loses its link to the calculation and the APS snapshot behind it, and a temp
+///     key it would violate. The patient device and the patient insulin are the exception: a tenant that
+///     mirrors the remote's (<see cref="PatientLinks"/>) refers to its own copy of them. A record without a
+///     patient device is attributed to a local one at ingest. A bolus loses its link to the calculation and the APS snapshot behind it, and a temp
 ///     basal its APS snapshot: a local snapshot carries the devicestatus id, not the remote's. The
 ///     insulin context of a bolus, basal injection or temp basal keeps the name, DIA, peak and curve
-///     it was given, and an empty patient insulin id. The publisher resolves that id for a bolus and
+///     it was given, and has an empty patient insulin id where no copy is mirrored. The publisher resolves that id for a bolus and
 ///     a basal injection, to the local patient insulin of that name or formulation, or creates one,
 ///     and a context whose curve is its formulation's catalogue default takes the curve of that
 ///     insulin when it holds one the person set. A temp basal keeps the empty id.
@@ -44,7 +46,9 @@ public static class ImportHelper
     /// <summary>
     ///     Prepares a collection of V4 records for import into the local instance.
     /// </summary>
-    public static List<T> PrepareForImport<T>(IEnumerable<T> records) where T : IV4Record
+    /// <param name="records">The records, as the remote serves them.</param>
+    /// <param name="links">The copies of the remote's patient devices and insulins the records refer to.</param>
+    public static List<T> PrepareForImport<T>(IEnumerable<T> records, PatientLinks links) where T : IV4Record
     {
         var list = records.ToList();
         foreach (var record in list)
@@ -63,10 +67,15 @@ public static class ImportHelper
             record.Id = Guid.Empty;
 
             if (record is IPatientDeviceLinked linked)
-                linked.PatientDeviceId = null;
+                linked.PatientDeviceId = linked.PatientDeviceId is { } device ? links.Devices.HeldCopyOf(device) : null;
 
             if (record is IInsulinContextHolder { InsulinContext: { } insulin } holder)
-                holder.InsulinContext = insulin with { PatientInsulinId = Guid.Empty };
+                holder.InsulinContext = insulin with
+                {
+                    PatientInsulinId = insulin.PatientInsulinId == Guid.Empty
+                        ? Guid.Empty
+                        : links.Insulins.CopyOf(insulin.PatientInsulinId) ?? Guid.Empty,
+                };
 
             switch (record)
             {

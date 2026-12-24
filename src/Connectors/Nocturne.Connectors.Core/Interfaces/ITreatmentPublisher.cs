@@ -299,4 +299,23 @@ public interface ITreatmentPublisher
         string source,
         IReadOnlySet<string> legacyIds,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Copies every patient insulin of an instance this tenant mirrors
+    /// (<see cref="Nocturne.Core.Contracts.V4.Repositories.IPatientInsulinRepository.MirrorAsync"/>). A publish of
+    /// boluses or basal injections adds the insulins it names, so this comes before them.
+    /// </summary>
+    /// <param name="insulins">The insulins, each with the id it has on that instance.</param>
+    /// <param name="copiedBefore">The ids an earlier publish copied.</param>
+    /// <param name="source">The connector data source.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <returns>What the tenant holds now, or null when the store failed.</returns>
+    Task<MirroredRows?> MirrorPatientInsulinsAsync(
+        IReadOnlyList<PatientInsulin> insulins,
+        IReadOnlyCollection<Guid> copiedBefore,
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Whether the tenant has any patient insulin.</summary>
+    Task<bool> HasPatientInsulinsAsync(CancellationToken cancellationToken = default);
 }

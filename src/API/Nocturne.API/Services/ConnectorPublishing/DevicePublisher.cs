@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -31,17 +32,20 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
     private readonly IDeviceStatusService _deviceStatuses;
     private readonly IDeviceEventRepository _deviceEventRepository;
     private readonly IPatientDeviceStamper _patientDeviceStamper;
+    private readonly IPatientDeviceHistory _patientDeviceHistory;
     private readonly IApsSnapshotRepository _apsSnapshotRepository;
     private readonly IPatientDeviceRepository _patientDeviceRepository;
     private readonly IPumpSnapshotRepository _pumpSnapshotRepository;
     private readonly IUploaderSnapshotRepository _uploaderSnapshotRepository;
     private readonly ITreatmentService _treatments;
     private readonly IDecomposedDeviceStatusKeys _statusKeys;
+    private readonly TimeProvider _time;
 
     public DevicePublisher(
         IDeviceStatusService deviceStatuses,
         IDeviceEventRepository deviceEventRepository,
         IPatientDeviceStamper patientDeviceStamper,
+        IPatientDeviceHistory patientDeviceHistory,
         IAuditContext auditContext,
         IApsSnapshotRepository apsSnapshotRepository,
         IPatientDeviceRepository patientDeviceRepository,
@@ -49,6 +53,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         IUploaderSnapshotRepository uploaderSnapshotRepository,
         ITreatmentService treatments,
         IDecomposedDeviceStatusKeys statusKeys,
+        TimeProvider time,
         PublishSkipTally skips,
         ITenantAccessor tenantAccessor,
         IDocumentProcessingService processing,
@@ -58,11 +63,13 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         _deviceStatuses = deviceStatuses ?? throw new ArgumentNullException(nameof(deviceStatuses));
         _deviceEventRepository = deviceEventRepository ?? throw new ArgumentNullException(nameof(deviceEventRepository));
         _patientDeviceStamper = patientDeviceStamper ?? throw new ArgumentNullException(nameof(patientDeviceStamper));
+        _patientDeviceHistory = patientDeviceHistory ?? throw new ArgumentNullException(nameof(patientDeviceHistory));
         _apsSnapshotRepository = apsSnapshotRepository ?? throw new ArgumentNullException(nameof(apsSnapshotRepository));
         _patientDeviceRepository = patientDeviceRepository ?? throw new ArgumentNullException(nameof(patientDeviceRepository));
         _pumpSnapshotRepository = pumpSnapshotRepository ?? throw new ArgumentNullException(nameof(pumpSnapshotRepository));
         _uploaderSnapshotRepository = uploaderSnapshotRepository ?? throw new ArgumentNullException(nameof(uploaderSnapshotRepository));
         _treatments = treatments ?? throw new ArgumentNullException(nameof(treatments));
+        _time = time ?? throw new ArgumentNullException(nameof(time));
         _statusKeys = statusKeys ?? throw new ArgumentNullException(nameof(statusKeys));
     }
 
@@ -135,6 +142,54 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         CreatedAt = stored.CreatedAt,
         ModifiedAt = sent.ModifiedAt,
     };
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A device not in <paramref name="copiedBefore"/> counts as new although its copy is stored: the publish that
+    /// stored it did not finish, so the records it explains may still wait for it.
+    /// </remarks>
+    public async Task<MirroredRows?> MirrorPatientDevicesAsync(
+        IReadOnlyList<PatientDevice> devices,
+        IReadOnlyCollection<Guid> copiedBefore,
+        string source,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            Purify(devices);
+            using (PushSystemAudit())
+            {
+                var mirrored = await _patientDeviceRepository.MirrorAsync(devices, copiedBefore, cancellationToken);
+                RecordSkippedDeleted(mirrored.SkippedDeleted);
+                foreach (var copy in mirrored.Written.Select(written => written.Current).Where(copy => copy.DeviceId is null))
+                {
+                    if (await _patientDeviceHistory.ResolveDeviceIdAsync(copy, LastUsed(copy), cancellationToken) is not { } deviceId)
+                        continue;
+                    copy.DeviceId = deviceId;
+                    await _patientDeviceRepository.UpdateAsync(copy.Id, copy, WriteOrigin.Backfill, cancellationToken);
+                }
+
+                // Once all are stored: a record that two of them could have sent is given to neither.
+                foreach (var (sourceId, previous, copy) in mirrored.Written)
+                    await _patientDeviceHistory.ExplainAsync(
+                        copiedBefore.Contains(sourceId) ? previous : null, copy, cancellationToken);
+                return mirrored.Rows;
+            }
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            LogPublishFailure(ex, devices, source);
+            return null;
+        }
+    }
+
+    /// <summary>The end of a device no longer used, or now, so a device that ended long ago is not one seen today.</summary>
+    private DateTimeOffset LastUsed(PatientDevice device)
+    {
+        var now = _time.GetUtcNow();
+        var end = device.EndDate is { } date ? new DateTimeOffset(date, TimeOnly.MinValue, TimeSpan.Zero) : now;
+        return end < now ? end : now;
+    }
 
     /// <remarks>
     /// Each snapshot carries the fingerprint of the status it came from (<see cref="UpstreamFingerprintScope"/>),

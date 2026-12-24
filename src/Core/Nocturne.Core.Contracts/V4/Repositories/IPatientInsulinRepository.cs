@@ -31,4 +31,16 @@ public interface IPatientInsulinRepository
 
     /// <summary>Designates an insulin as the primary for its category (basal or bolus), clearing the previous primary.</summary>
     Task SetPrimaryAsync(Guid insulinId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Copies <paramref name="insulins"/>, the insulins of an instance this tenant mirrors, by the rule of
+    /// <see cref="MirroredRows"/>, in one write. A copy is not primary while a current insulin the person added here is
+    /// primary for its role, and the copy of an insulin that is gone there gives the place to the one that has it now.
+    /// </summary>
+    /// <param name="insulins">Every insulin of the other instance, each with the id it has there.</param>
+    /// <param name="copiedBefore">The ids an earlier sync copied.</param>
+    /// <param name="ct">Cancels the write.</param>
+    /// <returns>What the tenant holds now, and how many were left out because the person had deleted their copy.</returns>
+    Task<(MirroredRows Rows, int SkippedDeleted)> MirrorAsync(
+        IReadOnlyList<PatientInsulin> insulins, IReadOnlyCollection<Guid> copiedBefore, CancellationToken ct = default);
 }
