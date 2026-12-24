@@ -1,12 +1,23 @@
 using System.Reflection;
+using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V3;
+using Nocturne.API.Hubs;
+using Nocturne.API.Services.Health;
+using Nocturne.API.Services.V4;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.Sleep;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using V1 = Nocturne.API.Controllers.V1;
 
@@ -20,6 +31,9 @@ public class KnownClientWriteScopesTests
 {
     private const string Aaps = "info.nightscout.androidaps";
     private const string Loop = "org.loopkit.loop";
+    private const string Trio = "org.nightscout.trio";
+    private const string XDrip = "com.eveningoutpost.dexdrip";
+    private const string HomeAssistant = "io.home-assistant.nocturne";
 
     public static TheoryData<string, Type, string> Writes() => new()
     {
@@ -39,6 +53,16 @@ public class KnownClientWriteScopesTests
         { Loop, typeof(V1.DeviceStatusController), nameof(V1.DeviceStatusController.CreateDeviceStatus) },
         { Loop, typeof(V1.ProfileController), nameof(V1.ProfileController.CreateProfiles) },
         { Loop, typeof(V1.ProfileController), nameof(V1.ProfileController.UpdateProfile) },
+        { Trio, typeof(V1.EntriesController), nameof(V1.EntriesController.CreateEntries) },
+        { Trio, typeof(V1.TreatmentsController), nameof(V1.TreatmentsController.CreateTreatments) },
+        { Trio, typeof(V1.DeviceStatusController), nameof(V1.DeviceStatusController.CreateDeviceStatus) },
+        { Trio, typeof(V1.ProfileController), nameof(V1.ProfileController.CreateProfiles) },
+        { XDrip, typeof(V1.EntriesController), nameof(V1.EntriesController.CreateEntries) },
+        { XDrip, typeof(V1.TreatmentsController), nameof(V1.TreatmentsController.CreateTreatments) },
+        { XDrip, typeof(V1.TreatmentsController), nameof(V1.TreatmentsController.SaveTreatments) },
+        { XDrip, typeof(V1.TreatmentsController), nameof(V1.TreatmentsController.DeleteTreatment) },
+        { XDrip, typeof(V1.DeviceStatusController), nameof(V1.DeviceStatusController.CreateDeviceStatus) },
+        { XDrip, typeof(V1.ActivityController), nameof(V1.ActivityController.CreateActivities) },
     };
 
     [Theory]
@@ -61,9 +85,38 @@ public class KnownClientWriteScopesTests
             .Should().BeOfType<ScopeForbiddenResult>();
     }
 
+    /// <summary>The three activity shapes xDrip+ posts, each of which has a write scope of its own.</summary>
+    [Theory]
+    [InlineData("""{"type":"hr-bpm","bpm":60}""", Scope.HeartRateReadWrite)]
+    [InlineData("""{"type":"steps-total","steps":1200}""", Scope.StepCountReadWrite)]
+    [InlineData("""{"type":"motion-class","class":"walking"}""", Scope.TreatmentsReadWrite)]
+    public void XDrip_can_write_each_activity_it_posts(string json, string scope)
+    {
+        var activity = JsonSerializer.Deserialize<Activity>(json)!;
+        var decomposer = new ActivityDecomposer(
+            Mock.Of<IActivityRecordRepository>(), Mock.Of<IStateSpanRepository>(), Mock.Of<ISleepService>(),
+            Mock.Of<IDecomposedActivityKeys>(), TimeProvider.System, NullLogger<ActivityDecomposer>.Instance);
+
+        decomposer.RequiredWriteScope(activity).Should().Be(scope);
+        ActivityWriteScopeGuard.FindMissingScope([activity], decomposer, Granted(XDrip)).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(nameof(HomeAssistantHub.Subscribe))]
+    [InlineData(nameof(HomeAssistantHub.Acknowledge))]
+    public void Home_Assistant_can_call_each_method_of_its_hub(string method)
+    {
+        var accepted = typeof(HomeAssistantHub).GetMethod(method)!.GetCustomAttribute<HubScopeAttribute>()!.Scopes;
+
+        accepted.Should().Contain(scope => Scope.Satisfies(Granted(HomeAssistant), scope));
+    }
+
+    private static IReadOnlySet<string> Granted(string softwareId) =>
+        Scope.Normalize(KnownOAuthClients.MatchBySoftwareId(softwareId)!.TypicalScopes);
+
     private static IActionResult? Decide(string softwareId, Type controller, string action)
     {
-        var granted = Scope.Normalize(KnownOAuthClients.MatchBySoftwareId(softwareId)!.TypicalScopes);
+        var granted = Granted(softwareId);
         var httpContext = new DefaultHttpContext();
         httpContext.Items["AuthContext"] = new AuthContext { IsAuthenticated = true };
         httpContext.Items["GrantedScopes"] = granted;

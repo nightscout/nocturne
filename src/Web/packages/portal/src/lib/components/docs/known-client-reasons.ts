@@ -11,9 +11,9 @@ export const KNOWN_CLIENT_REASONS: Readonly<Record<string, Readonly<Record<strin
     'therapy.read': 'Uploads the Loop settings as a profile.',
   },
   'org.nightscout.trio': {
-    'glucose.read': 'Uploads and deletes glucose readings on `/api/v1/entries`.',
-    'treatments.read': 'Uploads and deletes treatments, such as carbs and overrides, on `/api/v1/treatments`.',
-    'devices.read': 'Uploads the loop status on `/api/v1/devicestatus`.',
+    'glucose.read': 'Uploads glucose readings to `/api/v1/entries`.',
+    'treatments.read': 'Uploads treatments, such as insulin, carbs and overrides, to `/api/v1/treatments`.',
+    'devices.read': 'Uploads the loop status to `/api/v1/devicestatus`.',
     'therapy.read': 'Uploads the Trio settings as a profile.',
   },
   'info.nightscout.androidaps': {

@@ -33,8 +33,8 @@ internal sealed class AlarmTestTenant
     {
         Contexts = TestDbContextFactory.ForInMemoryDatabase(_dbName, Tenant);
         Broadcast
-            .Setup(b => b.BroadcastEngineAlarmAsync(It.IsAny<string>(), It.IsAny<NotificationBase>()))
-            .Callback((string eventName, NotificationBase notify) => Sent.Add(new EngineAlarm(eventName, notify)))
+            .Setup(b => b.BroadcastEngineAlarmAsync(It.IsAny<HubEvent>(), It.IsAny<NotificationBase>()))
+            .Callback((HubEvent hubEvent, NotificationBase notify) => Sent.Add(new EngineAlarm(hubEvent, notify)))
             .Returns(Task.CompletedTask);
         Canonical.Setup(c => c.GetLatestAsync(It.IsAny<CancellationToken>())).ReturnsAsync((SensorGlucose?)null);
         Units(null);
@@ -48,7 +48,7 @@ internal sealed class AlarmTestTenant
     public Mock<ITenantService> SetupDefaults { get; } = new();
     public List<EngineAlarm> Sent { get; } = [];
 
-    public IEnumerable<EngineAlarm> Clears => Sent.Where(a => a.EventName == EngineAlarmEvents.ClearAlarm);
+    public IEnumerable<EngineAlarm> Clears => Sent.Where(a => a.Event == HubEvent.EngineClearAlarm);
 
     public ITenantAccessor Accessor => SettableTenantAccessor.Resolved(Tenant);
 

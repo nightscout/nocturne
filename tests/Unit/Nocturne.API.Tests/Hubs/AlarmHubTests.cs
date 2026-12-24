@@ -27,7 +27,7 @@ public class AlarmHubTests
     private static readonly Guid Tenant = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
     private const string InstanceKeyHash = "instance-key-hash";
 
-    private static readonly EngineAlarm Sounding = new(EngineAlarmEvents.UrgentAlarm, new NotificationBase
+    private static readonly EngineAlarm Sounding = new(HubEvent.EngineUrgentAlarm, new NotificationBase
     {
         Level = 2,
         Title = "Urgent low",
@@ -113,7 +113,7 @@ public class AlarmHubTests
         var result = await Hub().Subscribe(new AlarmSubscribeRequest { Secret = InstanceKeyHash });
 
         Succeeded(result).Should().BeTrue();
-        _calls.Should().Equal($"join {AlarmRoom}", $"join {AnnouncementRoom}", $"send {EngineAlarmEvents.UrgentAlarm}");
+        _calls.Should().Equal($"join {AlarmRoom}", $"join {AnnouncementRoom}", $"send {HubEvent.EngineUrgentAlarm}");
         _sentToCaller.Single().Args.Should().Equal(Sounding.Notify);
     }
 

@@ -59,6 +59,14 @@ Set these rows:
 
 Leave all other rows at **No access**.
 
+<Callout type="warning" title="Nocturne keeps a record that you delete or edit in Trio">
+
+  When you delete a record in Trio, Trio asks Nocturne to delete it too. Nocturne refuses this request from a key with these permissions.
+  The record stays in Nocturne. When you edit carbs in Trio, Nocturne shows the old carbs and the new carbs.
+  Delete the old record in Nocturne also.
+
+</Callout>
+
 ## AAPS
 
 This section is for AAPS with the **NSClientV3** plugin. That plugin uses the v3 API.
