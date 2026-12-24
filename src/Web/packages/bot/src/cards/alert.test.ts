@@ -158,11 +158,17 @@ describe("AlertCard for a rule that cannot run", () => {
       "No level 0 channel of this rule sends, so the first alert goes to the next level that has a channel that sends.",
     ]);
     const open = (category: StateSpanCategory, ruleCannotAlert: boolean) =>
-      cardTexts(AlertCard({ payload: { ...notice, kind: "open_state", openState: { category, ruleCannotAlert } } }));
+      cardTexts(
+        AlertCard({
+          payload: { ...notice, kind: "open_state", openState: { category, ruleCannotAlert } },
+        })
+      );
     expect(open(StateSpanCategory.Exercise, false)).toEqual([CARD_TEXT.openExercise]);
     expect(open(StateSpanCategory.Exercise, true)).toEqual([CARD_TEXT.openExerciseSilent]);
     expect(open(StateSpanCategory.PumpConnectivity, false)).toEqual([CARD_TEXT.openPumpConnection]);
-    expect(open(StateSpanCategory.PumpConnectivity, true)).toEqual([CARD_TEXT.openPumpConnectionSilent]);
+    expect(open(StateSpanCategory.PumpConnectivity, true)).toEqual([
+      CARD_TEXT.openPumpConnectionSilent,
+    ]);
     expect(text("forecast_off")).toEqual([CARD_TEXT.forecastOff]);
   });
 

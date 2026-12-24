@@ -32,9 +32,12 @@ const RULE_INSTRUCTIONS = {
   repeatUnevaluable: CHECK_SETTINGS,
   noLevelZeroChannel: "Open the rule and check its channels.",
   openExercise: "Open the rule to set the end. You must have the treatments.readwrite permission.",
-  openExerciseSilent: "Open the rule to set the end. You must have the treatments.readwrite permission.",
-  openPumpConnection: "Open the rule to set the end. You must have the devices.readwrite permission.",
-  openPumpConnectionSilent: "Open the rule to set the end. You must have the devices.readwrite permission.",
+  openExerciseSilent:
+    "Open the rule to set the end. You must have the treatments.readwrite permission.",
+  openPumpConnection:
+    "Open the rule to set the end. You must have the devices.readwrite permission.",
+  openPumpConnectionSilent:
+    "Open the rule to set the end. You must have the devices.readwrite permission.",
   forecastOff: "Open the rule to see which setting.",
 } satisfies Partial<Record<keyof typeof CARD_TEXT, string>>;
 
