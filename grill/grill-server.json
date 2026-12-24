@@ -312,6 +312,361 @@
    ]
   },
   {
+   "n": 1660,
+   "title": "Dedup: split stored groups that hide a second real dose of the same source",
+   "why_first": "Hidden doses make old insulin and carb totals too low, and a wrong rule would show doses twice instead.",
+   "today": "Two records of one source are now kept apart when they are linked (src/Infrastructure/Nocturne.Infrastructure.Data/Services/Deduplication/DuplicateMatching.cs:194-202), but groups made before #1662 (September 2026) stay as they are. Example: two pen doses of 0.5 U, 20 seconds apart, both real. The old rule linked them, reads show one, and the day's total is 0.5 U too low. No job splits such a group. A row with no source counts as one source called unknown (same file, line 191). Old groups of that kind can hold a real second dose, but also one dose sent by two apps, one dose sent again, or an upload and its copy from a Nightscout import, which had no source of its own until December 2026 (#5118). The job would send nothing to Nightscout, and only old totals change, not insulin on board now. The number of affected groups is not known.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#1660, stored duplicate groups that hide a real dose: two pen doses of 0.5 U, 20 seconds apart, were linked before September 2026, so reports show 0.5 U instead of 1 U. A job can split such groups. But some connectors, such as Glooko, stored one event under two ids (#3355, #6728), and splitting those would show one dose twice. A count per source comes first. Which groups should the job split after that count?",
+     "header": "Sources",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Uploads first, connectors later (Recommended)",
+       "description": "First direct uploads and Nightscout imports. Each connector follows only after a sample of its groups was checked. Some hidden connector doses stay hidden longer, and it takes more than one job."
+      },
+      {
+       "label": "Uploads and imports only",
+       "description": "Connector groups are never split. No risk of doubled connector doses, and one job is enough. Real second doses from a pump connector stay hidden in old reports for good."
+      },
+      {
+       "label": "All, except known doublers",
+       "description": "One job splits every source except Glooko and Tidepool carbs. Most hidden doses come back at once. A connector that also stored events twice, and that nobody knows of, would show too much insulin."
+      }
+     ]
+    },
+    {
+     "question": "#1660, two equal rows at the same moment: before September 2026, an app that sent a 4 U bolus again without an id and with a changed note stored it a second time, at the same time. A Nightscout import could also store a copy of a bolus that was already uploaded. Neither row has a source, so the pair looks like two doses of one source. It is linked and shows 4 U, which is right. Two real equal doses can share a moment only if the app rounds the time. What should the job do with rows less than a second apart?",
+     "header": "Same moment",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Leave them as one (Recommended)",
+       "description": "Only rows a second or more apart are split, like the two pen doses. Copies stay hidden, so old insulin totals do not double. Two real equal doses stored at one moment stay hidden, as today."
+      },
+      {
+       "label": "Split if own ids",
+       "description": "A pair is split only if both rows carry a different id given by the app. It finds more real doses. An app that gives a new id when it sends a dose again would show it twice."
+      },
+      {
+       "label": "Split them too",
+       "description": "Every pair becomes two doses. No real dose stays hidden. Copies from repeated uploads and imports would show too much insulin and carbs on old days, in the worst case double."
+      }
+     ]
+    },
+    {
+     "question": "#1660, two apps behind one source: many direct uploads name no source, and a Nightscout import names at most the whole site. So the same 4 U bolus sent by two apps, a few seconds apart, looks like two doses of one source. For new data Nocturne shows both, as Nightscout does. In old groups they are one dose. The rows often still name the app or device, but not always. Which pairs should the job split?",
+     "header": "Two apps",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Only the same app (Recommended)",
+       "description": "A pair is split only if both rows name the same app or device. No dose that two apps sent is counted twice. Real second doses stay hidden where a row names no app, and the log counts them."
+      },
+      {
+       "label": "All but different apps",
+       "description": "Pairs that name no app are split too. More real doses come back. If two apps that name nothing sent the same dose, it would then count twice, so old insulin would read too high."
+      },
+      {
+       "label": "Split every pair",
+       "description": "Old data then follows the same rule as new data and Nightscout. People who let two apps upload the same doses would see old daily totals go up, in the worst case to double."
+      }
+     ]
+    },
+    {
+     "question": "#1660, where the job runs: the count can be made on production, but nobody makes one on a self-hosted instance. The job can run by itself once per person on every instance, as the last repair of duplicate groups did. Example: after an update, a day in August goes from 21.5 U to 22 U, with no action by anybody and no message. How should the repair reach people?",
+     "header": "Where to run",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Everywhere, by itself (Recommended)",
+       "description": "Every instance is repaired after the update, with the rule checked on production. Old totals change without a message in the app. The number of split groups goes to the server log."
+      },
+      {
+       "label": "On a button",
+       "description": "The Deduplication window, which exists today, gets a second action that first shows how many groups it would split. People stay in control, but most will never press it."
+      },
+      {
+       "label": "Production only",
+       "description": "Only production, where the count was made, is changed. No surprise elsewhere, but self-hosted instances keep their hidden doses."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 5309,
+   "title": "data repair: soft-delete carbs doubled by history-clamped re-sends (24 groups, 134 instants, 6 tenants)",
+   "why_first": "The repair deletes records, so what counts as proof has to be settled before the second count.",
+   "today": "An app whose access is limited to the last 24 hours could not see an older meal. When it sent that meal again, Nocturne could store it a second time. There are two kinds. If the app sent the meal's id and the carbs were stored under an id of their own, the bolus was updated and only the carbs were added again: 90 g with one bolus of 6 U. If it sent no id and, for example, a changed note, bolus and carbs were both added again: 90 g and 12 U. #5304 stopped the first kind, and the second only for meals with a pre-bolus time (src/API/Nocturne.API/Services/Treatments/TreatmentService.cs:178-199). The rest is open in #5305, which has to be fixed before the repair. The count of 2026-12-09 on production found at most 24 groups and 134 moments, in 6 of 177 tenants. Every row keeps when it was stored and, since November 2026, which credential wrote it (src/Infrastructure/Nocturne.Infrastructure.Data/Entities/V4/V4TimeSeriesEntityBase.cs:79 and 100).",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#5309, proof that a meal was doubled: an app limited to the last 24 hours sent Monday's 45 g meal again on Thursday, and Monday now reads 90 g. The row does not say that the app was limited then. It does say when it was stored, so a copy made by this fault always came more than 24 hours after its meal, in a later upload than the first row. Rows since November 2026 also name the credential that wrote them. The change log can be gone after 90 days. What is enough to delete the second row?",
+     "header": "Proof",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Late, equal, writer fits (Recommended)",
+       "description": "Same time and amount, a later upload over 24 hours after the meal, no import or connector row, and the credential, if known, is limited today. Few wrong deletes. Copies with a changed amount stay and are counted."
+      },
+      {
+       "label": "Late and equal",
+       "description": "The credential is not looked at. It also finds copies whose app was limited then but is not now. A second entry of the same time and amount, made late on purpose, could be deleted."
+      },
+      {
+       "label": "Known limited writer only",
+       "description": "As the first, but a row without a credential is never deleted. The strictest proof, and no guess about the writer. Doubles from before the middle of November 2026 stay in the totals for good."
+      }
+     ]
+    },
+    {
+     "question": "#5309, whole meals stored twice: when an app sent no id and a changed note, the code added both the carbs and the bolus again, so 45 g with 6 U became 90 g and 12 U. The issue plans to delete only the carbs, which leaves 45 g and 12 U. Up to 134 moments can be this kind. The count did not compare insulin or check that there are two boluses, and some pairs may already show once. In the 24 other groups the bolus was not doubled, so it is never touched. What should happen to the second bolus of a proven copy?",
+     "header": "Whole meals",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Delete it with the carbs (Recommended)",
+       "description": "Only if the copy has its own bolus, same time, units and insulin, stored in the same late upload as its carbs. Carbs and insulin totals are right again. If the proof is wrong, a real dose is gone from old totals."
+      },
+      {
+       "label": "Delete only the carbs",
+       "description": "As the issue says today. No real dose can be lost. But the day keeps 12 U for 45 g, so old insulin totals stay too high and the carb ratio in reports is wrong."
+      },
+      {
+       "label": "Leave whole meals alone",
+       "description": "Only the 24 other groups are repaired, and whole meals are counted. No meal entered on purpose can be lost. Up to 134 moments keep double carbs and maybe double insulin."
+      }
+     ]
+    },
+    {
+     "question": "#5309, doubles the count did not look for: it reads only carbs that share a group with a bolus. The same fault also stored a 3 U correction without carbs twice, if the app sent it again with a changed note and no id. And a meal with a pre-bolus time keeps insulin and carbs in two groups, so the count passes over it (read in the code and the issue; nobody counted these). Both make old insulin totals too high. What should the second count and the repair cover?",
+     "header": "Other doses",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Count all, repair meals (Recommended)",
+       "description": "The second count covers both. Meals with a pre-bolus time are repaired like other meals. For insulin alone you get the number first, since a lone bolus has less to compare. Those totals stay too high until then."
+      },
+      {
+       "label": "Repair all, same rule",
+       "description": "A lone bolus is deleted too if time, units, insulin and proof all fit. All old totals are right after one job. With no carbs to compare, a wrong match would remove a real dose."
+      },
+      {
+       "label": "Only what was counted",
+       "description": "The repair stays at the 24 groups and 134 moments. Least work. Nobody learns how many corrections and pre-bolus meals are doubled, and their insulin stays in old totals."
+      }
+     ]
+    },
+    {
+     "question": "#5309, deleted copies that can come back: a delete by a repair job is not sent to Nightscout. Nocturne may have sent the extra copy there earlier, so Nightscout would keep both. The code also lets a later sync store again what a job deleted, but not what a person deleted. Example: the second 45 g is removed, then a full sync from Nightscout can bring it back (read in the code, not tried). How should the repair mark its deletes?",
+     "header": "Come back",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Hold like a person's (Recommended)",
+       "description": "A later sync cannot store the copy again. Nightscout still shows both meals there. If a delete was wrong, someone has to restore the record, since sending it again does not bring it back."
+      },
+      {
+       "label": "Plain job delete",
+       "description": "As other repair jobs do. A wrong delete heals when the app sends the record again. The doubled meal can also return after a full sync, and nobody would notice."
+      },
+      {
+       "label": "Also delete in Nightscout",
+       "description": "Both sides show the meal once. It breaks the rule in the code that only a person's delete goes to Nightscout, and a wrong delete would then be lost on both sides."
+      }
+     ]
+    },
+    {
+     "question": "#5309, instances nobody counts: the numbers, 24 groups and 134 moments in 6 of 177 tenants, are from production. Access limited to 24 hours exists on self-hosted instances too, so the same doubles can be there. Nobody will look at their rows before a job deletes any. Where should the repair run?",
+     "header": "Where to run",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Everywhere, same strict rule (Recommended)",
+       "description": "The rule is checked by hand on the production cases, then the job runs once on every instance. Self-hosted people get right totals too. A mistake in the rule would also reach them."
+      },
+      {
+       "label": "Production only",
+       "description": "Only cases that somebody has looked at are changed. Self-hosted instances keep doubled meals, and a note in the release can tell people how to delete them."
+      },
+      {
+       "label": "Everywhere, report only elsewhere",
+       "description": "Production is repaired. Other instances only write in their log how many meals look doubled. No risk for them, but few people read that log."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 6521,
+   "title": "fix(pump-mode): stored suspensions that closed days late keep their wrong end",
+   "why_first": "The count is the first step, and its result decides whether any code is written, here and in #5330.",
+   "today": "A pump suspension that has an end keeps that end in every report. Only an open one is limited to 24 hours or to the first delivery (src/Core/Nocturne.Core.Models/PumpSuspensions.cs:69-89 and 101-115). Example: suspended Monday 10:00, statuses say delivering from 10:30, but the span was closed on Thursday 08:30. Where the pump sent no temp basals, 70 hours at 0.8 U per hour, so 56 U, are missing from the daily totals of those days (src/Core/Nocturne.Core.Clinical/Statistics/StatisticsService.cs:2675). New uploads have been correct since #6526. These spans are never sent to Nightscout, so a repair changes only what Nocturne itself shows.",
+   "blocks": [
+    5330
+   ],
+   "questions": [
+    {
+     "question": "#6521, pump suspensions stored with an end that is days too late: the pump was suspended Monday 10:00 and delivered again from 10:30, but the stored end is Thursday 08:30. Reports then miss about 70 hours of basal, so insulin reads too low. Insulin on board now is wrong only if such an end lies in the last hours. The read-only production count has not run yet, and it is an estimate: it counts some correct rows and misses some wrong ones. Nobody runs it on self-hosted instances. What should each result lead to?",
+     "header": "Count result",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Few by hand, many job (Recommended)",
+       "description": "Zero closes the issue. Up to 10 confirmed rows are corrected by hand on production. More than 10 leads to a job that runs on every instance. With 10 or fewer, self-hosted instances keep their wrong old days."
+      },
+      {
+       "label": "Any real case: job",
+       "description": "Zero closes the issue. One confirmed row is enough for a job that runs once on every instance, also self-hosted. It costs a medium piece of work, maybe for a handful of rows."
+      },
+      {
+       "label": "Job whatever the count",
+       "description": "The job is built even if production has no case, because self-hosted instances cannot be counted. It costs the most work, and it may find nothing anywhere."
+      },
+      {
+       "label": "Record and close",
+       "description": "The count is written in the issue and nothing is repaired. Old reports keep too little basal on those days. It costs no more work."
+      }
+     ]
+    },
+    {
+     "question": "#6521, one count or two: this issue looks for suspensions that are too long, which make past insulin read too low. #5330 looks for suspensions that are missing or too short, which make it read too high. Example: a suspension from 0 to 60 minutes was cut at 40, and a second one from 50 to 60 was lost. Both need a read-only count over the same two kinds of stored data. Only the query of #6521 is written. Should they run together?",
+     "header": "Count scope",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Both in one run (Recommended)",
+       "description": "One production session gives both numbers, and you decide on both issues with the full picture. The run waits until the three queries of #5330 are written."
+      },
+      {
+       "label": "Run #6521 now",
+       "description": "You have the first number at once, for the error that hides insulin. #5330 needs its own production run later."
+      },
+      {
+       "label": "Only #6521, close #5330",
+       "description": "Nobody counts the missing suspensions. Some old days keep a little too much basal, which the code comments call the safer direction."
+      }
+     ]
+    },
+    {
+     "question": "#6521, rows where nobody can prove who set the end: the span does not say if a person or a record set its end. Only the change log shows an edit by a person, and by default it is deleted after 90 days. Example: a span from August ends exactly at a stored resume, but its log is gone. The issue says to skip such a row. On an instance that updates late, that can be most rows. What should a repair do with them?",
+     "header": "No proof",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Skip and count them (Recommended)",
+       "description": "No end that a person set can be lost. Those old days stay wrong, and the job log says how many were left. Each month of waiting adds rows of this kind."
+      },
+      {
+       "label": "Repair on exact match",
+       "description": "If the end is exactly the time of a stored resume, it is taken as not set by a person. More old days become right. An end that a person set to that same time would be lost."
+      },
+      {
+       "label": "Skip and list them",
+       "description": "As skipping, but the instance also gets a list of the spans, so the person can correct them in the app. It needs a new screen or export, for old data that few people will open."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 5330,
+   "title": "Pump-mode folds: spans stored before #6393 keep a wrong split; count them, then repair or not",
+   "why_first": "It shares the production run of #6521, and its own result decides whether there is work at all.",
+   "today": "#6393 corrected how suspends and resumes that arrive late become suspension spans, but only for new data. Example in minutes: Suspend 0, Resume 60 and Suspend 50 were stored, then a late Resume 40 arrived. The old code kept only 0 to 40. Right is 0 to 40 and 50 to 60. The 10 lost minutes read as scheduled basal, about 0.13 U at 0.8 U per hour, so past totals are a little high. The rebuild tool gives each span a new id and can lose an end that a person set later than the statuses give (src/API/Nocturne.API/Services/V4/PumpModeSpanRefold.cs:18 and 34-46).",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#5330, pump suspensions that old code cut too short or lost: suspended at 0, resumed at 40, suspended again from 50 to 60, but only 0 to 40 is stored. The 10 lost minutes count as scheduled basal, about 0.13 U at 0.8 U per hour. So past insulin reads slightly too high, which the code comments call the safer direction. How often this happened is not measured. What result of the production count should lead to a repair?",
+     "header": "When repair",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Only if hours are missing (Recommended)",
+       "description": "A repair is built only when some person has a day with an hour or more of lost suspension. Below that, the count is written down and the issue closes. Tiny errors stay in old reports."
+      },
+      {
+       "label": "Any case found",
+       "description": "Every wrong split is repaired, on all instances. Old reports become exact. It costs a medium piece of work for errors that can be a fraction of a unit."
+      },
+      {
+       "label": "Never, close it now",
+       "description": "No count and no repair. New data is already right. Nobody will know how large the old error is."
+      }
+     ]
+    },
+    {
+     "question": "#5330, how a repair would work if the count asks for one: a tool that rebuilds all suspensions of a person from the stored records already exists, and three one-time jobs use it. But it gives every rebuilt span a new id, it can lose an end that a person set, and a run that stops halfway can lose notes a person added (#6406, open). Example: to add one lost span of 10 minutes, it replaces all spans from that day until today. Which way should a repair take?",
+     "header": "Method",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Only the wrong spans (Recommended)",
+       "description": "The job adds or changes only the spans the count found. All others keep their id and what a person changed. It needs new code for each of the three known kinds of error."
+      },
+      {
+       "label": "Rebuild, after #6406",
+       "description": "The existing tool runs once #6406 is fixed. Less new code, and it catches all kinds of error. All later spans get new ids, and an end that a person set can still be lost."
+      },
+      {
+       "label": "Rebuild untouched people only",
+       "description": "The existing tool runs only for people who never edited a suspension, as far as the change log still shows. The others keep their old errors and are counted."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 5232,
+   "title": "Repair device-status groups and meals that a history-clamped re-send already split",
+   "why_first": "Current code already handles part of the damage the issue describes, so the scope should be confirmed first.",
+   "today": "The rows of one upload are tied by a group id, and an old fault gave some rows of one upload a second group id. Counted on production on 2026-12-07: 762 device statuses in 9 tenants and 37 meals in 1. Example: a 45 g meal with 6 U shows as 45 g with no insulin on the meals page (src/API/Nocturne.API/Services/Treatments/MealReadService.cs:53-66), and Nightscout apps get two treatments under one id. The issue says a delete leaves rows behind. For the main rows this no longer holds: deletes go by the upload's own id and reach all of them (src/API/Nocturne.API/Services/V4/DeviceStatusDecomposer.cs:2011-2031). Only extra fields and sensor states under the other group id stay. No insulin or carb total is wrong.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#5232, uploads stored in two halves: 37 meals in 1 tenant and 762 device statuses in 9 are split, counted on 2026-12-07. A split meal of 45 g and 6 U shows on the meals page as 45 g with no insulin. A split status is served as two. The issue says a delete leaves half behind, but the code now deletes all main rows, only some extra fields can stay. Totals are not wrong. After a repair, apps that read by the v3 API get the joined records once more. What is still worth repairing?",
+     "header": "Scope",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Both, in one repair (Recommended)",
+       "description": "Meals and statuses are joined on every instance, with the 17 rows of extra fields that belong to them. Old data then reads as if never split. Apps download about 800 old records again on production."
+      },
+      {
+       "label": "Only the meals",
+       "description": "The meals page and meal reports become right. Old statuses stay in two halves, which is only visible in old status lists. Less code and fewer records sent again."
+      },
+      {
+       "label": "Nothing, close it",
+       "description": "New uploads are not split. The 37 meals keep showing without their insulin, and self-hosted instances keep theirs. No more work and no risk."
+      }
+     ]
+    },
+    {
+     "question": "#5232, halves of a meal at different times: a person can have moved one half since the split. Example: 6 U at 12:00 and 45 g moved to 12:20. Joined, Nocturne's own pages keep both times, but the v1 and v3 APIs serve a joined meal as one treatment at the time of the bolus, so other apps would see the 45 g at 12:00. How many of the 37 meals are like this was not counted. What should the repair do with them?",
+     "header": "Moved halves",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Join only equal times (Recommended)",
+       "description": "Halves with different times stay two treatments, and are counted in the log. No carbs move in any app. On the meals page those few meals keep showing without their insulin."
+      },
+      {
+       "label": "Join them all",
+       "description": "Every meal is whole on the meals page. In apps that read Nightscout data, the carbs of a moved half jump to the time of the bolus, which changes carbs on board for that old day."
+      },
+      {
+       "label": "Join within 5 minutes",
+       "description": "Small differences are joined, and larger ones stay apart. Most meals become whole, and carbs move by at most 5 minutes in other apps. The limit is a guess, not measured."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 6993,
    "title": "Windows widgets drop the whole summary when it holds an enum value they do not know",
    "why_first": "One new word from the server stops the glucose on every older widget, so it limits what the server may send.",
