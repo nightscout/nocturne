@@ -130,7 +130,8 @@ public interface ITreatmentService
     /// Each treatment that created or changed a record is announced as reads serve it, under the id
     /// reads serve. One already stored as sent is returned as served but not announced, and one the
     /// user had deleted, which is not written again, is not announced. A <see cref="WriteOrigin.Backfill"/>
-    /// <paramref name="origin"/> announces no create: no real-time broadcast and no write-back.
+    /// <paramref name="origin"/> announces no create: no write-back, and no real-time broadcast but that of the
+    /// treatments in force when a connector's sync writes them.
     /// </remarks>
     /// <returns>
     /// Created treatments with assigned IDs, carrying how many of their records were not written

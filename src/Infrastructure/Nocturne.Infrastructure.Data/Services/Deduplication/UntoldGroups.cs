@@ -5,8 +5,8 @@ using Nocturne.Core.Contracts.V4;
 namespace Nocturne.Infrastructure.Data.Services.Deduplication;
 
 /// <summary>
-/// The duplicate groups the backfills of this process started while a live write was under way. A backfill tells no
-/// client, so the live write that joins such a group is the one to tell of it
+/// The duplicate groups the backfills of this process started while a live write was under way. A backfill tells v1 and
+/// v3 clients of a connector's recent records at most, so the live write that joins such a group is the one to tell of it
 /// (<see cref="RecordTypeChange.Joined"/>); a group stored before the write began may be held already.
 /// </summary>
 /// <remarks>
