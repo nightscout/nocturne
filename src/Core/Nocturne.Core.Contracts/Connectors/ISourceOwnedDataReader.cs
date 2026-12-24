@@ -59,8 +59,10 @@ public interface ISourceOwnedDataReader
     Task<IReadOnlyDictionary<string, long>> CountsBySourceAsync(string source, CancellationToken ct);
 
     /// <summary>
-    /// The per-type breakdown of a source's statistics: sensor glucose and state spans with their
-    /// latest and oldest times, then meter glucose, the treatment types and APS snapshots.
+    /// Every data type a source stores with its latest time, also a type it holds nothing of. The counts are
+    /// those of <see cref="CountsBySourceAsync"/> and of the food log entries, which are not a record table and
+    /// no source purge deletes. An override span that a status of another source carries too is in these counts
+    /// alone. Sensor glucose, state spans and food have their oldest time too.
     /// </summary>
     Task<IReadOnlyList<SourceTypeStats>> StatsBySourceAsync(
         string source, DateTime last24Hours, CancellationToken ct);

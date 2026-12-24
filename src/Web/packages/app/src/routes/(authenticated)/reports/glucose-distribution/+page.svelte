@@ -10,6 +10,7 @@
   import { readOverReportRange } from "#lib/hooks/report-range-read.js";
   import HourlyGlucoseDistributionChart from "#lib/components/reports/HourlyGlucoseDistributionChart.svelte";
   import ReliabilityBadge from "#lib/components/reports/ReliabilityBadge.svelte";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
   import FigureStrip from "#lib/components/reports/FigureStrip.svelte";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
   import { TextureSwatch } from "@nocturne/charts/print";
@@ -133,6 +134,7 @@
           { label: "Readings", value: String(overallStats.totalReadings) },
         ]}
       />
+      <SensorRangeNote share={report.analysis?.timeInRange?.outsideSensorRange} />
 
       <div class="grid gap-6 @3xl:grid-cols-2 print:grid-cols-2">
         <Card.Root>
