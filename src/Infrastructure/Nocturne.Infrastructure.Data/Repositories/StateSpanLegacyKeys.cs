@@ -63,10 +63,10 @@ public sealed class StateSpanLegacyKeys(INocturneDbContextFactory contexts, IRea
         var rows = await spans
             .Where(s => s.LegacyId != null && ids.Contains(s.LegacyId))
             .WhereBlocksSpanRecreation()
-            .Select(s => new LegacyWireIdLookups.WriteBackCandidate(s.LegacyId!, s.Id, s.Source, s.DeletedAt, s.WrittenLive, s.WriteBackSentFingerprint))
+            .Select(s => new LegacyWireIdLookups.WriteBackCandidate(s.LegacyId!, s.Id, s.Source, s.DeletedAt, s.WrittenLive, s.WriteBackSentFingerprint, s.StartTimestamp))
             .ToListAsync(ct);
         return LegacyWireIdLookups.WriteBackMaySend(rows, skippedSource)
-            .Select(r => new WriteBackSendable(r.LegacyId, r.Source, r.SentFingerprint, r.DeletedAt == null))
+            .Select(r => r.Sendable)
             .ToList();
     }
 

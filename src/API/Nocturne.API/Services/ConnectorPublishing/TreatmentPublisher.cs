@@ -104,7 +104,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         catch (RecordUnansweredException ex)
         {
             Logger.LogWarning(
-                ex, "Did not write {Count} treatments of {Source}: the source did not say whether it still holds a record they would delete",
+                ex, "Did not write {Count} treatments of {Source}: the source did not say whether it still holds a record they would delete or overwrite",
                 list.Count, source);
             return false;
         }
@@ -527,6 +527,12 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
             Logger.LogError(ex, "Failed to compare recent treatments with what is stored for {Source}", source);
+            return null;
+        }
+        catch (RecordUnansweredException ex)
+        {
+            Logger.LogWarning(
+                ex, "Did not compare recent treatments of {Source}: the source did not say whether it holds a newer copy of one", source);
             return null;
         }
 

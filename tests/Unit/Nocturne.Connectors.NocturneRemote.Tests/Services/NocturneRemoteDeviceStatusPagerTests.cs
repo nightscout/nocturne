@@ -1,3 +1,5 @@
+using Nocturne.Connectors.Core.Services;
+using Nocturne.Core.Contracts.Multitenancy;
 using System.Globalization;
 using System.Net;
 using System.Text;
@@ -141,6 +143,8 @@ public class NocturneRemoteDeviceStatusPagerTests
                 .ReturnsAsync(true);
 
             var publisher = new Mock<IConnectorPublisher>();
+
+            publisher.Setup(p => p.Copied).Returns(Mock.Of<ICopiedRecords>());
             publisher.Setup(p => p.IsAvailable).Returns(true);
             publisher.Setup(p => p.Glucose).Returns(Mock.Of<IGlucosePublisher>());
             publisher.Setup(p => p.Treatments).Returns(Mock.Of<ITreatmentPublisher>());
@@ -152,6 +156,8 @@ public class NocturneRemoteDeviceStatusPagerTests
                 Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
                 Logger.Object,
                 Mock.Of<IRetryDelayStrategy>(),
+                new RecordLookups(),
+                Mock.Of<ITenantAccessor>(),
                 TimeProvider.System,
                 publisher.Object);
 

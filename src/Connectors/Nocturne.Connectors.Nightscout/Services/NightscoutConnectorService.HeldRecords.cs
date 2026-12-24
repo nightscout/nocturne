@@ -178,10 +178,10 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             return Holding.Held;
 
         return served.Documents
-            .Where(t => keys.Any(key => Names(t, key)
+            .Where(t => record.IsAbout(t) && keys.Any(key => Names(t, key)
                 || string.Equals(t.Id, key, StringComparison.OrdinalIgnoreCase)
                 || t.Id == MongoObjectId.Coerce(key)))
-            .Select(t => t.IsValid != false && record.IsHeldBy(t) ? Holding.Held : Holding.Gone)
+            .Select(t => record.IsHeldBy(t) ? Holding.Held : Holding.Gone)
             .Aggregate(Holding.None, Stronger);
     }
 

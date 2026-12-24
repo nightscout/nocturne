@@ -552,12 +552,19 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             treatments, TreatmentTables, ct,
             sentCopy: (treatment, stored) => WriteBackFingerprint.MayBeSent(stored, WriteBackFingerprint.Of(treatment), now),
             namesSplitHalf: PreBolusSplit.NamesWriteBackCarbs,
-            sentUnder: MongoObjectId.Coerce);
+            sentUnder: MongoObjectId.Coerce,
+            isOutdated: IsOutdatedAsync);
         foreach (var (treatment, planned) in plans.Where(p => p.Value.ChangedSplitHalf))
             Logger.LogWarning(
                 "Kept treatment {LegacyId} as it is: upstream changed one half of a meal write-back sent apart, which Nocturne stores as one record",
                 LogText.Sanitize(planned.Id));
         return plans;
+
+        // With no source to ask, as in an import, nothing tells an old dose from an edit, and the stored one stays.
+        async Task<bool> IsOutdatedAsync(Treatment treatment, OlderName<Treatment> name) =>
+            !ServedRecords.CanAsk
+            || await ServedRecords.StillServedAsync(
+                new OutdatedCopy(name.Key, name.Row.Id, name.Row.At, name.Name, name.Outranks, treatment), ct);
     }
 
     /// <summary>The planned identity of <paramref name="treatment"/> when it is an upstream edit of a record write-back sent.</summary>

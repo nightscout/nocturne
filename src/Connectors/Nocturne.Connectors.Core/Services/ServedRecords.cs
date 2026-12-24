@@ -2,18 +2,24 @@ using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Core.Services;
 
-/// <summary>A stored record a pull is about to delete, though it read no document of that record's.</summary>
+/// <summary>A stored record a pull is about to delete or overwrite without the document of it that decides.</summary>
 /// <param name="LegacyId">The legacy id the record is stored under, or its own id when it has none.</param>
 /// <param name="RecordId">The record's own id, which an earlier write-back may have sent it as.</param>
 /// <param name="At">The time the record is stored at.</param>
-/// <param name="Read">The treatment whose read takes the record away, as the source served it.</param>
+/// <param name="Read">The treatment whose read deletes or overwrites the record, as the source served it.</param>
 public abstract record StoredRecord(string LegacyId, Guid RecordId, DateTime At, Treatment Read)
 {
     /// <summary>The other ids of documents that can hold the record, such as that of the meal it was sent in.</summary>
     public IReadOnlyList<string> OtherIds { get; init; } = [];
 
-    /// <summary>Whether <paramref name="document"/>, a valid one of this record, still holds what the record holds.</summary>
+    /// <summary>Whether <paramref name="document"/>, one that names this record, says anything of the question. By default each does.</summary>
+    public virtual bool IsAbout(Treatment document) => true;
+
+    /// <summary>Whether <paramref name="document"/>, one of this record, still holds what the record holds.</summary>
     public abstract bool IsHeldBy(Treatment document);
+
+    /// <summary>What tells two questions of one kind about one record apart.</summary>
+    public virtual string? AskedAs => null;
 }
 
 /// <summary>Carbs stored apart from the bolus of their meal, which a pull now reads without carbs.</summary>
@@ -30,8 +36,9 @@ public sealed record StoredMealCarbs(string LegacyId, Guid RecordId, DateTime At
     /// carbs the source no longer has.
     /// </remarks>
     public override bool IsHeldBy(Treatment document) =>
-        document.Carbs > 0 || document.UnreadDoses.HasFlag(UnreadDoses.Carbs)
-        || (!HasCarbs && (document.Fat > 0 || document.Protein > 0));
+        document.IsValid != false
+        && (document.Carbs > 0 || document.UnreadDoses.HasFlag(UnreadDoses.Carbs)
+            || (!HasCarbs && (document.Fat > 0 || document.Protein > 0)));
 }
 
 /// <summary>A copy of a record that a pull now reads as another type, linked with it as one event.</summary>
@@ -43,7 +50,29 @@ public sealed record StoredMealCarbs(string LegacyId, Guid RecordId, DateTime At
 public sealed record StoredCopy(string LegacyId, Guid RecordId, DateTime At, Func<Treatment, bool> Holds, Treatment Retyped)
     : StoredRecord(LegacyId, RecordId, At, Retyped)
 {
-    public override bool IsHeldBy(Treatment document) => Holds(document);
+    public override bool IsHeldBy(Treatment document) => document.IsValid != false && Holds(document);
+}
+
+/// <summary>
+/// A record of which a pull read a document under a name an earlier write-back sent it by. The source holds the record
+/// under a more current name when it has a document that outranks the one read, also one marked invalid, which deletes
+/// the record for every copy.
+/// </summary>
+/// <param name="LegacyId"><inheritdoc cref="StoredRecord" path="/param[@name='LegacyId']"/></param>
+/// <param name="RecordId"><inheritdoc cref="StoredRecord" path="/param[@name='RecordId']"/></param>
+/// <param name="At"><inheritdoc cref="StoredRecord" path="/param[@name='At']"/></param>
+/// <param name="Name">The name the document was read under.</param>
+/// <param name="Outranks">Whether a document of the record is more current than that one.</param>
+/// <param name="Old">The document as the source served it.</param>
+public sealed record OutdatedCopy(
+    string LegacyId, Guid RecordId, DateTime At, string Name, Func<Treatment, bool> Outranks, Treatment Old)
+    : StoredRecord(LegacyId, RecordId, At, Old)
+{
+    public override bool IsAbout(Treatment document) => Outranks(document);
+
+    public override bool IsHeldBy(Treatment document) => true;
+
+    public override string AskedAs => Name;
 }
 
 /// <summary>The source did not say whether it still holds a record, so the batch that would delete it cannot be written.</summary>
@@ -98,14 +127,14 @@ public static class ServedRecords
 
     private sealed class Scope(Func<StoredRecord, CancellationToken, Task<bool>> ask) : IDisposable
     {
-        private readonly Dictionary<(Type Question, Guid RecordId), (bool Served, RecordUnansweredException? Unanswered)> _answers = [];
+        private readonly Dictionary<(Type Question, Guid RecordId, string? AskedAs), (bool Served, RecordUnansweredException? Unanswered)> _answers = [];
         private RecordUnansweredException? _unresponsive;
 
         public bool Closed { get; private set; }
 
         public async Task<bool> AnswerAsync(StoredRecord record, CancellationToken ct)
         {
-            var key = (record.GetType(), record.RecordId);
+            var key = (record.GetType(), record.RecordId, record.AskedAs);
             if (!_answers.TryGetValue(key, out var answer))
             {
                 if (_unresponsive is not null)

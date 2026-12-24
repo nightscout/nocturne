@@ -127,7 +127,12 @@ public sealed record WireLegacyId(string WireId, string LegacyId);
 /// what <see cref="WriteBackSendable"/> carries for it.
 /// </summary>
 public sealed record UnkeyedOwnId(
-    string WireId, bool WriteBackMaySend, string? DataSource = null, string? SentFingerprint = null, bool Live = true);
+    string WireId, bool WriteBackMaySend, string? DataSource = null, string? SentFingerprint = null, bool Live = true, StoredAt? Row = null);
+
+/// <summary>The row a write-back lookup read.</summary>
+/// <param name="Id">The row's own id, which an earlier write-back may have sent the record as.</param>
+/// <param name="At">The time the record is stored at.</param>
+public sealed record StoredAt(Guid Id, DateTime At);
 
 /// <summary>
 /// A legacy id held by a record Nightscout write-back may have sent upstream, from
@@ -144,7 +149,9 @@ public sealed record UnkeyedOwnId(
 /// Whether the row is live rather than the user's deletion. A deletion keeps what was sent before it,
 /// which no longer describes the record once a live row of it is sent again.
 /// </param>
-public sealed record WriteBackSendable(string LegacyId, string? DataSource, string? SentFingerprint, bool Live = true);
+/// <param name="Row">The row, or null from a lookup that does not name it.</param>
+public sealed record WriteBackSendable(
+    string LegacyId, string? DataSource, string? SentFingerprint, bool Live = true, StoredAt? Row = null);
 
 /// <summary>
 /// A V4 repository addressable by the legacy MongoDB <c>_id</c> its records were decomposed from.

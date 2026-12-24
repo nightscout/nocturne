@@ -831,13 +831,13 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         var rows = await (IsWriteBackSent
                 ? held.Select(e => new LegacyWireIdLookups.WriteBackCandidate(
                     e.LegacyId!, e.Id, e.DataSource, e.DeletedAt, EF.Property<bool>(e, nameof(IWriteBackTracked.WrittenLive)),
-                    EF.Property<string?>(e, nameof(IWriteBackSent.WriteBackSentFingerprint))))
+                    EF.Property<string?>(e, nameof(IWriteBackSent.WriteBackSentFingerprint)), e.Timestamp))
                 : held.Select(e => new LegacyWireIdLookups.WriteBackCandidate(
-                    e.LegacyId!, e.Id, e.DataSource, e.DeletedAt, EF.Property<bool>(e, nameof(IWriteBackTracked.WrittenLive)), null)))
+                    e.LegacyId!, e.Id, e.DataSource, e.DeletedAt, EF.Property<bool>(e, nameof(IWriteBackTracked.WrittenLive)), null, e.Timestamp)))
             .ToListAsync(ct);
 
         return LegacyWireIdLookups.WriteBackMaySend(rows, skippedSource)
-            .Select(r => new WriteBackSendable(r.LegacyId, r.Source, r.SentFingerprint, r.DeletedAt == null))
+            .Select(r => r.Sendable)
             .ToList();
     }
 
@@ -881,7 +881,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     c.Value is IWriteBackTracked { WrittenLive: true }, c.Value.DataSource, skippedSource),
                 c.Value.DataSource,
                 (c.Value as IWriteBackSent)?.WriteBackSentFingerprint,
-                c.Value.DeletedAt is null))
+                c.Value.DeletedAt is null,
+                new StoredAt(c.Value.Id, c.Value.Timestamp)))
             .ToList();
     }
 

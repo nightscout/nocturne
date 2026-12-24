@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Multitenancy;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
@@ -184,6 +185,8 @@ public class NocturneRemoteAccessTokenHeaderTests
             Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
             logger,
             Mock.Of<IRetryDelayStrategy>(),
+            new RecordLookups(),
+            Mock.Of<ITenantAccessor>(),
             TimeProvider.System,
             new StoringConnectorPublisher());
     }

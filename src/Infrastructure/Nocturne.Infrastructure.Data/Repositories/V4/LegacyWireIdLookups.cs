@@ -199,7 +199,12 @@ public static class LegacyWireIdLookups
 
     /// <summary>A row holding a legacy id, as <see cref="WriteBackMaySend"/> weighs it.</summary>
     public sealed record WriteBackCandidate(
-        string LegacyId, Guid Id, string? Source, DateTime? DeletedAt, bool WrittenLive, string? SentFingerprint);
+        string LegacyId, Guid Id, string? Source, DateTime? DeletedAt, bool WrittenLive, string? SentFingerprint,
+        DateTime? At = null)
+    {
+        public WriteBackSendable Sendable => new(
+            LegacyId, Source, SentFingerprint, DeletedAt == null, At is { } at ? new StoredAt(Id, at) : null);
+    }
 
     /// <summary>
     /// The rule of <see cref="ILegacyKeyedRepository{TRecord}.GetLegacyIdsWriteBackMaySendAsync"/>

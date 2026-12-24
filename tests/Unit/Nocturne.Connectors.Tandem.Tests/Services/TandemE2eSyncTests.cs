@@ -2135,6 +2135,7 @@ public partial class TandemE2eSyncTests
         public ITreatmentPublisher Treatments => this;
         public IDevicePublisher Device => this;
         public IMetadataPublisher Metadata => this;
+        public ICopiedRecords Copied => throw new NotSupportedException();
         public int SkippedDeleted => 0;
 
         public int Refused => 0;

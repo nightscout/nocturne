@@ -1,3 +1,5 @@
+using Nocturne.Connectors.Core.Services;
+using Nocturne.Core.Contracts.Multitenancy;
 using System.Text.Json;
 using System.Web;
 using Microsoft.EntityFrameworkCore;
@@ -45,6 +47,8 @@ public sealed class NocturneRemoteTempBasalPagingTests : IDisposable
             Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
             NullLogger<NocturneRemoteConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
+            new RecordLookups(),
+            Mock.Of<ITenantAccessor>(),
             TimeProvider.System,
             publisher.Object);
     }

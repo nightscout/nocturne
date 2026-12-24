@@ -313,12 +313,15 @@ public abstract class DecomposerBase
 
         public string? Owner { get; private set; }
 
-        public void Add(string? owner, string? stored, bool live)
+        /// <summary>The first row that governs, where the lookup names it.</summary>
+        public StoredAt? Row { get; private set; }
+
+        public void Add(string? owner, string? stored, bool live, StoredAt? row)
         {
             if (live && !_anyLive)
-                Owner = owner;
+                (Owner, Row) = (owner, row);
             else if (!_anyLive)
-                Owner ??= owner;
+                (Owner, Row) = (Owner ?? owner, Row ?? row);
             _anyLive |= live;
             if (stored is not null)
                 (live ? _live : _deleted).Add(stored);
@@ -416,6 +419,12 @@ public abstract class DecomposerBase
     /// that uuid in full. The others are what an earlier write-back left, and are echoes, except a document
     /// under the legacy id an uploader gave the record, which is that uploader's own.
     /// </para>
+    /// <para>
+    /// The current copy may also be outside <paramref name="documents"/>: on another page, or at a time the pull does
+    /// not read. So a document under one of the older ids that reads as an edit is one only when
+    /// <paramref name="isOutdated"/> says the source holds no more current copy. Without it such a document is taken
+    /// as an edit.
+    /// </para>
     /// </remarks>
     /// <param name="documents">The documents to look up, all read from Nightscout or none.</param>
     /// <param name="tables">The tables the documents decompose into. The first that resolves an id decides it.</param>
@@ -436,6 +445,7 @@ public abstract class DecomposerBase
     /// <param name="sentUnder">
     /// The id write-back now sends a record under, by the id it is known by; that id itself by default.
     /// </param>
+    /// <param name="isOutdated">Whether the source holds a more current copy of the record a document names by an older id.</param>
     protected static async Task<Dictionary<TDocument, PlannedIdentity>> PlanStoredIdentitiesAsync<TDocument>(
         IEnumerable<TDocument> documents,
         IReadOnlyList<KeyedTable> tables,
@@ -443,7 +453,8 @@ public abstract class DecomposerBase
         Func<string, bool>? uploadedNameCanNameRecord = null,
         Func<TDocument, string, bool>? sentCopy = null,
         Func<string, string, bool>? namesSplitHalf = null,
-        Func<string, string?>? sentUnder = null)
+        Func<string, string?>? sentUnder = null,
+        Func<TDocument, OlderName<TDocument>, Task<bool>>? isOutdated = null)
         where TDocument : ProcessableDocumentBase
     {
         var all = documents.Distinct<TDocument>(ReferenceEqualityComparer.Instance).ToList();
@@ -534,12 +545,12 @@ public abstract class DecomposerBase
             foreach (var table in tables)
             {
                 foreach (var sendable in await table.WriteBackMaySend(keyedIds, DataSources.NightscoutConnector, ct))
-                    Track(maySend, sendable.LegacyId, sendable.DataSource, sendable.SentFingerprint, sendable.Live);
+                    Track(maySend, sendable.LegacyId, sendable.DataSource, sendable.SentFingerprint, sendable.Live, sendable.Row);
             }
         }
 
         foreach (var (wireId, hit) in own.Where(o => o.Value.WriteBackMaySend))
-            Track(maySend, wireId, hit.DataSource, hit.SentFingerprint, hit.Live);
+            Track(maySend, wireId, hit.DataSource, hit.SentFingerprint, hit.Live, hit.Row);
 
         var named = all.ToDictionary(d => d, NameOf, ReferenceEqualityComparer.Instance);
         // A record with no legacy id takes one id, whichever of its names its documents came under.
@@ -567,13 +578,7 @@ public abstract class DecomposerBase
             .Select(n => n.Name)
             .ToHashSet(StringComparer.Ordinal);
         var takenBefore = new HashSet<string>(StringComparer.Ordinal);
-        if (outranked.Count > 0)
-        {
-            foreach (var resolver in tables.SelectMany(t => t.Resolvers).Where(r => r.TakesUuids))
-                takenBefore.UnionWith((await resolver.Resolve(outranked, window ?? default, ct))
-                    .Where(hit => hit.WireId == hit.LegacyId)
-                    .Select(hit => hit.WireId));
-        }
+        await FindTakenBeforeAsync(outranked);
 
         foreach (var document in all)
         {
@@ -588,7 +593,58 @@ public abstract class DecomposerBase
             plans[document] = IsSuperseded(name, key) ? planned with { Echo = true } : Sent(planned, name, document);
         }
 
+        if (isOutdated is null)
+            return plans;
+
+        var underOlderName = all
+            .Where(d => plans[d].UpstreamEdit)
+            .Select(d => (Document: d, Name: named[d]!, Key: KeyOf(named[d]!)))
+            .Where(d => Rank(d.Name, d.Key).Form > 0)
+            .ToList();
+        await FindTakenBeforeAsync(underOlderName
+            .Where(d => !d.Name.IsOwn && d.Name.Name == d.Key && MongoObjectId.TryGetOwnIdRange(d.Key, out _, out _))
+            .Select(d => d.Key)
+            .Except(outranked)
+            .ToHashSet(StringComparer.Ordinal));
+        foreach (var (document, name, key) in underOlderName)
+        {
+            if (!IsWriteBacksOwn(name, key) || maySend[name.Key].Row is not { } row)
+                continue;
+
+            var read = Rank(name, key);
+            var older = new OlderName<TDocument>(
+                key, name.Name, row, other => RankOf(other, key, row.Id) is { } rank && rank.CompareTo(read) < 0);
+            if (await isOutdated(document, older))
+                plans[document] = plans[document] with { UpstreamEdit = false, Echo = true };
+        }
+
         return plans;
+
+        async Task FindTakenBeforeAsync(IReadOnlyCollection<string> ids)
+        {
+            if (ids.Count == 0)
+                return;
+
+            foreach (var resolver in tables.SelectMany(t => t.Resolvers).Where(r => r.TakesUuids))
+                takenBefore.UnionWith((await resolver.Resolve(ids, window ?? default, ct))
+                    .Where(hit => hit.WireId == hit.LegacyId)
+                    .Select(hit => hit.WireId));
+        }
+
+        // The rank of a document that is not of this call, which only its record's own names can say.
+        (int Place, int Form)? RankOf(TDocument document, string key, Guid recordId)
+        {
+            RecordName? NamedBy(string? name, bool isIdentifier) =>
+                name is { Length: > 0 }
+                && (name == sentUnder(key) || LegacyIdCase.NamesUpstream(name, key)
+                    || name == MongoObjectId.FromGuid(recordId) || LegacyIdCase.NamesUpstream(name, recordId.ToString()))
+                    ? new RecordName(name, key, IsOwn: false, isIdentifier)
+                    : null;
+
+            var name = (IdentifierOf(document) is { } identifier ? NamedBy(identifier, isIdentifier: true) : null)
+                       ?? NamedBy(document.Id, isIdentifier: document.UpstreamIdentifier == document.Id);
+            return name is null ? null : Rank(name, key);
+        }
 
         RecordName? NameOf(TDocument document) =>
             (IdentifierOf(document) is { } identifier ? Named(identifier, isIdentifier: true) : null)
@@ -612,9 +668,12 @@ public abstract class DecomposerBase
                 : MongoObjectId.IsObjectId(name.Name) ? 1 : 3);
 
         bool IsSuperseded(RecordName name, string key) =>
-            fromNightscout && !IsSplitHalf(name)
-            && (name.IsOwn || name.Name != key || takenBefore.Contains(key))
+            fromNightscout && !IsSplitHalf(name) && IsWriteBacksOwn(name, key)
             && Rank(name, key).CompareTo(current[key]) > 0;
+
+        // Whether write-back gave the document its name, and not the uploader the record is known by.
+        bool IsWriteBacksOwn(RecordName name, string key) =>
+            name.IsOwn || name.Name != key || takenBefore.Contains(key);
 
         PlannedIdentity Sent(PlannedIdentity planned, RecordName name, TDocument document)
         {
@@ -634,11 +693,18 @@ public abstract class DecomposerBase
     /// </summary>
     private sealed record RecordName(string Name, string Key, bool IsOwn, bool IsIdentifier);
 
-    private static void Track(Dictionary<string, SentState> maySend, string key, string? owner, string? stored, bool live)
+    /// <summary>An id an earlier write-back sent a record under, which a document read from Nightscout names it by.</summary>
+    /// <param name="Key">The id the record is known by.</param>
+    /// <param name="Name">The id the document names it by.</param>
+    /// <param name="Row">The record's row.</param>
+    /// <param name="Outranks">Whether another document names the record by a more current id.</param>
+    protected sealed record OlderName<TDocument>(string Key, string Name, StoredAt Row, Func<TDocument, bool> Outranks);
+
+    private static void Track(Dictionary<string, SentState> maySend, string key, string? owner, string? stored, bool live, StoredAt? row)
     {
         if (!maySend.TryGetValue(key, out var state))
             maySend[key] = state = new SentState();
-        state.Add(owner, stored, live);
+        state.Add(owner, stored, live, row);
     }
 
     private static string? IdentifierOf(ProcessableDocumentBase document)

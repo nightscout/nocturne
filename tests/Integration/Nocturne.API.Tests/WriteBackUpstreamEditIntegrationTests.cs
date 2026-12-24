@@ -1977,6 +1977,70 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     }
 
     /// <summary>
+    /// The pull that reads the older copy of a dose does not read the current one: it is on another page of the crawl. The
+    /// older copy is no edit while Nightscout holds the current one.
+    /// </summary>
+    [Theory]
+    [InlineData(1000, false)]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    public async Task AnOlderCopyOnAnotherPageThanTheCurrentOne_IsNoUpstreamEdit(int pageSize, bool oldIsNewer)
+    {
+        var slot = UniqueSlot();
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        var id = await SentUnkeyedBolusAsync(slot, upstream);
+        var older = slot.AddMinutes(oldIsNewer ? 3 : -3);
+        upstream.Add(MongoObjectId.NewObjectId(), older, document =>
+        {
+            Correction(document, 2);
+            document["identifier"] = id.ToString();
+        });
+
+        for (var sync = 0; sync < 2; sync++)
+        {
+            await SyncAsync(upstream, pageSize, slot.UtcDateTime.AddMinutes(-10));
+
+            (await BolusRowAsync(id)).Amount.Should().Be(2.5);
+            await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+            (await db.Boluses.CountAsync(b => b.Timestamp == older.UtcDateTime)).Should().Be(0);
+        }
+    }
+
+    /// <summary>A dose no later write-back sent again has its only copy under the older name, and an edit of that one is applied.</summary>
+    [Fact]
+    public async Task AnUpstreamEditOfTheOnlyCopy_IsAppliedUnderItsOlderName()
+    {
+        var slot = UniqueSlot();
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        var id = await SentUnkeyedBolusAsync(slot, upstream);
+        var only = upstream.Documents.Single().Document;
+        only["identifier"] = id.ToString();
+        only["_id"] = MongoObjectId.NewObjectId();
+        only["insulin"] = 3;
+
+        await SyncAsync(upstream, from: slot.UtcDateTime.AddMinutes(-10));
+
+        (await BolusRowAsync(id)).Amount.Should().Be(3);
+    }
+
+    /// <summary>An import has no pull's source to ask, so the dose Nocturne holds stays.</summary>
+    [Fact]
+    public async Task AnOlderCopyWithNoSourceToAsk_LeavesTheDose()
+    {
+        var slot = UniqueSlot();
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        var id = await SentUnkeyedBolusAsync(slot, upstream);
+        var old = (JsonObject)Held(upstream).Single().DeepClone();
+        old["_id"] = MongoObjectId.NewObjectId();
+        old["identifier"] = id.ToString();
+        old["insulin"] = 2;
+
+        await ImportAsync([old]);
+
+        (await BolusRowAsync(id)).Amount.Should().Be(2.5);
+    }
+
+    /// <summary>
     /// The sent meal of <see cref="SentApartMealAsync"/>, and a copy of its carbs that an earlier pull stored under
     /// <paramref name="copyId"/>, in one duplicate group with them.
     /// </summary>
