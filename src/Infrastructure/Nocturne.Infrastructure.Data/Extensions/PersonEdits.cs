@@ -24,7 +24,7 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// since no sync would fill it again.
 /// <para>
 /// A field that no form lets a person change (a key, provenance, a link to another record or to a device, the UTC
-/// offset, which a form fills in from the browser) is never marked, so it follows the source. Values that only mean
+/// offset, which a client can fill in by itself) is never marked, so it follows the source. Values that only mean
 /// something together are one field.
 /// </para>
 /// </remarks>
@@ -162,8 +162,8 @@ public static class PersonEdits
             (before, after) => RecordTime.AtMillisecond(before) != RecordTime.AtMillisecond(after));
 
     /// <summary>
-    /// Whether the value changed to another one, for a field the web app's forms do not send, or send a default for: an
-    /// edit there of something else clears it, which is not the person's change.
+    /// Whether the value changed to another one, for a field that an edit of something else can leave out, which is not
+    /// the person's change.
     /// </summary>
     private static bool UnlessLeftOut<TValue>(TValue before, TValue after) =>
         after is not null && !EqualityComparer<TValue>.Default.Equals(before, after);
@@ -174,16 +174,25 @@ public static class PersonEdits
     private static bool IsMmol(string? units) => units == nameof(GlucoseUnit.Mmol);
 
     /// <summary>
-    /// An edit that names the person's insulin carries its settings of today, so only another insulin is a change,
-    /// not newer settings or another spelling. An edit that names none says which insulin by its type alone.
+    /// With an insulin's settings, only another insulin is a change, or a name for one that had none: not newer
+    /// settings or another spelling. An edit without them says which insulin by its type alone.
     /// </summary>
-    private static bool IsAnotherInsulin((string? Type, string? Context) before, (string? Type, string? Context) after) =>
-        InsulinOf(after.Context) is { } insulin
-            ? insulin != InsulinOf(before.Context)
-            : (before.Type ?? "") != (after.Type ?? "");
+    private static bool IsAnotherInsulin((string? Type, string? Context) before, (string? Type, string? Context) after)
+    {
+        var stored = ContextOf(before.Context);
+        if (ContextOf(after.Context) is { } context)
+        {
+            if (context.PatientInsulinId != stored?.PatientInsulinId)
+                return true;
+            if (stored.NamesAnInsulin() || TreatmentInsulinContext.IsInsulinName(before.Type))
+                return false;
+        }
 
-    private static Guid? InsulinOf(string? context) =>
-        context is null ? null : JsonSerializer.Deserialize<TreatmentInsulinContext>(context)?.PatientInsulinId;
+        return (before.Type ?? "") != (after.Type ?? "");
+    }
+
+    private static TreatmentInsulinContext? ContextOf(string? json) =>
+        json is null ? null : JsonSerializer.Deserialize<TreatmentInsulinContext>(json);
 
     private static Field<T> Of<T, TValue>(
         string name, Func<T, TValue> read, Action<T, TValue> write, Func<TValue, TValue, bool>? edited = null,

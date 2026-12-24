@@ -683,6 +683,11 @@ internal class TreatmentService : ITreatmentService
         string id, Treatment treatment, CancellationToken cancellationToken = default) =>
         UpdateAsync(id, treatment, TreatmentWriteMode.Edit, cancellationToken);
 
+    /// <inheritdoc />
+    public Task<Treatment?> ReplaceTreatmentAsync(
+        string id, Treatment treatment, CancellationToken cancellationToken = default) =>
+        UpdateAsync(id, treatment, TreatmentWriteMode.Upload, cancellationToken);
+
     private async Task<Treatment?> UpdateAsync(
         string id, Treatment treatment, TreatmentWriteMode mode, CancellationToken cancellationToken)
     {
@@ -717,6 +722,14 @@ internal class TreatmentService : ITreatmentService
     private async Task<Treatment?> WriteV1Async(
         string id, Treatment treatment, TreatmentWriteMode mode, CancellationToken cancellationToken)
     {
+        // A v1 client edits duration alone and sends back the milliseconds it read beside it, as the treatment report of
+        // Nightscout does. A v3 PUT takes the milliseconds, as Nightscout's does.
+        if (treatment is { DurationInMilliseconds: { } exact, DurationIsSent: true }
+            && await _store.GetToEditAsync(id, cancellationToken) is { } served
+            && served.DurationInMilliseconds == exact
+            && served.DurationOnWire != treatment.DurationOnWire)
+            treatment.SettleEditedLength(["duration"]);
+
         if (treatment.IsValid == false || !PreBolusSplit.Applies(treatment))
             return await UpdateAsync(id, treatment, mode, cancellationToken);
 
@@ -853,6 +866,7 @@ internal class TreatmentService : ITreatmentService
         if (!LegacyRetime.Change(treatment, fields, () => JsonMergePatch.ApplyClientPatch(treatment, patchData), processing))
             throw new UnreadablePatchException("The patch leaves created_at with no time.");
         processing.SanitizeNamed(treatment, fields);
+        treatment.SettleEditedLength(fields);
         UploadedRest.DropOutdated(treatment, before, fields);
 
         // A PATCH updates the record identified by the URL; it never changes identity. Restore the
