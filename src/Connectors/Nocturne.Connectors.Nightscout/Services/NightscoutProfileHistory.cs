@@ -15,7 +15,8 @@ namespace Nocturne.Connectors.Nightscout.Services;
 ///     string and compares it with the stored <c>startDate</c> as a string. Each next page is bounded
 ///     with <c>$lte</c> the oldest <c>startDate</c> of the last one, so documents that share it on
 ///     both sides of a page break are read again and dropped by <c>_id</c> rather than skipped. A
-///     site without the route (it answers 404), or whose route serves nothing, is read through
+///     site without the route (it answers 404), whose route serves nothing, or whose pages do not reach the
+///     end (a full page of one <c>startDate</c>, or a route that ignores the bound) is read through
 ///     <c>/api/v1/profile.json</c> with a <c>count</c> that holds any real history.
 /// </remarks>
 public static class NightscoutProfileHistory
@@ -58,15 +59,22 @@ public static class NightscoutProfileHistory
             if (page is null)
                 return await read(UnpagedPath, cancellationToken);
 
-            var unseen = page.Where(document => UpstreamText.Of(document, "_id") is not { } id || seen.Add(id)).ToList();
-            documents.AddRange(unseen);
+            documents.AddRange(page.Where(document => UpstreamText.Of(document, "_id") is not { } id || seen.Add(id)));
 
-            if (page.Length < PageSize || unseen.Count == 0 || UpstreamText.Of(page[^1], "startDate") is not { } oldest)
+            if (page.Length < PageSize)
+                return documents.Count > 0 ? documents : await read(UnpagedPath, cancellationToken);
+
+            // From the same bound the site serves the same page again.
+            if (UpstreamText.Of(page[^1], "startDate") is not { } oldest || oldest == bound)
                 break;
 
             bound = oldest;
         }
 
-        return documents.Count > 0 ? documents : await read(UnpagedPath, cancellationToken);
+        if (await read(UnpagedPath, cancellationToken) is not { } whole)
+            return documents;
+
+        var served = whole.Select(document => UpstreamText.Of(document, "_id")).ToHashSet(StringComparer.Ordinal);
+        return [.. whole, .. documents.Where(document => UpstreamText.Of(document, "_id") is { } id && !served.Contains(id))];
     }
 }
