@@ -1,0 +1,449 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Bolus, SensorGlucose, TrackerInstanceDto } from "#lib/api/index.js";
+
+type Listener = (...args: unknown[]) => void;
+
+/** The Socket.IO socket the store opens, whose server the test plays. */
+class FakeSocket {
+  connected = false;
+  id = "socket";
+  private readonly listeners = new Map<string, Listener>();
+
+  constructor(private readonly options: { auth: (cb: (data: unknown) => void) => void }) {}
+
+  on(event: string, listener: Listener) {
+    this.listeners.set(event, listener);
+    return this;
+  }
+
+  connect() {
+    this.options.auth(() => {
+      this.connected = true;
+      this.receive("connect");
+    });
+    return this;
+  }
+
+  disconnect() {
+    this.connected = false;
+    return this;
+  }
+
+  /** An event from the bridge. One the page does not listen to is lost, as with Socket.IO. */
+  receive(event: string, ...args: unknown[]) {
+    this.listeners.get(event)?.(...args);
+  }
+
+  drop() {
+    this.connected = false;
+    this.receive("disconnect", "transport close");
+  }
+}
+
+let socket: FakeSocket;
+vi.mock("socket.io-client", () => ({
+  io: (_url: string, options: ConstructorParameters<typeof FakeSocket>[0]) => {
+    socket = new FakeSocket(options);
+    return socket.connect();
+  },
+}));
+
+/** What the API serves; a read answers from it as the server would. */
+const served = vi.hoisted(() => ({
+  readings: [] as SensorGlucose[],
+  boluses: [] as Bolus[],
+  definitions: [] as unknown[],
+  instances: [] as unknown[],
+  reads: 0,
+}));
+
+vi.mock("#lib/api/browser-clients.js", () => {
+  const page =
+    <T extends { id?: string; mills?: number }>(rows: () => T[]) =>
+    async (from: string | undefined, to: string | undefined, limit: number) => {
+      served.reads++;
+      const [start, end] = [from ? Date.parse(from) : 0, to ? Date.parse(to) : Infinity];
+      const data = rows()
+        .filter(({ mills = 0 }) => mills >= start && mills <= end)
+        .sort((a, b) => b.mills! - a.mills! || (a.id! < b.id! ? 1 : -1))
+        .slice(0, limit);
+      return { data: structuredClone(data) };
+    };
+  const none = { getAll: async () => ({ data: [] }) };
+  return {
+    currentTherapyStateClient: () => ({ getCurrentTherapyState: async () => null }),
+    sensorGlucoseClient: () => ({ getTrusted: page(() => served.readings) }),
+    bolusClient: () => ({ getAll: page(() => served.boluses) }),
+    carbIntakeClient: () => none,
+    bgCheckClient: () => none,
+    noteClient: () => none,
+    deviceEventClient: () => none,
+    trackersClient: () => ({
+      getDefinitions: async () => served.definitions,
+      getActiveInstances: async () => served.instances,
+    }),
+    notificationsClient: () => ({ getNotifications: async () => [] }),
+    trackerLegacyFallbacksClient: () => ({
+      getLegacyFallbacks: async () => ({ fallbacks: [], covered: [] }),
+    }),
+  };
+});
+
+vi.mock("svelte-sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
+}));
+vi.mock("./alert-notifications.svelte", () => ({
+  raiseAlertNotification: vi.fn(),
+  closeAlertNotification: vi.fn(),
+}));
+const alarm = vi.hoisted(() => ({ trigger: vi.fn(), clear: vi.fn(() => true) }));
+vi.mock("#lib/stores/alarm-state.svelte.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#lib/stores/alarm-state.svelte.js")>()),
+  ...alarm,
+}));
+
+import { toast } from "svelte-sonner";
+import { RealtimeStore } from "./realtime-store.svelte";
+
+const NOW = Date.parse("2026-10-20T12:00:00Z");
+const MINUTE = 60_000;
+
+const stores: RealtimeStore[] = [];
+const page = {
+  visibilityState: "visible",
+  addEventListener: vi.fn(),
+  removeEventListener: vi.fn(),
+};
+const win = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
+
+/** Fires what `target`'s own listeners for `event` do, as the browser would. */
+const fire = (target: typeof win, event: string) => {
+  for (const [name, listener] of target.addEventListener.mock.calls) {
+    if (name === event) (listener as Listener)();
+  }
+};
+
+async function openPage(): Promise<RealtimeStore> {
+  const store = new RealtimeStore({
+    url: "http://localhost",
+    reconnectAttempts: Infinity,
+    reconnectDelay: 1_000,
+    maxReconnectDelay: 30_000,
+    pingTimeout: 0,
+    pingInterval: 0,
+  });
+  stores.push(store);
+  const opening = store.initialize();
+  await vi.advanceTimersByTimeAsync(1_000);
+  await opening;
+  await vi.advanceTimersByTimeAsync(0);
+  expect(store.isConnected).toBe(true);
+  return store;
+}
+
+/** Long enough for a burst of creates to be applied and a backfill to land. */
+const settle = () => vi.advanceTimersByTimeAsync(1_000);
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+  Object.assign(served, { readings: [], boluses: [], definitions: [], instances: [], reads: 0 });
+  page.visibilityState = "visible";
+  vi.stubGlobal("document", page);
+  vi.stubGlobal("window", win);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => ({ ok: true, json: async () => ({ token: "ticket" }) }))
+  );
+  vi.spyOn(console, "log").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  for (const store of stores.splice(0)) store.destroy();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+});
+
+const entry = (id: string, minutesAgo: number, sgv = 120) => ({
+  _id: id,
+  type: "sgv",
+  sgv,
+  mills: NOW - minutesAgo * MINUTE,
+});
+const values = (store: RealtimeStore) => store.entries.map(({ _id, sgv }) => [_id, sgv]);
+
+describe("the glucose a page shows of the bridge's events", () => {
+  it("holds a created reading, and one a dataUpdate brings", async () => {
+    const store = await openPage();
+
+    socket.receive("create", { colName: "entries", doc: entry("a", 10) });
+    socket.receive("dataUpdate", [entry("b", 5, 130)]);
+    await settle();
+
+    expect(values(store)).toEqual([
+      ["b", 130],
+      ["a", 120],
+    ]);
+  });
+
+  it("replaces an updated reading, and adds one whose create it did not hear", async () => {
+    const store = await openPage();
+    socket.receive("create", { colName: "entries", doc: entry("a", 10) });
+    await settle();
+
+    socket.receive("update", { colName: "entries", doc: entry("a", 10, 60) });
+    socket.receive("update", { colName: "entries", doc: entry("b", 5, 70) });
+    await settle();
+
+    expect(values(store)).toEqual([
+      ["b", 70],
+      ["a", 60],
+    ]);
+  });
+
+  it("drops a deleted reading, also one deleted right after its create", async () => {
+    const store = await openPage();
+    socket.receive("create", { colName: "entries", doc: entry("a", 10) });
+    await settle();
+
+    socket.receive("delete", { colName: "entries", identifier: "a", doc: entry("a", 10) });
+    socket.receive("create", { colName: "entries", doc: entry("b", 5) });
+    socket.receive("delete", { colName: "entries", identifier: "b", doc: entry("b", 5) });
+    await settle();
+
+    expect(values(store)).toEqual([]);
+  });
+});
+
+describe("a page that only listens", () => {
+  const random = (seed: number) => () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
+  };
+
+  it.each(Array.from({ length: 12 }, (_, seed) => seed))(
+    "ends with the rows a page opened now reads, through lost connections (sequence %i)",
+    async (seed) => {
+      const next = random(seed);
+      const pick = (below: number) => Math.floor(next() * below);
+      let made = 0;
+      const send = (event: string, payload: unknown) => {
+        if (socket.connected) socket.receive(event, payload);
+      };
+      const legacy = ({ id, mgdl, mills, legacyApiId }: SensorGlucose) => ({
+        colName: "entries",
+        doc: { _id: legacyApiId, recordId: id, type: "sgv", sgv: mgdl, mills },
+      });
+      const native = (doc: Bolus) => ({ colName: "care", recordType: "bolus", doc });
+      const store = await openPage();
+
+      for (let step = 0; step < 80; step++) {
+        const mills = Date.now() - pick(90) * MINUTE;
+        const id = `0198c2a4-${String(++made).padStart(4, "0")}`;
+        // No two readings share a value, since two of one time and value are one reading.
+        const reading = served.readings.at(pick(served.readings.length));
+        const bolus = served.boluses.at(pick(served.boluses.length));
+        const move = pick(12);
+        if (move < 4) {
+          const added = { id, legacyApiId: `u${1000 - made}`, mgdl: 40 + made, mills };
+          served.readings.push(added);
+          send("create", legacy(added));
+          send("dataUpdate", [legacy(added).doc]);
+        } else if (move < 6) {
+          const added = { id, insulin: made, mills };
+          served.boluses.push(added);
+          send("create", native({ ...added }));
+        } else if (move === 6 && reading) {
+          Object.assign(reading, { mgdl: 400 + made, mills });
+          send("update", legacy(reading));
+        } else if (move === 7 && bolus) {
+          Object.assign(bolus, { insulin: made, mills });
+          send("update", native({ ...bolus }));
+        } else if (move === 8 && reading) {
+          served.readings.splice(served.readings.indexOf(reading), 1);
+          send("delete", legacy(reading));
+        } else if (move === 9 && bolus) {
+          served.boluses.splice(served.boluses.indexOf(bolus), 1);
+          send("delete", { colName: "care", recordType: "bolus", id: bolus.id });
+        } else if (move === 10) {
+          if (socket.connected) socket.drop();
+          else socket.connect();
+        }
+        await vi.advanceTimersByTimeAsync(pick(3) * 700);
+      }
+      if (!socket.connected) socket.connect();
+      await settle();
+
+      const rows = (of: RealtimeStore) => ({
+        readings: of.entries.map(({ _id, mills, sgv }) => [_id, mills, sgv]),
+        boluses: of.boluses.map(({ id, mills, insulin }) => [id, mills, insulin]),
+      });
+      const listened = rows(store);
+      expect(listened).toEqual(rows(await openPage()));
+      expect(listened.readings).toHaveLength(served.readings.length);
+      expect(listened.boluses).toHaveLength(served.boluses.length);
+    }
+  );
+});
+
+describe("what else a page does with the bridge's events", () => {
+  it.each(["create", "update", "delete"])(
+    "redraws the treatments of the charts after a treatment %s, not after a reading's",
+    async (event) => {
+      const store = await openPage();
+      const before = store.treatmentRevision;
+
+      socket.receive(event, { colName: "entries", doc: entry("a", 10) });
+      expect(store.treatmentRevision).toBe(before);
+      socket.receive(event, { colName: "treatments", doc: { _id: "t1" } });
+
+      expect(store.treatmentRevision).toBe(before + 1);
+    }
+  );
+
+  it.each([
+    ["alarm", { level: 1, title: "High", message: "250 mg/dL" }, "warn", "warning"],
+    ["urgent_alarm", { level: 2, title: "Urgent low", message: "50 mg/dL" }, "urgent", "error"],
+  ] as const)("raises an %s on the screen", async (event, payload, level, kind) => {
+    await openPage();
+
+    socket.receive(event, { ...payload, key: "k1", plugin: "simplealarms" });
+
+    const { title, message } = payload;
+    expect(alarm.trigger).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ level, title, message, key: "k1", plugin: "simplealarms" })
+    );
+    expect(toast[kind]).toHaveBeenCalledExactlyOnceWith(
+      message,
+      expect.objectContaining({ description: title })
+    );
+  });
+
+  it("clears the alarm on the screen", async () => {
+    await openPage();
+
+    socket.receive("clear_alarm", { clear: true });
+
+    expect(alarm.clear).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [0, "info"],
+    [1, "warning"],
+  ] as const)("shows an announcement of level %i as %s", async (level, kind) => {
+    await openPage();
+
+    socket.receive("announcement", { level, title: "Caregiver", message: "Lunch at noon" });
+
+    expect(toast[kind]).toHaveBeenCalledExactlyOnceWith("Lunch at noon", {
+      description: "Caregiver",
+    });
+  });
+
+  it("lists a started tracker once, and one of a definition created meanwhile", async () => {
+    served.definitions = [{ id: "d1", name: "Sensor" }];
+    const store = await openPage();
+    const run = { id: "t1", definitionId: "d1", definitionName: "Sensor", isActive: true };
+
+    socket.receive("trackerUpdate", { action: "create", instance: run });
+    socket.receive("trackerUpdate", { action: "create", instance: run });
+    expect(store.trackerInstances.map(({ id }: TrackerInstanceDto) => id)).toEqual(["t1"]);
+    expect(store.trackerDefinitions).toEqual(served.definitions);
+
+    served.definitions = [...served.definitions, { id: "d2", name: "Site" }];
+    served.instances = [run, { id: "t2", definitionId: "d2" }];
+    socket.receive("trackerDefinitionUpdate", { definitionId: "d2" });
+    await settle();
+
+    expect(store.trackerDefinitions).toEqual(served.definitions);
+    expect(store.trackerInstances).toEqual(served.instances);
+  });
+
+  it("lists a pushed notification, takes its update, and drops it once archived", async () => {
+    const store = await openPage();
+    const notice = { id: "n1", title: "Low", shownInBell: true, raisedOnDevice: false };
+
+    socket.receive("notificationCreated", notice);
+    expect(store.inAppNotifications).toEqual([notice]);
+    socket.receive("notificationUpdated", { ...notice, title: "Low, read" });
+    expect(store.inAppNotifications).toMatchObject([{ id: "n1", title: "Low, read" }]);
+    socket.receive("notificationArchived", { notification: notice, archiveReason: "Dismissed" });
+    expect(store.inAppNotifications).toEqual([]);
+  });
+
+  it("follows the progress of a connector's sync", async () => {
+    const store = await openPage();
+
+    socket.receive("syncProgress", { connectorId: "dexcom", phase: "Syncing" });
+
+    expect(store.syncProgressByConnector.dexcom).toMatchObject({ phase: "Syncing" });
+  });
+});
+
+describe("a page whose socket went silent", () => {
+  /** A reading no event told of, which only a read can bring. */
+  const missed = () =>
+    served.readings.push({ id: "r1", legacyApiId: "a", mgdl: 90, mills: Date.now() - MINUTE });
+
+  it("reads what it missed while it stays in view, once nothing came for five minutes", async () => {
+    const store = await openPage();
+    missed();
+    await vi.advanceTimersByTimeAsync(4 * MINUTE);
+    expect(store.entries).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(3 * MINUTE);
+
+    expect(values(store)).toEqual([["a", 90]]);
+  });
+
+  it.each([
+    ["comes back into view", () => fire(page, "visibilitychange"), 1],
+    ["gets the focus after more than five minutes", () => fire(win, "focus"), 6],
+  ])("reads what it missed when it %s", async (_case, back, minutes) => {
+    const store = await openPage();
+    page.visibilityState = "hidden";
+    vi.setSystemTime(Date.now() + minutes * MINUTE);
+    missed();
+    page.visibilityState = "visible";
+
+    back();
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(values(store)).toEqual([["a", 90]]);
+  });
+
+  it("shows that the connection is gone", async () => {
+    const store = await openPage();
+
+    socket.drop();
+
+    expect(store.isConnected).toBe(false);
+  });
+});
+
+describe("a page that is closed", () => {
+  it("closes its socket and leaves no timer, listener or read behind", async () => {
+    const store = await openPage();
+    page.visibilityState = "hidden";
+    fire(page, "visibilitychange");
+    socket.receive("create", { colName: "entries", doc: entry("a", 10) });
+    socket.receive("create", { colName: "devicestatus", doc: { _id: "d1", pump: {} } });
+    socket.drop();
+    socket.connected = true;
+
+    store.destroy();
+    const { reads } = served;
+    await vi.advanceTimersByTimeAsync(20 * MINUTE);
+
+    expect(socket.connected).toBe(false);
+    expect(served.reads).toBe(reads);
+    expect(store.entries).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(page.removeEventListener.mock.calls).toEqual(page.addEventListener.mock.calls);
+    expect(win.removeEventListener.mock.calls).toEqual(win.addEventListener.mock.calls);
+  });
+});

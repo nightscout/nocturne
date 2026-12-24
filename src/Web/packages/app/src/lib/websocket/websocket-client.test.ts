@@ -581,6 +581,36 @@ describe("WebSocketClient.prefetchTicket", () => {
   });
 });
 
+describe("WebSocketClient refused by the bridge for a passing fault", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("tries again after a growing, capped delay, and tells of the fault once until it connects", async () => {
+    vi.useFakeTimers();
+    stubTicketEndpoint({ token: "a-verifiable-ticket" });
+    const client = new WebSocketClient({ ...config, reconnectDelay: 100, maxReconnectDelay: 300 });
+    const told = vi.fn();
+    client.on("connect_error", told);
+    client.connect();
+    const socket = lastSocket!;
+    const reconnect = vi.spyOn(socket, "connect").mockReturnValue(socket);
+
+    for (const [attempts, delay] of [100, 200, 300, 300].entries()) {
+      await socket.rejectHandshake("authorization_error");
+      await vi.advanceTimersByTimeAsync(delay - 1);
+      expect(reconnect).toHaveBeenCalledTimes(attempts);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(reconnect).toHaveBeenCalledTimes(attempts + 1);
+    }
+    expect(told).toHaveBeenCalledOnce();
+
+    await socket.handshake();
+    await socket.rejectHandshake("authorization_error");
+    expect(told).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(reconnect).toHaveBeenCalledTimes(5);
+  });
+});
+
 describe("WebSocketClient tracker updates", () => {
   /** A client past the handshake, so its event listeners are live. */
   async function connectedClient(): Promise<InstanceType<typeof WebSocketClient>> {

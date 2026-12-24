@@ -894,6 +894,27 @@ describe("GlucoseList", () => {
     expect(names(list)).toEqual(["live"]);
   });
 
+  it("keeps a live reading stamped a few minutes past the end of a read", async () => {
+    const { list, readAt } = makeList();
+    await readAt(NOW);
+    list.add([reading("ahead", NOW + 4 * MINUTE)]);
+
+    await readAt(NOW + MINUTE);
+
+    expect(names(list)).toEqual(["ahead"]);
+  });
+
+  it("keeps a live finger-stick, which no read serves, when a read answers", async () => {
+    const { list, first, readAt } = makeList();
+    list.add([{ _id: "stick", type: "mbg", mills: NOW - MINUTE } as Entry]);
+    first.mockResolvedValueOnce([reading("a", NOW - 2 * MINUTE)]);
+
+    await readAt(NOW);
+    await readAt(NOW + MINUTE);
+
+    expect(names(list)).toContain("stick");
+  });
+
   it("keeps the older readings its first read tops a quiet window up with", async () => {
     const { list, first, readAt } = makeList();
     first.mockResolvedValueOnce([reading("quiet", NOW - 48 * HOUR)]);
