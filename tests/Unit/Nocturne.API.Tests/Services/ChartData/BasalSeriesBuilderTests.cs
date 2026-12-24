@@ -59,6 +59,21 @@ public class BasalSeriesBuilderTests
     }
 
     [Fact]
+    public async Task BuildAsync_AnUnknownTempThatRunsPastTheWindow_AddsNothingAtItsEnd()
+    {
+        const long hour = 60 * 60 * 1000;
+        var unknown = new TempBasal
+        {
+            StartTimestamp = (TestMills + hour).ToUtcDateTime(), EndTimestamp = (TestMills + 3 * hour).ToUtcDateTime(), Rate = null,
+        };
+
+        var result = await new BasalSeriesBuilder(FlatSchedule(1.0).Object, NullLogger<BasalSeriesBuilder>.Instance)
+            .BuildAsync([unknown], TestMills, TestMills + 2 * hour, [], CancellationToken.None);
+
+        result.Select(p => (p.Timestamp, p.Rate)).Should().Equal((TestMills, 1.0), (TestMills + hour, 1.0));
+    }
+
+    [Fact]
     public async Task BuildAsync_RowStartedBeforeWindow_IsClippedToWindowStart()
     {
         var startTime = TestMills;

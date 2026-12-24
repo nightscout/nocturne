@@ -465,6 +465,42 @@ public class RecordDatasetTests
         layer.Rows.Where(r => r[y] is not null).Select(r => (double)r[y]!).Should().Equal(0.8, 0.8, 1.5);
     }
 
+    private static BasalPoint Change(int at, double? rate, double? scheduled = null, BasalDeliveryOrigin origin = BasalDeliveryOrigin.Algorithm) =>
+        new() { Timestamp = at, Rate = rate, ScheduledRate = scheduled, Origin = origin };
+
+    /// <summary>Below, at and twice above a schedule that steps from 0.8 to 1.2 U/h.</summary>
+    [Fact]
+    public void Basal_delivery_says_how_far_and_how_often_the_rate_left_the_schedule()
+    {
+        List<BasalPoint> series = [Change(0, 0.8, 0.8), Change(1, 1.5, 0.8), Change(2, 0, 1.2), Change(3, 2.0, 1.2)];
+
+        BasalDeliveryDataset.FactsOf(series, therapy: true).Select(f => (f.Label, f.Value)).Should().Equal(
+            ("Lowest delivered", "0"), ("Highest delivered", "2"), ("Scheduled", "0.8-1.2"), ("Above schedule", "2"), ("Below schedule", "1"));
+        BasalDeliveryDataset.Summarise(series, Now.AddHours(-1), Now, therapy: true, []).Should()
+            .Contain("Delivered rate from 0 to 2 U/h.")
+            .And.Contain("Scheduled rate from 0.8 to 1.2 U/h.")
+            .And.Contain("above the schedule: 2. Below it: 1.");
+    }
+
+    [Theory]
+    [InlineData(0.8, false)]
+    [InlineData(null, true)]
+    public void Basal_delivery_says_nothing_of_a_schedule_the_reader_may_not_see_or_that_is_not_stored(double? scheduled, bool therapy)
+    {
+        List<BasalPoint> series = [Change(0, 1.0, scheduled)];
+
+        BasalDeliveryDataset.FactsOf(series, therapy).Select(f => f.Label).Should().Equal("Lowest delivered", "Highest delivered");
+        BasalDeliveryDataset.Summarise(series, Now.AddHours(-1), Now, therapy, []).Should().NotContain("chedule");
+    }
+
+    [Fact]
+    public void Basal_delivery_within_its_budget_keeps_two_changes_of_one_slot()
+    {
+        const int minute = 60_000;
+
+        BasalDeliveryDataset.Thin([Change(0, 1.0), Change(5 * minute, 1.5)], 0, intervalMinutes: 11).Should().HaveCount(2);
+    }
+
     [Fact]
     public async Task Basal_delivery_with_no_known_rate_has_no_basal_records()
     {

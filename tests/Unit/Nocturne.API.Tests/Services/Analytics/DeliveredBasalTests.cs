@@ -144,6 +144,26 @@ public class DeliveredBasalTests
     }
 
     [Fact]
+    public async Task WithOnlyAnAlgorithmBolusAndNoSchedule_TheTimeAfterItIsMissingIt()
+    {
+        var basal = await DeliverAsync(Records(6, algorithmBoluses: [2]), Known());
+
+        basal.ScheduleMissingHours.Should().Be(4);
+    }
+
+    [Fact]
+    public async Task ASuspensionLongBeforeADayInsideALongerRead_DoesNotShowAPumpBeforeTheFirstDose()
+    {
+        var records = new BasalRecords(
+            Start.AddDays(-30), Start.AddDays(1), [], [], PumpSuspensions.Of([Suspension(-240, -239)]), [Dose(6)]);
+
+        var day = await ReaderAt(24).DeliverAsync(records, Start, Start.AddDays(1), Flat(), CancellationToken.None);
+
+        day.Fill.Should().BeEmpty();
+        day.UncountedTime.Should().Be(TimeSpan.FromHours(6));
+    }
+
+    [Fact]
     public async Task AScheduleThatMayNotBeRead_IsNotCalledMissing()
     {
         var basal = await DeliverAsync(Records(6, [Temp(0, 1, 3.0)]), BasalScheduleAccess.NotReadable);

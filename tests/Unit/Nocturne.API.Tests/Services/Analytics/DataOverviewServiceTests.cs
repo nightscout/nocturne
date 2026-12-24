@@ -1849,6 +1849,15 @@ public class DataOverviewServiceTests : IDisposable
 
     [Fact]
     [Trait("Category", "Unit")]
+    public async Task ADayWithBasalOnly_HasNoBolusTotal()
+    {
+        var day = (await ServiceWithBasalSchedule(injection: true).GetDailySummaryAsync(2024)).Days.Single();
+
+        (day.TotalBasalUnits, day.TotalBolusUnits, day.TotalDailyDose).Should().Be((10, null, 10));
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
     public async Task ADoseAtTheNewYear_CountsInTheYearItBegins()
     {
         var service = ServiceWithBasalSchedule(injection: true, injectedAt: new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc));

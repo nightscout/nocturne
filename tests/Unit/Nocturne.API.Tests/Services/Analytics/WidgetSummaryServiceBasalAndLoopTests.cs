@@ -575,6 +575,30 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     }
 
     [Fact]
+    public async Task ABasal_HoldsNoLongerThanTheFirstOfTwoSteps()
+    {
+        _patient.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new PatientRecord { Timezone = "UTC" });
+        ScheduleAtSeconds("Default", (0, 0.8), (12 * 3600 + 120, 1.0), (12 * 3600 + 600, 1.2));
+
+        (await SummaryAsync()).Basal!.HoldsUntilMills.Should().Be(NowMills + 2 * Minute);
+    }
+
+    [Fact]
+    public async Task ABasal_HoldsNoLongerThanASwitchToAnotherProfile_OfTheSameRate()
+    {
+        Schedule("Default", (0, 0.8));
+        Schedule("Weekend", (0, 0.8));
+        _activeProfile
+            .Setup(a => a.GetProfileSpansForRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((long from, long to, CancellationToken _) =>
+                [new ProfileSpan("Default", from, NowMills + 10 * Minute, null), new ProfileSpan("Weekend", NowMills + 10 * Minute, to, null)]);
+
+        var basal = (await SummaryAsync()).Basal!;
+
+        (basal.ProfileName, basal.HoldsUntilMills).Should().Be(("Default", NowMills + 10 * Minute));
+    }
+
+    [Fact]
     public async Task ABasal_HoldsThroughAStepToTheSameRate()
     {
         _patient.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new PatientRecord { Timezone = "UTC" });

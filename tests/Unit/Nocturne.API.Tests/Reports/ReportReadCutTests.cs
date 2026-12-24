@@ -69,8 +69,31 @@ public class ReportReadCutTests
         var whole = await new BasalDeliveryDataset().RunAsync(Request(new BasalDeliveryParameters(), services, TimeSpan.FromDays(14), whole: true), CancellationToken.None);
 
         sampled.Rows.Should().HaveCountLessThan(series.Count, "past the budget a sampled read keeps the first change of each slot");
+        sampled.Resolution!.Downsampled.Should().BeTrue();
         whole.Rows.Should().HaveCount(series.Count);
         whole.Resolution!.Downsampled.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Basal_delivery_gives_the_rate_beside_the_schedule_and_counts_the_changes_by_origin()
+    {
+        var from = To.AddHours(-3).ToUnixTimeMilliseconds();
+        var chart = new Mock<IChartDataService>();
+        chart.Setup(c => c.GetBasalSeriesAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync(
+        [
+            new() { Timestamp = from, Rate = 0.8, ScheduledRate = 1.0, Origin = BasalDeliveryOrigin.Algorithm },
+            new() { Timestamp = from + 20_000, Rate = 1.0, ScheduledRate = 1.0, Origin = BasalDeliveryOrigin.Scheduled },
+            new() { Timestamp = from + 40_000, Rate = 1.5, ScheduledRate = 1.0, Origin = BasalDeliveryOrigin.Algorithm },
+        ]);
+        var services = new ServiceCollection().AddSingleton(chart.Object).BuildServiceProvider();
+
+        var output = await new BasalDeliveryDataset().RunAsync(
+            Request(new BasalDeliveryParameters(), services, TimeSpan.FromHours(3), scopes: [Scope.TreatmentsRead, Scope.TherapyRead]),
+            CancellationToken.None);
+
+        output.Rows.Select(r => (r["delivered"], r["scheduled"])).Should().Equal((0.8, 1.0), (1.0, 1.0), (1.5, 1.0));
+        output.Sentence.Should().Be("Changes by origin: Algorithm 2, Scheduled 1.");
+        output.Context.Should().EndWith("3 rate changes.");
     }
 
     [Fact]
