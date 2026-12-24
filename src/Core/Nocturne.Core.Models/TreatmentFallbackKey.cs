@@ -79,6 +79,14 @@ public static class TreatmentFallbackKey
     public static bool IsSameUploader(Treatment write, Treatment stored) =>
         DeviceOf(write) == DeviceOf(stored) && AppOf(write) == AppOf(stored);
 
+    /// <summary>
+    /// Whether both name the same device, app and author, or name none: of two sources' reports of one dose, the one
+    /// <paramref name="write"/> repeats.
+    /// </summary>
+    public static bool IsSameApp(Treatment write, Treatment stored) =>
+        IsSameUploader(write, stored)
+        && TreatmentClientId.NonEmpty(write.EnteredBy) == TreatmentClientId.NonEmpty(stored.EnteredBy);
+
     private static string? DeviceOf(Treatment treatment) => ColumnText.DeviceOrApp(UploadedAppFields.DeviceOf(treatment));
 
     private static string? AppOf(Treatment treatment) => ColumnText.DeviceOrApp(UploadedAppFields.AppOf(treatment));

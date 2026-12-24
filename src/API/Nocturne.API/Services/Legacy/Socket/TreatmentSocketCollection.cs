@@ -51,8 +51,10 @@ public sealed class TreatmentSocketCollection(
         record.SettleEditedLength([.. named, .. unset]);
     }
 
+    /// <remarks>Its own app can take back an upload that reads show nothing of, being another source's copy.</remarks>
     protected override async Task<IReadOnlyList<Treatment>> GetAsync(string id, CancellationToken cancellationToken) =>
-        NoneOrOne(await treatments.GetTreatmentToEditAsync(id, cancellationToken));
+        NoneOrOne(await treatments.GetTreatmentToEditAsync(id, cancellationToken)
+            ?? await treatments.GetUploadedTreatmentAsync(id, cancellationToken));
 
     protected override async Task<IReadOnlyList<Treatment>> CreateAsync(
         Treatment record, CancellationToken cancellationToken)

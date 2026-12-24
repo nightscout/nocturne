@@ -125,7 +125,7 @@ public class RepeatedUploadBesideCopyIntegrationTests(ApiIntegrationTestFixture 
         kind == "tempBasal" ? legacyId : MongoObjectId.FromGuid(await RowAsync(kind, legacyId));
 
     private async Task<Guid> RowAsync(string kind, string legacyId) =>
-        (await ColumnAsync<Guid>($"SELECT id FROM {Kinds[kind].Table} WHERE legacy_id = @key", legacyId)).Should().ContainSingle().Subject;
+        (await ColumnAsync<Guid>($"SELECT id FROM {Kinds[kind].Table} WHERE {(kind == "target" ? "original_id" : "legacy_id")} = @key", legacyId)).Should().ContainSingle().Subject;
 
     private async Task<string> IdAsync(string kind, string legacyId, string form) => form switch
     {

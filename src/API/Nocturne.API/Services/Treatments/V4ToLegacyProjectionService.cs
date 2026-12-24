@@ -170,6 +170,37 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         return await AssembleAsync(db, LegacyTreatmentTables.Fetched(records), ct, alone: true);
     }
 
+    /// <inheritdoc />
+    public async Task<StoredUpload?> GetUploadAsync(IReadOnlyCollection<IV4Record> records, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        var rows = LegacyTreatmentTables.Fetched(records);
+        if ((await AssembleAsync(db, rows, ct, alone: true, asStored: true)).FirstOrDefault() is not { } upload)
+            return null;
+
+        var shown = new HashSet<Guid>();
+        foreach (var table in rows.GroupBy(row => row.Table))
+            shown.UnionWith((await table.Key.LiveByIdAsync(db, [.. table.Select(RecordId)], ct)).Select(RecordId));
+        return new StoredUpload(upload, IsCopy: !rows.All(row => shown.Contains(row.Id)));
+    }
+
+    /// <inheritdoc />
+    public async Task<Treatment?> GetUploadedStateSpanTreatmentAsync(string id, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        return await FindStateSpanAsync(db, id, ct, uploaded: true) is { } row
+            ? (await AssembleAsync(db, [row], ct)).Single()
+            : null;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(long mills, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        var rows = await FetchAsync(table => table.UploadsAtAsync(db, mills.ToUtcDateTime(), ct));
+        return await AssembleAsync(db, rows, ct, asStored: true);
+    }
+
     private static DateTime StartOf(FetchedRecord row) => row.Record switch
     {
         IV4Record record => record.Timestamp,
@@ -830,7 +861,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             return new Dictionary<string, string>();
 
         await using var db = await _contexts.CreateAsync(ct);
-        var found = await FindStateSpansAsync(db, ids, ct);
+        var found = await FindStateSpansAsync(db, ids, ct, uploaded: true);
         return found.ToDictionary(f => f.Key, f => ((StateSpanEntity)f.Value.Record).LegacyId!, StringComparer.Ordinal);
     }
 
@@ -848,12 +879,16 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         return found.ToDictionary(f => f.Key, f => projected[RecordId(f.Value)], StringComparer.Ordinal);
     }
 
+    /// <param name="db">The read's context.</param>
+    /// <param name="ids">The ids to find.</param>
+    /// <param name="ct">Cancels the read.</param>
+    /// <param name="uploaded">As <see cref="FindStateSpanAsync"/> takes it.</param>
     /// <remarks>
     /// Every statement matches exactly <see cref="SpanIdsPerStatement"/> ids, the last repeated to fill
     /// it, through <see cref="SpanIdBounds"/>, so every read has one shape whatever ids it is asked for.
     /// </remarks>
     private static async Task<Dictionary<string, FetchedRecord>> FindStateSpansAsync(
-        NocturneDbContext db, IReadOnlyCollection<string> ids, CancellationToken ct)
+        NocturneDbContext db, IReadOnlyCollection<string> ids, CancellationToken ct, bool uploaded = false)
     {
         var found = new Dictionary<string, FetchedRecord>(StringComparer.Ordinal);
         var unresolved = ids.Distinct(StringComparer.Ordinal).ToList();
@@ -881,7 +916,9 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                     named[id] = span.Id;
             }
 
-            var reached = await table.ReachedAsync(db, named.Values, ct);
+            var reached = uploaded
+                ? await table.UploadedAsync(db, named.Values, ct)
+                : await table.ReachedAsync(db, named.Values, ct);
             foreach (var (id, spanId) in named)
             {
                 if (reached.TryGetValue(spanId, out var span))
@@ -965,7 +1002,12 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     /// identity), because one batch of spans may name two members of one group, which must resolve to one
     /// span.
     /// </summary>
-    private async Task<FetchedRecord?> FindStateSpanAsync(NocturneDbContext db, string id, CancellationToken ct)
+    /// <param name="db">The read's context.</param>
+    /// <param name="id">The id to find.</param>
+    /// <param name="ct">Cancels the read.</param>
+    /// <param name="uploaded">Whether to find the span an upload under the id wrote (<see cref="LegacyStateSpanTable.UploadedAsync"/>) instead.</param>
+    private async Task<FetchedRecord?> FindStateSpanAsync(
+        NocturneDbContext db, string id, CancellationToken ct, bool uploaded = false)
     {
         foreach (var table in LegacyTreatmentTables.StateSpanTables)
         {
@@ -975,7 +1017,11 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 .ThenBy(s => s.Id)
                 .FirstOrDefaultAsync(ct);
 
-            if (span is not null && (await table.ReachedAsync(db, [span.Id], ct)).TryGetValue(span.Id, out var reached))
+            if (span is null)
+                continue;
+
+            var found = uploaded ? await table.UploadedAsync(db, [span.Id], ct) : await table.ReachedAsync(db, [span.Id], ct);
+            if (found.TryGetValue(span.Id, out var reached))
                 return table.Fetched(reached);
         }
 
@@ -1056,15 +1102,18 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     /// When set, a meal pairs only rows that share this key, as separate reads of each key would.
     /// </param>
     /// <param name="alone">Whether a calculation of the page's correlations is left out unless the page holds it.</param>
+    /// <param name="asStored">Whether a record of a duplicate group is assembled as itself, and not as its group is served.</param>
     private async Task<List<Treatment>> AssembleAsync(
         NocturneDbContext db,
         IReadOnlyList<FetchedRecord> rows, CancellationToken ct,
         DateTime? historyCursor = null,
         Func<FetchedRecord, DateTime>? pairedWithin = null,
-        bool alone = false
+        bool alone = false,
+        bool asStored = false
     )
     {
-        rows = await ServeAsync(db, rows, ct);
+        if (!asStored)
+            rows = await ServeAsync(db, rows, ct);
         var folded = new Dictionary<string, string>(StringComparer.Ordinal);
         var noteKeys = rows
             .Select(r => r.Record)

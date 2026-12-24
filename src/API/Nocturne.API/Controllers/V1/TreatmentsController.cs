@@ -534,7 +534,7 @@ public class TreatmentsController : ControllerBase
         if (treatment.IsValid == false)
             return null;
 
-        return await _treatmentService.FindSameEventIdAsync(treatment, cancellationToken) is { } id
+        return await _treatmentService.FindSameEventIdAsync(treatment, upload, cancellationToken) is { } id
             ? await (upload
                 ? _treatmentService.ReplaceV1TreatmentAsync(id, treatment, cancellationToken)
                 : _treatmentService.UpdateV1TreatmentAsync(id, treatment, cancellationToken))

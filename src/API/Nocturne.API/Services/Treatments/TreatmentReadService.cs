@@ -165,6 +165,14 @@ internal class TreatmentReadService : ITreatmentStore
         await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.ReadNamedAsync(ct) : null;
 
     /// <inheritdoc />
+    public async Task<StoredUpload?> GetUploadAsync(string id, CancellationToken ct = default) =>
+        await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.ReadUploadAsync(ct) : null;
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(long mills, CancellationToken ct = default) =>
+        _projection.GetUploadsAtAsync(mills, ct);
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default) =>
         _store.GetTombstonesAsync(id, ct);
 
@@ -364,9 +372,8 @@ internal class TreatmentReadService : ITreatmentStore
     }
 
     /// <summary>
-    /// The treatments reads serve under the ids of the batch's uploads with <c>isValid: false</c>, by
-    /// batch index: one of those that names a live treatment deletes it, and its delete is announced as
-    /// the treatment that was served.
+    /// The treatments the batch's uploads with <c>isValid: false</c> name, by batch index: one that names a live
+    /// treatment deletes it, and its delete is announced as that treatment.
     /// </summary>
     private async Task<IReadOnlyDictionary<int, Treatment>> ServedBeforeInvalidAsync(
         IReadOnlyList<Treatment> treatments, CancellationToken ct)
@@ -376,7 +383,8 @@ internal class TreatmentReadService : ITreatmentStore
         {
             if (treatments[i] is { IsValid: false } treatment
                 && (treatment.Id ?? treatment.SyncIdentifier) is { Length: > 0 } id
-                && await GetByIdAsync(id, ct) is { } found)
+                && await _store.ResolveAsync(id, ct) is { } resolved
+                && await resolved.ReadInvalidatedAsync(ct) is { } found)
                 served[i] = found;
         }
 
@@ -460,8 +468,9 @@ internal class TreatmentReadService : ITreatmentStore
 
     /// <inheritdoc />
     public async Task<Treatment?> EditAsync(
-        string id, Func<Treatment, CancellationToken, Task<TreatmentEdit>> write, CancellationToken ct = default) =>
-        await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.EditAsync(write, ct) : null;
+        string id, Func<Treatment, CancellationToken, Task<TreatmentEdit>> write,
+        TreatmentWriteMode mode = TreatmentWriteMode.Edit, CancellationToken ct = default) =>
+        await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.EditAsync(write, mode, ct) : null;
 
     /// <inheritdoc />
     public async Task<long> CountAsync(string? find = null, CancellationToken ct = default)

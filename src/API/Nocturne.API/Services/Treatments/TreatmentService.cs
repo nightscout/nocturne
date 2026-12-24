@@ -135,6 +135,14 @@ internal class TreatmentService : ITreatmentService
         _store.GetToEditAsync(id, cancellationToken);
 
     /// <inheritdoc />
+    public async Task<Treatment?> GetUploadedTreatmentAsync(string id, CancellationToken cancellationToken = default) =>
+        (await _store.GetUploadAsync(id, cancellationToken))?.Treatment;
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(long mills, CancellationToken cancellationToken = default) =>
+        _store.GetUploadsAtAsync(mills, cancellationToken);
+
+    /// <inheritdoc />
     public Task<Treatment?> GetLatestTreatmentOfTypeAsync(
         string eventType, long fromMills, long toMills, CancellationToken cancellationToken = default) =>
         _store.GetLatestOfTypeAsync(eventType, fromMills, toMills, cancellationToken);
@@ -163,8 +171,21 @@ internal class TreatmentService : ITreatmentService
 
     /// <inheritdoc />
     public async Task<string?> FindSameEventIdAsync(
-        Treatment treatment, CancellationToken cancellationToken = default) =>
-        (await FindSameEventAsync(treatment, _store, cancellationToken))?.Id;
+        Treatment treatment, bool upload, CancellationToken cancellationToken = default)
+    {
+        if (!upload)
+            return (await FindSameEventAsync(treatment, ShownAtAsync(_store), cancellationToken))?.Id;
+
+        var stored = await FindSameEventAsync(
+                treatment,
+                async (at, ct) => [.. (await _store.GetUploadsAtAsync(at, ct)).Where(t => TreatmentFallbackKey.IsSameApp(treatment, t))],
+                cancellationToken)
+            ?? await FindSameEventAsync(treatment, ShownAtAsync(_store), cancellationToken);
+        return stored?.RecordId?.ToString() ?? stored?.Id;
+    }
+
+    private static Func<long, CancellationToken, Task<IReadOnlyList<Treatment>>> ShownAtAsync(ITreatmentStore store) =>
+        (at, ct) => store.GetByRangeAsync(at, at, ct);
 
     /// <inheritdoc />
     /// <remarks>
@@ -186,7 +207,8 @@ internal class TreatmentService : ITreatmentService
         Treatment? stored;
         await using (var job = TenantJobScope.Open(
                          _services, _services.GetRequiredService<ITenantAccessor>().Context, SameEventActor))
-            stored = await FindSameEventAsync(treatment, job.ServiceProvider.GetRequiredService<ITreatmentStore>(), cancellationToken);
+            stored = await FindSameEventAsync(
+                treatment, ShownAtAsync(job.ServiceProvider.GetRequiredService<ITreatmentStore>()), cancellationToken);
         if (stored is not { LegacyId: { Length: > 0 } key })
             return null;
 
@@ -223,11 +245,11 @@ internal class TreatmentService : ITreatmentService
     private static Treatment? HiddenMatchEcho(Treatment? written) => written;
 
     /// <summary>
-    /// The stored treatment <see cref="ITreatmentService.FindSameEventIdAsync"/> names, as
-    /// <paramref name="store"/> reads it.
+    /// The stored treatment <see cref="ITreatmentService.FindSameEventIdAsync"/> names, of those
+    /// <paramref name="storedAt"/> reads at an instant.
     /// </summary>
     private static async Task<Treatment?> FindSameEventAsync(
-        Treatment treatment, ITreatmentStore store, CancellationToken cancellationToken)
+        Treatment treatment, Func<long, CancellationToken, Task<IReadOnlyList<Treatment>>> storedAt, CancellationToken cancellationToken)
     {
         if (treatment.Mills <= 0)
             return null;
@@ -235,7 +257,7 @@ internal class TreatmentService : ITreatmentService
         var asStored = PreBolusSplit.AsStored(treatment);
         var stored = new List<Treatment>();
         foreach (var at in new[] { asStored.Mills, treatment.Mills }.Distinct())
-            stored.AddRange((await store.GetByRangeAsync(at, at, cancellationToken)).Where(t => !string.IsNullOrEmpty(t.Id)));
+            stored.AddRange((await storedAt(at, cancellationToken)).Where(t => !string.IsNullOrEmpty(t.Id)));
 
         // NIGHTSCOUT-COMPAT: when no record matches the meal as it is stored, it is matched as sent,
         // with its carbs at its own time, as a meal stored whole (by the socket's dbAdd, or before the
@@ -745,7 +767,32 @@ internal class TreatmentService : ITreatmentService
     /// <inheritdoc />
     public Task<Treatment?> ReplaceTreatmentAsync(
         string id, Treatment treatment, CancellationToken cancellationToken = default) =>
-        UpdateAsync(id, treatment, TreatmentWriteMode.Upload, cancellationToken);
+        ReplaceAsync(id, treatment, splitPreBolus: false, cancellationToken);
+
+    /// <summary>
+    /// Writes an upload over the one stored under <paramref name="id"/>. One that reads show another source's copy for is
+    /// written as a create of its id: a create announces what a hidden copy changed of the treatments clients hold, and an
+    /// edit announces the treatment served under the id, which is not the one written.
+    /// </summary>
+    private async Task<Treatment?> ReplaceAsync(
+        string id, Treatment treatment, bool splitPreBolus, CancellationToken cancellationToken)
+    {
+        if (!splitPreBolus && await _store.GetUploadAsync(id, cancellationToken) is not { IsCopy: true })
+            return await UpdateAsync(id, treatment, TreatmentWriteMode.Upload, cancellationToken);
+
+        return await WriteOverAsync(id, treatment, splitPreBolus, TreatmentWriteMode.Upload, cancellationToken);
+    }
+
+    /// <summary>Writes <paramref name="treatment"/> as a create, under the key of the one stored under <paramref name="id"/>.</summary>
+    private Task<Treatment?> WriteOverAsync(
+        string id, Treatment treatment, bool splitPreBolus, TreatmentWriteMode mode, CancellationToken cancellationToken) =>
+        _store.EditAsync(id, async (stored, ct) =>
+        {
+            var written = await CreateAsync([MealOver(treatment, stored, stored.Id)], splitPreBolus, WriteOrigin.Live, mode, ct);
+            return !splitPreBolus && written.Rejected is [{ Reason: var reason }]
+                ? throw new TreatmentRefusedException(reason)
+                : new TreatmentEdit(TreatmentEcho.InSubmittedOrder(written).FirstOrDefault(), written.Rejected.Count == 0);
+        }, mode, cancellationToken);
 
     private async Task<Treatment?> UpdateAsync(
         string id, Treatment treatment, TreatmentWriteMode mode, CancellationToken cancellationToken)
@@ -784,20 +831,19 @@ internal class TreatmentService : ITreatmentService
         // A v1 client edits duration alone and sends back the milliseconds it read beside it, as the treatment report of
         // Nightscout does. A v3 PUT takes the milliseconds, as Nightscout's does.
         if (treatment is { DurationInMilliseconds: { } exact, DurationIsSent: true }
-            && await _store.GetToEditAsync(id, cancellationToken) is { } served
+            && await (mode == TreatmentWriteMode.Upload
+                ? GetUploadedTreatmentAsync(id, cancellationToken)
+                : _store.GetToEditAsync(id, cancellationToken)) is { } served
             && served.DurationInMilliseconds == exact
             && served.DurationOnWire != treatment.DurationOnWire)
             treatment.SettleEditedLength(["duration"]);
 
-        if (treatment.IsValid == false || !PreBolusSplit.Applies(treatment))
-            return await UpdateAsync(id, treatment, mode, cancellationToken);
-
-        return await _store.EditAsync(id, async (stored, ct) =>
-        {
-            var written = await CreateAsync(
-                [MealOver(treatment, stored, stored.Id)], splitPreBolus: true, WriteOrigin.Live, mode, ct);
-            return new TreatmentEdit(TreatmentEcho.InSubmittedOrder(written).FirstOrDefault(), written.Rejected.Count == 0);
-        }, cancellationToken);
+        var split = treatment.IsValid != false && PreBolusSplit.Applies(treatment);
+        if (mode == TreatmentWriteMode.Upload)
+            return await ReplaceAsync(id, treatment, split, cancellationToken);
+        return split
+            ? await WriteOverAsync(id, treatment, splitPreBolus: true, mode, cancellationToken)
+            : await UpdateAsync(id, treatment, mode, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -813,7 +859,7 @@ internal class TreatmentService : ITreatmentService
             merged = stored;
             (await _decomposer.EditBatchAsync([stored], WriteOrigin.Live, ct: ct)).ThrowIfRejected(0);
             return new TreatmentEdit(stored);
-        }, cancellationToken));
+        }, TreatmentWriteMode.Edit, cancellationToken));
         if (existing is null) return null;
 
         // The merged record carries the upsert key, which the wire would coerce to a different

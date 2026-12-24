@@ -145,6 +145,9 @@ internal interface ILegacyTreatmentTable
         CancellationToken ct
     );
 
+    /// <summary>Every live record that starts exactly at <paramref name="instant"/>, non-primary copies included.</summary>
+    Task<IReadOnlyList<FetchedRecord>> UploadsAtAsync(NocturneDbContext context, DateTime instant, CancellationToken ct);
+
     /// <summary>The shape of the query <see cref="AtAsync"/> runs.</summary>
     IQueryable AtQuery(NocturneDbContext context, IReadOnlyCollection<DateTime> instants);
 
@@ -457,6 +460,11 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
     IQueryable ILegacyTreatmentTable.AtQuery(NocturneDbContext context, IReadOnlyCollection<DateTime> instants) =>
         At(context, instants);
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<FetchedRecord>> UploadsAtAsync(
+        NocturneDbContext context, DateTime instant, CancellationToken ct) =>
+        [.. (await Table(context).AsNoTracking().AtInstants([instant]).InObservationOrder(descending: true).ToListAsync(ct)).Select(Fetch)];
+
     private IQueryable<TEntity> At(NocturneDbContext context, IReadOnlyCollection<DateTime> instants)
     {
         return Table(context)
@@ -754,6 +762,11 @@ internal sealed class LegacyStateSpanTable(
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<FetchedRecord>> UploadsAtAsync(
+        NocturneDbContext context, DateTime instant, CancellationToken ct) =>
+        [.. (await InStartOrder(Rows(context).AtInstants([instant]), descending: true).ToListAsync(ct)).Select(Fetched)];
+
+    /// <inheritdoc />
     /// <remarks>As it runs when no copy is shown: which copies are shown is read before it.</remarks>
     IQueryable ILegacyTreatmentTable.AtQuery(NocturneDbContext context, IReadOnlyCollection<DateTime> instants) =>
         InStartOrder(DuplicateGroupServing.ShownAmong(Rows(context).AtInstants(instants), keepDeleted: false, []), descending: true);
@@ -861,6 +874,26 @@ internal sealed class LegacyStateSpanTable(
     internal Task<IReadOnlyDictionary<Guid, StateSpanEntity>> ReachedAsync(
         NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct) =>
         DuplicateGroupServing.ReachedSpansAsync(context, recordIds, Rows(context), ct);
+
+    /// <summary>
+    /// The span an upload naming each of <paramref name="recordIds"/> writes, keyed by the id named: the span itself
+    /// when this table serves it, else the one <see cref="ReachedAsync"/> finds, since a client that names a span no
+    /// treatment wrote knows it only as the group.
+    /// </summary>
+    internal async Task<IReadOnlyDictionary<Guid, StateSpanEntity>> UploadedAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
+    {
+        Guid[] ids = [.. recordIds.Distinct()];
+        if (ids.Length == 0)
+            return new Dictionary<Guid, StateSpanEntity>();
+
+        var spans = await context.LookUpPlannedForAsync(
+            ids.Length, token => Rows(context).Where(s => ids.Contains(s.Id)).ToDictionaryAsync(s => s.Id, token), ct);
+        Guid[] rest = [.. ids.Where(id => !spans.ContainsKey(id))];
+        foreach (var (id, span) in await ReachedAsync(context, rest, ct))
+            spans[id] = span;
+        return spans;
+    }
 
     /// <inheritdoc />
     /// <remarks>A span is never filled. A member this table does not serve was never sent to a client.</remarks>
@@ -1037,6 +1070,12 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
     /// <inheritdoc />
     IQueryable ILegacyTreatmentTable.AtQuery(NocturneDbContext context, IReadOnlyCollection<DateTime> instants) =>
         At(context, instants);
+
+    /// <inheritdoc />
+    /// <remarks>An activation is never linked as a duplicate.</remarks>
+    public async Task<IReadOnlyList<FetchedRecord>> UploadsAtAsync(
+        NocturneDbContext context, DateTime instant, CancellationToken ct) =>
+        [.. (await At(context, [instant]).ToListAsync(ct)).Select(Fetched)];
 
     private static IQueryable<ProfileActivationEntity> At(
         NocturneDbContext context, IReadOnlyCollection<DateTime> instants)

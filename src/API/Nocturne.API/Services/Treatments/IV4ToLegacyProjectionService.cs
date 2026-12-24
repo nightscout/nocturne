@@ -123,8 +123,29 @@ internal interface IV4ToLegacyProjectionService
         LinkedCopies write, IReadOnlySet<Guid> besideStored, CancellationToken ct = default);
 
     /// <summary>
-    /// <see cref="GetStateSpanTreatmentIdAsync"/> for each of <paramref name="ids"/> some span has, one
-    /// read per span table.
+    /// <paramref name="records"/>, the records one upload stored, as that upload: their own values under their own id,
+    /// where reads show another copy of one, or fill it from one.
+    /// </summary>
+    /// <returns>The upload, or null when it is served as no treatment.</returns>
+    Task<StoredUpload?> GetUploadAsync(
+        IReadOnlyCollection<Nocturne.Core.Models.V4.IV4Record> records, CancellationToken ct = default);
+
+    /// <summary>
+    /// The treatment the span that <paramref name="id"/> names was written from, under the id its duplicate group is
+    /// served by, or null when it was written from none or no span has the id.
+    /// </summary>
+    Task<Treatment?> GetUploadedStateSpanTreatmentAsync(string id, CancellationToken ct = default);
+
+    /// <summary>
+    /// Every upload stored at <paramref name="mills"/>, as <see cref="GetUploadAsync"/> gives one, those behind another copy
+    /// included.
+    /// </summary>
+    Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(long mills, CancellationToken ct = default);
+
+    /// <summary>
+    /// The treatment id the span each of <paramref name="ids"/> names was written under, for a span written from a
+    /// treatment; else that of the span its duplicate group is shown as (<see cref="GetStateSpanTreatmentIdAsync"/>).
+    /// The reads are batched per span table.
     /// </summary>
     Task<IReadOnlyDictionary<string, string>> GetStateSpanTreatmentIdsAsync(
         IReadOnlyCollection<string> ids, CancellationToken ct = default);

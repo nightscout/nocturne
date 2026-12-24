@@ -54,6 +54,19 @@ public interface ITreatmentService
     Task<Treatment?> GetTreatmentToEditAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The upload <paramref name="id"/> names, or null: the values its app sent, under the id of its own record, also where
+    /// <see cref="GetTreatmentByIdAsync"/> serves another source's copy of the dose under the id. A repeated upload is
+    /// checked against it, replaces it (<see cref="ReplaceTreatmentAsync"/>) and is answered with its id.
+    /// </summary>
+    Task<Treatment?> GetUploadedTreatmentAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Every upload stored at <paramref name="mills"/>, each as <see cref="GetUploadedTreatmentAsync"/> gives it, so one
+    /// that reads show another source's copy for is among them.
+    /// </summary>
+    Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(long mills, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Whether <paramref name="id"/>, as the client sent it, names a treatment the user deleted, so a save under it
     /// must not bring the treatment back
     /// </summary>
@@ -93,7 +106,13 @@ public interface ITreatmentService
     /// as sent, at its own time, for a meal stored whole; carbs split off another meal are not matched
     /// as a meal stored whole.
     /// </summary>
-    Task<string?> FindSameEventIdAsync(Treatment treatment, CancellationToken cancellationToken = default);
+    /// <param name="treatment">The document sent without an id.</param>
+    /// <param name="upload">
+    /// Whether it is an upload (a POST), which is of the record its own app stored
+    /// (<see cref="TreatmentFallbackKey.IsSameApp"/>) before any other, or an edit (a PUT) of the one reads show.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    Task<string?> FindSameEventIdAsync(Treatment treatment, bool upload, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Replaces the stored meal <see cref="FindSameEventIdAsync"/> would match <paramref name="treatment"/>
@@ -289,7 +308,8 @@ public interface ITreatmentService
 
     /// <summary>
     /// <see cref="UpdateTreatmentAsync"/> for a v3 POST that replaces a stored treatment: an upload, so it claims as
-    /// <see cref="ReplaceV1TreatmentAsync"/> does.
+    /// <see cref="ReplaceV1TreatmentAsync"/> does, and it writes the upload <see cref="GetUploadedTreatmentAsync"/> answers,
+    /// not the copy of another source that reads show for it.
     /// </summary>
     Task<Treatment?> ReplaceTreatmentAsync(
         string id,
@@ -300,7 +320,8 @@ public interface ITreatmentService
     /// <summary>
     /// <see cref="UpdateV1TreatmentAsync"/> for a POST that replaces the stored treatment its document matches
     /// by its time and event type. A POST is an upload, so the replace claims a stored treatment that names no
-    /// source or an import label, as any upload does; a PUT is an edit and never claims.
+    /// source or an import label, as any upload does; a PUT is an edit and never claims. It writes the record
+    /// <see cref="ReplaceTreatmentAsync"/> writes.
     /// </summary>
     Task<Treatment?> ReplaceV1TreatmentAsync(
         string id,

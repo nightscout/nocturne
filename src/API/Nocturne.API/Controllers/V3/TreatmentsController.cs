@@ -207,8 +207,9 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
         if (existingTreatment is { Id: { } existingId } && treatment.IsValid != false)
         {
-            // By the id the client named, which may be one of a meal's carbs alone
-            var target = string.IsNullOrEmpty(treatment.Id) ? existingId : treatment.Id;
+            // By the id the client named, which may be one of a meal's carbs alone. A treatment found by its time is named
+            // by its own row, as reads can serve it under the id of another source's copy.
+            var target = string.IsNullOrEmpty(treatment.Id) ? existingTreatment.RecordId?.ToString() ?? existingId : treatment.Id;
             Treatment? replaced;
             try
             {
@@ -223,8 +224,8 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             if (replaced is not null)
             {
                 // Of a meal's carbs, their own: the replace answers the meal, and a delete by its id takes the insulin too
-                var written = await _treatmentService.GetTreatmentToEditAsync(target, cancellationToken);
-                return V3Deduplicated(written?.Id ?? replaced.Id ?? existingId, replaced.SrvModified);
+                var written = await _treatmentService.GetUploadedTreatmentAsync(target, cancellationToken);
+                return V3Deduplicated(written?.Id ?? replaced.Id ?? existingId, written?.SrvModified ?? replaced.SrvModified);
             }
 
             treatment.Id = target;
@@ -532,7 +533,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     private async Task<Treatment?> FindStoredAsync(Treatment treatment, CancellationToken ct)
     {
         if (!string.IsNullOrEmpty(treatment.Id))
-            return await _treatmentService.GetTreatmentToEditAsync(treatment.Id, ct);
+            return await _treatmentService.GetUploadedTreatmentAsync(treatment.Id, ct);
 
         // A time and an event type name no treatment to delete (V1 TreatmentsController.ReplaceSameEventAsync).
         if (treatment.IsValid == false || treatment.Mills <= 0)
@@ -540,7 +541,9 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
         var typed = treatment.ShallowCopy();
         typed.EventType = UntypedTreatment.TypeOf(treatment);
-        return (await _treatmentService.GetTreatmentsByRangeAsync(treatment.Mills, treatment.Mills, ct))
+        var own = (await _treatmentService.GetUploadsAtAsync(treatment.Mills, ct)).FirstOrDefault(
+            stored => TreatmentFallbackKey.IsSameApp(typed, stored) && TreatmentFallbackKey.IsSameV3Document(typed, stored));
+        return own ?? (await _treatmentService.GetTreatmentsByRangeAsync(treatment.Mills, treatment.Mills, ct))
             .Where(stored => TreatmentFallbackKey.IsSameV3Document(typed, stored))
             .OrderByDescending(stored => TreatmentFallbackKey.IsSameUploader(typed, stored))
             .FirstOrDefault();
