@@ -24,6 +24,12 @@ public interface IStatisticsService
     BasicGlucoseStats CalculateBasicStats(IEnumerable<double> glucoseValues);
 
     /// <summary>
+    /// <see cref="CalculateBasicStats(IEnumerable{double})"/> of <paramref name="readings"/>, saying also when the
+    /// lowest or highest of them is a stand-in (<see cref="SensorGlucose.OutsideSensorRange"/>).
+    /// </summary>
+    BasicGlucoseStats CalculateBasicStats(IReadOnlyCollection<SensorGlucose> readings);
+
+    /// <summary>
     /// Calculate the arithmetic mean of a collection of values.
     /// </summary>
     /// <param name="values">Numeric values to average.</param>
