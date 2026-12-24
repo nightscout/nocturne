@@ -23,7 +23,7 @@ public abstract class BaseConnectorConfiguration : IConnectorConfiguration
 
     /// <summary>
     ///     Timezone offset in hours (default 0).
-    ///     Can be set via environment variable: CONNECT_{CONNECTORNAME}_TIMEZONE_OFFSET
+    ///     Can be set via environment variable: CONNECT_{PREFIX}_TIMEZONE_OFFSET
     ///     or appsettings: {Configuration}:TimezoneOffset
     /// </summary>
     [ConnectorProperty(ConnectorPropertyKey.TimezoneOffset, MinValue = -12, MaxValue = 14)]

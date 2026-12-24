@@ -10,7 +10,7 @@ namespace Nocturne.Connectors.Core.Services;
 /// <summary>
 ///     Reads a tenant's stored connector configuration and secrets over a starting configuration,
 ///     without writing anything. Every per-tenant configuration starts from the registration
-///     defaults, so <c>CONNECT_{NAME}_*</c> settings reach each path that signs in.
+///     defaults, so <c>CONNECT_{PREFIX}_*</c> settings reach each path that signs in.
 /// </summary>
 /// <remarks>
 ///     A stored configuration that is not a JSON object, and a stored document that does not parse,
