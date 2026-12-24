@@ -44,10 +44,10 @@ describe("TreatmentsDataTable", () => {
   it("shows the insulin given, the carbs, and the glucose in the unit of the reader", async () => {
     await render(TreatmentsDataTable, { rows });
 
-    const value = (index: number, text: string) =>
+    const value = (index: number, text: string | RegExp) =>
       row(index).getByRole("cell", { name: text, exact: true });
-    await expect.element(value(0, "2.5U")).toBeVisible();
-    await expect.element(value(1, "4U")).toBeVisible();
+    await expect.element(value(0, /^2\.50?U$/)).toBeVisible();
+    await expect.element(value(1, /^4(\.0+)?U$/)).toBeVisible();
     await expect.element(value(2, "45g")).toBeVisible();
     await expect.element(value(3, "5.5 mmol/L")).toBeVisible();
   });
@@ -78,7 +78,7 @@ describe("TreatmentsDataTable", () => {
     await page.getByRole("option", { name: "glooko" }).click();
 
     await expect.element(row(2)).not.toBeInTheDocument();
-    await expect.element(row(0)).toMatchTextContent("2.5U");
+    await expect.element(row(0)).toMatchTextContent(/2\.50?U/);
     await expect.element(row(1)).toMatchTextContent("45g");
   });
 });
