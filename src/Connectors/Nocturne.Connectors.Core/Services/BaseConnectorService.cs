@@ -9,6 +9,7 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.Connectors.Core.Services;
@@ -866,6 +867,38 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         RecordPublishOutcome(result, type, records.Count, success, context);
         return success;
     }
+
+    /// <summary>
+    ///     Publishes a batch of glucose readings that can reach far back. The ones older than
+    ///     <see cref="LiveGlucoseSpan"/> are written as a backfill, so months of them are neither broadcast nor
+    ///     written back to Nightscout one by one.
+    /// </summary>
+    /// <remarks>
+    ///     The recent part goes first, so alerts do not wait for the older one. It keeps the origin the run
+    ///     would give it, read before anything is written: on a first sync that is a backfill too.
+    /// </remarks>
+    /// <returns>Whether every reading reached the tenant.</returns>
+    protected async Task<bool> PublishOlderGlucoseSilentlyAsync(
+        SyncResult result,
+        HashSet<SyncDataType> activeTypes,
+        List<SensorGlucose> readings,
+        TConfig config,
+        CancellationToken cancellationToken)
+    {
+        var origin = await GlucosePublishOriginAsync();
+        var liveFrom = Clock.GetUtcNow().UtcDateTime - LiveGlucoseSpan;
+        var recent = readings.Where(r => r.Timestamp >= liveFrom).ToList();
+        var older = readings.Where(r => r.Timestamp < liveFrom).ToList();
+
+        var recentLanded = await PublishRecordTypeAsync(
+            result, activeTypes, recent, config, cancellationToken, origin: origin);
+        var olderLanded = await PublishRecordTypeAsync(
+            result, activeTypes, older, config, cancellationToken, origin: WriteOrigin.Backfill);
+        return (recentLanded || recent.Count == 0) && (olderLanded || older.Count == 0);
+    }
+
+    /// <summary>How far back a reading is still published live, so alerts and followers see it.</summary>
+    private static readonly TimeSpan LiveGlucoseSpan = TimeSpan.FromHours(24);
 
     /// <summary>
     ///     Publishes a batch through its record type's route without the per-type bookkeeping of

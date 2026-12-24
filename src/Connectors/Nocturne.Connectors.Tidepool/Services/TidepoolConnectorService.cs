@@ -226,9 +226,11 @@ public class TidepoolConnectorService
             return false;
         }
 
-        var readings = onlyWhereMissing
-            ? await MissingReadingsAsync(bgValues, cancellationToken)
-            : _sensorGlucoseMapper.MapBgValues(bgValues).ToList();
+        if (onlyWhereMissing)
+            return await PublishOlderGlucoseSilentlyAsync(
+                result, activeTypes, await MissingReadingsAsync(bgValues, cancellationToken), config, cancellationToken);
+
+        var readings = _sensorGlucoseMapper.MapBgValues(bgValues).ToList();
         return await PublishRecordTypeAsync(result, activeTypes, readings, config, cancellationToken)
                || readings.Count == 0;
     }

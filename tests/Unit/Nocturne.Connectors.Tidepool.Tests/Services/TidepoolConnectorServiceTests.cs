@@ -801,6 +801,41 @@ public class TidepoolConnectorServiceTests
     }
 
     /// <summary>
+    /// A whole month can arrive at once, so only its last day is announced and written back, and goes first.
+    /// </summary>
+    [Fact]
+    public async Task LateSensorReadings_AreLiveForTheLastDayOnly()
+    {
+        DateTime old = Noon.AddDays(-1).AddMinutes(-1), recent = Noon.AddDays(-1);
+        var handler = new TidepoolFakeHandler { SensorJson = Answer(Cbg(old), Cbg(recent)) };
+        var fixture = OwingTheSensorLookBack(handler, new FakeTimeProvider(Noon));
+
+        await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
+
+        fixture.GlucoseOrigins.Should().Equal((recent, WriteOrigin.Live), (old, WriteOrigin.Backfill));
+    }
+
+    /// <summary>Only the look-back of sensor glucose leaves out readings: a new one is 5 minutes from the newest stored one.</summary>
+    [Fact]
+    public async Task ANewReadingAndAFingerStick_AreStoredBesideAHeldReading()
+    {
+        var handler = new TidepoolFakeHandler
+        {
+            BgJson = Answer(Cbg(Noon)),
+            MeterJson = Answer(Cbg(Noon.AddDays(-2), "meter")),
+        };
+        var state = LookedBack(Noon);
+        state.Resume.Remove(TidepoolConstants.LookBackReadStamp(SyncDataType.Glucose));
+        var fixture = new ServiceFixture(handler, withPublisher: true, clock: new FakeTimeProvider(Noon), state: state);
+        fixture.Newest[SyncDataType.Glucose] = Noon.AddMinutes(-5);
+        fixture.HeldGlucose.AddRange([Noon.AddMinutes(-5), Noon.AddDays(-2).AddMinutes(2)]);
+
+        await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
+
+        fixture.PublishedGlucose.Select(reading => reading.Timestamp).Should().Equal(Noon, Noon.AddDays(-2));
+    }
+
+    /// <summary>
     /// A pump and a receiver that followed one sensor are both uploaded late: the one with more readings is stored, and
     /// the other only where the first has none.
     /// </summary>
@@ -1144,6 +1179,7 @@ public class TidepoolConnectorServiceTests
         internal List<Bolus> PublishedBoluses { get; } = [];
         internal List<CarbIntake> PublishedCarbIntakes { get; } = [];
         internal List<SensorGlucose> PublishedGlucose { get; } = [];
+        internal List<(DateTime At, WriteOrigin Origin)> GlucoseOrigins { get; } = [];
 
         /// <summary>The newest stored record of each type.</summary>
         internal Dictionary<SyncDataType, DateTime> Newest { get; } = [];
@@ -1212,7 +1248,11 @@ public class TidepoolConnectorServiceTests
                         It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<string>(),
                         It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                     .Callback<IEnumerable<SensorGlucose>, string, WriteOrigin, CancellationToken>(
-                        (batch, _, _, _) => PublishedGlucose.AddRange(batch))
+                        (batch, _, origin, _) =>
+                        {
+                            PublishedGlucose.AddRange(batch);
+                            GlucoseOrigins.AddRange(batch.Select(reading => (reading.Timestamp, origin)));
+                        })
                     .ReturnsAsync(() => GlucoseLands());
                 Glucose
                     .Setup(p => p.GetHeldSensorGlucoseTimesAsync(

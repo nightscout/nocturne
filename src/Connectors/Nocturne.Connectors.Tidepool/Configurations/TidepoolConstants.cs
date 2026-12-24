@@ -12,8 +12,8 @@ public static class TidepoolConstants
     public static readonly TimeSpan LookBack = TimeSpan.FromDays(30);
 
     /// <summary>
-    ///     How often a scheduled run reads the whole <see cref="LookBack"/>, and so how long a record behind a
-    ///     newer one can wait after its upload.
+    ///     How often a scheduled run reads the treatments and the finger-stick readings of the whole
+    ///     <see cref="LookBack"/>, and so how long one behind a newer record can wait after its upload.
     /// </summary>
     public static readonly TimeSpan LookBackInterval = TimeSpan.FromHours(3);
 
