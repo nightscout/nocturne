@@ -325,9 +325,9 @@ describe("PublicAccessCard", () => {
 
   it("copies the new link without putting it on screen after the replaced one left it", async () => {
     const copied = stubClipboard();
-    render(PublicAccessCard);
+    await render(PublicAccessCard);
     await browser.getByRole("button", { name: "Show the link" }).click();
-    await expect.element(browser.getByTestId("public-access-url")).toHaveTextContent(PLAIN_URL);
+    await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(PLAIN_URL);
     replaceElsewhere();
     await browser.getByRole("radio", { name: "All history" }).click();
     await expect.element(browser.getByTestId("public-access-url-redacted")).toBeVisible();
