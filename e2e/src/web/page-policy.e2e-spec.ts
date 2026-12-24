@@ -68,7 +68,7 @@ test.describe("content security policy", () => {
 
     await open(page, `${tenant.webUrl}/people/wall`);
     expect(await initialReads()).toBe(false);
-    await page.goto(`${tenant.webUrl}/no-such-page`);
+    await page.goto(`${tenant.webUrl}/people/teams/00000000-0000-0000-0000-000000000000`);
     expect(await initialReads()).toBe(false);
   });
 
