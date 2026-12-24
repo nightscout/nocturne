@@ -18,21 +18,22 @@ namespace Nocturne.API.Services.V4;
 /// Nightscout drops the carbs of an edited meal without a document for them, and those stay as well: the pull cannot tell
 /// the two apart.
 /// </remarks>
-/// <param name="Waiting">The legacy ids of the meals whose carbs document is not stored and not in the batch.</param>
+/// <param name="Waiting">The mark of each meal whose carbs document is not stored and not in the batch, by its legacy id.</param>
 /// <param name="Halves">The meals whose carbs document is stored or in the batch.</param>
-internal sealed record SplitMeals(IReadOnlySet<string> Waiting, IReadOnlyList<SplitMeals.Half> Halves)
+internal sealed record SplitMeals(IReadOnlyDictionary<string, string> Waiting, IReadOnlyList<SplitMeals.Half> Halves)
 {
     /// <param name="Meal">The legacy id of the meal.</param>
     /// <param name="Carbs">The legacy id of its carbs document.</param>
     /// <param name="Index">The place of the carbs document in the batch, or null for one stored before.</param>
     /// <param name="MealInBatch">Whether the batch writes the meal too.</param>
-    internal sealed record Half(string Meal, string Carbs, int? Index, bool MealInBatch);
+    /// <param name="Mark">What the meal's carbs carry while they wait for the document.</param>
+    internal sealed record Half(string Meal, string Carbs, int? Index, bool MealInBatch, string Mark);
 
-    public static SplitMeals None { get; } = new(new HashSet<string>(), []);
+    public static SplitMeals None { get; } = new(new Dictionary<string, string>(), []);
 
     /// <summary>The meals whose carbs stay for now: those that wait, and those whose half is among <paramref name="rejected"/>.</summary>
-    public IEnumerable<string> Keeping(Func<int, bool> rejected) =>
-        Waiting.Concat(Halves.Where(h => h.Index is { } index && rejected(index)).Select(h => h.Meal));
+    public IEnumerable<KeyValuePair<string, string>> Keeping(Func<int, bool> rejected) =>
+        Waiting.Concat(Halves.Where(h => h.Index is { } index && rejected(index)).Select(h => KeyValuePair.Create(h.Meal, h.Mark)).DistinctBy(h => h.Key));
 
     /// <summary>The halves that are stored once the batch is, without those among <paramref name="rejected"/>.</summary>
     public IReadOnlyList<Half> Stored(Func<int, bool> rejected) =>
@@ -58,7 +59,7 @@ internal sealed record SplitMeals(IReadOnlySet<string> Waiting, IReadOnlyList<Sp
             return None;
 
         var found = new List<Half>();
-        var waiting = new HashSet<string>(StringComparer.Ordinal);
+        var waiting = new Dictionary<string, string>(StringComparer.Ordinal);
         DateTime[] times = [.. meals.Select(m => m.At!.Value.ToUtcDateTime()).Distinct()];
         var storedHalves = times.Length == 0
             ? []
@@ -68,13 +69,14 @@ internal sealed record SplitMeals(IReadOnlySet<string> Waiting, IReadOnlyList<Sp
                 .ToListAsync(ct);
         foreach (var meal in meals)
         {
+            var mark = StoredFingerprint.KeptForSplit(meal.EventType, meal.At!.Value);
             if (halves.FirstOrDefault(h => h.Treatment.Mills == meal.At && SameKind(h.Treatment.EventType, meal.EventType)) is { Treatment: { } half } sent)
-                found.Add(new Half(meal.Id, half.Id!, sent.Index, MealInBatch: true));
+                found.Add(new Half(meal.Id, half.Id!, sent.Index, MealInBatch: true, mark));
             else if (storedHalves.Find(c => c.Timestamp == meal.At!.Value.ToUtcDateTime() && c.DataSource == meal.DataSource
                 && LegacyIdCase.Stored(c.LegacyId) != meal.Id) is { } stored)
-                found.Add(new Half(meal.Id, stored.LegacyId, Index: null, MealInBatch: true));
+                found.Add(new Half(meal.Id, stored.LegacyId, Index: null, MealInBatch: true, mark));
             else
-                waiting.Add(meal.Id);
+                waiting[meal.Id] = mark;
         }
 
         var written = keyed.Select(w => w.Treatment.Id!).ToHashSet(StringComparer.Ordinal);
@@ -89,24 +91,16 @@ internal sealed record SplitMeals(IReadOnlySet<string> Waiting, IReadOnlyList<Sp
         if (halves.Count == 0)
             return [];
 
-        var earliest = halves.Min(h => h.Treatment.Mills).ToUtcDateTime() - PreBolusSplit.LongestOffset;
-        var latest = halves.Max(h => h.Treatment.Mills).ToUtcDateTime() + PreBolusSplit.LongestOffset;
-        var boluses = await (
-            from bolus in db.Boluses.AsNoTracking()
-            join carbs in db.CarbIntakes.AsNoTracking() on bolus.LegacyId equals carbs.LegacyId
-            where bolus.Timestamp >= earliest && bolus.Timestamp <= latest && bolus.LegacyId != null
-                && carbs.UpstreamFingerprint == StoredFingerprint.KeptForSplit
-            select bolus)
+        var byMark = halves.ToLookup(h => StoredFingerprint.KeptForSplit(h.Treatment.EventType, h.Treatment.Mills), StringComparer.Ordinal);
+        string[] marks = [.. byMark.Select(m => m.Key)];
+        var waiting = await db.CarbIntakes.AsNoTracking()
+            .Where(c => c.LegacyId != null && c.UpstreamFingerprint != null && marks.Contains(c.UpstreamFingerprint))
+            .Select(c => new { LegacyId = c.LegacyId!, Mark = c.UpstreamFingerprint! })
             .ToListAsync(ct);
-        var meals = boluses.Select(BolusMapper.ToDomainModel)
-            .Select(b => (LegacyId: b.LegacyId!, EventType: TreatmentUploadedEventType.Of(b.AdditionalProperties),
-                At: b.Timestamp + PreBolusSplit.OffsetOf(TreatmentUploadedPreBolus.Of(b.AdditionalProperties))))
-            .ToList();
         return
         [
-            .. halves.SelectMany(h => meals
-                .Where(m => m.At == h.Treatment.Mills.ToUtcDateTime() && (m.EventType is null || SameKind(m.EventType, h.Treatment.EventType)))
-                .Select(m => new Half(LegacyIdCase.Stored(m.LegacyId)!, h.Treatment.Id!, h.Index, MealInBatch: false))),
+            .. waiting.SelectMany(c => byMark[c.Mark].Take(1)
+                .Select(h => new Half(LegacyIdCase.Stored(c.LegacyId)!, h.Treatment.Id!, h.Index, MealInBatch: false, c.Mark))),
         ];
     }
 

@@ -101,11 +101,11 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
     Task<int> GatherCopiesAsync(IReadOnlyCollection<SecondCopy> copies, CancellationToken ct = default);
 
     /// <summary>
-    /// Marks the live carbs under each of <paramref name="waiting"/> as <see cref="StoredFingerprint.KeptForSplit"/>,
+    /// Marks the live carbs under each key of <paramref name="waiting"/> with its <see cref="StoredFingerprint.KeptForSplit"/>,
     /// whichever source stored them, and takes the mark off those under <paramref name="written"/>.
     /// </summary>
     Task MarkCarbsKeptForSplitAsync(
-        IReadOnlyCollection<string> waiting, IReadOnlyCollection<string> written, CancellationToken ct = default);
+        IReadOnlyDictionary<string, string> waiting, IReadOnlyCollection<string> written, CancellationToken ct = default);
 
     /// <summary>
     /// The upstream fingerprint of each of <paramref name="source"/>'s rows under
@@ -150,9 +150,17 @@ public readonly record struct StoredFingerprint(string? Fingerprint, Type Model)
 
     /// <summary>
     /// What the carbs of a meal carry in place of a fingerprint when Nightscout split them from its document and the
-    /// document that has them now is not stored yet. The next write of the carbs replaces it.
+    /// document that has them now is not stored yet: the event type and the time that document will have, in Unix
+    /// milliseconds. The next write of the carbs from their source replaces it.
     /// </summary>
-    public const string KeptForSplit = "kept for split carbs";
+    public static string KeptForSplit(string? eventType, long mills) =>
+        $"{SplitPrefix}{mills} {eventType?.Trim().ToLowerInvariant()}";
+
+    /// <summary>Whether <paramref name="fingerprint"/> is a <see cref="KeptForSplit"/>.</summary>
+    public static bool IsKeptForSplit(string? fingerprint) =>
+        fingerprint?.StartsWith(SplitPrefix, StringComparison.Ordinal) == true;
+
+    private const string SplitPrefix = "kept for split carbs at ";
 }
 
 /// <param name="Held">Every id a re-upload would find stored.</param>

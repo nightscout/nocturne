@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
@@ -9,6 +10,7 @@ using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
+using Nocturne.Infrastructure.Data.Mappers;
 
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
 
@@ -82,7 +84,7 @@ public static class StoredCopies
     /// <summary>
     /// Moves what a person did to the copy of a record onto the row under its key, in each table where both are live: the
     /// values they corrected, the foods and the site. Where both rows were corrected the later correction of each
-    /// value counts. The copies stay, for the caller to delete in the same transaction, which holds the rows locked.
+    /// value counts; the start and the end of an interval are one value (<see cref="Interval"/>). The copies stay, for the caller to delete in the same transaction, which holds the rows locked.
     /// </summary>
     /// <returns>The ids of the rows under a key that have a live copy, by model.</returns>
     public static async Task<IReadOnlyDictionary<Type, IReadOnlyList<Guid>>> MergeAsync(
@@ -150,14 +152,17 @@ public static class StoredCopies
             }
 
             var row = db.Entry(kept);
+            var interval = Interval.Of(row.Metadata);
             if (!written)
             {
-                foreach (var name in ofKept.Keys)
+                foreach (var name in interval is { } own && own.Names.Any(ofKept.ContainsKey) ? ofKept.Keys.Union(own.Names) : ofKept.Keys)
                     corrections.Values.TryAdd((kept.Id, name), row.Property(name).CurrentValue);
                 continue;
             }
 
-            foreach (var name in ofKept.Keys.Union(ofCopy.Keys))
+            if (interval is { } times && times.Names.Any(n => ofKept.ContainsKey(n) || ofCopy.ContainsKey(n)))
+                TakeInterval(row, db.Entry(copy), times, ofKept, ofCopy, KeptIsLater(times.Names), corrections);
+            foreach (var name in ofKept.Keys.Union(ofCopy.Keys).Except(interval?.Names ?? []))
             {
                 if (ofCopy.ContainsKey(name) && !KeptIsLater([name]))
                     row.Property(name).CurrentValue = db.Entry(copy).Property(name).CurrentValue;
@@ -167,6 +172,99 @@ public static class StoredCopies
         }
 
         return [.. pairs.Select(p => (p.Kept.Id, p.Copy.Id))];
+    }
+
+    /// <summary>
+    /// The properties of a row that lasts. A person who corrected its start corrected both, since the end was theirs to
+    /// leave; one who corrected the end alone corrected how long it lasts, which then counts from the start the
+    /// document has now. Taken one by one, an old start could meet a new end.
+    /// </summary>
+    private readonly record struct Interval(string Start, string End)
+    {
+        public string[] Names => [Start, End];
+
+        public static Interval? Of(IEntityType entity) =>
+            entity.FindProperty(nameof(StateSpanEntity.EndTimestamp)) is not { } end ? null
+            : new Interval(
+                entity.FindProperty(nameof(StateSpanEntity.StartTimestamp))?.Name ?? nameof(IV4TimeSeriesEntity.Timestamp), end.Name);
+    }
+
+    private static void TakeInterval(
+        EntityEntry row, EntityEntry copy, Interval times, Dictionary<string, DateTime> ofKept,
+        Dictionary<string, DateTime> ofCopy, bool keptIsLater, KeptCorrections corrections)
+    {
+        DateTime start;
+        DateTime? end;
+        if (keptIsLater)
+        {
+            if (!corrections.Values.TryGetValue((((IIdentified)row.Entity).Id, times.Start), out var keptStart))
+                return;
+            (start, end) = ((DateTime)keptStart!, (DateTime?)corrections.Values[(((IIdentified)row.Entity).Id, times.End)]);
+        }
+        else
+        {
+            (start, end) = ((DateTime)copy.Property(times.Start).CurrentValue!, (DateTime?)copy.Property(times.End).CurrentValue);
+        }
+
+        if (end < start)
+            return;
+        if (!(keptIsLater ? ofKept : ofCopy).ContainsKey(times.Start))
+        {
+            var now = (DateTime)row.Property(times.Start).CurrentValue!;
+            (start, end) = (now, end is { } until ? now + (until - start) : null);
+        }
+
+        if (row.Entity is StateSpanEntity span)
+        {
+            corrections.Spans[span.Id] = (start, end);
+            return;
+        }
+
+        row.Property(times.Start).CurrentValue = start;
+        row.Property(times.End).CurrentValue = end;
+    }
+
+    /// <summary>
+    /// Gives the spans the times a person corrected, and settles them with their neighbours. After the copies are deleted,
+    /// so none of those ends or is ended by the span it is a copy of.
+    /// </summary>
+    public static async Task SettleSpansAsync(NocturneDbContext db, KeptCorrections corrections, CancellationToken ct)
+    {
+        if (corrections.Spans.Count == 0)
+            return;
+
+        db.ChangeTracker.Clear();
+        Guid[] ids = [.. corrections.Spans.Keys];
+        var rows = await db.StateSpans.Where(s => ids.Contains(s.Id)).ToListAsync(ct);
+        var settlement = new StateSpanSettlement(db, rows, await db.SupersedersAsync(rows, ct));
+        foreach (var row in rows)
+        {
+            (row.StartTimestamp, row.EndTimestamp) = corrections.Spans[row.Id];
+            settlement.Take(row, StateSpanMapper.ToDomainModel(row), SpanEndBy.Person);
+        }
+
+        await settlement.SaveAsync(ct);
+        corrections.Spans.Clear();
+    }
+
+    /// <summary>The documents among <paramref name="copies"/> with a live row under both ids in one table.</summary>
+    public static async Task<IReadOnlySet<SecondCopy>> LiveTwiceAsync(
+        NocturneDbContext db, IReadOnlyCollection<SecondCopy> copies, CancellationToken ct)
+    {
+        string[] ids = [.. copies.SelectMany(c => new[] { c.Key, c.CopyId }).Distinct(StringComparer.Ordinal)];
+        var twice = new HashSet<SecondCopy>();
+        foreach (var table in DecomposedTreatmentTables.All)
+            Take((await table.LiveUnderAsync(db, ids, ct)).Select(r => r.LegacyId));
+        var forms = LegacyIdCase.LookupForms(ids);
+        Take(await DecomposedTreatmentKeys.TreatmentSpans(db).AsNoTracking()
+            .Where(s => s.LegacyId != null && forms.Contains(s.LegacyId)).Select(s => s.LegacyId!).ToListAsync(ct));
+        return twice;
+
+        void Take(IEnumerable<string> live)
+        {
+            var held = live.Select(LegacyIdCase.Stored).ToHashSet(StringComparer.Ordinal);
+            twice.UnionWith(copies.Where(c => held.Contains(c.Key) && held.Contains(c.CopyId)));
+        }
     }
 
     private static DateTime? LastAt(Dictionary<string, DateTime> changes, string property) =>
@@ -311,4 +409,7 @@ public static class StoredCopies
 public sealed class KeptCorrections
 {
     internal Dictionary<(Guid Row, string Property), object?> Values { get; } = [];
+
+    /// <summary>The times <see cref="StoredCopies.SettleSpansAsync"/> is to give the spans.</summary>
+    internal Dictionary<Guid, (DateTime Start, DateTime? End)> Spans { get; } = [];
 }

@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
@@ -1241,7 +1242,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             || entry.Entity is not IUpstreamFingerprinted row
             || row.UpstreamKey is not { } key
             || !UpstreamFingerprintScope.TryGet(row.UpstreamSource, key, out var fingerprint)
-            || row.UpstreamFingerprint == fingerprint)
+            || row.UpstreamFingerprint == fingerprint
+            // A restated meal still waits for its carbs document.
+            || (fingerprint is null && StoredFingerprint.IsKeptForSplit(row.UpstreamFingerprint)))
             return;
 
         entry.Property(nameof(IUpstreamFingerprinted.UpstreamFingerprint)).CurrentValue = fingerprint;

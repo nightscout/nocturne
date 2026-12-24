@@ -339,19 +339,28 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
 
     /// <inheritdoc />
     public async Task MarkCarbsKeptForSplitAsync(
-        IReadOnlyCollection<string> waiting, IReadOnlyCollection<string> written, CancellationToken ct = default)
+        IReadOnlyDictionary<string, string> waiting, IReadOnlyCollection<string> written, CancellationToken ct = default)
     {
         if (waiting.Count == 0 && written.Count == 0)
             return;
 
         await using var db = await contexts.CreateAsync(ct);
-        var ids = LegacyIdCase.LookupForms(waiting);
-        await db.CarbIntakes.Where(c => c.LegacyId != null && ids.Contains(c.LegacyId))
-            .ExecuteUpdateAsync(u => u.SetProperty(c => c.UpstreamFingerprint, StoredFingerprint.KeptForSplit), ct);
-        ids = LegacyIdCase.LookupForms(written);
-        await db.CarbIntakes
-            .Where(c => c.LegacyId != null && ids.Contains(c.LegacyId) && c.UpstreamFingerprint == StoredFingerprint.KeptForSplit)
-            .ExecuteUpdateAsync(u => u.SetProperty(c => c.UpstreamFingerprint, (string?)null), ct);
+        foreach (var (legacyId, mark) in waiting)
+        {
+            var forms = LegacyIdCase.LookupForms(legacyId);
+            await db.CarbIntakes.Where(c => c.LegacyId != null && forms.Contains(c.LegacyId))
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.UpstreamFingerprint, mark), ct);
+        }
+
+        var ids = LegacyIdCase.LookupForms(written);
+        var marked = (await db.CarbIntakes.AsNoTracking()
+                .Where(c => c.LegacyId != null && ids.Contains(c.LegacyId) && c.UpstreamFingerprint != null)
+                .Select(c => new { c.Id, c.UpstreamFingerprint })
+                .ToListAsync(ct))
+            .Where(c => StoredFingerprint.IsKeptForSplit(c.UpstreamFingerprint)).Select(c => c.Id).ToArray();
+        if (marked.Length > 0)
+            await db.CarbIntakes.Where(c => marked.Contains(c.Id))
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.UpstreamFingerprint, (string?)null), ct);
     }
 
     /// <summary>

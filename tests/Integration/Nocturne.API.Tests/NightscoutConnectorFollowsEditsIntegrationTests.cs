@@ -1192,6 +1192,124 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         (await DosesAsync(carbsId)).Carbs.Should().ContainSingle().Which.Amount.Should().Be(30);
     }
 
+    /// <summary>
+    /// A person corrects one or both times of an interval on the old row or on the copy, after the source moved it. A
+    /// corrected end alone is a corrected length, which counts from the start the document has.
+    /// </summary>
+    [Theory]
+    [InlineData("Temp Basal", false, false)]
+    [InlineData("Temp Basal", false, true)]
+    [InlineData("Temp Basal", true, false)]
+    [InlineData("Temp Basal", true, true)]
+    [InlineData("Temporary Override", false, false)]
+    [InlineData("Temporary Override", true, false)]
+    [InlineData("Temporary Override", true, true)]
+    public async Task An_interval_a_person_corrected_keeps_a_length_a_person_gave_it(string eventType, bool onCopy, bool startToo)
+    {
+        var id = MongoObjectId.NewObjectId();
+        var at = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeMilliseconds());
+        _upstream.Add(id, at, t =>
+        {
+            t["eventType"] = eventType;
+            t["duration"] = 30;
+            t["absolute"] = 1.5;
+            t["identifier"] = MongoObjectId.Coerce(HashedKey);
+        });
+        Treatment IntervalOf(string key, DateTimeOffset when) => new()
+        {
+            Id = key, EventType = eventType, Duration = 30, Absolute = 1.5, CreatedAt = when.ToString("O"), DataSource = NightscoutSource,
+        };
+        await PublishAsync(IntervalOf(HashedKey, _started));
+        await PublishAsync(IntervalOf(id, at));
+        var before = (await IntervalsAsync()).Single(i => i.LegacyId == (onCopy ? id : HashedKey));
+        var (start, end) = (startToo ? before.Start.AddMinutes(5) : before.Start, before.Start.AddMinutes(10));
+        await CorrectAsPersonAsync(eventType == "Temp Basal" ? "TempBasal" : "StateSpan", before.Id, startToo ? start : null, end);
+
+        await ReadLastHoursAsync();
+
+        var kept = (await IntervalsAsync()).Should().ContainSingle().Subject;
+        kept.LegacyId.Should().Be(HashedKey);
+        (kept.Start, kept.End).Should().Be(startToo ? (start, end) : (at.UtcDateTime, at.UtcDateTime.AddMinutes(10)));
+    }
+
+    private async Task<List<(Guid Id, string? LegacyId, DateTime Start, DateTime? End)>> IntervalsAsync()
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        return
+        [
+            .. (await db.TempBasals.AsNoTracking().ToListAsync()).Select(t => (t.Id, t.LegacyId, t.Timestamp, t.EndTimestamp)),
+            .. (await db.StateSpans.AsNoTracking().ToListAsync()).Select(s => (s.Id, s.LegacyId, s.StartTimestamp, s.EndTimestamp)),
+        ];
+    }
+
+    /// <summary>Writes the times and the audit row that a person's edit through the API leaves.</summary>
+    private async Task CorrectAsPersonAsync(string type, Guid row, DateTime? start, DateTime end)
+    {
+        await using var scope = OpenScope();
+        await using var db = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync();
+        var changes = new Dictionary<string, object> { ["EndTimestamp"] = new { @new = end } };
+        if (type == "TempBasal")
+        {
+            var stored = await db.TempBasals.SingleAsync(t => t.Id == row);
+            stored.EndTimestamp = end;
+            if (start is { } from)
+                (stored.Timestamp, changes["Timestamp"]) = (from, new { @new = from });
+        }
+        else
+        {
+            var stored = await db.StateSpans.SingleAsync(s => s.Id == row);
+            stored.EndTimestamp = end;
+            if (start is { } from)
+                (stored.StartTimestamp, changes["StartTimestamp"]) = (from, new { @new = from });
+        }
+        db.MutationAuditLog.Add(new MutationAuditLogEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, EntityType = type, EntityId = row,
+            Action = "update", ActorSubjectId = Fixture.OwnerSubjectId, AuthType = nameof(AuthType.SessionCookie),
+            ChangesJson = System.Text.Json.JsonSerializer.Serialize(changes), CreatedAt = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_split_meal_whose_bolus_a_person_changed_gives_its_carbs_up_once(bool deleted)
+    {
+        var id = await StoreMealAsync();
+        var addCarbs = SplitUpstream(id);
+        await CatchUpAsync();
+        var bolus = (await DosesAsync(id)).Boluses.Single();
+        if (deleted)
+            await DeleteBolusAsync(bolus.Id);
+        else
+            await PutAsync($"/api/v4/insulin/boluses/{bolus.Id}", new { timestamp = bolus.At.AddMinutes(-20), insulin = 2 });
+
+        var carbsId = addCarbs();
+        await CatchUpAsync();
+
+        (await DosesAsync(id)).Carbs.Should().BeEmpty();
+        (await DosesAsync(carbsId)).Carbs.Should().ContainSingle();
+    }
+
+    /// <summary>The parts lie under two ids, so the import puts them under one, which removes nothing.</summary>
+    [Fact]
+    public async Task An_import_of_a_treatment_whose_parts_have_two_ids_stores_each_part_once()
+    {
+        var (id, at) = await StoreMealMovedByThreeDaysAsync();
+        await PublishMealAsync(id, at);
+        await using (var scope = OpenScope())
+        await using (var db = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync())
+        {
+            await db.Boluses.Where(b => b.LegacyId == id).ExecuteUpdateAsync(s => s.SetProperty(b => b.DeletedAt, DateTime.UtcNow));
+            await db.CarbIntakes.Where(c => c.LegacyId == HashedKey).ExecuteUpdateAsync(s => s.SetProperty(c => c.DeletedAt, DateTime.UtcNow));
+        }
+
+        await ImportMealAsync(id, at);
+
+        await TheMealAsync(id, at);
+    }
+
     /// <summary>Every live bolus of the tenant, whatever id it is stored under.</summary>
     private async Task<List<(string? LegacyId, DateTime At)>> BolusesAsync()
     {

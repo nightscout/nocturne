@@ -101,9 +101,6 @@ public static class PreBolusSplit
             ? TimeSpan.FromMilliseconds(OffsetMillis(minutes))
             : null;
 
-    /// <summary>The furthest carbs lie from their meal.</summary>
-    public static TimeSpan LongestOffset { get; } = TimeSpan.FromMinutes(MaxPreBolusMinutes);
-
     private static IReadOnlyList<Treatment> Split(
         Treatment treatment, Func<Treatment, string?> mealIdOf, Func<string, string> carbsIdOf)
     {

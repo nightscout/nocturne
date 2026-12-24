@@ -558,13 +558,16 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 "Kept treatment {LegacyId} as it is: upstream changed one half of a meal write-back sent apart, which Nocturne stores as one record",
                 LogText.Sanitize(planned.Id));
 
-        // A write that removes nothing cannot join the two records, and written under the key the document would leave both at
-        // one time.
-        if (RemovesNothing)
+        // A write that removes nothing cannot join two live rows, and under the key the document would put both at one time.
+        var twice = plans.Where(p => RemovesNothing && p.Value is { StoredTwice: not null, Echo: false }).ToList();
+        if (twice.Count > 0)
         {
-            foreach (var (treatment, planned) in plans.Where(p => p.Value is { StoredTwice: not null, Echo: false }).ToList())
+            await using var db = await _contexts.CreateAsync(ct);
+            var live = await StoredCopies.LiveTwiceAsync(db, [.. twice.Select(p => p.Value.StoredTwice!)], ct);
+            foreach (var (treatment, planned) in twice.Where(p => live.Contains(p.Value.StoredTwice!)))
                 plans[treatment] = new PlannedIdentity(planned.DocumentId, Adopt: false, Echo: false) { DocumentId = planned.DocumentId };
         }
+
         return plans;
     }
 
@@ -637,7 +640,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// (<see cref="JoinCopiesAsync"/>).
     /// </summary>
     private Task GatherCopiesAsync(IEnumerable<Treatment> treatments, CancellationToken ct) =>
-        RemovesNothing ? Task.CompletedTask : _keys.GatherCopiesAsync(CopiesOf(treatments), ct);
+        _keys.GatherCopiesAsync(CopiesOf(treatments), ct);
 
     /// <inheritdoc cref="StoredCopies.PrepareAsync"/>
     private async Task PrepareCopiesAsync(IEnumerable<Treatment> treatments, CancellationToken ct)
@@ -698,7 +701,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 async token =>
                 {
                     var merged = await StoredCopies.MergeAsync(db, copies, _corrections, token);
-                    return (merged, (await SweepDecomposedTablesAsync(db, delete, token)).Removed);
+                    var (_, swept) = await SweepDecomposedTablesAsync(db, delete, token);
+                    await StoredCopies.SettleSpansAsync(db, _corrections, token);
+                    return (merged, swept);
                 },
                 detachBeforeEachAttempt: _ => true, ct: ct);
         }
@@ -2553,7 +2558,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         await KeepUnkeyedMealCarbsUnknownToSourceAsync(models, ct);
         var written = writing.ToDictionary(w => w.Index, w => w.Treatment);
         var split = await ReadSplitMealsAsync(writing, stored, ct);
-        var planned = DropOf(models.Classified, stored, models, split.Waiting);
+        var planned = DropOf(models.Classified, stored, models, split.Waiting.Keys.ToHashSet(StringComparer.Ordinal));
         if (planned.TakesAny)
         {
             stored = stored with
@@ -2609,7 +2614,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         async Task DropAcceptedAsync(Func<BatchTreatment, bool> among)
         {
             var keepingCarbs = KeepingCarbs(written, result);
-            keepingCarbs.UnionWith(split.Keeping(result.Rejected.ContainsKey));
+            keepingCarbs.UnionWith(split.Keeping(result.Rejected.ContainsKey).Select(m => m.Key));
             var drop = DropOf(
                 models.Classified.Where(t => !result.Rejected.ContainsKey(t.Index) && among(t)), stored, models, keepingCarbs);
             drop = drop with
@@ -2711,7 +2716,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
 
         await _keys.MarkCarbsKeptForSplitAsync(
-            split.Keeping(result.Rejected.ContainsKey).ToHashSet(StringComparer.Ordinal),
+            split.Keeping(result.Rejected.ContainsKey).ToDictionary(StringComparer.Ordinal),
             [.. upstreamEdits.Where(e => e.Treatment.Classification.Writes<V4Models.CarbIntake>()).Select(e => e.Treatment.Treatment.Id!)],
             CancellationToken.None);
         await _keys.RecordAppliedAsync(
@@ -5702,7 +5707,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
             var fingerprint = UpstreamFingerprint(treatment);
             var rows = (stamped.GetValueOrDefault(id) ?? [])
-                .Where(f => (!storedAsSpan || f.Model == typeof(StateSpan)) && f.Fingerprint != StoredFingerprint.KeptForSplit)
+                .Where(f => (!storedAsSpan || f.Model == typeof(StateSpan)) && !StoredFingerprint.IsKeptForSplit(f.Fingerprint))
                 .ToList();
             if (!stored || UpstreamEditOf(treatment) is not null)
                 republish.Add(treatment);
