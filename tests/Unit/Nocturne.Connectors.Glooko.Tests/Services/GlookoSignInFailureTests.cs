@@ -117,7 +117,9 @@ public class GlookoSignInFailureTests
             new SyncRequest { DataTypes = [SyncDataType.Glucose] },
             new GlookoConnectorConfiguration
             {
-                Email = "someone@example.com", Password = "hunter2", Server = GlookoConstants.RegionUS,
+                Email = "someone@example.com",
+                Password = "hunter2",
+                Server = GlookoConstants.RegionUS,
                 UseV3Api = useV3Api,
             },
             CancellationToken.None);
