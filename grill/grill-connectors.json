@@ -422,17 +422,17 @@
    "n": 6728,
    "title": "Glooko boluses that are already stored twice stay in the totals",
    "why_first": "Insulin and carb totals of past days are too high until this runs, and nothing on screen says so.",
-   "today": "When Glooko changed a bolus from 4.0 U to 3.5 U, Nocturne stored both rows, so that day shows 7.5 U. The daily read of the last six months finds 3.5 U already stored and does nothing, because no Glooko sync removes a bolus. A complete answer does show that 4.0 U is gone. The id of the old row is made from its own time and amount (GlookoV4TreatmentMapper.cs), so Nocturne can check that the row came from Glooko unchanged. This waits for #6716, which stops new pairs.",
+   "today": "When Glooko changed a bolus from 4.0 U to 3.5 U, Nocturne stored both rows, so that day shows 7.5 U. The daily read of the last six months finds 3.5 U already stored and does nothing, because no Glooko sync removes a bolus. A complete answer does show that 4.0 U is gone. The id of the old row is made from its own time and amount (GlookoV4TreatmentMapper.cs), so Nocturne can check that the row came from Glooko unchanged. This waits for #6716, which stops new pairs in the default sync.",
    "blocks": [],
    "questions": [
     {
-     "question": "#6728 cleaning up Glooko boluses stored twice: a day holds 4.0 U and 3.5 U for one bolus and shows 7.5 U. Glooko now has only 3.5 U. The default sync already reads the last six months once a day, so it could clean up by itself. A person can also start a re-import. When should the clean-up run?",
+     "question": "#6728 cleaning up Glooko boluses stored twice: a day holds 4.0 U and 3.5 U for one bolus and shows 7.5 U. Glooko now has only 3.5 U. The default sync already reads the last six months once a day, so it could clean up by itself. An administrator can also read old data again, with \"Fill in missing history\" on the connector page. That text promises only to add data. When should the clean-up run?",
      "header": "When",
      "multiSelect": false,
      "options": [
       {
-       "label": "In a re-import (Recommended)",
-       "description": "Old doses go only when a person asks for it. Cost: whoever does not read the release notes keeps the totals that are too high."
+       "label": "In \"Fill in missing history\" (Recommended)",
+       "description": "Old doses go only after an administrator starts it, and its text and question before the start must say that doubles are removed. Whoever does not read the release notes keeps totals that are too high."
       },
       {
        "label": "By itself each day",
@@ -451,7 +451,7 @@
      "options": [
       {
        "label": "Gone, with a twin (Recommended)",
-       "description": "Glooko no longer has the row, and has another stored bolus at the same second. Removes the 4.0 U and keeps the 2.0 U at 15:00, which may be a real dose."
+       "description": "Glooko no longer has the row, but has another stored bolus at the same second, with the same carbs and of the same kind (automatic or not). Removes the 4.0 U and keeps the 2.0 U at 15:00, which may be a real dose."
       },
       {
        "label": "Also a similar amount",
@@ -470,7 +470,7 @@
      "options": [
       {
        "label": "Keep both, report it (Recommended)",
-       "description": "Nothing a person entered is lost. The result names the time, so the person can delete one of the two. That day stays too high until then."
+       "description": "Nothing a person entered is lost. The result names the time, so the person can delete one of the two. Fields are marked as edited only since 23 December, so older edits must be found in the audit log."
       },
       {
        "label": "Move the work over",
@@ -489,7 +489,7 @@
      "options": [
       {
        "label": "List with Undo (Recommended)",
-       "description": "The result shows time and amount of each removed bolus, and one Undo for all. Needs a small new part on the connector page, and an undone row must stay."
+       "description": "The result shows time and amount of each removed bolus, and one Undo for all. Needs a small new part on the connector page, and an undone row must stay. If the clean-up runs by itself each day, the list needs another place."
       },
       {
        "label": "Only the count",
@@ -521,26 +521,26 @@
       },
       {
        "label": "Meter reading",
-       "description": "Older apps get an mbg entry. It still counts in the year overview. Connectors have no way to write this type yet, so it is more work, and it differs from Glooko and mylife."
+       "description": "Older apps get an mbg entry. It still counts in the year overview. Today only connectors that copy a Nightscout or Nocturne site store this type, so it is more work, and it differs from Glooko and mylife."
       }
      ]
     },
     {
-     "question": "#7229 Tidepool finger sticks: some people have no sensor and send only a meter to Tidepool. Their 4 sticks a day show today as the current reading, fill time in range and can set off a low alert. As blood glucose checks they do none of that: alerts ignore checks. What should happen for a person without a sensor?",
+     "question": "#7229 Tidepool finger sticks: some people have no sensor and send only a meter to Tidepool. Their 4 sticks a day show today as the current reading, fill time in range and can set off a low alert, normally only if they arrive within 12 minutes. As blood glucose checks they do none of that: alerts ignore checks. What should happen for a person without a sensor?",
      "header": "Meter only",
      "multiSelect": false,
      "options": [
       {
-       "label": "Same rule for everyone (Recommended)",
-       "description": "Their reports and current reading become empty, and glucose alerts stop for them. The chart still shows the sticks. The release notes must say so. Time in range from 4 sticks a day says little."
+       "label": "Same rule, plus a notice (Recommended)",
+       "description": "Sticks become checks for everyone. A person with only finger sticks gets one notification, and a note on the Tidepool page, that glucose alerts and time in range need a sensor. So no alert ends without a word. Costs two texts."
+      },
+      {
+       "label": "Same rule, release notes only",
+       "description": "Their reports and current reading become empty and glucose alerts stop. The chart still shows the sticks. Less code, but whoever misses the release notes still counts on a low alert that cannot come."
       },
       {
        "label": "Keep sensor-style when no sensor",
-       "description": "Nothing changes for them. The connector must decide who has a sensor, and the same stick changes its kind when they start one. More code and tests."
-      },
-      {
-       "label": "Same rule, plus a notice",
-       "description": "As the first option, and the Tidepool page tells a person with only finger sticks that alerts and time in range need a sensor. Adds text to translate."
+       "description": "Nothing changes for them, alerts included. The connector must decide who has a sensor, and the same stick changes its kind when they start one. More code and tests."
       }
      ]
     },
@@ -645,7 +645,7 @@
      ]
     },
     {
-     "question": "#7228 Tidepool calculator carbs: one meal can come twice, as 45 g in the pump at 12:00 and as a food record. Two Tidepool entries within 30 seconds and 1 g of each other already show as one. Food at 12:03 would count too, 90 g or more. For Glooko, the carbs named by the bolus win over food entries beside it. Which rule for Tidepool?",
+     "question": "#7228 Tidepool calculator carbs: one meal can come twice, as 45 g in the pump at 12:00 and as a food record. Two Tidepool entries within 30 seconds and 1 g of each other already show as one. Food at 12:03 would count too, 90 g or more. For mylife, the carbs named by the bolus win over a carb entry within 2 minutes. Which rule for Tidepool?",
      "header": "Same meal",
      "multiSelect": false,
      "options": [
@@ -655,7 +655,7 @@
       },
       {
        "label": "Calculator wins nearby",
-       "description": "The Glooko rule: food within a few minutes of the bolus is left out. 45 g is stored. A real extra snack logged beside the bolus is lost. More code, since Tidepool gives no link between the two."
+       "description": "The mylife rule: food within a few minutes of the bolus is left out. 45 g is stored. A real extra snack logged beside the bolus is lost. More code, since Tidepool gives no link between the two."
       },
       {
        "label": "Food wins nearby",
@@ -708,7 +708,7 @@
       },
       {
        "label": "Once for everyone",
-       "description": "After the update each Tidepool connection reads its whole history of calculator records once. Old reports change by themselves. A large read for long histories, and it must be able to resume."
+       "description": "After the update each Tidepool connection reads its whole history of calculator records once. Old reports change by themselves. A large read for long histories, and it must be able to resume. Cheaper if #7229 builds such a read first."
       }
      ]
     }
@@ -756,7 +756,7 @@
      ]
     },
     {
-     "question": "#7230 Changed amounts: a scheduled Tidepool sync starts 5 minutes before the newest stored bolus. The last 30 days are read again only every 3 hours. So a bolus stopped at 12:06, with a newer bolus at 12:20, could show 3 U too much until about 15:00. twiist sends its last hours each time and has no such delay. How far back should each Tidepool sync look?",
+     "question": "#7230 Changed amounts: a scheduled Tidepool sync starts 5 minutes before the newest stored bolus. The last 30 days are read again only every 3 hours. Example: a bolus of 12:00 is stopped at 12:06, but Tidepool gets the change only after a newer bolus of 12:20 is stored. Nocturne can then show 3 U too much until about 15:00. twiist sends its last hours each time and has no such delay. How far back should each Tidepool sync look?",
      "header": "How soon",
      "multiSelect": false,
      "options": [
@@ -775,7 +775,7 @@
      ]
     },
     {
-     "question": "#7230 Changed amounts: a person can cancel a bolus before any insulin flows. Tidepool's documentation then allows 0 U delivered and 5 U expected. Nocturne skips a bolus of 0 U while reading, so an earlier stored 5 U would stay even after amounts are corrected. What should happen to the stored 5 U?",
+     "question": "#7230 Changed amounts: a person can cancel a bolus before any insulin flows. Tidepool's documentation then allows 0 U delivered and 5 U expected. For Tidepool, Nocturne skips a bolus of 0 U while reading, so a stored 5 U would stay even after amounts are corrected. For twiist it does not skip 0 U, so the 5 U would become 0 U. What should happen to the stored 5 U, for both?",
      "header": "Zero left",
      "multiSelect": false,
      "options": [
@@ -785,7 +785,7 @@
       },
       {
        "label": "Set it to 0 U",
-       "description": "The canceled bolus stays visible as 0 U. Lists and older apps show a dose of nothing, and a new 0 U bolus is still skipped, so the two cases differ."
+       "description": "The canceled bolus stays visible as 0 U, as twiist would do without extra code. Lists and older apps show a dose of nothing. For Tidepool a new 0 U bolus is still skipped, so the two cases differ."
       },
       {
        "label": "Leave it",
@@ -804,7 +804,7 @@
       },
       {
        "label": "Remove twiist meals only",
-       "description": "Each twiist answer holds all meals of its last hours, so a missing one can go. Fixes moved and deleted meals. Needs a guard against an answer with an empty list."
+       "description": "Each twiist answer seems to hold all meals of its last hours, so a missing one could go. Not confirmed. Fixes moved and deleted meals. Needs a guard against an answer with an empty list."
       },
       {
        "label": "Remove for both",
@@ -1616,11 +1616,11 @@
    "n": 6837,
    "title": "v1 and v3 socket clients are not told of a source purge, a promoted copy or a v4 write of a treatment",
    "why_first": "AAPS can count wrong insulin until it reads again, and #6852, which it waited for, is merged.",
-   "today": "Since #6852 a delete or a restore of one record through the v4 API is sent to connected v1 and v3 apps by ServedRowChanges.cs, which compares what they held before with what reads serve after. Three paths still say nothing to them: deleting all data of a source (SourceOwnedDataRepository.cs reports only the table names), a new or changed dose through the v4 API or most connectors, and temp basals a connector removes because its source no longer reports them. Example: a person enters 4 U in Nocturne at 12:00. AAPS is connected, gets no event, and does not count the 4 U until it reads the treatment history again. When a connected AAPS does that by itself is not known from this repository.",
+   "today": "Since #6852 a delete or a restore of one record through the v4 API is sent to connected v1 and v3 apps by ServedRowChanges.cs, which compares what they held before with what reads serve after. Three paths still say nothing to them: deleting all data of a source (SourceOwnedDataRepository.cs reports only the table names), a new or changed dose through the v4 API or most connectors, and temp basals a connector removes because its source no longer reports them. Example: a person enters 4 U in Nocturne at 12:00. An AAPS that is set to accept insulin from the site (off by default) gets no event, and does not count the 4 U until it reads the treatment history again.",
    "blocks": [],
    "questions": [
     {
-     "question": "#6837 is about deleting all data of a source. Example: a person deletes 2 years of Glooko data, 9,000 doses, one of them 5 U from an hour ago. Connected apps are told nothing, so they still count the 5 U. Followers such as LoopFollow read again after an event with only a count, as a large glucose delete already sends. AAPS ignores that event and needs one delete for each dose. What should such a delete send?",
+     "question": "#6837 is about deleting all data of a source. Example: a person deletes 2 years of Glooko data, 9,000 doses, one of them 5 U from an hour ago. Connected apps are told nothing, so they still count the 5 U. Followers such as LoopFollow read again after an event with only a count, as a large glucose delete already sends. AAPS ignores that event and needs one delete for each dose, which it follows only if set to accept insulin from the site. What should such a delete send?",
      "header": "Source purge",
      "multiSelect": false,
      "options": [
@@ -1643,13 +1643,13 @@
      ]
     },
     {
-     "question": "#6837 is about deleting all data of a source. That source can be the looping app itself. Example: a person deletes the AAPS data in Nocturne while 3 U from the last two hours still act. A delete event makes AAPS mark its own doses as deleted. It then no longer counts the 3 U and can give more insulin. Its next read of the history already has this effect today, only later. The delete dialog does not mention it. What do you want?",
+     "question": "#6837 is about deleting all data of a source. That source can be the looping app itself. Example: a person deletes the AAPS data in Nocturne while 3 U from the last two hours still act. If AAPS is set to accept insulin from the site (off by default), a delete event makes it mark its own doses as deleted. It then no longer counts the 3 U and can give more insulin. Its next read of the history already has this effect today, only later. The delete dialog does not mention it. What do you want?",
      "header": "Own doses",
      "multiSelect": false,
      "options": [
       {
        "label": "Send, and warn first (Recommended)",
-       "description": "The dialog says that a connected app such as AAPS then stops counting these doses, also insulin that still acts. Apps and Nocturne agree at once. Costs a sentence in the dialog and its test."
+       "description": "The dialog says that a connected app such as AAPS can then stop counting these doses, also insulin that still acts. Apps and Nocturne agree at once. Costs a sentence in the dialog and its test."
       },
       {
        "label": "Send without a warning",
@@ -1666,7 +1666,7 @@
      ]
     },
     {
-     "question": "#6837 is about doses written through the v4 API. Example: a person enters 4 U in Nocturne, and a Tandem sync stores 12 boluses. v4 screens see both at once. AAPS gets no event for either. LoopFollow reads again already. An event for each dose needs one read before and one after each write, and such writes of one person run one after the other. A first import stays silent in any case. Which writes should send events?",
+     "question": "#6837 is about doses written through the v4 API. Example: a person enters 4 U in Nocturne, and a Tandem sync stores 12 boluses. v4 screens see both at once. AAPS gets no event for either (it takes insulin from the site only if set to). LoopFollow reads again already. An event for each dose needs one read before and one after each write, and such writes of one person run one after the other. A first import stays silent in any case. Which writes should send events?",
      "header": "v4 writes",
      "multiSelect": false,
      "options": [
@@ -1837,21 +1837,21 @@
    "blocks": [],
    "questions": [
     {
-     "question": "#7026 Glooko foods, more than one serving: Glooko sends rice as 2 servings of 100 g with 40 g of carbs. Nocturne counts 40 g for the meal, but its food list says that one portion of 100 g holds 40 g, so fat and protein count twice. The code and the Nightscout plugin for Glooko both take the 40 g as eaten in total. No real answer with 2 servings is at hand, so what Glooko means is unknown. What are the 40 g?",
+     "question": "#7026 Glooko foods, more than one serving: Glooko sends rice as 2 servings of 100 g with 40 g of carbs. Nocturne counts 40 g for the meal, but its food list says that one portion of 100 g holds 40 g. So fat and protein count twice, and a person who picks one portion of rice for another meal logs 40 g. Nocturne and the Nightscout plugin both store the 40 g without looking at the servings, so that is no proof. No real answer with 2 servings is at hand. What are the 40 g?",
      "header": "Two servings",
      "multiSelect": false,
      "options": [
       {
-       "label": "For both servings (Recommended)",
-       "description": "One portion becomes 20 g. Meal carbs stay as they are, fat and protein count once. The sync also logs whether the foods add up to the meal total Glooko sends, which shows if this is wrong."
+       "label": "Both servings, with a check (Recommended)",
+       "description": "One portion becomes 20 g. Meal carbs stay. If the meal total that Glooko sends fits only 40 g for each serving, that food stays as today and the log says so. Without a meal total nothing checks it, and the food list could show half."
       },
       {
        "label": "Check a real answer first",
-       "description": "Somebody with Glooko logs 2 servings of a known food and compares. No guess, but this part waits, and fat and protein count twice until then."
+       "description": "A log line counts which reading fits the meal totals, or somebody with Glooko logs 2 servings of a known food. No guess, but fat, protein and the food list stay wrong until then."
       },
       {
        "label": "For each serving",
-       "description": "The meal becomes 80 g of carbs. If this is wrong, meals with more than one serving show too many carbs in the graph and the reports."
+       "description": "The food line becomes 80 g. In the default sync the meal keeps the total that Glooko sends. In the other two syncs the meal itself becomes 80 g, and if this is wrong, carbs on board are too high."
       }
      ]
     },
@@ -1862,7 +1862,7 @@
      "options": [
       {
        "label": "Keep the first size (Recommended)",
-       "description": "Rice stays 150 g with 60 g, and Tuesday counts as 0.67 portions. Old lines stay right. Cost: a portion number in the match dialog can be a fraction."
+       "description": "Rice stays 150 g with 60 g, and Tuesday counts as 0.67 portions. Its values are still corrected when that size comes again. Old lines stay right. Cost: a portion number in the match dialog can be a fraction."
       },
       {
        "label": "One food per size",
@@ -2183,7 +2183,7 @@
      ]
     },
     {
-     "question": "#7272 names LibreLinkUp and Eversense. Three more connectors can follow several people. mylife and CareLink have the same kind of text field. Twiist has no setting: with two people it stores nothing and says to use another account. Which connectors get the list in this issue?",
+     "question": "#7272 names LibreLinkUp and Eversense. Three more connectors can follow several people. mylife and CareLink have the same kind of text field. Twiist shows no setting: with two people it stores nothing and says to use another account. Which connectors get the list in this issue?",
      "header": "Connectors",
      "multiSelect": false,
      "options": [
@@ -2197,7 +2197,7 @@
       },
       {
        "label": "All five, with Twiist",
-       "description": "Twiist accounts with several people work for the first time. The largest change: Twiist needs a new setting, and it was never checked with a live account (#345)."
+       "description": "Twiist accounts with several people work for the first time. The largest change: its hidden setting must be shown, and it was never checked with a live account (#345)."
       }
      ]
     },
@@ -2226,7 +2226,7 @@
    "n": 7164,
    "title": "fix(connectors): every server variable the settings schema names is read",
    "why_first": "Finished code that waits only for you, and it now conflicts with main.",
-   "today": "For Google Health, Home Assistant and Nocturne Remote the settings page names variables such as CONNECT_NOCTURNE_REMOTE_URL, but ConfigurationExtensions.cs reads names without the second underscore, such as CONNECT_NOCTURNEREMOTE_URL. Only ENABLED is read under both names on main, since #7182. The pull request reads every setting under both names, one setting at a time, and the documented name wins. Example: the old names hold the address of site A and its token, and a forgotten documented variable holds a token of site B. After the upgrade the connector sends the token of B to site A, and A refuses it.",
+   "today": "For Google Health, Home Assistant and Nocturne Remote the settings page names variables such as CONNECT_NOCTURNE_REMOTE_URL, but ConfigurationExtensions.cs reads names without the second underscore, such as CONNECT_NOCTURNEREMOTE_URL. Only ENABLED is read under both names on main, since #7182. The pull request reads every setting under both names, one setting at a time, and the documented name wins. Example: the old names hold the address of site A and its token, and a forgotten documented variable holds a token of site B. After the upgrade the connector sends the token of B to site A, and A refuses it. It also makes CONNECT_*_GLUCOSE_PROCESSING work, which does nothing today for any connector.",
    "blocks": [
     6989
    ],
@@ -2303,8 +2303,8 @@
      "multiSelect": false,
      "options": [
       {
-       "label": "Fine until first profile (Recommended)",
-       "description": "While Gluroo has never given a profile, a failed profile read is no error. After the first one, a failure shows again, so old basal rates do not go unnoticed. A small rule that uses a mark Nocturne already stores."
+       "label": "Fine until one works (Recommended)",
+       "description": "While no profile read from Gluroo has ever worked, a failed one is no error. After the first that works, a failure shows again, so old basal rates do not go unnoticed. A small rule that uses a mark Nocturne already stores."
       },
       {
        "label": "Always as no profile",
@@ -2365,7 +2365,7 @@
      "options": [
       {
        "label": "Mark it as untested (Recommended)",
-       "description": "The setup page says that nobody has confirmed it with a real account yet and links to the issue. This can also bring a volunteer. One full report removes the mark and closes the issue. Costs one text and a flag."
+       "description": "The setup page says that nobody has confirmed it with a real account yet and links to the issue. This can also bring a volunteer. One full report removes the mark and closes the issue. One text and a flag, usable for other connectors too."
       },
       {
        "label": "Leave it unmarked",
@@ -2482,24 +2482,24 @@
   {
    "n": 6716,
    "title": "Glooko: a bolus whose amount changes is stored twice, and two kinds of rows miss a time zone correction",
-   "why_first": "It must stop new doubled boluses before #6728 can clean up the stored ones, and a doubled bolus also counts in insulin on board while it still acts.",
-   "today": "Glooko boluses get an id made from the time, the amount and the carbs (V2BolusId and V3BolusId in GlookoV4TreatmentMapper.cs). If Glooko first sends 4.0 U at 12:00:00 and later 3.5 U for the same bolus, the id is a new one. Nocturne stores 3.5 U and keeps 4.0 U, so the day shows 7.5 U. The other two parts of the issue (carbs of a deleted food, extended boluses after a time zone correction) need no decision.",
+   "why_first": "A finished branch waits for these answers. It must stop new doubled boluses before #6728 can clean up the stored ones, and a doubled bolus counts in insulin on board while it still acts.",
+   "today": "Glooko boluses get an id made from the time, the amount and the carbs (V2BolusId and V3BolusId in GlookoV4TreatmentMapper.cs). If Glooko first sends 4.0 U at 12:00:00 and later 3.5 U for the same bolus, the id is a new one. Nocturne stores 3.5 U and keeps 4.0 U, so the day shows 7.5 U, and carbs of that bolus are stored twice too. The branch sweep/held-glooko, not merged and with no pull request yet, changes the stored row in place when exactly one bolus is new and exactly one is gone at the same second with the same carbs. It also does the other two parts of the issue.",
    "blocks": [
     6728
    ],
    "questions": [
     {
-     "question": "#6716 Glooko changes the amount of a bolus: 4.0 U at 12:00:00 becomes 3.5 U, and Nocturne stores both, 7.5 U. The Nightscout plugin for Glooko reads an id (guid) on each bolus of the older V2 feeds, which Nocturne ignores. The V3 graph, which is the default, has no id that Nocturne knows of. It is unknown if the guid stays when the amount changes. How should Nocturne see that it is the same bolus?",
+     "question": "#6716 Glooko changes a bolus from 4.0 U at 12:00:00 to 3.5 U, and Nocturne stores both, 7.5 U. A finished branch changes the stored row if a complete answer has one new bolus at that second and one stored bolus is gone from it. The older Glooko feeds also send an id (guid) for each bolus, which Nocturne ignores. The default sync has no id that Nocturne knows of, and nobody knows if the guid stays when the amount changes. How should Nocturne see that it is the same bolus?",
      "header": "Same bolus",
      "multiSelect": false,
      "options": [
       {
-       "label": "Glooko's id, else the second (Recommended)",
-       "description": "With an id, the id decides. Without one, a stored bolus that left a complete answer is matched with a new one at the same second. Covers all routes, with two rules to test."
+       "label": "Same second, as built (Recommended)",
+       "description": "The branch can go to review now and covers the default sync. The experimental Granular Sync gets only changed records and cannot see that a bolus is gone, so doubles stay possible there."
       },
       {
-       "label": "Only the same second",
-       "description": "One rule. The SSV2 sync gets only changed records and cannot see that a bolus is gone, so doubles stay possible there."
+       "label": "Add Glooko's id too",
+       "description": "Where Glooko sends an id, the id decides, so Granular Sync could be covered too. Two rules to test, a new stored field, and rows stored before have no id. It helps only if the guid stays."
       },
       {
        "label": "Wait for real answers",
@@ -2513,27 +2513,27 @@
      "multiSelect": false,
      "options": [
       {
-       "label": "Change nearest, keep the other (Recommended)",
-       "description": "4.0 U becomes 3.5 U and 1.0 U stays, 4.5 U in total. No dose is deleted on a guess, but the total can be 1.0 U above what Glooko shows."
+       "label": "Keep all, as built (Recommended)",
+       "description": "No row changes on a guess: a dose shown twice can be seen and deleted, a lost one cannot. The day shows 8.5 U and insulin on board is too high until the clean-up of #6728 or a person removes the extra rows."
+      },
+      {
+       "label": "Change nearest, keep the other",
+       "description": "4.0 U becomes 3.5 U and 1.0 U stays, 4.5 U in total. Closer to Glooko, but it can write over the wrong one of two real doses, and it needs more code than the branch has."
       },
       {
        "label": "Do exactly as Glooko",
        "description": "Only 3.5 U stays. Totals agree with Glooko, but the sync then deletes a dose, and a faulty answer from Glooko could remove a real one."
-      },
-      {
-       "label": "Keep all three",
-       "description": "No row changes and the log names the case. Nothing is lost, but the day shows 8.5 U and insulin on board is too high."
       }
      ]
     },
     {
-     "question": "#6716 a bolus that was not delivered: Nocturne stored 4.0 U, and Glooko later sends the same bolus with 0 U delivered, for example after a cancel. A bolus of 0 U is not stored, so today nothing replaces the old row and the 4.0 U go on counting in the totals and in insulin on board. What should happen to the stored 4.0 U?",
+     "question": "#6716 a bolus that was not delivered: Nocturne stored 4.0 U, and Glooko later sends the same bolus with 0 U delivered, for example after a cancel. A bolus of 0 U is not stored, so nothing replaces the old row, also not in the finished branch for this issue. The 4.0 U go on counting in the totals and in insulin on board. What should happen to the stored 4.0 U?",
      "header": "Now 0 units",
      "multiSelect": false,
      "options": [
       {
        "label": "Soft delete it (Recommended)",
-       "description": "The dose leaves the graph, the totals and insulin on board. The row stays in the database and can come back. Only for a clear 0, never for a missing amount."
+       "description": "The dose leaves the graph, totals and insulin on board. Only for a clear 0, never a missing amount, and only if no other bolus at that second could be meant. The row stays in the database, and 4.0 U returns if Glooko sends it again."
       },
       {
        "label": "Keep it at 0 U",
@@ -2541,22 +2541,7 @@
       },
       {
        "label": "Leave the 4.0 U",
-       "description": "As today. No dose is removed by a sync, but insulin on board is too high until it has worn off."
-      }
-     ]
-    },
-    {
-     "question": "#6716 what happens to the stored row: when 4.0 U becomes 3.5 U, the stored bolus and its carbs can have food lines or fields that a person changed. Nocturne can change the stored row, or delete it and store a new one. Today it does neither and keeps both. A field that a person changed keeps their value in Nocturne already. Which way?",
-     "header": "Stored row",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Change the stored row (Recommended)",
-       "description": "Food lines, links and a person's changes stay, and there is one bolus the whole time. The row must also be found under its old id, which needs extra care and tests."
-      },
-      {
-       "label": "Delete and store new",
-       "description": "Simpler code. Food lines on the old carbs and a person's changes are lost, unless they are copied over."
+       "description": "As today and as in the branch. No dose is removed by a sync, but insulin on board is too high until it has worn off, and the totals of that day stay too high."
       }
      ]
     }
@@ -2589,13 +2574,13 @@
      ]
     },
     {
-     "question": "#4744: after a wrong password, Nocturne stops its scheduled sign-ins until a person acts. An account that needs a code is not a wrong password, so today Nocturne signs in again on every schedule. It is not known whether Glooko sends a code by email or text at each try. What should happen after such an answer?",
+     "question": "#4744: after a wrong password, Nocturne stops its scheduled sign-ins until a person acts. If a service takes the password but wants the person to do something on its own site first, such as accept new terms, Nocturne keeps trying. An account that needs a code is like the second case, and today it signs in again on every schedule. It is not known whether Glooko sends a code by email or text at each try. What should happen after such an answer?",
      "header": "Keep trying",
      "multiSelect": false,
      "options": [
       {
        "label": "Stop until a person acts (Recommended)",
-       "description": "No further tries, and no risk of a code message at every sync. After a change in Glooko, the person must save the settings or start a sync."
+       "description": "As after a wrong password, and as the issue asks. No risk of a code message at every sync. After a change in Glooko, the person must save the settings or start a sync."
       },
       {
        "label": "Try once a day",
@@ -2603,7 +2588,7 @@
       },
       {
        "label": "Keep the schedule",
-       "description": "No change to the schedule, and the connection returns soonest. The person can get a code message at each sync."
+       "description": "As for accounts that must accept new terms. The connection returns soonest after two-factor sign-in is turned off, but the person can get a code message at each sync."
       }
      ]
     },
@@ -2614,7 +2599,7 @@
      "options": [
       {
        "label": "Cause and the trade (Recommended)",
-       "description": "It says that Nocturne cannot sign in to an account with two-factor sign-in, that turning it off in Glooko makes the connection work, and that the account is then less protected."
+       "description": "It says that Nocturne cannot sign in to an account with two-factor sign-in, that it works after turning this off in Glooko and saving the settings here, and that the account is then less protected."
       },
       {
        "label": "Cause only",
@@ -2627,7 +2612,7 @@
      ]
     },
     {
-     "question": "#4744: the code entry is worth building only if a session lasts long enough. Nocturne assumes 24 hours for every Glooko session, and the real time after a code is unknown. Each time it ends, syncs stop until a person types a new code. From which session length do we build it?",
+     "question": "#4744: if the code entry stays open, it is worth building only if a session lasts long enough. Nocturne assumes 24 hours for every Glooko session, and the real time after a code is unknown. Each time it ends, syncs stop until a person types a new code. From which session length do we build it?",
      "header": "Threshold",
      "multiSelect": false,
      "options": [
@@ -2827,7 +2812,7 @@
       },
       {
        "label": "Say it in the dialog",
-       "description": "For MyFitnessPal the text says that the last 7 days come back, and how to import older food. Little work, but one more step for the person."
+       "description": "For MyFitnessPal the text says that the last 7 days come back, and that an administrator gets older food with \"Fill in missing history\". Little work, but one more step."
       },
       {
        "label": "Only the last days",
@@ -2850,7 +2835,7 @@
       },
       {
        "label": "Remove all of them",
-       "description": "Nothing from the connector stays in the list. Lines on a person's own carbs lose their name, fat and protein."
+       "description": "Nothing from the connector stays in the list. Lines on a person's own carbs lose their name, fat and protein, and a returning entry cannot be linked to its old line."
       }
      ]
     }
@@ -2892,7 +2877,7 @@
    "n": 2142,
    "title": "Prevent cross-source double counting of health metrics from Google Health, xDrip and Glooko",
    "why_first": "Step totals are wrong today for everybody whose tracker arrives by two routes, and the rule must be chosen before any code.",
-   "today": "Nocturne recognizes a repeated record only inside one source, so the same walk from two sources is stored and added twice. Example: Google Health sends 8,000 steps in short intervals and Glooko sends one record of 8,000 for the day; the steps report (HealthDatasets.cs) and the actogram show 16,000. For heart rate, the reports use one average per minute over all sources, so the source with more samples weighs more, and the dashboard draws every reading. Oura and Glooko store steps as one total per day, Google Health as intervals. For sleep, SleepReportCalculator already keeps one session per night.",
+   "today": "Nocturne recognizes a repeated record only inside one source, so the same walk from two sources is stored and added twice. Example: Google Health sends 8,000 steps in short intervals and Glooko, with its experimental Granular Sync on, sends one record of 8,000 for the day; the steps report (HealthDatasets.cs) and the actogram show 16,000. For heart rate, the reports use one average per minute over all sources, so the source with more samples weighs more, and the dashboard draws every reading. Oura and Glooko store steps as one total per day, Google Health as intervals. For sleep, SleepReportCalculator already keeps one session per night.",
    "blocks": [],
    "questions": [
     {
@@ -2962,7 +2947,7 @@
        "description": "The choice is where people switch data types on. The same setting then shows on several pages, and xDrip+ needs an extra place."
       },
       {
-       "label": "Connections page",
+       "label": "Connectors & apps page",
        "description": "The choice sits above the list of all sources, uploaders included. That page is about connections, so people who look at a wrong report may not find it."
       }
      ]
@@ -3281,7 +3266,7 @@
    "n": 1356,
    "title": "Feat: Show latest raw uploaded data",
    "why_first": "You decided the feature on 25 October, but one part of that decision cannot be built as written, because Nocturne does not keep the original upload.",
-   "today": "The connections page shows a source's record counts and the time of its last record, but no records. The October decision says that each source shows its last stored records with the raw JSON that Nocturne kept. Nocturne keeps no copy of an accepted upload: it keeps the stored values, the fields it had no place for (additional_properties), and for loop status the loop's own JSON (ApsSnapshotEntity). Example: Loop uploads a reading of 142 mg/dL at 14:05. Nocturne can show 142, 14:05, the arrival time and any extra fields, but not the message as Loop sent it.",
+   "today": "The Connectors & apps page shows a source's record counts and the time of its last record, but no records. The October decision says that each source shows its last stored records with the raw JSON that Nocturne kept. Nocturne keeps no copy of an accepted upload: it keeps the stored values, the fields it had no place for (additional_properties), and for loop status the loop's own JSON (ApsSnapshotEntity). Example: Loop uploads a reading of 142 mg/dL at 14:05. Nocturne can show 142, 14:05, the arrival time and any extra fields, but not the message as Loop sent it.",
    "blocks": [],
    "questions": [
     {
@@ -3361,7 +3346,7 @@
      ]
     },
     {
-     "question": "#1356: you placed this in settings, at the data sources. A source opens today as a small window on the connections page, with its status, access and record counts. A list of records with JSON needs much more room, mainly on a phone. Where does it open?",
+     "question": "#1356: you placed this in settings, at the data sources. A source opens today as a small window on the Connectors & apps page, with its status, access and record counts. A list of records with JSON needs much more room, mainly on a phone. Where does it open?",
      "header": "Where",
      "multiSelect": false,
      "options": [
@@ -3512,7 +3497,7 @@
      ]
     },
     {
-     "question": "#1583 Live tests for connectors: the issue asks who may hold access to the live test environment. That person can read the passwords of test accounts and the health data behind them, and must react when a volunteer withdraws. No such environment exists yet. Who should have access?",
+     "question": "#1583 Live tests for connectors: the issue asks who may hold access to the live test environment. That person can read the passwords of test accounts and the health data behind them, and must react when a volunteer withdraws. No such environment exists yet, so this counts only if a live run is built. Who should then have access?",
      "header": "Access",
      "multiSelect": false,
      "options": [
