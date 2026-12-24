@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -6,6 +7,7 @@ using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Tests.Services.Alerts.Webhooks;
 using Nocturne.API.Tests.Services.Relay;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Infrastructure.Data;
@@ -49,10 +51,25 @@ public sealed class AlertFallbackHandOverPostgresTests(AlertFallbackHandOverPost
     private readonly Guid _tenant = Guid.CreateVersion7();
     private readonly Guid _owner = Guid.CreateVersion7();
 
-    private NocturneDbContext Context() => TestContexts.Context(database.AppConnectionString, _tenant);
+    private readonly FailingClaims _failing = new();
+
+    /// <summary>Fails the claim of the rows of <see cref="Type"/>.</summary>
+    private sealed class FailingClaims : SaveChangesInterceptor
+    {
+        public ChannelType? Type { get; set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+            eventData.Context!.ChangeTracker.Entries<AlertDeliveryEntity>()
+                .Any(e => e.State == EntityState.Modified && e.Entity.ChannelType == Type)
+                ? throw new InvalidOperationException("The claim failed")
+                : ValueTask.FromResult(result);
+    }
+
+    private NocturneDbContext Context() => TestContexts.Context(database.AppConnectionString, _tenant, [_failing]);
 
     /// <summary>The service as one process runs it.</summary>
-    private AlertDeliveryService Process()
+    private AlertDeliveryService Process(ITenantMembershipRepository? members = null)
     {
         var contexts = new SuppliedContextFactory(Context);
         var fallback = new Mock<IRelayFallbackChannels>();
@@ -71,6 +88,7 @@ public sealed class AlertFallbackHandOverPostgresTests(AlertFallbackHandOverPost
                 .AddSingleton(new WebhookProvider(
                     WebhookTestHarness.Sender(_webhook), WebhookTestHarness.Encryption(), NullLogger<WebhookProvider>.Instance))
                 .BuildServiceProvider(),
+            members: members,
             relay: TestRelayGate.Carrying(ChannelType.DiscordChannel),
             fallback: fallback.Object);
     }
@@ -89,7 +107,10 @@ public sealed class AlertFallbackHandOverPostgresTests(AlertFallbackHandOverPost
         db.Subjects.Add(new SubjectEntity { Id = _owner, Name = "Owner" });
         db.TenantMembers.Add(new TenantMemberEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = _tenant, SubjectId = _owner, DirectPermissions = ["*"],
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenant,
+            SubjectId = _owner,
+            DirectPermissions = ["*"],
         });
         db.AlertRules.Add(new AlertRuleEntity
         {
@@ -105,11 +126,17 @@ public sealed class AlertFallbackHandOverPostgresTests(AlertFallbackHandOverPost
         });
         db.AlertExcursions.Add(new AlertExcursionEntity
         {
-            Id = excursion, TenantId = _tenant, AlertRuleId = rule, StartedAt = DateTime.UtcNow.AddMinutes(-3),
+            Id = excursion,
+            TenantId = _tenant,
+            AlertRuleId = rule,
+            StartedAt = DateTime.UtcNow.AddMinutes(-3),
         });
         db.AlertInstances.Add(new AlertInstanceEntity
         {
-            Id = instance, TenantId = _tenant, AlertExcursionId = excursion, TriggeredAt = DateTime.UtcNow.AddMinutes(-3),
+            Id = instance,
+            TenantId = _tenant,
+            AlertExcursionId = excursion,
+            TriggeredAt = DateTime.UtcNow.AddMinutes(-3),
         });
         db.AlertDeliveries.Add(new AlertDeliveryEntity
         {
@@ -212,6 +239,44 @@ public sealed class AlertFallbackHandOverPostgresTests(AlertFallbackHandOverPost
 
         OwnerTold.Should().Be(0);
         (await FallbackAsync(ChannelType.InApp)).Status.Should().Be("expired");
+    }
+
+    [Fact]
+    public async Task A_sweep_that_stops_before_it_sends_a_fallback_leaves_it_for_the_next_one()
+    {
+        var send = await SeedRelaySendAsync();
+        using var stop = new CancellationTokenSource();
+        _webhook.During = stop.CancelAsync;
+        await Process().Invoking(p => p.FallBackAsync(send, "no_status", onlyWhilePending: true, stop.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
+        var stopped = new Mock<ITenantMembershipRepository>();
+        stopped.Setup(m => m.ListLivePeopleAsync(_tenant, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationCanceledException(stop.Token));
+        var unsent = (await FallbackAsync(ChannelType.InApp)).Id;
+
+        // The stop reaches the sweep in its last read before the send.
+        await Process(stopped.Object).Invoking(p => p.DispatchFallbackAsync(unsent, CancellationToken.None))
+            .Should().ThrowAsync<OperationCanceledException>();
+        OwnerTold.Should().Be(0);
+        await SweepAsync();
+
+        OwnerTold.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_fallback_that_cannot_be_claimed_does_not_hold_back_the_next_one()
+    {
+        var send = await SeedRelaySendAsync();
+        _failing.Type = ChannelType.Webhook;
+
+        await Process().FallBackAsync(send, "no_status", onlyWhilePending: true, CancellationToken.None);
+
+        OwnerTold.Should().Be(1);
+        _webhook.Requests.Should().Be(0);
+        _failing.Type = null;
+        await SweepAsync();
+        _webhook.Requests.Should().Be(1);
+        OwnerTold.Should().Be(1);
     }
 
     [Fact]

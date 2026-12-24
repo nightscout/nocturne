@@ -683,7 +683,11 @@
             </span>
             {#if waitsForNonRelay}
               <span class="text-xs text-status-warning leading-tight">
-                Add a channel that does not use Nocturne Relay first.
+                {#if hasNonRelayChannel}
+                  Under Repeat, set a channel that does not use Nocturne Relay to level 0 first.
+                {:else}
+                  Add a channel that does not use Nocturne Relay first.
+                {/if}
               </span>
             {/if}
           </span>

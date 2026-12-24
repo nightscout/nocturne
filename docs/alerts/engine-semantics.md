@@ -1751,6 +1751,7 @@ was turned off (`CloseDisabledAsync`) is written only while the rule, read under
 lock, is still off: a rule turned on again before it keeps its excursion. A delete removes the excursion with
 the rule, so the excursion of a rule that is deleted is closed first, whether the rule is on or off. When
 another process moves the rule between active and hysteresis as it is closed, the close is decided again.
+An excursion that opens between that close and the delete is still removed without a close.
 
 ### 6.3 Re-arm after auto-resolve
 

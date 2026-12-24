@@ -10,12 +10,14 @@ using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Tests.Services.Alerts.Webhooks;
+using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Logging;
 using Npgsql;
 
 namespace Nocturne.API.Tests.Services.Alerts;
@@ -81,6 +83,10 @@ public sealed class AlertDeliveryRecordTests
             _ => DeviceKinds.Companion,
         }, null, order);
 
+    private readonly TestRelayGate _relay = TestRelayGate.Carrying(ChannelType.DiscordChannel);
+    private readonly Mock<IRelayFallbackChannels> _fallback = new();
+    private readonly ListLogger<AlertDeliveryService> _log = new();
+
     private AlertDeliveryService Service()
     {
         var clients = new Mock<IHubClients>();
@@ -104,7 +110,10 @@ public sealed class AlertDeliveryRecordTests
                     _broadcast.Object, new MemoryCache(new MemoryCacheOptions()),
                     NullLogger<DeviceActionProvider>.Instance, TimeProvider.System))
                 .BuildServiceProvider(),
-            broadcast: _broadcast.Object);
+            broadcast: _broadcast.Object,
+            logger: _log,
+            relay: _relay,
+            fallback: _fallback.Object);
     }
 
     private int Sends(ChannelType type) => type switch
@@ -120,18 +129,27 @@ public sealed class AlertDeliveryRecordTests
     {
         var excursion = new AlertExcursionEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = Tenant, AlertRuleId = Guid.NewGuid(), StartedAt = DateTime.UtcNow,
+            Id = Guid.CreateVersion7(),
+            TenantId = Tenant,
+            AlertRuleId = Guid.NewGuid(),
+            StartedAt = DateTime.UtcNow,
         };
         var instance = new AlertInstanceEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = Tenant, AlertExcursionId = excursion.Id, TriggeredAt = DateTime.UtcNow,
+            Id = Guid.CreateVersion7(),
+            TenantId = Tenant,
+            AlertExcursionId = excursion.Id,
+            TriggeredAt = DateTime.UtcNow,
         };
         await using (var seed = await _factory.CreateDbContextAsync(CancellationToken.None))
         {
             seed.Subjects.Add(new SubjectEntity { Id = Member, Name = "Member" });
             seed.TenantMembers.Add(new TenantMemberEntity
             {
-                Id = Guid.NewGuid(), TenantId = Tenant, SubjectId = Member, DirectPermissions = ["*"],
+                Id = Guid.NewGuid(),
+                TenantId = Tenant,
+                SubjectId = Member,
+                DirectPermissions = ["*"],
             });
             seed.AlertExcursions.Add(excursion);
             seed.AlertInstances.Add(instance);
@@ -208,5 +226,21 @@ public sealed class AlertDeliveryRecordTests
         var row = (await DispatchAsync([gone]))[ChannelType.HomeAssistant];
 
         (row.Status, row.LastError).Should().Be(("failed", HomeAssistantProvider.NotConnected));
+    }
+
+    [Fact]
+    public async Task A_fallback_that_fails_is_logged_and_left_to_the_sweep_and_the_next_channel_still_goes()
+    {
+        _relay.Health = TestRelayGate.NotReachableSince(DateTimeOffset.UtcNow.AddMinutes(-3));
+        var failure = new NpgsqlException("The connection was closed");
+        _fallback.Setup(f => f.ChannelsAsync(Tenant, It.IsAny<CancellationToken>())).ThrowsAsync(failure);
+        var discord = Channel(ChannelType.Webhook) with { ChannelType = ChannelType.DiscordChannel, Destination = "1234567890" };
+
+        var rows = await DispatchAsync([discord, Channel(ChannelType.Webhook, order: 1)]);
+
+        (rows[ChannelType.DiscordChannel].Status, rows[ChannelType.DiscordChannel].FallbackReason)
+            .Should().Be(("failed", "not_reachable"));
+        _log.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error && e.Exception == failure);
+        rows[ChannelType.Webhook].Status.Should().Be("delivered");
     }
 }

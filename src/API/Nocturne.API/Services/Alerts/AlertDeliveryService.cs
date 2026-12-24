@@ -95,7 +95,12 @@ internal sealed class AlertDeliveryService(
             .Where(i => i.Id == alertInstanceId)
             .Select(i => new
             {
-                i.SnoozedUntil, i.ResolvedAt, i.RenotifiedAt, i.RenotifyLevel, i.RenotifyCause, i.MetBy,
+                i.SnoozedUntil,
+                i.ResolvedAt,
+                i.RenotifiedAt,
+                i.RenotifyLevel,
+                i.RenotifyCause,
+                i.MetBy,
                 Silenced = i.AlertExcursion!.SilencedAt != null,
             })
             .FirstOrDefaultAsync(ct);
@@ -366,12 +371,13 @@ internal sealed class AlertDeliveryService(
     /// How often the outcome of a send is saved before it is given up. Each save already waits out a
     /// transient failure in the context's own retries, and the channels after it wait meanwhile.
     /// </summary>
-    internal const int MaxRecordAttempts = 2;
+    private const int MaxRecordAttempts = 2;
 
     /// <summary>
     /// Saves what became of a send, again on a fresh context when the save fails. Once the provider took
     /// the alert, no failure of the save records it as failed or stops the deliveries after it: its row
-    /// stays pending until its alert ends, and a stop of the caller does not cancel the save. A failure
+    /// stays pending (<see cref="IAlertDeliveryService.DispatchAsync"/>), and a stop of the caller does
+    /// not cancel the save. A failure
     /// that cannot be recorded reaches the caller, since the alert did not go out either.
     /// </summary>
     private async Task RecordAsync(AlertDeliveryEntity delivery, SendOutcome outcome, CancellationToken ct)
@@ -379,6 +385,7 @@ internal sealed class AlertDeliveryService(
         if (outcome.Taken is not { } taken)
             return;
 
+        (AlertDeliveryEntity Delivery, RelayFallbackReason? Owed)? failed = null;
         var token = taken ? CancellationToken.None : ct;
         for (var attempt = 1; ; attempt++)
         {
@@ -387,8 +394,8 @@ internal sealed class AlertDeliveryService(
                 if (taken)
                     await MarkDeliveredAsync(delivery.Id, null, null, token);
                 else
-                    await MarkFailedAsync(delivery.Id, outcome.Error!, relayFault: false, outcome.FallBack, token);
-                return;
+                    failed = await SaveFailedAsync(delivery.Id, outcome.Error!, outcome.FallBack, token);
+                break;
             }
             catch (Exception ex) when (attempt < MaxRecordAttempts && CallerCancellation.IsNot(ex, token))
             {
@@ -401,6 +408,17 @@ internal sealed class AlertDeliveryService(
                     delivery.Id, delivery.ChannelType);
                 return;
             }
+        }
+
+        if (failed is not { } recorded)
+            return;
+        try
+        {
+            await RelayFailedAsync(recorded.Delivery, relayFault: false, recorded.Owed, ct);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        {
+            logger.LogError(ex, "Delivery {DeliveryId} could not fall back; the alert sweep falls back for it", delivery.Id);
         }
     }
 
@@ -600,19 +618,19 @@ internal sealed class AlertDeliveryService(
     /// </summary>
     private static AlertDeliveryEntity NoChannelAnchor(
         Guid tenantId, Guid alertInstanceId, string payloadJson, DateTime now, bool isTest) => new()
-    {
-        Id = Guid.CreateVersion7(),
-        TenantId = tenantId,
-        AlertInstanceId = alertInstanceId,
-        AlertRuleChannelId = null,
-        ChannelType = ChannelType.InApp,
-        Destination = string.Empty,
-        Payload = payloadJson,
-        Status = "failed",
-        LastError = "The rule has no delivery channels",
-        CreatedAt = now,
-        IsTest = isTest,
-    };
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenantId,
+            AlertInstanceId = alertInstanceId,
+            AlertRuleChannelId = null,
+            ChannelType = ChannelType.InApp,
+            Destination = string.Empty,
+            Payload = payloadJson,
+            Status = "failed",
+            LastError = "The rule has no delivery channels",
+            CreatedAt = now,
+            IsTest = isTest,
+        };
 
     public async Task MarkDeliveredAsync(Guid deliveryId, string? platformMessageId, string? platformThreadId, CancellationToken ct)
     {
@@ -646,16 +664,24 @@ internal sealed class AlertDeliveryService(
     private async Task MarkFailedAsync(
         Guid deliveryId, string error, bool relayFault, RelayFallbackReason? fallBack, CancellationToken ct)
     {
+        if (await SaveFailedAsync(deliveryId, error, fallBack, ct) is { } failed)
+            await RelayFailedAsync(failed.Delivery, relayFault, failed.Owed, ct);
+    }
+
+    /// <summary>Records a pending delivery as failed, with the fallback it owes; null when it was settled before.</summary>
+    private async Task<(AlertDeliveryEntity Delivery, RelayFallbackReason? Owed)?> SaveFailedAsync(
+        Guid deliveryId, string error, RelayFallbackReason? fallBack, CancellationToken ct)
+    {
         await using var db = await contextFactory.CreateAsync(ct);
         var delivery = await db.AlertDeliveries.FirstOrDefaultAsync(d => d.Id == deliveryId, ct);
-        if (delivery is null || delivery.Status != "pending") return;
+        if (delivery is null || delivery.Status != "pending") return null;
 
         delivery.Status = "failed";
         delivery.RetryCount++;
         delivery.LastError = ColumnText.Fit(error, ColumnLengths.AlertDelivery.LastError);
         var owed = OweFallback(delivery, fallBack);
         await db.SaveChangesAsync(ct);
-        await RelayFailedAsync(delivery, relayFault, owed, ct);
+        return (delivery, owed);
     }
 
     /// <summary>
@@ -728,8 +754,16 @@ internal sealed class AlertDeliveryService(
         var states = await StatesAsync([.. rows.Select(r => r.Channel)], ct);
         foreach (var (row, channel) in rows)
         {
-            if (await HandOverAsync(row.Id, ct))
-                await DispatchIsolatedAsync(row, channel, states, payload, DispatchKind.Send, ct);
+            try
+            {
+                if (await HandOverAsync(row.Id, ct))
+                    await DispatchIsolatedAsync(row, channel, states, payload, DispatchKind.Send, ct);
+            }
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+            {
+                logger.LogError(ex, "Fallback delivery {DeliveryId} via {ChannelType} could not be claimed or recorded",
+                    row.Id, row.ChannelType);
+            }
         }
         return true;
     }
@@ -835,7 +869,9 @@ internal sealed class AlertDeliveryService(
             .Where(i => i.Id == alertInstanceId)
             .Select(i => new
             {
-                i.ResolvedAt, i.RenotifiedAt, i.SnoozedUntil,
+                i.ResolvedAt,
+                i.RenotifiedAt,
+                i.SnoozedUntil,
                 Acknowledged = i.AlertExcursion!.AcknowledgedAt != null,
                 Silenced = i.AlertExcursion!.SilencedAt != null,
             })
@@ -868,14 +904,17 @@ internal sealed class AlertDeliveryService(
             }
         }
 
-        if (row is null || !await HandOverAsync(deliveryId, ct))
+        if (row is null)
             return;
 
         var payload = JsonSerializer.Deserialize<AlertPayload>(row.Payload)
             ?? throw new InvalidOperationException($"Delivery {deliveryId} has no payload");
         var channel = new AlertRuleChannelSnapshot(Guid.Empty, Guid.Empty, row.ChannelType, row.Destination, null, 0);
-        logger.LogWarning("Fallback delivery {DeliveryId} via {ChannelType} was never sent; sending it now", deliveryId, row.ChannelType);
         var states = await StatesAsync([channel], ct);
+        if (!await HandOverAsync(deliveryId, ct))
+            return;
+
+        logger.LogWarning("Fallback delivery {DeliveryId} via {ChannelType} was never sent; sending it now", deliveryId, row.ChannelType);
         await DispatchIsolatedAsync(row, channel, states, payload, DispatchKind.Send, ct);
     }
 

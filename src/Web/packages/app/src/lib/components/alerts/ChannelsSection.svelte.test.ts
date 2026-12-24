@@ -1241,9 +1241,9 @@ describe("ChannelsSection", () => {
       });
 
       await page.getByRole("button", { name: "Add channel" }).click();
-      await expect
-        .element(page.getByRole("menuitem", { name: /Post to a Discord channel/i }))
-        .toHaveAttribute("aria-disabled", "true");
+      const discordItem = page.getByRole("menuitem", { name: /Post to a Discord channel/i });
+      await expect.element(discordItem).toHaveAttribute("aria-disabled", "true");
+      await expect.element(discordItem).toMatchTextContent("to level 0 first.");
     });
 
     it("warns a low rule whose every channel goes through the relay", async () => {
