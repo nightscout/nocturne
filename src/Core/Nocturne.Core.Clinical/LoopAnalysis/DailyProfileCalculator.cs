@@ -3,6 +3,7 @@ using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Clinical.LoopAnalysis;
 
