@@ -209,7 +209,10 @@ public class RelayHealthTests
         Judge(Socket(sendFailures: 5, failedAgo: RelayHealth.SendsFailingHold - TimeSpan.FromSeconds(1)))
             .Hold.Should().Be(RelayHold.SendsFailing);
 
-        Judge(Socket(sendFailures: 5, failedAgo: RelayHealth.SendsFailingHold)).Delivers.Should().BeTrue();
+        var retrying = Judge(Socket(sendFailures: 5, failedAgo: RelayHealth.SendsFailingHold));
+        retrying.Delivers.Should().BeTrue();
+        retrying.RetryingAfterFailedSends.Should().BeTrue("nothing has arrived yet, so nobody is told that the relay is back");
+        Judge(Socket()).RetryingAfterFailedSends.Should().BeFalse();
     }
 
     [Fact]

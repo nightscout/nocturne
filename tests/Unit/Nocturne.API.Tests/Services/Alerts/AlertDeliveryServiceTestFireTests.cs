@@ -103,6 +103,24 @@ public class AlertDeliveryServiceTestFireTests
         excursion.EndedAt.Should().Be(excursion.StartedAt);
     }
 
+    /// <summary>Alert history tells a test from a real alert by this mark.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_test_fire_marks_its_instance_and_its_deliveries_as_a_test(bool hasChannel)
+    {
+        var (service, factory) = CreateService();
+        IReadOnlyList<AlertRuleChannelSnapshot> channels = hasChannel ? [Channel(ChannelType.InApp, string.Empty)] : [];
+
+        var fired = await service.TestFireAsync(Guid.NewGuid(), channels, Payload(), CancellationToken.None);
+
+        await using var db = await factory.CreateDbContextAsync();
+        var instance = db.AlertInstances.IgnoreQueryFilters().Single();
+        (instance.Id, instance.IsTest, instance.Status).Should().Be((fired.InstanceId, true, "test"));
+        instance.ResolvedAt.Should().NotBeNull();
+        db.AlertDeliveries.IgnoreQueryFilters().Single().IsTest.Should().BeTrue();
+    }
+
     [Fact]
     public async Task A_test_fire_never_alarms()
     {

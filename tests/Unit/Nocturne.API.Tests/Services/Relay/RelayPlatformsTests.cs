@@ -144,4 +144,23 @@ public sealed class RelayPlatformsTests : IAsyncLifetime
 
         await count.Should().NotThrowAsync("the fallback of the alert comes after the count");
     }
+
+    [Fact]
+    public async Task A_judgement_from_a_time_still_to_come_is_not_kept_after_the_clock_is_set_back()
+    {
+        await _rig.ConnectAsync();
+        var now = _rig.Time.GetUtcNow();
+        var clock = new Moq.Mock<TimeProvider>();
+        clock.Setup(c => c.GetUtcNow()).Returns(() => now);
+        var store = new Moq.Mock<IRelayRegistrationStore>();
+        store.Setup(s => s.ReadSummaryAsync(Moq.It.IsAny<CancellationToken>()))
+            .Returns((CancellationToken ct) => _rig.Store.ReadSummaryAsync(ct));
+        var replica = new RelayHealthService(store.Object, _rig.Entitlements, clock.Object, NullLogger<RelayHealthService>.Instance);
+        await replica.CurrentAsync(CancellationToken.None);
+
+        now = now.AddMinutes(-10);
+        await replica.CurrentAsync(CancellationToken.None);
+
+        store.Verify(s => s.ReadSummaryAsync(Moq.It.IsAny<CancellationToken>()), Moq.Times.Exactly(2));
+    }
 }

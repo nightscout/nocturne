@@ -848,13 +848,16 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
     [InlineData(DndScope.Highs, 1)]
     public async Task A_muted_low_waits_only_for_a_scope_that_covers_it(DndScope scope, int sends)
     {
-        var (tenant, _) = await MutedAsync();
+        var (tenant, excursion) = await MutedAsync(renotifyFrom: Opened);
         tenant.Dnd = new HashSet<DndScope> { scope };
         tenant.ReadAt(DndEnded, 50);
 
         await tenant.CheckMutedAsync(tenant.Process());
 
         tenant.Sends.Should().Be(sends);
+        await using var db = tenant.Context();
+        (await db.AlertExcursions.AsNoTracking().SingleAsync(e => e.Id == excursion)).RenotifyFrom
+            .Should().Be(sends == 0 ? Opened : DndEnded, "only a send moves the clock of the repeats");
     }
 
     [Theory]
