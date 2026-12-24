@@ -1840,6 +1840,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         var writer = Writer(new Between(WriteStep.BeforeTheSend, async () =>
         {
             var carbs = (await ShownRecordsAsync()).OfType<CarbIntake>().Single();
+            carbs.CorrelationId = Guid.CreateVersion7();
             await V4Boluses().CreateAsync(
                 new Bolus { Timestamp = carbs.Timestamp, CorrelationId = carbs.CorrelationId, Insulin = 2.35, DataSource = OtherPump },
                 WriteOrigin.Live);
@@ -1848,6 +1849,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
         await writer.CreateTreatmentsAsync([Dose("Carb Correction", Pump)]);
 
+        (await ServedAsync()).Should().ContainSingle().Which.CarbsRecordId.Should().NotBeNull();
         HoldsOnce(insulin: 0, carbs: 24);
     }
 
@@ -2069,6 +2071,32 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         (await ServedAsync()).Single(t => t.Insulin is not null).CarbsRecordId.Should().Be(other);
         HoldsOnce(insulin: 2.35, carbs: write == "announced delete" ? 12 : 18);
         await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>
+    /// The edit of the meal takes no document of the carbs from clients, and a v1 client drops it, as no legacy client
+    /// was told of the bolus. So the carbs stay in their own document there.
+    /// </summary>
+    [Fact]
+    public async Task Carbs_of_a_v4_meal_that_a_legacy_write_edits_before_their_late_event_stay_on_a_v1_client()
+    {
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, async () =>
+        {
+            var carbs = (await ShownRecordsAsync()).OfType<CarbIntake>().Single();
+            carbs.CorrelationId = Guid.CreateVersion7();
+            var bolus = V4Bolus(carbs.CorrelationId);
+            bolus.DataSource = OtherPump;
+            bolus = await V4Boluses().CreateAsync(bolus, WriteOrigin.Live);
+            await V4Carbs().UpdateAsync(carbs.Id, carbs, WriteOrigin.Live);
+            await Service.PatchTreatmentAsync(
+                MongoObjectId.FromGuid(bolus.Id), JsonSerializer.SerializeToElement(new { insulin = 3 }));
+        }));
+
+        await writer.CreateTreatmentsAsync([Dose("Carb Correction", Pump)]);
+
+        var meal = (await ServedAsync()).Should().ContainSingle().Which;
+        (meal.Insulin, meal.Carbs).Should().Be((3, 24));
+        _v1.Sum(d => JsonSerializer.Deserialize<Treatment>(d.Json)!.Carbs ?? 0).Should().Be(24);
     }
 
     /// <summary>

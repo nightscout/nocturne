@@ -184,7 +184,7 @@ internal sealed class ServedTreatmentEvents(
         return changes;
 
         // Such a part is told of in the document of its dose from here on, though no write created that one.
-        bool LosesItsDocument(Guid part) => CopiesOf(part).Any(removedRows.Contains);
+        bool LosesItsDocument(Guid part) => removedRows.Contains(part);
 
         IReadOnlyCollection<Guid> CopiesOf(Guid row) => copies.TryGetValue(row, out var group) ? group : [row];
     }
