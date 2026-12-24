@@ -55,8 +55,8 @@
   let editOffset = $state<number | undefined>(0);
   let editNote = $state("");
 
-  // Track which field was last edited to determine calculation direction
-  let lastEditedField = $state<"portions" | "carbs">("portions");
+  /** The field that gives the amount of the food, or null while the amount is as stored. */
+  let lastEditedField = $state<"portions" | "carbs" | null>(null);
 
   // Edit food dialog state
   let showEditFoodDialog = $state(false);
@@ -73,7 +73,7 @@
       editCarbs = entry.carbsUnknown ? null : (entry.carbs ?? 0);
       editOffset = entry.timeOffsetMinutes ?? 0;
       editNote = entry.note ?? "";
-      lastEditedField = "portions";
+      lastEditedField = null;
     }
   });
 
@@ -89,15 +89,12 @@
     Math.max(0, Math.round((remainingCarbs - (entry?.carbs ?? 0)) * 10) / 10)
   );
 
-  /**
-   * The server keeps the food, portions and unknown carbs of the entry when it is sent none of
-   * them.
-   */
-  const keepsUnknownCarbs = $derived(editCarbs === null);
+  /** The server keeps the food, portions and carbs of the entry when it is sent none of them. */
+  const keepsAmount = $derived(lastEditedField === null);
 
   // Derived input mode value
   const inputMode = $derived(
-    keepsUnknownCarbs
+    keepsAmount
       ? undefined
       : isOtherEntry
         ? CarbIntakeFoodInputMode.Carbs
@@ -108,26 +105,28 @@
 
   // Derived: which value to submit for portions/carbs based on input mode and entry type
   const submitPortions = $derived(
-    !keepsUnknownCarbs && !isOtherEntry && lastEditedField === "portions" ? editPortions : undefined
+    !keepsAmount && !isOtherEntry && lastEditedField === "portions" ? editPortions : undefined
   );
   const submitCarbs = $derived(
-    isOtherEntry || lastEditedField === "carbs" ? (editCarbs ?? undefined) : undefined
+    !keepsAmount && (isOtherEntry || lastEditedField === "carbs")
+      ? (editCarbs ?? undefined)
+      : undefined
   );
 
   // Handle portions input change - recalculate carbs
   function handlePortionsChange(value: number) {
     editPortions = value;
-    lastEditedField = "portions";
     if (carbsPerPortion > 0) {
       editCarbs = Math.round(value * carbsPerPortion * 10) / 10;
     }
+    lastEditedField = editCarbs === null ? null : "portions";
   }
 
   // Handle carbs input change - recalculate portions
   function handleCarbsChange(value: number | null) {
     editCarbs = value;
+    lastEditedField = value === null ? null : "carbs";
     if (value === null) return;
-    lastEditedField = "carbs";
     if (carbsPerPortion > 0) {
       editPortions = Math.round((value / carbsPerPortion) * 100) / 100;
     }
@@ -168,7 +167,8 @@
   // Handle food saved - update the carbs per portion if changed
   function handleFoodSaved(updatedFood: Food) {
     // Update the local carbsPerPortion calculation based on new food data
-    if (updatedFood.carbs !== undefined && !keepsUnknownCarbs) {
+    if (updatedFood.carbs !== undefined && editCarbs !== null) {
+      lastEditedField = "portions";
       // Recalculate carbs based on current portions
       const newCarbsPerPortion = updatedFood.carbs;
       editCarbs = Math.round(editPortions * newCarbsPerPortion * 10) / 10;
@@ -182,7 +182,7 @@
     editCarbs = 0;
     editOffset = 0;
     editNote = "";
-    lastEditedField = "portions";
+    lastEditedField = null;
     open = false;
     onOpenChange(false);
   }
@@ -197,7 +197,7 @@
         id: carbIntakeId,
         foodEntryId,
         request: {
-          foodId: keepsUnknownCarbs ? null : (entry?.foodId ?? null),
+          foodId: keepsAmount ? null : (entry?.foodId ?? null),
           portions: submitPortions,
           carbs: submitCarbs,
           timeOffsetMinutes: editOffset ?? 0,
