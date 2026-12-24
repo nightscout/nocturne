@@ -33,9 +33,8 @@
   --glucose-tight-range: oklch(0.82 0.3 142); /* Slightly brighter neon green */
   --glucose-low: oklch(0.9 0.18 105); /* yellow - CSS named yellow */
   --glucose-very-low: oklch(0.55 0.25 29); /* red - CSS named red */
-  --glucose-high: oklch(
-    0.9 0.18 105
-  ); /* yellow - same as low (Nightscout uses symmetric warnings) */
+  /* yellow - same as low (Nightscout uses symmetric warnings) */
+  --glucose-high: oklch(0.9 0.18 105);
   --glucose-very-high: oklch(0.55 0.25 29); /* red */
   --glucose-very-low-foreground: oklch(0.985 0.002 247.839);
   --glucose-low-foreground: oklch(0.21 0.034 264.665);
