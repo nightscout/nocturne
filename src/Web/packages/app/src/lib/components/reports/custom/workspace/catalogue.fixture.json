@@ -2553,7 +2553,7 @@
     },
     {
      "name": "basalScheduleMissingHours",
-     "label": "Time without a basal schedule",
+     "label": "Time with no basal schedule available",
      "kind": "number",
      "unit": "h",
      "description": "",
@@ -7849,7 +7849,7 @@
     },
     {
      "name": "basalScheduleMissingHours",
-     "label": "Time without a basal schedule",
+     "label": "Time with no basal schedule available",
      "kind": "number",
      "unit": "h",
      "description": "",
@@ -10060,7 +10060,7 @@
     },
     {
      "name": "basalScheduleMissingHoursA",
-     "label": "Time without a basal schedule, period A",
+     "label": "Time with no basal schedule available, period A",
      "kind": "number",
      "unit": "h",
      "description": "",
@@ -10072,7 +10072,7 @@
     },
     {
      "name": "basalScheduleMissingHoursB",
-     "label": "Time without a basal schedule, period B",
+     "label": "Time with no basal schedule available, period B",
      "kind": "number",
      "unit": "h",
      "description": "",
@@ -10795,7 +10795,7 @@
     },
     {
      "name": "basalScheduleMissingHours",
-     "label": "Time without a basal schedule",
+     "label": "Time with no basal schedule available",
      "kind": "number",
      "unit": "h",
      "description": "",

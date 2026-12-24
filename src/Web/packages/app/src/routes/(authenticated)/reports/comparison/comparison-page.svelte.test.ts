@@ -55,6 +55,8 @@ type Row = {
   direction?: string;
   changePercent?: number | null;
   color?: string;
+  basalScheduleMissingHoursA?: number;
+  basalScheduleMissingHoursB?: number;
 };
 
 const USER = { subjectId: "0193b6a0-0000-7000-8000-0000000000c1", name: "Reader" };
@@ -246,6 +248,33 @@ describe("the comparison page", () => {
     ])
       await expect.element(page.getByRole("heading", { name: heading })).toBeVisible();
   });
+
+  it.each([
+    [true, /basal schedule is not shared.*30 h/],
+    [false, /Basal schedule missing for 30 h/],
+  ])(
+    "says how much basal a period's insulin leaves out (shared link: %s)",
+    async (isShareHost, note) => {
+      pageState.data = { user: USER, effectivePermissions: READER, isShareHost };
+      rows.push({
+        metric: "insulinPerDay",
+        group: "Insulin and carbs",
+        label: "Total insulin per day",
+        a: 20,
+        b: 30,
+        delta: 10,
+        unit: "U",
+        basalScheduleMissingHoursA: 30,
+        basalScheduleMissingHoursB: 0,
+      });
+      await render(ComparisonReport, { today: "2026-09-28" });
+
+      const left = page.getByTestId("comparison-basal-note-a");
+      await expect.element(left.getByText("Before")).toBeVisible();
+      await expect.element(left.getByText(note)).toBeVisible();
+      await expect.element(page.getByTestId("comparison-basal-note-b")).not.toBeInTheDocument();
+    }
+  );
 
   it("names ADRR in the time zone note when the run has no time zone", async () => {
     timeZoneUnavailableReason = "NotConfigured";

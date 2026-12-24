@@ -1262,6 +1262,21 @@ public class RecordDatasetTests
     }
 
     [Fact]
+    public async Task On_a_share_the_comparison_reports_own_template_carries_the_hours_each_period_leaves_out()
+    {
+        var harness = new Harness();
+        harness.WithBoluses((Now.AddDays(-2), 10));
+        var (runner, context, _) = harness.ArrangeShare(Scope.GlucoseRead, Scope.TreatmentsRead);
+        var spec = ReportTemplates.Normalised(Validator, useMmol: false).Single(t => t.Template.Id == "comparison").Spec;
+
+        var panel = (await runner.RunAsync(spec, context, CancellationToken.None)).Panels.Single();
+
+        var insulin = panel.Rows.Single(r => (string?)r["metric"] == "insulinPerDay");
+        foreach (var hours in new[] { insulin["basalScheduleMissingHoursA"], insulin["basalScheduleMissingHoursB"] })
+            hours.Should().BeOfType<double>().Which.Should().BePositive();
+    }
+
+    [Fact]
     public async Task Daily_summary_gives_no_total_to_a_day_with_no_insulin_or_carb_record()
     {
         var harness = new Harness();

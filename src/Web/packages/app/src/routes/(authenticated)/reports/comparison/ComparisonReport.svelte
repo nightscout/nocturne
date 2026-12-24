@@ -12,6 +12,7 @@
   import GlucoseRangeCalendarPicker from "#lib/components/alerts/GlucoseRangeCalendarPicker.svelte";
   import TemplateChart from "#lib/components/reports/TemplateChart.svelte";
   import ExcludedTimeNotice from "#lib/components/reports/ExcludedTimeNotice.svelte";
+  import BasalScheduleNote from "#lib/components/reports/BasalScheduleNote.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { openAsCustomQuery } from "#lib/components/reports/custom/workspace/open-as-custom.js";
   import { useReportMenuLinks } from "#lib/hooks/report-slots.svelte.js";
@@ -21,6 +22,7 @@
   import { TimeZoneUnavailableReason } from "#lib/api/index.js";
   import { satisfiesAllScopes } from "#lib/authorization/scopes.js";
   import { formatShortDate } from "#lib/utils/formatting.js";
+  import type { ReportResult } from "@nocturne/charts/core";
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
   import { parseDate } from "@internationalized/date";
@@ -206,6 +208,13 @@
     return enumValue(TimeZoneUnavailableReason, reason) ?? null;
   }
 
+  /** The hours a period's basal leaves out, which every row of a figure with basal carries. */
+  function basalHoursLeftOut(report: ReportResult, side: Side): number {
+    const key = side === "a" ? "basalScheduleMissingHoursA" : "basalScheduleMissingHoursB";
+    const hours = report.panels.flatMap((panel) => panel.rows).map((row) => row[key]);
+    return hours.find((value) => typeof value === "number") ?? 0;
+  }
+
   // Only the compared windows need reloading; labels are excluded.
   const isDirty = $derived(
     draft.a.from !== committed.a.from ||
@@ -355,6 +364,18 @@
               </TimeZoneNote>
             </p>
           {/if}
+          {#each sideConfigs as { side } (side)}
+            {@const hours = basalHoursLeftOut(report, side)}
+            {#if hours > 0}
+              <div class="mt-2 text-xs" data-testid="comparison-basal-note-{side}">
+                <span class="font-medium">{committed[side].label}</span>
+                <BasalScheduleNote
+                  hours={page.data.isShareHost ? 0 : hours}
+                  withheldHours={page.data.isShareHost ? hours : 0}
+                />
+              </div>
+            {/if}
+          {/each}
         {/snippet}
       </TemplateChart>
 

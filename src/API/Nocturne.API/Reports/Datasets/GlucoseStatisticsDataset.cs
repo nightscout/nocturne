@@ -157,7 +157,7 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
     /// <see cref="BasalEstimatedField"/>.
     /// </summary>
     internal static readonly ReportField BasalScheduleMissingField = new(
-        "basalScheduleMissingHours", "Time without a basal schedule", ReportFieldKind.Number, "h",
+        "basalScheduleMissingHours", "Time with no basal schedule available", ReportFieldKind.Number, "h",
         "Hours whose basal could only come from the basal schedule, where no schedule is set or a shared link does not "
         + "show it. The insulin figures leave them out. 0 for a token that does not read therapy settings.",
         Scope.TreatmentsRead,

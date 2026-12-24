@@ -128,6 +128,8 @@ public static class PeriodComparisonCalculator
     {
         HasData = hasData,
         TimeInRange = hasData ? period.Analysis.Analysis.TimeInRange.Percentages : null,
+        BasalScheduleMissingHours = period.Insulin.BasalScheduleMissingHours,
+        BasalScheduleWithheldHours = period.Insulin.BasalScheduleWithheldHours,
     };
 
     private static double? WhenInsulin(PeriodFigures period, Func<InsulinDeliveryStatistics, double?> pick) =>

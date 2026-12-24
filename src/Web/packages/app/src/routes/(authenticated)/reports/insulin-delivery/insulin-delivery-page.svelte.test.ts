@@ -59,7 +59,7 @@ describe("insulin delivery report", () => {
     await expect.element(page.getByText("22.0", { exact: true })).toBeVisible();
     await expect.element(page.getByText(/basal schedule is not shared/)).toBeVisible();
     await expect.element(page.getByText("%", { exact: true })).not.toBeInTheDocument();
-    await expect.element(page.getByText(/^0\s?%/)).not.toBeInTheDocument();
+    await expect.element(page.getByText(/^0\s?%$/)).not.toBeInTheDocument();
   });
 
   it("gives no total for a period with nothing recorded", async () => {

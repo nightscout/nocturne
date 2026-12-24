@@ -92,8 +92,8 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
 
     public override string RequiredScope => Scope.GlucoseRead;
 
-    private const string MissingA = "basalScheduleMissingHoursA";
-    private const string MissingB = "basalScheduleMissingHoursB";
+    internal const string MissingA = "basalScheduleMissingHoursA";
+    internal const string MissingB = "basalScheduleMissingHoursB";
 
     private static readonly IReadOnlyList<ReportField> RowFields =
     [
