@@ -104,15 +104,15 @@ public class RelayOutageNoticeJob(
                 return;
             if (await registrations.TryBeginOutageAsync(now, ct))
                 _queued = await NotifyAsync(OutageEvent.Down, since, current, ct, now);
-            else if (!_queued && (await registrations.ReadAsync(ct)).OutageSince is { } recorded)
+            else if (!_queued && (await registrations.ReadSummaryAsync(ct)).OutageSince is { } recorded)
                 _queued = await NotifyAsync(OutageEvent.StillDown, since, current, ct, recorded);
             return;
         }
 
         _queued = false;
-        if (!current.RetryingAfterFailedSends && await registrations.TryEndOutageAsync(ct) is { } since)
+        if (!current.RetryingAfterFailedSends && await registrations.TryEndOutageAsync(ct) is { } endedOutage)
         {
-            await NotifyAsync(OutageEvent.Restored, since, current, ct);
+            await NotifyAsync(OutageEvent.Restored, endedOutage, current, ct);
         }
     }
 
