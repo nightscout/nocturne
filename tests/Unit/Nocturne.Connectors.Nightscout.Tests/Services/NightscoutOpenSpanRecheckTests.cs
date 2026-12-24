@@ -281,8 +281,8 @@ public class NightscoutOpenSpanRecheckTests
     };
 
     /// <summary>
-    /// All began before the window. A Loop override ended after as many minutes as an unchanged Trio one was planned for,
-    /// and the duration of another Trio one was changed in place.
+    /// All began before the window. After the first sync a Loop override ends, after as many minutes as an unchanged Trio
+    /// one was planned for, and the duration of another Trio one is changed in place.
     /// </summary>
     [Fact]
     public async Task Only_an_open_override_whose_own_duration_changed_is_published()
@@ -290,17 +290,22 @@ public class NightscoutOpenSpanRecheckTests
         const string changed = "aaaaaaaaaaaaaaaaaaaaaaa3";
         var harness = new Harness("15.0.8");
         harness.Upstream.Add(Override1, DaysAgo, Trio(60));
-        harness.Upstream.Add(Override2, DaysAgo.AddHours(2), t =>
-        {
-            Indefinite(t);
-            Ended(t);
-            t["duration"] = 60;
-        });
-        harness.Upstream.Add(changed, DaysAgo.AddHours(4), Trio(30));
+        harness.Upstream.Add(Override2, DaysAgo.AddHours(2), Indefinite);
+        harness.Upstream.Add(changed, DaysAgo.AddHours(4), Trio(60));
         harness.Open.Add(new StoredTreatmentKey(Override1, DaysAgo.UtcDateTime, Trio: true, End: DaysAgo.AddHours(1).UtcDateTime));
         harness.Open.Add(new StoredTreatmentKey(Override2, DaysAgo.AddHours(2).UtcDateTime));
         harness.Open.Add(new StoredTreatmentKey(changed, DaysAgo.AddHours(4).UtcDateTime, Trio: true, End: DaysAgo.AddHours(5).UtcDateTime));
 
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+        harness.Published.Should().BeEmpty();
+
+        harness.Upstream.Edit(Override2, t =>
+        {
+            Ended(t);
+            t["duration"] = 60;
+        });
+        harness.Upstream.Edit(changed, Trio(30));
+        harness.Clock.Advance(TimeSpan.FromHours(7));
         (await harness.SyncAsync()).Success.Should().BeTrue();
 
         harness.Published.SelectMany(batch => batch).Select(t => t.Id).Should().BeEquivalentTo(Override2, changed);
@@ -777,19 +782,20 @@ public class NightscoutOpenSpanRecheckTests
         harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([StoredGone]);
     }
 
-    /// <summary>It shows that the source holds the override, but published it would be stored beside the span.</summary>
+    /// <summary>It shows that the source holds the override, but published under that id it would be stored beside the span.</summary>
     [Fact]
-    public async Task An_open_override_the_source_holds_under_its_id_in_upper_case_is_neither_deleted_nor_published()
+    public async Task An_open_override_the_source_holds_under_its_id_in_upper_case_is_not_deleted_nor_published_under_that_id()
     {
         var harness = new Harness("15.0.8");
         harness.Upstream.Add("ccccccccccccccccccccccc1", Now.AddMinutes(-5), Carbs);
-        harness.Upstream.Add(Override1.ToUpperInvariant(), DaysAgo, t => { Indefinite(t); Ended(t); }, asObjectId: false);
+        var upper = Override1.ToUpperInvariant();
+        harness.Upstream.Add(upper, DaysAgo, t => { Indefinite(t); Ended(t); }, asObjectId: false);
         harness.Open.Add(new StoredTreatmentKey(Override1, DaysAgo.UtcDateTime));
 
         (await harness.SyncAsync()).Success.Should().BeTrue();
 
         harness.Deleted.Should().BeEmpty();
-        harness.Published.SelectMany(b => b).Should().NotContain(t => t.Duration > 0);
+        harness.Published.SelectMany(b => b).Concat(harness.Republished).Should().NotContain(t => t.Id == upper);
     }
 
     [Theory]

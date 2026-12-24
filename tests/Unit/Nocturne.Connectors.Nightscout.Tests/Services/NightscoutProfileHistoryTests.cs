@@ -97,16 +97,17 @@ public class NightscoutProfileHistoryTests
     {
         var date = LegacyNightscoutProfiles.Iso(HistoryStart);
         var site = new LegacyNightscoutProfiles([.. Enumerable.Range(0, NightscoutProfileHistory.PageSize + 1).Select(i => ($"{i:x24}", date))]);
+        const int limit = 20;
         var endsAnEndlessRead = new RecordingHttpMessageHandler
         {
-            Respond = uri => site.Requests.Count < 20
+            Respond = uri => site.Requests.Count < limit
                 ? site.Answer(uri)
                 : new HttpResponseMessage(System.Net.HttpStatusCode.Forbidden),
         };
 
-        var result = await NewService(endsAnEndlessRead, new StoringConnectorPublisher()).SyncDataAsync(CatchUp, Config, CancellationToken.None);
+        await NewService(endsAnEndlessRead, new StoringConnectorPublisher()).SyncDataAsync(CatchUp, Config, CancellationToken.None);
 
-        result.Success.Should().BeTrue(result.Message);
+        site.Requests.Should().HaveCountLessThan(limit);
     }
 
     [Fact]

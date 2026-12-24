@@ -46,7 +46,9 @@ namespace Nocturne.Connectors.Nightscout.Tests.TestSupport;
 /// A find on <c>id</c> (equal to, or <c>[$in]</c>) matches that field. Reads serve an ObjectId as
 /// lowercase hex, as a string <c>_id</c> is served, newest <c>created_at</c> first, and honour
 /// <c>count</c>. A treatment whose <c>created_at</c> is missing or not a date is outside every
-/// <c>created_at</c> bound and served last. Every other collection is empty, and any other path is a 404.
+/// <c>created_at</c> bound and served last. A collection is
+/// read at <c>/api/v1/</c> and its name, with or without <c>.json</c>. Every other collection is empty, and a read of any
+/// other path is a 404.
 /// </para>
 /// <para>
 /// With <paramref name="collection"/> <c>entries</c> it answers the finds of that collection instead, whose bounds
@@ -61,6 +63,7 @@ namespace Nocturne.Connectors.Nightscout.Tests.TestSupport;
 /// </remarks>
 internal sealed class FakeNightscoutTreatments(string version, string collection = "treatments") : HttpMessageHandler
 {
+    private static readonly Regex CollectionPath = new(@"^/api/v1/([a-z]+)(?:\.json)?$");
     private static readonly string[] Collections = ["entries", "treatments", "activity", "devicestatus", "profile", "profiles", "food"];
     private readonly bool _isEntries = collection == "entries";
     private readonly string _timeField = collection == "entries" ? "date" : "created_at";
@@ -110,7 +113,7 @@ internal sealed class FakeNightscoutTreatments(string version, string collection
     {
         if (request.Method == HttpMethod.Get)
         {
-            var asked = Path.GetFileNameWithoutExtension(request.RequestUri!.AbsolutePath);
+            var asked = CollectionPath.Match(request.RequestUri!.AbsolutePath).Groups[1].Value;
             if (asked != collection)
             {
                 OtherReads.Add(request.RequestUri!.AbsolutePath);

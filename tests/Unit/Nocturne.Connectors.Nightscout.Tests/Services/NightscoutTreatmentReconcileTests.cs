@@ -235,7 +235,7 @@ public class NightscoutTreatmentReconcileTests
             Stored = [LoopKept],
             KnownKept = [KeptId(1), KeptId(2)],
             KnownKeptStoredAt = Now.AddDays(-9),
-            KnownKeptDocumentAge = i => i == 0 ? TimeSpan.FromHours(20) : TimeSpan.FromDays(8),
+            KnownKeptDocumentAge = i => i == 0 ? TimeSpan.FromDays(6) : TimeSpan.FromDays(8),
         };
 
         await harness.SyncAsync();

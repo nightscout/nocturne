@@ -63,11 +63,12 @@ public class NightscoutMovedTreatmentTests
     }
 
     /// <summary>
-    /// The treatment moves back into the window after the crawl read it, and 15.0.8 finds a 24-hex string <c>_id</c> by no
-    /// plain find, so only the read around its stored time serves it.
+    /// The treatment is outside the window when the crawl reads it, and near its stored time when it is looked up. 15.0.8
+    /// finds a 24-hex string <c>_id</c> by no plain find, so the read around that time is the first to serve it, and the
+    /// search of every date is not sent.
     /// </summary>
     [Fact]
-    public async Task A_treatment_only_the_read_around_its_stored_time_finds_takes_its_new_time()
+    public async Task A_treatment_the_read_around_its_stored_time_finds_takes_its_new_time()
     {
         var harness = new Harness();
         harness.AddBoth(Subject, asObjectId: false);
@@ -81,6 +82,7 @@ public class NightscoutMovedTreatmentTests
 
         (await harness.SyncAsync()).Success.Should().BeTrue();
 
+        harness.Upstream.IdReads.Should().NotContain(q => q.Contains("[$regex]", StringComparison.Ordinal));
         harness.Store[Subject].Should().Be(StoredAt.UtcDateTime.AddMinutes(-50));
         harness.Deleted.Should().BeEmpty();
     }
@@ -475,7 +477,7 @@ public class NightscoutMovedTreatmentTests
     [InlineData(-30, -1, true)]
     [InlineData(-30, -1, false)]
     [InlineData(-2, -120, true)]
-    public async Task A_kept_dose_follows_its_moved_document_under_another_id(int rowHours, int documentHours, bool canBeRead)
+    public async Task A_moved_document_of_a_kept_dose_is_offered_under_its_own_id_and_the_row_is_not_deleted(int rowHours, int documentHours, bool canBeRead)
     {
         const string documentId = "bbbbbbbbbbbbbbbbbbbbbbb4";
         var harness = new Harness();
@@ -484,6 +486,7 @@ public class NightscoutMovedTreatmentTests
         harness.Upstream.Add(documentId, Now.AddDays(-10), t =>
         {
             Carbs(t);
+            t["syncIdentifier"] = "synthetic-dose-1";
             if (!canBeRead)
                 t["carbs"] = "2,5";
         });
