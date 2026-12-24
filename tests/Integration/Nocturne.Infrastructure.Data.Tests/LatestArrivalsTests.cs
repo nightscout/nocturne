@@ -233,7 +233,11 @@ public class LatestArrivalsTests(RlsCompletenessFixture fx)
     private static SensorGlucoseEntity Glucose(Guid? writer, string? dataSource, string? device, DateTime at) =>
         new()
         {
-            Id = Guid.CreateVersion7(), Timestamp = at, Mgdl = 100, DataSource = dataSource, Device = device,
+            Id = Guid.CreateVersion7(),
+            Timestamp = at,
+            Mgdl = 100,
+            DataSource = dataSource,
+            Device = device,
             WriterGrantId = writer,
         };
 

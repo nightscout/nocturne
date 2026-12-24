@@ -71,8 +71,13 @@ public class RejectedUploadRepositoryTests
         foreach (var (origin, app, device) in sent)
             await repository.UpsertAsync(new RejectedUpload
             {
-                RecordType = "treatment", Identity = Guid.NewGuid().ToString("N"), Reason = "refused",
-                Origin = origin, App = app, Device = device, LastSeenAt = DateTime.UtcNow,
+                RecordType = "treatment",
+                Identity = Guid.NewGuid().ToString("N"),
+                Reason = "refused",
+                Origin = origin,
+                App = app,
+                Device = device,
+                LastSeenAt = DateTime.UtcNow,
             });
 
         (await repository.CountNamingAsync(["Loop", "loop://iPhone"])).Should().Be(3, "an upload that names both counts once");
