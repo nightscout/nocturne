@@ -1388,7 +1388,11 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
                     },
                     WriteOrigin.Live);
             else
+            {
+                stored.InsulinOnBoard = 2;
                 await calculations.UpdateAsync(stored.Id, stored, WriteOrigin.Live);
+            }
+
             await V4Boluses().CreateAsync(V4Bolus(meal), WriteOrigin.Live);
             await V4Carbs().CreateAsync(V4CarbIntake(meal), WriteOrigin.Live);
         }));

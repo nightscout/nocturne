@@ -79,6 +79,7 @@ internal sealed class ServedTreatmentEvents(
             gone.RemoveAll(t => now.Served.Any(meal => meal.CarbsRecordId == t.RecordId) && !carbs.Contains(t.RecordId));
             await SendAsync(corrected, [.. gone.Select(Deleted)]);
             goneIds = gone.Select(t => t.Id!).ToHashSet();
+            deleted.UnionWith(goneIds);
             deleted.ExceptWith(corrected.Select(change => change.Served.Id!));
             sent = [.. sent.Where(change => !goneIds.Contains(change.Served.Id!)), .. corrected];
 

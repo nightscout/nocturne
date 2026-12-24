@@ -89,7 +89,7 @@ internal sealed class ServedRowChanges(
         Func<Task<IReadOnlyCollection<StoredTreatmentRow>>> rows, Func<Task<T>> write, CancellationToken ct)
     {
         var began = overlapping?.Begin();
-        var before = await ReadAsync(
+        var before = await TryReadAsync(
             async projection =>
             {
                 List<ServedRows> served = [];
@@ -111,7 +111,7 @@ internal sealed class ServedRowChanges(
 
     private async Task SendChangesAsync(IReadOnlyList<ServedRows> before, long? began)
     {
-        var after = await ReadAsync(
+        var after = await TryReadAsync(
             async projection =>
             {
                 List<Treatment> served = [];
@@ -138,7 +138,7 @@ internal sealed class ServedRowChanges(
         };
         await new ServedTreatmentEvents(
                 events, overlapping,
-                rows => ReadAsAnnouncedAsync(projection => projection.GetServedRowsAsync(rows, CancellationToken.None)))
+                rows => ReadAsync(projection => projection.GetServedRowsAsync(rows, CancellationToken.None)))
             .TellAsync(told, [.. before.SelectMany(b => b.Written).Select(row => row.Id)], began);
     }
 
@@ -147,11 +147,11 @@ internal sealed class ServedRowChanges(
 
     private static string Json(Treatment treatment) => JsonSerializer.Serialize(treatment, AnyNumber);
 
-    private async Task<T> ReadAsync<T>(Func<IV4ToLegacyProjectionService, Task<T>> read, T failed)
+    private async Task<T> TryReadAsync<T>(Func<IV4ToLegacyProjectionService, Task<T>> read, T failed)
     {
         try
         {
-            return await ReadAsAnnouncedAsync(read);
+            return await ReadAsync(read);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
@@ -160,7 +160,7 @@ internal sealed class ServedRowChanges(
         }
     }
 
-    private async Task<T> ReadAsAnnouncedAsync<T>(Func<IV4ToLegacyProjectionService, Task<T>> read)
+    private async Task<T> ReadAsync<T>(Func<IV4ToLegacyProjectionService, Task<T>> read)
     {
         if (services.GetService<ICategoryReadContext>() is not { IsHistoryClamped: true })
             return await read(projection);
