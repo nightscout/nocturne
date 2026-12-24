@@ -1279,7 +1279,7 @@ internal class MigrationJob
 
     /// <summary>
     /// Marks an outcome of a run that gives a collection the cause of what it could not store
-    /// (<see cref="RecordStoreFailure"/>), so that failed documents with no cause were refused for what they hold.
+    /// (<see cref="RecordStoreFailure"/>), so that failed documents with no cause are not taken for a page lost unsaid.
     /// </summary>
     private const string GivesStoreFailures = "givesStoreFailures";
 
@@ -1621,8 +1621,9 @@ internal class MigrationJob
             }
 
             // A collection that failed has no recent data to show, and the run's end is where
-            // that is reported.
-            if (!_collectionProgress.Values.Any(c => c.FailureCause is not null))
+            // that is reported. One that lost documents and stored others has some.
+            if (!_collectionProgress.Values.Any(c =>
+                    c.FailureCause is not null && !(c.FailureCause is MigrationFailureCause.Internal && c.DocumentsMigrated > 0)))
                 _recentDataReady = true;
 
             (_pass, _next) = (p + 1, null);
@@ -1708,6 +1709,10 @@ internal class MigrationJob
         {
             FailureCause = MigrationFailureCause.Internal,
         };
+
+    /// <summary>Drops the cause an earlier slice gave a collection that is now read again from its start.</summary>
+    private void ForgetStoreFailure(string collectionName) =>
+        _collectionProgress[collectionName] = Progress(collectionName) with { FailureCause = null };
 
     /// <summary>Whether storing a document failed for what the document holds, so that it fails the same way in every import.</summary>
     private static bool IsRefused(Exception ex) =>
@@ -2169,23 +2174,24 @@ internal class MigrationJob
         IReadOnlyList<T> Stored, long Migrated, long Failed, bool PartFailed, DecompositionTally Tally);
 
     /// <summary>
-    /// Stores a page <see cref="StorePartSize"/> documents at a time. A part that cannot be stored is counted failed and
+    /// Stores the parts of a page, in the order given. A part that cannot be stored is counted failed and
     /// costs the others nothing.
     /// </summary>
     /// <remarks>
     /// It counts on nothing the run keeps until every part is dealt with: a page cut short by a cancellation is read
-    /// again when the run goes on, and would be counted twice. A failed part is not tried again here, because a
+    /// again when the run goes on, and would be counted twice. The older parts go first, because a temp basal takes its
+    /// insulin from the profile switch stored before it. A failed part is not tried again here, because a
     /// decomposer changes the documents it is given; a new import reads them afresh.
     /// </remarks>
     private async Task<StoredPage<T>> StorePageAsync<T>(
         PagedCollection<T> collection, Func<T[], CancellationToken, Task<DecompositionResult>> decompose,
-        NightscoutDocumentReader<T> reader, T[] page, DecompositionTally tally, HashSet<string> dosesNotTakenIds,
+        NightscoutDocumentReader<T> reader, IEnumerable<T[]> parts, DecompositionTally tally, HashSet<string> dosesNotTakenIds,
         CancellationToken ct) where T : ProcessableDocumentBase
     {
-        var stored = new List<T>(page.Length);
-        var refused = 0L;
+        var stored = new List<T>();
+        var (unstored, refused) = (0L, 0L);
         var skippedBefore = tally.DocumentsSkipped;
-        foreach (var part in page.Chunk(StorePartSize))
+        foreach (var part in parts)
         {
             ct.ThrowIfCancellationRequested();
             try
@@ -2198,10 +2204,10 @@ internal class MigrationJob
             catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
                 _logger.LogError(ex, "Failed to store {Count} {Collection}", part.Length, collection.Label);
+                unstored += part.Length;
             }
         }
 
-        var unstored = page.Length - stored.Count;
         return new StoredPage<T>(
             stored,
             stored.Count - (tally.DocumentsSkipped - skippedBefore) - refused,
@@ -2293,7 +2299,17 @@ internal class MigrationJob
     /// <exception cref="System.Text.Json.JsonException">The document could not be read.</exception>
     private static T ReadDocument<T>(BsonDocument document) where T : class
     {
-        var page = new NightscoutDocumentReader<T>().Read([ToNightscoutJson(document)]);
+        System.Text.Json.JsonElement json;
+        try
+        {
+            json = ToNightscoutJson(document);
+        }
+        catch (Exception ex) when (ex is OverflowException or ArgumentOutOfRangeException)
+        {
+            throw new System.Text.Json.JsonException("A decimal or date is out of range", ex);
+        }
+
+        var page = new NightscoutDocumentReader<T>().Read([json]);
         return page.Documents is [var read]
             ? read
             : throw new System.Text.Json.JsonException($"{page.Unreadable[0].Path} could not be read");
@@ -2439,7 +2455,9 @@ internal class MigrationJob
 
         async Task StoreAndCountAsync(T[] page)
         {
-            var stored = await StorePageAsync(collection, decompose, reader, page, pull.Tally, pull.DosesNotTakenIds, ct);
+            // Nightscout serves the newest first.
+            var parts = page.Chunk(StorePartSize).Reverse();
+            var stored = await StorePageAsync(collection, decompose, reader, parts, pull.Tally, pull.DosesNotTakenIds, ct);
             pull.Tally = stored.Tally;
             pull.Migrated += stored.Migrated;
             pull.Failed += stored.Failed;
@@ -2533,6 +2551,7 @@ internal class MigrationJob
     {
         var collectionName = "profile";
         BeginCollection(collectionName, "profiles");
+        ForgetStoreFailure(collectionName);
 
         var totalMigrated = 0L;
         var totalFailed = 0L;
@@ -2613,6 +2632,7 @@ internal class MigrationJob
     {
         const string collectionName = "food";
         BeginCollection(collectionName, "food");
+        ForgetStoreFailure(collectionName);
 
         var totalMigrated = 0L;
         var totalFailed = 0L;
@@ -2903,7 +2923,8 @@ internal class MigrationJob
 
             var page = parsed.Where(d => collection.Cursor.Within(d, window)).ToArray();
             var outsideWindow = parsed.Length - page.Length;
-            var stored = await StorePageAsync(collection, decompose, reader, page, tally, dosesNotTakenIds, ct);
+            var stored = await StorePageAsync(
+                collection, decompose, reader, page.Chunk(StorePartSize), tally, dosesNotTakenIds, ct);
             return new MongoBatch(stored.Migrated, failed + stored.Failed, outsideWindow, stored.Tally, stored.PartFailed);
         }
     }
@@ -2948,7 +2969,7 @@ internal class MigrationJob
             {
                 return takes(ReadDocument<T>(record));
             }
-            catch (Exception ex) when (ex is System.Text.Json.JsonException or OverflowException or ArgumentOutOfRangeException)
+            catch (System.Text.Json.JsonException)
             {
                 return true;
             }

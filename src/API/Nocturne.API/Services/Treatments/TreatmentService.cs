@@ -275,7 +275,9 @@ internal class TreatmentService : ITreatmentService
     {
         _processing.PurifyDocuments(treatments);
 
-        return await _decomposer.DecomposeBatchAsync(treatments, WriteOrigin.Backfill, cancellationToken);
+        var result = await _decomposer.DecomposeBatchAsync(treatments, WriteOrigin.Backfill, cancellationToken);
+        result.RefusedAlone += result.Rejected.Count;
+        return result;
     }
 
     /// <inheritdoc />

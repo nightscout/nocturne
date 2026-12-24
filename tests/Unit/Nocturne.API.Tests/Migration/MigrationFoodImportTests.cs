@@ -37,11 +37,7 @@ public class MigrationFoodImportTests
         {
             var food = new FoodEntity
             {
-                Id = Guid.CreateVersion7(),
-                OriginalId = OriginalId,
-                Type = "food",
-                Name = "Oats",
-                Carbs = 30,
+                Id = Guid.CreateVersion7(), OriginalId = OriginalId, Type = "food", Name = "Oats", Carbs = 30,
             };
             context.Foods.Add(food);
             if (deletedByUser is { } byUser)
@@ -73,11 +69,7 @@ public class MigrationFoodImportTests
         {
             context.Foods.Add(new FoodEntity
             {
-                Id = Guid.CreateVersion7(),
-                OriginalId = OriginalId,
-                Type = "food",
-                Name = name,
-                Carbs = 30,
+                Id = Guid.CreateVersion7(), OriginalId = OriginalId, Type = "food", Name = name, Carbs = 30,
             });
             await context.SaveChangesAsync();
         }
@@ -118,11 +110,7 @@ public class MigrationFoodImportTests
                 .CreateForTenantAsync(_tenantId);
             var food = new FoodEntity
             {
-                Id = Guid.CreateVersion7(),
-                OriginalId = OriginalId,
-                Type = "food",
-                Name = "Oats",
-                Carbs = 30,
+                Id = Guid.CreateVersion7(), OriginalId = OriginalId, Type = "food", Name = "Oats", Carbs = 30,
                 DeletedAt = DateTime.UtcNow,
             };
             context.Foods.Add(food);

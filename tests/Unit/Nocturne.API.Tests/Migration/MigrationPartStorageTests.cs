@@ -79,6 +79,8 @@ public class MigrationPartStorageTests
         var status = await RunAsync(provider, null, ["entries"], time: new FakeTimeProvider(Start));
 
         parts.Should().OnlyContain(p => p.Length <= Part);
+        parts[0].Should().Contain($"e{LegacyReadLimits.MaxMergedCount}", "a temp basal needs the older switch stored before it");
+        parts[LegacyReadLimits.MaxMergedCount / Part - 1].Should().Contain("e1");
         parts.SelectMany(p => p).Distinct().Should().HaveCount(LegacyReadLimits.MaxMergedCount + 25);
         var entries = status.CollectionProgress["entries"];
         entries.DocumentsMigrated.Should().Be(LegacyReadLimits.MaxMergedCount + 25);
@@ -140,24 +142,28 @@ public class MigrationPartStorageTests
         treatments.DosesNotTaken.Should().Be(Part + 5);
     }
 
-    [Fact]
-    public async Task Recent_data_is_not_ready_while_a_part_of_it_is_missing()
+    /// <summary>With some recent data in, a person can use the app while the older history is read.</summary>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Recent_data_is_ready_unless_none_of_it_was_stored(bool losesAll, bool expected)
     {
+        const int recent = 14 * 24 * 60;
         var ready = new List<bool>();
         MigrationJob? running = null;
         await using var provider = BuildProvider(Source(30 * 24 * 60), entryOutcome: part =>
         {
-            ready.Add(running!.GetStatus().RecentDataReady);
-            return part[0].Id == "e1" ? throw new OutOfMemoryException() : Storing(part);
+            var newest = int.Parse(part[0].Id![1..], CultureInfo.InvariantCulture);
+            if (newest > recent + 1)
+                ready.Add(running!.GetStatus().RecentDataReady);
+            return newest == 1 || (losesAll && newest <= recent + 1) ? throw new OutOfMemoryException() : Storing(part);
         });
 
         var status = await RunAsync(
             provider, job => running = job, ["entries"], time: new FakeTimeProvider(Start), readFirst: TimeSpan.FromDays(14));
 
-        ready.Should().HaveCountGreaterThan(14 * 24 * 60 / Part + 1, "the older part of the range is read too");
-        ready.Should().OnlyContain(r => !r);
+        ready.Should().NotBeEmpty("the older part of the range is read too").And.OnlyContain(r => r == expected);
         status.CollectionProgress["entries"].FailureCause.Should().Be(MigrationFailureCause.Internal);
-        status.CollectionProgress["entries"].DocumentsFailed.Should().Be(Part);
     }
 
     /// <summary>
@@ -261,6 +267,44 @@ public class MigrationPartStorageTests
         var profile = status.CollectionProgress["profile"];
         (profile.DocumentsMigrated, profile.DocumentsFailed).Should().Be((1, 1));
         profile.FailureCause.Should().Be(cause);
+    }
+
+    /// <summary>A step that pages on no time is read again from its start, so what failed there before is dealt with again.</summary>
+    [Fact]
+    public async Task A_profile_stored_when_the_step_is_read_again_leaves_no_cause()
+    {
+        using var stop = new CancellationTokenSource();
+        var calls = 0;
+        await using var provider = BuildProvider(
+            Serving("/api/v1/profile.json", """[{"_id":"a","defaultProfile":"Default"},{"_id":"b","defaultProfile":"Default"}]"""),
+            profileOutcome: _ =>
+            {
+                if (++calls != 1)
+                    return new();
+
+                stop.Cancel();
+                throw new OutOfMemoryException();
+            });
+        var service = CreateService(provider, time: new FakeTimeProvider(Start));
+        var tenant = NewTenant();
+        var job = await service.StartMigrationAsync(
+            new StartMigrationRequest
+            {
+                Mode = MigrationMode.Api,
+                NightscoutUrl = "https://example-nightscout.invalid",
+                Collections = ["profile"],
+            },
+            tenant, starter: null);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.RunSliceAsync(tenant, stop.Token));
+        (await service.GetStatusAsync(tenant.TenantId, job.Id)).CollectionProgress["profile"].FailureCause
+            .Should().Be(MigrationFailureCause.Internal);
+        await RunToEndAsync(service, tenant);
+
+        var status = await service.GetStatusAsync(tenant.TenantId, job.Id);
+        status.HasUnimportedCollections.Should().BeFalse();
+        status.CollectionProgress["profile"].FailureCause.Should().BeNull();
+        status.CollectionProgress["profile"].DocumentsMigrated.Should().Be(2);
     }
 
     /// <summary>Fails each read of the stored foods.</summary>

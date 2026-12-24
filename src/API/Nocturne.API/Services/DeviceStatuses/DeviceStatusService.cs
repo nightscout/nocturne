@@ -99,7 +99,7 @@ internal sealed class DeviceStatusService(
 
         (statuses, var refused) = await RefuseUnstorableAsync(statuses, source);
         var result = await decomposer.DecomposeBatchAsync(statuses, source, WriteOrigin.Backfill, cancellationToken);
-        result.RefusedAlone += refused.Count;
+        result.RefusedAlone += refused.Count + result.Rejected.Count;
         return result;
     }
 
