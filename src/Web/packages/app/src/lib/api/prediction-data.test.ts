@@ -50,4 +50,30 @@ describe("toPredictionData", () => {
     expect(data.cob).toBeNull();
     expect(data.currentBg).toBe(120);
   });
+
+  it("starts each curve at the forecast's own time, with that curve's values", () => {
+    const data = toPredictionData(
+      forecast({
+        predictions: {
+          default: [120, 125],
+          iobOnly: [120, 110],
+          uam: [120, 160],
+          cob: [120, 150],
+          zeroTemp: [120, 90],
+        },
+      })
+    );
+    const curve = (second: number) => [
+      { timestamp: Date.UTC(2026, 11, 1, 10, 0), value: 120 },
+      { timestamp: Date.UTC(2026, 11, 1, 10, 5), value: second },
+    ];
+
+    expect(data.curves).toEqual({
+      main: curve(125),
+      iobOnly: curve(110),
+      uam: curve(160),
+      cob: curve(150),
+      zeroTemp: curve(90),
+    });
+  });
 });

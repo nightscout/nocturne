@@ -446,3 +446,43 @@ describe("createPointInspection from another track", () => {
     expect(inspection.glucosePoint).toEqual({ sgv: 120, color: "green", direction: "SingleUp" });
   });
 });
+
+describe("createPointInspection beside a loop's basal and a meal", () => {
+  const at = new Date("2026-01-01T12:00:00Z");
+  const inspect_with = (finders: Partial<SeriesFinders>) => {
+    let inspection!: PointInspection;
+    cleanups.push(
+      $effect.root(() => {
+        inspection = createPointInspection(
+          { ...no_context_finders, ...finders },
+          () => [],
+          series_data
+        );
+      })
+    );
+    inspection.inspect(at, { sgv: 120, color: "green" });
+    return inspection;
+  };
+
+  it("gathers the delivered rate and the schedule's rate, each as its own", () => {
+    const { context } = inspect_with({
+      findBasalValue: <T>() => ({ rate: 2, scheduledRate: 0.8, origin: "Algorithm" }) as T,
+    });
+
+    expect(context).toMatchObject({ basalRate: 2, scheduledBasalRate: 0.8 });
+  });
+
+  it("previews a meal with its insulin and its carbs", () => {
+    const inspection = inspect_with({
+      findNearbyBolus: () => ({ time: at, insulin: 3 }),
+      findNearbyCarbs: () => ({ time: at, carbs: 40 }),
+    });
+
+    const treatment = untrack(() => inspection.pickerOptions).find((o) => o.type === "treatment");
+    expect(treatment?.preview).toBe("3.00U + 40g");
+  });
+
+  it.each([true, false])("says whether the basal there is out of date: %s", (stale) => {
+    expect(inspect_with({ isStaleBasalTime: () => stale }).context?.isStaleBasal).toBe(stale);
+  });
+});

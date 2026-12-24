@@ -312,6 +312,14 @@ describe("createStaticChartView", () => {
     expect(engine.staleBasalData).toBeNull();
   });
 
+  it("judges the basal of a past window at that window's end, not at now", () => {
+    const dayLater = TO + 24 * 60 * MINUTE;
+    const engine = engineFor({ lastPumpSyncMills: TO - 2 * MINUTE }, undefined, dayLater);
+
+    expect(engine.staleBasalData).toBeNull();
+    expect(engine.finders.isStaleBasalTime(new Date(TO))).toBe(false);
+  });
+
   it("reads the pump mode of the latest span when none is active now", () => {
     const engine = engineFor({
       pumpModeSpans: [

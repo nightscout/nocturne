@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatCarbDisplay,
+  formatInsulinDisplay,
   glucoseEdges,
   glucoseText,
   glucoseTickText,
@@ -52,5 +54,25 @@ describe("percent", () => {
   it("keeps the places of the data", () => {
     expect(typedPercent(110, "en-US")).toBe("110%");
     expect(typedPercent(69.6, "de-DE")).toBe("69,6\u00a0%");
+  });
+});
+
+describe("insulin and carb amounts", () => {
+  it.each([
+    [undefined, "N/A"],
+    [null, "N/A"],
+    [0, "0.00"],
+    [1.5, "1.50"],
+  ])("writes %s units as %s", (insulin, text) => {
+    expect(formatInsulinDisplay(insulin)).toBe(text);
+  });
+
+  it.each([
+    [undefined, "N/A"],
+    [0, "0"],
+    [7.2, "7"],
+    [7.8, "8"],
+  ])("rounds %s grams to %s", (carbs, text) => {
+    expect(formatCarbDisplay(carbs)).toBe(text);
   });
 });

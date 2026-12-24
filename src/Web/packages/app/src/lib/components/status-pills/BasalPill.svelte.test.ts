@@ -93,6 +93,20 @@ describe("BasalPill on a pump", () => {
     await expect.element(page.getByText("0.850 U/h")).toBeVisible();
   });
 
+  it("gives a temp basal's duration and the time it has left, each as its own", async () => {
+    await render(BasalPill, {
+      data: {
+        ...pump,
+        tempBasal: { rate: 1.2, duration: 30, remaining: 10, startTime: doseAt },
+      },
+    });
+
+    await page.getByRole("button", { name: /Temp basal/ }).click();
+    const details = page.elementLocator(document.body);
+    await expect.element(details).toMatchTextContent(/duration:?\s*30 mins/);
+    await expect.element(details).toMatchTextContent(/remaining:?\s*10 mins/);
+  });
+
   it("labels a suspended pump as suspended", async () => {
     const { container } = await render(BasalPill, {
       data: { display: "0.000U/h", scheduledBasal: 0.85, suspension: { startTime: doseAt } },
