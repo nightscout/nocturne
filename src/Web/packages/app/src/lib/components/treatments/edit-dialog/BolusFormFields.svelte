@@ -1,6 +1,6 @@
 <script lang="ts">
   import { enumValue } from "#lib/components/ui/enum-value.js";
-  import { BolusType, InsulinRole, type PatientInsulin } from "#lib/api/index.js";
+  import { BolusType, type PatientInsulin } from "#lib/api/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
@@ -11,7 +11,7 @@
 
   interface Props {
     form: {
-      insulin: number | null;
+      insulin: number | null | undefined;
       bolusType: BolusType | undefined;
       programmed: number | undefined;
       delivered: number | undefined;
@@ -19,7 +19,6 @@
       automatic: boolean;
       insulinType: string;
       patientInsulinId: string | undefined;
-      isBasalInsulin: boolean;
     };
     patientInsulins?: PatientInsulin[];
     /** Set for a stored bolus: its update request has no type. */
@@ -57,9 +56,6 @@
     if (insulin) {
       form.patientInsulinId = insulin.id;
       form.insulinType = insulin.name ?? "";
-      if (insulin.role === InsulinRole.Basal || insulin.role === InsulinRole.Both) {
-        form.isBasalInsulin = true;
-      }
     }
   }
 </script>
@@ -181,13 +177,7 @@
   </Select.Root>
 </div>
 
-<div class="flex gap-6">
-  <div class="flex items-center gap-2">
-    <Checkbox id="automatic" bind:checked={form.automatic} />
-    <Label for="automatic" variant="option" class="cursor-pointer">Automatic</Label>
-  </div>
-  <div class="flex items-center gap-2">
-    <Checkbox id="isBasalInsulin" bind:checked={form.isBasalInsulin} />
-    <Label for="isBasalInsulin" variant="option" class="cursor-pointer">Basal insulin</Label>
-  </div>
+<div class="flex items-center gap-2">
+  <Checkbox id="automatic" bind:checked={form.automatic} />
+  <Label for="automatic" variant="option" class="cursor-pointer">Automatic</Label>
 </div>

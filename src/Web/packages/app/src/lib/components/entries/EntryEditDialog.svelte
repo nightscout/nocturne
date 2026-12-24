@@ -49,7 +49,9 @@
   import { canWriteEntryKind } from "./can-log-events";
   import { keepsInsulin, toUpdateRequest } from "./entry-update-request";
   import RequestFields from "./RequestFields.svelte";
-  import { unreadableNumbers, type NumberFields } from "./unreadable-numbers";
+  import { numberFields as readNumberFields, type NumberFields } from "./number-fields";
+  import { isEntered, lacksAmount, missingAmountReason, holdReasons } from "./held-save.svelte";
+  import { ownGlucoseUnit } from "./own-glucose-unit";
   import {
     amountOf,
     deleteEntries,
@@ -335,8 +337,6 @@
     existingBasalInjection?.id ? updateBasalInjectionForm : createBasalInjectionForm
   );
 
-  const isEntered = (value: unknown) => value != null && value !== "";
-
   // A new bolus or carbs section with no amount is not saved: a blank stored as 0 would record a
   // dose or carbs nobody entered. One that holds something else needs an amount first.
   const bolusBlank = $derived(
@@ -375,46 +375,23 @@
 
   const numberFields = $state<Partial<Record<EntryCategoryId, NumberFields>>>({});
 
-  /** Whether a section takes an amount and has none. */
-  function lacksAmount(key: EntryCategoryId): boolean {
-    switch (key) {
-      case "bolus":
-        return !isEntered(sections.bolus?.insulin);
-      case "carbs":
-        return !isEntered(sections.carbs?.carbs);
-      case "bgCheck":
-        return !isEntered(sections.bgCheck?.glucose);
-      case "basalInjection":
-        return !isEntered(sections.basalInjection?.units);
-      default:
-        return false;
-    }
+  /** Why a section holds the save, or undefined when it does not. */
+  function heldReason(key: EntryCategoryId): string[] | undefined {
+    if (!canWriteEntryKind(key)) return undefined;
+    const reasons = holdReasons(numberFields[key], missingAmount(key));
+    return reasons.length > 0 ? reasons : undefined;
   }
 
-  /** Why a section holds the save, or undefined when it does not. */
-  function heldReason(key: EntryCategoryId): string | string[] | undefined {
-    if (!canWriteEntryKind(key)) return undefined;
-    const labels = numberFields[key]?.unreadable ?? [];
-    if (labels.length > 0) {
-      return labels.map((label) => `Nocturne cannot read the number in ${label}. Enter it again.`);
-    }
-    // Every stored record of these kinds has an amount, which a blank would replace with 0.
-    if ((storedRecord(key)?.id || possibleRecords[key]) && lacksAmount(key)) {
-      return "This record is stored with an amount. You cannot save it without one.";
-    }
-    if (key === "bgCheck" && lacksAmount(key)) {
-      return "Enter the glucose for this BG check. You cannot save it without a value.";
-    }
-    if (key === "basalInjection" && lacksAmount(key)) {
-      return "Enter the units for this injection. You cannot save it without an amount.";
-    }
-    if (key === "bolus" && bolusIncomplete) {
-      return "Enter the insulin for this bolus. You cannot save it without an amount.";
-    }
-    if (key === "carbs" && carbsIncomplete) {
+  function missingAmount(key: EntryCategoryId): string | undefined {
+    const record = recordOf(sections, key);
+    if (!record || !lacksAmount(record)) return undefined;
+    const stored = !!(storedRecord(key)?.id || possibleRecords[key]);
+    if (!stored && key === "carbs" && carbsIncomplete) {
       return "Enter the carbs for these foods. You cannot save them without an amount.";
     }
-    return undefined;
+    // A new bolus or carbs section that holds nothing at all is left out of the save.
+    if (!stored && (key === "carbs" || (key === "bolus" && !bolusIncomplete))) return undefined;
+    return missingAmountReason(record, stored);
   }
 
   const saveHeld = $derived(activeSectionKeys.some((key) => heldReason(key) !== undefined));
@@ -566,7 +543,7 @@
     if (stored) {
       populateSection(sections, stored);
     } else if (key === "bgCheck") {
-      sections.bgCheck = { glucoseType: GlucoseType.Finger, units: GlucoseUnit.MgDl };
+      sections.bgCheck = { glucoseType: GlucoseType.Finger, units: ownGlucoseUnit() };
     } else if (key === "deviceEvent") {
       sections.deviceEvent = { eventType: DeviceEventType.SiteChange };
     } else {
@@ -1228,7 +1205,7 @@
           <div
             class="space-y-4"
             inert={!canWriteEntryKind(key)}
-            {@attach unreadableNumbers((fields) => (numberFields[key] = fields))}
+            {@attach readNumberFields((fields) => (numberFields[key] = fields))}
           >
             {#if key === "bolus" && sections.bolus != null}
               <BolusSection
@@ -1264,6 +1241,7 @@
             {:else if key === "basalInjection" && sections.basalInjection != null}
               <BasalInjectionSection
                 bind:injection={sections.basalInjection}
+                mills={millsOf("basalInjection")}
                 onRemove={
                   canRemoveSection("basalInjection")
                     ? () => removeSection("basalInjection")

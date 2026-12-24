@@ -4,7 +4,9 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import { toast } from "svelte-sonner";
-  import { toastSaved, useToastSubmission } from "#lib/forms/index.js";
+  import { FormError, toastSaved, useToastSubmission } from "#lib/forms/index.js";
+  import { missingFoodAmount, holdReasons } from "#lib/components/entries/held-save.svelte.js";
+  import { numberFields, type NumberFields } from "#lib/components/entries/number-fields.js";
   import {
     CarbIntakeFoodInputMode,
     type Food,
@@ -35,7 +37,8 @@
   interface Props {
     open: boolean;
     onOpenChange: (open: boolean) => void;
-    onSubmit: (request: CarbIntakeFoodRequest, displayName?: string) => void;
+    /** `carbs` is what the food adds, also for a request that gives only its portions. */
+    onSubmit: (request: CarbIntakeFoodRequest, displayName: string, carbs: number) => void;
     /** Total carbs from the treatment */
     totalCarbs?: number;
     /** Remaining unspecified carbs */
@@ -87,13 +90,21 @@
   const foodCarbs = $derived(foodDraft.carbs ?? 0);
 
   // Treatment request fields - both portions and carbs are editable
-  let portions = $state(1);
-  let entryCarbs = $state(0);
-  let timeOffsetMinutes = $state<number>(0);
+  let portions = $state<number | null>(1);
+  let entryCarbs = $state<number | null>(0);
+  let timeOffsetMinutes = $state<number | null>(0);
   let note = $state("");
 
   // Track which field was last edited
   let lastEditedField = $state<"portions" | "carbs">("portions");
+
+  let fieldState = $state<NumberFields>();
+  const heldReasons = $derived(
+    holdReasons(
+      fieldState,
+      missingFoodAmount(lastEditedField === "portions" ? portions : entryCarbs)
+    )
+  );
 
   // Track which submit action to take
   let submitAction = $state<"create" | "update" | "saveAsNew">("create");
@@ -103,6 +114,7 @@
 
   async function handleFoodFormSubmit(event: SubmitEvent) {
     event.preventDefault();
+    if (heldReasons.length > 0) return;
     await foodSave.run(async () => {
       const foodPayload: Food = {
         ...foodDraft,
@@ -119,7 +131,7 @@
 
         const request = buildFoodRequest();
         request.foodId = newFood._id!;
-        onSubmit(request, newFood.name ?? foodPayload.name);
+        onSubmit(request, newFood.name ?? foodPayload.name ?? "Food", carbsAdded());
       } else if (submitAction === "update" && selectedFood?._id) {
         const updated: Food = await updateExistingFood({
           foodId: selectedFood._id,
@@ -135,27 +147,33 @@
 
         const request = buildFoodRequest();
         request.foodId = selectedFood._id;
-        onSubmit(request, selectedFood?.name ?? "Food");
+        onSubmit(request, selectedFood?.name ?? "Food", carbsAdded());
       }
     });
   }
 
   // Handle portions change - recalculate carbs
-  function handlePortionsChange(value: number) {
+  function handlePortionsChange(value: number | null) {
     portions = value;
     lastEditedField = "portions";
     if (foodCarbs > 0) {
-      entryCarbs = Math.round(value * foodCarbs * 10) / 10;
+      entryCarbs = value === null ? null : Math.round(value * foodCarbs * 10) / 10;
     }
   }
 
   // Handle carbs change - recalculate portions
-  function handleCarbsChange(value: number) {
+  function handleCarbsChange(value: number | null) {
     entryCarbs = value;
     lastEditedField = "carbs";
     if (foodCarbs > 0) {
-      portions = Math.round((value / foodCarbs) * 100) / 100;
+      portions = value === null ? null : Math.round((value / foodCarbs) * 100) / 100;
     }
+  }
+
+  /** The carbs the API reads from the request: a food given by portions has the food's own. */
+  function carbsAdded(): number {
+    if (lastEditedField === "carbs") return entryCarbs ?? 0;
+    return Math.round((portions ?? 0) * foodCarbs * 10) / 10;
   }
 
   // Scale to fill remaining unspecified carbs
@@ -330,7 +348,7 @@
   function buildFoodRequest(): CarbIntakeFoodRequest {
     const request: CarbIntakeFoodRequest = {
       ...nextAttempt(),
-      timeOffsetMinutes,
+      timeOffsetMinutes: timeOffsetMinutes ?? 0,
       note: note.trim() || undefined,
       inputMode:
         lastEditedField === "portions"
@@ -339,28 +357,29 @@
     };
 
     if (lastEditedField === "portions") {
-      request.portions = portions;
+      request.portions = portions ?? undefined;
     } else {
-      request.carbs = entryCarbs;
+      request.carbs = entryCarbs ?? undefined;
     }
 
     return request;
   }
 
   function handleAddFood() {
-    if (!selectedFood?._id) return;
+    if (!selectedFood?._id || heldReasons.length > 0) return;
 
     const request = buildFoodRequest();
     request.foodId = selectedFood._id;
 
     isSubmitting = true;
-    onSubmit(request, selectedFood?.name ?? "Food");
+    onSubmit(request, selectedFood?.name ?? "Food", carbsAdded());
     isSubmitting = false;
   }
 
   // Handle logging without saving - submit with no foodId, just carbs and note
   function handleLogWithoutSaving() {
-    if (entryCarbs <= 0) {
+    if (heldReasons.length > 0) return;
+    if (!entryCarbs || entryCarbs <= 0) {
       toast.error("Enter the carbs amount");
       return;
     }
@@ -369,13 +388,13 @@
       ...nextAttempt(),
       foodId: undefined,
       carbs: entryCarbs,
-      timeOffsetMinutes,
+      timeOffsetMinutes: timeOffsetMinutes ?? 0,
       note: note.trim() || undefined,
       inputMode: CarbIntakeFoodInputMode.Carbs,
     };
 
     isSubmitting = true;
-    onSubmit(request, note.trim() || "Other");
+    onSubmit(request, note.trim() || "Other", entryCarbs);
     isSubmitting = false;
   }
 
@@ -389,7 +408,8 @@
   const canSubmit = $derived(
     (selectedFood !== null ||
       (isCreatingNew && (foodDraft.name ?? "").trim()) ||
-      (isLoggingWithoutSaving && entryCarbs > 0)) &&
+      (isLoggingWithoutSaving && (entryCarbs ?? 0) > 0)) &&
+      heldReasons.length === 0 &&
       !isSubmitting &&
       !submitting &&
       !foodSave.busy
@@ -440,19 +460,25 @@
 
       <!-- Treatment request fields - shared between food selection and log without saving -->
       {#if showForm || showSimpleCarbsForm}
-        <TreatmentPortionsForm
-          bind:portions
-          bind:entryCarbs
-          bind:timeOffsetMinutes
-          bind:note
-          {foodCarbs}
-          {totalCarbs}
-          {unspecifiedCarbs}
-          showPortions={!showSimpleCarbsForm}
-          onScaleToFit={scaleToFit}
-          onPortionsChange={handlePortionsChange}
-          onCarbsChange={handleCarbsChange}
-        />
+        <!-- New for each choice: a field keeps text that it cannot read. -->
+        {#key `${selectedFood?._id}:${isCreatingNew}:${isLoggingWithoutSaving}`}
+          <div class="space-y-4" {@attach numberFields((fields) => (fieldState = fields))}>
+            <TreatmentPortionsForm
+              bind:portions
+              bind:entryCarbs
+              bind:timeOffsetMinutes
+              bind:note
+              {foodCarbs}
+              {totalCarbs}
+              {unspecifiedCarbs}
+              showPortions={!showSimpleCarbsForm}
+              onScaleToFit={scaleToFit}
+              onPortionsChange={handlePortionsChange}
+              onCarbsChange={handleCarbsChange}
+            />
+            <FormError issues={fieldState?.typing ? undefined : heldReasons} />
+          </div>
+        {/key}
       {/if}
     </div>
 

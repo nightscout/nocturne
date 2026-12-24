@@ -35,15 +35,23 @@
 
   let showAddFood = $state(false);
 
-  const pendingTotalCarbs = $derived(pendingFoods.reduce((sum, f) => sum + f.displayCarbs, 0));
+  /** Without the noise of adding fractions: 0.1 + 0.2. */
+  const tenths = (grams: number) => Math.round(grams * 10) / 10;
 
-  const unspecifiedCarbs = $derived(Math.max(0, (carbIntake.carbs ?? 0) - pendingTotalCarbs));
+  const pendingTotalCarbs = $derived(
+    tenths(pendingFoods.reduce((sum, f) => sum + f.displayCarbs, 0))
+  );
 
-  function handleAddPendingFood(request: CarbIntakeFoodRequest, displayName?: string) {
-    const name = displayName ?? request.note ?? "Food";
-    const carbs = request.carbs ?? 0;
+  const unspecifiedCarbs = $derived(
+    tenths(Math.max(0, (carbIntake.carbs ?? 0) - pendingTotalCarbs))
+  );
 
-    pendingFoods = [...pendingFoods, { request, displayName: name, displayCarbs: carbs }];
+  function handleAddPendingFood(
+    request: CarbIntakeFoodRequest,
+    displayName: string,
+    displayCarbs: number
+  ) {
+    pendingFoods = [...pendingFoods, { request, displayName, displayCarbs }];
     showAddFood = false;
   }
 

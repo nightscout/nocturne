@@ -71,6 +71,16 @@ describe("MealMatchReviewDialog", () => {
     expect(updatedBy(acceptMatch)).toEqual([[remote.getSuggestions, remote.getMeals]]);
   });
 
+  it("accepts no match while its carbs are empty", async () => {
+    await open();
+    const accept = page.getByRole("button", { name: "Accept" });
+
+    await page.getByLabelText("Carbs (g)").fill("");
+    await expect.element(accept).toBeDisabled();
+    await page.getByLabelText("Carbs (g)").fill("12.5");
+    await expect.element(accept).toBeEnabled();
+  });
+
   it("has the server refresh the suggestions when a match is dismissed", async () => {
     const { onComplete } = await open();
 

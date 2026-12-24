@@ -6,7 +6,9 @@
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { toast } from "svelte-sonner";
-  import { useToastSubmission } from "#lib/forms/index.js";
+  import { FormError, useToastSubmission } from "#lib/forms/index.js";
+  import { missingFoodAmount, holdReasons } from "#lib/components/entries/held-save.svelte.js";
+  import { numberFields, type NumberFields } from "#lib/components/entries/number-fields.js";
   import {
     getFoodEntry,
     getSuggestions,
@@ -44,7 +46,7 @@
   }: Props = $props();
 
   // Form state
-  let carbs = $state<number>(0);
+  let carbs = $state<number | null>(0);
   let selectedTime = $state<string>(""); // HH:mm format for time input
   const accept = useToastSubmission("Failed to accept meal match");
   const dismiss = useToastSubmission("Failed to dismiss meal match");
@@ -145,17 +147,22 @@
     onOpenChange(false);
   }
 
+  let fieldState = $state<NumberFields>();
+  const heldReasons = $derived(holdReasons(fieldState, missingFoodAmount(carbs)));
+
   async function handleAccept() {
     if (!foodEntryId || !carbIntakeId) {
       toast.error("Missing required data");
       return;
     }
+    const accepted = carbs;
+    if (accepted === null || heldReasons.length > 0) return;
 
     await accept.run(async () => {
       await acceptMatch({
         foodEntryId,
         carbIntakeId,
-        carbs,
+        carbs: accepted,
         timeOffsetMinutes,
       }).updates(getSuggestions, getMeals);
       if (onAccepted) onAccepted(carbIntakeId);
@@ -183,7 +190,7 @@
   const scaleFactor = $derived.by(() => {
     const originalCarbs = foodEntry?.carbs ?? foodEntryCarbs;
     if (!originalCarbs || originalCarbs === 0) return 1;
-    return carbs / originalCarbs;
+    return (carbs ?? 0) / originalCarbs;
   });
 
   // Scaled values for display
@@ -255,7 +262,7 @@
         </div>
       {/if}
 
-      <div class="space-y-2">
+      <div class="space-y-2" {@attach numberFields((fields) => (fieldState = fields))}>
         <Label for="carbs">Carbs (g)</Label>
         <div class="flex items-center gap-2">
           <Input
@@ -280,6 +287,7 @@
         <p class="text-xs text-muted-foreground">
           The logged carb entry has {carbIntakeCarbs}g total carbs
         </p>
+        <FormError issues={fieldState?.typing ? undefined : heldReasons} />
       </div>
 
       <div class="space-y-2">
@@ -330,7 +338,11 @@
       </Button>
       <div class="flex-1"></div>
       <Button type="button" variant="outline" onclick={resetAndClose}>Cancel</Button>
-      <Button type="button" onclick={handleAccept} disabled={accept.busy || dismiss.busy}>
+      <Button
+        type="button"
+        onclick={handleAccept}
+        disabled={accept.busy || dismiss.busy || heldReasons.length > 0}
+      >
         {accept.busy ? "Saving..." : "Accept"}
       </Button>
     </Dialog.Footer>

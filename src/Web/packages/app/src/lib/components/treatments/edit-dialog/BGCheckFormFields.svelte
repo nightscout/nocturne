@@ -8,13 +8,16 @@
 
   interface Props {
     form: {
-      glucose: number | null;
+      glucose: number | null | undefined;
       glucoseType: GlucoseType | undefined;
       units: GlucoseUnit | undefined;
     };
   }
 
   let { form = $bindable() }: Props = $props();
+
+  /** A stored check without a unit is in mg/dL, as the API reads it. */
+  const units = $derived(form.units ?? GlucoseUnit.MgDl);
 
   const glucoseTypeOptions: GlucoseType[] = [GlucoseType.Finger, GlucoseType.Sensor];
 </script>
@@ -24,7 +27,13 @@
     <Droplet class="h-3.5 w-3.5 text-entry-bg-check" />
     Glucose
   </Label>
-  <Input id="glucose" type="number" step="1" min="0" bind:value={form.glucose} />
+  <Input
+    id="glucose"
+    type="number"
+    step={units === GlucoseUnit.Mmol ? "0.1" : "1"}
+    min="0"
+    bind:value={form.glucose}
+  />
 </div>
 
 <div class="grid grid-cols-2 gap-4">
@@ -51,17 +60,13 @@
     <Label>Units</Label>
     <Select.Root
       type="single"
-      value={form.units ?? ""}
+      value={units}
       onValueChange={(v) => {
-        form.units = enumValue(GlucoseUnit, v);
+        form.units = enumValue(GlucoseUnit, v) ?? form.units;
       }}
     >
       <Select.Trigger>
-        {form.units === GlucoseUnit.MgDl
-          ? "mg/dL"
-          : form.units === GlucoseUnit.Mmol
-            ? "mmol/L"
-            : "Select..."}
+        {units === GlucoseUnit.Mmol ? "mmol/L" : "mg/dL"}
       </Select.Trigger>
       <Select.Content>
         <Select.Item value={GlucoseUnit.MgDl}>mg/dL</Select.Item>

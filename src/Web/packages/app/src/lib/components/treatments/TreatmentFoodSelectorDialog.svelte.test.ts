@@ -63,7 +63,35 @@ describe("TreatmentFoodSelectorDialog", () => {
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit.mock.calls[0][0]).toMatchObject({ foodId: "f1", portions: 1 });
-    expect(onSubmit.mock.calls[0][1]).toBe("Toast");
+    expect(onSubmit.mock.calls[0].slice(1)).toEqual(["Toast", 15]);
+  });
+
+  it("adds no food while the amount is empty, and does not take it for 0", async () => {
+    recentFoods = [toast];
+    allFoods = [toast];
+    const onSubmit = await renderDialog();
+    await page.getByRole("option", { name: /Toast/ }).click();
+    const add = page.getByRole("button", { name: "Add food" });
+    const portions = page.getByLabelText("Portions");
+    const carbs = page.getByLabelText("Carbs (g)");
+    const reason = page.getByText("Enter how much you ate.");
+
+    await portions.fill("");
+    await expect.element(carbs).toHaveValue(null);
+    await expect.element(add).toBeDisabled();
+    await portions.fill("2");
+    await expect.element(add).toBeEnabled();
+    await carbs.fill("");
+    await expect.element(portions).toHaveValue(null);
+    await expect.element(add).toBeDisabled();
+    await page.getByLabelText("Note (optional)").click();
+    await expect.element(reason).toBeVisible();
+
+    await page.getByRole("button", { name: "Scale to fill remaining 30g" }).click();
+    await expect.element(portions).toHaveValue(2);
+    await expect.element(reason).not.toBeInTheDocument();
+    await add.click();
+    expect(onSubmit.mock.calls[0]).toEqual([expect.objectContaining({ carbs: 30 }), "Toast", 30]);
   });
 
   it("adds under one id until it opens again, so that an add sent twice is one entry", async () => {
@@ -112,7 +140,7 @@ describe("TreatmentFoodSelectorDialog", () => {
       carbs: 40,
       note: "Birthday cake",
     });
-    expect(onSubmit.mock.calls[0][1]).toBe("Birthday cake");
+    expect(onSubmit.mock.calls[0].slice(1)).toEqual(["Birthday cake", 40]);
   });
 
   describe("the favourite star", () => {

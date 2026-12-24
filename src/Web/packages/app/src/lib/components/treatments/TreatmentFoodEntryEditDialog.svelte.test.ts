@@ -1,0 +1,83 @@
+import { render } from "vitest-browser-svelte";
+import { page, userEvent } from "vitest/browser";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const updateCarbIntakeFood = vi.hoisted(() => vi.fn());
+vi.mock("svelte-sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock("#lib/api/generated/nutritions.generated.remote.js", () => ({ updateCarbIntakeFood }));
+vi.mock("#lib/api/generated/foods.generated.remote.js", () => ({
+  getFood: vi.fn(),
+  getFoods: vi.fn(),
+}));
+
+import TreatmentFoodEntryEditDialog from "./TreatmentFoodEntryEditDialog.svelte";
+
+const toast = {
+  id: "e1",
+  foodId: "f1",
+  foodName: "Toast",
+  portions: 1,
+  carbsPerPortion: 15,
+  carbs: 15,
+};
+
+async function open() {
+  await render(TreatmentFoodEntryEditDialog, {
+    open: true,
+    onOpenChange: vi.fn(),
+    entry: toast,
+    carbIntakeId: "carb-1",
+    totalCarbs: 40,
+    remainingCarbs: 40,
+  });
+}
+const save = page.getByRole("button", { name: "Save" });
+const portions = page.getByLabelText("Portions");
+const carbs = page.getByLabelText("Carbs (g)");
+const sent = () => updateCarbIntakeFood.mock.calls[0][0].request;
+
+describe("TreatmentFoodEntryEditDialog", () => {
+  beforeEach(() => {
+    updateCarbIntakeFood.mockReset();
+  });
+
+  it("holds the save while the amount is empty, and does not take it for 0", async () => {
+    await open();
+
+    for (const field of [portions, carbs]) {
+      await field.fill("");
+      await expect.element(save).toBeDisabled();
+      await userEvent.tab();
+      await expect.element(page.getByText("Enter how much you ate.")).toBeVisible();
+    }
+    await portions.fill("2");
+    await save.click();
+    await vi.waitFor(() => expect(updateCarbIntakeFood).toHaveBeenCalledOnce());
+    expect(sent()).toMatchObject({ portions: 2 });
+  });
+
+  it("saves carbs that make a portion between two steps of its field", async () => {
+    await open();
+
+    await carbs.fill("5");
+    await expect.element(portions).toHaveValue(0.33);
+    await save.click();
+    await vi.waitFor(() => expect(updateCarbIntakeFood).toHaveBeenCalledOnce());
+    expect(sent()).toMatchObject({ carbs: 5 });
+  });
+
+  it("takes only whole minutes", async () => {
+    await open();
+
+    await page.getByLabelText("Time offset (min)").fill("-7.5");
+    await userEvent.tab();
+    await expect
+      .element(page.getByText("Enter a whole number in Time offset (min)."))
+      .toBeVisible();
+    await expect.element(save).toBeDisabled();
+    await page.getByLabelText("Time offset (min)").fill("-7");
+    await save.click();
+    await vi.waitFor(() => expect(updateCarbIntakeFood).toHaveBeenCalledOnce());
+    expect(sent()).toMatchObject({ timeOffsetMinutes: -7 });
+  });
+});
