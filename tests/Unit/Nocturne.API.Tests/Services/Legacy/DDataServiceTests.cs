@@ -243,7 +243,11 @@ public class DDataServiceTests
             .ReturnsAsync(readings.Select(r => new Entry { Type = "sgv", Mills = at - r.Ago * Minute, Mgdl = r.Mgdl }).Reverse().ToList());
         Treatment Bolus(long ago, double? glucose = null) => new()
         {
-            Id = $"bolus-{ago}", EventType = "Correction Bolus", Mills = at - ago * Minute, Insulin = 1, Glucose = glucose,
+            Id = $"bolus-{ago}",
+            EventType = "Correction Bolus",
+            Mills = at - ago * Minute,
+            Insulin = 1,
+            Glucose = glucose,
         };
         Treatments(Bolus(5), Bolus(10), Bolus(15), Bolus(17, glucose: 90), Bolus(25), Bolus(40));
 

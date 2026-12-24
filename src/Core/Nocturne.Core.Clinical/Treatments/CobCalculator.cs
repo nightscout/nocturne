@@ -165,12 +165,21 @@ public class CobCalculator(
         TherapySnapshot snapshot,
         Func<TempBasal, long, double?> scheduledUnder,
         long time,
-        Action<IReadOnlyList<MissingTherapySetting>>? onUnknown = null
+        Action<IReadOnlyList<MissingTherapySetting>>? onUnknown = null,
+        SettledInsulinActivity? settled = null
     )
     {
         // Every value comes from the in-memory snapshot, so the tick loop makes no DB round trips.
         // The bolus plus net basal activity the async IOB total gives, computed in-memory.
-        InsulinActivity ActivityAt(long t) =>
+        InsulinActivity ActivityAt(long t)
+        {
+            if (settled is null)
+                return Calculated(t);
+            var (known, value) = settled.At(t, time, snapshot, instant => Calculated(instant) is var a ? (a.IobKnown, a.Value) : default);
+            return new InsulinActivity(known, value);
+        }
+
+        InsulinActivity Calculated(long t) =>
             ActivityOf(iobCalculator.FromBoluses(boluses ?? [], snapshot, t, deliveredUntil: time))
             + ActivityOf(iobCalculator.FromTempBasals(tempBasals ?? [], snapshot, scheduledUnder, t, deliveredUntil: time));
 

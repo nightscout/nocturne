@@ -48,8 +48,15 @@ public class MmolPropertiesParityTests(ParityTestFixture fixture, ITestOutputHel
             {
                 ["Default"] = new
                 {
-                    dia = 3, carbs_hr = 20, timezone = "UTC", units = "mmol",
-                    basal = At(0.5), carbratio = At(10), sens = At(2.8), target_low = At(4.0), target_high = At(5.0),
+                    dia = 3,
+                    carbs_hr = 20,
+                    timezone = "UTC",
+                    units = "mmol",
+                    basal = At(0.5),
+                    carbratio = At(10),
+                    sens = At(2.8),
+                    target_low = At(4.0),
+                    target_high = At(5.0),
                 },
             },
         };
@@ -62,9 +69,9 @@ public class MmolPropertiesParityTests(ParityTestFixture fixture, ITestOutputHel
         await SeedTreatmentsAsync(FreshBolus("Correction Bolus", 1.0));
         await WaitForNightscoutReloadAsync("/api/v2/summary", sgvs: 2, treatments: 1, withProfile: true);
 
-        // The insulin of the preview is calculated in mg/dL, so its last digits differ.
+        // Nightscout calculates the insulin of the preview from the rounded mmol/L reading, Nocturne from mg/dL.
         var options = GetComparisonOptions()
-            .WithPresenceOnlyFields("bolusEstimate", "bolusEstimateDisplay", "avgLoss", "tempBasalAdjustment")
+            .WithPresenceOnlyFields("bolusEstimate", "bolusEstimateDisplay", "avgLoss", "thirtymin", "onehour")
             .WithIgnoredPaths(["Body.bwp.displayLine"])
             .WithReloadLagTolerance();
         await AssertGetParityAsync("/api/v2/properties/bgnow,delta,buckets,ar2,bwp", options);

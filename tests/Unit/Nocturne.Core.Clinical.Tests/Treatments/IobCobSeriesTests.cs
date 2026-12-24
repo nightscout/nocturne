@@ -393,10 +393,10 @@ public class IobCobSeriesTests
         cob.Setup(c => c.FromCarbIntakes(
                 It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(),
                 It.IsAny<TherapySnapshot>(), It.IsAny<Func<TempBasal, long, double?>>(), It.IsAny<long>(),
-                It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>()))
+                It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<SettledInsulinActivity?>()))
             .Returns((CobResult?)null)
             .Callback((List<CarbIntake> _, List<Bolus>? _, List<TempBasal>? _, TherapySnapshot _,
-                Func<TempBasal, long, double?> _, long _, Action<IReadOnlyList<MissingTherapySetting>>? onUnknown) =>
+                Func<TempBasal, long, double?> _, long _, Action<IReadOnlyList<MissingTherapySetting>>? onUnknown, SettledInsulinActivity? _) =>
                 onUnknown!([MissingTherapySetting.CarbRatio, MissingTherapySetting.AbsorptionRate]));
         var carbs = new CarbIntake { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(Now - 30 * Minute).UtcDateTime, Carbs = 40 };
 

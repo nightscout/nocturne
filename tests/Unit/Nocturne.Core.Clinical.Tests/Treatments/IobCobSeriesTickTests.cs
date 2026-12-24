@@ -39,6 +39,33 @@ public class IobCobSeriesTickTests
         Assert.True(ticks[^1].Cob > withoutTemps[^1].Cob, "the insulin of the temp basal holds the carbs back");
     }
 
+    /// <summary>
+    /// The series keeps the activity of past insulin between its ticks. Each tick must still give what a reading of the
+    /// day before it alone gives, also under a DIA so long that hardly any of it may be kept.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(22.0)]
+    public async Task ADayOfTicks_EachGivesWhatAReadingAloneGives(double? ownDia)
+    {
+        var context = ownDia is { } dia ? new TreatmentInsulinContext { Dia = dia } : null;
+        List<CarbIntake> meals = [.. new[] { 47, 40, 34, 30, 28, 22, 16, 10, 9, 4, 1 }.Select(h => Carbs(Now - h * Hour, 30 + h * 3))];
+        List<Bolus> boluses = [.. Enumerable.Range(0, 95).Select(i => new Bolus
+        {
+            Timestamp = At(Now - i * 30 * Minute), Insulin = i % 9 == 0 ? 6 : 0.4, InsulinContext = context,
+        })];
+        List<TempBasal> temps = [.. Enumerable.Range(1, 40).Select(i => Temp(Now - i * Hour, Now - i * Hour + 40 * Minute, rate: i % 4))];
+
+        foreach (var tick in Series(boluses, meals, temps, Now - 23 * Hour, Now, Now, 20 * Minute))
+        {
+            var from = tick.Mills - 24 * Hour;
+            var alone = await _cob.CalculateFromTreatmentsAsync(
+                [.. meals.Where(m => m.Mills >= from)], [.. boluses.Where(b => b.Mills >= from && b.Mills <= tick.Mills)],
+                [.. temps.Where(t => t.EndMills > from && t.StartMills <= tick.Mills)], PumpSuspensions.None, tick.Mills);
+            Assert.Equal(alone!.Cob, tick.Cob!.Value, 9);
+        }
+    }
+
     [Fact]
     public void ATick_CountsNoCarbsEatenMoreThanADayBeforeIt()
     {
@@ -134,13 +161,13 @@ public class IobCobSeriesTickTests
         MockStateSpans.Empty().Object);
 
     private static ScheduledBasal Scheduled() =>
-        new(MockBasalSegments.Over(Now - 24 * Hour, Now + 24 * Hour, [new ScheduleEntry { TimeAsSeconds = 0, Value = 1 }]), []);
+        new(MockBasalSegments.Over(Now - 48 * Hour, Now + 24 * Hour, [new ScheduleEntry { TimeAsSeconds = 0, Value = 1 }]), []);
 
     private List<IobCobTick> Series(
         List<Bolus> boluses, List<CarbIntake> carbs, List<TempBasal> temps, long from, long to, long now, long interval = 10 * Minute) =>
         IobCobSeries.Build(
             _iob, _cob, boluses, carbs, temps, PumpSuspensions.None,
-            new TherapyTimeline([new TherapySegment(Now - 24 * Hour, Now + 24 * Hour, Therapy)]),
+            new TherapyTimeline([new TherapySegment(Now - 48 * Hour, Now + 24 * Hour, Therapy)]),
             Scheduled(), null, from, to, now, interval);
 
     private static DateTime At(long mills) => DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime;

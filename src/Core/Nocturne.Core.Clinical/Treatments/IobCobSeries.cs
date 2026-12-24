@@ -115,6 +115,7 @@ public static class IobCobSeries
             diaHours = Math.Max(diaHours, IobCalculator.CurveDia(context, null) ?? 0);
         }
         var diaMs = (long)(diaHours * 60 * 60 * 1000);
+        var settled = new SettledInsulinActivity(InsulinLookbackMs - diaMs);
 
         int insulinHi = 0,
             insulinLo = 0;
@@ -209,7 +210,8 @@ public static class IobCobSeries
                         snapshot,
                         scheduled.Under,
                         t,
-                        missing => cobMissingSettings = missing
+                        missing => cobMissingSettings = missing,
+                        settled
                     )
                     : new CobResult { Cob = 0 };
                 cob = cobResult?.Cob;

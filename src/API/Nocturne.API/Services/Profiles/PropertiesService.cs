@@ -1002,7 +1002,7 @@ public class PropertiesService : IPropertiesService
     /// <remarks>
     /// NIGHTSCOUT-COMPAT: the glucose fields (<c>scaledSGV</c>, <c>effect</c>, <c>outcome</c>, their displays and
     /// <c>aimTarget</c>) are in the units of the site. The estimate and <c>belowLowTarget</c> are worked out in mg/dL,
-    /// where Nightscout takes the reading rounded to those units, so on a mmol/L site they can differ at the edge.
+    /// where Nightscout takes the reading rounded to those units, so on a mmol/L site they can differ a little.
     /// <para>
     /// NIGHTSCOUT-COMPAT: on a bolus wizard error Nightscout sends the display fields (<c>bolusEstimateDisplay</c>,
     /// <c>outcomeDisplay</c>, <c>displayIOB</c>, <c>effectDisplay</c>) as "0" and <c>displayLine</c> as "BWP: 0U". Nocturne

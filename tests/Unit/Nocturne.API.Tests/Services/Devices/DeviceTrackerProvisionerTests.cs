@@ -345,7 +345,9 @@ public class DeviceTrackerProvisionerTests
     {
         var latest = new DeviceEvent
         {
-            Id = Guid.NewGuid(), EventType = DeviceEventType.SensorStart, Timestamp = DateTime.UtcNow.AddDays(-2),
+            Id = Guid.NewGuid(),
+            EventType = DeviceEventType.SensorStart,
+            Timestamp = DateTime.UtcNow.AddDays(-2),
         };
         _deviceEvents.Setup(r => r.GetLatestByEventTypesAsync(
                 It.IsAny<DeviceEventType[]>(), It.IsAny<Guid?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
@@ -365,7 +367,9 @@ public class DeviceTrackerProvisionerTests
                 It.IsAny<DeviceEventType[]>(), It.IsAny<Guid?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DeviceEvent
             {
-                Id = Guid.NewGuid(), EventType = DeviceEventType.SensorStart, Timestamp = DateTime.UtcNow.AddDays(-60),
+                Id = Guid.NewGuid(),
+                EventType = DeviceEventType.SensorStart,
+                Timestamp = DateTime.UtcNow.AddDays(-60),
             });
 
         await _provisioner.ProvisionAsync(Device("dexcom-g7", DeviceCategory.CGM), UserId);

@@ -258,8 +258,12 @@ public class IobCalculator(
     }
 
     /// <inheritdoc />
-    public IobResult FromBoluses(List<Bolus> boluses, TherapySnapshot snapshot, long time, long deliveredUntil) =>
-        FromBolusesCore(boluses, time, deliveredUntil, _ => snapshot.Dia, () => snapshot.FindSensitivityAt(time));
+    public IobResult FromBoluses(List<Bolus> boluses, TherapySnapshot snapshot, long time, long deliveredUntil)
+    {
+        // Resolved once for the batch: a series reads a day of boluses at each tick, and the lookup is a time zone conversion.
+        var sens = new Lazy<double?>(() => snapshot.FindSensitivityAt(time));
+        return FromBolusesCore(boluses, time, deliveredUntil, _ => snapshot.Dia, () => sens.Value);
+    }
 
     private static IobResult FromBolusesCore(
         List<Bolus> boluses,
