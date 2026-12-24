@@ -119,12 +119,12 @@ public class ExtendedBolusOverlayTests
         Day(Bolus(), Temp(10, 12, null)).TotalBolus.Should().Be(2);
 
     [Fact]
-    public void WithNoScheduleAllOfItIsBasal()
+    public void WithNoScheduleAllOfItIsBolus()
     {
         var stats = Day(Bolus(scheduled: null));
 
-        stats.TotalBasal.Should().Be(2);
-        stats.TotalBolus.Should().Be(0);
+        stats.TotalBasal.Should().Be(0);
+        stats.TotalBolus.Should().Be(2);
     }
 
     [Fact]
@@ -163,8 +163,8 @@ public class ExtendedBolusOverlayTests
     /// <summary>Wrapped reads the scheduled rate off the records alone, and a loop's temp basal has none.</summary>
     [Theory]
     [InlineData(0.8, 2.0, 0.4)]
-    [InlineData(null, 0.0, 2.4)]
-    public void WrappedTellsTheBolusFromTheLoopsBasalWhereTheBolusKnowsASchedule(double? scheduled, double bolus, double loop)
+    [InlineData(null, 2.0, 0.4)]
+    public void WrappedTellsTheBolusFromTheLoopsBasal(double? scheduled, double bolus, double loop)
     {
         var temp = Temp(10, 12, 0.2);
         temp.ScheduledRate = null;

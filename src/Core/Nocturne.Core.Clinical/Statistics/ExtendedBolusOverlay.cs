@@ -73,7 +73,7 @@ internal static class ExtendedBolusOverlay
                 var both = bolus.WithSpan(from, to);
                 both.Rate = rate + bolus.ExtendedBolusRate;
                 both.ScheduledRate = under[i].ScheduledRate ?? (under[i].Origin == TempBasalOrigin.Scheduled ? rate : null);
-                both.Beside = new TempBasalBeside(under[i], both.ScheduledRate is not null || bolus.ScheduledRate is not null);
+                both.Beside = new TempBasalBeside(under[i]);
                 result.Add(both);
                 cursor = to;
             }

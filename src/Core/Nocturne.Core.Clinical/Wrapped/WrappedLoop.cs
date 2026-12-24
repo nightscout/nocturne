@@ -60,7 +60,7 @@ public static class WrappedInsulin
 
             var rate = temp.DeliveredRate();
             if (rate is { } known)
-                delivered.Add(new DeliveredBasalSegment(temp.StartMills, end, known, temp.Origin.ToDeliveryOrigin(), temp.KnownBolusRate, temp.Beside?.Temp.Origin.ToDeliveryOrigin()));
+                delivered.Add(new DeliveredBasalSegment(temp.StartMills, end, known, temp.Origin.ToDeliveryOrigin(), temp.ExtendedBolusRate, temp.Beside?.Temp.Origin.ToDeliveryOrigin()));
             if (temp.ScheduledRate is { } replaced)
                 scheduled.Add(new RateSegment(temp.StartMills, end, replaced));
             if (previous?.EndMills is not { } last || end > last)

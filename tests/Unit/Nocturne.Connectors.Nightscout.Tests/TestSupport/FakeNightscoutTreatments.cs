@@ -44,7 +44,7 @@ namespace Nocturne.Connectors.Nightscout.Tests.TestSupport;
 /// string <c>_id</c> only.</item>
 /// </list>
 /// The query parser of either version makes an object of a list of more than 20 values, which <c>[$in]</c> refuses, a 500.
-/// A find on <c>id</c> (equal to, or <c>[$in]</c>) matches that field. Reads serve an ObjectId as
+/// A find on <c>id</c> (equal to, or <c>[$in]</c>) or on <c>eventType</c> (equal to) matches that field. Reads serve an ObjectId as
 /// lowercase hex, as a string <c>_id</c> is served, newest <c>created_at</c> first, and honour
 /// <c>count</c>. A treatment whose <c>created_at</c> is missing or not a date is outside every
 /// <c>created_at</c> bound and served last. Entries are always empty.
@@ -206,6 +206,7 @@ internal sealed class FakeNightscoutTreatments(string version, string collection
             .Where(p => p.Key == "find[id]" || p.Key.StartsWith("find[id][$in]", StringComparison.Ordinal))
             .Select(p => p.Value)
             .ToList();
+        var eventType = find.Where(p => p.Key == "find[eventType]").Select(p => p.Value).FirstOrDefault();
         var id = find.Where(p => p.Key == "find[_id]").Select(p => p.Value).FirstOrDefault();
         if (id is not null && version != "15.0.8" && !ObjectIdShape.IsMatch(id) && id.Length != 12)
             return null;
@@ -217,6 +218,7 @@ internal sealed class FakeNightscoutTreatments(string version, string collection
             .Select(d => d.Document)
             .Where(d =>
                 (identifiers.Count == 0 || identifiers.Contains((string?)d["identifier"] ?? ""))
+                && (eventType is null || (string?)d["eventType"] == eventType)
                 && (clientIds.Count == 0 || clientIds.Contains((string?)d["id"] ?? ""))
                 && bounds.All(b => TimeOf(d) is { } at && InBound(at, b.Op, b.At)))
             .OrderByDescending(TimeOf)

@@ -133,7 +133,26 @@ public class ExtendedBolusReportAgreementTests
     }
 
     [Fact]
-    public async Task WithNoScheduleBothReportsCountAllOfItAsBasal()
+    public async Task WithNoScheduleBothReportsCountAnExtendedBolusOfItsOwnRateAsBolus()
+    {
+        List<TempBasal> Beside()
+        {
+            var bolus = Temp(10, 12, 1.5, TempBasalOrigin.ExtendedBolus);
+            bolus.ExtendedBolusRate = 1.5;
+            return [.. Day().Where(t => t.Origin != TempBasalOrigin.ExtendedBolus), bolus];
+        }
+
+        var report = await InsulinReportAsync([], Beside());
+        var day = (await DailyProfileAsync([], Beside())).Days.Single();
+
+        report.ManualBolus.Should().BeApproximately(3, 0.001);
+        day.ManualBolus.Should().BeApproximately(3, 0.001);
+        day.DeliveredBasal.Should().BeApproximately(report.TotalBasal, 0.001);
+    }
+
+    /// <summary>A temp basal only marked as an extended bolus has no rate of its own to count.</summary>
+    [Fact]
+    public async Task WithNoScheduleBothReportsCountAMarkedTempAsBasal()
     {
         var report = await InsulinReportAsync([]);
         var profile = await DailyProfileAsync([]);

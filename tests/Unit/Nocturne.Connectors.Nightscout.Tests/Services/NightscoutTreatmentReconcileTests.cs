@@ -829,6 +829,7 @@ public class NightscoutTreatmentReconcileTests
                         FullReconcileRecorded.Add(state.Resume.TryGetValue(key, out var at) ? at : null);
                 },
             };
+            state.Resume["ComboBolusHistory"] = At.UtcDateTime.AddDays(-1);
             if (LastFullReconcile is { } last)
                 state.Resume[FullReconcileKey] = last;
             if (KnownKept.Count > 0)

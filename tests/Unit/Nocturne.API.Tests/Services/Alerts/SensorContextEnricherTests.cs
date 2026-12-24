@@ -301,6 +301,32 @@ public partial class SensorContextEnricherTests
         enriched.LastBolusAt.Should().Be(now.AddMinutes(-45));
     }
 
+    [Fact]
+    public async Task An_extended_bolus_with_nothing_given_at_once_is_a_bolus_from_its_start()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        Treatment[] treatments =
+        [
+            new() { Mills = now.AddMinutes(-90).ToMills(), Insulin = 2 },
+            new()
+            {
+                Mills = now.AddMinutes(-40).ToMills(), EventType = "Combo Bolus", EnteredInsulin = 1.5,
+                SplitNow = 0, SplitExt = 100, Relative = 1, Duration = 90,
+            },
+            new() { Mills = now.AddMinutes(-20).ToMills(), EventType = "Combo Bolus" },
+        ];
+        _treatmentService
+            .Setup(t => t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(treatments);
+
+        var enriched = await BuildEnricher().EnrichAsync(
+            BaseContext(),
+            [MakeRule(AlertConditionType.TimeSinceLastBolus, """{"schema_version":2,"operator":">","minutes":60}""")],
+            CancellationToken.None);
+
+        enriched.LastBolusAt.Should().Be(now.AddMinutes(-40));
+    }
+
     /// <summary>
     /// A forecast without a main curve, an uploader that reports no battery and a tenant with no profile
     /// activation leave their own fact absent. None of them fails the pass, which every rule shares.

@@ -418,7 +418,7 @@ public class IobCalculator(
     /// insulin curve as a bolus (<see cref="CalcInsulin"/>).
     /// A temp below the schedule, or a suspend, withholds insulin, so its chunks are negative and so
     /// are the IOB and activity they give. A chunk with no scheduled rate under it gives none
-    /// (<see cref="IBasalSegmentService"/>). Delivery stops at <paramref name="deliveryEnd"/>, the
+    /// (<see cref="IBasalSegmentService"/>), but for the part of it that is an extended bolus. Delivery stops at <paramref name="deliveryEnd"/>, the
     /// caller's cutoff at the latest; the curve is read at <paramref name="time"/>, which can be
     /// later. Null when a chunk delivers net insulin that has no curve DIA.
     /// </summary>
@@ -455,7 +455,8 @@ public class IobCalculator(
 
     /// <summary>
     /// The chunk of <paramref name="piece"/> that starts at <paramref name="start"/>, against the schedule under it;
-    /// null when either rate is unknown.
+    /// null when either rate is unknown. An extended bolus (<see cref="TempBasal.ExtendedBolusRate"/>) is above any
+    /// schedule by its own rate, so with none in force it counts by that.
     /// </summary>
     /// <remarks>
     /// A percent temp's Rate was resolved against the schedule at its start, so one that crosses a schedule boundary
@@ -463,8 +464,9 @@ public class IobCalculator(
     /// </remarks>
     private static NetBasalStep? NetBasalChunk(
         TempBasal piece, long start, long deliveryEnd, Func<TempBasal, long, double?> scheduledUnder) =>
-        piece.DeliveredRate() is { } rate && scheduledUnder(piece, start) is { } scheduled
-            ? new NetBasalStep(start, Math.Min(start + DELIVERY_CHUNK_MS, deliveryEnd), rate - scheduled)
+        piece.DeliveredRate() is { } rate
+        && (scheduledUnder(piece, start) is { } scheduled ? rate - scheduled : piece.ExtendedBolusRate) is { } above
+            ? new NetBasalStep(start, Math.Min(start + DELIVERY_CHUNK_MS, deliveryEnd), above)
             : null;
 
     /// <summary>The start of the first chunk of a piece that starts later than <paramref name="after"/>.</summary>

@@ -109,6 +109,10 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
       name: "Uploads not stored",
       description: "An uploader sent a record that Nocturne could not store.",
     },
+    [InAppNotificationType.DataExtendedBolusesAdded]: {
+      name: "Extended boluses added",
+      description: "Nocturne added extended boluses that it did not store before.",
+    },
     [InAppNotificationType.ProfileRawMmolValues]: {
       name: "Profile values look like mmol/L",
       description: "Some target or ISF values look like mmol/L values stored as mg/dL.",

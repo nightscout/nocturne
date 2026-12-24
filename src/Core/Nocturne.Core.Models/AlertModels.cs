@@ -308,7 +308,7 @@ public record SensorContext
     [ReplayFact("time_since_last_carb_minutes", Scope.TreatmentsRead, decimals: 0, conversion: ReplayFactConversion.MinutesSinceNow)]
     public DateTime? LastCarbAt { get; init; }
 
-    /// <summary>Timestamp of the latest insulin-bearing treatment, or null when none observed.</summary>
+    /// <summary>Timestamp of the latest insulin-bearing treatment, or null when none observed. An extended bolus counts from its start.</summary>
     [ReplayFact("time_since_last_bolus_minutes", Scope.TreatmentsRead, decimals: 0, conversion: ReplayFactConversion.MinutesSinceNow)]
     public DateTime? LastBolusAt { get; init; }
 

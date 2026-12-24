@@ -76,6 +76,10 @@ public enum InAppNotificationType
     [EnumMember(Value = "data.rejected_uploads"), JsonStringEnumMemberName("data.rejected_uploads")]
     DataRejectedUploads,
 
+    /// <summary>The notice, once, that Nocturne added extended boluses to records it had stored without them.</summary>
+    [EnumMember(Value = "data.extended_boluses_added"), JsonStringEnumMemberName("data.extended_boluses_added")]
+    DataExtendedBolusesAdded,
+
     [EnumMember(Value = "profile.raw_mmol_values"), JsonStringEnumMemberName("profile.raw_mmol_values")]
     ProfileRawMmolValues,
 

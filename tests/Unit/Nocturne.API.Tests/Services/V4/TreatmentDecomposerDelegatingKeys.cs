@@ -47,6 +47,15 @@ internal class DelegatingDecomposedTreatmentKeys(IDecomposedTreatmentKeys keys) 
     public virtual Task<IReadOnlyList<string>> GetLiveInvalidLegacyIdsAsync(CancellationToken ct = default)
         => keys.GetLiveInvalidLegacyIdsAsync(ct);
 
+    public virtual Task<IReadOnlyList<string>> GetComboBolusesWithoutExtendedPartAsync(CancellationToken ct = default)
+        => keys.GetComboBolusesWithoutExtendedPartAsync(ct);
+
+    public virtual Task KeepSendsOfReplacedBolusesAsync(CancellationToken ct = default)
+        => keys.KeepSendsOfReplacedBolusesAsync(ct);
+
+    public virtual Task<AddedExtendedBoluses?> GetExtendedBolusesAddedAsync(DateTimeOffset since, CancellationToken ct = default)
+        => keys.GetExtendedBolusesAddedAsync(since, ct);
+
     public virtual Task StoreDeletedAsync(
         IReadOnlyCollection<V4Models.IV4Record> records, IReadOnlyCollection<StateSpan> spans, CancellationToken ct = default)
         => keys.StoreDeletedAsync(records, spans, ct);

@@ -105,6 +105,22 @@ describe("resolveNotificationLabel", () => {
       );
     });
 
+    it("counts the extended boluses that were added, with their first and last date", () => {
+      const added = (extendedBolusCount: number, lastMills: number) =>
+        text(NotificationLabel.ExtendedBolusesAddedSubtitle, {
+          extendedBolusCount,
+          firstMills: at(19, 7),
+          lastMills,
+        });
+
+      expect(added(1, at(19, 7))).toContain("added 1 extended bolus from 19 Jul");
+      expect(added(2, at(19, 8))).toMatch(/added 2 extended boluses from 19 Jul \d{4} that/);
+      expect(added(1200, at(21, 0))).toMatch(
+        /added 1,200 extended boluses from 19 Jul \d{4} to 21 Jul \d{4} that/
+      );
+      expect(text(NotificationLabel.ExtendedBolusesAddedSubtitle, {})).toContain("older boluses");
+    });
+
     it("words the values of every other label", () => {
       expect(
         text(NotificationLabel.MealMatchSuggestedSubtitle, {

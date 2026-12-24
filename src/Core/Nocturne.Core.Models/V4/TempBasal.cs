@@ -154,14 +154,6 @@ public class TempBasal : IV4Record, IDeviceAttributed, IInsulinContextHolder, IS
     public TempBasalBeside? Beside { get; set; }
 
     /// <summary>
-    /// <see cref="ExtendedBolusRate"/> where a schedule was in force, known without the rate of it; null where none
-    /// was, since the bolus is then not told from the basal.
-    /// </summary>
-    [JsonIgnore]
-    public double? KnownBolusRate =>
-        ScheduledRate is not null || Beside is { ScheduleKnown: true } ? ExtendedBolusRate : null;
-
-    /// <summary>
     /// The rate <paramref name="percent"/> sets over <paramref name="scheduledRate"/>, as Nightscout's
     /// <c>getTempBasal</c> computes it: <c>basal * (100 + percent) / 100</c>.
     /// </summary>
@@ -241,5 +233,4 @@ public class TempBasal : IV4Record, IDeviceAttributed, IInsulinContextHolder, IS
 }
 
 /// <param name="Temp">The temp basal an extended bolus ran over.</param>
-/// <param name="ScheduleKnown">Whether that temp basal or the bolus reports a scheduled rate.</param>
-public sealed record TempBasalBeside(TempBasal Temp, bool ScheduleKnown);
+public sealed record TempBasalBeside(TempBasal Temp);

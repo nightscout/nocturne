@@ -1,10 +1,13 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
@@ -150,6 +153,62 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             "p",
             // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
             "s")).OrderBy(id => id).ToListAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<string>> GetComboBolusesWithoutExtendedPartAsync(CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        var bolus = MutationAuditInterceptor.EntityName(typeof(BolusEntity));
+        return await db.Database.SqlQuery<string>(LiveRows.Apply(db.TenantId, $"""
+            SELECT b.legacy_id AS "Value" FROM boluses b
+            WHERE LIVE_ROWS(b) AND b.legacy_id IS NOT NULL AND b.edited_fields IS NULL
+              AND jsonb_exists_any(b.additional_properties, ARRAY['enteredinsulin', 'relative'])
+              AND NOT EXISTS (
+                  SELECT 1 FROM temp_basals t
+                  WHERE LIVE_ROWS(t) AND t.legacy_id = b.legacy_id AND t.extended_bolus_rate IS NOT NULL)
+              AND NOT EXISTS (
+                  SELECT 1 FROM mutation_audit_log a
+                  WHERE a.tenant_id = b.tenant_id AND a.entity_type = {bolus} AND a.entity_id = b.id
+                    AND a.action = 'update' AND a.actor_subject_id IS NOT NULL
+                    AND a.auth_type = ANY({PersonAuthTypes}))
+            """,
+            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+            "b",
+            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+            "t")).OrderBy(id => id).ToListAsync(ct);
+    }
+
+    /// <summary>The audited credentials of a person, as <see cref="AuditContextExtensions.IsPerson"/> tells one.</summary>
+    private static readonly string[] PersonAuthTypes =
+        [.. Enum.GetValues<AuthType>().Where(type => SessionCredentials.IsSession(type) || type == AuthType.PlatformAccess).Select(type => type.ToString())];
+
+    /// <inheritdoc />
+    public async Task KeepSendsOfReplacedBolusesAsync(CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        await db.Database.ExecuteSqlAsync(LiveRows.Apply(db.TenantId, $"""
+            UPDATE temp_basals t
+            SET write_back_sent_fingerprint = b.write_back_sent_fingerprint, written_live = t.written_live OR b.written_live
+            FROM boluses b
+            WHERE LIVE_ROWS(t) AND t.extended_bolus_rate IS NOT NULL AND t.write_back_sent_fingerprint IS NULL
+              AND b.tenant_id = t.tenant_id AND b.id = t.id AND b.deleted_at IS NOT NULL
+              AND (b.write_back_sent_fingerprint IS NOT NULL OR (b.written_live AND NOT t.written_live))
+            """,
+            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
+            "t"), ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<AddedExtendedBoluses?> GetExtendedBolusesAddedAsync(DateTimeOffset since, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        var from = since.UtcDateTime;
+        return await db.TempBasals.AsNoTracking().Where(TempBasalRepository.IsExtendedBolus).ExcludeDuplicates()
+            .Where(e => e.SysCreatedAt >= from && e.Timestamp < from)
+            .GroupBy(_ => 1)
+            .Select(g => new AddedExtendedBoluses(g.Count(), g.Min(e => e.Timestamp), g.Max(e => e.Timestamp)))
+            .FirstOrDefaultAsync(ct);
     }
 
     /// <inheritdoc />

@@ -290,7 +290,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
                 var at = t.Mills.ToUtcDateTime();
                 if (t.Carbs is > 0 && (lastCarbAt is null || at > lastCarbAt))
                     lastCarbAt = at;
-                if (t.Insulin is > 0 && (lastBolusAt is null || at > lastBolusAt))
+                if ((t.Insulin is > 0 || ExtendedBolusPart.Of(t) is not null) && (lastBolusAt is null || at > lastBolusAt))
                     lastBolusAt = at;
             }
             enriched = enriched with { LastCarbAt = lastCarbAt, LastBolusAt = lastBolusAt };

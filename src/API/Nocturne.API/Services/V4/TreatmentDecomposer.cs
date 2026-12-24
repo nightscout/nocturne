@@ -4753,6 +4753,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 else if (!string.IsNullOrEmpty(part.SyncIdentifier))
                     tempBasal.SyncIdentifier = part.SyncIdentifier;
             }
+            else if (storedTempBasal is null && bolus is null && carbs is null
+                && StoredUnder(stored.Of<V4Models.Bolus>(), id) is { } replaced)
+            {
+                // Clients name the treatment by the row it is served from. Under another id they would take it for a new
+                // one and read that their own was deleted (V4ToLegacyProjectionService.WithoutReplacedBolusesAsync).
+                tempBasal.Id = replaced.Id;
+            }
         }
 
         // It holds insulin and carbs, so only a record of the treatments category keeps it, one per treatment.
@@ -5591,6 +5598,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// The row of an unread dose (<see cref="Treatment.UnreadDoses"/>) keeps the fingerprint it was written with, so
     /// a treatment that holds one is judged by its other rows (<see cref="WrittenButForUnread"/>).
     /// </para>
+    /// <para>
+    /// A Combo Bolus stored before its extended part was is written even when its rows carry no fingerprint, unless a person
+    /// edited its bolus: what they wrote may already count what the part would add.
+    /// </para>
     /// </remarks>
     public async Task<TreatmentRepublish> SelectForRepublishAsync(
         string source, IReadOnlyList<Treatment> treatments, CancellationToken ct = default)
@@ -5611,6 +5622,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var alreadyDeleted = unheldInvalid.Length == 0
             ? new HashSet<string>()
             : await _keys.GetDeletedLegacyIdsAsync(unheldInvalid, ct);
+
+        var withoutPart = await StoredWithoutExtendedPartAsync(identified, held, ct);
 
         var republish = new List<Treatment>();
         var spans = new List<Treatment>();
@@ -5653,6 +5666,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 republish.Add(treatment);
             else if (!stamped.ContainsKey(id))
                 continue;
+            else if (withoutPart.TryGetValue(id, out var edited) && edited)
+                continue;
+            else if (withoutPart.ContainsKey(id) && rows.All(f => f.Fingerprint is null))
+                republish.Add(treatment);
             else if (!byFingerprint.ShouldWrite(id, [.. rows.Select(f => f.Fingerprint)], fingerprint))
             {
                 var lacks = string.IsNullOrEmpty(treatment.SyncIdentifier)
@@ -5711,6 +5728,23 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var retyped = pumpEvents.Where(e => StoredUnder(stored, e.Treatment.Id)?.EventType != e.Type)
             .Select(e => e.Treatment).ToHashSet<Treatment>(ReferenceEqualityComparer.Instance);
         republish.RemoveAll(retyped.Contains);
+    }
+
+    /// <summary>
+    /// The ids of the Combo Boluses among <paramref name="treatments"/> <paramref name="held"/> without their extended
+    /// part, each with whether a person edited its bolus.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<string, bool>> StoredWithoutExtendedPartAsync(
+        IReadOnlyList<Treatment> treatments, IReadOnlySet<string> held, CancellationToken ct)
+    {
+        string[] ids = [.. treatments.Where(t => held.Contains(t.Id!) && ExtendedBolusPart.Of(t) is not null).Select(t => t.Id!).Distinct()];
+        if (ids.Length == 0)
+            return new Dictionary<string, bool>();
+
+        var withPart = (await _repositories.TempBasals.GetByLegacyIdsAsync(ids, ct))
+            .Where(t => t.ExtendedBolusRate is not null).Select(t => t.LegacyId).ToHashSet();
+        return (await _repositories.Boluses.GetByLegacyIdsAsync(ids.Where(id => !withPart.Contains(id)), ct))
+            .ToDictionary(b => b.LegacyId!, b => b.EditedFields is { Length: > 0 }, StringComparer.Ordinal);
     }
 
     /// <summary>

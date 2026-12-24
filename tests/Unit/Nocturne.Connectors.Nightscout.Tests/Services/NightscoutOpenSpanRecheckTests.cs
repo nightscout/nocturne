@@ -1226,6 +1226,7 @@ public class NightscoutOpenSpanRecheckTests
         {
             var state = new InMemoryConnectorStateStore();
             state.Resume["TreatmentsFullReconcile"] = Now.UtcDateTime.AddMinutes(-20);
+            state.Resume["ComboBolusHistory"] = Now.UtcDateTime.AddDays(-1);
             return state;
         }
 

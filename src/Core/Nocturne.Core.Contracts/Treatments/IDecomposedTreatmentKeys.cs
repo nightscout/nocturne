@@ -53,6 +53,26 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
     Task<IReadOnlyList<string>> GetLiveInvalidLegacyIdsAsync(CancellationToken ct = default);
 
     /// <summary>
+    /// The legacy ids of the live boluses that keep what a Combo Bolus was uploaded with and have no extended part
+    /// (<see cref="Models.V4.TempBasal.ExtendedBolusRate"/>) beside them, as one stored before that part was. A bolus
+    /// that a person edited is left out, as far as the audit log still tells.
+    /// </summary>
+    Task<IReadOnlyList<string>> GetComboBolusesWithoutExtendedPartAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Gives each extended part that took the id of the deleted bolus it replaced what that bolus kept of its sends, where
+    /// the part has none. A write that sends nothing leaves the part without, and write-back would then neither know the
+    /// copy upstream for its own nor delete it.
+    /// </summary>
+    Task KeepSendsOfReplacedBolusesAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// How many extended parts were stored since <paramref name="since"/> of boluses given before it, and when the first
+    /// and the last of those started. Null when there are none.
+    /// </summary>
+    Task<AddedExtendedBoluses?> GetExtendedBolusesAddedAsync(DateTimeOffset since, CancellationToken ct = default);
+
+    /// <summary>
     /// Stores <paramref name="records"/> and <paramref name="spans"/> as rows already deleted, in one
     /// save: nothing reads them live, and nothing a live write sets off (deduplication, a change
     /// broadcast, the settling of the records around them) runs for them. The delete is attributed as
@@ -113,6 +133,9 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
     Task StampUnfingerprintedAsync(
         string source, IReadOnlyDictionary<string, string> fingerprints, CancellationToken ct = default);
 }
+
+/// <summary>The extended parts <see cref="IDecomposedTreatmentKeys.GetExtendedBolusesAddedAsync"/> finds.</summary>
+public sealed record AddedExtendedBoluses(int Count, DateTime First, DateTime Last);
 
 /// <summary>The upstream fingerprint one stored row carries.</summary>
 /// <param name="Fingerprint">The fingerprint, or <c>null</c> when the row carries none.</param>

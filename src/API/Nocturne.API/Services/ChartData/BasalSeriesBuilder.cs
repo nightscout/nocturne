@@ -75,7 +75,7 @@ internal sealed class BasalSeriesBuilder(
             var under = scheduled.Under(tb, tbStart);
             series.Add(PointOf(
                 tbStart, delivered, under, tb.Origin.ToDeliveryOrigin(),
-                under is null ? tb.KnownBolusRate : tb.ExtendedBolusRate, tb.Beside?.Temp.Origin.ToDeliveryOrigin()));
+                tb.ExtendedBolusRate, tb.Beside?.Temp.Origin.ToDeliveryOrigin()));
 
             currentTime = tbEnd;
         }

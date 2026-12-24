@@ -1597,6 +1597,21 @@ public class IobCalculatorTests
         Assert.All(steps, s => Assert.Equal(0.5, s.AboveSchedule));
     }
 
+    /// <summary>With no schedule in force an extended bolus counts by its own rate, and another temp not at all.</summary>
+    [Fact]
+    public async Task NetBasalSteps_CountAnExtendedBolusByItsOwnRateWithNoSchedule()
+    {
+        var extended = Temp(Now - 60 * Minute, end: Now, rate: 1.5, origin: TempBasalOrigin.ExtendedBolus);
+        extended.ExtendedBolusRate = 1.5;
+        var plain = Temp(Now - 60 * Minute, end: Now, rate: 1.5);
+
+        var steps = await CalculatorWithDia(3.0, MockBasalSegments.None()).NetBasalStepsAsync([extended], PumpSuspensions.None, Now, since: Now - 60 * Minute);
+
+        Assert.Equal(12, steps.Count);
+        Assert.All(steps, s => Assert.Equal(1.5, s.AboveSchedule));
+        Assert.Empty(await CalculatorWithDia(3.0, MockBasalSegments.None()).NetBasalStepsAsync([plain], PumpSuspensions.None, Now, since: Now - 60 * Minute));
+    }
+
     [Fact]
     public async Task ASecondReading_ReadsTheScheduleUnderItsOwnTemps_AndUpToItsOwnTime()
     {

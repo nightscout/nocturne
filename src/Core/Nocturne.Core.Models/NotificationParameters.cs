@@ -25,4 +25,13 @@ public static class NotificationParameters
 
     /// <summary>The minutes from an alert's start to its end, for <see cref="NotificationLabel.AlertResolvedAfterSubtitle"/>.</summary>
     public const string ResolvedAfterMinutes = "resolvedAfterMinutes";
+
+    /// <summary>How many extended boluses were added, for <see cref="NotificationLabel.ExtendedBolusesAddedSubtitle"/>.</summary>
+    public const string ExtendedBolusCount = "extendedBolusCount";
+
+    /// <summary>When the first of them started, in Unix milliseconds, for <see cref="NotificationLabel.ExtendedBolusesAddedSubtitle"/>.</summary>
+    public const string FirstMills = "firstMills";
+
+    /// <summary>When the last of them started, in Unix milliseconds, for <see cref="NotificationLabel.ExtendedBolusesAddedSubtitle"/>.</summary>
+    public const string LastMills = "lastMills";
 }

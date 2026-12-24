@@ -10,6 +10,7 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
@@ -270,6 +271,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                     outcome = outcome.Plus(await RecheckOpenSpansAsync(recent, config, cancellationToken));
                 if (openEnded && outcome.Success)
                     outcome = outcome.Plus(await RecheckClosedSpansAsync(recent, config, cancellationToken));
+                if (openEnded && outcome.Success)
+                    outcome = outcome.Plus(await ReadComboBolusesOnceAsync(request, historyFloor, config, cancellationToken));
 
                 foreach (var treatmentType in TreatmentTypes.Where(activeTypes.Contains))
                     RecordPublishOutcome(result, treatmentType, outcome);
@@ -461,7 +464,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         CancellationToken cancellationToken,
         Action<Served<T>> take,
         Action<T[]>? observe = null,
-        NightscoutDocumentReader<T>? reader = null)
+        NightscoutDocumentReader<T>? reader = null,
+        string find = "")
         where T : ProcessableDocumentBase
     {
         var anchoredTo = AnchorUnboundedFetch(from, to, Clock.GetUtcNow().UtcDateTime);
@@ -469,7 +473,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         return FetchPagesAsync<T>(
             from - BackwardTimePager.CreatedAtOffsetEnvelope,
             anchoredTo + BackwardTimePager.CreatedAtOffsetEnvelope,
-            (pageFrom, pageTo, count) => BuildCreatedAtUrl(collection, pageFrom, pageTo, count),
+            (pageFrom, pageTo, count) => BuildCreatedAtUrl(collection, pageFrom, pageTo, count) + find,
             page => BackwardTimePager.OldestWrittenCreatedAt(page, createdAtOf),
             BackwardTimePager.CreatedAtAdmittedThrough,
             collection,
@@ -619,6 +623,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             [EntriesFullReconcileKey] = [SyncDataType.Glucose],
             [ActivityFullReconcileKey] = [SyncDataType.Activity],
             [ProfileHistoryStamp] = [SyncDataType.Profiles],
+            [ConnectorResumeStateKeys.ComboBolusHistory] = TreatmentTypes,
+            [ComboBolusHistoryAttempt] = TreatmentTypes,
         };
 
     /// <summary>

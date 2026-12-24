@@ -1130,6 +1130,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             }
         }
 
+        rows = await WithoutReplacedBolusesAsync(db, rows, ct);
         if (historyCursor is not null)
             rows = await WithNotesOfDeletedRecordsAsync(db, rows, ct);
 
@@ -1385,6 +1386,22 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         SrvModified = part.SrvModified,
         IsValid = false,
     };
+
+    /// <summary>
+    /// <paramref name="rows"/> less each deleted bolus whose id a live extended part took: the treatment is still served
+    /// under that id.
+    /// </summary>
+    private static async Task<IReadOnlyList<FetchedRecord>> WithoutReplacedBolusesAsync(
+        NocturneDbContext db, IReadOnlyList<FetchedRecord> rows, CancellationToken ct)
+    {
+        var deleted = rows.Where(r => r is { Deleted: true, Record: Bolus }).Select(RecordId).ToList();
+        if (deleted.Count == 0)
+            return rows;
+
+        var taken = await db.TempBasals.AsNoTracking().Where(TempBasalRepository.IsExtendedBolus)
+            .Where(t => deleted.Contains(t.Id)).Select(t => t.Id).ToHashSetAsync(ct);
+        return taken.Count == 0 ? rows : [.. rows.Where(r => !(r is { Deleted: true, Record: Bolus } && taken.Contains(RecordId(r))))];
+    }
 
     /// <summary>
     /// Adds the live Notes of the records deleted on a history page whose treatment keeps no other

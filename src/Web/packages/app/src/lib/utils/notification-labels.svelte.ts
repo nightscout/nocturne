@@ -77,6 +77,9 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
   [NotificationLabel.RejectedUploads]: "Some uploads could not be stored",
   [NotificationLabel.RejectedUploadsSubtitle]:
     "An uploader sent a record Nocturne could not store. Most uploaders show it as saved, but it is not in your data. Open Rejected uploads to see the cause.",
+  [NotificationLabel.ExtendedBolusesAdded]: "Extended boluses added to your data",
+  [NotificationLabel.ExtendedBolusesAddedSubtitle]:
+    "Nocturne did not store the extended part of some older boluses. It added them now, so reports for those days can change.",
   [NotificationLabel.RawMmolProfileValues]: "Some profile values look like mmol/L",
   [NotificationLabel.RawMmolProfileValuesSubtitle]:
     "Some target or ISF values look like mmol/L values stored as mg/dL. These values change insulin and alert calculations. Go to your profile settings to check and correct them.",
@@ -127,6 +130,27 @@ function mealMatchText({ metadata, format }: LabelValues): string | undefined {
   return `Confirm you ate "${food}" on ${date} at ${at}`;
 }
 
+function extendedBolusesText({ metadata, format }: LabelValues): string | undefined {
+  const count = metadataNumber(metadata, "extendedBolusCount");
+  const first = metadataNumber(metadata, "firstMills");
+  const last = metadataNumber(metadata, "lastMills");
+  if (count === undefined || first === undefined || last === undefined) return undefined;
+
+  const dateOf = (mills: number) =>
+    new Date(mills).toLocaleDateString(format.locale, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
+  const [from, to] = [dateOf(first), dateOf(last)];
+  if (count === 1)
+    return `Nocturne added 1 extended bolus from ${from} that it did not store before. Reports for that day can change.`;
+  const added = count.toLocaleString(format.locale);
+  return from === to
+    ? `Nocturne added ${added} extended boluses from ${from} that it did not store before. Reports for that day can change.`
+    : `Nocturne added ${added} extended boluses from ${from} to ${to} that it did not store before. Reports for those days can change.`;
+}
+
 /**
  * The text of a label that is worded with values from the notification's metadata, or undefined
  * when the label takes none or a value is missing.
@@ -160,6 +184,8 @@ function labelTextWithValues(label: string, values: LabelValues): string | undef
       const carbs = grams.toLocaleString(format.locale, { maximumFractionDigits: 0 });
       return `${meal} · ${carbs}g carbs · via MyFitnessPal`;
     }
+    case NotificationLabel.ExtendedBolusesAddedSubtitle:
+      return extendedBolusesText(values);
     case NotificationLabel.AlertResolvedAfterSubtitle: {
       const minutes = metadataNumber(metadata, "resolvedAfterMinutes");
       return minutes === undefined

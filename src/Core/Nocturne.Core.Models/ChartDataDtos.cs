@@ -242,8 +242,8 @@ public class BasalPoint
     public double? ScheduledRate { get; set; }
 
     /// <summary>
-    /// The part of <see cref="Rate"/> above <see cref="ScheduledRate"/> that is an extended bolus delivered as a temp
-    /// basal, which <see cref="FillColor"/> then colors; <c>null</c> where there is none.
+    /// The part of <see cref="Rate"/> that is an extended bolus, which <see cref="FillColor"/> then colors: its own rate
+    /// where that was stored, else what is above <see cref="ScheduledRate"/>. <c>null</c> where there is none.
     /// </summary>
     public double? ExtendedBolusRate { get; set; }
     public BasalDeliveryOrigin Origin { get; set; }

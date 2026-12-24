@@ -148,6 +148,16 @@ public enum NotificationLabel
     [EnumMember(Value = "rejected_uploads_subtitle"), JsonStringEnumMemberName("rejected_uploads_subtitle")]
     RejectedUploadsSubtitle,
 
+    [EnumMember(Value = "extended_boluses_added"), JsonStringEnumMemberName("extended_boluses_added")]
+    ExtendedBolusesAdded,
+
+    /// <summary>
+    /// How many and from when to when: <see cref="NotificationParameters.ExtendedBolusCount"/>,
+    /// <see cref="NotificationParameters.FirstMills"/> and <see cref="NotificationParameters.LastMills"/>.
+    /// </summary>
+    [EnumMember(Value = "extended_boluses_added_subtitle"), JsonStringEnumMemberName("extended_boluses_added_subtitle")]
+    ExtendedBolusesAddedSubtitle,
+
     [EnumMember(Value = "raw_mmol_profile_values"), JsonStringEnumMemberName("raw_mmol_profile_values")]
     RawMmolProfileValues,
 

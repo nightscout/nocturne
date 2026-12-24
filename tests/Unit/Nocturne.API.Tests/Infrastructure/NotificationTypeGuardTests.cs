@@ -52,6 +52,7 @@ public class NotificationTypeGuardTests
         "connector.declaredZoneChanged",
         "connector.deviceClockDeviation",
         "data.rejected_uploads",
+        "data.extended_boluses_added",
         "external.app",
         "external.operator",
         "glucose.compression_low_review",

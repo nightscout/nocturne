@@ -305,6 +305,13 @@ public static class BuiltInNotificationTemplates
             NamesSubject = false
         });
 
+        registry.Register(new NotificationTemplate
+        {
+            Type = InAppNotificationType.DataExtendedBolusesAdded,
+            Category = NotificationCategory.Informational,
+            NamesSubject = false
+        });
+
         return registry;
     }
 
