@@ -79,7 +79,7 @@ public static class ArrayFilterPlans
     }
 
     /// <summary>
-    /// <paramref name="read"/>, a duplicate lookup, in a transaction of its own planned for its values when
+    /// <paramref name="read"/>, a lookup by an id list, in a transaction of its own planned for its values when
     /// <paramref name="longestList"/> is at least <see cref="PlannedLookupLength"/>. A transaction already open
     /// keeps the plan setting its owner chose: a <c>SET LOCAL</c> here would outlast the lookup and apply to
     /// every later statement in it.

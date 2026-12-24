@@ -186,6 +186,15 @@ internal interface ILegacyTreatmentTable
     );
 
     /// <summary>
+    /// The records <paramref name="recordIds"/> and every one linked with them as a copy, live or deleted, shown or not.
+    /// </summary>
+    Task<IReadOnlyList<FetchedRecord>> WithCopiesAsync(
+        NocturneDbContext context,
+        IReadOnlyCollection<Guid> recordIds,
+        CancellationToken ct
+    );
+
+    /// <summary>
     /// The live records written under one of <paramref name="treatmentKeys"/>, the treatment ids
     /// <see cref="LegacyTreatmentTables.ServedKey"/> reads, non-primary copies left out as
     /// <see cref="ModifiedSinceAsync"/> leaves them out.
@@ -545,6 +554,15 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
             Table(context), e => keys.Contains(EF.Property<string?>(e, nameof(IV4Record.LegacyId))!), ct);
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<FetchedRecord>> WithCopiesAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
+    {
+        var ids = await DuplicateGroupServing.WithLinkedAsync<TEntity>(context, recordIds, ct);
+        var entities = await Table(context).IncludingDeleted().AsNoTracking().Where(e => ids.Contains(e.Id)).ToListAsync(ct);
+        return entities.Select(Fetch).ToList();
+    }
+
     private async Task<IReadOnlyList<FetchedRecord>> LiveAsync(
         IQueryable<TEntity> rows, Expression<Func<TEntity, bool>> filter, CancellationToken ct)
     {
@@ -771,6 +789,15 @@ internal sealed class LegacyStateSpanTable(
             (shown, token) => HistoryPage.GetAsync(context, shown, s => s.SysUpdatedAt, s => s.Id, cursorMills, limit, logger, RecordType, token),
             ct);
 
+        return spans.Select(Fetched).ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<FetchedRecord>> WithCopiesAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
+    {
+        var ids = await DuplicateGroupServing.WithLinkedAsync<StateSpanEntity>(context, recordIds, ct);
+        var spans = await Served(context.StateSpans.IncludingDeleted().AsNoTracking()).Where(s => ids.Contains(s.Id)).ToListAsync(ct);
         return spans.Select(Fetched).ToList();
     }
 
@@ -1041,6 +1068,16 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
             Served(context.ProfileActivations.IncludingDeleted().AsNoTracking()),
             a => a.SysUpdatedAt, a => a.Id, cursorMills, limit, logger, RecordType, ct);
 
+        return rows.Select(Fetched).ToList();
+    }
+
+    /// <inheritdoc />
+    /// <remarks>An activation is never linked as a duplicate.</remarks>
+    public async Task<IReadOnlyList<FetchedRecord>> WithCopiesAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
+    {
+        var rows = await Served(context.ProfileActivations.IncludingDeleted().AsNoTracking())
+            .Where(a => recordIds.Contains(a.Id)).ToListAsync(ct);
         return rows.Select(Fetched).ToList();
     }
 

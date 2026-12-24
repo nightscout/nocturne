@@ -1,5 +1,5 @@
 import { tick } from "svelte";
-import { render } from "vitest-browser-svelte";
+import { overlayFocused, renderDialog as render } from "#lib/test-utils/overlay-focus.js";
 import { page, userEvent } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
@@ -293,6 +293,7 @@ describe("EntryEditDialog saves", () => {
       await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
       await rerender({ open: false });
       await rerender({ open: true });
+      await overlayFocused();
       await page.getByLabelText("Insulin (U)").fill("3");
       await page.getByLabelText("Carbs (g)").fill("20");
       await save().click();
@@ -1452,9 +1453,11 @@ describe("EntryEditDialog saves", () => {
       await enterMeal();
       await saveButton().click();
       await vi.waitFor(() => expect(refreshAll).toHaveBeenCalledOnce());
+      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
 
       await view.rerender({ open: false });
       await view.rerender({ open: true });
+      await overlayFocused();
       await enterMeal();
       await expect.element(saveButton()).toBeEnabled();
       await saveButton().click();

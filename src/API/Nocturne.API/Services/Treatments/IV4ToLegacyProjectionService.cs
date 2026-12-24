@@ -87,6 +87,19 @@ internal interface IV4ToLegacyProjectionService
     Task<IReadOnlyDictionary<Guid, Guid>> GetServedPrimaryIdsAsync(
         IReadOnlyCollection<Nocturne.Core.Models.V4.IV4Record> records, CancellationToken ct = default);
 
+    /// <summary>
+    /// The treatments reads serve from the rows whose serving a delete or a restore of <paramref name="rows"/> can
+    /// change: the copies of each, live or deleted, the halves of its meal, the parts of its dose, and the Notes and records of its
+    /// treatment. The difference from <see cref="GetServedNowAsync"/> after the write is what it changed.
+    /// </summary>
+    Task<ServedRows> GetServedAroundAsync(IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct = default);
+
+    /// <summary>
+    /// The treatments reads serve now from the rows of <paramref name="before"/>, and from the copies linked with the
+    /// written rows since.
+    /// </summary>
+    Task<IReadOnlyList<Treatment>> GetServedNowAsync(ServedRows before, CancellationToken ct = default);
+
     /// <summary>What <paramref name="write"/> changed of the treatments reads serve, for the records it hid as copies.</summary>
     Task<ServedCopies> GetServedCopiesAsync(CopyWrite write, CancellationToken ct = default);
 

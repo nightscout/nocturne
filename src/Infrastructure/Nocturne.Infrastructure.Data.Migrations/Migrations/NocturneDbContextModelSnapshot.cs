@@ -10320,6 +10320,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("legacy_id");
 
+                    b.Property<bool>("Moved")
+                        .HasColumnType("boolean")
+                        .HasColumnName("moved");
+
                     b.Property<double?>("Scale")
                         .HasColumnType("double precision")
                         .HasColumnName("scale");
@@ -11063,6 +11067,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<double>("Mgdl")
                         .HasColumnType("double precision")
                         .HasColumnName("mgdl");
+
+                    b.Property<bool>("Moved")
+                        .HasColumnType("boolean")
+                        .HasColumnName("moved");
 
                     b.Property<Guid?>("PatientDeviceId")
                         .HasColumnType("uuid")
@@ -12373,6 +12381,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<double>("Mgdl")
                         .HasColumnType("double precision")
                         .HasColumnName("mgdl");
+
+                    b.Property<bool>("Moved")
+                        .HasColumnType("boolean")
+                        .HasColumnName("moved");
 
                     b.Property<int?>("Noise")
                         .HasColumnType("integer")
