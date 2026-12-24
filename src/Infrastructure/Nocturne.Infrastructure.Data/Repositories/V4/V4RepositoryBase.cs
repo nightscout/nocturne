@@ -858,7 +858,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         foreach (var chunk in ranges.Chunk(LegacyWireIdLookups.OwnIdRangesPerQuery))
         {
             foreach (var row in await UnkeyedRows(ctx).Where(LegacyWireIdLookups.IdInAnyRange<TEntity>(chunk)).OrderBy(e => e.Id).ToListAsync(ct))
-                claims.TryAdd(chunk.First(r => row.Id >= r.Low && row.Id <= r.High).Id, row);
+                foreach (var name in LegacyWireIdLookups.NamesOf(row.Id, chunk))
+                    claims.TryAdd(name, row);
         }
 
         if (claims.Count == 0)
@@ -917,7 +918,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         foreach (var chunk in ranges.Chunk(LegacyWireIdLookups.OwnIdRangesPerQuery))
         {
             foreach (var row in await UnkeyedRows(ctx).Where(LegacyWireIdLookups.IdInAnyRange<TEntity>(chunk)).ToListAsync(ct))
-                claims.Add((row, chunk.First(r => row.Id >= r.Low && row.Id <= r.High).Id));
+                claims.Add((row, LegacyWireIdLookups.NamesOf(row.Id, chunk).First()));
         }
 
         return (await AdoptAsync(ctx, claims, ct)).Select(ToDomain).ToList();

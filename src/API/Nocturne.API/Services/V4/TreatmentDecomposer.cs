@@ -551,7 +551,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var plans = await PlanStoredIdentitiesAsync(
             treatments, TreatmentTables, ct,
             sentCopy: (treatment, stored) => WriteBackFingerprint.MayBeSent(stored, WriteBackFingerprint.Of(treatment), now),
-            namesSplitHalf: PreBolusSplit.NamesWriteBackCarbs);
+            namesSplitHalf: PreBolusSplit.NamesWriteBackCarbs,
+            sentUnder: MongoObjectId.Coerce);
         foreach (var (treatment, planned) in plans.Where(p => p.Value.ChangedSplitHalf))
             Logger.LogWarning(
                 "Kept treatment {LegacyId} as it is: upstream changed one half of the preBolus meal write-back split, which Nocturne stores as one record",
@@ -604,7 +605,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (pending.Count == 0)
             return echoes;
 
-        foreach (var (treatment, applied) in await ApplyStoredIdentitiesAsync(pending, TreatmentTables, ct))
+        foreach (var (treatment, applied) in await ApplyStoredIdentitiesAsync(
+                     pending, TreatmentTables, changed => PlanAsync(changed, ct), ct))
         {
             _identities.AddOrUpdate(treatment, new StoredIdentity(applied) { Applied = true });
             if (applied.Echo)
