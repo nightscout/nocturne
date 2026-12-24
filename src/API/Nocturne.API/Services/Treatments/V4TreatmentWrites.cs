@@ -53,6 +53,9 @@ internal sealed class V4TreatmentWrites(
     /// </summary>
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> Gates = new();
 
+    /// <summary>The V4 actions that wait for the gate, each with its tenant. Each reads and sends what it wrote once it has it.</summary>
+    private static readonly ConcurrentDictionary<V4TreatmentChanges, Guid> Waiting = new(ReferenceEqualityComparer.Instance);
+
     /// <summary>A treatment to send, with the rows it carries the content of and the keys of the documents it takes the place of.</summary>
     private sealed record Part(Treatment Treatment, IReadOnlyList<Row> Rows, params string[] Absorbs)
     {
@@ -72,7 +75,10 @@ internal sealed class V4TreatmentWrites(
             return;
 
         var gate = Gates.GetOrAdd(tenant.TenantId, _ => new SemaphoreSlim(1, 1));
+        if (changes.Touched is null)
+            Waiting[changes] = tenant.TenantId;
         await gate.WaitAsync();
+        Waiting.TryRemove(changes, out _);
         try
         {
             if (await upstream.IsReadyAsync(CancellationToken.None))
@@ -111,9 +117,13 @@ internal sealed class V4TreatmentWrites(
 
             // What was created is there now.
             changes.Created.Clear();
-            moved = overlapping?.TakeMoved(sent.Keys, ref since) ?? [];
+            moved = [.. (overlapping?.TakeMoved(sent.Keys, ref since) ?? []).Where(id => !IsLeftToAWaitingAction(id))];
         } while (moved.Count > 0);
     }
+
+    private bool IsLeftToAWaitingAction(Guid row) =>
+        Waiting.Any(waiting => waiting.Value == tenant.TenantId
+            && (waiting.Key.Written.ContainsKey(row) || waiting.Key.Deleted.ContainsKey(row)));
 
     /// <returns>The documents sent.</returns>
     private async Task<List<Outgoing>> SendKeptAsync(ITreatmentUpstream to, V4TreatmentChanges changes, CancellationToken ct)
