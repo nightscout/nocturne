@@ -534,4 +534,57 @@ public class PredictionAccuracyCalculatorTests
         PredictionAccuracyCalculator.Parse(LoopFixture(Midnight, "not json")).Should().BeNull();
         PredictionAccuracyCalculator.Parse(LoopFixture(Midnight, "[]")).Should().BeNull();
     }
+
+    [Fact]
+    public void TheAbsoluteErrors_AreTheMeansOverThePredictions()
+    {
+        var first = Midnight + 10 * Hour;
+        var second = first + 6 * Hour;
+
+        var range = Calculate(
+            [LoopFixture(first, Flat(120)), LoopFixture(second, Flat(180))],
+            Readings(first, first + 3 * Hour, 100).Concat(Readings(second, second + 3 * Hour, 200)));
+
+        var horizon = At(range.Curves.Single(), 60);
+        (horizon.Error!.N, horizon.Error.Mean, horizon.Mae, horizon.Mard).Should().Be((2, 0, 20, 15), "+20 of 100 and -20 of 200");
+    }
+
+    [Fact]
+    public void AnOrefCurveOneValueShort_StillReachesTheLastHorizon()
+    {
+        var start = Midnight + 10 * Hour;
+
+        var range = Calculate(
+            [OrefFixture(start, Json(Enumerable.Repeat(120.0, 24)), Flat(100), null, Flat(130))],
+            Readings(start, start + 3 * Hour, 110));
+
+        At(range.Curves.Single(c => c.Curve == PredictionCurve.Iob), 120).Error!.Mean.Should().Be(10);
+    }
+
+    [Fact]
+    public void CarbsAtTheStart_AreKnownToThePrediction_AndCarbsAtTheHorizonInterruptIt()
+    {
+        var start = Midnight + 10 * Hour;
+        var glucose = Readings(start, start + 3 * Hour, 110).ToList();
+
+        var known = Calculate([LoopFixture(start, Flat(120))], glucose, carbs: [start]).Curves.Single();
+        var after = Calculate([LoopFixture(start, Flat(120))], glucose, carbs: [start + Hour]).Curves.Single();
+
+        known.Horizons.Should().OnlyContain(h => h.Error!.N == 1 && h.Interrupted == 0);
+        known.ByContext.Single(c => c.Context == PredictionContext.PostMeal).Horizons.Should().OnlyContain(h => h.Error!.N == 1);
+        after.Horizons.Select(h => h.Interrupted).Should().Equal(0, 1, 1, 1);
+    }
+
+    [Fact]
+    public void OfTwoReadingsAsNearToTheTarget_TheEarlierIsPaired()
+    {
+        var start = Midnight + 10 * Hour;
+        var target = start + 30 * Minute;
+
+        var range = Calculate(
+            [LoopFixture(start, Flat(120))],
+            [new GlucoseSample(target - Minute, 100), new GlucoseSample(target + Minute, 150)]);
+
+        At(range.Curves.Single(), 30).Error!.Mean.Should().Be(20);
+    }
 }

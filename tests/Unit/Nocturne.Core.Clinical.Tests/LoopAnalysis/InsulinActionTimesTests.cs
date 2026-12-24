@@ -77,7 +77,19 @@ public class InsulinActionTimesTests
         var action = Of(boluses: [Bolus(-1, null), Bolus(48, null), Bolus(1, null, units: 0), Bolus(2, null)]);
 
         action.SettingsDiaBoluses.Should().Be(1);
+
+        var temps = Of(tempBasals: [(From - 1, null), (From, null), (From + Hour, null), (To, null)]);
+        (temps.SettingsDiaTempBasals, temps.SettingsDiaBoluses).Should().Be((2, 0));
     }
+
+    [Fact]
+    public void ARangeReadPartlyFromADevice_NamesBothSources() =>
+        Of(ticks:
+            [
+                new IobCobTick(From, 1.2, IobCobSource.Device, 0, IobCobSource.Device),
+                new IobCobTick(From + Hour, 0.4, IobCobSource.Calculated, 0, IobCobSource.Calculated),
+            ])
+            .Should().BeEquivalentTo(new { DeviceIob = true, CalculatedIob = true }, o => o.ExcludingMissingMembers());
 
     [Fact]
     public void WhereIobCameFrom_IsReadOffTheTicksInTheRangeWithAValue()
