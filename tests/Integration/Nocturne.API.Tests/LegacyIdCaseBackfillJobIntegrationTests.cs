@@ -41,7 +41,7 @@ public class LegacyIdCaseBackfillJobIntegrationTests : ApiIntegrationTestBase
 
         (await LegacyIdsAsync(main, "sensor_glucose", "legacy_id")).Should().BeEquivalentTo(Lowered(mainIds));
         (await LegacyIdsAsync(main, "state_spans", "original_id")).Should().BeEquivalentTo(
-            Lowered([mainIds[0]]).Append(PumpSuspensionSpanKeys.OfTreatment(mainIds[0])),
+            Lowered([mainIds[0]]).Append(PumpSuspensionSpanKeys.OfDeviceEvent(mainIds[0])),
             "a key built from a uuid legacy id is lowered with it");
         (await LegacyIdsAsync(other, "sensor_glucose", "legacy_id")).Should().BeEquivalentTo(
             otherIds, "a run changes its own tenant's rows only");
@@ -438,7 +438,7 @@ public class LegacyIdCaseBackfillJobIntegrationTests : ApiIntegrationTestBase
             INSERT INTO state_spans (id, tenant_id, category, state, start_timestamp, source, original_id, created_at, updated_at)
             VALUES (gen_random_uuid(), @tenant, 'PumpMode', 'Suspended', now(), 'case-test', @id, now(), now())
             """,
-            ("tenant", tenant.TenantId), ("id", PumpSuspensionSpanKeys.TreatmentPrefix + ids[0]));
+            ("tenant", tenant.TenantId), ("id", PumpSuspensionSpanKeys.DeviceEventPrefix + ids[0]));
         return ids;
     }
 

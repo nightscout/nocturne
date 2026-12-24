@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { basename, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { lowerCaseLabels } from "../test-utils/lower-case-labels";
-import { sourceFiles } from "../test-utils/source-files";
+import { sourceFiles, UI_SRC } from "../test-utils/source-files";
 import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
 
 /**
@@ -30,7 +30,6 @@ const ALLOWED: Record<string, string> = {
   nightscout: EXAMPLE,
   "openid profile email": CODE,
   readable: CODE,
-  null: CODE,
   notes: "the name of a collection in the realtime store, not shown",
 };
 
@@ -39,12 +38,16 @@ const labelsIn = (source: string, path = "a.svelte") =>
 
 describe("labels that start in lower case", () => {
   it(
-    "are nowhere in the app, except the texts listed here",
+    "are nowhere in the app or in @nocturne/ui, except the texts listed here",
     () => {
-      const files = sourceFiles(SRC, {
-        extensions: [".svelte", ".svelte.ts"],
-        skip: ["generated", "test-stubs", "test-utils", "test-fixtures"],
-      }).filter((path) => !/\.(?:test|spec)\.|test-harness|test-stub/.test(basename(path)));
+      const files = [SRC, UI_SRC]
+        .flatMap((root) =>
+          sourceFiles(root, {
+            extensions: [".svelte", ".svelte.ts"],
+            skip: ["generated", "test-stubs", "test-utils", "test-fixtures"],
+          })
+        )
+        .filter((path) => !/\.(?:test|spec)\.|test-harness|test-stub/.test(basename(path)));
       expect(files.length).toBeGreaterThan(500);
 
       const labels = files.flatMap((path) => lowerCaseLabels(path, readFileSync(path, "utf8")));

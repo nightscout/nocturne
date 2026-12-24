@@ -43,10 +43,22 @@ public class DecompositionResult
     public int SkippedDeleted { get; set; }
 
     /// <summary>
+    /// Records not written because another record, with a legacy id of its own, holds their sync key, which names one
+    /// record. Each is a second copy of that record, or a record of another event that was given its key.
+    /// </summary>
+    public List<object> HeldByAnother { get; } = [];
+
+    /// <summary>
     /// Legacy records of a kind Nocturne does not store, such as an entry whose type is not a
     /// sensor reading, meter reading or calibration, or one <see cref="FutureDatedReadings"/> refuses.
     /// </summary>
     public int SkippedUnsupported { get; set; }
+
+    /// <summary>
+    /// Legacy records refused before the write because an identity or a unit in them is longer than its column. An
+    /// import counts each as failed.
+    /// </summary>
+    public int RefusedAlone { get; set; }
 
     /// <summary>
     /// Doses read from a Nightscout site that name neither insulin nor carbohydrates and nothing else to store.

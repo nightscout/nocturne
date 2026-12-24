@@ -13,6 +13,7 @@ using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
 using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.Connectors.Core.Tests.Services;
@@ -173,7 +174,7 @@ public class BaseConnectorServiceTests
     private static string[] Messages(Mock<ILogger> logger) =>
         [.. logger.Invocations
             .Where(i => i.Method.Name == nameof(ILogger.Log))
-            .Select(i => i.Arguments[2]!.ToString()!)];
+            .Select(i => LoggedState.Text(i.Arguments[2]))];
 
     [Fact]
     public void TrackIfRefused_AFinalRefusal_RecordsItByOperationAndSaysSo()
@@ -634,6 +635,40 @@ public class BaseConnectorServiceTests
         result.ItemsSynced[SyncDataType.Glucose].Should().Be(10);
     }
 
+    /// <summary>A reading dated in the future is refused by the store, and the run has to say so.</summary>
+    [Fact]
+    public async Task SyncDataAsync_ReportsWhatTheStoreRefusedDuringTheRun()
+    {
+        var publisher = new Mock<IConnectorPublisher>();
+        publisher.SetupGet(p => p.IsAvailable).Returns(true);
+        var refusedSoFar = 2;
+        publisher.SetupGet(p => p.Refused).Returns(() => refusedSoFar);
+        var service = new ScriptedConnectorService(publisher.Object, () =>
+        {
+            refusedSoFar += 5;
+            return new SyncResult { Success = true };
+        });
+
+        var result = await service.SyncDataAsync(new SyncRequest(), new TestConfig(), CancellationToken.None);
+
+        result.ItemsRefused.Should().Be(5, "only what this run was refused counts, not the scope's earlier runs");
+    }
+
+    [Theory]
+    [InlineData(false, null, ConnectorSyncReason.Failed)]
+    [InlineData(false, ConnectorSyncReason.RateLimited, ConnectorSyncReason.RateLimited)]
+    [InlineData(true, null, null)]
+    public async Task SyncDataAsync_AFailedRunAlwaysHasAReason(
+        bool success, ConnectorSyncReason? given, ConnectorSyncReason? expected)
+    {
+        var service = new ScriptedConnectorService(
+            Mock.Of<IConnectorPublisher>(p => p.IsAvailable), () => new SyncResult { Success = success, Reason = given });
+
+        var result = await service.SyncDataAsync(new SyncRequest(), new TestConfig(), CancellationToken.None);
+
+        result.Reason.Should().Be(expected);
+    }
+
     [Fact]
     public async Task SyncDataAsync_ReportsWhatARowOfAnotherSourceHeldDuringTheRun()
     {
@@ -779,39 +814,92 @@ public class BaseConnectorServiceTests
         delays.DelayedAttempts.Should().BeEmpty("a single attempt has nothing to wait between");
     }
 
-    [Fact]
-    public async Task ExecuteWithRetryAsync_UnauthorizedWithSuccessfulReauth_RetriesImmediatelyWithoutDelay()
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, 0)]
+    [InlineData(HttpStatusCode.Unauthorized, 1)]
+    [InlineData(HttpStatusCode.Unauthorized, 3)]
+    [InlineData(HttpStatusCode.Forbidden, 0)]
+    [InlineData(HttpStatusCode.Forbidden, 1)]
+    [InlineData(HttpStatusCode.Forbidden, 3)]
+    public async Task ExecuteWithRetryAsync_SessionRefusedOnTheLastAttempt_AsksOnceWithTheNewSession(
+        HttpStatusCode refusal, int maxRetries)
     {
-        // Arrange: every attempt 401s and every re-authentication succeeds, so the run only ends
-        // when the attempt budget does
-        var delays = new RecordingRetryDelayStrategy();
-        var service = new TestConnectorService(
-            new HttpClient(), Mock.Of<ILogger<TestConnectorService>>(), retryDelayStrategy: delays);
+        var service = new ForbiddenRefusesSessionService(new RecordingRetryDelayStrategy());
+        var lastAttempt = Math.Max(1, maxRetries);
         var attempts = 0;
-        var reAuthentications = 0;
+        var signIns = 0;
 
-        Func<Task<string?>> alwaysUnauthorized = () =>
-        {
-            attempts++;
-            throw new HttpRequestException("unauthorized", null, HttpStatusCode.Unauthorized);
-        };
-
-        // Act
         var result = await service.InvokeExecuteWithRetryAsync(
-            alwaysUnauthorized,
-            maxRetries: 3,
+            () => ++attempts < lastAttempt
+                ? throw new HttpRequestException("fault", null, HttpStatusCode.InternalServerError)
+                : signIns == 0
+                    ? throw new HttpRequestException("refused", null, refusal)
+                    : Task.FromResult<string?>("data"),
+            maxRetries,
             () =>
             {
-                reAuthentications++;
+                signIns++;
                 return Task.FromResult(true);
             });
 
-        // Assert
+        result.Should().Be("data");
+        attempts.Should().Be(lastAttempt + 1);
+        signIns.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.Forbidden, HttpStatusCode.Forbidden)]
+    public async Task ExecuteWithRetryAsync_ARefusalOfTheNewSession_ThrowsAccessRefusedWithoutAnotherSignIn(
+        HttpStatusCode first, HttpStatusCode second)
+    {
+        var delays = new RecordingRetryDelayStrategy();
+        var service = new ForbiddenRefusesSessionService(delays);
+        var attempts = 0;
+        var signIns = 0;
+
+        var act = () => service.InvokeExecuteWithRetryAsync(
+            () => throw new HttpRequestException("refused", null, ++attempts == 1 ? first : second),
+            maxRetries: 5,
+            () =>
+            {
+                signIns++;
+                return Task.FromResult(true);
+            });
+
+        var thrown = await act.Should().ThrowAsync<SourceRefusedAccessException>();
+        thrown.Which.StatusCode.Should().Be(second);
+        thrown.Which.Message.Should().Be("Test accepted the sign-in but refused access to the data.");
+        attempts.Should().Be(2);
+        signIns.Should().Be(1, "a refusal of the session just signed in for is not about the session");
+        delays.DelayedAttempts.Should().BeEmpty("a new session replaces the wait");
+    }
+
+    /// <summary>A caller that goes on without the fetch, as Eversense does without its history, gets no exception.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    public async Task ExecuteWithRetryAsync_ANewSessionAnsweredWith401_EndsAsRefusedAccessWithoutAnotherSignIn(
+        HttpStatusCode first)
+    {
+        var service = new ForbiddenRefusesSessionService(new RecordingRetryDelayStrategy());
+        var attempts = 0;
+        var signIns = 0;
+
+        var result = await service.InvokeExecuteWithRetryAsync(
+            () => throw new HttpRequestException(
+                "refused", null, ++attempts == 1 ? first : HttpStatusCode.Unauthorized),
+            maxRetries: 5,
+            () =>
+            {
+                signIns++;
+                return Task.FromResult(true);
+            });
+
         result.Should().BeNull();
-        attempts.Should().Be(3, "a re-authenticated retry spends an attempt, so the run terminates");
-        reAuthentications.Should().Be(3);
-        delays.DelayedAttempts.Should().BeEmpty(
-            "fresh credentials replace the backoff rather than waiting one out");
+        service.Failure.Should().Be(ConnectorSyncReason.AccessRefused);
+        attempts.Should().Be(2);
+        signIns.Should().Be(1);
     }
 
     [Fact]
@@ -843,6 +931,8 @@ public class BaseConnectorServiceTests
     public sealed class ForbiddenRefusesSessionService(IRetryDelayStrategy delays)
         : TestConnectorService(new HttpClient(), NullLogger<TestConnectorService>.Instance, retryDelayStrategy: delays)
     {
+        public ConnectorSyncReason Failure => RequestFailure;
+
         protected override bool RefusesSession(HttpRequestException ex) => ex.StatusCode == HttpStatusCode.Forbidden;
     }
 
@@ -869,33 +959,6 @@ public class BaseConnectorServiceTests
         attempts.Should().Be(2);
         reAuthentications.Should().Be(1);
         delays.DelayedAttempts.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task ExecuteWithRetryAsync_DeclaredSessionRefusalOfTheNewSession_ThrowsAccessRefusedWithoutAnotherSignIn()
-    {
-        var service = new ForbiddenRefusesSessionService(new RecordingRetryDelayStrategy());
-        var attempts = 0;
-        var reAuthentications = 0;
-
-        var act = () => service.InvokeExecuteWithRetryAsync(
-            () =>
-            {
-                attempts++;
-                throw new HttpRequestException("forbidden", null, HttpStatusCode.Forbidden);
-            },
-            maxRetries: 5,
-            () =>
-            {
-                reAuthentications++;
-                return Task.FromResult(true);
-            });
-
-        var thrown = await act.Should().ThrowAsync<SourceRefusedAccessException>();
-        thrown.Which.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        thrown.Which.Message.Should().Be("Test accepted the sign-in but refused access to the data.");
-        attempts.Should().Be(2);
-        reAuthentications.Should().Be(1, "a refusal of the session just signed in for is not about the session");
     }
 
     [Fact]

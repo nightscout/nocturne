@@ -43,6 +43,8 @@ public sealed class DirectMembership(
     /// Lets <paramref name="subjectId"/> in to <paramref name="tenantId"/> directly. A direct reason that has
     /// ended is replaced in the same commit, with nothing of what it gave.
     /// </summary>
+    /// <param name="tenantId">The site they join.</param>
+    /// <param name="subjectId">The member let in.</param>
     /// <param name="admit">
     /// Gives the membership to store, from the subject as read under the locks. It may stage writes of its own,
     /// and refuses the join by throwing a <see cref="RefusedCommitException{TRefusal}"/>, which reaches the caller.
@@ -52,6 +54,7 @@ public sealed class DirectMembership(
     /// <paramref name="admit"/> does.
     /// </param>
     /// <param name="caller">The member who lets them in; null when no member does, or when what they give was judged before, as an invite's is.</param>
+    /// <param name="ct">Stops the join before it is committed.</param>
     /// <exception cref="CallerAccessLoweredException"><paramref name="caller"/> holds less than the join was judged on.</exception>
     /// <exception cref="DbUpdateException">
     /// The join could not be stored, a member username taken since it was chosen included
@@ -103,8 +106,11 @@ public sealed class DirectMembership(
     /// Removes the direct reason <paramref name="subjectId"/> holds on <paramref name="tenantId"/> now, one they
     /// were given after the caller read them included, with what it leaves behind (<see cref="MembershipRemoval"/>).
     /// </summary>
-    /// <param name="allows">Whether the caller may remove the member as read under the locks; null when nothing about the member bounds the caller.</param>
-    /// <param name="caller">The member who removes them; null for a caller held to no membership.</param>
+    /// <remarks>
+    /// <paramref name="allows"/> says whether the caller may remove the member as read under the locks; it is null when
+    /// nothing about the member bounds the caller. <paramref name="caller"/> is the member who removes them; null for a
+    /// caller held to no membership.
+    /// </remarks>
     /// <inheritdoc cref="ITenantService.RemoveMemberAsync" path="/returns"/>
     public async Task<MemberRemovalResult> RemoveAsync(
         Guid tenantId, Guid subjectId, Func<TenantMemberRecord, bool>? allows, CallerStanding? caller, CancellationToken ct)
@@ -170,7 +176,10 @@ public sealed class DirectMembership(
 
                 if (allows is not null
                     && !allows(new MemberChangeBasis(
-                        member, await writers.Members.ListRolePermissionsAsync(tenantId, change.AddedRoleIds, token), now)))
+                        member,
+                        await writers.Members.ListRolePermissionsAsync(tenantId, change.AddedRoleIds, token),
+                        now,
+                        await writers.Members.IsShareLinkOffAsync(member, token))))
                     throw new RefusedCommitException<OwnerGuardedChange>(OwnerGuardedChange.NotAllowed);
 
                 // Already as asked is the caller's desired end state, not a refusal.
@@ -234,10 +243,14 @@ public sealed class DirectMembership(
             throw new RefusedCommitException<OwnerGuardedChange>(outcome);
     }
 
-    /// <summary>The protocol the class remarks state, around <paramref name="change"/>.</summary>
-    /// <param name="caller">The member the change is made for; null when it reads none.</param>
-    /// <param name="at">The instant the change is made at; the clock's, read under the locks, when null.</param>
-    /// <param name="change">Stages the change and returns the grants it revoked or capped, or throws its refusal.</param>
+    /// <summary>
+    /// The protocol the class remarks state, around <paramref name="change"/>, which stages the change and returns the
+    /// grants it revoked or capped, or throws its refusal.
+    /// </summary>
+    /// <remarks>
+    /// <paramref name="caller"/> is the member the change is made for; null when it reads none. <paramref name="at"/> is the
+    /// instant the change is made at; the clock's, read under the locks, when null.
+    /// </remarks>
     private async Task CommitAsync(
         Guid tenantId,
         Guid subjectId,

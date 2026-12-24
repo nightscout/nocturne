@@ -45,7 +45,7 @@ function createBot(options: { adaptersWithDm?: string[] } = {}) {
   const channel = vi.fn(() => ({ post }));
   const thread = vi.fn((id: string) => ({ id, post }));
   const getAdapter = vi.fn((name: string) =>
-    withDm.includes(name) ? { name, openDM } : undefined,
+    withDm.includes(name) ? { name, openDM } : undefined
   );
 
   const bot = { channel, thread, getAdapter, getState: () => state } as unknown as Chat;
@@ -61,10 +61,7 @@ function createApi() {
   return { api, markDelivered, markFailed };
 }
 
-function createEvent(
-  channelType: string,
-  destination: string,
-): ChatAlertDispatch {
+function createEvent(channelType: string, destination: string): ChatAlertDispatch {
   return {
     deliveryId: "delivery-1",
     channelType,
@@ -97,9 +94,7 @@ describe("AlertDeliveryHandler adapter routing", () => {
   });
 
   describe("channel-addressed types", () => {
-    const cases: Array<
-      [channelType: string, destination: string, addressed: string]
-    > = [
+    const cases: Array<[channelType: string, destination: string, addressed: string]> = [
       ["discord_channel", "123456789012345678", "discord:123456789012345678"],
       ["slack_channel", "C01234ABCDE", "slack:C01234ABCDE"],
       ["telegram_group", "-1001234567890", "telegram:-1001234567890"],
@@ -113,12 +108,11 @@ describe("AlertDeliveryHandler adapter routing", () => {
         expect(bits.channel).toHaveBeenCalledExactlyOnceWith(addressed);
         expect(bits.openDM).not.toHaveBeenCalled();
         expect(bits.thread).not.toHaveBeenCalled();
-        expect(apiBits.markDelivered).toHaveBeenCalledExactlyOnceWith(
-          "delivery-1",
-          { platformMessageId: "platform-message-1" },
-        );
+        expect(apiBits.markDelivered).toHaveBeenCalledExactlyOnceWith("delivery-1", {
+          platformMessageId: "platform-message-1",
+        });
         expect(apiBits.markFailed).not.toHaveBeenCalled();
-      },
+      }
     );
 
     it.each(cases)(
@@ -127,14 +121,12 @@ describe("AlertDeliveryHandler adapter routing", () => {
         await handler.deliver(createEvent(channelType, destination));
 
         expect(bits.channel).not.toHaveBeenCalledWith(destination);
-      },
+      }
     );
   });
 
   describe("DM-addressed types", () => {
-    const cases: Array<
-      [channelType: string, destination: string, adapter: string]
-    > = [
+    const cases: Array<[channelType: string, destination: string, adapter: string]> = [
       ["discord_dm", "123456789012345678", "discord"],
       ["slack_dm", "U01234ABCDE", "slack"],
       ["telegram_dm", "123456789", "telegram"],
@@ -147,17 +139,16 @@ describe("AlertDeliveryHandler adapter routing", () => {
       async (channelType, destination, adapter) => {
         await handler.deliver(createEvent(channelType, destination));
 
-        expect(new Set(bits.getAdapter.mock.calls.map(([name]) => name))).toEqual(new Set([adapter]));
+        expect(new Set(bits.getAdapter.mock.calls.map(([name]) => name))).toEqual(
+          new Set([adapter])
+        );
         expect(bits.openDM).toHaveBeenCalledExactlyOnceWith(destination);
-        expect(bits.thread).toHaveBeenCalledExactlyOnceWith(
-          `thread-for-${destination}`,
-        );
+        expect(bits.thread).toHaveBeenCalledExactlyOnceWith(`thread-for-${destination}`);
         expect(bits.channel).not.toHaveBeenCalled();
-        expect(apiBits.markDelivered).toHaveBeenCalledExactlyOnceWith(
-          "delivery-1",
-          { platformMessageId: "platform-message-1" },
-        );
-      },
+        expect(apiBits.markDelivered).toHaveBeenCalledExactlyOnceWith("delivery-1", {
+          platformMessageId: "platform-message-1",
+        });
+      }
     );
   });
 
@@ -183,14 +174,9 @@ describe("AlertDeliveryHandler adapter routing", () => {
 
   it("fails the delivery when the DM adapter is not configured", async () => {
     const unconfigured = createBot({ adaptersWithDm: ["discord"] });
-    const handlerWithout = new AlertDeliveryHandler(
-      unconfigured.bot,
-      apiBits.api,
-    );
+    const handlerWithout = new AlertDeliveryHandler(unconfigured.bot, apiBits.api);
 
-    await handlerWithout.deliver(
-      createEvent("resend_email", "alex@example.com"),
-    );
+    await handlerWithout.deliver(createEvent("resend_email", "alex@example.com"));
 
     expect(unconfigured.thread).not.toHaveBeenCalled();
     expect(apiBits.markDelivered).not.toHaveBeenCalled();
@@ -204,40 +190,55 @@ describe("AlertDeliveryHandler and a missing therapy setting", () => {
   it.each([
     [true, " Set the insulin sensitivity in the therapy profile."],
     [false, ""],
-  ])("gives the instruction only to a recipient who can set it: %s", async (canSetTherapy, instruction) => {
-    const bits = createBot();
-    const event = createEvent("discord_dm", "123456789012345678");
+  ])(
+    "gives the instruction only to a recipient who can set it: %s",
+    async (canSetTherapy, instruction) => {
+      const bits = createBot();
+      const event = createEvent("discord_dm", "123456789012345678");
 
-    await new AlertDeliveryHandler(bits.bot, createApi().api).deliver({
-      ...event,
-      payload: { ...event.payload, kind: "forecast_off", missingSetting: MissingTherapySetting.Sensitivity },
-      recipient: { canSetTherapy, canChangeRule: false, hasFullAccess: false },
-    });
+      await new AlertDeliveryHandler(bits.bot, createApi().api).deliver({
+        ...event,
+        payload: {
+          ...event.payload,
+          kind: "forecast_off",
+          missingSetting: MissingTherapySetting.Sensitivity,
+        },
+        recipient: {
+          canSetTherapy,
+          canChangeRule: false,
+          hasFullAccess: false,
+          profileSource: "Entered",
+        },
+      });
 
-    expect(cardTexts(bits.post.mock.calls[0]?.[0])).toEqual([
-      `This rule uses the glucose forecast. Forecast off: no insulin sensitivity set.${instruction}`,
-    ]);
-  });
+      expect(cardTexts(bits.post.mock.calls[0]?.[0])).toEqual([
+        `This rule uses the glucose forecast. Forecast off: no insulin sensitivity set.${instruction}`,
+      ]);
+    }
+  );
 });
 
 describe("AlertDeliveryHandler and a rule that cannot run", () => {
   it.each([
     [true, " Open the rule, check its settings, and save it."],
     [false, ""],
-  ])("gives the instruction only to a recipient who can change the rule: %s", async (canChangeRule, instruction) => {
-    const bits = createBot();
-    const event = createEvent("discord_dm", "123456789012345678");
+  ])(
+    "gives the instruction only to a recipient who can change the rule: %s",
+    async (canChangeRule, instruction) => {
+      const bits = createBot();
+      const event = createEvent("discord_dm", "123456789012345678");
 
-    await new AlertDeliveryHandler(bits.bot, createApi().api).deliver({
-      ...event,
-      payload: { ...event.payload, kind: "unevaluable" },
-      recipient: { canSetTherapy: false, canChangeRule, hasFullAccess: false },
-    });
+      await new AlertDeliveryHandler(bits.bot, createApi().api).deliver({
+        ...event,
+        payload: { ...event.payload, kind: "unevaluable" },
+        recipient: { canSetTherapy: false, canChangeRule, hasFullAccess: false },
+      });
 
-    expect(cardTexts(bits.post.mock.calls[0]?.[0])).toEqual([
-      `This rule cannot run as set, so it sends no alerts.${instruction}`,
-    ]);
-  });
+      expect(cardTexts(bits.post.mock.calls[0]?.[0])).toEqual([
+        `This rule cannot run as set, so it sends no alerts.${instruction}`,
+      ]);
+    }
+  );
 });
 
 describe("AlertDeliveryHandler and a dispatch from a newer API", () => {
@@ -256,8 +257,8 @@ describe("AlertDeliveryHandler and a dispatch from a newer API", () => {
             severity: "catastrophic",
             forecastCurve: [{ offsetMinutes: 30, value: 48 }],
           },
-        }),
-      ),
+        })
+      )
     );
     expect(event).toBeDefined();
 
@@ -265,7 +266,7 @@ describe("AlertDeliveryHandler and a dispatch from a newer API", () => {
 
     expect(bits.channel).toHaveBeenCalledExactlyOnceWith("discord:123456789012345678");
     expect(buttonValue(bits.post.mock.calls[0]?.[0], "ack_alert")).toBe(
-      encodeActionValue({ tenantId: TENANT, excursionId: EXCURSION }),
+      encodeActionValue({ tenantId: TENANT, excursionId: EXCURSION })
     );
     expect(apiBits.markDelivered).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       platformMessageId: "platform-message-1",
@@ -280,11 +281,11 @@ describe("AlertDeliveryHandler card actions", () => {
     const apiBits = createApi();
 
     await new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(
-      createEvent("discord_dm", "123456789012345678"),
+      createEvent("discord_dm", "123456789012345678")
     );
 
     expect(buttonValue(bits.post.mock.calls[0]?.[0], "ack_alert")).toBe(
-      encodeActionValue({ tenantId: TENANT, excursionId: EXCURSION }),
+      encodeActionValue({ tenantId: TENANT, excursionId: EXCURSION })
     );
   });
 
@@ -293,12 +294,10 @@ describe("AlertDeliveryHandler card actions", () => {
     const apiBits = createApi();
 
     await new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(
-      createEvent("discord_dm", "123456789012345678"),
+      createEvent("discord_dm", "123456789012345678")
     );
 
-    expect(cardButtons(bits.post.mock.calls[0]?.[0]).map((b) => b.id)).toEqual([
-      "ack_alert",
-    ]);
+    expect(cardButtons(bits.post.mock.calls[0]?.[0]).map((b) => b.id)).toEqual(["ack_alert"]);
   });
 });
 
@@ -309,15 +308,12 @@ describe("AlertDeliveryHandler outcome reporting", () => {
     const apiBits = createApi();
 
     await new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(
-      createEvent("slack_channel", "C01234ABCDE"),
+      createEvent("slack_channel", "C01234ABCDE")
     );
 
-    expect(apiBits.markDelivered).toHaveBeenCalledExactlyOnceWith(
-      "delivery-1",
-      {
-        platformMessageId: undefined,
-      },
-    );
+    expect(apiBits.markDelivered).toHaveBeenCalledExactlyOnceWith("delivery-1", {
+      platformMessageId: undefined,
+    });
   });
 
   it("fails the delivery when the post rejects", async () => {
@@ -326,7 +322,7 @@ describe("AlertDeliveryHandler outcome reporting", () => {
     const apiBits = createApi();
 
     await new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(
-      createEvent("slack_channel", "C01234ABCDE"),
+      createEvent("slack_channel", "C01234ABCDE")
     );
 
     expect(apiBits.markDelivered).not.toHaveBeenCalled();
@@ -337,10 +333,14 @@ describe("AlertDeliveryHandler outcome reporting", () => {
 
   it("tells the API the relay failed the send, so the alert falls back", async () => {
     const bits = createBot();
-    bits.post.mockRejectedValue(new RelayDiscordError({ ok: false, error: "discord_unavailable", relayFault: true }));
+    bits.post.mockRejectedValue(
+      new RelayDiscordError({ ok: false, error: "discord_unavailable", relayFault: true })
+    );
     const apiBits = createApi();
 
-    await new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(createEvent("discord_dm", "123456789012345678"));
+    await new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(
+      createEvent("discord_dm", "123456789012345678")
+    );
 
     expect(apiBits.markDelivered).not.toHaveBeenCalled();
     expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
@@ -353,11 +353,19 @@ describe("AlertDeliveryHandler outcome reporting", () => {
   it("does not call a refusal by the destination the relay's fault", async () => {
     const bits = createBot();
     bits.post.mockRejectedValue(
-      new RelayDiscordError({ ok: false, error: "discord_refused", status: 403, code: 50007, relayFault: false }),
+      new RelayDiscordError({
+        ok: false,
+        error: "discord_refused",
+        status: 403,
+        code: 50007,
+        relayFault: false,
+      })
     );
     const apiBits = createApi();
 
-    await new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(createEvent("discord_dm", "123456789012345678"));
+    await new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(
+      createEvent("discord_dm", "123456789012345678")
+    );
 
     expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: expect.stringContaining("discord_refused"),
@@ -368,10 +376,14 @@ describe("AlertDeliveryHandler outcome reporting", () => {
 
   it("names an account the relay holds no link for, and how the person links it again", async () => {
     const bits = createBot();
-    bits.post.mockRejectedValue(new RelayDiscordError({ ok: false, error: "not_linked", relayFault: false }));
+    bits.post.mockRejectedValue(
+      new RelayDiscordError({ ok: false, error: "not_linked", relayFault: false })
+    );
     const apiBits = createApi();
 
-    await new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(createEvent("discord_dm", "123456789012345678"));
+    await new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(
+      createEvent("discord_dm", "123456789012345678")
+    );
 
     expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
       error: expect.stringContaining("must run /connect"),
@@ -385,7 +397,7 @@ describe("AlertDeliveryHandler outcome reporting", () => {
     const apiBits = createApi();
 
     await new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(
-      createEvent("slack_channel", "C01234ABCDE"),
+      createEvent("slack_channel", "C01234ABCDE")
     );
 
     expect(apiBits.markFailed).toHaveBeenCalledExactlyOnceWith("delivery-1", {
@@ -401,8 +413,8 @@ describe("AlertDeliveryHandler outcome reporting", () => {
 
     await expect(
       new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(
-        createEvent("slack_channel", "C01234ABCDE"),
-      ),
+        createEvent("slack_channel", "C01234ABCDE")
+      )
     ).resolves.toBeUndefined();
   });
 });
@@ -446,7 +458,7 @@ describe("AlertDeliveryHandler severity accent", () => {
     });
 
     await new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(
-      createEvent("slack_channel", "C01234ABCDE"),
+      createEvent("slack_channel", "C01234ABCDE")
     );
 
     expect(duringMarkDelivered).toBeUndefined();
@@ -467,7 +479,7 @@ describe("AlertDeliveryHandler severity accent", () => {
       const apiBits = createApi();
 
       await new AlertDeliveryHandler(bits.bot, apiBits.api).deliver(
-        createEvent(channelType!, destination!),
+        createEvent(channelType!, destination!)
       );
 
       expect(bits.post).toHaveBeenCalledOnce();
@@ -571,8 +583,8 @@ describe("AlertDeliveryHandler on WhatsApp", () => {
       new WhatsAppApiError(
         "WhatsApp API error",
         400,
-        JSON.stringify({ error: { code: 131047, message: "Re-engagement message" } }),
-      ),
+        JSON.stringify({ error: { code: 131047, message: "Re-engagement message" } })
+      )
     );
 
     await handler.deliver(createEvent("whatsapp_dm", WA_ID));
@@ -588,8 +600,8 @@ describe("AlertDeliveryHandler on WhatsApp", () => {
       new WhatsAppApiError(
         "WhatsApp API error",
         400,
-        JSON.stringify({ error: { code: 131047, message: "Re-engagement message" } }),
-      ),
+        JSON.stringify({ error: { code: 131047, message: "Re-engagement message" } })
+      )
     );
 
     await handler.deliver(createEvent("whatsapp_dm", WA_ID));
@@ -601,7 +613,10 @@ describe("AlertDeliveryHandler on WhatsApp", () => {
 
   it("reports a failure Meta sent before the alert was remembered, in place of the delivery", async () => {
     await window.recordInbound(THREAD, Date.now() - 23 * HOUR);
-    await window.rememberEarlyFailure("platform-message-1", { reason: WINDOW_CLOSED_REASON, windowClosed: true });
+    await window.rememberEarlyFailure("platform-message-1", {
+      reason: WINDOW_CLOSED_REASON,
+      windowClosed: true,
+    });
 
     await handler.deliver(createEvent("whatsapp_dm", WA_ID));
 
@@ -615,7 +630,11 @@ describe("AlertDeliveryHandler on WhatsApp", () => {
 
   it("reports any other refusal as Meta gave it", async () => {
     bits.post.mockRejectedValueOnce(
-      new WhatsAppApiError("WhatsApp API error", 400, JSON.stringify({ error: { code: 131026, message: "Message undeliverable" } })),
+      new WhatsAppApiError(
+        "WhatsApp API error",
+        400,
+        JSON.stringify({ error: { code: 131026, message: "Message undeliverable" } })
+      )
     );
 
     await handler.deliver(createEvent("whatsapp_dm", WA_ID));
@@ -642,7 +661,7 @@ describe("AlertDeliveryHandler on WhatsApp with an alert template", () => {
     new WhatsAppApiError(
       "WhatsApp API error",
       400,
-      JSON.stringify({ error: { code: 131047, message: "Re-engagement message" } }),
+      JSON.stringify({ error: { code: 131047, message: "Re-engagement message" } })
     );
 
   let bits: ReturnType<typeof createBot>;
@@ -678,11 +697,16 @@ describe("AlertDeliveryHandler on WhatsApp with an alert template", () => {
     expect(bits.post).not.toHaveBeenCalled();
     expect(sendTemplate).toHaveBeenCalledExactlyOnceWith(
       THREAD,
-      expect.objectContaining({ name: "nocturne_alert", language: "en" }),
+      expect.objectContaining({ name: "nocturne_alert", language: "en" })
     );
-    expect(apiBits.markDelivered).toHaveBeenCalledExactlyOnceWith("delivery-1", { platformMessageId: "wamid.template" });
+    expect(apiBits.markDelivered).toHaveBeenCalledExactlyOnceWith("delivery-1", {
+      platformMessageId: "wamid.template",
+    });
     expect(apiBits.markFailed).not.toHaveBeenCalled();
-    await expect(window.sentAlert("wamid.template")).resolves.toMatchObject({ deliveryId: "delivery-1", threadId: THREAD });
+    await expect(window.sentAlert("wamid.template")).resolves.toMatchObject({
+      deliveryId: "delivery-1",
+      threadId: THREAD,
+    });
   });
 
   it("sends the card while the window is open, keeping the template to send if Meta fails it for the window", async () => {
@@ -703,17 +727,24 @@ describe("AlertDeliveryHandler on WhatsApp with an alert template", () => {
     await handler.deliver(createEvent("whatsapp_dm", WA_ID));
 
     expect(sendTemplate).toHaveBeenCalledOnce();
-    expect(apiBits.markDelivered).toHaveBeenCalledExactlyOnceWith("delivery-1", { platformMessageId: "wamid.template" });
+    expect(apiBits.markDelivered).toHaveBeenCalledExactlyOnceWith("delivery-1", {
+      platformMessageId: "wamid.template",
+    });
     expect(apiBits.markFailed).not.toHaveBeenCalled();
   });
 
   it("sends the template when Meta failed the card for the window before it was remembered", async () => {
-    await window.rememberEarlyFailure("platform-message-1", { reason: WINDOW_CLOSED_REASON, windowClosed: true });
+    await window.rememberEarlyFailure("platform-message-1", {
+      reason: WINDOW_CLOSED_REASON,
+      windowClosed: true,
+    });
 
     await handler.deliver(createEvent("whatsapp_dm", WA_ID));
 
     expect(sendTemplate).toHaveBeenCalledOnce();
-    expect(apiBits.markDelivered).toHaveBeenCalledExactlyOnceWith("delivery-1", { platformMessageId: "wamid.template" });
+    expect(apiBits.markDelivered).toHaveBeenCalledExactlyOnceWith("delivery-1", {
+      platformMessageId: "wamid.template",
+    });
     expect(apiBits.markFailed).not.toHaveBeenCalled();
   });
 
@@ -742,7 +773,10 @@ describe("AlertDeliveryHandler on WhatsApp with an alert template", () => {
   });
 
   it("sends nothing when the status webhook claimed the template first, and forgets the card", async () => {
-    await window.rememberEarlyFailure("platform-message-1", { reason: WINDOW_CLOSED_REASON, windowClosed: true });
+    await window.rememberEarlyFailure("platform-message-1", {
+      reason: WINDOW_CLOSED_REASON,
+      windowClosed: true,
+    });
     await window.claimFallback("platform-message-1");
 
     await handler.deliver(createEvent("whatsapp_dm", WA_ID));
@@ -756,7 +790,10 @@ describe("AlertDeliveryHandler on WhatsApp with an alert template", () => {
   it("records the template failed when Meta failed it before it was remembered", async () => {
     await window.recordInbound(THREAD, Date.now() - 25 * HOUR);
     sendTemplate.mockImplementationOnce(async () => {
-      await window.rememberEarlyFailure("wamid.template", { reason: "Message undeliverable", windowClosed: false });
+      await window.rememberEarlyFailure("wamid.template", {
+        reason: "Message undeliverable",
+        windowClosed: false,
+      });
       return { id: "wamid.template", threadId: THREAD, raw: {} };
     });
 
@@ -784,7 +821,9 @@ describe("AlertDeliveryHandler on WhatsApp with an alert template", () => {
 
   it("records Meta's reason when the template is refused as well", async () => {
     bits.post.mockRejectedValueOnce(WINDOW_REFUSAL());
-    sendTemplate.mockRejectedValueOnce(new Error("Template name does not exist in the translation"));
+    sendTemplate.mockRejectedValueOnce(
+      new Error("Template name does not exist in the translation")
+    );
 
     await handler.deliver(createEvent("whatsapp_dm", WA_ID));
 

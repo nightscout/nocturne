@@ -7,7 +7,7 @@
 //! forecast curve this crate cannot name is dropped, so every other leaf
 //! still evaluates.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
@@ -25,6 +25,9 @@ pub struct ActiveAlertSnapshot {
     pub state: String,
     pub triggered_at: DateTime<Utc>,
     pub acknowledged_at: Option<DateTime<Utc>>,
+    /// When a long gap ended its last acknowledgement (engine-semantics.md
+    /// §6.5.8); absent when none did.
+    pub unacknowledged_since: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone)]
@@ -119,10 +122,14 @@ pub struct SensorContext {
     /// recent readings), in any order; empty when the host sent none.
     pub glucose_series: Vec<SeriesPoint>,
     pub active_alerts: HashMap<Uuid, ActiveAlertSnapshot>,
+    pub active_alerts_unknown: bool,
     pub last_aps_cycle_at: Option<DateTime<Utc>>,
     pub last_aps_enacted_at: Option<DateTime<Utc>>,
     pub pump_battery_percent: Option<Decimal>,
     pub active_temp_basal: Option<TempBasalSnapshot>,
+    /// With no `active_temp_basal`: the host does not know what runs, so its
+    /// absence is no answer.
+    pub active_temp_basal_unknown: bool,
     pub uploader_battery_percent: Option<Decimal>,
     /// The CGM transmitter's latest reported readings, unscaled; each `None`
     /// until an uploader reports it.
@@ -131,9 +138,15 @@ pub struct SensorContext {
     pub transmitter_resistance: Option<Decimal>,
     pub transmitter_days: Option<Decimal>,
     pub active_override: Option<StartedSpan>,
+    /// With no `active_override`: the host could not read it, or may not, so
+    /// its absence is no answer (engine-semantics.md §4, unread facts). The
+    /// other `*_unknown` fields say the same of theirs.
+    pub active_override_unknown: bool,
     pub active_pump_suspension: Option<StartedSpan>,
+    pub active_pump_suspension_unknown: bool,
     pub sensitivity_ratio: Option<Decimal>,
     pub active_do_not_disturb: Option<StartedSpan>,
+    pub active_do_not_disturb_unknown: bool,
     pub has_ever_aps_cycled: bool,
     pub has_ever_pump_snapshot: bool,
     pub has_ever_uploader_snapshot: bool,
@@ -145,6 +158,9 @@ pub struct SensorContext {
     pub target_low: Option<Decimal>,
     /// The high end of the same range.
     pub target_high: Option<Decimal>,
+    /// The first instant after `now` at which that range, and with it
+    /// `glucose_bucket`, can be another with no write (engine-semantics.md §4).
+    pub target_range_holds_until: Option<DateTime<Utc>>,
     pub last_carb_at: Option<DateTime<Utc>>,
     pub last_bolus_at: Option<DateTime<Utc>>,
     /// The latest fluid intake a person logged.
@@ -152,15 +168,25 @@ pub struct SensorContext {
     pub tenant_time_zone_id: Option<String>,
     /// Every active pump-mode span, in the order the host sent them.
     pub active_pump_modes: Vec<PumpModeSnapshot>,
+    pub active_pump_modes_unknown: bool,
     /// Keyed by `(category, state)`; a `None` state means "any state of this
     /// category".
     pub active_state_spans: HashMap<(StateSpanCategory, Option<String>), StateSpanSnapshot>,
+    /// The `(category, state)` keys the host could not read; a `None` state
+    /// covers the whole category.
+    pub active_state_spans_unknown: HashSet<(StateSpanCategory, Option<String>)>,
+    /// Keys as in `active_state_spans`, each its own only, whose newest span
+    /// has no end and is past the longest its category runs, so the host does
+    /// not know whether it still does.
+    pub overrun_state_spans: HashSet<(StateSpanCategory, Option<String>)>,
     /// The active tracker instance per tracker definition. Absent key = no
-    /// active instance.
+    /// active instance, unless `active_trackers_unknown`.
     pub active_trackers: HashMap<Uuid, TrackerReference>,
+    pub active_trackers_unknown: bool,
     /// Pre-computed by the enricher: a sleep session (from the sleep_sessions
     /// tables) has `StartTime <= now <= EndTime` for the tenant.
     pub sleep_session_active: bool,
+    pub sleep_session_unknown: bool,
     /// The sensor's state; `None` when nothing is known of it, which glucose
     /// leaves read as they would without the fact.
     pub sensor_state: Option<SensorStateSnapshot>,
@@ -191,6 +217,18 @@ pub struct LapsedSensorState {
 }
 
 impl SensorContext {
+    /// Whether the host could not read the state spans `(category, state)`
+    /// names, or does not know whether an open one still runs.
+    #[must_use]
+    pub fn state_span_unknown(&self, category: StateSpanCategory, state: Option<&str>) -> bool {
+        self.active_state_spans_unknown
+            .iter()
+            .any(|(c, s)| *c == category && (s.is_none() || s.as_deref() == state))
+            || self
+                .overrun_state_spans
+                .contains(&(category, state.map(str::to_owned)))
+    }
+
     /// The points of the series `curve`; empty when the host sent none.
     #[must_use]
     pub fn prediction_series(&self, curve: ForecastCurve) -> &[PredictedPoint] {
@@ -300,6 +338,8 @@ struct WireContext {
     #[serde(default)]
     active_alerts: Option<Vec<WireAlert>>,
     #[serde(default)]
+    active_alerts_unknown: Option<bool>,
+    #[serde(default)]
     last_aps_cycle_at: Option<DateTime<Utc>>,
     #[serde(default)]
     last_aps_enacted_at: Option<DateTime<Utc>>,
@@ -307,6 +347,8 @@ struct WireContext {
     pump_battery_percent: Option<Number>,
     #[serde(default)]
     active_temp_basal: Option<WireTempBasal>,
+    #[serde(default)]
+    active_temp_basal_unknown: Option<bool>,
     #[serde(default)]
     uploader_battery_percent: Option<Number>,
     #[serde(default)]
@@ -320,11 +362,17 @@ struct WireContext {
     #[serde(default)]
     active_override: Option<WireStartedSpan>,
     #[serde(default)]
+    active_override_unknown: Option<bool>,
+    #[serde(default)]
     active_pump_suspension: Option<WireStartedSpan>,
+    #[serde(default)]
+    active_pump_suspension_unknown: Option<bool>,
     #[serde(default)]
     sensitivity_ratio: Option<Number>,
     #[serde(default)]
     active_do_not_disturb: Option<WireStartedSpan>,
+    #[serde(default)]
+    active_do_not_disturb_unknown: Option<bool>,
     #[serde(default)]
     has_ever_aps_cycled: bool,
     #[serde(default)]
@@ -339,6 +387,7 @@ struct WireContext {
     target_low: Option<Number>,
     #[serde(default)]
     target_high: Option<Number>,
+    target_range_holds_until: Option<DateTime<Utc>>,
     #[serde(default)]
     last_carb_at: Option<DateTime<Utc>>,
     #[serde(default)]
@@ -350,11 +399,21 @@ struct WireContext {
     #[serde(default)]
     active_pump_modes: Option<Vec<WirePumpMode>>,
     #[serde(default)]
+    active_pump_modes_unknown: Option<bool>,
+    #[serde(default)]
     active_state_spans: Option<Vec<WireStateSpan>>,
+    #[serde(default)]
+    active_state_spans_unknown: Option<Vec<WireStateSpanKey>>,
+    #[serde(default)]
+    overrun_state_spans: Option<Vec<WireStateSpanKey>>,
     #[serde(default)]
     active_trackers: Option<Vec<WireTrackerReference>>,
     #[serde(default)]
+    active_trackers_unknown: Option<bool>,
+    #[serde(default)]
     sleep_session_active: bool,
+    #[serde(default)]
+    sleep_session_unknown: Option<bool>,
     #[serde(default)]
     sensor_state: Option<WireSensorState>,
 }
@@ -445,6 +504,8 @@ struct WireAlert {
     triggered_at: DateTime<Utc>,
     #[serde(default)]
     acknowledged_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    unacknowledged_since: Option<DateTime<Utc>>,
 }
 
 #[derive(Deserialize)]
@@ -472,6 +533,13 @@ struct WireStateSpan {
     #[serde(default)]
     state: Option<String>,
     started_at: DateTime<Utc>,
+}
+
+#[derive(Deserialize)]
+struct WireStateSpanKey {
+    category: String,
+    #[serde(default)]
+    state: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -566,6 +634,10 @@ impl SensorContext {
                     state: a.state,
                     triggered_at: check_timestamp(a.triggered_at, "active_alerts.triggered_at")?,
                     acknowledged_at: opt_ts(a.acknowledged_at, "active_alerts.acknowledged_at")?,
+                    unacknowledged_since: opt_ts(
+                        a.unacknowledged_since,
+                        "active_alerts.unacknowledged_since",
+                    )?,
                 },
             );
         }
@@ -597,6 +669,19 @@ impl SensorContext {
                 active_state_spans.insert((category, s.state), StateSpanSnapshot { started_at });
             }
         }
+
+        let active_state_spans_unknown = w
+            .active_state_spans_unknown
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|s| Some((StateSpanCategory::from_name(&s.category)?, s.state)))
+            .collect();
+        let overrun_state_spans = w
+            .overrun_state_spans
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|s| Some((StateSpanCategory::from_name(&s.category)?, s.state)))
+            .collect();
 
         Ok(SensorContext {
             latest_value: opt_dec(w.latest_value.as_ref(), "latest_value")?,
@@ -633,6 +718,7 @@ impl SensorContext {
                 })
                 .transpose()?,
             active_alerts,
+            active_alerts_unknown: w.active_alerts_unknown.unwrap_or(false),
             last_aps_cycle_at: opt_ts(w.last_aps_cycle_at, "last_aps_cycle_at")?,
             last_aps_enacted_at: opt_ts(w.last_aps_enacted_at, "last_aps_enacted_at")?,
             pump_battery_percent: opt_dec(w.pump_battery_percent.as_ref(), "pump_battery_percent")?,
@@ -646,6 +732,7 @@ impl SensorContext {
                     })
                 })
                 .transpose()?,
+            active_temp_basal_unknown: w.active_temp_basal_unknown.unwrap_or(false),
             uploader_battery_percent: opt_dec(
                 w.uploader_battery_percent.as_ref(),
                 "uploader_battery_percent",
@@ -664,15 +751,18 @@ impl SensorContext {
             )?,
             transmitter_days: opt_dec(w.transmitter_days.as_ref(), "transmitter_days")?,
             active_override: started(w.active_override, "active_override.started_at")?,
+            active_override_unknown: w.active_override_unknown.unwrap_or(false),
             active_pump_suspension: started(
                 w.active_pump_suspension,
                 "active_pump_suspension.started_at",
             )?,
+            active_pump_suspension_unknown: w.active_pump_suspension_unknown.unwrap_or(false),
             sensitivity_ratio: opt_dec(w.sensitivity_ratio.as_ref(), "sensitivity_ratio")?,
             active_do_not_disturb: started(
                 w.active_do_not_disturb,
                 "active_do_not_disturb.started_at",
             )?,
+            active_do_not_disturb_unknown: w.active_do_not_disturb_unknown.unwrap_or(false),
             has_ever_aps_cycled: w.has_ever_aps_cycled,
             has_ever_pump_snapshot: w.has_ever_pump_snapshot,
             has_ever_uploader_snapshot: w.has_ever_uploader_snapshot,
@@ -680,14 +770,23 @@ impl SensorContext {
             glucose_bucket: w.glucose_bucket.and_then(|s| GlucoseBucket::from_name(&s)),
             target_low: opt_dec(w.target_low.as_ref(), "target_low")?,
             target_high: opt_dec(w.target_high.as_ref(), "target_high")?,
+            target_range_holds_until: opt_ts(
+                w.target_range_holds_until,
+                "target_range_holds_until",
+            )?,
             last_carb_at: opt_ts(w.last_carb_at, "last_carb_at")?,
             last_bolus_at: opt_ts(w.last_bolus_at, "last_bolus_at")?,
             last_fluid_at: opt_ts(w.last_fluid_at, "last_fluid_at")?,
             tenant_time_zone_id: w.tenant_time_zone_id,
             active_pump_modes,
+            active_pump_modes_unknown: w.active_pump_modes_unknown.unwrap_or(false),
             active_state_spans,
+            active_state_spans_unknown,
+            overrun_state_spans,
             active_trackers,
+            active_trackers_unknown: w.active_trackers_unknown.unwrap_or(false),
             sleep_session_active: w.sleep_session_active,
+            sleep_session_unknown: w.sleep_session_unknown.unwrap_or(false),
             sensor_state: w
                 .sensor_state
                 .map(|s| {

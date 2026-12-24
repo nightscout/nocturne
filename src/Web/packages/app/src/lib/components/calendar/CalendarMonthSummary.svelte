@@ -1,6 +1,8 @@
 <script lang="ts">
   import { bgText, onePlacePercent } from "#lib/utils/formatting.js";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
   import type { GlucoseUnits } from "#lib/utils/formatting.js";
+  import BasalScheduleNote from "#lib/components/reports/BasalScheduleNote.svelte";
   import type { PunchCardMonthSummary } from "#lib/api/index.js";
 
   interface Props {
@@ -16,7 +18,7 @@
   <div class="@container mt-4 pt-4 border-t">
     <div class="grid grid-cols-2 @lg:grid-cols-4 gap-4">
       <div class="text-center">
-        <div class="text-2xl font-bold text-glucose-in-range">
+        <div class="text-2xl font-bold text-glucose-in-range-text">
           {onePlacePercent(monthSummary?.inRangePercent ?? 0)}
         </div>
         <div class="text-sm text-muted-foreground">Avg TIR</div>
@@ -43,7 +45,9 @@
           {monthSummary?.tdd != null ? `${monthSummary.tdd.toFixed(1)}U` : /* @wc-include */ "n/a"}
         </div>
         <div class="text-sm text-muted-foreground">Avg TDD</div>
+        <BasalScheduleNote hours={monthSummary?.basalScheduleMissingHours} />
       </div>
     </div>
+    <SensorRangeNote share={monthSummary?.outsideSensorRange} class="mt-4 text-center" />
   </div>
 {/if}

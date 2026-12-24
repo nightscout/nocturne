@@ -1,8 +1,10 @@
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.TestDoubles;
@@ -22,14 +24,18 @@ internal static class InsulinDeliveryReaders
         TimeProvider? time = null,
         IBolusRepository? boluses = null,
         IStateSpanRepository? stateSpans = null,
-        IBasalSegmentService? basalSegments = null) =>
+        IBasalSegmentService? basalSegments = null,
+        ICategoryReadContext? readContext = null,
+        IPumpSnapshotRepository? pumpSnapshots = null) =>
         new(
             boluses ?? Mock.Of<IBolusRepository>(),
             Mock.Of<ICarbIntakeRepository>(),
             tempBasals ?? Mock.Of<ITempBasalRepository>(),
             basalInjections ?? Mock.Of<IBasalInjectionRepository>(),
             stateSpans ?? MockStateSpans.Empty().Object,
+            pumpSnapshots ?? Mock.Of<IPumpSnapshotRepository>(),
             basalSegments ?? MockBasalSegments.None().Object,
             new StatisticsService(time ?? TimeProvider.System),
+            readContext ?? new CategoryReadContext(),
             time ?? TimeProvider.System);
 }

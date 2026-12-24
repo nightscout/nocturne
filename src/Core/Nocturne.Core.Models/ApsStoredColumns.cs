@@ -51,6 +51,36 @@ public static class ApsStoredColumns
             : FreshestCommand(new OpenApsStatus { Suggested = suggested, Enacted = enacted });
     }
 
+    /// <summary>The keys Trio sends a command's target under when it sends no <c>targetBG</c>, in the order they are read.</summary>
+    public const string CurrentTargetName = "current_target";
+
+    /// <inheritdoc cref="CurrentTargetName"/>
+    public const string TargetBgName = "target_bg";
+
+    /// <summary>
+    /// A command's target below this is in mmol/L. Trio converts <c>current_target</c>, but not <c>bg</c> or
+    /// <c>eventualBG</c>, when the app is set to mmol/L, and names no unit, so only the value tells: no target is this
+    /// low in mg/dL or this high in mmol/L.
+    /// </summary>
+    public const double MmolTargetCeiling = 30;
+
+    /// <summary>
+    /// The glucose target of <paramref name="command"/> in mg/dL: the first of <c>targetBG</c>,
+    /// <see cref="CurrentTargetName"/> and <see cref="TargetBgName"/> that is a positive number. Null when none is.
+    /// </summary>
+    public static double? TargetMgdl(OpenApsSuggested? command)
+    {
+        double?[] sent = [command?.TargetBG, Extra(CurrentTargetName), Extra(TargetBgName)];
+        return sent.FirstOrDefault(target => target > 0) is { } found
+            ? GlucoseUnits.ToMgdl(found, found < MmolTargetCeiling ? GlucoseUnit.Mmol : GlucoseUnit.MgDl)
+            : null;
+
+        double? Extra(string name) =>
+            command?.ExtensionData?.GetValueOrDefault(name) is { ValueKind: JsonValueKind.Number } number
+                ? ParseNumber(number.GetRawText())
+                : null;
+    }
+
     /// <summary>The slim projection of <paramref name="aps"/> the series reads carry (<see cref="ApsIobCobPoint"/>).</summary>
     public static ApsIobCobPoint IobCobPoint(ApsSnapshot aps)
     {
@@ -103,10 +133,7 @@ public static class ApsStoredColumns
     /// to zero is zero.
     /// </summary>
     public static double? ParseNumber(string? text) =>
-        double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cob)
-        && double.IsFinite(cob)
-            ? cob
-            : null;
+        SourceNumber.TryParseInvariant(text, out var number) ? number : null;
 
     private static string? LoopIobTimestamp(string? json)
     {

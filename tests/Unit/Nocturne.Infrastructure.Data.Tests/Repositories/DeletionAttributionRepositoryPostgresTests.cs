@@ -95,6 +95,27 @@ public class DeletionAttributionRepositoryPostgresTests(DeletionAttributionRepos
         found[bulk].Should().Be(new DeletedRow(DeletionActor.Person, Horizon.AddHours(-6), day.AddDays(3)));
     }
 
+    [Theory]
+    [InlineData("Timestamp", true)]
+    [InlineData("Carbs,Timestamp", true)]
+    [InlineData("Carbs", false)]
+    [InlineData(null, false)]
+    public async Task A_time_a_person_set_is_told_apart(string? editedFields, bool byPerson)
+    {
+        var tenant = await SeedTenantAsync();
+        var id = Guid.CreateVersion7();
+        await ExecuteAsync(tenant,
+            """
+            INSERT INTO carb_intakes (id, tenant_id, carbs, "timestamp", deleted_at, edited_fields)
+            VALUES (@id, @tenant::uuid, 1, @at, @at, @edited)
+            """,
+            ("id", id), ("at", Horizon.AddDays(1)), ("edited", (object?)editedFields ?? DBNull.Value));
+
+        var found = await Attribution(tenant).AttributeAsync("carb_intakes", "timestamp", [id], Horizon, CancellationToken.None);
+
+        found[id].TimeByPerson.Should().Be(byPerson);
+    }
+
     /// <summary>Each deletes through the helper, whose summary row is written beside the delete it describes.</summary>
     [Fact]
     public async Task A_bulk_delete_is_a_persons_or_the_systems_by_the_actor_its_summary_names()

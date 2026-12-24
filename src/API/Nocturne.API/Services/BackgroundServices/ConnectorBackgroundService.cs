@@ -6,6 +6,7 @@ using Nocturne.Connectors.Core.Constants;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Services.ResponseCapture;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Connectors;
@@ -30,7 +31,7 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// the source has new data then. A sync that throws or times out fails the run, and the ledger
 /// retries it after its backoff, capped at <see cref="ConnectorMaxBackoff"/>. A sync that returns a
 /// failure comes due at the later of the interval and the same backoff, counted over the failures in
-/// a row, and a configuration write starts the count again.
+/// a row, unless current glucose arrived with it, and a configuration write starts the count again.
 /// </para>
 /// <para>
 /// Every tenant gets a row, and most tenants never configure most connectors. A tenant with no stored
@@ -38,6 +39,10 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// (<see cref="RequestConfigurationRead"/>) makes the row due a minute later. A tenant whose stored
 /// configuration is not usable is parked for <see cref="UnconfiguredRecheckInterval"/>, since it can
 /// become usable without a write.
+/// </para>
+/// <para>
+/// A connector on a <see cref="ConnectorSignInHold"/> keeps its interval and reads the hold on each run,
+/// but does not sync, so the end of the hold needs no request.
 /// </para>
 /// <para>
 /// A tenant's row is first due at its <see cref="JobPhase"/> within <see cref="Spread"/>, and every
@@ -273,7 +278,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     protected virtual TimeSpan MinimumAlignedSyncSpacing => TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// Called after each successful sync to say when the tenant should next be synced, ahead of
+    /// Called after each sync that brought current data to say when the tenant should next be synced, ahead of
     /// <c>SyncIntervalMinutes</c>, or <c>null</c> to leave the interval in charge. For a connector
     /// that declares a sensor cadence this is just after its next reading should reach the cloud (see
     /// <see cref="SensorSyncAlignment"/>, whose own jitter spreads it), worked out from the newest
@@ -301,6 +306,33 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             return null;
 
         return SensorSyncAlignment.NextSyncAt(reading.AsUtc(), cadence, now, Random.Shared.NextDouble());
+    }
+
+    /// <summary>
+    /// Whether the source's newest stored reading is no older than <see cref="ConnectorMaxBackoff"/>. A
+    /// count of saved readings does not say so, since every run saves the last few again. A failed read
+    /// is logged and answers false, which leaves the backoff in charge.
+    /// </summary>
+    private async Task<bool> GlucoseIsCurrentAsync(
+        IServiceProvider scopeProvider, string tenantSlug, CancellationToken cancellationToken)
+    {
+        if (scopeProvider.GetService<IGlucosePublisher>() is not { } publisher)
+            return false;
+
+        try
+        {
+            var now = UtcNow;
+            return await NewestReadingAsync(publisher, now, cancellationToken) is { } newest
+                   && now - newest.AsUtc() <= ConnectorMaxBackoff;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogWarning(
+                ex,
+                "Could not read the newest {ConnectorName} reading of tenant {TenantSlug}; backing off",
+                ConnectorName, tenantSlug);
+            return false;
+        }
     }
 
     private static Task<DateTime?> NewestReadingAsync(
@@ -366,26 +398,102 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         if (isAlive(existing))
             return false;
 
-        clients.TryRemove(tenantId, out _);
-
         Logger.LogWarning(
             "{ConnectorName} real-time listener for tenant {TenantSlug} is no longer connected; polling only until it is re-established",
             ConnectorName, tenantSlug);
+        await RemoveListenerAsync(clients, tenantId, existing, disposeAsync);
+        return true;
+    }
 
+    /// <summary>What each tenant's tracked listener connected with.</summary>
+    private readonly ConcurrentDictionary<Guid, ListenerTarget> _listenerTargets = new();
+
+    /// <summary>Tracks a connected listener, unless the tenant has one.</summary>
+    private protected bool TrackListener<TClient>(
+        ConcurrentDictionary<Guid, TClient> clients, Guid tenantId, TClient client, ListenerTarget target)
+    {
+        if (!clients.TryAdd(tenantId, client))
+            return false;
+
+        _listenerTargets[tenantId] = target;
+        return true;
+    }
+
+    /// <summary>
+    /// Whether the tenant's tracked listener is connected with <paramref name="wanted"/>, what its stored
+    /// settings say now, or null when they want no listener. One connected with anything else is stopped.
+    /// Each instance reads the settings on each supervision pass, so a save reaches the listeners of every
+    /// instance and not only of the one that took it.
+    /// </summary>
+    private protected async Task<bool> ListenerIsCurrentAsync<TClient>(
+        ConcurrentDictionary<Guid, TClient> clients,
+        Guid tenantId,
+        string tenantSlug,
+        ListenerTarget? wanted,
+        Func<TClient, Task> disposeAsync)
+    {
+        if (!clients.TryGetValue(tenantId, out var existing))
+            return false;
+
+        if (wanted is not null && _listenerTargets.GetValueOrDefault(tenantId) == wanted)
+            return true;
+
+        Logger.LogInformation(
+            "Stopping the {ConnectorName} real-time listener for tenant {TenantSlug}, as its settings changed or the source refused them",
+            ConnectorName, tenantSlug);
+        await RemoveListenerAsync(clients, tenantId, existing, disposeAsync);
+        return false;
+    }
+
+    /// <summary>Stops the listeners of the tenants that are not in <paramref name="active"/>.</summary>
+    protected async Task StopInactiveListenersAsync<TClient>(
+        ConcurrentDictionary<Guid, TClient> clients,
+        IReadOnlyList<ActiveTenant> active,
+        Func<TClient, Task> disposeAsync)
+    {
+        var activeIds = active.Select(tenant => tenant.Id).ToHashSet();
+        foreach (var (tenantId, client) in clients)
+        {
+            if (activeIds.Contains(tenantId))
+                continue;
+
+            Logger.LogInformation(
+                "Stopping the {ConnectorName} real-time listener for tenant {TenantId}, which is not active",
+                ConnectorName, tenantId);
+            await RemoveListenerAsync(clients, tenantId, client, disposeAsync);
+        }
+    }
+
+    private async Task RemoveListenerAsync<TClient>(
+        ConcurrentDictionary<Guid, TClient> clients,
+        Guid tenantId,
+        TClient client,
+        Func<TClient, Task> disposeAsync)
+    {
+        if (!clients.TryRemove(new KeyValuePair<Guid, TClient>(tenantId, client)))
+            return;
+
+        _listenerTargets.TryRemove(tenantId, out _);
         try
         {
-            await disposeAsync(existing);
+            await disposeAsync(client);
         }
         catch (Exception ex)
         {
             Logger.LogWarning(
                 ex,
-                "Error disposing dead {ConnectorName} real-time listener for tenant {TenantSlug}",
-                ConnectorName, tenantSlug);
+                "Error disposing a {ConnectorName} real-time listener for tenant {TenantId}",
+                ConnectorName, tenantId);
         }
-
-        return true;
     }
+
+    /// <summary>
+    /// Whether the source refused the credentials in <paramref name="config"/>, so its settings want no
+    /// listener (<see cref="ConnectorSignInHold"/>). One that lost its connection would go on sending them.
+    /// </summary>
+    protected static async Task<bool> IsHeldAsync(
+        IServiceProvider scopeProvider, TConfig config, CancellationToken ct) =>
+        await scopeProvider.GetRequiredService<ConnectorSignInHold>().FindAsync(config, ct) is { InForce: true };
 
     /// <summary>
     /// The tenant's configured instance URL as an absolute origin, or null when the stored value
@@ -550,7 +658,22 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             return JobOutcome.Resume(null, intervalDue);
         }
 
+        var holds = run.Services.GetRequiredService<ConnectorSignInHold>();
+        var hold = await holds.FindAsync(config, stoppingToken);
+        if (hold is { InForce: true })
+        {
+            Logger.LogDebug(
+                "{ConnectorName} sync for tenant {TenantSlug} skipped: the source refused the sign-in ({Reason})",
+                ConnectorName, tenantSlug, hold.Reason);
+            await ShowHoldAsync(run.Services, hold.Reason, stoppingToken);
+            return JobOutcome.Resume(null, intervalDue);
+        }
+
         Logger.LogDebug("Syncing {ConnectorName} for tenant {TenantSlug}", ConnectorName, tenantSlug);
+
+        // The last failure can be of credentials that are gone, and a run that never signs in leaves it.
+        var tokenCache = run.Services.GetRequiredService<IConnectorTokenCache>();
+        tokenCache.SetSignInFailure(ConnectorName, tenantId, null);
 
         await UpdateHealthStateAsync(
             run.Services,
@@ -577,13 +700,19 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
                     : "failure",
                 Stopwatch.GetElapsedTime(started));
 
+            var refusal = tokenCache.GetSignInFailure(ConnectorName, tenantId);
+            if (!await holds.StartIfRefusedAsync(config, refusal, hold))
+                refusal = null;
+
             if (!shuttingDown)
             {
                 await UpdateHealthStateAsync(
                     run.Services,
                     isHealthy: false,
                     lastErrorMessage: timedOut ? TimeoutMessage : $"{ex.GetType().Name}: {ex.Message}",
-                    lastErrorReason: timedOut ? ConnectorSyncReason.TimedOut : ConnectorSyncReason.Failed,
+                    lastErrorReason: refusal ?? (timedOut
+                        ? ConnectorSyncReason.TimedOut
+                        : ConnectorFaults.ReasonOf(ex) ?? ConnectorSyncReason.Failed),
                     lastErrorAt: UtcNow,
                     cancellationToken: shutdownToken);
             }
@@ -594,8 +723,12 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         // A run that never got a token has nothing to fetch, which several connectors report as a
         // successful sync that found no data. Reading the failure here rather than in each connector
         // is what makes a connector that cannot sign in visible for all of them.
-        var signInFailure = run.Services.GetRequiredService<IConnectorTokenCache>()
-            .GetSignInFailure(ConnectorName, tenantId);
+        var signInFailure = tokenCache.GetSignInFailure(ConnectorName, tenantId);
+
+        if (!result.Success || signInFailure != null)
+            await holds.StartIfRefusedAsync(config, signInFailure ?? result.Reason, hold);
+        else if (hold is not null)
+            await holds.EndAsync(config, stoppingToken);
 
         _metrics?.RecordSyncDuration(
             ConnectorName,
@@ -644,7 +777,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         // ConnectorConfigurationRecord.LastErrorMessageMaxLength. A failed sign-in outranks
         // whatever the run made of it, because it names the step that stopped the run.
         var errorMessage = signInFailure is { } failure
-            ? $"Sign-in failed: {failure}"
+            ? SignInFailedMessage(failure)
             : (result.Errors.Count > 0
                 ? string.Join("; ", result.Errors.Distinct(StringComparer.Ordinal))
                 : !string.IsNullOrWhiteSpace(result.Message)
@@ -663,6 +796,19 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             lastErrorAt: UtcNow,
             cancellationToken: stoppingToken);
 
+        // A longer wait would only delay the readings and the alerts on them. A source that limits the
+        // rate asked for the wait.
+        if (signInFailure == null
+            && result.Reason != ConnectorSyncReason.RateLimited
+            && result.ItemsSynced.GetValueOrDefault(SyncDataType.Glucose) > 0
+            && await GlucoseIsCurrentAsync(run.Services, tenantSlug, stoppingToken))
+        {
+            _failedResultsByTenant.TryRemove(tenantId, out _);
+            return JobOutcome.Resume(
+                null,
+                TimeBounds.Earlier(intervalDue, await AlignedSyncAtAsync(run.Services, tenantSlug, config, stoppingToken)));
+        }
+
         var failedInARow = _failedResultsByTenant.AddOrUpdate(tenantId, 1, (_, n) => n + 1);
         return JobOutcome.Resume(
             null,
@@ -670,9 +816,31 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     }
 
     /// <summary>
+    /// Records the hold as the connector's error when its health does not name it yet: a manual sync that
+    /// was refused starts a hold and records no health.
+    /// </summary>
+    private async Task ShowHoldAsync(IServiceProvider scopeProvider, ConnectorSyncReason reason, CancellationToken ct)
+    {
+        var health = await scopeProvider.GetRequiredService<IConnectorConfigurationService>()
+            .GetHealthStateAsync(ConnectorName, ct);
+        if (health is { IsHealthy: false } && health.LastErrorReason == reason)
+            return;
+
+        await UpdateHealthStateAsync(
+            scopeProvider,
+            isHealthy: false,
+            lastErrorMessage: SignInFailedMessage(reason),
+            lastErrorReason: reason,
+            lastErrorAt: UtcNow,
+            cancellationToken: ct);
+    }
+
+    private static string SignInFailedMessage(ConnectorSyncReason reason) => $"Sign-in failed: {reason}";
+
+    /// <summary>
     /// When the connector says its source next has new data, no sooner than
     /// <see cref="MinimumAlignedSyncSpacing"/> from now, or null. A failure here is logged and costs
-    /// only the alignment: the sync already succeeded, and the plain interval still stands.
+    /// only the alignment: the run already saved what it read, and the plain interval still stands.
     /// </summary>
     private async Task<DateTimeOffset?> AlignedSyncAtAsync(
         IServiceProvider scopeProvider,

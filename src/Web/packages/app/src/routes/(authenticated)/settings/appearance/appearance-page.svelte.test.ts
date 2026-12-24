@@ -54,6 +54,12 @@ vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
 }));
 
 import AppearancePage from "./+page.svelte";
+import {
+  energyUnit,
+  getEnergyUnit,
+  PREFERENCES_WRITE_THROUGH_DELAY_MS,
+  registerPreferencesWriteThrough,
+} from "#lib/stores/appearance-store.svelte.js";
 
 describe("settings/appearance page", () => {
   beforeEach(() => {
@@ -77,7 +83,7 @@ describe("settings/appearance page", () => {
   const notice = "Only members who can manage this site's settings can change glucose processing.";
 
   it("lets a member holding tenant.settings change glucose processing", async () => {
-    render(AppearancePage, {});
+    await render(AppearancePage, {});
 
     expect(displayPreference()?.disabled).toBe(false);
     await expect.element(page.getByRole("button", { name: "Configure" })).toBeEnabled();
@@ -87,14 +93,14 @@ describe("settings/appearance page", () => {
   it("keeps Configure closed until the stored source rules are read", async () => {
     sourceDefaults.unread = true;
 
-    render(AppearancePage);
+    await render(AppearancePage);
 
     await expect.element(page.getByRole("button", { name: "Configure" })).toBeDisabled();
   });
 
   it("shows a member without tenant.settings the setting, disabled, with the reason", async () => {
     appState.data = { effectivePermissions: ["glucose.read"], refusedAsDemoSubject: false };
-    render(AppearancePage, {});
+    await render(AppearancePage, {});
 
     expect(displayPreference()?.disabled).toBe(true);
     await expect.element(page.getByRole("button", { name: "Configure" })).toBeDisabled();
@@ -103,7 +109,7 @@ describe("settings/appearance page", () => {
 
   it("disables glucose processing for the demo visitor, who holds tenant.settings", async () => {
     appState.data = { effectivePermissions: ["tenant.settings"], refusedAsDemoSubject: true };
-    render(AppearancePage, {});
+    await render(AppearancePage, {});
 
     expect(displayPreference()?.disabled).toBe(true);
     await expect.element(page.getByRole("button", { name: "Configure" })).toBeDisabled();
@@ -118,7 +124,7 @@ describe("settings/appearance page", () => {
         code: "missing_scope",
       },
     });
-    render(AppearancePage, {});
+    await render(AppearancePage, {});
 
     await page.elementLocator(displayPreference()!).click();
     await page.getByRole("option", { name: "Smoothed", exact: true }).click();
@@ -139,7 +145,7 @@ describe("settings/appearance page", () => {
   });
 
   it("sends only the focus hours when the default chart range changes", async () => {
-    render(AppearancePage, {});
+    await render(AppearancePage, {});
 
     await page.getByText("6 hours", { exact: true }).click();
     await page.getByRole("option", { name: "12 hours" }).click();
@@ -149,12 +155,47 @@ describe("settings/appearance page", () => {
   });
 
   it("sends only the enabled flag when tracker pills are switched off", async () => {
-    render(AppearancePage, {});
+    await render(AppearancePage, {});
 
     const label = page.getByText("Show tracker pills", { exact: true }).element();
     label.closest(".justify-between")?.querySelector<HTMLButtonElement>("[role=switch]")?.click();
 
     await expect.poll(() => patchFeatureSettings.mock.calls.length).toBe(1);
     expect(patchFeatureSettings).toHaveBeenCalledWith({ trackerPills: { enabled: false } });
+  });
+
+  it("offers the unit of the region, shows it as chosen until a unit is picked, and saves going back to it", async () => {
+    energyUnit.forget();
+    const saved = vi.fn((prefs: { energyUnit?: string }) =>
+      Promise.resolve({ preferences: { effectiveEnergyUnit: prefs.energyUnit || "kJ" } })
+    );
+    registerPreferencesWriteThrough(saved);
+    const trigger = page.getByLabelText("Food energy units");
+    const lastSaved = () =>
+      expect.poll(() => saved.mock.lastCall?.[0].energyUnit, {
+        timeout: PREFERENCES_WRITE_THROUGH_DELAY_MS * 5,
+      });
+
+    try {
+      await render(AppearancePage, {});
+      await expect.element(trigger).toHaveTextContent("Automatic (from region)");
+
+      await trigger.click();
+      await expect
+        .element(page.getByRole("option", { name: "Automatic (from region)" }))
+        .toHaveAttribute("aria-selected", "true");
+      await page.getByRole("option", { name: "Calories (kcal)" }).click();
+      await expect.element(trigger).toHaveTextContent("Calories (kcal)");
+      await lastSaved().toBe("kcal");
+
+      await trigger.click();
+      await page.getByRole("option", { name: "Automatic (from region)" }).click();
+      await expect.element(trigger).toHaveTextContent("Automatic (from region)");
+      await lastSaved().toBe("");
+      await expect.poll(() => getEnergyUnit()).toBe("kJ");
+    } finally {
+      registerPreferencesWriteThrough(null);
+      energyUnit.forget();
+    }
   });
 });

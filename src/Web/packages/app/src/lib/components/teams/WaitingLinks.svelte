@@ -137,9 +137,8 @@
                     · Only the last 24 hours
                   {/if}
                   {#if row.link.suggestion?.accessEndsAt}
-                    · Access ends by {formatMediumDate(
-                      accessEndDate(row.link.suggestion.accessEndsAt)
-                    )}
+                    · Access ends by
+                    {formatMediumDate(accessEndDate(row.link.suggestion.accessEndsAt))}
                   {/if}
                 </p>
               {/if}
@@ -164,9 +163,11 @@
               size="touch-sm"
               class="shrink-0 self-start @md:self-center"
               data-revoke
-              aria-label={row.link.label
-                ? `Revoke the link ${row.link.label}`
-                : "Revoke the link with no label"}
+              aria-label={
+                row.link.label
+                  ? `Revoke the link ${row.link.label}`
+                  : "Revoke the link with no label"
+              }
               disabled={revokingId !== null}
               onclick={() => (sharedStill(row) ? (confirming = row) : revoke(row))}
             >

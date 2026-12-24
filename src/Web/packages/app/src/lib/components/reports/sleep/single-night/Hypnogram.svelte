@@ -1,11 +1,13 @@
 <script lang="ts">
-  import { Chart, Svg, Axis, Circle, Path, Rect, Tooltip } from "layerchart";
+  import { page } from "$app/state";
+  import { noBasalScheduleLabel } from "#lib/components/dashboard/glucose-chart/chart-labels.svelte.js";
+  import { Chart, Svg, Axis, Circle, Path, Pattern, Rect, Tooltip } from "layerchart";
   import { scaleTime, scaleLinear } from "d3-scale";
   import { timeScale } from "#lib/components/charts/scale-guards.js";
   import { getActogramData } from "#lib/api/actogram.remote.js";
   import { getBasalSeries } from "#lib/api/generated/chartDatas.generated.remote.js";
   import { bgLabel, formatLocale, toDate, bgText } from "#lib/utils/formatting.js";
-  import { resolveChartColor } from "@nocturne/charts/core";
+  import { basalLayers, resolveChartColor } from "@nocturne/charts/core";
   import { glucoseAxisMax, paddedAxisMax } from "@nocturne/charts/core";
   import {
     laneForStage,
@@ -59,13 +61,20 @@
   const glucoseYMax = $derived(glucoseAxisMax(actogramQuery.current?.glucoseMax));
   const hasGlucose = $derived(glucosePoints.length > 0 && glucoseYMax !== null);
 
+  // The last point holds to here.
+  const basalUntil = $derived(new Date(Math.min(windowEnd.getTime(), Date.now())));
   const basalPoints = $derived.by(() => {
     if (basalQuery.error) return [];
     return (basalQuery.current?.points ?? [])
-      .filter((p) => p.timestamp != null)
+      .filter((p) => p.timestamp != null && p.timestamp < basalUntil.getTime())
       .toSorted((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0));
   });
-  const maxBasalRate = $derived(basalQuery.error ? undefined : basalQuery.current?.maxBasalRate);
+  // A gap beside no rate above 0 still needs a lane to be drawn on.
+  const maxBasalRate = $derived.by(() => {
+    if (basalQuery.error) return undefined;
+    const max = basalQuery.current?.maxBasalRate;
+    return max === 0 && basalPoints.some((p) => p.rate == null) ? 1 : max;
+  });
   const basalAxisMax = $derived(maxBasalRate === undefined ? null : paddedAxisMax(0, maxBasalRate));
   const hasBasal = $derived(basalPoints.length > 0 && basalAxisMax !== null);
 
@@ -135,6 +144,7 @@
       case BasalDeliveryOrigin.Algorithm:
         return 0.8;
       case BasalDeliveryOrigin.Manual:
+      case BasalDeliveryOrigin.ExtendedBolus:
         return 0.9;
       case BasalDeliveryOrigin.Suspended:
         return 0.5;
@@ -146,8 +156,8 @@
   }
 
   /**
-   * Step-after path over scheduledRate, held until the next point (last held to windowEnd). A point
-   * with no scheduled rate has no schedule covering it, so it breaks the path.
+   * Step-after path over scheduledRate, held until the next point (last held to basalUntil). A
+   * point with no scheduled rate has no schedule covering it, so it breaks the path.
    */
   function buildScheduledPath(xScale: (d: Date) => number, max: number): string {
     let d = "";
@@ -162,7 +172,7 @@
       const x2 =
         i < basalPoints.length - 1
           ? xScale(new Date(basalPoints[i + 1].timestamp ?? 0))
-          : xScale(windowEnd);
+          : xScale(basalUntil);
       const y = basalLaneY(p.scheduledRate, max);
       d += `${inRun ? "L" : "M"} ${x1} ${y} L ${x2} ${y} `;
       inRun = true;
@@ -203,7 +213,10 @@
     glucose: { sgv: number; color: string } | null;
     stageLane: SleepLane | null;
     basalRate: number | null;
+    /** The time has a basal lane but no known rate. */
+    basalUnknown: boolean;
     scheduledBasalRate: number | null;
+    extendedBolusRate: number | null;
   }
 
   function nearestGlucose(at: number): TooltipData["glucose"] {
@@ -225,16 +238,25 @@
     return span ? span.lane : null;
   }
 
-  function basalAt(at: number): { rate: number | null; scheduled: number | null } {
-    if (!hasBasal) return { rate: null, scheduled: null };
+  function basalAt(at: number): {
+    rate: number | null;
+    unknown: boolean;
+    scheduled: number | null;
+    extendedBolus: number | null;
+  } {
+    if (!hasBasal) return { rate: null, unknown: false, scheduled: null, extendedBolus: null };
     let rate: number | null = null;
+    let unknown = false;
     let scheduled: number | null = null;
+    let extendedBolus: number | null = null;
     for (const p of basalPoints) {
       if ((p.timestamp ?? 0) > at) break;
-      rate = p.rate ?? 0;
+      rate = p.rate ?? null;
+      unknown = rate === null;
       scheduled = p.scheduledRate ?? null;
+      extendedBolus = p.extendedBolusRate ?? null;
     }
-    return { rate, scheduled };
+    return { rate, unknown, scheduled, extendedBolus };
   }
 
   function tooltipDataAt(time: Date): TooltipData {
@@ -245,7 +267,9 @@
       glucose: nearestGlucose(at),
       stageLane: stageAt(at),
       basalRate: basal.rate,
+      basalUnknown: basal.unknown,
       scheduledBasalRate: basal.scheduled,
+      extendedBolusRate: basal.extendedBolus,
     };
   }
 </script>
@@ -374,20 +398,39 @@
               {@const segEnd =
                 i < basalPoints.length - 1
                   ? new Date(basalPoints[i + 1].timestamp ?? 0)
-                  : windowEnd}
-              {@const h = basalFloor - basalLaneY(point.rate ?? 0, basalAxisMax)}
-              {#if h > 0}
+                  : basalUntil}
+              {#if point.rate == null}
+                {@const x1 = context.xScale(segStart)}
+                <Pattern
+                  size={8}
+                  lines={{ rotate: 45, color: "var(--insulin-basal-unknown)", opacity: 0.6 }}
+                >
+                  {#snippet children({ pattern }: { pattern: string })}
+                    <rect
+                      data-testid="basal-gap"
+                      x={x1}
+                      y={basalTop}
+                      width={Math.max(context.xScale(segEnd) - x1, 1)}
+                      height={BASAL_LANE_HEIGHT}
+                      fill={pattern}
+                    />
+                  {/snippet}
+                </Pattern>
+              {/if}
+              {@const fillColor = resolveChartColor(point.fillColor ?? "insulin-basal")}
+              {#each basalLayers({ ...point, fillColor }) as layer (layer.from)}
                 {@const x1 = context.xScale(segStart)}
                 {@const x2 = context.xScale(segEnd)}
+                {@const top = basalLaneY(layer.to, basalAxisMax)}
                 <Rect
                   x={x1}
-                  y={basalLaneY(point.rate ?? 0, basalAxisMax)}
+                  y={top}
                   width={Math.max(x2 - x1, 1)}
-                  height={h}
-                  fill={resolveChartColor(point.fillColor ?? "insulin-basal")}
+                  height={basalLaneY(layer.from, basalAxisMax) - top}
+                  fill={layer.fillColor}
                   opacity={basalOpacity(point.origin)}
                 />
-              {/if}
+              {/each}
             {/each}
 
             <!-- Scheduled rate, dashed step line -->
@@ -452,12 +495,30 @@
                     <span class="ml-auto pl-3 font-medium">{sleepLaneLabel(d.stageLane)}</span>
                   </div>
                 {/if}
-                {#if d.basalRate != null}
+                {#if d.extendedBolusRate != null}
+                  <div class="flex items-center gap-1.5">
+                    <div class="size-2 rounded-full bg-insulin-extended-bolus"></div>
+                    <span class="text-muted-foreground">Extended bolus</span>
+                    <span class="ml-auto pl-3 font-medium tabular-nums">
+                      {d.extendedBolusRate.toFixed(2)} U/h
+                    </span>
+                  </div>
+                {/if}
+                {#if d.basalRate != null && d.extendedBolusRate == null}
                   <div class="flex items-center gap-1.5">
                     <div class="size-2 rounded-full bg-insulin-basal"></div>
                     <span class="text-muted-foreground">Basal</span>
                     <span class="ml-auto pl-3 font-medium tabular-nums">
                       {d.basalRate.toFixed(2)} U/h
+                    </span>
+                  </div>
+                {/if}
+                {#if d.basalUnknown}
+                  <div class="flex items-center gap-1.5">
+                    <div class="size-2 rounded-full bg-insulin-basal-unknown"></div>
+                    <span class="text-muted-foreground">Basal</span>
+                    <span class="ml-auto pl-3 font-medium">
+                      {noBasalScheduleLabel(!!page.data.isShareHost)}
                     </span>
                   </div>
                 {/if}

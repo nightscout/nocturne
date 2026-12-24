@@ -2,8 +2,9 @@ import { redirect, type Cookies } from "@sveltejs/kit";
 import type { PageServerLoad } from "./$types";
 import { getOriginalProto } from "#lib/server/request-host.js";
 import { resolveSingleTenantLanding } from "#lib/utils/tenant-host.js";
+import { withinLimit } from "#lib/server/document-limit.js";
 import { classifyRequestHost } from "#lib/server/tenantless-host.js";
-import { transformChartData, type TransformedChartData } from "@nocturne/charts/core";
+import { readChart, type ChartRead } from "#lib/utils/chart-read.js";
 import { hasPlotSize, renderPlotSnapshot } from "#lib/server/plot-snapshot.js";
 import {
   displayPreferenceLayers,
@@ -12,7 +13,11 @@ import {
 import { showsPredictions } from "#lib/types/dashboard-widgets.js";
 import { getSummary } from "#lib/api/generated/summaries.generated.remote.js";
 import { firstReadingOf } from "#lib/stores/first-reading.js";
-import { colorTheme, dashboardTopWidgets } from "#lib/stores/appearance-store.svelte.js";
+import {
+  GLUCOSE_CHART_FETCH_HOURS,
+  colorTheme,
+  dashboardTopWidgets,
+} from "#lib/stores/appearance-store.svelte.js";
 import {
   dashboardStatisticsOf,
   showsStatistics,
@@ -20,12 +25,8 @@ import {
 } from "#lib/components/dashboard/dashboard-statistics.js";
 import { ApiException, type V4SummaryResponse } from "#lib/api/index.js";
 
-// Hours of data to fetch (matches GLUCOSE_CHART_FETCH_HOURS)
-const TOTAL_HOURS = 48;
 // The live chart's window when the tenant sets none (focusHours in +page.svelte).
 const DEFAULT_LOOKBACK_HOURS = 12;
-// How long one read may hold the document back.
-const DOCUMENT_LIMIT_MS = 1500;
 
 export const load: PageServerLoad = async ({ locals, request, parent, cookies, isDataRequest }) => {
   const { apiClient } = locals;
@@ -69,15 +70,15 @@ export const load: PageServerLoad = async ({ locals, request, parent, cookies, i
     return { initialChartData: null };
   }
 
-  const loaded = chart ?? (maybeTenantless ? loadChartData(apiClient) : null);
-  if (!loaded) return { initialChartData: null };
+  const loadedChart = chart ?? (maybeTenantless ? loadChartData(apiClient) : null);
+  if (!loadedChart) return { initialChartData: null };
   // The reading, the pills beside it and the settings the layout follows hold a document back, for a
   // limited time. What else has not been read by then is sent after the page, which shows a
   // placeholder for it. A share and a client navigation wait for all of it.
   const [firstSummary, settings] = await Promise.all([summary, chartSettings]);
   const ready = <T>(promise: Promise<T>) => (summary ? ifSettled(promise) : promise);
   const [chartData, readyStatistics] = await Promise.all([
-    ready(loaded.chartData),
+    ready(loadedChart),
     statistics && ready(statistics),
   ]);
 
@@ -105,7 +106,7 @@ export const load: PageServerLoad = async ({ locals, request, parent, cookies, i
 
   return {
     initialChartData: chartData === PENDING ? null : chartData,
-    streamedChartData: chartData === PENDING ? loaded.chartData : null,
+    streamedChartData: chartData === PENDING ? loadedChart : null,
     initialUiSettings: settings?.uiSettings ?? null,
     initialPredictionsAvailable: settings?.predictionsAvailable ?? null,
     plotSnapshot,
@@ -113,7 +114,6 @@ export const load: PageServerLoad = async ({ locals, request, parent, cookies, i
     firstSummary,
     statistics: readyStatistics === PENDING ? statistics : readyStatistics,
     servedAt: summary ? Date.now() : null,
-    initialWindowStart: loaded.windowStart,
   };
 };
 
@@ -151,17 +151,6 @@ async function loadChartSettings(apiClient: App.Locals["apiClient"]) {
     ),
   ]);
   return { uiSettings, predictionsAvailable };
-}
-
-/** The promise's value, or null when it takes longer than {@link DOCUMENT_LIMIT_MS}. */
-function withinLimit<T>(promise: Promise<T>): Promise<T | null> {
-  let limit: ReturnType<typeof setTimeout> | undefined;
-  return Promise.race([
-    promise,
-    new Promise<null>((resolve) => {
-      limit = setTimeout(resolve, DOCUMENT_LIMIT_MS, null);
-    }),
-  ]).finally(() => clearTimeout(limit));
 }
 
 /**
@@ -204,22 +193,19 @@ async function readStatistics(
  * six, so splitting off the recent hours only repeats its fixed cost. Settles to null on failure,
  * so a promise left unawaited by a redirect never rejects unhandled.
  */
-function loadChartData(apiClient: App.Locals["apiClient"]) {
+async function loadChartData(apiClient: App.Locals["apiClient"]): Promise<ChartRead | null> {
   const intervalMs = 5 * 60 * 1000;
   const endTime = Math.ceil(Date.now() / intervalMs) * intervalMs;
-  const windowStart = endTime - TOTAL_HOURS * 60 * 60 * 1000;
+  const startTime = endTime - GLUCOSE_CHART_FETCH_HOURS * 60 * 60 * 1000;
 
-  const chartData = (async (): Promise<TransformedChartData | null> => {
-    try {
-      const data = await apiClient.chartData.getDashboardChartData(windowStart, endTime, 5, false);
-      return transformChartData(data);
-    } catch (err) {
-      console.error("Error loading chart data:", err);
-      return null;
-    }
-  })();
-
-  return { chartData, windowStart };
+  try {
+    return await readChart(() =>
+      apiClient.chartData.getDashboardChartData(startTime, endTime, 5, false)
+    );
+  } catch (err) {
+    console.error("Error loading chart data:", err);
+    return null;
+  }
 }
 
 /**

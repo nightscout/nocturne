@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Microsoft.Extensions.Primitives;
 using Nocturne.Core.Models.Queries;
 
 namespace Nocturne.API.Helpers;
@@ -46,6 +48,89 @@ public static class LegacyFindQueryString
         query.Count is 2 or 3 && query.All(pair => pair.Value.Count == 1)
         && query.Keys.Count(key => key.StartsWith("find[", StringComparison.Ordinal)) == 2
         && (query.Count == 2 || query.ContainsKey("token") || query.ContainsKey("secret") || query.ContainsKey("access_token"));
+
+    /// <summary>
+    /// <paramref name="find"/> with <paramref name="type"/> as its <c>find[type]</c>. Nightscout's
+    /// <c>prepReqModel</c> replaces <c>find.type</c> wholesale with the path model, operators included. A JSON
+    /// find, which Nightscout does not read, keeps its own condition on <c>type</c> as well.
+    /// </summary>
+    public static string WithType(string? find, string type)
+    {
+        if (find?.Trim() is not { } json || !json.StartsWith('{') || !json.EndsWith('}'))
+            return $"{WithoutType(find)}&find[type]={Uri.EscapeDataString(type)}";
+
+        var members = json[1..^1].TrimEnd();
+        return $"{{{members}{(members.Length > 0 ? "," : "")}\"type\":{JsonSerializer.Serialize(type)}}}";
+    }
+
+    /// <summary>The query string without its <c>find[type]...</c> parameters.</summary>
+    public static string WithoutType(string? queryString) =>
+        string.Join(
+            '&',
+            (queryString ?? "")
+                .Split('&', StringSplitOptions.RemoveEmptyEntries)
+                .Where(pair =>
+                    !Uri.UnescapeDataString(pair.Split('=', 2)[0])
+                        .StartsWith("find[type]", StringComparison.Ordinal)
+                )
+        );
+
+    /// <summary>
+    /// The parameters as the <c>qs</c> library nests them in Nightscout's <c>req.query</c>:
+    /// <c>find[sgv][$gte]=1</c> is <c>{ find: { sgv: { $gte: "1" } } }</c>.
+    /// </summary>
+    public static Dictionary<string, object> ToObject(IEnumerable<KeyValuePair<string, StringValues>> parameters)
+    {
+        var root = new Dictionary<string, object>();
+        foreach (var (key, values) in parameters)
+        {
+            if (!TrySplitKey(key, out var path))
+                continue;
+
+            var isArray = path.Count > 1 && path[^1].Length == 0;
+            if (isArray)
+                path.RemoveAt(path.Count - 1);
+
+            var node = root;
+            foreach (var segment in path[..^1])
+            {
+                if (!node.TryGetValue(segment, out var child) || child is not Dictionary<string, object> next)
+                    node[segment] = next = new Dictionary<string, object>();
+                node = next;
+            }
+            node[path[^1]] = isArray || values.Count > 1 ? values.ToArray() : values.ToString();
+        }
+
+        return root.ToDictionary(e => e.Key, e => IndexedKeysToArrays(e.Value));
+    }
+
+    /// <summary>The name and bracketed segments of a parameter's key; false for one whose brackets do not close.</summary>
+    private static bool TrySplitKey(string key, out List<string> path)
+    {
+        var bracket = key.IndexOf('[');
+        path = [bracket < 0 ? key : key[..bracket]];
+        if (bracket < 0)
+            return true;
+        if (bracket == 0 || FindQuery.SplitFindKey("find" + key[bracket..]) is not { } segments)
+            return false;
+
+        path.AddRange(segments);
+        return true;
+    }
+
+    private const int MaxQsArrayIndex = 20;
+
+    private static object IndexedKeysToArrays(object node)
+    {
+        if (node is not Dictionary<string, object> map)
+            return node;
+
+        var converted = map.ToDictionary(e => e.Key, e => IndexedKeysToArrays(e.Value));
+        return converted.Count > 0
+            && converted.Keys.All(k => k.Length > 0 && k.All(char.IsAsciiDigit) && int.TryParse(k, out var i) && i <= MaxQsArrayIndex)
+            ? converted.OrderBy(e => int.Parse(e.Key)).Select(e => e.Value).ToArray()
+            : converted;
+    }
 
     private static bool CarriesFindKeys(string queryString) =>
         queryString.Contains("find[") || queryString.Contains("find%5B", StringComparison.OrdinalIgnoreCase);

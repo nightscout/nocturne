@@ -135,6 +135,7 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
             Scope.TreatmentsRead, ChartColor.Carbs) { FlagFact = ReportFlagFact.Period },
         .. ComparisonFigures.Select(ComparisonField),
         BasalEstimatedField,
+        BasalScheduleMissingField,
     ];
 
     /// <summary>
@@ -150,6 +151,24 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
     {
         OnRequest = true,
     };
+
+    /// <summary>
+    /// How long the insulin figures of a row leave out (<see cref="DeliveredBasal.ScheduleMissingHours"/>), beside
+    /// <see cref="BasalEstimatedField"/>.
+    /// </summary>
+    internal static readonly ReportField BasalScheduleMissingField = new(
+        "basalScheduleMissingHours", "Time without a basal schedule", ReportFieldKind.Number, "h",
+        "Hours whose basal could only come from the basal schedule, where no schedule is set. The insulin figures leave "
+        + "them out. 0 for a token that does not read therapy settings.",
+        Scope.TreatmentsRead,
+        Setting: ReportSetting.Profile)
+    {
+        OnRequest = true,
+    };
+
+    /// <summary>What a text that gives an insulin figure adds when the figure leaves time out; empty when it leaves none.</summary>
+    internal static string ScheduleMissingNote(object? hours, string? of = null) =>
+        hours is double missing and > 0 ? $" Basal schedule missing for {ReportFacts.Number(missing)} h{of}." : "";
 
     /// <summary>
     /// The figures of the comparison report served as fields here, each under its row key there, with that report's
@@ -204,10 +223,11 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
         [.. ComparisonFigures.Where(f => f.Insulin).Select(f => f.Key)];
 
     /// <summary>
-    /// The insulin fields a panel shows only by name: <see cref="ComparisonInsulinFields"/> and <see cref="BasalEstimatedField"/>.
+    /// The insulin fields a panel shows only by name: <see cref="ComparisonInsulinFields"/>, <see cref="BasalEstimatedField"/>
+    /// and <see cref="BasalScheduleMissingField"/>.
     /// Without <see cref="Scope.TreatmentsRead"/>, a read names as omitted only those it was asked for.
     /// </summary>
-    private static readonly IReadOnlyList<string> OnRequestInsulinFields = [.. ComparisonInsulinFields, BasalEstimatedField.Name];
+    private static readonly IReadOnlyList<string> OnRequestInsulinFields = [.. ComparisonInsulinFields, BasalEstimatedField.Name, BasalScheduleMissingField.Name];
 
     /// <summary>
     /// The fields measured against the person's target range schedule, read only for a read that names one of them
@@ -311,6 +331,7 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
             row["tdd"] = insulin is null ? null : ScaledRounding.Round(insulin.Tdd, 1);
             row["basalPercent"] = insulin is null || insulin.TotalInsulin <= 0 ? null : ScaledRounding.Round(insulin.BasalPercent, 1);
             row[BasalEstimatedField.Name] = insulin?.IsBasalEstimated;
+            row[BasalScheduleMissingField.Name] = insulin?.BasalScheduleMissingHours;
             row["carbsPerDay"] = insulin is null ? null : ScaledRounding.Round(insulin.CarbsPerDay, 0);
         }
 
@@ -393,18 +414,23 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
     {
         if (row["readings"] is 0)
             return [];
-        var glucose = useMmol ? "0.0" : "0";
-        string? F(string key, string format) => row.GetValueOrDefault(key) is double d ? ReportFacts.Number(d, format) : null;
+        // The row's glucose is in the display unit already.
+        var glucose = ReportFacts.GlucoseFormat(useMmol);
+        var unit = ReportFacts.GlucoseUnit(useMmol);
+        double? V(string key) => row.GetValueOrDefault(key) as double?;
+        ReportText? target = V("targetLow") is { } low && V("targetHigh") is { } high
+            ? ReportText.Of($"{new ReportNumber(low, glucose)}-{new ReportNumber(high, glucose)} {unit}")
+            : null;
         var facts = new List<ReportFact>
         {
-            new("In range", F("timeInRangePercent", "0.#") ?? "–", "%", $"{F("targetLow", glucose)}-{F("targetHigh", glucose)} {ReportFacts.GlucoseUnit(useMmol)}"),
-            new("Below range", F("timeBelow", "0.#") ?? "–", "%"),
-            new("Above range", F("timeAbove", "0.#") ?? "–", "%"),
-            new("Mean", F("mean", glucose) ?? "–", ReportFacts.GlucoseUnit(useMmol)),
-            new("GMI", F("gmi", "0.0") ?? "–", "%"),
+            ReportFacts.Percent("In range", V("timeInRangePercent"), target),
+            ReportFacts.Percent("Below range", V("timeBelow")),
+            ReportFacts.Percent("Above range", V("timeAbove")),
+            ReportFacts.Figure("Mean", V("mean"), unit, glucose),
+            ReportFacts.Figure("GMI", V("gmi"), "%", "0.0"),
         };
-        if (F("cv", "0.#") is { } cv)
-            facts.Add(new ReportFact("CV", cv, "%"));
+        if (V("cv") is { } cv)
+            facts.Add(ReportFacts.Percent("CV", cv));
         return facts;
     }
 
@@ -421,6 +447,7 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
                 ? $" Insulin per day {ReportFacts.Number(tdd)} U"
                     + (row.GetValueOrDefault("basalPercent") is double basal ? $", {ReportFacts.Number(basal, "0")}% of it basal" : "")
                     + (row.GetValueOrDefault("carbsPerDay") is double carbs ? $"; carbs per day {ReportFacts.Number(carbs, "0")} g." : ".")
+                    + ScheduleMissingNote(row.GetValueOrDefault(BasalScheduleMissingField.Name))
                 : " No insulin or carb records in this period.";
         return text;
     }
@@ -465,7 +492,8 @@ internal sealed class GlucoseStatisticsDataset : ReportDataset<GlucoseStatistics
         if (row.ContainsKey("tdd"))
             lines.Add(row["tdd"] is null
                 ? "Insulin and carbs: no records in this period."
-                : $"Insulin per day {F("tdd", "0.#")} U, {F("basalPercent", "0")}% of it basal. Carbs per day {F("carbsPerDay", "0")} g.");
+                : $"Insulin per day {F("tdd", "0.#")} U, {F("basalPercent", "0")}% of it basal. Carbs per day {F("carbsPerDay", "0")} g."
+                    + ScheduleMissingNote(row.GetValueOrDefault(BasalScheduleMissingField.Name)));
         if (omitted is { Count: > 0 })
             lines.Add(ReportOmittedField.Line(omitted));
         return string.Join('\n', lines);

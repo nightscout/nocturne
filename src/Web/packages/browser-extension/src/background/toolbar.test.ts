@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GlucoseStatus, type V4SummaryResponse } from "@nocturne/api-client";
+import { GlucoseStatus, SensorRangeSide, type V4SummaryResponse } from "@nocturne/api-client";
 import type { Display, Settings } from "../lib/settings";
 
 const painted = vi.hoisted(() => ({ fills: [] as string[] }));
@@ -33,7 +33,7 @@ beforeEach(() => {
     "OffscreenCanvas",
     class {
       getContext = () => ({ getImageData: () => ({}) });
-    },
+    }
   );
   vi.stubGlobal("chrome", {
     action: { setTitle: async () => {}, setIcon: async () => {}, setBadgeText: async () => {} },
@@ -41,6 +41,24 @@ beforeEach(() => {
 });
 
 describe("the toolbar icon", () => {
+  it.each([
+    [undefined, "Nocturne: 200 mg/dL, "],
+    [SensorRangeSide.Above, "Nocturne: HIGH, "],
+    [SensorRangeSide.Below, "Nocturne: LOW, "],
+  ])("titles a reading %s the sensor's range", async (outsideSensorRange, title) => {
+    const titles: string[] = [];
+    chrome.action.setTitle = async (details: { title: string }) => void titles.push(details.title);
+    const summary = summaryAged(0);
+    await showReading(
+      { ...summary, current: { ...summary.current, outsideSensorRange } },
+      display,
+      settings
+    );
+
+    expect(titles).toHaveLength(1);
+    expect(titles[0].startsWith(title)).toBe(true);
+  });
+
   it.each([
     [12 * MINUTE, "high-fill"],
     [12 * MINUTE + 1, "neutral-fill"],

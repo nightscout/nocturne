@@ -6,7 +6,8 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// Has PostgreSQL plan each statement left in the caller's transaction for the values it is given.
 /// A transaction that filters by an id list as long as the data it acts on (a source's readings, a
 /// chunk of them, the duplicate groups they lead) calls <see cref="PlanForEachArrayAsync"/> once,
-/// before its first such statement, with the length of its longest list.
+/// before its first such statement, with the length of its longest list. A long read with no transaction
+/// goes through <see cref="ReadPlannedForAsync"/>, a duplicate lookup through <see cref="LookUpPlannedForAsync"/>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -24,8 +25,13 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// the pool as it came. Statements outside such a transaction keep their generic plans, whose
 /// planning auto-prepare is there to save.
 /// </para>
+/// <para>
+/// A statement that selects whole rows by the ids a costly inner read finds takes them as
+/// <c>id = ANY(ARRAY(SELECT ...))</c>, not <c>id IN (SELECT ...)</c>. PostgreSQL makes the second a join, and with no
+/// statistics it can run the whole inner read again for every row of the tenant. It runs the first once in any plan.
+/// </para>
 /// </remarks>
-internal static class ArrayFilterPlans
+public static class ArrayFilterPlans
 {
     /// <summary>
     /// The shortest list worth a plan of its own. PostgreSQL hashes an <c>= ANY</c> array from nine
@@ -78,7 +84,7 @@ internal static class ArrayFilterPlans
     }
 
     /// <summary>
-    /// <paramref name="read"/>, a duplicate lookup, in a transaction of its own planned for its values when
+    /// <paramref name="read"/>, a lookup by an id list, in a transaction of its own planned for its values when
     /// <paramref name="longestList"/> is at least <see cref="PlannedLookupLength"/>. A transaction already open
     /// keeps the plan setting its owner chose: a <c>SET LOCAL</c> here would outlast the lookup and apply to
     /// every later statement in it.

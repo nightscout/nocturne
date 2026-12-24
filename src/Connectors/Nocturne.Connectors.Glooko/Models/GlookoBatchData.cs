@@ -98,7 +98,7 @@ public class GlookoBolus
 
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
-    [JsonPropertyName("insulinDelivered")] public double InsulinDelivered { get; set; }
+    [JsonPropertyName("insulinDelivered")] public double? InsulinDelivered { get; set; }
 
     [JsonPropertyName("carbsInput")] public double CarbsInput { get; set; }
 

@@ -27,56 +27,87 @@ internal static class StateSpanServiceMockExtensions
             .Setup(s => s.GetStateSpansAroundAsync(
                 It.IsAny<StateSpanCategory>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
                 It.IsAny<IReadOnlyCollection<string?>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((StateSpanCategory category, DateTime from, DateTime through,
-                IReadOnlyCollection<string?> sources, int following, CancellationToken _) =>
-            {
-                var inCategory = rows.Where(s => s.Category == category).ToList();
-                var around = inCategory
-                    .Where(s => s.EndTimestamp == null || (s.EndTimestamp >= from && s.StartTimestamp <= through))
-                    .Concat(sources.Select(source => string.IsNullOrEmpty(source) ? null : source).Distinct()
-                        .SelectMany(source => inCategory
-                            .Where(s => s.StartTimestamp > through && (source is null || s.Source == source))
-                            .OrderBy(s => s.StartTimestamp)
-                            .Take(following)));
-                return (IReadOnlyList<StateSpan>)[.. around.Distinct().Select(Copy)];
-            });
+            .Returns(Around);
+        mock
+            .Setup(s => s.GetStateSpansAroundPastClampAsync(
+                It.IsAny<StateSpanCategory>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
+                It.IsAny<IReadOnlyCollection<string?>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Returns(Around);
         mock
             .Setup(s => s.GetStateSpansKeyedOrEndingAsync(
                 It.IsAny<StateSpanCategory>(), It.IsAny<IReadOnlyCollection<string>>(),
                 It.IsAny<IReadOnlyCollection<DateTime>>(), It.IsAny<IReadOnlyCollection<DateTime>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((StateSpanCategory category, IReadOnlyCollection<string> originalIds,
-                IReadOnlyCollection<DateTime> endingAt, IReadOnlyCollection<DateTime> firstSuspensionAfter, CancellationToken _) =>
-            {
-                var (entities, rowsById) = Mapped(rows);
-                return (IReadOnlyList<StateSpan>)[.. StateSpanRepository.KeyedOrEnding(
-                        [.. entities.Values.Where(e => e.Category == category.ToString())], entities, originalIds, endingAt,
-                        firstSuspensionAfter)
-                    .Select(e => Copy(rowsById[e.Id]))];
-            });
+            .Returns(KeyedOrEnding);
+        mock
+            .Setup(s => s.GetStateSpansKeyedOrEndingPastClampAsync(
+                It.IsAny<StateSpanCategory>(), It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<IReadOnlyCollection<DateTime>>(), It.IsAny<IReadOnlyCollection<DateTime>>(), It.IsAny<CancellationToken>()))
+            .Returns(KeyedOrEnding);
         mock
             .Setup(s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<StateSpan> spans, WriteOrigin _, CancellationToken _) => Upsert(rows, deleted, spans));
         mock
             .Setup(s => s.UpdateStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<StateSpan> spans, WriteOrigin _, CancellationToken _) => Update(rows, spans));
+        mock
+            .Setup(s => s.GetDeletedPumpSuspensionsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> keys, CancellationToken _) =>
+                keys.Where(k => deleted?.Contains(k) == true).ToHashSet());
+        mock
+            .Setup(s => s.GetDeletedOverridesAsync(
+                It.IsAny<IReadOnlyCollection<string?>>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
         return rows;
+
+        Task<IReadOnlyList<StateSpan>> Around(
+            StateSpanCategory category, DateTime from, DateTime through, IReadOnlyCollection<string?> sources,
+            int following, CancellationToken ct)
+        {
+            var inCategory = rows.Where(s => s.Category == category).ToList();
+            var around = inCategory
+                .Where(s => s.EndTimestamp == null || (s.EndTimestamp >= from && s.StartTimestamp <= through))
+                .Concat(sources.Select(source => string.IsNullOrEmpty(source) ? null : source).Distinct()
+                    .SelectMany(source => inCategory
+                        .Where(s => s.StartTimestamp > through && (source is null || s.Source == source))
+                        .OrderBy(s => s.StartTimestamp)
+                        .Take(following)));
+            return Task.FromResult<IReadOnlyList<StateSpan>>([.. around.Distinct().Select(Copy)]);
+        }
+
+        Task<IReadOnlyList<StateSpan>> KeyedOrEnding(
+            StateSpanCategory category, IReadOnlyCollection<string> originalIds, IReadOnlyCollection<DateTime> endingAt,
+            IReadOnlyCollection<DateTime> firstSuspensionAfter, CancellationToken ct)
+        {
+            var (entities, rowsById) = Mapped(rows);
+            return Task.FromResult<IReadOnlyList<StateSpan>>([.. StateSpanRepository.KeyedOrEnding(
+                    [.. entities.Values.Where(e => e.Category == category.ToString())], entities, originalIds, endingAt,
+                    firstSuspensionAfter)
+                .Select(e => Copy(rowsById[e.Id]))]);
+        }
     }
 
     /// <summary>
     /// Answers the treatment decomposer's span reads and bulk writes through the per-span forms, so a
     /// test sets up and verifies one span at a time: the open suspensions through
     /// <see cref="IStateSpanService.GetStateSpansAsync"/>, every write through
-    /// <see cref="IStateSpanService.UpsertStateSpanAsync"/>.
+    /// <see cref="IStateSpanService.UpsertStateSpanAsync(StateSpan, WriteOrigin, CancellationToken)"/>.
     /// </summary>
     public static Mock<IStateSpanService> AnswersBatchFormsPerSpan(this Mock<IStateSpanService> mock)
     {
         mock
+            .Setup(s => s.GetDeletedOverridesAsync(
+                It.IsAny<IReadOnlyCollection<string?>>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        mock
             .Setup(s => s.GetStateSpansAroundAsync(
                 It.IsAny<StateSpanCategory>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
                 It.IsAny<IReadOnlyCollection<string?>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .Returns(async (StateSpanCategory category, DateTime _, DateTime _, IReadOnlyCollection<string?> _, int _, CancellationToken ct) =>
-                (IReadOnlyList<StateSpan>)[.. await mock.Object.GetStateSpansAsync(
-                    category, PumpModeState.Suspended.ToString(), null, null, null, true, 1, 0, true, ct) ?? []]);
+            .Returns(OpenSuspension);
+        mock
+            .Setup(s => s.GetStateSpansAroundPastClampAsync(
+                It.IsAny<StateSpanCategory>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(),
+                It.IsAny<IReadOnlyCollection<string?>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Returns(OpenSuspension);
         mock
             .Setup(s => s.UpsertStateSpansAsync(It.IsAny<IReadOnlyList<StateSpan>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .Returns(async (IReadOnlyList<StateSpan> spans, WriteOrigin _, CancellationToken ct) =>
@@ -96,6 +127,11 @@ internal static class StateSpanServiceMockExtensions
                 return (IReadOnlyList<StateSpan?>)written;
             });
         return mock;
+
+        async Task<IReadOnlyList<StateSpan>> OpenSuspension(
+            StateSpanCategory category, DateTime from, DateTime through, IReadOnlyCollection<string?> sources, int following, CancellationToken ct) =>
+            [.. await mock.Object.GetStateSpansAsync(
+                category, PumpModeState.Suspended.ToString(), null, null, null, true, 1, 0, true, ct) ?? []];
     }
 
     private static IReadOnlyList<StateSpanUpsert> Upsert(

@@ -3,9 +3,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Moq;
-using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V4;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Base;
@@ -14,8 +12,6 @@ using Nocturne.API.Controllers.V4.Health;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Controllers.V4.Platform;
 using Nocturne.API.Controllers.V4.Profiles;
-using Nocturne.API.Controllers.V4.TenantAdmin;
-using Nocturne.API.Services.Compatibility;
 using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.Realtime;
@@ -29,7 +25,6 @@ using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
-using Nocturne.Infrastructure.Data.Abstractions;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -257,7 +252,7 @@ public class V4ReadLimitClampTests
             TempBasalTestDeps.NoReresolution(),
             Mock.Of<Nocturne.API.Services.V4.ILoopClosedLoopStamper>(),
             Mock.Of<IRawMmolProfileDetector>(),
-            Mock.Of<IProfileMoveStamper>());
+            Mock.Of<IProfileMoveStamper>(), HandEnteredProfileTestDeps.NoOrigins(), Mock.Of<Nocturne.API.Services.Profiles.IHandEnteredProfiles>(), HandEnteredProfileTestDeps.App());
 
     private static void VerifyTherapySettingsFetched(Mock<ITherapySettingsRepository> repo, int limit, int offset) =>
         repo.Verify(r => r.GetAsync(null, null, null, null, limit, offset, true, It.IsAny<CancellationToken>()), Times.Once);
@@ -474,67 +469,6 @@ public class V4ReadLimitClampTests
     private static void VerifyStepCountRangeFetched(Mock<IStepCountService> service, int count, int skip) =>
         service.Verify(s => s.GetStepCountsByDateRangeAsync(
             RangeFrom, RangeTo, count, skip, It.IsAny<CancellationToken>()), Times.Once);
-
-    // ── Compatibility analyses ──────────────────────────────────────
-
-    [Fact]
-    public async Task CompatibilityAnalyses_CountAtCeiling_ReachesRepositoryUnchanged()
-    {
-        var repo = new Mock<IDiscrepancyAnalysisRepository>();
-
-        var result = await CreateCompatibilityController(repo).GetAnalyses(count: Ceiling, skip: 0);
-
-        result.Result.Should().BeOfType<OkObjectResult>();
-        VerifyAnalysesFetched(repo, Ceiling, 0);
-    }
-
-    [Fact]
-    public async Task CompatibilityAnalyses_CountAboveCeiling_IsClamped()
-    {
-        var repo = new Mock<IDiscrepancyAnalysisRepository>();
-
-        var result = await CreateCompatibilityController(repo).GetAnalyses(count: AboveCeiling, skip: -1);
-
-        result.Result.Should().BeOfType<OkObjectResult>();
-        VerifyAnalysesFetched(repo, Ceiling, 0);
-    }
-
-    private static CompatibilityController CreateCompatibilityController(Mock<IDiscrepancyAnalysisRepository> repo) =>
-        new(
-            Mock.Of<IDiscrepancyPersistenceService>(),
-            repo.Object,
-            Mock.Of<IHttpClientFactory>(),
-            Options.Create(new CompatibilityProxyConfiguration()),
-            Mock.Of<ILogger<CompatibilityController>>());
-
-    // ── Discrepancy analyses ────────────────────────────────────────
-
-    [Fact]
-    public async Task DiscrepancyAnalyses_CountAtCeiling_ReachesRepositoryUnchanged()
-    {
-        var repo = new Mock<IDiscrepancyAnalysisRepository>();
-        var controller = new DiscrepancyController(repo.Object, Mock.Of<ILogger<DiscrepancyController>>());
-
-        var result = await controller.GetDiscrepancyAnalyses(count: Ceiling, skip: 0);
-
-        result.Result.Should().BeOfType<OkObjectResult>();
-        VerifyAnalysesFetched(repo, Ceiling, 0);
-    }
-
-    [Fact]
-    public async Task DiscrepancyAnalyses_CountAboveCeiling_IsClamped()
-    {
-        var repo = new Mock<IDiscrepancyAnalysisRepository>();
-        var controller = new DiscrepancyController(repo.Object, Mock.Of<ILogger<DiscrepancyController>>());
-
-        var result = await controller.GetDiscrepancyAnalyses(count: AboveCeiling, skip: 0);
-
-        result.Result.Should().BeOfType<OkObjectResult>();
-        VerifyAnalysesFetched(repo, Ceiling, 0);
-    }
-
-    private static void VerifyAnalysesFetched(Mock<IDiscrepancyAnalysisRepository> repo, int count, int skip) =>
-        repo.Verify(r => r.GetAnalysesAsync(null, null, null, null, count, skip, It.IsAny<CancellationToken>()), Times.Once);
 
     // ── System events ───────────────────────────────────────────────
 

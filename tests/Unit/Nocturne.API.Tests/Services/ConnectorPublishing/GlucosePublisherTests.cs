@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Connectors.Core.Models;
 using FluentAssertions;
@@ -15,10 +16,10 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.Entries;
-using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.ConnectorPublishing;
 
@@ -48,7 +49,7 @@ public class GlucosePublisherTests
             _mockMeterGlucoseRepository.Object,
             _mockCalibrationRepository.Object,
             _mockPatientDeviceStamper.Object,
-            new TestAuditActor(),
+            new AuditContext(),
             _tally,
             new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), TimeProvider.System, NullLogger<GlucosePublisher>.Instance
         );
@@ -96,7 +97,9 @@ public class GlucosePublisherTests
         var quality = GlucosePublisher.UpstreamFingerprint(new Entry { Type = "sgv", Mills = 1, Quality = "Invalid" });
         var status = GlucosePublisher.UpstreamFingerprint(new Entry { Type = "sgv", Mills = 1, SensorStatus = "Invalid" });
 
-        new[] { plain, quality, status }.Distinct().Should().HaveCount(3);
+        var outside = GlucosePublisher.UpstreamFingerprint(new Entry { Type = "sgv", Mills = 1, OutsideSensorRange = "Above" });
+        var below = GlucosePublisher.UpstreamFingerprint(new Entry { Type = "sgv", Mills = 1, OutsideSensorRange = "Below" });
+        new[] { plain, quality, status, outside, below }.Distinct().Should().HaveCount(5);
     }
 
     [Fact]

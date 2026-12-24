@@ -1,9 +1,9 @@
 // Upgrade test: the latest release writes a realistic database, then the API built from this
 // checkout starts on that same database, has to apply its migrations and come up healthy, and
 // must still read everything back. This is the path that crash-loops a self-hosted instance when
-// a migration trips over data an older version wrote (see "Unique indexes over existing data" in
-// CLAUDE.md), which a fresh-database suite never exercises. On the way it checks the two ways an
-// operator runs migrations as their own step: an instance with PostgreSql__StartupMigrations=Verify
+// a migration trips over data an older version wrote (see UniqueIndexDeduplicationGuardTests),
+// which a fresh-database suite never exercises. On the way it checks the two ways an operator runs
+// migrations as their own step: an instance with PostgreSql__StartupMigrations=Verify
 // refuses the unmigrated database, and the `migrate` command, run again after the upgrade, has
 // nothing left to change.
 //
@@ -22,7 +22,7 @@ const ports = { E2E_API_PORT: "1640", E2E_WEB_PORT: "1641", E2E_POSTGRES_PORT: "
 const API = `http://127.0.0.1:${ports.E2E_API_PORT}`;
 const BASE_DOMAIN = `nocturne.localhost:${ports.E2E_WEB_PORT}`;
 const TENANTS = 3;
-const { call, psql, host, snapshot, seedTenant, assertSame } = upgradeStack(PROJECT, API, BASE_DOMAIN);
+const { call, psql, host, snapshot, seedTenant, walkGlucoseStreams, assertSame } = upgradeStack(PROJECT, API, BASE_DOMAIN);
 
 async function main() {
   const started = Date.now();
@@ -86,6 +86,7 @@ async function main() {
     // 4. Everything written by the previous release reads back the same, through a credential
     // it issued (the api-secret survives) and through a session the new API issues.
     for (const t of tenants) {
+      await walkGlucoseStreams(t.slug);
       assertSame(await snapshot(t.slug, { secret: t.apiToken }), t.expected, `${t.slug} (api-secret)`);
       const login = await call<{ accessToken: string }>("POST", "/api/v4/dev-only/auth/login", { host: host(t.slug), body: { tenant: t.slug } });
       assertSame(await snapshot(t.slug, { token: login.accessToken }), t.expected, `${t.slug} (new session)`);

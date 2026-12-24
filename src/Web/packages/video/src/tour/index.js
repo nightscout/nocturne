@@ -11,7 +11,10 @@ import Host from "./Host.svelte";
 
 const W = 1920;
 const H = 1080;
-/** During scenes the report shows only above this line; the heading and notes sit in the band below it. */
+/**
+ * During scenes the report shows only above this line; the heading and notes sit in the band below
+ * it.
+ */
 const STAGE = 860;
 const ENTRY = { screen: [1560, 1000] };
 const URL_TEXT = "getnocturne.dev";
@@ -46,17 +49,17 @@ const CURSOR = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2.5 L4 1
  *
  * A beat is `{ note, chart? | element?, at? | path? | on?, do? }`. Its anchor is chart `chart`
  * (default 0) of the scene, or the first element `element` selects in it, for a table, figure or
- * card with no chart. `at` is a point to rest on and `path` points to scrub through, both as
- * `[x, y]` fractions of the anchor's size; `on` is a selector for an element in a chart to rest on
- * the middle of. An element beat with neither rests on the element's middle.
+ * card with no chart. `at` is a point to rest on and `path` points to scrub through, both as `[x,
+ * y]` fractions of the anchor's size; `on` is a selector for an element in a chart to rest on the
+ * middle of. An element beat with neither rests on the element's middle.
  *
  * `do` is what the cursor does once it arrives, in order: `{ click: selector, text? }` presses the
  * first visible match (whose text contains `text`, when given), `{ type: selector, text }` types
  * `text` into a field a character at a time, `{ choose: selector, value }` sets a native select.
- * Their targets are looked up anywhere in the document when the action runs, so they reach a
- * dialog an earlier click opened; a beat with `do` and no anchor of its own points at the first
- * target, and the cursor moves from target to target. The page at any moment is a fresh mount with
- * every action up to then applied in order, so a frame depends only on its time.
+ * Their targets are looked up anywhere in the document when the action runs, so they reach a dialog
+ * an earlier click opened; a beat with `do` and no anchor of its own points at the first target,
+ * and the cursor moves from target to target. The page at any moment is a fresh mount with every
+ * action up to then applied in order, so a frame depends only on its time.
  */
 export async function film(root) {
   const { intro, scenes } = script;
@@ -100,9 +103,14 @@ export async function film(root) {
     return focus.call(this, { ...options, preventScroll: true });
   };
   document.addEventListener("submit", (event) => event.preventDefault(), true);
-  document.addEventListener("click", (event) => {
-    if (event.target instanceof Element && event.target.closest("a[href]")) event.preventDefault();
-  }, true);
+  document.addEventListener(
+    "click",
+    (event) => {
+      if (event.target instanceof Element && event.target.closest("a[href]"))
+        event.preventDefault();
+    },
+    true
+  );
 
   // Every mount starts with empty browser storage: a page that keeps a choice there (the simulator's
   // rule toggles, in sessionStorage) would otherwise carry an action into the mount after a rewind.
@@ -116,20 +124,28 @@ export async function film(root) {
   prepareForAudit(target);
 
   if (Number(root.dataset.duration) !== timing.total) {
-    console.error(`[tour] data-duration is ${root.dataset.duration}; the film runs ${timing.total}s. Run the build.`);
+    console.error(
+      `[tour] data-duration is ${root.dataset.duration}; the film runs ${timing.total}s. Run the build.`
+    );
   }
 
   // Each scene's part of the page, and each beat's points, as lookups rather than elements.
   const report = ref(() => target.querySelector("[data-report-root]") ?? target.firstElementChild);
   const plans = scenes.map((scene, i) => {
-    const sceneEl = ref(() => (scene.card ? card(target, scene.card) : target.querySelector(scene.selector)));
+    const sceneEl = ref(() =>
+      scene.card ? card(target, scene.card) : target.querySelector(scene.selector)
+    );
     const charts = () => sceneEl()?.querySelectorAll(".lc-root-container") ?? [];
     const heading = el("div", "tour-heading", root);
     heading.textContent = scene.heading;
     const beats = scene.beats.map((beat, j) => {
       const times = timing.planned[i].beats[j];
       const { starts } = actionTimes(beat.do);
-      const actions = (beat.do ?? []).map((spec, k) => ({ spec, t: times.arrive + starts[k], target: ref(() => reveal(find(spec)), { once: true }) }));
+      const actions = (beat.do ?? []).map((spec, k) => ({
+        spec,
+        t: times.arrive + starts[k],
+        target: ref(() => reveal(find(spec)), { once: true }),
+      }));
       const anchor = beat.element
         ? ref(() => sceneEl()?.querySelector(beat.element))
         : beat.chart !== undefined || !actions.length || beat.at || beat.path || beat.on
@@ -260,8 +276,11 @@ export async function film(root) {
     window.gsap.set(camera, { x: 0, y: 0, scale: 1 });
     if (acts) await catchUp(mark.t);
     const plan = plans[mark.scene];
-    const framed = plan.scene.focus ? plan.scene.focus.map((n) => plan.charts()[n]) : [plan.sceneEl()];
-    if (!framed.every(Boolean)) throw new Error(`Nothing to frame for "${plan.scene.card ?? plan.scene.selector}"`);
+    const framed = plan.scene.focus
+      ? plan.scene.focus.map((n) => plan.charts()[n])
+      : [plan.sceneEl()];
+    if (!framed.every(Boolean))
+      throw new Error(`Nothing to frame for "${plan.scene.card ?? plan.scene.selector}"`);
     shots[mark.scene] = shot(framed, plan.scene.fill ?? 0.74, STAGE / 2, plan.scene.focus ? 48 : 0);
     if (acts) window.gsap.set(camera, shots[mark.scene]);
   }
@@ -283,15 +302,26 @@ export async function film(root) {
   const logo = buildLogo(end, { url: URL_TEXT });
   // The logo's background hides the page entirely, but the audit still pairs its text with the
   // page text beneath.
-  for (const node of logo.root.querySelectorAll(".wordmark, .url")) node.dataset.layoutAllowOverlap = "";
+  for (const node of logo.root.querySelectorAll(".wordmark, .url"))
+    node.dataset.layoutAllowOverlap = "";
 
   const tl = window.gsap.timeline({ paused: true });
-  tl.fromTo(camera, { ...overview, scale: overview.scale * 0.96, opacity: 0 }, { ...overview, opacity: 1, duration: 1.2, ease: "power3.out" }, 0);
+  tl.fromTo(
+    camera,
+    { ...overview, scale: overview.scale * 0.96, opacity: 0 },
+    { ...overview, opacity: 1, duration: 1.2, ease: "power3.out" },
+    0
+  );
   tl.fromTo(watermark, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.8 }, 0.3);
   tl.fromTo(titleCard, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.8, ease: "power2.out" }, 0.3);
   tl.fromTo(titleText, { y: 30 }, { y: 0, duration: 1, ease: "power3.out" }, 0.3);
   tl.to(titleCard, { autoAlpha: 0, duration: 0.6, ease: "power2.in" }, plans[0].start - 0.5);
-  tl.fromTo(viewport, { height: H }, { height: STAGE, duration: CAMERA, ease: "power2.inOut" }, plans[0].start);
+  tl.fromTo(
+    viewport,
+    { height: H },
+    { height: STAGE, duration: CAMERA, ease: "power2.inOut" },
+    plans[0].start
+  );
 
   const path = [];
   let from = ENTRY;
@@ -299,21 +329,40 @@ export async function film(root) {
     tl.to(camera, { ...shots[i], duration: CAMERA, ease: "power2.inOut" }, plan.start);
     tl.fromTo(plan.heading, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.5 }, plan.start + 0.6);
     tl.to(plan.heading, { autoAlpha: 0, duration: 0.4 }, plan.end - 0.4);
-    if (i === 0) tl.fromTo(cursor, { opacity: 0 }, { opacity: 1, duration: 0.4 }, plan.start + CAMERA - 0.4);
+    if (i === 0)
+      tl.fromTo(cursor, { opacity: 0 }, { opacity: 1, duration: 0.4 }, plan.start + CAMERA - 0.4);
 
     // The cursor rests where it was while the camera moves to the next part of the page.
     path.push({ start: plan.start, end: plan.start + CAMERA, from, to: from });
     for (const beat of plan.beats) {
-      tl.fromTo(beat.note, { autoAlpha: 0, y: 12 }, { autoAlpha: 1, y: 0, duration: 0.5, ease: "power2.out" }, beat.arrive - 0.4);
+      tl.fromTo(
+        beat.note,
+        { autoAlpha: 0, y: 12 },
+        { autoAlpha: 1, y: 0, duration: 0.5, ease: "power2.out" },
+        beat.arrive - 0.4
+      );
       tl.to(beat.note, { autoAlpha: 0, duration: 0.3, ease: "power2.in" }, beat.end - 0.3);
 
       const first = beat.points[0];
       // Between two points on one chart the cursor keeps pointing at it, so its tooltip stays up.
-      path.push({ start: beat.travelStart, end: beat.arrive, from, to: first, hover: first.act ? false : "same" });
+      path.push({
+        start: beat.travelStart,
+        end: beat.arrive,
+        from,
+        to: first,
+        hover: first.act ? false : "same",
+      });
       const legs = beat.points.length - 1;
       for (let k = 0; k < legs; k++) {
         const span = (beat.scrubEnd - beat.arrive) / legs;
-        path.push({ start: beat.arrive + k * span, end: beat.arrive + (k + 1) * span, from: beat.points[k], to: beat.points[k + 1], hover: true, ease: "sine.inOut" });
+        path.push({
+          start: beat.arrive + k * span,
+          end: beat.arrive + (k + 1) * span,
+          from: beat.points[k],
+          to: beat.points[k + 1],
+          hover: true,
+          ease: "sine.inOut",
+        });
       }
       from = beat.points[legs];
       let restFrom = legs ? beat.scrubEnd : beat.arrive;
@@ -335,7 +384,12 @@ export async function film(root) {
   tl.to(viewport, { height: H, duration: CAMERA, ease: "power2.inOut" }, timing.outro);
   tl.to(camera, { ...overview, duration: CAMERA, ease: "power2.inOut" }, timing.outro);
   tl.to(watermark, { autoAlpha: 0, duration: 0.5 }, timing.outro + LOGO_IN - 0.6);
-  tl.fromTo(end, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.6, ease: "power2.out" }, timing.outro + LOGO_IN - 0.6);
+  tl.fromTo(
+    end,
+    { autoAlpha: 0 },
+    { autoAlpha: 1, duration: 0.6, ease: "power2.out" },
+    timing.outro + LOGO_IN - 0.6
+  );
   // A nested timeline is driven by its parent only while it is not paused itself.
   tl.add(logo.tl.paused(false), timing.outro + LOGO_IN);
 
@@ -348,6 +402,18 @@ export async function film(root) {
   tl.eventCallback("onUpdate", () => place(tl.time()));
   place(0);
   filmReady = true;
+  // For `scripts/play.js`: moves to `t` and names the notes on screen whose target is not on the page.
+  tl.data = {
+    async lostAt(t) {
+      tl.time(t);
+      while (replacing) await replacing;
+      const shown = plans
+        .flatMap(({ beats }) => beats)
+        .filter((beat) => beat.arrive <= t && t <= beat.end);
+      const lost = (point) => (point.action ? !point.action.fallback : !local(point));
+      return shown.filter(({ points }) => points.some(lost)).map(({ note }) => note.textContent);
+    },
+  };
   return { timeline: tl };
 
   /**
@@ -398,7 +464,10 @@ export async function film(root) {
     }
     const rootBox = root.getBoundingClientRect();
     const rootScale = rootBox.width / W;
-    window.gsap.set(cursor, { x: (at.x - rootBox.left) / rootScale - 6, y: (at.y - rootBox.top) / rootScale - 3 });
+    window.gsap.set(cursor, {
+      x: (at.x - rootBox.left) / rootScale - 6,
+      y: (at.y - rootBox.top) / rootScale - 3,
+    });
   }
 
   /**
@@ -425,7 +494,11 @@ export async function film(root) {
   function reveal(node) {
     if (!node || target.contains(node)) return node;
     for (let box = node.parentElement; box && box !== document.body; box = box.parentElement) {
-      if (!/auto|scroll/.test(getComputedStyle(box).overflowY) || box.scrollHeight <= box.clientHeight) continue;
+      if (
+        !/auto|scroll/.test(getComputedStyle(box).overflowY) ||
+        box.scrollHeight <= box.clientHeight
+      )
+        continue;
       const rootBox = root.getBoundingClientRect();
       const b = box.getBoundingClientRect();
       const r = node.getBoundingClientRect();
@@ -442,18 +515,30 @@ export async function film(root) {
     const rootBox = root.getBoundingClientRect();
     const rootScale = rootBox.width / W;
     const r = node.getBoundingClientRect();
-    return { x: (r.left + r.width / 2 - rootBox.left) / rootScale, y: (r.top + r.height / 2 - rootBox.top) / rootScale };
+    return {
+      x: (r.left + r.width / 2 - rootBox.left) / rootScale,
+      y: (r.top + r.height / 2 - rootBox.top) / rootScale,
+    };
   }
 
   function hover(point) {
-    if (point && lastPoint && point.el === lastPoint.el && point.x === lastPoint.x && point.y === lastPoint.y) return;
+    if (
+      point &&
+      lastPoint &&
+      point.el === lastPoint.el &&
+      point.x === lastPoint.x &&
+      point.y === lastPoint.y
+    )
+      return;
     lastPoint = point;
     if (hovered) delete hovered.dataset.tourHover;
     // A chart keeps the point last hovered until the pointer leaves it, and one whose data then
     // changes draws that point's highlight from a scale that no longer holds it.
     if (left && left.isConnected && hovered !== point?.el) {
       for (let node = left; node && node !== document.body; node = node.parentElement) {
-        node.dispatchEvent(new PointerEvent("pointerleave", { bubbles: false, pointerType: "mouse" }));
+        node.dispatchEvent(
+          new PointerEvent("pointerleave", { bubbles: false, pointerType: "mouse" })
+        );
       }
       flushSync();
     }
@@ -467,13 +552,20 @@ export async function film(root) {
     // A dialog's scroll lock leaves the body unpointable until a timer the render never runs.
     const locked = document.body.style.pointerEvents;
     document.body.style.pointerEvents = "";
-    const hit = document.elementsFromPoint(visual.x, visual.y).find((n) => node.contains(n) && n !== node) ?? node;
+    const hit =
+      document.elementsFromPoint(visual.x, visual.y).find((n) => node.contains(n) && n !== node) ??
+      node;
     document.body.style.pointerEvents = locked;
     left = hit;
     // layerchart reads clientX - rect.left without undoing CSS scale, so the event carries the
     // unscaled offset while the hit test uses where the point actually is on screen.
     hit.dispatchEvent(
-      new PointerEvent("pointermove", { clientX: rect.left + point.x, clientY: rect.top + point.y, bubbles: true, pointerType: "mouse" })
+      new PointerEvent("pointermove", {
+        clientX: rect.left + point.x,
+        clientY: rect.top + point.y,
+        bubbles: true,
+        pointerType: "mouse",
+      })
     );
     flushSync();
   }
@@ -515,21 +607,29 @@ async function settle(target) {
 }
 
 /**
- * Marks what the layout audit misreads. A closed <details> still lays out its hidden content,
- * which it reads as overlap. Page text is covered only by the tour's own cards, and below the
- * stage line it is clipped by the viewport, which it does not model: it reads clipped text under
- * the band as occluded.
+ * Marks what the layout audit misreads. A closed <details> still lays out its hidden content, which
+ * it reads as overlap. Page text is covered only by the tour's own cards, and below the stage line
+ * it is clipped by the viewport, which it does not model: it reads clipped text under the band as
+ * occluded.
  */
 function prepareForAudit(target) {
-  for (const node of target.querySelectorAll("details:not([open]) > :not(summary)")) node.dataset.layoutIgnore = "";
+  for (const node of target.querySelectorAll("details:not([open]) > :not(summary)"))
+    node.dataset.layoutIgnore = "";
   for (const node of target.querySelectorAll("*")) {
-    if ([...node.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && child.textContent.trim())) {
+    if (
+      [...node.childNodes].some(
+        (child) => child.nodeType === Node.TEXT_NODE && child.textContent.trim()
+      )
+    ) {
       node.dataset.layoutAllowOcclusion = "";
     }
   }
 }
 
-/** A beat's points, each an anchor lookup and where on it: fractions of its size, or an element in it. */
+/**
+ * A beat's points, each an anchor lookup and where on it: fractions of its size, or an element in
+ * it.
+ */
 function pointsOf(beat, anchor) {
   if (beat.element && !beat.at && !beat.path) return [{ anchor, fx: 0.5, fy: 0.5 }];
   if (beat.on) return [{ anchor, on: beat.on }];
@@ -547,7 +647,11 @@ function local(point) {
     const c = node.getBoundingClientRect();
     const r = target.getBoundingClientRect();
     const scale = c.width / node.offsetWidth || 1;
-    return { el: node, x: (r.left + r.width / 2 - c.left) / scale, y: (r.top + r.height / 2 - c.top) / scale };
+    return {
+      el: node,
+      x: (r.left + r.width / 2 - c.left) / scale,
+      y: (r.top + r.height / 2 - c.top) / scale,
+    };
   }
   return { el: node, x: point.fx * node.offsetWidth, y: point.fy * node.offsetHeight };
 }
@@ -558,13 +662,18 @@ function screenOf({ el: node, x, y }) {
   return { x: rect.left + x * scale, y: rect.top + y * scale };
 }
 
-/** The first visible element `spec`'s selector matches anywhere in the document, narrowed by `spec.text`. */
+/**
+ * The first visible element `spec`'s selector matches anywhere in the document, narrowed by
+ * `spec.text`.
+ */
 function find(spec) {
   const selector = spec.click ?? spec.type ?? spec.choose;
   const visible = (node) => node.getClientRects().length > 0;
   const matches = [...document.querySelectorAll(selector)].filter(visible);
   return spec.text !== undefined && spec.type === undefined
-    ? (matches.find((node) => node.textContent.trim() === spec.text) ?? matches.find((node) => node.textContent.includes(spec.text)) ?? null)
+    ? (matches.find((node) => node.textContent.trim() === spec.text) ??
+        matches.find((node) => node.textContent.includes(spec.text)) ??
+        null)
     : (matches[0] ?? null);
 }
 
@@ -573,11 +682,22 @@ function press(node) {
   const rect = node.getBoundingClientRect();
   // `detail` is the click count a real mouse reports; a 0 reads as keyboard activation, which bits-ui
   // menus answer by toggling a second time.
-  const at = { bubbles: true, cancelable: true, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2, button: 0, detail: 1 };
-  node.dispatchEvent(new PointerEvent("pointerdown", { ...at, pointerType: "mouse", isPrimary: true }));
+  const at = {
+    bubbles: true,
+    cancelable: true,
+    clientX: rect.left + rect.width / 2,
+    clientY: rect.top + rect.height / 2,
+    button: 0,
+    detail: 1,
+  };
+  node.dispatchEvent(
+    new PointerEvent("pointerdown", { ...at, pointerType: "mouse", isPrimary: true })
+  );
   node.dispatchEvent(new MouseEvent("mousedown", at));
   node.focus?.({ preventScroll: true });
-  node.dispatchEvent(new PointerEvent("pointerup", { ...at, pointerType: "mouse", isPrimary: true }));
+  node.dispatchEvent(
+    new PointerEvent("pointerup", { ...at, pointerType: "mouse", isPrimary: true })
+  );
   node.dispatchEvent(new MouseEvent("mouseup", at));
   node.dispatchEvent(new MouseEvent("click", at));
 }
@@ -609,7 +729,10 @@ function card(within, title) {
   return found?.closest('[data-slot="card"]') ?? null;
 }
 
-/** Camera transform that centres the elements, `margin` around them, on `centreY` and fills `fill` of the frame. */
+/**
+ * Camera transform that centres the elements, `margin` around them, on `centreY` and fills `fill`
+ * of the frame.
+ */
 function shot(elements, fillFraction, centreY, margin = 0) {
   const boxes = elements.map((node) => node.getBoundingClientRect());
   const x = Math.min(...boxes.map((b) => b.left)) - margin;

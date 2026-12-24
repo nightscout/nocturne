@@ -3,10 +3,12 @@
   import { Button } from "#lib/components/ui/button/index.js";
   import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import * as Table from "#lib/components/ui/table/index.js";
+  import { DisclosureSummary } from "#lib/components/ui/disclosure/index.js";
   import {
     getRejectedUploads,
     clearRejectedUploads,
   } from "#lib/api/generated/rejectedUploads.generated.remote.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import { formatDateTime, formatNumber } from "#lib/utils/formatting.js";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
@@ -20,7 +22,8 @@
   const pageSize = 25;
   let offset = $state(0);
 
-  const resource = contextResource(() => getRejectedUploads({ limit: pageSize, offset }), {
+  const readUploads = documentAnswers().over("getRejectedUploads", getRejectedUploads);
+  const resource = contextResource(() => readUploads({ limit: pageSize, offset }), {
     errorTitle: "Error loading rejected uploads",
   });
 
@@ -44,6 +47,11 @@
   function prettyPayload(payload: string | undefined): string {
     const value = parsed(payload);
     return typeof value === "string" ? value : JSON.stringify(value, null, 2);
+  }
+
+  /** Only a treatment keeps its record. */
+  function keepsRecord(row: RejectedUpload): boolean {
+    return (row.payload ?? "{}") !== "{}";
   }
 
   function shortened(row: RejectedUpload): boolean {
@@ -108,9 +116,9 @@
         <h1 class="text-xl font-semibold">Rejected uploads</h1>
         <p class="text-sm text-muted-foreground">
           Records an uploader sent that Nocturne answered but could not store, because a value in
-          them could not be stored as sent. Most uploaders treat them as saved, so they are not in
-          your data. Each is listed once, with how many times it was sent. Long text in a record is
-          shortened here.
+          them could not be stored as sent. Most uploaders show them as saved, but they are not in
+          your data. Nocturne keeps a copy of a treatment, with long text made shorter. For other
+          records, Nocturne keeps only the cause and the number of records.
         </p>
       </div>
     </div>
@@ -140,7 +148,7 @@
         <Table.Header>
           <Table.Row>
             <Table.Head>Last sent</Table.Head>
-            <Table.Head>Times sent</Table.Head>
+            <Table.Head>Count</Table.Head>
             <Table.Head>From</Table.Head>
             <Table.Head>Reason</Table.Head>
             <Table.Head>Record</Table.Head>
@@ -161,20 +169,21 @@
               <Table.Cell>{source(row)}</Table.Cell>
               <Table.Cell>{row.reason}</Table.Cell>
               <Table.Cell>
-                <details>
-                  <summary class="cursor-pointer text-sm text-muted-foreground">
-                    {row.recordType}
-                  </summary>
-                  {#if shortened(row)}
-                    <p class="mt-2 text-xs text-muted-foreground">
-                      Shortened from {formatNumber(row.payloadBytes ?? 0)} bytes.
-                    </p>
-                  {/if}
-                  <pre
-                    class="mt-2 max-w-md overflow-x-auto rounded bg-muted p-2 text-xs">{prettyPayload(
-                      row.payload
-                    )}</pre>
-                </details>
+                {#if keepsRecord(row)}
+                  <details>
+                    <DisclosureSummary>{row.recordType}</DisclosureSummary>
+                    {#if shortened(row)}
+                      <p class="mt-2 text-xs text-muted-foreground">
+                        Shortened from {formatNumber(row.payloadBytes ?? 0)} bytes.
+                      </p>
+                    {/if}
+                    <pre class="mt-2 max-w-md overflow-x-auto rounded bg-muted p-2 text-xs">{
+                      prettyPayload(row.payload)
+                    }</pre>
+                  </details>
+                {:else}
+                  <span class="text-sm text-muted-foreground">{row.recordType}</span>
+                {/if}
               </Table.Cell>
             </Table.Row>
           {/each}
@@ -215,8 +224,8 @@
   onConfirm={handleClear}
 >
   {#snippet description()}
-    Remove the {formatNumber(rows.length)} rejected uploads on this page? Export them first to keep a
-    copy. They are not in your data and cannot be recovered once cleared. Uploads not on this page are
-    kept.
+    Remove the {formatNumber(rows.length)} rejected uploads on this page? Export them first to keep
+    a copy of what is listed. They are not in your data and cannot be recovered once cleared.
+    Uploads not on this page are kept.
   {/snippet}
 </ConfirmDialog>

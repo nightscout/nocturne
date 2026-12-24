@@ -42,6 +42,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     private static readonly long NowMills = Now.ToUnixTimeMilliseconds();
 
     private readonly List<ApsSnapshot> _cycles = [];
+    private readonly List<Entry> _entries = [];
     private readonly List<TempBasal> _temps = [];
     private readonly List<BasalInjection> _doses = [];
     private readonly Mock<ITempBasalRepository> _tempStore = new();
@@ -64,12 +65,12 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
             .Setup(r => r.GetAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool _, CancellationToken _) =>
+            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool descending, CancellationToken _) =>
                 _newestCycleReadFails && from is null
                     ? throw new InvalidOperationException("boom")
                     : _cycles
                     .Where(c => (from is null || c.Timestamp >= from) && (to is null || c.Timestamp <= to))
-                    .OrderByDescending(c => c.Timestamp)
+                    .OrderBy(c => descending ? -c.Timestamp.Ticks : c.Timestamp.Ticks)
                     .Take(limit)
                     .ToList());
         _tempStore
@@ -146,7 +147,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     {
         var time = new FakeTimeProvider(Now);
         var entries = new Mock<IEntryService>();
-        entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(_entries);
         _trackers.Setup(t => t.GetActiveInstancesAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         var reader = new Mock<IIobCobReader>();
         reader
@@ -356,16 +357,16 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     }
 
     /// <summary>
-    /// The source with more records in the 32 hours read ranks first. A shorter or a longer window ranks the mirror first.
+    /// The source with more records in the 48 hours read ranks first. A shorter or a longer window ranks the mirror first.
     /// </summary>
     [Fact]
     public async Task AClock_RanksTwoSources_OverTheWindowTheSummaryReads()
     {
         foreach (var (device, start, end, rate) in new[]
                  {
-                     ("pump", 25, 20, 0.7), ("pump", 30 * 60, -29 * 60, 0.6), ("pump", 31 * 60, -30 * 60, 0.6),
+                     ("pump", 25, 20, 0.7), ("pump", 46 * 60, -45 * 60, 0.6), ("pump", 47 * 60, -46 * 60, 0.6),
                      ("mirror", 30, 20, 2.1), ("mirror", 50, -30, 2.1),
-                     ("mirror", 33 * 60, -32 * 60, 2.1), ("mirror", 34 * 60, -33 * 60, 2.1),
+                     ("mirror", 49 * 60, -48 * 60, 2.1), ("mirror", 50 * 60, -49 * 60, 2.1),
                  })
         {
             var temp = Temp(start, end, rate);
@@ -490,6 +491,18 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         basal.StartMills.Should().Be(NowMills - 10 * Minute);
         basal.EndMills.Should().Be(NowMills + 20 * Minute);
         basal.HoldsUntilMills.Should().Be(NowMills + 20 * Minute);
+    }
+
+    [Fact]
+    public async Task AnExtendedBolusDeliveredAsATempBasal_IsServedUnderAnOriginInstalledWidgetsKnow()
+    {
+        Schedule("Default", (0, 0.8));
+        _temps.Add(Temp(10, 20, 2.5, TempBasalOrigin.ExtendedBolus));
+
+        var basal = (await SummaryAsync()).Basal!;
+
+        basal.Origin.Should().Be(BasalDeliveryOrigin.Manual);
+        basal.Rate.Should().Be(2.5);
     }
 
     [Fact]
@@ -667,6 +680,15 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         await clock.Should().ThrowAsync<InvalidOperationException>("the web clock keeps its last values when the read fails");
         summary.IobKnown.Should().BeTrue();
         summary.Loop.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task TheNewestCommandOfALoop_IsTheTempThatRuns()
+    {
+        _cycles.AddRange(
+            [Cycle(55, enacted: true, rate: 2.0, duration: 60), Cycle(10, enacted: true, rate: 0.3, duration: 30), Cycle(5)]);
+
+        (await SummaryAsync()).Basal!.Rate.Should().Be(0.3);
     }
 
     [Fact]
@@ -868,7 +890,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     [Fact]
     public async Task ACalculatedFigure_HoldsFromTheTimeItWasCalculated()
     {
-        _iob = new IobResult { Iob = 1.2, BasalIob = -0.256 };
+        _iob = new IobResult { Iob = 1.2, BasalIob = -0.256, ExtendedBolusCountedWhole = true };
         _cob = new CobResult { Cob = 12 };
 
         var summary = await SummaryAsync();
@@ -877,6 +899,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         {
             Source = OnBoardSource.Calculated,
             BasalIob = -0.26,
+            ExtendedBolusCountedWhole = true,
             HoldsUntilMills = NowMills + 30 * Minute,
         });
         summary.CobDetail.Should().BeEquivalentTo(new V4OnBoardDetail
@@ -907,6 +930,14 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
             Device = "phone",
             HoldsUntilMills = NowMills + 7 * Minute,
         });
+    }
+
+    [Fact]
+    public async Task ADevicesCob_HoldsAsLongAsTheDeviceRuleSays()
+    {
+        _cob = new CobResult { Cob = 12, ReportedByDevice = true, DeviceHoldsUntil = NowMills + 2 * Minute };
+
+        (await SummaryAsync()).CobDetail!.HoldsUntilMills.Should().Be(NowMills + 2 * Minute);
     }
 
     [Fact]
@@ -967,5 +998,24 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         summary.Alarm.Should().BeNull();
         summary.AlarmKnown.Should().BeFalse();
         summary.Basal!.Rate.Should().Be(1.4);
+    }
+
+    [Theory]
+    [InlineData("Above", true)]
+    [InlineData(null, false)]
+    public async Task TheForecast_IsMarkedWhenItStartsFromAReadingPastTheSensorsRange(string? side, bool estimate)
+    {
+        var cycle = Cycle(4);
+        cycle.PredictedIobJson = "[401,390]";
+        cycle.EventualBg = 390;
+        _cycles.Add(cycle);
+        _entries.Add(new Entry { Mills = NowMills - 5 * Minute, Mgdl = 401, OutsideSensorRange = side });
+
+        var summary = await SummaryAsync(includePredictions: true);
+
+        summary.Predictions!.Values.Should().Equal(401, 390);
+        summary.Predictions.IsEstimate.Should().Be(estimate);
+        summary.Loop!.EventualBg.Should().Be(390);
+        summary.Loop.EventualBgIsEstimate.Should().Be(estimate);
     }
 }

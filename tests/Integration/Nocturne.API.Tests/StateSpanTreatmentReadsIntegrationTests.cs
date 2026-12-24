@@ -276,11 +276,11 @@ public class StateSpanTreatmentReadsIntegrationTests : ApiIntegrationTestBase
             exact.Replace("[$eq]", "[$gte]"),
             exact + "&find[enteredBy]=Other",
             exact + "&find[eventType][$eq]=Exercise",
-            TrioDelete("invalid"),
             exact.Replace("treatments.json?", "treatments/*?"),
         })
             (await uploader.DeleteAsync(url)).StatusCode.Should().Be(HttpStatusCode.Forbidden, url);
 
+        (await uploader.DeleteAsync(TrioDelete("invalid"))).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await GetArrayAsync(uploader, "/api/v1/treatments.json")).Should().ContainSingle();
     }
 
@@ -1005,7 +1005,7 @@ public class StateSpanTreatmentReadsIntegrationTests : ApiIntegrationTestBase
 
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var resolved = await WithTenantScopeAsync(async sp => (
-            Profile: await sp.GetRequiredService<IActiveProfileResolver>().GetActiveProfileNameAsync(now),
+            Profile: await sp.GetRequiredService<IActiveProfileResolver>().GetProfileNameAsync(now),
             Basal: await sp.GetRequiredService<IBasalRateResolver>().GetBasalRateAsync(now),
             CarbRatio: await sp.GetRequiredService<ICarbRatioResolver>().GetCarbRatioAsync(now),
             Sensitivity: await sp.GetRequiredService<ISensitivityResolver>().FindSensitivityAsync(now),
@@ -1428,7 +1428,7 @@ public class StateSpanTreatmentReadsIntegrationTests : ApiIntegrationTestBase
             return (
                 Spans: spans.ToList(),
                 Activations: activations.ToList(),
-                Profile: await sp.GetRequiredService<IActiveProfileResolver>().GetActiveProfileNameAsync(now),
+                Profile: await sp.GetRequiredService<IActiveProfileResolver>().GetProfileNameAsync(now),
                 CarbRatio: await sp.GetRequiredService<ICarbRatioResolver>().GetCarbRatioAsync(now),
                 Basal: await sp.GetRequiredService<IBasalRateResolver>().GetBasalRateAsync(now),
                 Segments: segments);

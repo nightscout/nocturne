@@ -19,7 +19,6 @@ vi.mock("#lib/api/generated/wrappeds.generated.remote.js", () => ({
     remoteQuery(() => ({
       available: true,
       year: 2026,
-      final: false,
       opensOn: "2026-12-01",
       closesOn: "2027-01-31",
     })),
@@ -98,7 +97,7 @@ describe("first-run takeovers on a new site with imported history", () => {
     // The import keeps the API busy, so the stored coach marks arrive after the year in review
     // has asked whether it is open.
     const watch = watchTakeovers();
-    render(Harness, { marksDelayMs: 1500 });
+    await render(Harness, { marksDelayMs: 1500 });
 
     await expect.element(tour(), { timeout: 5000 }).toBeVisible();
     await wait(1000);
@@ -118,13 +117,13 @@ describe("first-run takeovers on a new site with imported history", () => {
   });
 
   it("puts the year in review in the tray once the tour ends, and gives focus back to the page", async () => {
-    render(Harness);
+    await render(Harness);
     await expect.element(tour(), { timeout: 5000 }).toBeVisible();
 
     await tour().getByRole("button", { name: "Dismiss" }).click();
 
     await expect.element(tour()).not.toBeInTheDocument();
-    await expect.element(toSee()).toHaveTextContent("Your year in review is ready");
+    await expect.element(toSee()).toMatchTextContent("Your year in review is ready");
     await expect.poll(() => document.activeElement?.id).toBe("main-content");
     await wait(2000);
     await expect.element(wrapped()).not.toBeInTheDocument();
@@ -132,7 +131,7 @@ describe("first-run takeovers on a new site with imported history", () => {
 
   it("opens nothing over the import notice, and the year in review not while the import runs", async () => {
     const watcher = followedImport();
-    render(Harness, { importWatcher: watcher as unknown as ImportWatcher });
+    await render(Harness, { importWatcher: watcher as unknown as ImportWatcher });
 
     await expect.element(importNotice()).toBeVisible();
     await wait(1500);
@@ -144,12 +143,12 @@ describe("first-run takeovers on a new site with imported history", () => {
     await expect.element(tour(), { timeout: 5000 }).toBeVisible();
     await tour().getByRole("button", { name: "Dismiss" }).click();
     await wait(500);
-    await expect.element(toSee()).toHaveTextContent("");
+    await expect.element(toSee()).toMatchTextContent("");
 
     watcher.status = undefined;
     watcher.following = false;
 
-    await expect.element(toSee()).toHaveTextContent("Your year in review is ready");
+    await expect.element(toSee()).toMatchTextContent("Your year in review is ready");
     await expect.element(wrapped()).not.toBeInTheDocument();
   });
 });

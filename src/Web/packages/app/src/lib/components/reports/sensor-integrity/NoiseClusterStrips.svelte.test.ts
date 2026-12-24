@@ -14,10 +14,15 @@ vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
   }),
 }));
 
-const day = (dateMs: number, readings: number[]): DayBucket => ({
+const day = (dateMs: number, readings: number[], runStarts: number[] = []): DayBucket => ({
   dateMs,
   label: `Day ${dateMs}`,
-  points: readings.map((y, i) => ({ x: 120 * (i + 1), y })),
+  points: readings.map((y, i) => ({
+    time: new Date(120 * 60_000 * (i + 1)),
+    startsRun: runStarts.includes(i),
+    x: 120 * (i + 1),
+    y,
+  })),
   bands: [],
   hypos: [],
   clusterCount: 0,
@@ -37,7 +42,7 @@ describe("NoiseClusterStrips", () => {
   ] as const)(
     "draws the low and high lines of the %s only once they are known",
     async (_, component, props) => {
-      const unknown = render(component as typeof NoiseDayChart, props as never);
+      const unknown = await render(component as typeof NoiseDayChart, props as never);
       await expect
         .poll(() => unknown.container.querySelectorAll("svg path.fill-none").length)
         .toBe(1);
@@ -45,13 +50,13 @@ describe("NoiseClusterStrips", () => {
       await unknown.unmount();
 
       tenant.thresholds = resolveChartThresholds({ low: 80, high: 160 });
-      const known = render(component as typeof NoiseDayChart, props as never);
+      const known = await render(component as typeof NoiseDayChart, props as never);
       await expect.poll(() => referenceLines(known.container)).toBe(2);
     }
   );
 
   it("draws every day against one ceiling, with no therapy state in the store", async () => {
-    const { container } = render(NoiseClusterStrips, {
+    const { container } = await render(NoiseClusterStrips, {
       buckets: [day(1, [100, 150]), day(2, [100, 380])],
     });
 
@@ -63,8 +68,28 @@ describe("NoiseClusterStrips", () => {
     expect(second / first).toBeCloseTo((380 - 100) / (150 - 100), 1);
   });
 
+  it.each([
+    ["strip", false, 1],
+    ["day chart", true, 5],
+  ])(
+    "breaks the line of the %s at a gap, with a dot for a reading alone",
+    async (_, detailed, dots) => {
+      const { container } = await render(NoiseDayChart, {
+        bucket: day(1, [100, 150, 120, 130, 140], [2, 3]),
+        detailed,
+      });
+
+      await expect.poll(() => container.querySelectorAll("svg path.fill-none").length).toBe(1);
+      const path = container.querySelector("svg path.fill-none")?.getAttribute("d") ?? "";
+      // Two runs of two readings, and the lone reading, which a line cannot show.
+      const drawnRuns = path.split("M").filter((run) => /[LC]/.test(run));
+      expect(drawnRuns).toHaveLength(2);
+      expect(container.querySelectorAll("svg circle")).toHaveLength(dots);
+    }
+  );
+
   it("draws nothing for days with no readings", async () => {
-    const { container } = render(NoiseClusterStrips, { buckets: [day(1, [])] });
+    const { container } = await render(NoiseClusterStrips, { buckets: [day(1, [])] });
 
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(container.querySelector("svg path.fill-none")).toBeNull();

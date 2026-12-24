@@ -129,22 +129,17 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     }
 
     /// <summary>
-    ///     Whether the source still holds the document of <paramref name="dose"/>, at whatever time. A find by
-    ///     <c>_id</c> is indexed and skips Nightscout's default date window. A plain one matches an ObjectId on every
-    ///     release and <c>[$in]</c> a string, except a 24-hex string on 15.0.7 and 15.0.8, which only the read around
-    ///     the document's last known time finds (<see cref="ReadAroundAsync"/>). A source that ignores the filter
-    ///     serves other documents, which counts as held.
+    ///     Whether the source still holds the document of <paramref name="dose"/>, at whatever time, for a dose
+    ///     <see cref="GoneUpstream.ExistsAsync"/> did not find by <see cref="KeptDose.Id"/>.
     /// </summary>
     private async Task<bool> KeptDocumentHeldAsync(GoneUpstream gone, KeptDose dose, CancellationToken cancellationToken)
     {
-        const string operation = "LookUpKeptDose";
-        const string url = "/api/v1/treatments.json?count=1";
-        return (MongoObjectId.IsObjectIdAnyCase(dose.SourceId)
-                && await AnyAsync($"{url}&find[_id]={Uri.EscapeDataString(dose.SourceId)}", operation, cancellationToken))
-            || await AnyAsync(
-                url + string.Concat(LegacyIdCase.UpstreamForms(dose.SourceId)
-                    .Select((form, i) => $"&find[_id][$in][{i}]={Uri.EscapeDataString(form)}")),
-                operation, cancellationToken)
-            || await gone.FoundAroundAsync(dose.SourceId, dose.DocumentAt, cancellationToken);
+        string[] asked = [dose.SourceId];
+        var held = new HashSet<string>(StringComparer.Ordinal);
+        if (dose.SourceId != dose.Id && MongoObjectId.IsObjectIdAnyCase(dose.SourceId))
+            Take(await FindTreatmentByObjectIdAsync(dose.SourceId, cancellationToken), asked, gone.Found, held);
+        if (held.Count == 0)
+            Take(await FindByStringIdAsync<Treatment>("treatments", asked, cancellationToken), asked, gone.Found, held);
+        return held.Count > 0 || await gone.FoundAroundAsync(dose.SourceId, dose.DocumentAt, cancellationToken);
     }
 }

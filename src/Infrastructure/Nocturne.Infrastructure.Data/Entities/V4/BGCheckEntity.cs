@@ -9,8 +9,14 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.BGCheck
 /// </summary>
 [Table("bg_checks")]
-public class BGCheckEntity : V4TimeSeriesEntityBase, ISyncDedupable, IUpstreamFingerprinted, IDuplicateFlagged, IWriteBackSent
+public class BGCheckEntity : V4TimeSeriesEntityBase, ISyncDedupable, IUpstreamFingerprinted, IDuplicateFlagged, IWriteBackSent, IPersonEditedEntity
 {
+    /// <inheritdoc />
+    [AuditIgnored]
+    [ConcurrencyCheck]
+    [Column("edited_fields")]
+    public string[]? EditedFields { get; set; }
+
     /// <inheritdoc />
     [AuditIgnored]
     [Column("is_duplicate")]

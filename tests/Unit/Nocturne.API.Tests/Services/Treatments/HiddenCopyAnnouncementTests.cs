@@ -1,15 +1,25 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.Legacy;
+using Nocturne.API.Services.Legacy.Socket;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Queries;
+using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -36,12 +46,15 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     private readonly SqliteTestDatabase _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId);
     private readonly List<(string Action, string Id)> _sent = [];
     private readonly List<(string Action, string Id)> _writeBack = [];
+    private readonly List<Treatment> _documents = [];
     private readonly List<(string Id, string Json)> _v1 = [];
     private readonly Dictionary<string, string> _v3 = [];
+    private readonly Dictionary<Guid, IV4Record> _v4 = [];
     private readonly INocturneDbContextFactory _contexts;
     private readonly ITreatmentFoodService _foods;
     private readonly IDataEventSink<Treatment> _events;
-    private readonly ITreatmentService _service;
+    private readonly RecentWrites _recent = new(TimeProvider.System);
+    private readonly ISignalRBroadcastService _broadcast;
     private int _uploads;
 
     public HiddenCopyAnnouncementTests()
@@ -52,14 +65,28 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         broadcast.Setup(b => b.BroadcastStorageUpdateAsync("treatments", It.IsAny<object>()))
             .Callback<string, object>((_, payload) => ReceiveUpdate(((StorageDocumentEvent)payload).Doc)).Returns(Task.CompletedTask);
         broadcast.Setup(b => b.BroadcastStorageDeleteAsync("treatments", It.IsAny<object>()))
-            .Callback(() => _sent.Add(("delete", ""))).Returns(Task.CompletedTask);
+            .Callback<string, object>((_, payload) => ReceiveDelete(((StorageDeleteEvent)payload).Identifier!)).Returns(Task.CompletedTask);
+        broadcast.Setup(b => b.BroadcastStorageCreateAsync(RealtimeCategories.Care, It.IsAny<object>()))
+            .Callback<string, object>((_, payload) => ReceiveV4(payload)).Returns(Task.CompletedTask);
+        broadcast.Setup(b => b.BroadcastStorageUpdateAsync(RealtimeCategories.Care, It.IsAny<object>()))
+            .Callback<string, object>((_, payload) => ReceiveV4(payload)).Returns(Task.CompletedTask);
+        broadcast.Setup(b => b.BroadcastStorageDeleteAsync(RealtimeCategories.Care, It.IsAny<object>()))
+            .Callback<string, object>((_, payload) => _v4.Remove((Guid)payload.GetType().GetProperty("id")!.GetValue(payload)!))
+            .Returns(Task.CompletedTask);
 
         var writeBack = new Mock<IDataEventSink<Treatment>>();
         writeBack.Setup(s => s.OnCreatedAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
             .Callback<IReadOnlyList<Treatment>, CancellationToken>((items, _) => _writeBack.AddRange(items.Select(t => ("create", t.Id!))))
             .Returns(Task.CompletedTask);
         writeBack.Setup(s => s.OnUpdatedAsync(It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
-            .Callback<Treatment, CancellationToken>((item, _) => _writeBack.Add(("update", item.Id!)))
+            .Callback<Treatment, CancellationToken>((item, _) =>
+            {
+                _writeBack.Add(("update", item.Id!));
+                _documents.Add(item);
+            })
+            .Returns(Task.CompletedTask);
+        writeBack.Setup(s => s.OnDeletedAsync(It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
+            .Callback<Treatment, CancellationToken>((item, _) => _writeBack.Add(("delete", item.Id!)))
             .Returns(Task.CompletedTask);
 
         var foods = new Mock<ITreatmentFoodService>();
@@ -68,17 +95,26 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         _foods = foods.Object;
         _contexts = _db.CreateContext(TenantId).AsFactory();
         _events = new CompositeDataEventSink<Treatment>([new SignalRTreatmentEventSink(broadcast.Object), writeBack.Object]);
-        _service = Writer();
+        _broadcast = broadcast.Object;
     }
 
+    /// <summary>The service of a request of its own.</summary>
+    private ITreatmentService Service => Writer();
+
+    private OverlappingWrites Scope() =>
+        new(_recent, SettableTenantAccessor.Resolved(TenantId), NullLogger<OverlappingWrites>.Instance);
+
     /// <summary>A request's treatment service, in which <paramref name="between"/> runs once at the step it names.</summary>
-    private ITreatmentService Writer(Between? between = null)
+    private ITreatmentService Writer(Between? between = null, OverlappingWrites? scope = null)
     {
         var contexts = _contexts;
         var linker = new InterruptedLinker(DeduplicationModules.Linker(contexts), between);
-        var audit = new TestAuditActor { AuthType = nameof(AuthType.ApiKey), TokenId = Credential };
+        var audit = new AuditContext { AuthType = nameof(AuthType.ApiKey), TokenId = Credential };
         var hiddenCopies = new HiddenTreatmentCopies();
-        var changes = new SubscribersPublisher(hiddenCopies, new InterruptedAnnouncement(between));
+        var overlapping = scope ?? Scope();
+        var changes = new SubscribersPublisher(
+            hiddenCopies, new InterruptedAnnouncement(between),
+            new SignalRRecordChangeSubscriber(_broadcast, new StoredRecordCorrections(overlapping, contexts)));
         var boluses = new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance, changes);
         var carbs = new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance, changes);
         var checks = new BGCheckRepository(contexts, linker, audit, NullLogger<BGCheckRepository>.Instance, changes);
@@ -88,10 +124,11 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         var calculations = new BolusCalculationRepository(contexts, linker, audit, NullLogger<BolusCalculationRepository>.Instance, changes);
         var decomposer = TreatmentDecomposerDoubles.Build(
             contexts, bolus: boluses, tempBasal: tempBasals, carbIntake: carbs, bgCheck: checks, note: notes,
-            deviceEvent: events, bolusCalculation: calculations, foods: _foods, audit: audit);
+            deviceEvent: events, bolusCalculation: calculations, foods: _foods, audit: audit,
+            changes: changes);
         return WritingTreatmentService.Over(
             decomposer, tempBasals, boluses, carbs, checks, notes, events, calculations, contexts, _foods,
-            _events, hiddenCopies);
+            between is null ? _events : new InterruptedSend(_events, between), hiddenCopies, overlapping, between);
     }
 
     public void Dispose() => _db.Dispose();
@@ -156,7 +193,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [MemberData(nameof(Doses))]
     public async Task Two_copies_in_one_write_are_created_once(string eventType)
     {
-        await _service.CreateTreatmentsAsync([Dose(eventType, Pump), Detailed(Dose(eventType, OtherPump))]);
+        await Service.CreateTreatmentsAsync([Dose(eventType, Pump), Detailed(Dose(eventType, OtherPump))]);
 
         _sent.Should().ContainSingle().Which.Action.Should().Be("create");
         await HoldsWhatReadsServeAsync();
@@ -252,40 +289,29 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await HoldsWhatReadsServeAsync();
     }
 
-    /// <summary>No delete is sent, so until its next read a client holds the document of the carbs with no dose.</summary>
     /// <param name="keyed">Whether the carbs are stored under the meal's id, under one of their own, or under none.</param>
     [Theory]
     [InlineData("meal")]
     [InlineData("own")]
     [InlineData("none")]
-    public async Task A_resent_meal_without_its_carbs_sends_no_second_dose(string keyed)
+    public async Task A_resent_meal_without_its_carbs_deletes_the_document_of_the_carbs(string keyed)
     {
         var bolus = await UploadAsync(Dose("Correction Bolus", Pump));
         var meal = Meal(OtherPump);
         var key = meal.Id;
         await UploadAsync(meal);
-        var held = _v1.Select(d => d.Id).ToList();
-        var carbs = held.Single(id => id != bolus);
+        var carbs = _v1.Single(d => d.Id != bolus).Id;
         if (keyed != "meal")
             await KeyCarbsAsync(keyed == "own" ? "carbs-of-their-own" : null);
         Forget();
 
         await UploadAsync(Resent(Dose("Correction Bolus", OtherPump), key));
 
-        _sent.Should().ContainSingle(s => s.Id == carbs).Which.Action.Should().Be("update");
-        _sent.Should().OnlyContain(s => s.Action == "update" && held.Contains(s.Id));
-        _v1.Select(d => d.Id).Should().Equal(held);
-        _v3.Keys.Should().BeEquivalentTo(held);
-        foreach (var json in new[] { _v1.Single(d => d.Id == carbs).Json, _v3[carbs] })
-        {
-            var left = JsonSerializer.Deserialize<Treatment>(json)!;
-            left.Carbs.Should().BeNull();
-            left.Insulin.Should().BeNull();
-            left.Mills.Should().Be(At);
-            left.EventType.Should().Be("Carb Correction");
-        }
-
-        (await _service.GetTreatmentsAsync(find: null, count: 100)).Should().ContainSingle().Which.Id.Should().Be(bolus);
+        _sent.Should().ContainSingle(s => s.Action == "delete").Which.Id.Should().Be(carbs);
+        _sent.Should().NotContain(s => s.Action == "create");
+        _writeBack.Should().OnlyContain(w => w.Action == "update");
+        await HoldsWhatReadsServeAsync(bolus);
+        await HoldsShownRecordsAsync();
     }
 
     /// <summary>The re-send changes the hidden bolus too, so the write reports that row as hidden again.</summary>
@@ -301,9 +327,8 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
         await UploadAsync(Resent(Detailed(Dose("Correction Bolus", OtherPump)), key));
 
-        _sent.Should().OnlyContain(s => s.Action == "update");
-        JsonSerializer.Deserialize<Treatment>(_v1.Single(d => d.Id == carbs).Json)!.Carbs.Should().BeNull();
-        JsonSerializer.Deserialize<Treatment>(_v3[carbs])!.Carbs.Should().BeNull();
+        _sent.Should().ContainSingle(s => s.Action == "delete").Which.Id.Should().Be(carbs);
+        await HoldsWhatReadsServeAsync(bolus);
     }
 
     [Fact]
@@ -322,22 +347,941 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         _sent.Should().NotContain(s => s.Id == carbs);
     }
 
-    /// <summary>The carbs it loses were a copy too, so clients never held them under their own id.</summary>
+    /// <summary>The carbs it loses were a copy, whose whole group goes: clients hold it under the id of the other one.</summary>
     [Fact]
-    public async Task A_resent_meal_without_carbs_that_were_a_copy_sends_no_document_clients_do_not_hold()
+    public async Task A_resent_meal_without_carbs_that_were_a_copy_deletes_the_document_clients_hold()
     {
-        await UploadAsync(Dose("Correction Bolus", Pump));
-        await UploadAsync(Dose("Carb Correction", Pump));
+        var bolus = await UploadAsync(Dose("Correction Bolus", Pump));
+        var carbs = await UploadAsync(Dose("Carb Correction", Pump));
         var meal = Meal(OtherPump);
         var key = meal.Id;
         await UploadAsync(meal);
-        var held = _v1.Select(d => d.Id).ToList();
         Forget();
 
         await UploadAsync(Resent(Dose("Correction Bolus", OtherPump), key));
 
-        _sent.Should().OnlyContain(s => s.Action == "update" && held.Contains(s.Id));
-        _v3.Keys.Should().BeEquivalentTo(held);
+        _sent.Should().ContainSingle(s => s.Action == "delete").Which.Id.Should().Be(carbs);
+        await HoldsWhatReadsServeAsync(bolus);
+    }
+
+    /// <summary>
+    /// A meal of the Nightscout connector, with carbs another source entered beside its bolus. A pull that takes the
+    /// meal back leaves those.
+    /// </summary>
+    /// <param name="others">The carbs of the other source. Reads serve the larger ones with the bolus.</param>
+    [Theory]
+    [InlineData(50)]
+    [InlineData(10)]
+    public async Task A_meal_taken_back_whose_other_carbs_stay_leaves_clients_what_reads_serve(double others)
+    {
+        var meal = Meal(DataSources.NightscoutConnector);
+        var key = meal.Id;
+        await UploadAsync(meal);
+        var stays = await AddCarbsAsync(others, OtherPump);
+        await ReloadAsync();
+        var before = await ServedAsync();
+        var since = Now();
+
+        using (NightscoutPull.Begin())
+            await Service.CreateTreatmentsAsync([Invalid(Meal(DataSources.NightscoutConnector), key)]);
+
+        var gone = before.Where(t => t.Id != stays.ToString()).Select(t => ("delete", t.Id!));
+        _sent.Should().BeEquivalentTo(others > 24 ? gone.Append(("create", stays.ToString())) : gone);
+        _writeBack.Should().Equal(("delete", before.Single(t => t.Insulin is not null).Id!));
+        await HoldsWhatReadsServeAsync(stays.ToString());
+        await HoldsShownRecordsAsync();
+        await HistoryLeavesWhatReadsServeAsync(before, since);
+    }
+
+    /// <summary>
+    /// Carbs of another source stay when an upload takes their bolus back, and are served with it again once it is sent
+    /// again. Clients held them under their own id meanwhile.
+    /// </summary>
+    [Theory]
+    [InlineData(null, 24)]
+    [InlineData(24.0, 24)]
+    [InlineData(45.0, 69)]
+    public async Task A_bolus_taken_back_and_sent_again_leaves_clients_what_reads_serve(double? carbs, double held)
+    {
+        var bolus = Dose("Correction Bolus", Pump);
+        var key = bolus.Id;
+        await UploadAsync(bolus);
+        var stays = await AddCarbsAsync(24, OtherPump);
+        await ReloadAsync();
+        await Service.CreateTreatmentsAsync([Invalid(Dose("Correction Bolus", Pump), key)]);
+        await HoldsWhatReadsServeAsync(stays.ToString());
+
+        var meal = Dose(carbs is null ? "Correction Bolus" : "Meal Bolus", Pump);
+        await UploadAsync(Resent(meal, key, carbs));
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, held);
+        await HoldsShownRecordsAsync();
+    }
+
+    /// <summary>An app that posted the carbs keeps the id of their record, which names them and not the meal.</summary>
+    [Fact]
+    public async Task Carbs_taken_back_by_the_id_of_their_record_leave_clients_the_bolus()
+    {
+        await UploadAsync(Dose("Correction Bolus", Pump));
+        var carbs = await AddCarbsAsync(24, OtherPump);
+        await ReloadAsync();
+
+        await Service.CreateTreatmentsAsync([Invalid(Dose("Carb Correction", OtherPump), MongoObjectId.FromGuid(carbs))]);
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 0);
+    }
+
+    /// <summary>Only the carbs go, so clients keep the bolus under the id they hold the meal under.</summary>
+    [Fact]
+    public async Task Carbs_taken_back_by_their_own_id_leave_the_bolus_of_their_meal()
+    {
+        var meal = await UploadAsync(Meal(Pump));
+        await KeyCarbsAsync("carbs-of-their-own");
+        await ReloadAsync();
+        var before = await ServedAsync();
+        var since = Now();
+
+        await Service.CreateTreatmentsAsync([Invalid(Dose("Carb Correction", Pump), "carbs-of-their-own")]);
+
+        _sent.Should().Equal(("update", meal));
+        await HoldsWhatReadsServeAsync(meal);
+        await HoldsShownRecordsAsync();
+        await HistoryLeavesWhatReadsServeAsync(before, since);
+    }
+
+    /// <summary>
+    /// Reads serve the largest carbs of a correlation with its bolus, so an amount that changes puts others in the meal
+    /// or takes them out, though nothing was written to those.
+    /// </summary>
+    /// <param name="write">Which carbs change, and by what: those the meal is sent with, or those served apart.</param>
+    [Theory]
+    [InlineData("meal sent again", 24, 10, 15)]
+    [InlineData("meal sent again", 24, 60, 30)]
+    [InlineData("meal edited", 24, 10, 15)]
+    [InlineData("meal patched", 24, 10, 15)]
+    [InlineData("others sent again", 24, 60, 15)]
+    [InlineData("others edited", 24, 60, 15)]
+    [InlineData("others patched", 24, 60, 15)]
+    [InlineData("others edited", 24, 5, 30)]
+    [InlineData("meal sent again", 24, 10, 50)]
+    [InlineData("meal sent again", 24, 30, 50)]
+    [InlineData("meal patched", 24, 30, 50)]
+    public async Task An_amount_that_changes_which_carbs_are_the_meals_leaves_clients_what_reads_serve(
+        string write, double sent, double changed, double others)
+    {
+        var meal = Meal(Pump);
+        var key = meal.Id!;
+        var served = await UploadAsync(Resent(meal, key, sent));
+        var other = MongoObjectId.FromGuid(await AddCarbsAsync(others, OtherPump));
+        await ReloadAsync();
+        var before = await ServedAsync();
+        var since = Now();
+
+        switch (write)
+        {
+            case "meal sent again":
+                await UploadAsync(Resent(Meal(Pump), key, changed));
+                break;
+            case "meal edited":
+                await Service.UpdateTreatmentAsync(served, Resent(Meal(Pump), served, changed));
+                break;
+            case "meal patched":
+                await Service.PatchTreatmentAsync(key, JsonSerializer.SerializeToElement(new { carbs = changed }));
+                break;
+            case "others sent again":
+                await UploadAsync(Resent(Dose("Carb Correction", OtherPump), other, changed));
+                break;
+            case "others edited":
+                await Service.UpdateTreatmentAsync(other, Resent(Dose("Carb Correction", OtherPump), other, changed));
+                break;
+            default:
+                await Service.PatchTreatmentAsync(other, JsonSerializer.SerializeToElement(new { carbs = changed }));
+                break;
+        }
+
+        _writeBack.Should().ContainSingle();
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, write.StartsWith("meal", StringComparison.Ordinal) ? changed + others : sent + changed);
+        await HoldsShownRecordsAsync();
+        await HistoryLeavesWhatReadsServeAsync(before, since);
+    }
+
+    /// <summary>The row of the bolus does not move, and the meal is served under its id.</summary>
+    [Theory]
+    [InlineData(30.0)]
+    [InlineData(null)]
+    public async Task Carbs_changed_or_added_beside_a_bolus_reach_a_client_that_reads_only_changes_as_the_meal(double? changed)
+    {
+        var meal = changed is null ? Dose("Correction Bolus", Pump) : Meal(Pump);
+        var key = meal.Id!;
+        await UploadAsync(meal);
+        var before = await ServedAsync();
+        var since = Now();
+        if (changed is null)
+            await AddCarbsAsync(24, OtherPump);
+        else
+            await Service.PatchTreatmentAsync(key, JsonSerializer.SerializeToElement(new { carbs = changed }));
+
+        await HistoryLeavesWhatReadsServeAsync(before, since);
+    }
+
+    [Fact]
+    public async Task A_dose_that_changes_which_bolus_is_the_meals_leaves_clients_what_reads_serve()
+    {
+        var first = Meal(Pump);
+        var key = first.Id!;
+        await UploadAsync(first);
+        await using (var db = await _contexts.CreateAsync())
+        {
+            var stored = await db.Boluses.SingleAsync();
+            db.Boluses.Add(new BolusEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = TenantId, CorrelationId = stored.CorrelationId, Insulin = 1,
+                Timestamp = stored.Timestamp, DataSource = OtherPump, LegacyId = "another-bolus",
+            });
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+        }
+
+        await ReloadAsync();
+        var before = await ServedAsync();
+        var since = Now();
+        var smaller = Resent(Meal(Pump), key);
+        smaller.Insulin = 0.5;
+
+        await UploadAsync(smaller);
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(1.5, 24);
+        await HistoryLeavesWhatReadsServeAsync(before, since);
+    }
+
+    /// <summary>A write that changes no amount cannot move carbs between treatments, so it costs no read and no event.</summary>
+    [Fact]
+    public async Task A_meal_sent_again_as_it_was_beside_other_carbs_sends_only_itself()
+    {
+        var meal = Meal(Pump);
+        var key = meal.Id!;
+        var served = await UploadAsync(meal);
+        await AddCarbsAsync(10, OtherPump);
+        await ReloadAsync();
+
+        await UploadAsync(Resent(Detailed(Meal(Pump)), key));
+
+        _sent.Should().Equal(("update", served));
+        await HoldsWhatReadsServeAsync();
+    }
+
+    [Theory]
+    [InlineData("edit")]
+    [InlineData("socket")]
+    [InlineData("take back")]
+    [InlineData("delete")]
+    [InlineData("insulin")]
+    [InlineData("less insulin")]
+    [InlineData("insulin sent again")]
+    public async Task A_write_that_names_the_carbs_of_a_meal_leaves_clients_what_reads_serve(string write)
+    {
+        var bolus = await UploadAsync(Dose("Correction Bolus", Pump));
+        var carbs = MongoObjectId.FromGuid(await AddCarbsAsync(24, OtherPump));
+        await ReloadAsync();
+        var before = await ServedAsync();
+        var since = Now();
+        var sent = Resent(Dose("Carb Correction", OtherPump), carbs, 40);
+
+        switch (write)
+        {
+            case "edit":
+                await Service.UpdateTreatmentAsync(carbs, sent);
+                break;
+            case "socket":
+                var socket = new TreatmentSocketCollection(
+                    Service, new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+                    NullLogger<TreatmentSocketCollection>.Instance);
+                (await (await socket.FindAsync(carbs, default))!.ChangeAsync(new JsonObject { ["carbs"] = 40 }, [], default)).Should().BeTrue();
+                break;
+            case "take back":
+                await Service.UpdateTreatmentAsync(carbs, Invalid(sent, carbs));
+                break;
+            case "delete":
+                await Service.DeleteTreatmentAsync(carbs);
+                break;
+            case "insulin sent again":
+                sent.Insulin = 3;
+                await UploadAsync(sent);
+                break;
+            default:
+                sent.Insulin = write == "insulin" ? 3 : 1;
+                await Service.UpdateTreatmentAsync(carbs, sent);
+                break;
+        }
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35 + (sent.Insulin ?? 0), write is "take back" or "delete" ? 0 : 40);
+        await HistoryLeavesWhatReadsServeAsync(before, since);
+        if (write == "take back")
+            _writeBack.Should().Equal([("delete", bolus)], "a take-back is not sent upstream");
+        else
+            _writeBack.Should().Contain(("update", bolus), "upstream holds the meal as one document");
+    }
+
+    private async Task WriteCarbsByAsync(string write, string id)
+    {
+        var sent = Resent(Dose("Carb Correction", Relay), id, 20);
+        switch (write)
+        {
+            case "edit":
+                await Service.UpdateTreatmentAsync(id, sent);
+                break;
+            case "send again":
+                await UploadAsync(sent);
+                break;
+            case "patch":
+                await Service.PatchTreatmentAsync(id, JsonSerializer.SerializeToElement(new { carbs = 20 }));
+                break;
+            case "take back":
+                await Service.UpdateTreatmentAsync(id, Invalid(sent, id));
+                break;
+            case "send invalid":
+                await Service.CreateTreatmentsAsync([Invalid(sent, id)]);
+                break;
+            default:
+                await Service.DeleteTreatmentAsync(id);
+                break;
+        }
+    }
+
+    public static TheoryData<string> CarbWrites => ["edit", "send again", "patch", "take back", "send invalid", "delete"];
+
+    /// <summary>
+    /// Clients hold the carbs as a treatment of their own, though they were sent with the bolus, whose legacy id they have.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(CarbWrites))]
+    public async Task A_write_of_meal_carbs_served_apart_leaves_the_bolus_they_were_sent_with(string write)
+    {
+        var meal = Meal(Pump);
+        var key = meal.Id!;
+        await UploadAsync(meal);
+        await AddCarbsAsync(50, OtherPump);
+        await ReloadAsync();
+        var apart = _v1.Single(d => JsonSerializer.Deserialize<Treatment>(d.Json)!.Insulin is null).Id;
+        var before = await ServedAsync();
+        var since = Now();
+        var stays = write is "edit" or "send again" or "patch";
+
+        await WriteCarbsByAsync(write, MongoObjectId.FromGuid(Guid.Parse(apart)));
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, stays ? 70 : 50);
+        await HistoryLeavesWhatReadsServeAsync(before, since);
+        if (stays)
+        {
+            await UploadAsync(Resent(Meal(Pump), key));
+            HoldsOnce(2.35, 74);
+        }
+    }
+
+    /// <summary>The carbs of the meal are shown for those of the other source, whose app never sent the bolus.</summary>
+    [Theory]
+    [MemberData(nameof(CarbWrites))]
+    public async Task A_write_of_carbs_a_meal_took_over_leaves_its_bolus(string write)
+    {
+        foreach (var byServedId in new[] { false, true })
+        {
+            var at = At + (byServedId ? 6 : 0) * 3_600_000L;
+            var carbs = Dose("Carb Correction", Relay, at);
+            var key = carbs.Id!;
+            var served = await UploadAsync(carbs);
+            await UploadAsync(Dose("Meal Bolus", Pump, at));
+            await ReloadAsync();
+
+            await WriteCarbsByAsync(write, byServedId ? MongoObjectId.FromGuid(Guid.Parse(served)) : key);
+
+            await using var db = await _contexts.CreateAsync();
+            (await db.Boluses.AsNoTracking().CountAsync(b => b.Insulin == 2.35)).Should().Be(byServedId ? 2 : 1, "{0} {1}", write, byServedId);
+            (await ServedAsync()).Sum(t => t.Insulin ?? 0).Should().BeApproximately(byServedId ? 4.7 : 2.35, 1e-9);
+        }
+    }
+
+    /// <summary>
+    /// The carbs keep the legacy id of the meal whatever is sent with them, so the app that sent the meal finds them by it
+    /// again, and does not write its carbs onto those of the other source.
+    /// </summary>
+    [Theory]
+    [InlineData("edit", false)]
+    [InlineData("edit", true)]
+    [InlineData("edit with notes", false)]
+    [InlineData("edit with insulin", false)]
+    [InlineData("send with insulin", false)]
+    [InlineData("patch", true)]
+    [InlineData("patch the notes", false)]
+    public async Task The_meal_sent_again_after_a_write_of_its_carbs_served_apart_restores_only_them(string write, bool mealHasNotes)
+    {
+        var meal = Meal(Pump);
+        var key = meal.Id!;
+        meal.Notes = mealHasNotes ? "lunch" : null;
+        await UploadAsync(meal);
+        await AddCarbsAsync(50, OtherPump);
+        await ReloadAsync();
+        var apart = _v1.Single(d => JsonSerializer.Deserialize<Treatment>(d.Json)!.Insulin is null).Id;
+        var id = MongoObjectId.FromGuid(Guid.Parse(apart));
+        var insulin = write.EndsWith("insulin", StringComparison.Ordinal) ? 1.0 : 0;
+
+        for (var time = 0; time < 2; time++)
+        {
+            var sent = Resent(Dose("Carb Correction", Pump), id, 20);
+            sent.Notes = write == "edit with notes" ? "synthetic text" : null;
+            sent.Insulin = insulin > 0 ? insulin : null;
+            if (write.StartsWith("patch", StringComparison.Ordinal))
+                await Service.PatchTreatmentAsync(id, write == "patch"
+                    ? JsonSerializer.SerializeToElement(new { carbs = 20 })
+                    : JsonSerializer.SerializeToElement(new { notes = "synthetic text" }));
+            else if (write.StartsWith("send", StringComparison.Ordinal))
+                await UploadAsync(sent);
+            else
+                await Service.UpdateTreatmentAsync(id, sent);
+
+            await HoldsWhatReadsServeAsync();
+            HoldsOnce(2.35 + insulin, write == "patch the notes" ? 74 : 70);
+            _documents.Where(d => d.LegacyId == key).Should().OnlyContain(
+                d => d.Insulin == 2.35, "upstream holds the bolus and the carbs as one document");
+        }
+
+        var again = Resent(Meal(Pump), key);
+        again.Notes = mealHasNotes ? "lunch" : null;
+        await UploadAsync(again);
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35 + insulin, 74);
+        (await ServedAsync()).Select(t => t.Carbs ?? 0).Where(c => c > 0).Should().BeEquivalentTo([50.0, 24.0]);
+
+        if (insulin > 0)
+        {
+            await Service.DeleteTreatmentAsync(id);
+            await HoldsWhatReadsServeAsync();
+            HoldsOnce(2.35, 50);
+        }
+    }
+
+    /// <summary>The calculation is the bolus's, so a write that names the carbs neither shows it as theirs nor stores one.</summary>
+    [Theory]
+    [MemberData(nameof(CarbWrites))]
+    public async Task A_write_of_carbs_beside_the_bolus_of_a_wizard_leaves_its_calculation(string write)
+    {
+        var wizard = Dose("Bolus Wizard", Pump);
+        wizard.Carbs = null;
+        wizard.BloodGlucoseInput = 180;
+        await UploadAsync(wizard);
+        var carbs = await AddCarbsAsync(24, OtherPump);
+        await ReloadAsync();
+
+        await WriteCarbsByAsync(write, MongoObjectId.FromGuid(carbs));
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, write is "edit" or "send again" or "patch" ? 20 : 0);
+        var served = (await ServedAsync()).Should().ContainSingle().Subject;
+        (served.EventType, served.BloodGlucoseInput).Should().Be(("Bolus Wizard", 180.0));
+        await using var db = await _contexts.CreateAsync();
+        (await db.BolusCalculations.AsNoTracking().CountAsync()).Should().Be(1);
+    }
+
+    /// <summary>The app sends the meal again as it was. The carbs a person deleted stay deleted, and are written onto no others.</summary>
+    [Fact]
+    public async Task The_meal_sent_again_after_its_carbs_served_apart_became_a_dose_leaves_the_others()
+    {
+        var meal = Meal(Pump);
+        var key = meal.Id!;
+        await UploadAsync(meal);
+        await AddCarbsAsync(50, OtherPump);
+        await ReloadAsync();
+        var apart = _v1.Single(d => JsonSerializer.Deserialize<Treatment>(d.Json)!.Insulin is null).Id;
+        var id = MongoObjectId.FromGuid(Guid.Parse(apart));
+        await Service.UpdateTreatmentAsync(id, Resent(Dose("Correction Bolus", Pump), id));
+
+        await UploadAsync(Resent(Meal(Pump), key));
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(4.7, 50);
+    }
+
+    [Fact]
+    public async Task Carbs_that_lost_their_group_are_changed_and_not_stored_again()
+    {
+        await UploadAsync(Meal(Pump));
+        await using (var db = await _contexts.CreateAsync())
+        {
+            await db.CarbIntakes.ExecuteUpdateAsync(s => s.SetProperty(c => c.CorrelationId, (Guid?)null));
+            db.ChangeTracker.Clear();
+        }
+
+        await ReloadAsync();
+        var apart = _v1.Single(d => JsonSerializer.Deserialize<Treatment>(d.Json)!.Insulin is null).Id;
+
+        await WriteCarbsByAsync("edit", MongoObjectId.FromGuid(Guid.Parse(apart)));
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 20);
+    }
+
+    [Theory]
+    [InlineData(true, 20)]
+    [InlineData(false, 24)]
+    public async Task A_batch_with_a_meal_and_its_carbs_served_apart_leaves_the_others(bool mealFirst, double left)
+    {
+        var meal = Meal(Pump);
+        var key = meal.Id!;
+        await UploadAsync(meal);
+        await AddCarbsAsync(50, OtherPump);
+        await ReloadAsync();
+        var apart = _v1.Single(d => JsonSerializer.Deserialize<Treatment>(d.Json)!.Insulin is null).Id;
+        var carbs = Resent(Dose("Carb Correction", Pump), MongoObjectId.FromGuid(Guid.Parse(apart)), 20);
+        var again = Resent(Meal(Pump), key);
+
+        await Service.CreateTreatmentsAsync(mealFirst ? [again, carbs] : [carbs, again]);
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 50 + left);
+    }
+
+    [Theory]
+    [InlineData("edit")]
+    [InlineData("send again")]
+    [InlineData("patch")]
+    public async Task Carbs_at_another_time_than_their_bolus_stay_on_the_meal_clients_hold(string write)
+    {
+        await UploadAsync(Dose("Correction Bolus", Pump));
+        var carbs = await AddCarbsAsync(24, OtherPump);
+        await using (var db = await _contexts.CreateAsync())
+        {
+            await db.CarbIntakes.ExecuteUpdateAsync(s => s.SetProperty(c => c.Timestamp, DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime.AddMinutes(15)));
+            db.ChangeTracker.Clear();
+        }
+
+        await ReloadAsync();
+        var id = MongoObjectId.FromGuid(carbs);
+        var sent = Resent(Dose("Carb Correction", OtherPump, At + 900_000), id, 40);
+        if (write == "edit")
+            await Service.UpdateTreatmentAsync(id, sent);
+        else if (write == "patch")
+            await Service.PatchTreatmentAsync(id, JsonSerializer.SerializeToElement(new { carbs = 40 }));
+        else
+            await UploadAsync(sent);
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 40);
+    }
+
+    /// <summary>Clients hold the carbs under the id of the copy that was stored first.</summary>
+    [Fact]
+    public async Task Carbs_served_under_the_id_of_a_copy_leave_history_when_a_bolus_joins_them()
+    {
+        await UploadAsync(Dose("Carb Correction", Relay));
+        await UploadAsync(Dose("Carb Correction", Pump));
+        var before = await ServedAsync();
+        var since = Now();
+        await using (var db = await _contexts.CreateAsync())
+        {
+            var shown = await db.CarbIntakes.AsNoTracking().SingleAsync(c => !c.IsDuplicate);
+            db.Boluses.Add(new BolusEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = TenantId, CorrelationId = shown.CorrelationId, Insulin = 1, Timestamp = shown.Timestamp,
+            });
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+        }
+
+        await HistoryLeavesWhatReadsServeAsync(before, since);
+    }
+
+    [Fact]
+    public async Task Carbs_deleted_with_a_dose_of_their_own_are_taken_out_of_the_meal_upstream()
+    {
+        var bolus = await UploadAsync(Dose("Correction Bolus", Pump));
+        await AddCarbsAsync(24, OtherPump);
+        await ReloadAsync();
+        var sent = Resent(Dose("Carb Correction", OtherPump), "entered-beside", 40);
+        sent.Insulin = 1;
+        await Service.UpdateTreatmentAsync("entered-beside", sent);
+        Forget();
+
+        await Service.DeleteTreatmentAsync("entered-beside");
+
+        await HoldsWhatReadsServeAsync(bolus);
+        _writeBack.Should().Contain(("update", bolus));
+    }
+
+    [Theory]
+    [InlineData("create")]
+    [InlineData("send again")]
+    [InlineData("send other notes")]
+    [InlineData("edit")]
+    [InlineData("patch")]
+    public async Task The_event_of_a_temp_basal_has_its_notes(string write)
+    {
+        var temp = Dose("Temp Basal", Pump);
+        var key = temp.Id!;
+        temp.Notes = "first text";
+        await UploadAsync(temp);
+        await HoldsWhatReadsServeAsync();
+        var again = Dose("Temp Basal", Pump);
+        again.Notes = "second text";
+        again.Duration = write == "send other notes" ? 30 : 45;
+
+        switch (write)
+        {
+            case "send again" or "send other notes":
+                await UploadAsync(Resent(again, key));
+                break;
+            case "edit":
+                await Service.UpdateTreatmentAsync(key, Resent(again, key));
+                break;
+            case "patch":
+                await Service.PatchTreatmentAsync(key, JsonSerializer.SerializeToElement(new { duration = 45 }));
+                break;
+        }
+
+        await HoldsWhatReadsServeAsync();
+        var served = (await ServedAsync()).Should().ContainSingle().Subject;
+        served.Notes.Should().Be(write is "create" or "patch" ? "first text" : "second text");
+        Wire((await Service.GetTreatmentByIdAsync(served.Id!))!).Should().Be(Wire(served));
+    }
+
+    /// <summary>Reads show the dose of the other source since, under its own id or the one it always had.</summary>
+    [Theory]
+    [InlineData(Pump, OtherPump, "upload")]
+    [InlineData(Relay, Pump, "upload")]
+    [InlineData(Pump, Relay, "upload")]
+    [InlineData(Pump, OtherPump, "edit")]
+    [InlineData(Pump, OtherPump, "source")]
+    [InlineData(Relay, Pump, "source")]
+    public async Task A_copy_that_a_deleted_dose_hid_is_announced(string first, string second, string by)
+    {
+        foreach (var eventType in new[] { "Correction Bolus", "Carb Correction", "Temp Basal" })
+        {
+            var at = At + eventType.Length * 3_600_000L;
+            foreach (var taken in new[] { first, second })
+            {
+                var doses = new[] { Dose(eventType, first, at), Detailed(Dose(eventType, second, at)) };
+                var key = doses.Single(d => d.DataSource == taken).Id!;
+                foreach (var dose in doses)
+                    await UploadAsync(dose);
+                await HoldsWhatReadsServeAsync();
+                Forget();
+
+                if (by == "source")
+                    await Service.DeleteFromSourceAsync(taken, new HashSet<string> { key });
+                else if (by == "edit")
+                    await Service.UpdateTreatmentAsync(key, Invalid(Dose(eventType, taken, at), key));
+                else
+                    await Service.CreateTreatmentsAsync([Invalid(Dose(eventType, taken, at), key)]);
+
+                _sent.Select(s => s.Id).Should().OnlyHaveUniqueItems();
+                await HoldsWhatReadsServeAsync();
+                await HoldsShownRecordsAsync();
+                (await ServedAsync()).Should().ContainSingle(t => t.Mills == at);
+
+                foreach (var left in await ServedAsync())
+                    await Service.DeleteTreatmentAsync(left.Id!);
+                await HoldsWhatReadsServeAsync();
+                _v1.Should().BeEmpty();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task A_hidden_copy_taken_back_sends_nothing()
+    {
+        var shown = await UploadAsync(Dose("Correction Bolus", Pump));
+        var copy = Dose("Correction Bolus", OtherPump);
+        var key = copy.Id!;
+        await UploadAsync(copy);
+        Forget();
+
+        await Service.DeleteFromSourceAsync(OtherPump, new HashSet<string> { key });
+
+        _sent.Should().BeEmpty();
+        await HoldsWhatReadsServeAsync(shown);
+    }
+
+    /// <summary>The carbs of the meal are a copy of carbs served apart, so the document of its bolus does not change.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Hidden_carbs_of_a_meal_taken_back_leave_the_document_of_its_bolus(bool keyedApart)
+    {
+        await UploadAsync(Dose("Carb Correction", Pump));
+        var meal = Meal(OtherPump);
+        var key = meal.Id!;
+        await UploadAsync(meal);
+        if (keyedApart)
+        {
+            await using var db = await _contexts.CreateAsync();
+            await db.CarbIntakes.Where(c => c.LegacyId == key).ExecuteUpdateAsync(s => s.SetProperty(c => c.LegacyId, "carbs-of-their-own"));
+            key = "carbs-of-their-own";
+        }
+
+        await ReloadAsync();
+
+        await Service.CreateTreatmentsAsync([Invalid(Dose("Carb Correction", OtherPump), key)]);
+
+        _sent.Where(s => s.Action == "delete").Should().HaveCount(keyedApart ? 0 : 1);
+        await HoldsWhatReadsServeAsync();
+        await HoldsShownRecordsAsync();
+        _v1.Should().HaveCount(keyedApart ? 2 : 1);
+    }
+
+    /// <summary>The bolus of the meal is a hidden copy, so clients hold its carbs under their own id.</summary>
+    [Fact]
+    public async Task A_meal_taken_back_whose_bolus_was_hidden_deletes_its_carbs_in_history_too()
+    {
+        var bolus = await UploadAsync(Dose("Correction Bolus", Pump));
+        var meal = Meal(OtherPump);
+        var key = meal.Id;
+        await UploadAsync(meal);
+        var before = await ServedAsync();
+        var since = Now();
+
+        await Service.CreateTreatmentsAsync([Invalid(Meal(OtherPump), key)]);
+
+        await HoldsWhatReadsServeAsync(bolus);
+        await HistoryLeavesWhatReadsServeAsync(before, since);
+    }
+
+    /// <summary>The write that deletes the dose clients hold stores the one reads show in its place.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_dose_stored_in_the_write_that_deletes_its_copy_is_created(bool takenBack)
+    {
+        var first = Dose("Correction Bolus", OtherPump);
+        var key = first.Id;
+        await UploadAsync(first);
+        if (takenBack)
+            await UploadAsync(Dose("Correction Bolus", Relay));
+        await HoldsWhatReadsServeAsync();
+        var replaced = takenBack ? Dose("Correction Bolus", OtherPump) : Dose("Note", OtherPump);
+        if (!takenBack)
+            (replaced.Insulin, replaced.Carbs, replaced.Notes) = (null, null, "a note");
+        replaced.Id = key;
+        replaced.IsValid = takenBack ? false : null;
+
+        await Service.CreateTreatmentsAsync([replaced, Dose("Correction Bolus", Pump)]);
+
+        (await ServedAsync()).Sum(t => t.Insulin ?? 0).Should().Be(2.35);
+        await HoldsWhatReadsServeAsync();
+        await HoldsShownRecordsAsync();
+    }
+
+    /// <summary>The group is served under the id of the copy stored first, which reads hide.</summary>
+    [Theory]
+    [InlineData(Relay)]
+    [InlineData(Pump)]
+    [InlineData(OtherPump)]
+    public async Task A_group_of_three_that_loses_one_leaves_clients_what_reads_serve(string goes)
+    {
+        var doses = new[] { Relay, Pump, OtherPump }.Select(source => Dose("Correction Bolus", source)).ToList();
+        var key = doses.Single(d => d.DataSource == goes).Id!;
+        foreach (var dose in doses)
+            await UploadAsync(dose);
+        var before = await ServedAsync();
+        var since = Now();
+
+        await Service.DeleteFromSourceAsync(goes, new HashSet<string> { key });
+
+        (await ServedAsync()).Should().ContainSingle();
+        await HoldsWhatReadsServeAsync();
+        await HoldsShownRecordsAsync();
+        await HistoryLeavesWhatReadsServeAsync(before, since);
+    }
+
+    /// <summary>The copy a replaced row leaves leads its group only until the record that replaces the row is linked.</summary>
+    [Fact]
+    public async Task A_copy_of_a_replaced_row_that_the_new_row_hides_is_not_shown_to_v4_clients()
+    {
+        var replaced = Dose("Correction Bolus", Pump);
+        var key = replaced.Id!;
+        await UploadAsync(replaced);
+        await UploadAsync(Dose("Correction Bolus", Relay));
+        await HoldsShownRecordsAsync();
+        var boluses = new BolusRepository(
+            _contexts, DeduplicationModules.Linker(_contexts), new AuditContext(), NullLogger<BolusRepository>.Instance,
+            new SubscribersPublisher(new SignalRRecordChangeSubscriber(_broadcast)));
+
+        await boluses.BulkUpsertReplacingAsync(
+            [new Bolus { LegacyId = "taken-over", Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Insulin = 2.35, DataSource = OtherPump }],
+            [new ReplacedRecords([key], "test", WithCopies: false, AsWriter: false, Kept: [])],
+            WriteOrigin.Live);
+
+        (await ShownRecordsAsync()).Should().ContainSingle();
+        await HoldsShownRecordsAsync();
+    }
+
+    /// <summary>The split-off carbs take the row of the meal's carbs over, so their own write deletes it.</summary>
+    [Fact]
+    public async Task Carbs_split_off_their_meal_replace_the_document_of_the_meal()
+    {
+        var meal = Meal(Pump);
+        var key = meal.Id;
+        await UploadAsync(meal);
+        await ReloadAsync();
+
+        var split = Resent(Meal(Pump), key);
+        split.PreBolus = 15;
+        await Service.CreateV1TreatmentsAsync([split]);
+
+        (await ServedAsync()).Should().HaveCount(2);
+        await HoldsWhatReadsServeAsync();
+        await HoldsShownRecordsAsync();
+    }
+
+    /// <summary>A wizard that gave no insulin, which is stored as its calculation alone.</summary>
+    private const string UndosedWizard = "Bolus Wizard without insulin";
+
+    [Fact]
+    public async Task A_bolus_wizard_is_created_as_one_treatment()
+    {
+        var id = await UploadAsync(Dose("Bolus Wizard", Pump));
+
+        _sent.Should().Equal(("create", id));
+        await HoldsWhatReadsServeAsync(id);
+    }
+
+    [Theory]
+    [InlineData(Pump, OtherPump)]
+    [InlineData(Relay, Pump)]
+    public async Task A_bolus_wizard_two_sources_report_counts_its_dose_once(string first, string second)
+    {
+        await UploadAsync(Dose("Bolus Wizard", first));
+        await UploadAsync(Dose("Bolus Wizard", second));
+
+        HoldsOnce(insulin: 2.35, carbs: 24);
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>The records of the new type are stored in place of the old ones, under ids no client holds.</summary>
+    [Theory]
+    [InlineData("Meal Bolus", "Carb Correction", false)]
+    [InlineData("Meal Bolus", "Correction Bolus", false)]
+    [InlineData("Correction Bolus", "Meal Bolus", false)]
+    [InlineData("Carb Correction", "Meal Bolus", false)]
+    [InlineData("Correction Bolus", "Note", false)]
+    [InlineData("Correction Bolus", "Note", true)]
+    [InlineData("Note", "Carb Correction", true)]
+    [InlineData("Temp Basal", "Note", true)]
+    [InlineData("Bolus Wizard", "Meal Bolus", false)]
+    [InlineData("Bolus Wizard", "Meal Bolus", true)]
+    [InlineData("Meal Bolus", "Bolus Wizard", true)]
+    [InlineData("Bolus Wizard", UndosedWizard, false)]
+    [InlineData("Bolus Wizard", UndosedWizard, true)]
+    [InlineData(UndosedWizard, "Bolus Wizard", false)]
+    [InlineData(UndosedWizard, "Bolus Wizard", true)]
+    public async Task A_retyped_treatment_leaves_clients_what_reads_serve(string from, string to, bool edit)
+    {
+        var stored = Typed(from);
+        var key = stored.Id!;
+        await UploadAsync(stored);
+        await HoldsWhatReadsServeAsync();
+        Forget();
+
+        var retyped = Typed(to);
+        retyped.Id = key;
+        if (edit)
+            await Service.UpdateTreatmentAsync(key, retyped);
+        else
+            await Service.CreateTreatmentsAsync([retyped]);
+
+        _sent.Select(s => s.Id).Should().OnlyHaveUniqueItems();
+        _writeBack.Should().ContainSingle();
+        await HoldsWhatReadsServeAsync();
+        await HoldsShownRecordsAsync();
+
+        Treatment Typed(string eventType)
+        {
+            var treatment = Dose(eventType == UndosedWizard ? "Bolus Wizard" : eventType, Pump);
+            if (eventType == UndosedWizard)
+                treatment.Insulin = null;
+            treatment.Notes = eventType == "Temp Basal" ? null : "before lunch";
+            if (eventType == "Note")
+                treatment.Insulin = treatment.Carbs = null;
+            return treatment;
+        }
+    }
+
+    [Fact]
+    public async Task A_backfill_that_deletes_a_part_sends_nothing()
+    {
+        var meal = Meal(Pump);
+        var key = meal.Id;
+        await UploadAsync(meal);
+        var v4 = _v4.ToList();
+        Forget();
+
+        await Service.CreateTreatmentsAsync([Resent(Dose("Correction Bolus", Pump), key)], WriteOrigin.Backfill);
+
+        (await ServedAsync()).Should().ContainSingle().Which.Carbs.Should().BeNull();
+        _sent.Should().BeEmpty();
+        _writeBack.Should().BeEmpty();
+        _v4.Should().BeEquivalentTo(v4);
+    }
+
+    /// <summary>
+    /// The backfill tells no client, so the write it overtook between its store and its link is the one to tell of
+    /// the dose, whichever of the two reads show.
+    /// </summary>
+    [Theory]
+    [InlineData("Correction Bolus", Pump, OtherPump)]
+    [InlineData("Correction Bolus", Relay, Pump)]
+    [InlineData("Carb Correction", Pump, OtherPump)]
+    [InlineData("Temp Basal", Pump, OtherPump)]
+    [InlineData("Temp Basal", Relay, Pump)]
+    [InlineData("Meal Bolus", Pump, OtherPump)]
+    [InlineData("Meal Bolus", Relay, Pump)]
+    public async Task A_dose_a_backfill_stores_before_the_live_write_links_it_is_created_once(
+        string eventType, string backfilled, string live)
+    {
+        var writer = Writer(new Between(WriteStep.BeforeTheLink, async () =>
+        {
+            await Service.CreateTreatmentsAsync([Dose(eventType, backfilled)], WriteOrigin.Backfill);
+            _sent.Should().BeEmpty();
+            _v4.Should().BeEmpty();
+        }));
+
+        await writer.CreateTreatmentsAsync([Dose(eventType, live)]);
+
+        _sent.Should().ContainSingle().Which.Action.Should().Be("create");
+        await HoldsWhatReadsServeAsync();
+        await HoldsShownRecordsAsync();
+    }
+
+    /// <summary>A client may have read what a backfill stored before the write began.</summary>
+    [Fact]
+    public async Task A_dose_backfilled_before_the_live_write_is_not_created_again()
+    {
+        await Service.CreateTreatmentsAsync([Dose("Correction Bolus", Pump)], WriteOrigin.Backfill);
+        await ReloadAsync();
+
+        await UploadAsync(Dose("Correction Bolus", OtherPump));
+
+        _sent.Should().BeEmpty();
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>Two live writes stored the dose before the backfill linked it; the first to link tells of it.</summary>
+    [Fact]
+    public async Task A_dose_two_live_writes_join_after_a_backfill_is_created_once()
+    {
+        var second = Writer(new Between(WriteStep.BeforeTheLink, () =>
+            Service.CreateTreatmentsAsync([Dose("Correction Bolus", Pump)], WriteOrigin.Backfill)));
+        var first = Writer(new Between(WriteStep.BeforeTheLink, () =>
+            second.CreateTreatmentsAsync([Dose("Correction Bolus", OtherPump)])));
+
+        await first.CreateTreatmentsAsync([Dose("Correction Bolus", ThirdPump)]);
+
+        _sent.Should().ContainSingle(s => s.Action == "create");
+        _v1.Should().ContainSingle();
     }
 
     /// <summary>
@@ -350,7 +1294,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [InlineData("Temp Basal")]
     public async Task A_dose_taken_over_before_its_event_is_still_created(string eventType)
     {
-        var writer = Writer(new Between(Step.BeforeTheEvent, () => UploadAsync(Dose(eventType, Pump))));
+        var writer = Writer(new Between(WriteStep.BeforeTheEvent, () => UploadAsync(Dose(eventType, Pump))));
 
         await writer.CreateTreatmentsAsync([Dose(eventType, Relay)]);
 
@@ -368,7 +1312,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     {
         string? announced = null;
         var writer = Writer(new Between(
-            Step.BeforeTheLink, async () => announced = await UploadAsync(Dose("Correction Bolus", Pump))));
+            WriteStep.BeforeTheLink, async () => announced = await UploadAsync(Dose("Correction Bolus", Pump))));
 
         await writer.CreateTreatmentsAsync([Detailed(Dose("Correction Bolus", OtherPump))]);
 
@@ -387,7 +1331,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     public async Task A_meal_stored_first_and_linked_last_is_not_sent_under_a_second_id(string linkedFirst, string storedFirst)
     {
         string? announced = null;
-        var writer = Writer(new Between(Step.BeforeTheLink, async () => announced = await UploadAsync(Meal(linkedFirst))));
+        var writer = Writer(new Between(WriteStep.BeforeTheLink, async () => announced = await UploadAsync(Meal(linkedFirst))));
         var meal = Meal(storedFirst);
         meal.AbsorptionTime = 180;
 
@@ -403,7 +1347,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     {
         string? announced = null;
         var writer = Writer(new Between(
-            Step.BeforeTheLink, async () => announced = await UploadAsync(Dose("Correction Bolus", Relay))));
+            WriteStep.BeforeTheLink, async () => announced = await UploadAsync(Dose("Correction Bolus", Relay))));
 
         await writer.CreateTreatmentsAsync([Meal(Pump)]);
 
@@ -489,10 +1433,10 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         Forget();
 
         if (patch)
-            await _service.PatchTreatmentAsync(relayed, JsonSerializer.SerializeToElement(
+            await Service.PatchTreatmentAsync(relayed, JsonSerializer.SerializeToElement(
                 new { duration = 60, created_at = start.ToString("yyyy-MM-ddTHH:mm:ss.fffZ") }));
         else
-            await _service.UpdateTreatmentAsync(
+            await Service.UpdateTreatmentAsync(
                 relayed, Lasting(Dose("Temp Basal", Pump, start.ToUnixTimeMilliseconds()), relayed, minutes: 60));
 
         _sent.Should().Equal(("update", relayed));
@@ -512,7 +1456,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await UploadAsync(Dose("Correction Bolus", Pump, At + 6 * hour));
         Forget();
 
-        var answered = (await _service.CreateTreatmentsAsync(
+        var answered = (await Service.CreateTreatmentsAsync(
         [
             Dose("Correction Bolus", OtherPump, At + 6 * hour),
             Resent(Meal(OtherPump), key, carbs: 30),
@@ -575,6 +1519,780 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await HoldsWhatReadsServeAsync();
     }
 
+    /// <summary>The other source's write is stored, linked and sent in full at the step.</summary>
+    [Theory]
+    [InlineData("Correction Bolus", nameof(WriteStep.BeforeTheEvent), Relay, Pump)]
+    [InlineData("Correction Bolus", nameof(WriteStep.BeforeTheEvent), Pump, OtherPump)]
+    [InlineData("Correction Bolus", nameof(WriteStep.BeforeTheSend), Relay, Pump)]
+    [InlineData("Correction Bolus", nameof(WriteStep.BeforeTheSend), Pump, OtherPump)]
+    [InlineData("Carb Correction", nameof(WriteStep.BeforeTheSend), Relay, Pump)]
+    [InlineData("Temp Basal", nameof(WriteStep.BeforeTheSend), Relay, Pump)]
+    [InlineData("Meal Bolus", nameof(WriteStep.BeforeTheEvent), Relay, Pump)]
+    [InlineData("Meal Bolus", nameof(WriteStep.BeforeTheSend), Relay, Pump)]
+    public async Task Two_overlapping_writes_leave_what_reads_serve(string eventType, string step, string first, string second)
+    {
+        var other = Detailed(Dose(eventType, second));
+        var writer = Writer(new Between(Enum.Parse<WriteStep>(step), () => UploadAsync(other), LastModelOf(eventType)));
+
+        await writer.CreateTreatmentsAsync([Dose(eventType, first)]);
+
+        _v1.Should().ContainSingle();
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>The bolus is served under the meal's id and the carbs apart, which the other write announces first.</summary>
+    [Theory]
+    [InlineData(nameof(WriteStep.BeforeTheEvent))]
+    [InlineData(nameof(WriteStep.BeforeTheSend))]
+    public async Task A_meal_whose_bolus_alone_is_taken_over_before_its_event_sends_its_carbs_once(string step)
+    {
+        var writer = Writer(new Between(
+            Enum.Parse<WriteStep>(step), () => UploadAsync(Dose("Correction Bolus", Pump)), typeof(CarbIntake)));
+
+        await writer.CreateTreatmentsAsync([Meal(Relay)]);
+
+        HoldsOnce(insulin: 2.35, carbs: 24);
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>
+    /// The meal is stored first and linked last, while the linked bolus has sent nothing: the meal sends its carbs
+    /// apart, and the bolus is then served as that meal.
+    /// </summary>
+    [Fact]
+    public async Task Carbs_sent_apart_are_not_sent_again_by_the_event_of_the_other_source()
+    {
+        var linked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mealSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? bolus = null;
+        var bolusWriter = Writer(new Between(WriteStep.BeforeTheEvent, () =>
+        {
+            linked.SetResult();
+            return mealSent.Task;
+        }));
+        var mealWriter = Writer(new Between(WriteStep.BeforeTheLink, () =>
+        {
+            bolus = bolusWriter.CreateTreatmentsAsync([Dose("Correction Bolus", Relay)]);
+            return Task.WhenAny(linked.Task, bolus);
+        }));
+
+        await mealWriter.CreateTreatmentsAsync([Meal(Pump)]);
+        _sent.Should().ContainSingle("the bolus has sent nothing yet").Which.Action.Should().Be("create");
+        mealSent.SetResult();
+        await bolus!;
+
+        HoldsOnce(insulin: 2.35, carbs: 24);
+        await HoldsShownRecordsAsync();
+    }
+
+    /// <summary>
+    /// The first source's V4 events are noted, but no treatment of its is sent. The second one's dose was stored
+    /// first, so the group is served under an id clients are never told.
+    /// </summary>
+    [Theory]
+    [InlineData("Correction Bolus", 0)]
+    [InlineData("Meal Bolus", 24)]
+    public async Task A_dose_linked_last_does_not_correct_the_group_before_the_other_source_creates_it(string eventType, double carbs)
+    {
+        var readBack = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lastSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? first = null;
+        var firstWriter = Writer(new Between(WriteStep.AfterTheReadBack, () =>
+        {
+            readBack.SetResult();
+            return lastSent.Task;
+        }));
+        var lastWriter = Writer(new Between(WriteStep.BeforeTheLink, () =>
+        {
+            first = firstWriter.CreateTreatmentsAsync([Dose(eventType, Relay)]);
+            return Task.WhenAny(readBack.Task, first);
+        }));
+
+        await lastWriter.CreateTreatmentsAsync([Dose(eventType, Pump)]);
+        _sent.Should().BeEmpty("the group is the first source's to create");
+        lastSent.SetResult();
+        await first!;
+
+        _sent.Should().ContainSingle().Which.Action.Should().Be("create");
+        HoldsOnce(insulin: 2.35, carbs);
+        await HoldsShownRecordsAsync();
+    }
+
+    /// <summary>The meal was sent whole after the bolus began, so its carbs move to a treatment of their own.</summary>
+    [Fact]
+    public async Task A_bolus_that_began_before_a_meal_was_sent_moves_the_carbs_out_of_it()
+    {
+        string? meal = null;
+        var writer = Writer(new Between(WriteStep.BeforeItIsStored, async () => meal = await UploadAsync(Meal(Relay))));
+
+        await writer.CreateTreatmentsAsync([Dose("Correction Bolus", Pump)]);
+
+        _sent[0].Should().Be(("create", meal!));
+        _sent.Where(s => s.Action == "create").Should().HaveCount(2);
+        HoldsOnce(insulin: 2.35, carbs: 24);
+        await HoldsWhatReadsServeAsync();
+    }
+
+    [Fact]
+    public async Task A_deleted_treatment_is_no_longer_one_clients_were_told_of()
+    {
+        var overlapping = new OverlappingWrites(_recent, SettableTenantAccessor.Resolved(TenantId), NullLogger<OverlappingWrites>.Instance);
+        var id = await UploadAsync(Dose("Correction Bolus", Pump));
+        Guid[] row = [_v4.Keys.Single()];
+        var sent = new HashSet<string> { id };
+        overlapping.Tell(row, id, sent, creates: false).Should().Be(Telling.Here);
+
+        (await Service.DeleteTreatmentAsync(id)).Should().BeTrue();
+
+        overlapping.Tell(row, id, sent, creates: false).Should().Be(Telling.Unknown);
+    }
+
+    [Fact]
+    public async Task An_edit_that_another_edit_overtakes_leaves_the_later_one()
+    {
+        var dose = Dose("Correction Bolus", Pump);
+        var key = dose.Id;
+        await UploadAsync(dose);
+        var later = Dose("Correction Bolus", Pump);
+        later.Insulin = 3;
+        var earlier = Dose("Correction Bolus", Pump);
+        earlier.Insulin = 2.5;
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, () => UploadAsync(Resent(later, key))));
+
+        await writer.CreateTreatmentsAsync([Resent(earlier, key)]);
+
+        HoldsOnce(insulin: 3, carbs: 0);
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>The dose is stored, then taken back and its delete sent, before the event of the write that stored it.</summary>
+    [Theory]
+    [InlineData("Correction Bolus", nameof(WriteStep.BeforeTheEvent), false)]
+    [InlineData("Correction Bolus", nameof(WriteStep.AfterTheReadBack), false)]
+    [InlineData("Correction Bolus", nameof(WriteStep.BeforeTheSend), false)]
+    [InlineData("Correction Bolus", nameof(WriteStep.BeforeTheSend), true)]
+    [InlineData("Carb Correction", nameof(WriteStep.BeforeTheSend), false)]
+    [InlineData("Temp Basal", nameof(WriteStep.BeforeTheSend), false)]
+    [InlineData("Meal Bolus", nameof(WriteStep.BeforeTheEvent), false)]
+    [InlineData("Meal Bolus", nameof(WriteStep.BeforeTheSend), false)]
+    [InlineData("Meal Bolus", nameof(WriteStep.BeforeTheSend), true)]
+    public async Task A_dose_deleted_before_the_event_of_an_overlapping_write_is_on_no_client(string eventType, string step, bool resent)
+    {
+        var dose = Dose(eventType, Pump);
+        var key = dose.Id!;
+        if (resent)
+            await UploadAsync(Resent(Dose(eventType, Pump), key));
+        var writer = Writer(new Between(
+            Enum.Parse<WriteStep>(step), () => Service.DeleteFromSourceAsync(Pump, new HashSet<string> { key }), LastModelOf(eventType)));
+
+        await writer.CreateTreatmentsAsync([Detailed(dose)]);
+
+        (await ServedAsync()).Should().BeEmpty();
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>Reads show the other source's copy in place of the deleted one, whose late event names the document of the deleted one.</summary>
+    [Theory]
+    [InlineData(Pump, OtherPump)]
+    [InlineData(OtherPump, Pump)]
+    [InlineData(Relay, Pump)]
+    public async Task An_edit_of_a_dose_deleted_meanwhile_leaves_the_copy_reads_show(string first, string second)
+    {
+        foreach (var taken in new[] { first, second })
+        {
+            var doses = new[] { Dose("Correction Bolus", first), Dose("Correction Bolus", second) };
+            var key = doses.Single(d => d.DataSource == taken).Id!;
+            foreach (var dose in doses)
+                await UploadAsync(dose);
+            var writer = Writer(new Between(
+                WriteStep.BeforeTheSend, () => Service.DeleteFromSourceAsync(taken, new HashSet<string> { key })));
+
+            await writer.CreateTreatmentsAsync([Detailed(Resent(Dose("Correction Bolus", taken), key))]);
+
+            _v1.Should().ContainSingle();
+            await HoldsWhatReadsServeAsync();
+
+            foreach (var left in await ServedAsync())
+                await Service.DeleteTreatmentAsync(left.Id!);
+        }
+    }
+
+    /// <summary>The edit was read before the carbs went, so its event still holds them.</summary>
+    [Fact]
+    public async Task An_edit_of_a_meal_whose_carbs_are_deleted_meanwhile_leaves_its_bolus()
+    {
+        var meal = Meal(Pump);
+        await UploadAsync(meal);
+        await KeyCarbsAsync("carbs-of-their-own");
+        var writer = Writer(new Between(
+            WriteStep.BeforeTheSend, () => Service.CreateTreatmentsAsync([Invalid(Dose("Carb Correction", Pump), "carbs-of-their-own")])));
+
+        await writer.PatchTreatmentAsync(meal.Id!, JsonSerializer.SerializeToElement(new { insulin = 3 }));
+
+        HoldsOnce(insulin: 3, carbs: 0);
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>The meal was created after the delete of its bolus began, and its carbs are another source's by then.</summary>
+    [Fact]
+    public async Task Carbs_sent_in_a_meal_after_the_delete_of_its_bolus_began_stay_on_clients()
+    {
+        var meal = Meal(DataSources.NightscoutConnector);
+        var key = meal.Id!;
+        var writer = Writer(new Between(WriteStep.BeforeItIsStored, async () =>
+        {
+            await UploadAsync(meal);
+            await using var db = await _contexts.CreateAsync();
+            await db.CarbIntakes.ExecuteUpdateAsync(s => s
+                .SetProperty(c => c.LegacyId, "carbs-of-their-own").SetProperty(c => c.DataSource, OtherPump)
+                .SetProperty(c => c.WriterGrantId, (Guid?)null));
+            db.ChangeTracker.Clear();
+        }));
+
+        using (NightscoutPull.Begin())
+            await writer.CreateTreatmentsAsync([Invalid(Dose("Correction Bolus", DataSources.NightscoutConnector), key)]);
+
+        HoldsOnce(insulin: 0, carbs: 24);
+    }
+
+    /// <summary>The key is taken back and stored again in a new row, so reads serve a dose the late event does not know.</summary>
+    [Theory]
+    [InlineData("Correction Bolus")]
+    [InlineData("Carb Correction")]
+    [InlineData("Temp Basal")]
+    public async Task A_dose_deleted_and_stored_again_before_a_late_event_stays_on_clients(string eventType)
+    {
+        var dose = Dose(eventType, Pump);
+        var key = dose.Id!;
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, async () =>
+        {
+            await Service.CreateTreatmentsAsync([Invalid(Dose(eventType, Pump), key)]);
+            await UploadAsync(Detailed(Resent(Dose(eventType, Pump), key)));
+        }));
+
+        await writer.CreateTreatmentsAsync([dose]);
+
+        (await ServedAsync()).Should().ContainSingle();
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>The re-upload is stored and has told no legacy client yet when the late create finds its row.</summary>
+    [Fact]
+    public async Task A_temp_basal_stored_again_is_created_once_when_its_own_event_comes_last()
+    {
+        var temp = Dose("Temp Basal", Pump);
+        var key = temp.Id!;
+        var readBack = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lateSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? again = null;
+        var againWriter = Writer(new Between(WriteStep.AfterTheReadBack, () =>
+        {
+            readBack.SetResult();
+            return lateSent.Task;
+        }));
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, async () =>
+        {
+            await Service.CreateTreatmentsAsync([Invalid(Dose("Temp Basal", Pump), key)]);
+            again = againWriter.CreateTreatmentsAsync([Resent(Dose("Temp Basal", Pump), key)]);
+            await Task.WhenAny(readBack.Task, again);
+        }));
+
+        await writer.CreateTreatmentsAsync([temp]);
+        lateSent.SetResult();
+        await again!;
+
+        _v1.Should().ContainSingle();
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>The V4 repositories tell no legacy client, so the late event is the one to tell of what is left.</summary>
+    [Theory]
+    [InlineData("Meal Bolus", true)]
+    [InlineData("Meal Bolus", false)]
+    [InlineData("Correction Bolus", true)]
+    [InlineData("Bolus Wizard", true)]
+    public async Task A_part_deleted_through_v4_before_a_late_event_leaves_the_others_on_clients(string eventType, bool bolusGoes)
+    {
+        var dose = Dose(eventType, Pump);
+        if (eventType != "Meal Bolus")
+            dose.Notes = "lunch";
+        var key = dose.Id!;
+        await UploadAsync(dose);
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, async () =>
+        {
+            var parts = await ShownRecordsAsync();
+            if (bolusGoes)
+                await V4Boluses().DeleteAsync(parts.OfType<Bolus>().Single().Id, WriteOrigin.Live);
+            else
+                await V4Carbs().DeleteAsync(parts.OfType<CarbIntake>().Single().Id, WriteOrigin.Live);
+        }));
+
+        await writer.PatchTreatmentAsync(key, JsonSerializer.SerializeToElement(new { insulin = 3 }));
+
+        _v1.Should().ContainSingle();
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>No legacy client is told of the bolus, so the carbs stay counted in the document they are held in.</summary>
+    [Fact]
+    public async Task Carbs_that_v4_makes_part_of_a_meal_before_a_late_event_are_counted_once()
+    {
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, async () =>
+        {
+            var carbs = (await ShownRecordsAsync()).OfType<CarbIntake>().Single();
+            await V4Boluses().CreateAsync(
+                new Bolus { Timestamp = carbs.Timestamp, CorrelationId = carbs.CorrelationId, Insulin = 2.35, DataSource = OtherPump },
+                WriteOrigin.Live);
+            await V4Carbs().UpdateAsync(carbs.Id, carbs, WriteOrigin.Live);
+        }));
+
+        await writer.CreateTreatmentsAsync([Dose("Carb Correction", Pump)]);
+
+        HoldsOnce(insulin: 0, carbs: 24);
+    }
+
+    /// <summary>Of the V4 meal no legacy client is told, so the relay's document keeps the carbs, once.</summary>
+    [Fact]
+    public async Task Carbs_whose_copy_in_a_v4_meal_takes_them_over_before_a_late_event_are_counted_once()
+    {
+        var carbs = Dose("Carb Correction", Relay);
+        var key = carbs.Id;
+        await UploadAsync(carbs);
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, async () =>
+        {
+            var meal = Guid.CreateVersion7();
+            await V4Boluses().CreateAsync(V4Bolus(meal), WriteOrigin.Live);
+            await V4Carbs().CreateAsync(V4CarbIntake(meal), WriteOrigin.Live);
+        }));
+
+        await writer.CreateTreatmentsAsync([Detailed(Resent(Dose("Carb Correction", Relay), key))]);
+
+        (await ShownRecordsAsync()).OfType<CarbIntake>().Should().ContainSingle().Which.DataSource.Should().Be(Pump);
+        HoldsOnce(insulin: 0, carbs: 24);
+    }
+
+    /// <summary>A calculation counts its carbs where it is a treatment of its own, and no legacy client is told of the V4 dose.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_calculation_that_v4_gives_a_dose_before_a_late_event_counts_its_carbs_once(bool byACopy)
+    {
+        var wizard = Dose("Bolus Wizard", Relay);
+        wizard.Insulin = null;
+        var key = wizard.Id;
+        await UploadAsync(wizard);
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, async () =>
+        {
+            var calculations = new BolusCalculationRepository(
+                _contexts, DeduplicationModules.Linker(_contexts), new AuditContext(), NullLogger<BolusCalculationRepository>.Instance,
+                V4Publisher());
+            var stored = (await ShownRecordsAsync()).OfType<BolusCalculation>().Single();
+            var meal = byACopy ? Guid.CreateVersion7() : stored.CorrelationId;
+            meal.Should().NotBeNull();
+            if (byACopy)
+                await calculations.CreateAsync(
+                    new BolusCalculation
+                    {
+                        Timestamp = stored.Timestamp, CarbInput = stored.CarbInput, BloodGlucoseInput = stored.BloodGlucoseInput,
+                        InsulinRecommendation = stored.InsulinRecommendation, DataSource = Pump, CorrelationId = meal,
+                    },
+                    WriteOrigin.Live);
+            else
+            {
+                stored.InsulinOnBoard = 2;
+                await calculations.UpdateAsync(stored.Id, stored, WriteOrigin.Live);
+            }
+
+            await V4Boluses().CreateAsync(V4Bolus(meal), WriteOrigin.Live);
+            await V4Carbs().CreateAsync(V4CarbIntake(meal), WriteOrigin.Live);
+        }));
+        var again = Resent(Dose("Bolus Wizard", Relay), key);
+        again.Insulin = null;
+        again.InsulinOnBoard = 1.5;
+
+        await writer.CreateTreatmentsAsync([again]);
+
+        (await ShownRecordsAsync()).OfType<BolusCalculation>().Should().ContainSingle()
+            .Which.DataSource.Should().Be(byACopy ? Pump : Relay);
+        HoldsOnce(insulin: 0, carbs: 24);
+    }
+
+    /// <summary>The other carbs lead a duplicate group, which clients hold under the id of the relay's copy.</summary>
+    [Fact]
+    public async Task Carbs_of_a_group_that_a_v4_write_makes_the_meals_before_a_late_event_are_deleted_under_the_id_clients_hold()
+    {
+        var meal = Meal(Pump);
+        var key = meal.Id!;
+        await UploadAsync(meal);
+        var first = (await ShownRecordsAsync()).OfType<CarbIntake>().Single();
+        var relayed = Dose("Carb Correction", Relay);
+        relayed.Carbs = 12;
+        await UploadAsync(relayed);
+        var other = await AddCarbsAsync(12, Pump);
+        await ReloadAsync();
+        var held = (await ServedAsync()).Single(t => t.Insulin is null).Id!;
+        held.Should().NotBe(other.ToString());
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, async () =>
+        {
+            first.Carbs = 6;
+            await V4Carbs().UpdateAsync(first.Id, first, WriteOrigin.Live);
+        }));
+
+        await writer.PatchTreatmentAsync(key, JsonSerializer.SerializeToElement(new { insulin = 3 }));
+
+        (await ServedAsync()).Single(t => t.Insulin is not null).CarbsRecordId.Should().Be(other);
+        _sent.Where(s => s.Action == "delete").Select(s => s.Id).Should().Equal(held);
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>Clients hold the other carbs of the meal in a document of their own, until they become the meal's.</summary>
+    [Theory]
+    [InlineData("edit")]
+    [InlineData("delete")]
+    [InlineData("announced delete")]
+    public async Task Carbs_that_a_v4_write_makes_the_meals_before_a_late_event_are_counted_once(string write)
+    {
+        var meal = Meal(Pump);
+        var key = meal.Id!;
+        await UploadAsync(meal);
+        var first = (await ShownRecordsAsync()).OfType<CarbIntake>().Single();
+        var other = await AddCarbsAsync(12, Pump);
+        await ReloadAsync();
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, () => write switch
+        {
+            "edit" => LowerAsync(),
+            "delete" => DeleteAsync(),
+            _ => Service.AnnouncingRowsAsync(
+                typeof(CarbIntake), () => Task.FromResult<IReadOnlyCollection<Guid>>([first.Id]),
+                async () =>
+                {
+                    await DeleteAsync();
+                    return true;
+                }),
+        }));
+
+        await writer.PatchTreatmentAsync(key, JsonSerializer.SerializeToElement(new { insulin = 3 }));
+
+        (await ServedAsync()).Single(t => t.Insulin is not null).CarbsRecordId.Should().Be(other);
+        await HoldsWhatReadsServeAsync();
+
+        Task DeleteAsync() => V4Carbs().DeleteAsync(first.Id, WriteOrigin.Live);
+
+        Task LowerAsync()
+        {
+            first.Carbs = 6;
+            return V4Carbs().UpdateAsync(first.Id, first, WriteOrigin.Live);
+        }
+    }
+
+    /// <summary>The meal is served without the half a V4 copy took over, and the carbs apart.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_meal_half_that_a_v4_copy_takes_over_before_a_late_event_leaves_the_carbs_on_clients(bool bolus)
+    {
+        var meal = Meal(Relay);
+        var key = meal.Id;
+        await UploadAsync(meal);
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, async () =>
+        {
+            if (bolus)
+                await V4Boluses().CreateAsync(V4Bolus(null), WriteOrigin.Live);
+            else
+                await V4Carbs().CreateAsync(V4CarbIntake(null), WriteOrigin.Live);
+        }));
+
+        await writer.CreateTreatmentsAsync([Detailed(Resent(Meal(Relay), key))]);
+
+        _v1.Should().HaveCount(2);
+        HoldsOnce(insulin: 2.35, carbs: 24);
+        await HoldsWhatReadsServeAsync();
+    }
+
+    private static Bolus V4Bolus(Guid? meal) => new()
+    {
+        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Insulin = 2.35, DataSource = Pump, CorrelationId = meal,
+    };
+
+    private static CarbIntake V4CarbIntake(Guid? meal) => new()
+    {
+        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(At).UtcDateTime, Carbs = 24, DataSource = Pump, CorrelationId = meal,
+    };
+
+    /// <summary>Two copies stored in one write are served under the id of the pump's, which goes.</summary>
+    [Fact]
+    public async Task A_copy_deleted_before_the_event_of_the_write_of_both_leaves_the_other()
+    {
+        var pumps = Dose("Correction Bolus", Pump);
+        var key = pumps.Id!;
+        var writer = Writer(new Between(
+            WriteStep.BeforeTheSend, () => Service.DeleteFromSourceAsync(Pump, new HashSet<string> { key })));
+
+        await writer.CreateTreatmentsAsync([Dose("Correction Bolus", Relay), pumps]);
+
+        _v1.Should().ContainSingle();
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>Both copies the document was created for go, and the one left has an id no client holds.</summary>
+    [Fact]
+    public async Task A_third_copy_left_by_v4_withdrawals_before_a_late_event_is_created()
+    {
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, async () =>
+        {
+            await using (var db = await _contexts.CreateAsync())
+                await db.Boluses.ExecuteUpdateAsync(s => s.SetProperty(b => b.SyncIdentifier, "sync"));
+            var third = V4Bolus(null);
+            third.DataSource = ThirdPump;
+            await V4Boluses().CreateAsync(third, WriteOrigin.Live);
+            await V4Boluses().WithdrawBySyncIdentifierAsync(Relay, "sync", WriteOrigin.Live);
+            await V4Boluses().WithdrawBySyncIdentifierAsync(Pump, "sync", WriteOrigin.Live);
+        }));
+
+        await writer.CreateTreatmentsAsync([Dose("Correction Bolus", Relay), Dose("Correction Bolus", Pump)]);
+
+        _v1.Should().ContainSingle();
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>The moved temp basal is sent under its own id, while clients hold its group under the id of the relay's.</summary>
+    [Fact]
+    public async Task A_moved_temp_basal_deleted_before_its_event_leaves_the_document_clients_hold()
+    {
+        await UploadAsync(Dose("Temp Basal", Relay));
+        var pumps = Dose("Temp Basal", Pump);
+        var key = pumps.Id!;
+        await UploadAsync(pumps);
+        var writer = Writer(new Between(
+            WriteStep.BeforeTheSend, () => Service.DeleteFromSourceAsync(Pump, new HashSet<string> { key })));
+
+        await writer.CreateTreatmentsAsync([Resent(Dose("Temp Basal", Pump, At + 20 * 60_000), key)]);
+
+        _v1.Should().ContainSingle();
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>The V4 repositories tell no legacy client, so the late event is the one to create the copy reads show.</summary>
+    [Fact]
+    public async Task A_copy_shown_after_a_v4_withdrawal_overlaps_an_edit_is_created()
+    {
+        var first = Dose("Correction Bolus", Pump);
+        var key = first.Id!;
+        await UploadAsync(first);
+        await UploadAsync(Dose("Correction Bolus", OtherPump));
+        await using (var db = await _contexts.CreateAsync())
+            await db.Boluses.Where(b => b.LegacyId == key).ExecuteUpdateAsync(s => s.SetProperty(b => b.SyncIdentifier, "sync"));
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, () => V4Boluses().WithdrawBySyncIdentifierAsync(Pump, "sync", WriteOrigin.Live)));
+
+        await writer.CreateTreatmentsAsync([Detailed(Resent(Dose("Correction Bolus", Pump), key))]);
+
+        _v1.Should().ContainSingle();
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>The V4 delete tells legacy clients too, before the late event or after it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_copy_shown_after_an_announced_v4_delete_that_overlaps_an_edit_is_created_once(bool deleteIsLate)
+    {
+        var first = Dose("Correction Bolus", Pump);
+        var key = first.Id!;
+        await UploadAsync(first);
+        await UploadAsync(Dose("Correction Bolus", OtherPump));
+        var row = (await ShownRecordsAsync()).OfType<Bolus>().Single().Id;
+        await using (var db = await _contexts.CreateAsync())
+            await db.Boluses.Where(b => b.Id == row).ExecuteUpdateAsync(s => s.SetProperty(b => b.SyncIdentifier, "sync"));
+        Task Edit(ITreatmentService service) =>
+            service.CreateTreatmentsAsync([Detailed(Resent(Dose("Correction Bolus", Pump), key))]);
+        Task Delete(ITreatmentService service) => service.AnnouncingRowsAsync(
+            typeof(Bolus), () => Task.FromResult<IReadOnlyCollection<Guid>>([row]),
+            () => V4Boluses().WithdrawBySyncIdentifierAsync(Pump, "sync", WriteOrigin.Live));
+
+        if (deleteIsLate)
+            await Delete(Writer(new Between(WriteStep.BeforeTheSend, () => Edit(Service))));
+        else
+            await Edit(Writer(new Between(WriteStep.BeforeTheSend, () => Delete(Service))));
+
+        _v1.Should().ContainSingle();
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>The delete is stored, and its event comes after that of the restore.</summary>
+    [Theory]
+    [MemberData(nameof(Doses))]
+    public async Task A_dose_restored_before_the_event_of_its_delete_stays_on_clients(string eventType)
+    {
+        var id = await UploadAsync(Dose(eventType, Pump));
+        var row = (await ShownRecordsAsync()).Single().Id;
+        var model = eventType == "Carb Correction" ? typeof(CarbIntake) : typeof(Bolus);
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, () => Service.AnnouncingRowsAsync(
+            model, () => Task.FromResult<IReadOnlyCollection<Guid>>([row]),
+            async () => model == typeof(Bolus)
+                ? (object)await V4Boluses().RestoreAsync(row, WriteOrigin.Live)
+                : await V4Carbs().RestoreAsync(row, WriteOrigin.Live))));
+
+        await writer.DeleteTreatmentAsync(id);
+
+        await HoldsWhatReadsServeAsync(id);
+    }
+
+    /// <summary>Another write makes the dose a part of a meal, or the Note a part of a dose, and removes its document.</summary>
+    [Theory]
+    [InlineData("Carb Correction", "Meal Bolus")]
+    [InlineData("Note", "Correction Bolus")]
+    [InlineData("Meal Bolus", "Correction Bolus")]
+    [InlineData("Correction Bolus", "Carb Correction")]
+    [InlineData(UndosedWizard, "Bolus Wizard")]
+    [InlineData("Bolus Wizard", UndosedWizard)]
+    public async Task A_treatment_retyped_before_its_event_leaves_what_reads_serve(string from, string to)
+    {
+        var first = Noted(from);
+        var key = first.Id!;
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, () => UploadAsync(Resent(Noted(to), key))));
+
+        await writer.CreateTreatmentsAsync([first]);
+
+        await HoldsWhatReadsServeAsync();
+
+        Treatment Noted(string eventType)
+        {
+            var treatment = Dose(eventType == UndosedWizard ? "Bolus Wizard" : eventType, Pump);
+            if (eventType == UndosedWizard)
+                treatment.Insulin = null;
+            treatment.Notes = "lunch";
+            if (treatment.EventType == "Note")
+                (treatment.Insulin, treatment.Carbs) = (null, null);
+            return treatment;
+        }
+    }
+
+    public enum Overlap
+    {
+        /// <summary>The delete is made and told while the other write has sent no treatment event.</summary>
+        DeleteInWrite,
+
+        /// <summary>The other write is made and told while the delete is at its send.</summary>
+        WriteInDelete,
+    }
+
+    public static TheoryData<Overlap, string, string?> DeletesThroughTheV4Api
+    {
+        get
+        {
+            var data = new TheoryData<Overlap, string, string?>();
+            foreach (var overlap in Enum.GetValues<Overlap>())
+            {
+                data.Add(overlap, Pump, null);
+                data.Add(overlap, Pump, OtherPump);
+                data.Add(overlap, OtherPump, Pump);
+                data.Add(overlap, Relay, Pump);
+            }
+
+            return data;
+        }
+    }
+
+    /// <summary>The V4 API tells legacy clients of its deletes (<see cref="ServedRowChanges"/>), and so does the edit.</summary>
+    [Theory]
+    [MemberData(nameof(DeletesThroughTheV4Api))]
+    public async Task A_v4_delete_that_overlaps_an_edit_of_the_dose_leaves_what_reads_serve(Overlap overlap, string source, string? copy)
+    {
+        var dose = Dose("Correction Bolus", source);
+        var key = dose.Id!;
+        await UploadAsync(dose);
+        if (copy is not null)
+            await UploadAsync(Dose("Correction Bolus", copy));
+        var row = await BolusOfAsync(source);
+
+        await OverlapAsync(overlap, row, writer => writer.CreateTreatmentsAsync([Detailed(Resent(Dose("Correction Bolus", source), key))]));
+
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>The upload joins the group of the dose that goes, so both tell of the document it leaves or takes over.</summary>
+    [Theory]
+    [InlineData(Overlap.DeleteInWrite, Pump, ThirdPump)]
+    [InlineData(Overlap.DeleteInWrite, Pump, OtherPump)]
+    [InlineData(Overlap.DeleteInWrite, OtherPump, Pump)]
+    [InlineData(Overlap.WriteInDelete, Pump, ThirdPump)]
+    [InlineData(Overlap.WriteInDelete, Pump, OtherPump)]
+    [InlineData(Overlap.WriteInDelete, OtherPump, Pump)]
+    [InlineData(Overlap.WriteInDelete, Relay, Pump)]
+    public async Task A_v4_delete_that_overlaps_the_upload_of_a_copy_leaves_what_reads_serve(Overlap overlap, string source, string copy)
+    {
+        await UploadAsync(Dose("Correction Bolus", source));
+        var row = await BolusOfAsync(source);
+
+        await OverlapAsync(overlap, row, writer => writer.CreateTreatmentsAsync([Dose("Correction Bolus", copy)]), WriteStep.AfterTheReadBack);
+
+        await HoldsWhatReadsServeAsync();
+    }
+
+    [Theory]
+    [InlineData(Overlap.DeleteInWrite)]
+    [InlineData(Overlap.WriteInDelete)]
+    public async Task A_v4_delete_of_the_bolus_of_a_meal_that_an_edit_overlaps_leaves_its_carbs(Overlap overlap)
+    {
+        var meal = Meal(Pump);
+        await UploadAsync(meal);
+        var row = await BolusOfAsync(Pump);
+
+        await OverlapAsync(overlap, row, writer => writer.PatchTreatmentAsync(meal.Id!, JsonSerializer.SerializeToElement(new { notes = "lunch" })));
+
+        await HoldsWhatReadsServeAsync();
+    }
+
+    private async Task OverlapAsync(
+        Overlap overlap, Guid bolus, Func<ITreatmentService, Task> write, WriteStep step = WriteStep.BeforeTheSend)
+    {
+        var overlapped = false;
+        if (overlap == Overlap.DeleteInWrite)
+            await write(Writer(new Between(step, () => Overlapping(DeleteThroughV4Async(bolus)))));
+        else
+            await DeleteThroughV4Async(bolus, new Between(WriteStep.BeforeTheSend, () => Overlapping(write(Service))));
+
+        overlapped.Should().BeTrue();
+
+        Task Overlapping(Task other)
+        {
+            overlapped = true;
+            return other;
+        }
+    }
+
+    /// <summary>What a V4 delete route does in its request.</summary>
+    private Task<bool> DeleteThroughV4Async(Guid bolus, Between? between = null)
+    {
+        var scope = Scope();
+        return Writer(between, scope).AnnouncingRowsAsync(
+            typeof(Bolus),
+            () => Task.FromResult<IReadOnlyCollection<Guid>>([bolus]),
+            async () =>
+            {
+                await V4Boluses(scope).DeleteAsync(bolus, WriteOrigin.Live);
+                return true;
+            });
+    }
+
+    private async Task<Guid> BolusOfAsync(string source)
+    {
+        await using var db = _db.CreateContext(TenantId);
+        return (await db.Boluses.AsNoTracking().SingleAsync(b => b.DataSource == source)).Id;
+    }
+
+    private BolusRepository V4Boluses(OverlappingWrites? scope = null) => new(
+        _contexts, DeduplicationModules.Linker(_contexts), new AuditContext(), NullLogger<BolusRepository>.Instance, V4Publisher(scope));
+
+    private CarbIntakeRepository V4Carbs() => new(
+        _contexts, DeduplicationModules.Linker(_contexts), new AuditContext(), NullLogger<CarbIntakeRepository>.Instance, V4Publisher());
+
+    /// <summary>What a V4 request publishes to: it sends no event of a treatment.</summary>
+    private SubscribersPublisher V4Publisher(OverlappingWrites? scope = null) =>
+        new(new SignalRRecordChangeSubscriber(_broadcast, new StoredRecordCorrections(scope ?? Scope(), _contexts)));
+
+    private static Type? LastModelOf(string eventType) => eventType == "Meal Bolus" ? typeof(CarbIntake) : null;
+
     /// <summary>A storage delete makes AAPS invalidate the dose it uploaded itself.</summary>
     [Fact]
     public async Task No_write_that_hides_a_copy_sends_a_delete()
@@ -585,6 +2303,40 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await UploadAsync(Meal(OtherPump));
 
         _sent.Should().NotContain(s => s.Action == "delete");
+    }
+
+    private static Treatment Invalid(Treatment treatment, string? id)
+    {
+        treatment.Id = id;
+        treatment.IsValid = false;
+        return treatment;
+    }
+
+    /// <summary>The time, once it has passed: a read of what changed since it leaves out a write in the same millisecond.</summary>
+    private static long Now()
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        SpinWait.SpinUntil(() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() > now);
+        return now;
+    }
+
+    private async Task<List<Treatment>> ServedAsync() => [.. await Service.GetTreatmentsAsync(find: null, count: 100)];
+
+    /// <summary>Stores carbs of <paramref name="source"/> beside the one stored bolus, under a key of their own.</summary>
+    private async Task<Guid> AddCarbsAsync(double grams, string source)
+    {
+        await using var db = await _contexts.CreateAsync();
+        var bolus = await db.Boluses.AsNoTracking().SingleAsync();
+        var carbs = new CarbIntakeRepository(
+            _contexts, DeduplicationModules.Linker(_contexts), new AuditContext(), NullLogger<CarbIntakeRepository>.Instance);
+        return (await carbs.CreateAsync(new CarbIntake
+        {
+            Timestamp = bolus.Timestamp,
+            CorrelationId = bolus.CorrelationId,
+            Carbs = grams,
+            DataSource = source,
+            LegacyId = "entered-beside",
+        }, WriteOrigin.Live)).Id;
     }
 
     private Treatment Dose(string eventType, string source, long? at = null)
@@ -634,7 +2386,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     }
 
     private async Task<string> UploadAsync(Treatment treatment) =>
-        (await _service.CreateTreatmentsAsync([treatment])).Single().Id!;
+        (await Service.CreateTreatmentsAsync([treatment])).Single().Id!;
 
     /// <summary>Stores the one carb intake under <paramref name="legacyId"/>, as written with the uploads' credential.</summary>
     private async Task KeyCarbsAsync(string? legacyId)
@@ -644,6 +2396,55 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             .SetProperty(c => c.LegacyId, legacyId)
             .SetProperty(c => c.WriterGrantId, Credential))).Should().Be(1);
         db.ChangeTracker.Clear();
+    }
+
+    /// <summary>Clients read everything anew, as after a write no event of which reaches a legacy client.</summary>
+    private async Task ReloadAsync()
+    {
+        var documents = (await Service.GetTreatmentsAsync(find: null, count: 100)).ToList();
+        _v1.Clear();
+        _v3.Clear();
+        foreach (var document in documents)
+        {
+            _v1.Add((document.Id!, Wire(document)));
+            _v3[document.Id!] = Wire(document);
+        }
+
+        _v4.Clear();
+        foreach (var record in await ShownRecordsAsync())
+            _v4[record.Id] = record;
+        Forget();
+    }
+
+    /// <summary>
+    /// A client that held <paramref name="before"/> and reads only the changes since <paramref name="since"/> holds
+    /// what a read serves: by history, or by a <c>srvModified</c> search, which serves no deleted treatment.
+    /// </summary>
+    private async Task HistoryLeavesWhatReadsServeAsync(IReadOnlyList<Treatment> before, long since)
+    {
+        var history = (await Service.GetTreatmentsModifiedSinceAsync(since, 500)).ToList();
+        var search = await Service.QueryTreatmentsAsync(new TreatmentQuery
+        {
+            Find = $"find[srvModified][$gt]={since}",
+            Count = 100,
+            SortField = ReadSortField.SrvModified,
+            ReverseResults = true,
+            IncludesDeletedWhenNamed = false,
+        });
+        var served = (await Service.GetTreatmentsAsync(find: null, count: 100)).ToDictionary(t => t.Id!, t => (t.Insulin, t.Carbs));
+        foreach (var changed in new[] { history, [.. search] })
+        {
+            var held = before.Where(t => changed == history || served.ContainsKey(t.Id!)).ToDictionary(t => t.Id!, t => (t.Insulin, t.Carbs));
+            foreach (var treatment in changed)
+            {
+                if (treatment.IsValid == false)
+                    held.Remove(treatment.Id!);
+                else
+                    held[treatment.Id!] = (treatment.Insulin, treatment.Carbs);
+            }
+
+            held.Should().BeEquivalentTo(served);
+        }
     }
 
     private void Forget()
@@ -665,13 +2466,49 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
     private async Task HoldsWhatReadsServeAsync(string? only = null)
     {
-        var served = (await _service.GetTreatmentsAsync(find: null, count: 100)).ToList();
+        var served = (await Service.GetTreatmentsAsync(find: null, count: 100)).ToList();
         if (only is not null)
             served.Should().ContainSingle().Which.Id.Should().Be(only);
 
         var documents = served.Select(Wire).ToList();
         _v1.Select(d => d.Json).Should().BeEquivalentTo(documents, "a v1 client applied each delta");
         _v3.Values.Should().BeEquivalentTo(documents, "a v3 client applied each storage event");
+        await HoldsShownRecordsAsync();
+    }
+
+    /// <summary>A V4 list holds the records reads show, as they are stored.</summary>
+    private async Task HoldsShownRecordsAsync()
+    {
+        var shown = await ShownRecordsAsync();
+        _v4.Keys.Should().BeEquivalentTo(shown.Select(record => record.Id), "a V4 list applied each event");
+        _v4.Values.Select(DosesOf).Should().BeEquivalentTo(shown.Select(DosesOf));
+    }
+
+    private async Task<IReadOnlyList<IV4Record>> ShownRecordsAsync()
+    {
+        await using var db = _db.CreateContext(TenantId);
+        return
+        [
+            .. (await db.Boluses.AsNoTracking().Where(e => !e.IsDuplicate).ToListAsync()).Select(BolusMapper.ToDomainModel),
+            .. (await db.CarbIntakes.AsNoTracking().Where(e => !e.IsDuplicate).ToListAsync()).Select(CarbIntakeMapper.ToDomainModel),
+            .. (await db.TempBasals.AsNoTracking().Where(e => !e.IsDuplicate).ToListAsync()).Select(TempBasalMapper.ToDomainModel),
+            .. (await db.Notes.AsNoTracking().Where(e => !e.IsDuplicate).ToListAsync()).Select(NoteMapper.ToDomainModel),
+            .. (await db.BolusCalculations.AsNoTracking().Where(e => !e.IsDuplicate).ToListAsync()).Select(BolusCalculationMapper.ToDomainModel),
+        ];
+    }
+
+    private static (Guid Id, double? Dose) DosesOf(IV4Record record) => (record.Id, record switch
+    {
+        Bolus bolus => bolus.Insulin,
+        CarbIntake carbs => carbs.Carbs,
+        TempBasal temp => temp.Rate,
+        _ => null,
+    });
+
+    private void ReceiveV4(object payload)
+    {
+        var record = (IV4Record)payload.GetType().GetProperty("doc")!.GetValue(payload)!;
+        _v4[record.Id] = record;
     }
 
     private static string Wire(object document) => JsonSerializer.Serialize(document, document.GetType());
@@ -695,42 +2532,28 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         _v3[id] = Wire(document);
     }
 
-    private enum Step { BeforeTheLink, BeforeTheEvent }
-
-    /// <summary>What another request does while a write is at <paramref name="Step"/>, once.</summary>
-    private sealed record Between(Step Step, Func<Task> Act)
+    private void ReceiveDelete(string id)
     {
-        private bool _done;
-
-        public async Task ReachedAsync(Step step)
-        {
-            if (step != Step || _done)
-                return;
-            _done = true;
-            await Act();
-        }
+        _sent.Add(("delete", id));
+        _v1.RemoveAll(d => d.Id == id);
+        _v3.Remove(id);
     }
 
-    /// <summary>Stands between a write's commit and its links.</summary>
-    private sealed class InterruptedLinker(IDuplicateLinker linker, Between? between) : IDuplicateLinker
+    /// <summary>Stands between the read of what a treatment event sends and its send.</summary>
+    private sealed class InterruptedSend(IDataEventSink<Treatment> sink, Between between) : IDataEventSink<Treatment>
     {
-        public async Task<DeduplicationBatchResult> DeduplicateBatchAsync(
-            RecordType recordType, IReadOnlyList<DeduplicationInput> records, CancellationToken ct = default)
+        public async Task OnServedChangedAsync(
+            IReadOnlyList<Treatment> created, IReadOnlyList<Treatment> updated, IReadOnlyList<Treatment> removed,
+            CancellationToken ct = default)
         {
-            if (between is not null)
-                await between.ReachedAsync(Step.BeforeTheLink);
-            return await linker.DeduplicateBatchAsync(recordType, records, ct);
+            await between.ReachedAsync(WriteStep.BeforeTheSend);
+            await sink.OnServedChangedAsync(created, updated, removed, ct);
         }
-    }
 
-    /// <summary>Stands between a write's links and its treatment events.</summary>
-    private sealed class InterruptedAnnouncement(Between? between) : IRecordChangeSubscriber
-    {
-        public RecordChangeStage Stage => RecordChangeStage.Announce;
+        public Task OnCreatedAsync(IReadOnlyList<Treatment> items, CancellationToken ct = default) => sink.OnCreatedAsync(items, ct);
 
-        public Task OnChangedAsync(RecordsChanged batch, CancellationToken ct) =>
-            between is not null && batch.Changes.Any(change => change.Created.Count > 0)
-                ? between.ReachedAsync(Step.BeforeTheEvent)
-                : Task.CompletedTask;
+        public Task OnUpdatedAsync(Treatment item, CancellationToken ct = default) => sink.OnUpdatedAsync(item, ct);
+
+        public Task OnDeletedAsync(Treatment? item, CancellationToken ct = default) => sink.OnDeletedAsync(item, ct);
     }
 }

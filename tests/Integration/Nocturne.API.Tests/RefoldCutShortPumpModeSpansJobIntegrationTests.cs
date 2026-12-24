@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Jobs;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -245,7 +246,7 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
     }
 
     [Fact]
-    public async Task A_connectors_suspend_and_resume_in_the_window_open_no_span()
+    public async Task A_connectors_suspend_with_no_id_and_a_mirrored_one_in_the_window_open_no_span()
     {
         var tenant = await HistoryAsync(Stored.AheadEndingAtItsStart);
         await using (var scope = TenantJobScope.Open(Fixture.Services, tenant, "test:connector"))
@@ -254,14 +255,15 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
             await events.CreateAsync(
                 ConnectorEvent(DeviceEventType.PumpSuspend, T0.AddMinutes(10), legacyId: null), WriteOrigin.Backfill);
             await events.CreateAsync(
-                ConnectorEvent(DeviceEventType.PumpResume, T0.AddMinutes(20), legacyId: "tandem-resume"), WriteOrigin.Backfill);
+                ConnectorEvent(DeviceEventType.PumpSuspend, T0.AddMinutes(20), legacyId: "mirrored", DataSources.NocturneRemoteConnector),
+                WriteOrigin.Backfill);
         }
 
         await RunJobAsync(tenant);
 
         await AssertRebuiltAsync(tenant);
-        (await AllSpansAsync(tenant)).Should().NotContain(s => s.Key == PumpSuspensionSpanKeys.TreatmentPrefix)
-            .And.NotContain(s => s.Key == PumpSuspensionSpanKeys.OfTreatment("tandem-resume"));
+        (await AllSpansAsync(tenant)).Should().NotContain(s => s.Key == PumpSuspensionSpanKeys.DeviceEventPrefix)
+            .And.NotContain(s => s.Key == PumpSuspensionSpanKeys.OfDeviceEvent("mirrored"));
     }
 
     /// <summary>
@@ -576,6 +578,41 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
     }
 
     /// <summary>
+    /// Statuses that arrive after a suspension expired, each its hour and whether it says suspended, stored one by one or
+    /// the late ones, after the bar, in one upload. The rebuild gives the spans the live folds stored.
+    /// </summary>
+    [Theory]
+    [InlineData("S0 U10 U25 | S1 S11 S20 S26", "0-10 11-open")]
+    [InlineData("S0 U10 U25 S1 S11 S20 S26 |", "0-10 11-open")]
+    [InlineData("S0 U10 U25 S26 S11 D30 |", "0-10 11-26 26-30")]
+    [InlineData("S0 U10 U25 S23 D22 D12 |", "0-10 23-open")]
+    [InlineData("S0 S5 S10 S15 S20 U45 | D1", "0-1 5-24")]
+    public async Task A_rebuild_of_statuses_that_arrived_after_a_suspension_expired_rebuilds_the_spans_their_folds_stored(
+        string arrivals, string expected)
+    {
+        var tenant = await NewTenantAsync();
+        var t = _now.AddHours(-60);
+        DeviceStatus[] StatusesOf(string part) =>
+        [
+            .. part.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(s => Status(
+                s.ToLowerInvariant(), t.AddHours(int.Parse(s[1..])), s[0] switch { 'S' => true, 'D' => false, _ => null })),
+        ];
+        var parts = arrivals.Split('|');
+        foreach (var status in StatusesOf(parts[0]))
+            await StoreStatusesAsync(tenant, status);
+        if (StatusesOf(parts[1]) is { Length: > 0 } late)
+            await StoreStatusesAsync(tenant, late);
+
+        var folded = await SuspensionsAsync(tenant);
+        string.Join(' ', folded.Values.Select(s => $"{(s.Start - t).TotalHours}-{(s.End is { } end ? $"{(end - t).TotalHours}" : "open")}"))
+            .Should().Be(expected);
+
+        await RebuildFromAsync(tenant, t.AddMinutes(-90));
+
+        (await SuspensionsAsync(tenant)).Values.Select(Content).Should().Equal(folded.Values.Select(Content));
+    }
+
+    /// <summary>
     /// Suspend and resume treatments stored in uploads, some dated before events stored earlier. The rebuild
     /// folds each upload again as it arrived, with the stored event after a late one folded again and read as
     /// stored by then, so it rebuilds the spans the live folds stored.
@@ -735,13 +772,13 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : PumpModeRefoldInte
         EnteredBy = "AndroidAPS",
     };
 
-    private static V4Models.DeviceEvent ConnectorEvent(DeviceEventType type, DateTime at, string? legacyId) => new()
+    private static V4Models.DeviceEvent ConnectorEvent(DeviceEventType type, DateTime at, string? legacyId, string source = DataSources.TConnectSyncConnector) => new()
     {
         EventType = type,
         Timestamp = at,
         LegacyId = legacyId,
-        DataSource = "tandem-connector",
-        Device = "tandem-connector",
+        DataSource = source,
+        Device = source,
     };
 
     private async Task StoreTreatmentsAsync(TenantContext tenant, params Treatment[] treatments)

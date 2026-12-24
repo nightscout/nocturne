@@ -1,4 +1,6 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Events;
@@ -8,6 +10,7 @@ using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -40,7 +43,7 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// that stops partway leaves the statuses that name the rest of them. A release frees its tombstone with the status's.
 /// Each purge and each release announces once, after its tables have committed, which model types it
 /// changed (<see cref="IRecordChangePublisher"/>), so the legacy read caches stop serving them and the
-/// alert rules over them are evaluated.
+/// alert rules over them are evaluated. A purge then announces the spans it opened again (<see cref="ReopenedSpans"/>).
 /// </remarks>
 public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDataPurge
 {
@@ -48,6 +51,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     private readonly IAuditContext _audit;
     private readonly IStatusOverrideKeeper _overrides;
     private readonly IRecordChangePublisher? _changes;
+    private readonly ILogger<SourceOwnedDataRepository>? _logger;
 
     /// <summary>
     /// A module whose calls each open their own context and attribute writes to <paramref name="audit"/>.
@@ -56,8 +60,9 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     /// </summary>
     public SourceOwnedDataRepository(
         INocturneDbContextFactory contexts, IAuditContext audit, IStatusOverrideKeeper overrides,
-        IRecordChangePublisher? changes = null)
+        IRecordChangePublisher? changes = null, ILogger<SourceOwnedDataRepository>? logger = null)
     {
+        _logger = logger;
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
         _audit = audit ?? throw new ArgumentNullException(nameof(audit));
         _overrides = overrides ?? throw new ArgumentNullException(nameof(overrides));
@@ -73,8 +78,8 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     private static readonly IReadOnlyList<V4RecordTable> PurgedTables =
         [.. V4RecordTables.All.Where(t => t.Kind != V4RecordKind.Glucose)];
 
-    /// <summary>The types a source's stats report the latest and oldest times of.</summary>
-    private static readonly string[] ExtentTypes = [SourceDataTypes.Glucose, SourceDataTypes.StateSpans];
+    /// <summary>The tables a source's stats report the oldest time of too.</summary>
+    private static readonly Type[] ExtentTables = [typeof(SensorGlucoseEntity), typeof(StateSpanEntity)];
 
     /// <inheritdoc/>
     public virtual async Task<IReadOnlyList<GlucoseDeviceStats>> GlucoseDevicesAsync(
@@ -127,6 +132,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         DateTime windowStart, DateTime last24Hours, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
+        await db.HoldConnectionOpenAsync(ct);
         var buckets = new List<SourceBucket>();
         foreach (var table in V4RecordTables.All)
             buckets.AddRange(await table.BucketsAsync(db, windowStart, last24Hours, ct));
@@ -138,6 +144,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         DateTime windowStart, DateTime last24Hours, bool shownOnly, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
+        await db.HoldConnectionOpenAsync(ct);
         var buckets = new List<WriterBucket>();
         foreach (var table in V4RecordTables.All)
             buckets.AddRange(await table.WriterBucketsAsync(db, windowStart, last24Hours, shownOnly, ct));
@@ -145,9 +152,28 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     }
 
     /// <inheritdoc/>
+    public virtual async Task<IReadOnlySet<string>> SourcesSinceAsync(DateTime since, CancellationToken ct)
+    {
+        var sources = (await WriterBucketsAsync(since, since, shownOnly: false, ct))
+            .SelectMany(bucket => new[] { bucket.DataSource, bucket.Device })
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
+
+        await using var db = await _contexts.CreateAsync(ct);
+        var from = new DateTimeOffset(DateTime.SpecifyKind(since, DateTimeKind.Utc));
+        sources.UnionWith(await db.ConnectorFoodEntries.AsNoTracking()
+            .Where(e => e.ConsumedAt >= from && e.Status != ConnectorFoodEntryStatus.Deleted)
+            .Select(e => e.ConnectorSource)
+            .Distinct()
+            .ToListAsync(ct));
+        return sources;
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<bool> HoldsRowsByDataSourceAsync(string dataSource, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
+        await db.HoldConnectionOpenAsync(ct);
         foreach (var table in V4RecordTables.All)
         {
             if (await table.HoldsDataSourceAsync(db, dataSource, ct))
@@ -161,6 +187,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     public virtual async Task<bool> HoldsRowsAsync(string source, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
+        await db.HoldConnectionOpenAsync(ct);
         foreach (var table in V4RecordTables.All)
         {
             if (await table.HoldsOwnedRowAsync(db, source, ct))
@@ -185,6 +212,8 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         var opened = await db.OverridesOpenedByAsync(selector, includingDeleted: false, ct);
         long openedOverrides = opened.Live.Spans.Count == 0 ? 0 : await _overrides.CountUnheldAsync(opened.Live, selector, ct);
 
+        // Only now: the keeper reads on contexts of its own.
+        await db.HoldConnectionOpenAsync(ct);
         var records = await V4RecordTables.CountRecordsAsync(db, V4RecordTables.All, selector, ct);
         foreach (var table in V4RecordTables.All.Where(V4RecordTables.IsTallied))
         {
@@ -204,10 +233,107 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         string source, DateTime last24Hours, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        var stats = new List<SourceTypeStats>();
-        foreach (var table in V4RecordTables.Counted)
-            stats.Add(await table.StatsAsync(db, source, last24Hours, ExtentTypes.Contains(table.Table.DataType), ct));
-        return stats;
+        await db.HoldConnectionOpenAsync(ct);
+        var stats = new OrderedDictionary<string, SourceTypeStats>();
+        void Add(SourceTypeStats more) =>
+            stats[more.DataType] = stats.TryGetValue(more.DataType, out var held) ? held.Plus(more) : more;
+
+        var selector = RecordSelector.ForSource(source);
+        foreach (var table in V4RecordTables.All.Where(V4RecordTables.IsTallied))
+        {
+            if (ExtentTables.Contains(table.Entity) && table.Timed is { } timed)
+            {
+                Add(await timed.ExtentAsync(db, source, last24Hours, ct));
+                continue;
+            }
+
+            if (table.RecordKeys is not null)
+            {
+                Add(new SourceTypeStats(table.DataType, 0, 0, await table.LatestAsync(db, source, ct)));
+                continue;
+            }
+
+            var total = await table.CountAsync(db, source, ct);
+            var recent = total > 0 ? await table.CountAsync(db, source, ct, last24Hours) : 0;
+            var latest = total > 0 ? await table.LatestAsync(db, source, ct) : null;
+            Add(new SourceTypeStats(table.DataType, total, (int)recent, latest));
+        }
+
+        foreach (var (type, total) in await V4RecordTables.CountRecordsAsync(db, V4RecordTables.All, selector, ct))
+        {
+            if (total == 0)
+                continue;
+
+            var recent = await V4RecordTables.CountRecordsAsync(
+                db, V4RecordTables.All.Where(t => t.DataType == type), selector, ct, last24Hours);
+            stats[type] = stats[type] with { Count = total, CountLast24Hours = (int)recent[type] };
+        }
+
+        // Not the keeper's count: it reads per span, and the dashboard asks for the stats too.
+        var opened = (await db.OverridesOpenedByAsync(selector, includingDeleted: false, ct)).Live.Spans;
+        if (opened.Count > 0)
+            Add(new SourceTypeStats(
+                SourceDataTypes.StateSpans, opened.Count, opened.Count(o => o.Span.StartTimestamp >= last24Hours),
+                opened.Max(o => o.Span.StartTimestamp), opened.Min(o => o.Span.StartTimestamp)));
+
+        Add(await FoodStatsAsync(db, source, last24Hours, ct));
+        return [.. stats.Values];
+    }
+
+    /// <summary>
+    /// The source's food log entries. A diary holds meals planned for later, which are in the total alone: one is
+    /// neither from the last 24 hours nor the latest record.
+    /// </summary>
+    private static async Task<SourceTypeStats> FoodStatsAsync(
+        NocturneDbContext db, string source, DateTime last24Hours, CancellationToken ct)
+    {
+        var from = new DateTimeOffset(DateTime.SpecifyKind(last24Hours, DateTimeKind.Utc));
+        var now = from.AddHours(24);
+        var food = await db.ConnectorFoodEntries.AsNoTracking()
+            .Where(e => e.ConnectorSource == source && e.Status != ConnectorFoodEntryStatus.Deleted)
+            .GroupBy(_ => 1)
+            .Select(g => new
+            {
+                Count = g.LongCount(),
+                Last24Hours = g.Count(e => e.ConsumedAt >= from && e.ConsumedAt <= now),
+                Latest = g.Max(e => e.ConsumedAt <= now ? (DateTimeOffset?)e.ConsumedAt : null),
+                Oldest = g.Min(e => (DateTimeOffset?)e.ConsumedAt),
+            })
+            .FirstOrDefaultAsync(ct);
+        return new SourceTypeStats(
+            SourceDataTypes.Food, food?.Count ?? 0, food?.Last24Hours ?? 0,
+            food?.Latest?.UtcDateTime, food?.Oldest?.UtcDateTime);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlySet<string>> SourcesWithStatsAsync(
+        IReadOnlyCollection<string> sources, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        string[] asked = [.. sources];
+        // Ordered for the reason V4RecordTable.HoldsOwnedRow gives.
+        Expression<Func<AskedSource, bool>> holdsFood = s => db.ConnectorFoodEntries
+            .Where(e => e.ConnectorSource == s.Name && e.Status != ConnectorFoodEntryStatus.Deleted)
+            .OrderBy(e => e.ExternalEntryId)
+            .Select(e => e.ExternalEntryId)
+            .FirstOrDefault() != null;
+        var candidate = holdsFood.Parameters[0];
+        var name = Expression.Property(candidate, nameof(AskedSource.Name));
+        var holdsAny = V4RecordTables.All.Where(V4RecordTables.IsTallied)
+            .SelectMany(table => table.HoldsOwnedRow(db, name))
+            .Append(holdsFood.Body)
+            .Aggregate(Expression.OrElse);
+
+        return await db.Database
+            .SqlQuery<AskedSource>($"SELECT unnest({asked}) AS \"Name\"")
+            .Where(Expression.Lambda<Func<AskedSource, bool>>(holdsAny, candidate))
+            .Select(s => s.Name)
+            .ToHashSetAsync(StringComparer.Ordinal, ct);
+    }
+
+    private sealed class AskedSource
+    {
+        public required string Name { get; init; }
     }
 
     /// <inheritdoc/>
@@ -224,6 +350,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     private async Task<DateTime?> TreatmentTimestampAsync(string source, bool latest, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
+        await db.HoldConnectionOpenAsync(ct);
         var timestamps = new List<DateTime>();
         foreach (var table in V4RecordTables.Treatments)
         {
@@ -240,6 +367,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         await using var db = await _contexts.CreateAsync(ct);
         var deleted = new Dictionary<string, long>();
         var written = new HashSet<Type>();
+        var reopened = new HashSet<Guid>();
         try
         {
             var opened = await db.OverridesOpenedByAsync(selector, includingDeleted: false, ct);
@@ -249,7 +377,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
             {
                 written.Add(typeof(StateSpan));
                 Guid[] unheld = [.. await _overrides.KeepHeldAsync(opened.Live, selector, ct)];
-                overrides = await DeleteSpansAsync(db, db.StateSpans.Where(s => unheld.Contains(s.Id)), unheld.Length, selector.Scope, ct);
+                overrides = await DeleteSpansAsync(db, db.StateSpans.Where(s => unheld.Contains(s.Id)), unheld.Length, selector.Scope, reopened, ct);
             }
 
             var held = await db.OverridesHeldByOthersAsync(selector, ct);
@@ -258,8 +386,8 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
                 var count = held.Length > 0 && table.Entity == typeof(StateSpanEntity)
                     ? await DeleteSpansAsync(
                         db, db.StateSpans.Where(StatusOverrideSpans.SpansNamedBy(selector)).Where(s => !held.Contains(s.Id)),
-                        held.Length, selector.Scope, ct)
-                    : await table.SoftDeleteAsync(db, selector, _audit, ct);
+                        held.Length, selector.Scope, reopened, ct)
+                    : await table.SoftDeleteAsync(db, selector, _audit, reopened, ct);
                 if (count <= 0) continue;
 
                 if (V4RecordTables.IsTallied(table))
@@ -280,6 +408,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         finally
         {
             await ReportWrittenAsync(written);
+            await ReopenedSpans.AnnounceAsync(db, reopened, _changes, _logger);
         }
 
         return new SourcePurgeResult(deleted);
@@ -290,14 +419,14 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     /// of such a span is not deleted with it.
     /// </summary>
     private async Task<int> DeleteSpansAsync(
-        NocturneDbContext db, IQueryable<StateSpanEntity> spans, int ids, string scope, CancellationToken ct) =>
+        NocturneDbContext db, IQueryable<StateSpanEntity> spans, int ids, string scope, ISet<Guid> reopened, CancellationToken ct) =>
         ids == 0
             ? 0
             : await db.ExecuteInTransactionJudgedByCommitAsync(
                 async token =>
                 {
                     await db.PlanForEachArrayAsync(ids, token);
-                    return await db.AuditedSoftDeleteAsync(spans, _audit, scope, ct: token);
+                    return await db.AuditedSoftDeleteAsync(spans, _audit, scope, reopened: reopened, ct: token);
                 },
                 standsWithoutCheck: _ => false,
                 ct: ct);

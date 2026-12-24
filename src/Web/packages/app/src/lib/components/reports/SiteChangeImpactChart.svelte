@@ -296,8 +296,8 @@
       <EmptyState art="report-pages" size="compact" title="Insufficient data">
         <p>
           {#if (analysis.siteChangeCount ?? 0) < 2}
-            At least 2 site changes are required for meaningful analysis. Currently found: {analysis.siteChangeCount ??
-              0} site change(s).
+            At least 2 site changes are required for meaningful analysis. Currently found:
+            {analysis.siteChangeCount ?? 0} site change(s).
           {:else}
             Not enough glucose readings around your site changes to generate a reliable analysis.
           {/if}

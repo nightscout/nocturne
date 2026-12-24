@@ -20,12 +20,13 @@ namespace Nocturne.API.Services.DeviceStatuses;
 internal static class UploadedExtras
 {
     private const string OpenApsKey = ApsStoredColumns.OpenApsExtrasKey;
-    private const string PumpKey = "uploaded:pump";
+    private const string PumpKey = PumpStoredColumns.PumpExtrasKey;
     private const string UploaderStringKey = "uploaded:uploader-string";
     private const string IobName = ApsStoredColumns.IobName;
     private const string BatteryName = "battery";
-    private const string StatusName = "status";
+    private const string StatusName = PumpStoredColumns.StatusName;
     private const string SerialName = "serial";
+    private const string SuspendedName = PumpStatus.SuspendedKey;
     private const string ActivityName = ApsStoredColumns.ActivityName;
     private const string TimeName = ApsStoredColumns.TimeName;
     private const string TimestampName = ApsStoredColumns.TimestampName;
@@ -78,14 +79,17 @@ internal static class UploadedExtras
 
     /// <summary>
     /// <see cref="PumpStatus.Extended"/> is stored flat in the same column, so the unknown keys
-    /// go under a key of their own.
+    /// go under a key of their own. The snapshot's one suspended value came from <c>pump.suspended</c> when
+    /// <c>pump.status.suspended</c> is not set, so an uploader that sends both has the second kept here too.
     /// </summary>
     public static Dictionary<string, object?>? OfPump(PumpStatus pump)
     {
         var extras = Wrap(PumpKey, Pack(
             With(pump.ExtensionData, (SerialName, pump.Serial)),
             (BatteryName, pump.Battery?.ExtensionData),
-            (StatusName, pump.Status?.ExtensionData),
+            (StatusName, With(
+                pump.Status?.ExtensionData,
+                (SuspendedName, pump.ExtensionData?.ContainsKey(SuspendedName) == true ? pump.Status?.Suspended : null))),
             (IobName, With(
                 pump.Iob?.ExtensionData,
                 (BasalIobName, pump.Iob?.BasalIob),
@@ -116,6 +120,8 @@ internal static class UploadedExtras
             pump.Status.ExtensionData = status;
         }
 
+        RestoreSuspended(pump);
+
         if (nested[IobName] is { } iob)
         {
             pump.Iob ??= new PumpIob();
@@ -128,6 +134,29 @@ internal static class UploadedExtras
             .Where(kvp => kvp.Key != PumpKey)
             .ToDictionary(kvp => kvp.Key, kvp => kvp.Value ?? (object)string.Empty);
         pump.Extended = extended is { Count: > 0 } ? extended : null;
+    }
+
+    /// <summary>
+    /// Takes the suspended value out of <c>pump.status</c> when the uploader sent it only as <c>pump.suspended</c>,
+    /// and the status with it when that held nothing else. A value that is not the one sent was changed since, and stays.
+    /// </summary>
+    private static void RestoreSuspended(PumpStatus pump)
+    {
+        if (pump.Status is not { } status || pump.ExtensionData?.ContainsKey(SuspendedName) != true)
+            return;
+        if (status.ExtensionData?.Remove(SuspendedName) == true)
+        {
+            if (status.ExtensionData.Count == 0)
+                status.ExtensionData = null;
+            return;
+        }
+
+        var stored = status.Suspended;
+        status.Suspended = null;
+        if (pump.ReportedSuspended() != stored)
+            status.Suspended = stored;
+        else if (status is { Status: null, Bolusing: null, ExtensionData: null })
+            pump.Status = null;
     }
 
     /// <summary>

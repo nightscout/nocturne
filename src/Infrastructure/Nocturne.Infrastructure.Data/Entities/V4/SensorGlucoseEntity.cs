@@ -11,10 +11,15 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.SensorGlucose
 /// </summary>
 [Table(TableName)]
-public class SensorGlucoseEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceAttributedEntity, IDuplicateFlagged, IWriteBackSent, IUpstreamFingerprinted
+public class SensorGlucoseEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceAttributedEntity, IDuplicateFlagged, IWriteBackSent, IUpstreamFingerprinted, IMovedRow
 {
     /// <summary>The table's name, as a <see cref="Nocturne.Core.Models.StoredTombstone"/> names it.</summary>
     public const string TableName = "sensor_glucose";
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("moved")]
+    public bool Moved { get; set; }
 
     /// <inheritdoc />
     [AuditIgnored]
@@ -123,6 +128,13 @@ public class SensorGlucoseEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDevi
     [MaxLength(ColumnLengths.SensorGlucose.SensorStatus)]
     [FitToColumn]
     public string? SensorStatus { get; set; }
+
+    /// <summary>
+    /// Which end of the sensor's range glucose was past (enum stored as string). Null when not reported.
+    /// </summary>
+    [Column("outside_sensor_range")]
+    [MaxLength(16)]
+    public string? OutsideSensorRange { get; set; }
 
     /// <summary>
     /// Whether this reading is smoothed or unsmoothed (enum stored as string). Null when unknown.

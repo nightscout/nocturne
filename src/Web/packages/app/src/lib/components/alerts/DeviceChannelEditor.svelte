@@ -6,7 +6,7 @@
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import { AlertRuleSeverity } from "@nocturne/api-client";
   import type { DeviceCapabilityCatalog } from "@nocturne/api-client";
-  import type { ChannelDef } from "./types";
+  import { isDestinationWithheld, type ChannelDef } from "./types";
   import { deviceKindLabel } from "#lib/utils/device-kind-labels.js";
 
   interface Props {
@@ -27,14 +27,18 @@
   // The selected kind is the channel's destination. Empty until one is chosen.
   const selectedKind = $derived(channel.destination ?? "");
 
-  // Capabilities the catalog allows for the chosen kind.
-  const kindCapabilities = $derived(
-    (catalog?.capabilities ?? []).filter(
-      (c) => selectedKind !== "" && (c.kinds ?? []).includes(selectedKind)
-    )
-  );
+  const kindWithheld = $derived(isDestinationWithheld(channel));
 
   const selectedCapabilities = $derived<string[]>(channel.metadata?.capabilities ?? []);
+
+  // Capabilities the catalog allows for the chosen kind, or the selected ones when the kind is not known.
+  const kindCapabilities = $derived(
+    (catalog?.capabilities ?? []).filter((c) =>
+      kindWithheld
+        ? selectedCapabilities.includes(c.key ?? "")
+        : selectedKind !== "" && (c.kinds ?? []).includes(selectedKind)
+    )
+  );
 
   function isSelected(key: string): boolean {
     return selectedCapabilities.includes(key);
@@ -74,27 +78,29 @@
 </script>
 
 <div class="space-y-3">
-  <div class="space-y-1.5">
-    <Label size="sm" for="device-kind-{index}">Device kind</Label>
-    <Select.Root type="single" value={selectedKind} onValueChange={(v) => selectKind(v)}>
-      <Select.Trigger
-        id="device-kind-{index}"
-        size="sm"
-        class="w-48"
-        data-testid="device-kind-trigger"
-      >
-        {selectedKind ? deviceKindLabel(selectedKind) : "Select a kind"}
-      </Select.Trigger>
-      <Select.Content>
-        {#each kinds as kind (kind)}
-          <Select.Item value={kind} label={deviceKindLabel(kind)} />
-        {/each}
-      </Select.Content>
-    </Select.Root>
-    <p class="text-xs text-muted-foreground">Targets every registered device of this kind.</p>
-  </div>
+  {#if !kindWithheld}
+    <div class="space-y-1.5">
+      <Label size="sm" for="device-kind-{index}">Device kind</Label>
+      <Select.Root type="single" value={selectedKind} onValueChange={(v) => selectKind(v)}>
+        <Select.Trigger
+          id="device-kind-{index}"
+          size="sm"
+          class="w-48"
+          data-testid="device-kind-trigger"
+        >
+          {selectedKind ? deviceKindLabel(selectedKind) : "Select a kind"}
+        </Select.Trigger>
+        <Select.Content>
+          {#each kinds as kind (kind)}
+            <Select.Item value={kind} label={deviceKindLabel(kind)} />
+          {/each}
+        </Select.Content>
+      </Select.Root>
+      <p class="text-xs text-muted-foreground">Targets every registered device of this kind.</p>
+    </div>
+  {/if}
 
-  {#if selectedKind}
+  {#if selectedKind || kindCapabilities.length > 0}
     <div class="space-y-2">
       <Label size="sm">Capabilities</Label>
       {#if kindCapabilities.length === 0}
@@ -134,7 +140,7 @@
           data-testid="device-hardware-warning"
         >
           <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span> Hardware actuators on a non-critical alert can be disruptive. </span>
+          <span>Hardware actuators on a non-critical alert can be disruptive.</span>
         </div>
       {/if}
     </div>

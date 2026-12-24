@@ -7,8 +7,9 @@
   "scripts": {
     "build": "vite build",
     "check": "node ../../utils/svelteCheck/index.ts",
-    "lint": "eslint .",
-    "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error",
+    "lint": "eslint . && oxfmt --check .",
+    "lint:ci": "eslint . --max-warnings 0 --report-unused-disable-directives-severity error && oxfmt --check .",
+    "format": "oxfmt .",
     "test": "vitest run"
   },
   "devDependencies": {
@@ -18,7 +19,7 @@
     "svelte": "^5.61.1",
     "svelte-check-native": "2.0.0",
     "typescript": "^6.0.3",
-    "vite": "^8.0.12",
-    "vitest": "^4.1.6"
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
   }
 }

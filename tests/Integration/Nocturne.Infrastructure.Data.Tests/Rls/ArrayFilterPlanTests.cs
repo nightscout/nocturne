@@ -393,8 +393,8 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
         await using var ctx = TestContexts.ContextOver(conn, tenant, transactions, plans);
         await using var transaction = await ctx.Database.BeginTransactionAsync();
 
-        (await DeviceEventRepository.PersonsDeleteOfAsync(ctx, ctx.DeviceEvents.Where(e => e.DataSource == "source-0"), default))
-            .Should().Be(DuplicateDelete.EveryCopy);
+        (await DeviceEventRepository.PersonsDeletesOfAsync(ctx, ctx.DeviceEvents.Where(e => e.DataSource == "source-0"), default))
+            .Should().ContainSingle().Which.Duplicates.Should().Be(DuplicateDelete.EveryCopy);
 
         plans.Settings.Should().Be(planned ? 1 : 0);
         transactions.Started.Should().Be(1, "the read joins the transaction of the delete");

@@ -38,6 +38,12 @@ internal interface IV4ToLegacyProjectionService
         CancellationToken ct = default
     );
 
+    /// <summary>
+    /// The treatments <paramref name="records"/> would be served as if no other record were written with them.
+    /// </summary>
+    Task<IReadOnlyList<Treatment>> GetProjectedTogetherAsync(
+        IReadOnlyCollection<Nocturne.Core.Models.V4.IV4Record> records, CancellationToken ct = default);
+
     /// <inheritdoc cref="ITreatmentService.GetLatestTreatmentOfTypeAsync"/>
     /// <remarks>Served by an index seek, not a scan of the window.</remarks>
     Task<Treatment?> GetLatestProjectedTreatmentAsync(
@@ -87,8 +93,34 @@ internal interface IV4ToLegacyProjectionService
     Task<IReadOnlyDictionary<Guid, Guid>> GetServedPrimaryIdsAsync(
         IReadOnlyCollection<Nocturne.Core.Models.V4.IV4Record> records, CancellationToken ct = default);
 
+    /// <summary>
+    /// The treatments reads serve from the rows whose serving a delete or a restore of <paramref name="rows"/> can
+    /// change: the copies of each, live or deleted, the halves of its meal, its calculation, and the Notes and records of its
+    /// treatment. The difference from <see cref="GetServedNowAsync"/> after the write is what it changed.
+    /// </summary>
+    Task<ServedRows> GetServedAroundAsync(IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct = default);
+
+    /// <summary>
+    /// The treatments reads serve now from the rows of <paramref name="before"/>, and from the copies linked with the
+    /// written rows since.
+    /// </summary>
+    Task<IReadOnlyList<Treatment>> GetServedNowAsync(ServedRows before, CancellationToken ct = default);
+
     /// <summary>What <paramref name="write"/> changed of the treatments reads serve, for the records it hid as copies.</summary>
     Task<ServedCopies> GetServedCopiesAsync(CopyWrite write, CancellationToken ct = default);
+
+    /// <summary>
+    /// The treatments the live records of <paramref name="rows"/> are served as now, and those of the records written
+    /// with them or shown in place of a deleted one, each once. A row the caller cannot read is left out.
+    /// </summary>
+    Task<ServedByRows> GetServedRowsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default);
+
+    /// <summary>
+    /// What <paramref name="write"/> changed of the treatments stored records are served as, by the records it deleted
+    /// or resized and by those of <paramref name="besideStored"/> it inserted for a treatment that keeps a stored record.
+    /// </summary>
+    Task<ServedReshape> GetReshapedAsync(
+        LinkedCopies write, IReadOnlySet<Guid> besideStored, CancellationToken ct = default);
 
     /// <summary>
     /// <see cref="GetStateSpanTreatmentIdAsync"/> for each of <paramref name="ids"/> some span has, one

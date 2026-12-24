@@ -18,13 +18,38 @@ public class ImportHelperTests
     private static readonly Guid RemoteDevice = Guid.CreateVersion7();
 
     [Fact]
-    public void AnImportedAnnouncementKeepsWholeMinutes()
+    public void AnImportedBolusLosesTheDurationItsUploaderSent()
     {
-        var note = new Note { Id = RemoteId, IsAnnouncement = true, AdditionalProperties = new() { ["duration"] = 7.75 } };
+        var bolus = new Bolus { Id = RemoteId, Insulin = 1, Duration = 7.75, AdditionalProperties = new() { ["duration"] = 7.75 } };
+
+        ImportHelper.PrepareForImport([bolus]).Single().AdditionalProperties.Should().NotContainKey("duration");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnImportedNoteKeepsWholeMinutes(bool isAnnouncement)
+    {
+        var note = new Note { Id = RemoteId, IsAnnouncement = isAnnouncement, AdditionalProperties = new() { ["duration"] = 7.75 } };
 
         var prepared = ImportHelper.PrepareForImport([note]).Single();
 
         KeptField.Double(prepared.AdditionalProperties, "duration").Should().Be(8);
+    }
+
+    [Fact]
+    public void ImportedCarbsKeepWholeMinutesAndTheExactLength()
+    {
+        var carbs = new CarbIntake
+        {
+            Id = RemoteId, Carbs = 30,
+            AdditionalProperties = new() { ["duration"] = 119.75, [UploadedLength.ExactKey] = 7_185_000L },
+        };
+
+        var prepared = ImportHelper.PrepareForImport([carbs]).Single();
+
+        KeptField.Double(prepared.AdditionalProperties, "duration").Should().Be(120);
+        UploadedLength.ExactOf(prepared.AdditionalProperties).Should().Be(7_185_000);
     }
 
     [Fact]

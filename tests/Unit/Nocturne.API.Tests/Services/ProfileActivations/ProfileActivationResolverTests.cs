@@ -118,6 +118,48 @@ public sealed class ProfileActivationResolverTests : IDisposable
         new ProfileVersionCache(TestTenantCache.Create(_cache)),
         NullLogger<BasalRateResolver>.Instance);
 
+    /// <summary>
+    /// A reader without a cache partition, as a history-limited member is, reads the database for each lookup of
+    /// the activations, so a point resolution makes one.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Default")]
+    public async Task AReaderWithoutACache_ReadsTheActivationsOncePerPointResolution(string? specProfile)
+    {
+        Store(-Hour, percentage: 150);
+        var uncached = TestTenantCache.Create(_cache, partition: null);
+        var stores = new ProfileStoreTimelineSource(_therapy.Object);
+        var active = new ActiveProfileResolver(
+            new ProfileActivationResolver(_repository.Object, stores, uncached), _repository.Object, stores);
+        var versions = new ProfileVersionCache(uncached);
+        var patient = Mock.Of<IPatientRecordRepository>();
+        var settings = new TherapySettingsResolver(
+            _therapy.Object, Mock.Of<IPatientInsulinRepository>(), patient, active, versions, TimeProvider.System,
+            NullLogger<TherapySettingsResolver>.Instance);
+        var basal = new BasalRateResolver(
+            _basal.Object, _therapy.Object, patient, active, versions, NullLogger<BasalRateResolver>.Instance);
+        var timeline = new TherapyTimelineResolver(
+            settings, active, _therapy.Object, patient, Mock.Of<ISensitivityScheduleRepository>(),
+            Mock.Of<ICarbRatioScheduleRepository>(), versions, NullLogger<TherapyTimelineResolver>.Instance);
+
+        async Task<int> ReadsOf(Func<Task> resolve)
+        {
+            _repository.Invocations.Clear();
+            await resolve();
+            return _repository.Invocations.Count(i => i.Method.Name == nameof(IProfileActivationRepository.GetOverlappingAsync));
+        }
+
+        (await ReadsOf(async () => (await basal.GetBasalRateAsync(T0, specProfile))
+            .Should().Be(specProfile is null ? 1.5 : 0.75))).Should().Be(1);
+        (await ReadsOf(() => timeline.GetSnapshotAtAsync(T0, specProfile))).Should().Be(1);
+
+        var named = specProfile is null ? 1 : 0;
+        (await ReadsOf(() => settings.GetDIAAsync(T0, specProfile))).Should().Be(named);
+        (await ReadsOf(() => settings.GetCarbAbsorptionRateAsync(T0, specProfile))).Should().Be(named);
+        (await ReadsOf(() => settings.GetTimezoneAsync(specProfile))).Should().Be(named);
+    }
+
     private static ProfileActivationSnapshot Snapshot(double basal, bool everyKind = true) => new()
     {
         Basal = [new ScheduleEntry { Time = "00:00", TimeAsSeconds = 0, Value = basal }],
@@ -229,6 +271,25 @@ public sealed class ProfileActivationResolverTests : IDisposable
         var careportal = Store(Hour, "Weekend", ProfileActivationPhase.Requested, enteredBy: "careportal");
 
         (await Resolver().GetAtAsync(T0 + 2 * Hour))!.Activation.Id.Should().Be(careportal.Id);
+    }
+
+    [Fact]
+    public async Task ACustomizedSnapshotThatLacksAScheduleKind_OfAProfileTheStoreDoesNotHold_IsReadAndNotScaledAgain()
+    {
+        Store(0, "Holiday", ProfileActivationPhase.Effective, percentage: 150, snapshot: Snapshot(1.5, everyKind: false), customized: true);
+
+        (await Resolver().GetAtAsync(T0 + Hour))!.Source.Should().Be(ProfileScheduleSource.CustomizedSnapshot);
+        (await BasalRates(Resolver()).GetBasalRateAsync(T0 + Hour)).Should().Be(1.5);
+    }
+
+    [Fact]
+    public async Task ASourceKnownByTwoNames_ReportsFromTheFirstOfThemOn()
+    {
+        var first = Store(0, "Rhys", ProfileActivationPhase.Effective, enteredBy: "openaps://AndroidAPS");
+        Store(Hour, "Weekend", ProfileActivationPhase.Requested, enteredBy: "openaps://AndroidAPS");
+        Store(5 * Hour, "Rhys", ProfileActivationPhase.Effective, enteredBy: null).App = "AAPS";
+
+        (await Resolver().GetAtAsync(T0 + 2 * Hour))!.Activation.Id.Should().Be(first.Id);
     }
 
     [Fact]

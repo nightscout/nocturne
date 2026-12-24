@@ -18,6 +18,10 @@ namespace Nocturne.API.Services.Alerts;
 /// </summary>
 public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
 {
+    /// <summary>Why a channel that goes to a member is not kept, for the rule editor and the setup hub.</summary>
+    internal const string KeepMemberChannelDetail =
+        "Only a channel with a typed-in destination can be kept. A channel to a member sends again when that member has access.";
+
     /// <summary>
     /// Fills in a DM channel's destination from the caller's linked identity on that channel's
     /// platform, routes an in-app channel (see <see cref="ResolveInAppRecipientAsync"/>), and
@@ -114,11 +118,12 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
                 if (ch.Destination is null)
                 {
                     var name = PlatformDisplayName(platform);
-                    return platform == "whatsapp"
-                        ? "No linked WhatsApp account for this user. Send /connect to the Nocturne bot "
-                            + "in WhatsApp, or enter a WhatsApp number as the destination."
-                        : $"No linked {name} account for this user. Link {name} under "
-                            + $"Connectors & Apps, or enter a {name} user ID as the destination.";
+                    var link = platform == "discord"
+                        ? "Link Discord in your settings, under Chat accounts"
+                        : $"Send /connect to the Nocturne bot in {name}";
+                    var destination = platform == "whatsapp" ? "WhatsApp number" : $"{name} user ID";
+                    return $"No linked {name} account for this user. {link}, "
+                        + $"or enter a {destination} as the destination.";
                 }
             }
 

@@ -16,30 +16,19 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="Calibration"/>
 /// <seealso cref="IBGCheckRepository"/>
 /// <seealso cref="IV4Repository{T}"/>
-public interface ICalibrationRepository : ILegacyKeyedRepository<Calibration>
+public interface ICalibrationRepository : ILegacyKeyedRepository<Calibration>, IMovableRecordRepository<Calibration>
 {
-    /// <summary>Retrieve a page of <see cref="Calibration"/> records filtered by time range, device, and source.</summary>
-    /// <param name="from">Inclusive start of the time window, or <c>null</c> for no lower bound.</param>
-    /// <param name="to">Inclusive end of the time window, or <c>null</c> for no upper bound.</param>
-    /// <param name="device">Optional device identifier filter.</param>
-    /// <param name="source">Optional data source filter.</param>
-    /// <param name="limit">Maximum number of records to return (default 100).</param>
-    /// <param name="offset">Number of records to skip for pagination (default 0).</param>
-    /// <param name="descending">When <c>true</c>, results are ordered newest-first (default).</param>
+    /// <inheritdoc cref="IV4Repository{T}.GetAsync"/>
     new Task<IEnumerable<Calibration>> GetAsync(DateTime? from, DateTime? to, string? device, string? source, int limit = 100, int offset = 0, bool descending = true, CancellationToken ct = default);
 
     /// <summary>
-    /// Upload duplicate probe: the newest stored <see cref="Calibration"/> from the device in
-    /// <paramref name="from"/>..<paramref name="to"/>, or <c>null</c>.
+    /// Upload duplicate probe: the newest stored <see cref="Calibration"/> from <paramref name="device"/>, or from
+    /// any device when it is null, in [<paramref name="from"/>, <paramref name="to"/>), or <c>null</c>.
     /// </summary>
-    /// <param name="device">Device identifier to match, or <c>null</c> for any device.</param>
-    /// <param name="from">Inclusive start of the time range.</param>
-    /// <param name="to">Exclusive end of the time range.</param>
     Task<Calibration?> FindStoredDuplicateAsync(
         string? device, DateTime from, DateTime to, CancellationToken ct = default);
 
     /// <summary>Retrieve all <see cref="Calibration"/> records sharing the same correlation identifier.</summary>
-    /// <param name="correlationId">Correlation ID linking related records.</param>
     Task<IEnumerable<Calibration>> GetByCorrelationIdAsync(Guid correlationId, CancellationToken ct = default);
 
     /// <summary>
@@ -52,9 +41,9 @@ public interface ICalibrationRepository : ILegacyKeyedRepository<Calibration>
     Task<DateTime?> GetLatestTimestampAsync(string? source, DateTime notAfter, CancellationToken ct = default);
 
     /// <summary>
-    /// Retrieve the timestamp of the oldest stored <see cref="Calibration"/>, optionally scoped to a data source.
+    /// The timestamp of the oldest stored <see cref="Calibration"/> of the data source <paramref name="source"/>,
+    /// or of all sources when it is null.
     /// </summary>
-    /// <param name="source">Optional data source filter. Pass <c>null</c> to search across all sources.</param>
     /// <returns>The oldest timestamp, or <c>null</c> if no records exist.</returns>
     Task<DateTime?> GetOldestTimestampAsync(string? source = null, CancellationToken ct = default);
 
@@ -65,10 +54,16 @@ public interface ICalibrationRepository : ILegacyKeyedRepository<Calibration>
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteAsync(RecordSelector selector, WriteOrigin origin, CancellationToken ct = default);
 
-    /// <param name="from">Inclusive start, or <c>null</c> for no lower bound.</param>
-    /// <param name="to">Inclusive end, or <c>null</c> for no upper bound.</param>
+    /// <summary>
+    /// Soft-deletes every <see cref="Calibration"/> in [<paramref name="from"/>, <paramref name="to"/>], where a
+    /// null bound is open.
+    /// </summary>
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteByTimeRangeAsync(DateTime? from, DateTime? to, WriteOrigin origin, CancellationToken ct = default);
 
     Task<int> DeleteByClientIdOrTimestampAsync(string clientId, DateTime timestamp, Guid? onlyId, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>Soft-deletes every <see cref="Calibration"/> record whose time is one of <paramref name="instants"/>, at least one.</summary>
+    /// <returns>Number of records deleted.</returns>
+    Task<int> DeleteAtInstantsAsync(IReadOnlyCollection<DateTime> instants, WriteOrigin origin, CancellationToken ct = default);
 }

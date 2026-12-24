@@ -1,8 +1,5 @@
 <script lang="ts">
-  import type {
-    Command as CommandPrimitive,
-    Dialog as DialogPrimitive,
-  } from "bits-ui";
+  import type { Command as CommandPrimitive, Dialog as DialogPrimitive } from "bits-ui";
   import type { Snippet } from "svelte";
   import Command from "./command.svelte";
   import * as Dialog from "../dialog/index.js";
@@ -12,7 +9,7 @@
     open = $bindable(false),
     ref = $bindable(null),
     value = $bindable(""),
-    title = "Command Palette",
+    title = "Command palette",
     description = "Search for a command to run",
     portalProps,
     children,

@@ -13,12 +13,12 @@ const proposals = [
 
 describe("the list of proposed goals", () => {
   it("holds one line for each proposal, and nothing a reader can press", async () => {
-    render(GoalProposals, { proposals, viewerId: VIEWER });
+    await render(GoalProposals, { proposals, viewerId: VIEWER });
 
     const list = page.getByRole("list", { name: "Proposed goals" });
     await expect.element(list).toBeVisible();
     expect(list.getByRole("listitem").elements()).toHaveLength(2);
-    await expect.element(list.getByRole("listitem").first()).toHaveTextContent("At least 65%");
+    await expect.element(list.getByRole("listitem").first()).toMatchTextContent("At least 65%");
     expect(list.getByRole("button").elements()).toHaveLength(0);
   });
 
@@ -26,7 +26,7 @@ describe("the list of proposed goals", () => {
     const actions = createRawSnippet<[(typeof proposals)[number]]>((proposal) => ({
       render: () => `<button type="button">Answer ${proposal().value}</button>`,
     }));
-    render(GoalProposals, { proposals, viewerId: VIEWER, actions });
+    await render(GoalProposals, { proposals, viewerId: VIEWER, actions });
 
     const items = page.getByRole("list", { name: "Proposed goals" }).getByRole("listitem");
     await expect.element(items.nth(0).getByRole("button", { name: "Answer 65" })).toBeVisible();
@@ -34,7 +34,7 @@ describe("the list of proposed goals", () => {
   });
 
   it("renders nothing for no proposals", async () => {
-    const view = render(GoalProposals, { proposals: [] });
+    const view = await render(GoalProposals, { proposals: [] });
 
     expect(view.container.querySelector("ul")).toBeNull();
   });

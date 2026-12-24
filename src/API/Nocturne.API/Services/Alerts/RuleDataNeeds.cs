@@ -41,7 +41,8 @@ public sealed record DataNeedsSet(
     bool NeedsGlucoseSeries,
     bool NeedsFluid,
     IReadOnlySet<(StateSpanCategory Category, string? State)> ReferencedStateSpans,
-    IReadOnlySet<Guid> ReferencedTrackerDefinitions)
+    IReadOnlySet<Guid> ReferencedTrackerDefinitions,
+    IReadOnlySet<Guid> ReferencedAlertRules)
 // Note: there is intentionally no `NeedsDoNotDisturb` here. DND state must be available for
 // every evaluation pass because engine-level suppression applies to every rule regardless of
 // whether the rule's condition tree references the `do_not_disturb` fact. Gating fetch on a
@@ -54,6 +55,7 @@ public sealed record DataNeedsSet(
             false, false, false, false, false, false, false, false,
             false, false, false, false, false, false, false, false, false, false,
             new HashSet<(StateSpanCategory, string?)>(),
+            new HashSet<Guid>(),
             new HashSet<Guid>());
 }
 
@@ -98,13 +100,12 @@ public static class RuleDataNeeds
         if (leaf.Kind is not { } kind) return;
         ApplyLeaf(kind, b);
 
-        // A limit from a fact reads that fact: a target as the bucket does, whose schedule entry moves
-        // with the local clock, and the newest reading through the sensor's state.
+        // A limit from a fact reads that fact: a target as the bucket does, and the newest reading
+        // through the sensor's state.
         switch (leaf.LimitFact())
         {
             case AlertLimitFact.TargetLow or AlertLimitFact.TargetHigh:
                 b.TargetRange = true;
-                b.TenantTimeZone = true;
                 break;
             case AlertLimitFact.LatestGlucose:
                 b.SensorState = true;
@@ -116,6 +117,9 @@ public static class RuleDataNeeds
         {
             case AlertConditionType.StateSpanActive when leaf.EnumParam<StateSpanCategory>("category") is { } category:
                 b.StateSpans.Add((category, leaf.StringParam("state")));
+                break;
+            case AlertConditionType.AlertState when leaf.GuidParam("alert_id") is { } alertId:
+                b.AlertRuleIds.Add(alertId);
                 break;
             case AlertConditionType.TrackerAge when leaf.GuidParam("tracker_definition_id") is { } definitionId:
                 b.TrackerDefinitionIds.Add(definitionId);
@@ -143,12 +147,7 @@ public static class RuleDataNeeds
             case AlertConditionType.TransmitterBattery: b.TransmitterStatus = true; break;
             case AlertConditionType.OverrideActive: b.Override = true; break;
             case AlertConditionType.SensitivityRatio: b.SensitivityRatio = true; break;
-            case AlertConditionType.GlucoseBucket:
-                b.GlucoseBucket = true;
-                // The engine declares time_zone for a glucose_bucket, whose schedule entry moves with
-                // the local clock (docs/alerts/engine-semantics.md §5.1).
-                b.TenantTimeZone = true;
-                break;
+            case AlertConditionType.GlucoseBucket: b.GlucoseBucket = true; break;
             // Carb/bolus times are derived from the same treatment fetch; one flag covers both.
             case AlertConditionType.TimeSinceLastCarb: b.Treatments = true; break;
             case AlertConditionType.TimeSinceLastBolus: b.Treatments = true; break;
@@ -225,6 +224,7 @@ public static class RuleDataNeeds
         public bool Fluid;
         public readonly HashSet<(StateSpanCategory Category, string? State)> StateSpans = new();
         public readonly HashSet<Guid> TrackerDefinitionIds = new();
+        public readonly HashSet<Guid> AlertRuleIds = new();
 
         public DataNeedsSet Build() =>
             new(Iob, Cob, Predicted, Reservoir, SiteAge, SensorAge, ActiveAlerts,
@@ -233,6 +233,7 @@ public static class RuleDataNeeds
                 GlucoseBucket, Treatments, TenantTimeZone, SleepSession, PumpModes, SensorState, ApsDetermination,
                 TargetRange, GlucoseSeries, Fluid,
                 StateSpans,
-                TrackerDefinitionIds);
+                TrackerDefinitionIds,
+                AlertRuleIds);
     }
 }

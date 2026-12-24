@@ -1,4 +1,5 @@
 using System.IdentityModel.Tokens.Jwt;
+using System.Net;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
@@ -8,6 +9,7 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.FreeStyle.Configurations;
 using Nocturne.Connectors.FreeStyle.Mappers;
 using Nocturne.Connectors.FreeStyle.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
@@ -41,6 +43,15 @@ public class LibreConnectorService(
     private LibreSensor? _currentSensor;
     private string? _bearerToken;
     private LibreUserConnection? _selectedConnection;
+
+    /// <summary>Why the last connections lookup failed; null when it was answered.</summary>
+    private ConnectorSyncReason? _connectionsFailure;
+
+    /// <summary>Whether the last connections lookup was refused with a 401, LibreLinkUp's answer to a session it ended.</summary>
+    private bool _connectionsRefusedSession;
+
+    /// <summary>Whether the run has replaced a refused session; see <see cref="SignInAgainAsync"/>.</summary>
+    private bool _signedInAgain;
 
     private Dictionary<string, string>? RequestHeaders
     {
@@ -106,7 +117,7 @@ public class LibreConnectorService(
         if (string.IsNullOrWhiteSpace(_selectedConnection?.PatientId))
         {
             _logger.LogError("Invalid LibreLinkUp patient id");
-            TrackFailedRequest("Invalid patient id");
+            TrackFailedRequest("Invalid patient id", _connectionsFailure);
             return null;
         }
 
@@ -115,15 +126,7 @@ public class LibreConnectorService(
 
         var result = await ExecuteWithRetryAsync(
             async () => await FetchSensorGlucoseCoreAsync(url, since, cancellationToken),
-            async () =>
-            {
-                _selectedConnection = null;
-                if (!await session.ReauthenticateAsync())
-                    return false;
-
-                await ApplyTokenAsync(config, session.Token, cancellationToken);
-                return true;
-            },
+            () => SignInAgainAsync(config, session, cancellationToken),
             maxRetries: config.MaxRetryAttempts,
             operationName: "FetchSensorGlucoseData",
             cancellationToken: cancellationToken
@@ -132,12 +135,35 @@ public class LibreConnectorService(
         return result;
     }
 
+    /// <summary>
+    ///     Replaces a session LibreLinkUp refused, whichever request it refused, once in a run: a
+    ///     refusal of the new session is not about the session.
+    /// </summary>
+    /// <returns>Whether the sign-in was accepted.</returns>
+    /// <exception cref="SourceRefusedAccessException">The run had already signed in again.</exception>
+    private async Task<bool> SignInAgainAsync(
+        LibreLinkUpConnectorConfiguration config, TokenSession session, CancellationToken cancellationToken)
+    {
+        if (_signedInAgain)
+            throw new SourceRefusedAccessException(
+                AccessRefusedMessage,
+                new HttpRequestException("LibreLinkUp refused a new session", null, HttpStatusCode.Unauthorized));
+
+        _signedInAgain = true;
+        _selectedConnection = null;
+        if (!await session.ReauthenticateAsync())
+            return false;
+
+        await ApplyTokenAsync(config, session.Token, cancellationToken);
+        return true;
+    }
+
     /// <inheritdoc />
     protected override bool NeedsSignIn(SyncRequest request, LibreLinkUpConnectorConfiguration config) =>
         WantsSensorGraph(ResolveActiveTypes(request, config));
 
     protected override IEnumerable<ResumeKey> ResumesFrom(SyncRequest request, LibreLinkUpConnectorConfiguration config) =>
-        WindowResumesFrom(request, ResumeFamily.Glucose);
+        [ResumeFamily.Glucose];
 
     // The sensor arrives with the glucose graph, so a run wanting only device events still fetches it.
     private static bool WantsSensorGraph(HashSet<SyncDataType> activeTypes) =>
@@ -160,16 +186,20 @@ public class LibreConnectorService(
             return result;
         }
 
+        _signedInAgain = false;
         if (session.Token != _bearerToken || _selectedConnection == null)
         {
             _logger.LogInformation("Token renewed or missing connection, loading the account's connections");
             await ApplyTokenAsync(config, session.Token, cancellationToken);
+
+            if (_connectionsRefusedSession && !await SignInAgainAsync(config, session, cancellationToken))
+                return AuthenticationFailedResult();
         }
 
         try
         {
             var sensorGlucose = await FetchSensorGlucoseAsync(
-                config, session, WindowStart(request, ResumeFamily.Glucose), cancellationToken);
+                config, session, GaplessWindowStart(request, ResumeFamily.Glucose), cancellationToken);
 
             if (sensorGlucose == null)
             {
@@ -196,6 +226,8 @@ public class LibreConnectorService(
     private async Task LoadConnectionsAsync(
         LibreLinkUpConnectorConfiguration config, CancellationToken cancellationToken)
     {
+        _connectionsFailure = null;
+        _connectionsRefusedSession = false;
         try
         {
             var response = await GetWithHeadersAsync(
@@ -206,6 +238,8 @@ public class LibreConnectorService(
             if (!response.IsSuccessStatusCode)
             {
                 _logger.LogWarning("Failed to load LibreLinkUp connections: {StatusCode}", response.StatusCode);
+                _connectionsFailure = ConnectorFaults.ReasonOf(response.StatusCode);
+                _connectionsRefusedSession = response.StatusCode == HttpStatusCode.Unauthorized;
                 return;
             }
 
@@ -236,6 +270,7 @@ public class LibreConnectorService(
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
         {
+            _connectionsFailure = ConnectorFaults.ReasonOf(ex);
             if (!TrackIfRefused(ex, "The connections lookup"))
                 _logger.LogError(ex, "Error loading LibreLinkUp connections");
         }
@@ -251,26 +286,21 @@ public class LibreConnectorService(
         var graphResponse = await DeserializeResponseAsync<LibreGraphResponse>(response);
         _currentSensor = graphResponse?.Data?.Connection?.Sensor;
 
-        if (graphResponse?.Data?.GraphData == null || graphResponse.Data.GraphData.Length == 0)
+        var measurements = ConnectorFaults.NonNullRecords(
+            graphResponse?.Data?.GraphData, _logger, ConnectorSource, "LibreLinkUp measurement").ToList();
+
+        if (graphResponse?.Data?.Connection?.GlucoseMeasurement is { } latest)
+        {
+            if (measurements.FirstOrDefault(m => m.FactoryTimestamp == latest.FactoryTimestamp) is not { } existing)
+                measurements.Add(latest);
+            else if (existing.TrendArrow == 0)
+                existing.TrendArrow = latest.TrendArrow;
+        }
+
+        if (measurements.Count == 0)
         {
             _logger.LogDebug("No glucose data returned from LibreLinkUp");
             return [];
-        }
-
-        var measurements = ConnectorFaults.NonNullRecords(
-            graphResponse.Data.GraphData, _logger, ConnectorSource, "LibreLinkUp measurement").ToList();
-        var latestMeasurement = graphResponse.Data.Connection.GlucoseMeasurement;
-
-        var latestTimestamp = latestMeasurement.FactoryTimestamp;
-        if (!measurements.Any(m => m.FactoryTimestamp == latestTimestamp))
-        {
-            measurements.Add(latestMeasurement);
-        }
-        else
-        {
-            var existing = measurements.First(m => m.FactoryTimestamp == latestTimestamp);
-            if (existing.TrendArrow == 0 && latestMeasurement.TrendArrow != 0)
-                existing.TrendArrow = latestMeasurement.TrendArrow;
         }
 
         var glucoseRecords = measurements
@@ -311,12 +341,16 @@ public class LibreConnectorService(
     private class LibreConnectionData
     {
         public required LibreConnection Connection { get; set; }
-        public required LibreGlucoseMeasurement[] GraphData { get; set; }
+
+        /// <summary>The past readings, which a sensor just started has none of.</summary>
+        public LibreGlucoseMeasurement?[]? GraphData { get; set; }
     }
 
     private class LibreConnection
     {
-        public required LibreGlucoseMeasurement GlucoseMeasurement { get; set; }
+        /// <summary>The newest reading, which the graph may not hold yet; null when there is none.</summary>
+        public LibreGlucoseMeasurement? GlucoseMeasurement { get; set; }
+
         public LibreSensor? Sensor { get; set; }
     }
 }

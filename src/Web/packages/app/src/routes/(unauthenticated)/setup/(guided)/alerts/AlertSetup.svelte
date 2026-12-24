@@ -18,12 +18,14 @@
   import {
     confirmSetupTestAlertReceived,
     getSetupTestAlert,
+    keepSetupChannel,
     saveAlertSetup,
     sendSetupTestAlert,
     setUrgentLowRecipient,
   } from "#lib/api/generated/setupAlerts.generated.remote.js";
   import { getSetupHub } from "#lib/api/generated/setupHubs.generated.remote.js";
   import {
+    AlertChannelState,
     AlertRouting,
     AlertThresholdSource,
     ChannelType,
@@ -33,8 +35,14 @@
   } from "#lib/api/index.js";
   import ChannelsSection from "#lib/components/alerts/ChannelsSection.svelte";
   import { findChannelMeta } from "#lib/components/alerts/channelMeta.js";
+  import { isNotSending } from "#lib/components/alerts/channelState.svelte.js";
   import { channelLabel as channelKindLabel } from "#lib/components/alerts/channelText.svelte.js";
-  import { toChannelDef, toChannelRequest, type ChannelDef } from "#lib/components/alerts/types.js";
+  import {
+    channelStateOf,
+    toChannelDef,
+    toChannelRequest,
+    type ChannelDef,
+  } from "#lib/components/alerts/types.js";
   import {
     getNotificationPermission,
     requestNotificationPermission,
@@ -57,6 +65,7 @@
   let answer = $state<"asking" | "no" | "yes" | null>(null);
   let acknowledged = $state(false);
   let busy = $state(false);
+  let saving = $state(false);
   let error = $state<string | undefined>(undefined);
   let permission = $state(getNotificationPermission());
 
@@ -73,8 +82,17 @@
   const needsClosedChannel = $derived(
     status.needsDeliveryWhileClosed && !status.deliversWhileClosed
   );
+  const savedChannelNotSending = $derived(
+    (status.channels ?? []).map(channelStateOf).some(isNotSending)
+  );
+  const savedChannelToKeep = $derived(
+    (status.channels ?? []).some((c) => c.state === AlertChannelState.Stopped && c.typedIn === true)
+  );
+  const savedChannelOnIdleRelay = $derived(
+    (status.channels ?? []).some((c) => c.state === AlertChannelState.RelayUnavailable)
+  );
   const needsAcknowledgement = $derived(
-    !status.deliversWhileClosed && !status.needsDeliveryWhileClosed
+    !status.deliversWhileClosed && !status.needsDeliveryWhileClosed && !savedChannelNotSending
   );
 
   function copyRules(from: AlertSetupStatus) {
@@ -124,15 +142,37 @@
   }
 
   async function save() {
-    status = await saveAlertSetup({
-      rules: rules.map((r) => ({
-        kind: r.kind,
-        isEnabled: r.isEnabled,
-        threshold: r.threshold ?? undefined,
-      })),
-      channels: elsewhere ? channels.map(toChannelRequest) : undefined,
-    });
+    saving = true;
+    try {
+      status = await saveAlertSetup({
+        rules: rules.map((r) => ({
+          kind: r.kind,
+          isEnabled: r.isEnabled,
+          threshold: r.threshold ?? undefined,
+        })),
+        channels: elsewhere ? channels.map(toChannelRequest) : undefined,
+      });
+    } finally {
+      saving = false;
+    }
     rules = copyRules(status);
+    // A save gives every channel a new id, which keeping a channel needs, and one to this device
+    // stores none.
+    channels = (status.channels ?? []).map(toChannelDef);
+    // The rule page can leave a rule an in-app channel to the owner alone, which reads as this device.
+    elsewhere = !status.toThisDevice;
+  }
+
+  async function keepChannel(channelId: string) {
+    busy = true;
+    try {
+      status = await keepSetupChannel(channelId);
+      // A test sent before may not have reached the channel, so its arrival is not asked about.
+      answer = null;
+      return status.channels;
+    } finally {
+      busy = false;
+    }
   }
 
   const saveOnly = () => run(save, "We could not save your alerts.");
@@ -181,9 +221,9 @@
 {#if status.routing === AlertRouting.LeftForRecipient}
   <Alert.Root data-testid="alerts-left-for-recipient">
     <Info />
-    <Alert.Description
-      >The person you hand this over to will choose where alerts go</Alert.Description
-    >
+    <Alert.Description>
+      The person you hand this over to will choose where alerts go
+    </Alert.Description>
   </Alert.Root>
 {:else}
   <div class="flex flex-col gap-8">
@@ -201,7 +241,8 @@
       </p>
     {/if}
 
-    <section class="flex flex-col gap-3">
+    <!-- The answer to a save replaces both sections, so nothing is entered in them meanwhile. -->
+    <section class="flex flex-col gap-3" inert={saving}>
       <h2 class="text-base font-medium">When to alert</h2>
       <p class="text-sm text-muted-foreground" data-testid="alerts-starting-points">
         {#if status.thresholdsFrom === AlertThresholdSource.Nightscout && voice.kind === "named"}
@@ -266,7 +307,7 @@
       {/if}
     </section>
 
-    <section class="flex flex-col gap-3">
+    <section class="flex flex-col gap-3" inert={saving} data-testid="alerts-where">
       <h2 class="text-base font-medium">Where alerts go</h2>
       {#if caregiver}
         <p class="text-sm text-muted-foreground" data-testid="alerts-caregiver-channel">
@@ -279,6 +320,8 @@
           bind:channels
           kinds={status.channelTypesOffered ?? []}
           requirement={status.relayRequirement}
+          onKeep={keepChannel}
+          {busy}
         />
         <Button
           variant="link-underlined"
@@ -316,7 +359,7 @@
     </section>
 
     <section class="flex flex-col gap-3" data-testid="alerts-test">
-      {#if answer === "yes" || (status.verified && answer === null)}
+      {#if (answer === "yes" || (status.verified && answer === null)) && !savedChannelNotSending}
         <p class="flex items-center gap-2 text-sm text-success" data-testid="alerts-verified">
           <Check class="h-4 w-4" />
           The test alert arrived. Alerts are set up.
@@ -325,8 +368,16 @@
         <p class="text-base font-medium">Did it arrive?</p>
         {#if needsClosedChannel}
           <p class="text-sm text-muted-foreground" data-testid="alerts-needs-closed-channel">
-            To finish, send alerts somewhere that works while Nocturne is closed, then send another
-            test.
+            {#if savedChannelToKeep}
+              To finish, keep the channel that stopped, or replace it with one that works while
+              Nocturne is closed. Then send another test.
+            {:else if savedChannelOnIdleRelay}
+              Nocturne Relay does not send alerts now. To finish, send another test when it sends
+              alerts again, or add a channel that does not use it.
+            {:else}
+              To finish, send alerts somewhere that works while Nocturne is closed, then send
+              another test.
+            {/if}
           </p>
         {:else if needsAcknowledgement}
           <div class="flex items-start gap-2">
@@ -426,8 +477,10 @@
             to set up their own way to be alerted, such as Telegram or WhatsApp, in
             <a
               class="text-primary underline underline-offset-4"
-              href={resolve("/(authenticated)/alerts")}>Alerts</a
-            >.
+              href={resolve("/(authenticated)/alerts")}
+            >
+              Alerts
+            </a>.
           </p>
         {:else}
           <p class="text-sm text-muted-foreground">

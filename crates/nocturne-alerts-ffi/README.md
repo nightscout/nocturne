@@ -24,6 +24,7 @@ char* nocturne_alerts_version(void);
 char* nocturne_alerts_tzdb_version(void);
 int64_t nocturne_alerts_clock_tolerance_ms(void);
 int64_t nocturne_alerts_hold_bound_ms(void);
+int64_t nocturne_alerts_long_gap_ms(void);
 int64_t nocturne_alerts_snooze_trend_history_ms(void);
 char* nocturne_alerts_renotify_limits(void);
 char* nocturne_alerts_evaluate(const char* request_json);
@@ -57,7 +58,9 @@ void  nocturne_alerts_free_string(char* ptr);
   alert context by it. `nocturne_alerts_hold_bound_ms` returns how long a rule
   may hold before its hold is reported (§6.4), likewise a plain integer: a host
   that evaluates on a timer evaluates a held rule once its hold has lasted that
-  long. `nocturne_alerts_snooze_trend_history_ms` returns how far before `now`
+  long. `nocturne_alerts_long_gap_ms` returns the longest gap in what a rule is
+  judged on that an acknowledgement outlasts (§6.5.8), likewise a plain integer.
+  `nocturne_alerts_snooze_trend_history_ms` returns how far before `now`
   a host fetches readings for a lapsed snooze's trend gate (§6.5.4), likewise a
   plain integer. `nocturne_alerts_renotify_limits` returns the limits a rule's
   `renotify` is held to as one JSON object, not an envelope:
@@ -128,7 +131,13 @@ ignores them, as it ignores any context field it does not know, so an unnamed `p
 `predictions` on every engine. `active_pump_modes` is the list of every active pump-mode span,
 `[{ "mode": ..., "started_at": ... }]`: spans of different modes overlap, so a
 host sends all of them, never the one it prefers, and a `pump_state` leaf reads
-the entry for the mode it names (engine-semantics.md §3, §4). Timestamps are RFC 3339 UTC; the engine emits
+the entry for the mode it names (engine-semantics.md §3, §4). `active_state_spans` is
+`[{ "category": ..., "state": ..., "started_at": ... }]`, one entry per key a rule asks for, with
+`state` null or absent for any state of the category. `overrun_state_spans` is
+`[{ "category": ..., "state": ... }]`: the keys whose open span ran so long that the host does
+not know whether it still runs, such as an exercise whose end never came. A `state_span_active` leaf on such a key, with no
+entry for it in `active_state_spans`, is unknown by `state_spans`, `absent`, for either
+`is_active`. An engine older than the member ignores it and reads the key as not active. Timestamps are RFC 3339 UTC; the engine emits
 whole-second instants without a fraction (`2026-01-05T12:00:00Z`) and
 preserves sub-second precision when present.
 
@@ -146,6 +155,7 @@ preserves sub-second precision when present.
     "on_unknown": "hold",                   // hold|met|not_met; default hold; any other word is an envelope error
     "glucose_freshness_minutes": 12,        // a whole number from 1 to 1440; absent or null is 12 (semantics §3); any other value is an envelope error
     "supersedes": [],                       // optional; the rules it silences while open (semantics §6.5.6); replay reads it, evaluate reads `supersession` below
+    "severity": "warning",                  // optional; info|warning|critical, which `supersedes` compares; replay reads it, evaluate reads `supersession` below
     "renotify": {                           // optional; absent or null = no repeat (semantics §6.5.7); any problem is an envelope error
       "interval_minutes": 15,               // a whole number from 1 to 1440
       "steps": [{ "after": 2, "level": 1 }] // optional; at most 9, `after` from 1 and `level` from 1 to 9, both strictly increasing
@@ -156,6 +166,9 @@ preserves sub-second precision when present.
   "timers": {                               // optional; default {}
     "sustained": "2026-01-05T11:55:00Z"     // condition path -> first-true instant
   },
+  "arrivals": [                             // optional; default []; readings that arrived late (semantics §6.5.8)
+    { "at": "2026-01-05T11:40:00Z", "received_at": "2026-01-05T12:00:00Z" }
+  ],
   "not_true": {                             // optional; default {}
     "composite[1].sustained": "2026-01-05T11:55:00Z" // condition path -> last not-true instant
   },
@@ -176,17 +189,24 @@ preserves sub-second precision when present.
     "supersedes": {                         // every rule's stored `supersedes`, keyed by the rule that declares it
       "00000000-0000-0000-0000-000000000009": ["00000000-0000-0000-0000-000000000001"]
     },
-    "open": ["00000000-0000-0000-0000-000000000009"] // the rules with an excursion open
+    "severities": {                         // each rule's severity: info|warning|critical; a rule without one is compared with none
+      "00000000-0000-0000-0000-000000000009": "critical",
+      "00000000-0000-0000-0000-000000000001": "warning"
+    },
+    "open": ["00000000-0000-0000-0000-000000000009"], // the rules with an excursion open
+    "muted": []                             // the rules of `open` whose alert Do Not Disturb kept from being sent
   }
 }
 ```
 
 `supersession` is data, never a decision: the engine reads the rule as silent
 when another rule in `open` reaches it through `supersedes`, directly or
-through rules that are not open. An excursion that opens while the rule is
-silent opens all the same, with `"silent": true` on the result and
-`silenced_since` on the tracker, and the host settles its opening without
-sending it. Send the relation and the open set as stored. A host that evaluates
+through rules that are not open, unless that open rule is less severe or in
+`muted`. An excursion that opens while the rule is silent opens all the same,
+with `"silent": true` on the result, `silenced_since` on the tracker and the
+open rule that silenced it as `superseded_by` on the response, and the host
+settles its opening without sending it. Send the relation, the severities and
+the open set as stored. A host that evaluates
 a batch evaluates a rule after the rules that supersede it and adds an opening
 in the batch to `open`, so the openings it silences on the same reading open
 silent.
@@ -213,7 +233,8 @@ Unknown fields (e.g. the scenario `name`) are ignored, so a corpus
                  tracker {state, excursion?,
                           hysteresis_started_at?, awaiting_rearm?,
                           held_since?},
-                 auto_resolved?, renotify?, timer_ops[], next_change_at?,
+                 auto_resolved?, acknowledgement_ended?, renotify?,
+                 timer_ops[], next_change_at?,
                  clock_anomaly?, met_by? */ },
   "timers": { "sustained": "2026-01-05T12:00:00Z" },  // full post-state; persist verbatim
   "not_true": {},                                     // full post-state; persist verbatim
@@ -227,7 +248,8 @@ Unknown fields (e.g. the scenario `name`) are ignored, so a corpus
     "held_since": "…",                                 // present only while held
     "silenced_since": "…",                             // present only while silent (§6.5.6)
     "renotify_count": 1,                               // present once the open excursion has repeated (§6.5.7)
-    "renotify_from": "…"                               // present while the open excursion has a repeat clock
+    "renotify_from": "…",                              // present while the open excursion has a repeat clock
+    "watched_until": "…"                               // present while an acknowledged excursion has a gap to measure (§6.5.8)
   }
 }
 ```
@@ -242,6 +264,23 @@ acknowledged, snoozed or silent, and whose interval has passed since
 returned tracker, which counts it and moves `renotify_from` to `now`. An opening
 that is not silent starts the clock at `now`; a resume from hysteresis moves it
 to `now`.
+
+An acknowledged excursion whose rule had nothing usable to be judged on for more
+than `nocturne_alerts_long_gap_ms` (30 minutes) loses its acknowledgement on the
+first evaluation that finds the condition still true
+(`docs/alerts/engine-semantics.md` §6.5.8). The result then carries
+`"acknowledgement_ended": true`, the returned tracker has no `acknowledged_at`,
+and `result.renotify` is `{"type": "renotify", "after_gap": true}`: the host
+sends the alert again, at level 0. A snoozed or silent excursion has no
+`renotify`, since its lapse or its release sends it. The check needs
+`acknowledged_at` and `watched_until` in the request's tracker, and is made by
+`evaluate` alone: `nocturne_alerts_tracker_process` knows no reading and never
+ends an acknowledgement. The request may carry `arrivals`,
+`[{"at": "…", "received_at": "…"}]`, the usable readings stored together with
+the context's reading, so a batch that arrives late fills the gap. A reading
+received more than 30 minutes after it was taken does not count, there or in the
+context (`latest_received_at`). A host that receives the sensor itself leaves it out. Additive, so
+`schema_version` stays 1.
 
 A root or leaf that is unknown (`docs/alerts/engine-semantics.md` §2.4) reads
 `false` with `"unknown": true` beside it; the flag is absent otherwise, so a
@@ -373,7 +412,7 @@ more than 5 minutes ahead of `now`, which the engine reads as not known
 `active_alerts`, `active_pump_suspension`, `active_override`,
 `active_do_not_disturb`, `active_pump_modes`, `active_state_spans`,
 `active_trackers`, `sensor_state`, `aps_determination`), the rule's `enabled_at`, or the evaluation state that held
-it (`sustained` for a timer, `hysteresis_started_at` for the tracker).
+it (`sustained` for a timer; `hysteresis_started_at`, `held_since`, `updated_at` and `watched_until` for the tracker).
 `ahead_ms` is how far ahead of `now` it was, in whole milliseconds, the furthest
 when two instants share a name. Under `hold` such a rule is held, so a host
 tells someone a device clock is ahead while it is reported. A host also selects
@@ -416,7 +455,7 @@ so `schema_version` stays 1.
   `active_excursion_ordinal`, `updated_at`, `hysteresis_started_at`,
   `awaiting_rearm`, `last_excursion_ordinal`, `held_since`, and the open
   excursion's `acknowledged_at`, `snoozed_until`, `snooze_count`,
-  `silenced_since`, `renotify_count` and `renotify_from`) are the rule's
+  `silenced_since`, `renotify_count`, `renotify_from` and `watched_until`) are the rule's
   alone: persist the response object and send it back on the rule's next
   evaluation. They are absent until the rule's first non-skipped evaluation.
   Dropping `held_since` starts the hold over, so its bound comes later. The
@@ -427,11 +466,14 @@ so `schema_version` stays 1.
   window forward on each evaluation. `awaiting_rearm` holds an auto-resolved
   rule off while both its condition and its auto-resolve tree hold; dropping
   it lets the next evaluation re-open and re-dispatch. `acknowledged_at`,
-  `snoozed_until`, `snooze_count`, `silenced_since`, `renotify_count` and
-  `renotify_from` are present only while an excursion is open. A close clears
+  `snoozed_until`, `snooze_count`, `silenced_since`, `renotify_count`,
+  `renotify_from` and `watched_until` are present only while an excursion is open. A close clears
   them, and an open clears them except for the `silenced_since` of a silent
   opening and the `renotify_from` an opening that is not silent starts. A
-  resume moves `renotify_from`, and an evaluation's interval repeat counts.
+  resume moves `renotify_from`, an evaluation's interval repeat counts, and an
+  evaluation moves `watched_until` and ends an acknowledgement after a long gap.
+  Dropping `watched_until` measures the next gap from the acknowledgement, which
+  sends the alert again once the acknowledgement is more than 30 minutes old.
   Otherwise only `nocturne_alerts_tracker_act` sets them (see "Lifecycle").
   Dropping them unacknowledges and unsnoozes the excursion, resets its snooze
   count and its escalation, stops its repeats, and loses the re-notification a
@@ -950,7 +992,7 @@ else changes those fields.
 { "schema_version": 1, "tracker": { /* … */ }, "now": "…",
   "rule_id": "…",                                      // required by an action that reads a supersession
   "action": { "type": "supersession",
-              "supersession": { "supersedes": { /* … */ }, "open": [ /* … */ ] } } }
+              "supersession": { "supersedes": { /* … */ }, "severities": { /* … */ }, "open": [ /* … */ ], "muted": [ /* … */ ] } } }
 
 // snooze: refused at the policy's maxCount
 { "schema_version": 1, "tracker": { /* … */ }, "now": "…",
@@ -981,6 +1023,7 @@ Response:
   "ok": true,
   "transition": { "type": "renotify", "lapse": "trend-not-recovering", "count": 2, "level": 1 },
   "malformed_policy": true,   // only when some policy field took its default
+  "superseded_by": "…",       // the open rule that silences the excursion, while an action that read a supersession leaves it silent
   "tracker": { /* full post-state; persist its lifecycle fields */ }
 }
 ```
@@ -1113,9 +1156,9 @@ Request:
   steps on past the last tick up to, not including, that instant. A rule due
   more than 1,000 times between two ticks is an error.
 - **Active alerts.** A tick context's `active_alerts` is replaced by the
-  replay's own: a rule is in it, `firing` from the instant an excursion
-  opened, until the excursion closes. An opening is visible to rules later in
-  the order at the same instant.
+  replay's own, and its `active_alerts_unknown` is not read: a rule is in it,
+  `firing` from the instant an excursion opened, until the excursion closes.
+  An opening is visible to rules later in the order at the same instant.
 - **No reading.** A context with neither `latest_timestamp` nor
   `last_reading_at` reads `last_reading_at` as the tick instant, so staleness
   and `signal_loss` see a fresh reading rather than none. Send the last
@@ -1124,8 +1167,9 @@ Request:
   on that tick, or on a step before the next tick, is recorded for as
   `suppressed_by_dnd` instead of `fired` (the host resolves Do Not Disturb).
   The excursion opens either way.
-- **Supersession.** The rules' own `supersedes` is the relation, and the
-  replay's open excursions are the open set (§6.5.6). An excursion that opens
+- **Supersession.** The rules' own `supersedes` and `severity` are the
+  relation, and the replay's open excursions are the open set (§6.5.6), muted
+  when their opening was recorded as `suppressed_by_dnd`. An excursion that opens
   while its rule is silent is recorded as `superseded`, before Do Not Disturb.
 - A rule whose body cannot be evaluated (§1.4), or whose `condition_params`
   is neither an object nor null, is skipped on every tick, not an error.

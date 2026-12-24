@@ -9,8 +9,8 @@
   import GoalPin from "./GoalPin.svelte";
   import {
     figureParts,
-    isJudged,
     measureName,
+    pinHead,
     reachedLine,
     statusDetail,
     statusLine,
@@ -29,20 +29,23 @@
 
   const value = $derived(goal.progress?.value);
   const figure = $derived(value == null ? null : figureParts(goal, value));
+  const head = $derived(pinHead(goal));
   const status = $derived(statusLine(goal));
   const detail = $derived([reachedLine(goal), statusDetail(goal)].filter(Boolean).join(" "));
 </script>
 
 <span class="flex min-w-0 flex-col gap-1 text-left" data-testid="goal-summary">
-  <span class="line-clamp-2 text-xs text-muted-foreground" data-testid="goal-measure-name"
-    >{measureName(goal)}</span
-  >
+  <span class="line-clamp-2 text-xs text-muted-foreground" data-testid="goal-measure-name">
+    {measureName(goal)}
+  </span>
   <span class="flex items-baseline gap-1 {size === 'sm' ? 'min-h-6' : 'min-h-7'}">
     {#if figure}
       <span
         class="font-semibold tabular-nums {size === 'sm' ? 'text-lg' : 'text-xl'}"
-        data-testid="goal-figure">{figure.value}</span
+        data-testid="goal-figure"
       >
+        {figure.value}
+      </span>
       <span class="text-xs text-muted-foreground">{figure.unit}</span>
     {:else}
       <span class="text-xl font-semibold text-muted-foreground" aria-hidden="true">-</span>
@@ -50,10 +53,10 @@
   </span>
   <GoalPin {goal} decorative size={size === "sm" ? "sm" : "md"} />
   <span class="flex items-start gap-1.5 text-xs font-medium" data-testid="goal-terms">
-    {#if isJudged(goal)}
+    {#if head !== "dashed"}
       <span
         class="mt-0.5 size-2.5 shrink-0 rounded-full border-2 border-foreground
-          {goal.progress?.met ? 'bg-foreground' : 'bg-background'}"
+          {head === 'filled' ? 'bg-foreground' : 'bg-background'}"
         aria-hidden="true"
       ></span>
     {:else}
@@ -67,8 +70,10 @@
       class="text-xs text-pretty text-muted-foreground"
       data-testid="goal-standing"
       title={detail}
-      aria-hidden="true">{status}</span
+      aria-hidden="true"
     >
+      {status}
+    </span>
     <span class="sr-only">{detail}</span>
   {/if}
 </span>

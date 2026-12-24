@@ -5,6 +5,8 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Filters;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Legacy;
@@ -175,7 +177,7 @@ public class ProfileController : BaseV3Controller<Profile>
         if (profile == null)
             return await ProfileMissingAsync(id, cancellationToken);
 
-        var parameters = ParseV3QueryParameters(readSort: false); // Apply field selection if specified
+        var parameters = ParseV3QueryParameters(isSearch: false); // Apply field selection if specified
         var result = ApplyFieldSelection(new[] { ToV3Document(profile, profile.Id) }, parameters.Fields)
             .FirstOrDefault();
 
@@ -199,6 +201,7 @@ public class ProfileController : BaseV3Controller<Profile>
     /// <response code="400">The document changes a field the client may not modify of the profile it replaces, or carries no store to write, unless it names a deleted profile.</response>
     /// <response code="422">The profile it replaces is read-only.</response>
     [HttpPost]
+    [V3UploadDate]
     [Authorize]
     [RequireScope(Scope.TherapyReadWrite)]
     [NightscoutEndpoint("/api/v3/profile")]
@@ -248,11 +251,14 @@ public class ProfileController : BaseV3Controller<Profile>
             cancellationToken
         );
 
+        if (createdProfiles is { Count: 0, Rejected: [{ Reason: var reason }, ..] })
+            return CreateV3ErrorResponse(400, reason);
+
         _logger.LogDebug("Successfully created {Count} profiles", createdProfiles.Count());
 
         if (profileData.ValueKind == JsonValueKind.Array)
         {
-            return StatusCode(201, createdProfiles.ToArray());
+            return StatusCode(201, createdProfiles.Rejected.Count == 0 ? createdProfiles.ToArray() : UploadEcho.InSubmittedOrder(createdProfiles));
         }
 
         if (createdProfiles.Count == 0)
@@ -306,11 +312,14 @@ public class ProfileController : BaseV3Controller<Profile>
     /// <returns><c>{"status": 200, "lastModified": ...}</c> on success</returns>
     /// <response code="400">The body is invalid, or changes a field the client may not modify, such as <c>date</c> or <c>isValid</c>.</response>
     [HttpPut("{id}")]
+    [V3UploadDate]
     [Authorize]
     [BufferRequestBody]
     [RequireScope(Scope.TherapyReadWrite)]
     [NightscoutEndpoint("/api/v3/profile/{id}")]
+    [ProducesResponseType(typeof(V3CreateResponse), 201)]
     [ProducesResponseType(200)]
+    [ProducesResponseType(412)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
     [ProducesResponseType(410)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
@@ -365,8 +374,68 @@ public class ProfileController : BaseV3Controller<Profile>
 
         _logger.LogDebug("Successfully updated profile with ID {Id}", id);
 
-        return V3Replaced();
+        return stored is null ? V3Created(nameof(GetProfileById), id) : V3Replaced();
     }
+
+    /// <summary>
+    /// Change the fields of a profile that the body names, and leave the rest as they are.
+    /// </summary>
+    /// <param name="id">Profile ID</param>
+    /// <param name="patchData">The fields to set. An object or an array replaces the stored one whole.</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns><c>{"status": 200}</c> on success</returns>
+    /// <response code="400">The body names no field, changes one the client may not modify, such as <c>date</c>, or cannot be read.</response>
+    /// <response code="404">No profile is stored under the ID.</response>
+    /// <response code="410">The profile was deleted.</response>
+    [HttpPatch("{id}")]
+    [Authorize]
+    [RequireScope(Scope.TherapyReadWrite)]
+    [NightscoutEndpoint("/api/v3/profile/{id}")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(412)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 400)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 404)]
+    [ProducesResponseType(410)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 422)]
+    [ProducesResponseType(500)]
+    [ErrorEnvelope]
+    public async Task<ActionResult> PatchProfile(
+        string id,
+        [FromBody] JsonElement patchData,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (EmptyBodyRefusal(patchData) is { } empty)
+            return empty;
+
+        if ((await _projectionService.GetProfileByIdAsync(id, cancellationToken) ?? await ProjectedAsync(id, cancellationToken)) is not { } served)
+            return await ProfileMissingAsync(id, cancellationToken);
+
+        if (UnwrittenUpdateAnswer(V3Collection.Profile, patchData, ToV3Document(served, served.Id), id, replace: false) is { } refused)
+            return refused;
+
+        // The document as stored, since the write takes it whole.
+        var profile = await _projectionService.GetStoredProfileByIdAsync(id, cancellationToken) ?? served;
+        JsonMergePatch.ApplyClientPatch(profile, patchData);
+        _documentProcessingService.SanitizeNamed(profile, JsonMergePatch.NamesOf(patchData));
+
+        return await _writeService.UpdateProfileAsync(id, profile, cancellationToken) switch
+        {
+            null => await ProfileMissingAsync(id, cancellationToken),
+            { NothingToWrite: true } => NothingToWrite(),
+            _ => V3Patched(),
+        };
+    }
+
+    /// <summary>
+    /// The document v1 serves from the schedules of a tenant that stores none, when <paramref name="id"/> is its id. A
+    /// patch of it stores it, as a PUT of it does.
+    /// </summary>
+    private async Task<Profile?> ProjectedAsync(string id, CancellationToken ct) =>
+        await _projectionService.GetProjectedProfileAsync(ct) is { } projected
+        && MongoObjectId.Coerce(projected.Id) == MongoObjectId.Coerce(id)
+            ? projected
+            : null;
 
     private ActionResult NothingToWrite() =>
         CreateV3ErrorResponse(400, "Invalid request body", ProfileUpdate.NothingToWriteMessage);

@@ -73,6 +73,8 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
         return (tenant, excursion, instance);
     }
 
+    private static readonly DateTime Ended = Lapsed.AddMinutes(1);
+
     private async Task<List<AlertExcursionEventEntity>> EventsAsync(Guid tenant)
     {
         await using var db = Context(tenant);
@@ -96,6 +98,91 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
             .Should().Be((AlertActorKind.System, (Guid?)null, "AlertSweepJob"));
     }
 
+    private async Task<Guid> HigherRuleAsync(Guid tenant)
+    {
+        await using var db = Context(tenant);
+        var higher = Guid.CreateVersion7();
+        db.AlertRules.Add(new AlertRuleEntity
+        {
+            Id = higher,
+            TenantId = tenant,
+            Name = "Urgent low",
+            ConditionType = AlertConditionType.Threshold,
+            ConditionParams = """{"schema_version":2,"operator":"<","value":55}""",
+            Severity = AlertRuleSeverity.Critical,
+            ScopeClass = RuleScopeClass.Low,
+            IsEnabled = true,
+            CreatedAt = Lapsed.AddHours(-1),
+            UpdatedAt = Lapsed.AddHours(-1),
+        });
+        await db.SaveChangesAsync();
+        return higher;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_silence_and_its_end_are_on_the_timeline_once_each_as_the_system_naming_the_rule(bool resend)
+    {
+        var (tenant, excursion, _) = await SeedSnoozedAsync();
+        var silence = new ExcursionSilence(Lapsed, await HigherRuleAsync(tenant));
+
+        (await Repository(tenant).SilenceExcursionAsync(excursion, silence, CancellationToken.None)).Should().BeTrue();
+        (await Repository(tenant).SilenceExcursionAsync(excursion, silence, CancellationToken.None)).Should().BeFalse();
+        Task<QuietEnd> EndAsync() => Repository(tenant).EndSilenceAsync(
+            excursion, Lapsed, Ended, hysteresisStartedAt: null, renotifyAt: resend ? Ended : null, level: 0,
+            renotifyFrom: null, mutedBy: null, CancellationToken.None);
+        (await EndAsync()).Should().NotBe(QuietEnd.Lost);
+        (await EndAsync()).Should().Be(QuietEnd.Lost);
+
+        (await EventsAsync(tenant)).OrderBy(e => e.OccurredAt)
+            .Select(e => (e.TenantId, e.AlertExcursionId, e.Kind, e.OccurredAt, e.ActorKind, e.SupersededBy)).Should().Equal(
+                (tenant, excursion, AlertExcursionEventKind.Superseded, Lapsed, AlertActorKind.System, "Urgent low"),
+                (tenant, excursion, AlertExcursionEventKind.SupersessionEnded, Ended, AlertActorKind.System, null));
+    }
+
+    [Theory]
+    [InlineData(TransactionFault.AfterCommit)]
+    [InlineData(TransactionFault.BeforeCommit)]
+    public async Task A_silence_and_its_end_whose_commits_report_failure_are_on_the_timeline_once(TransactionFault at)
+    {
+        var (tenant, excursion, _) = await SeedSnoozedAsync();
+
+        var (silencing, first) = LosingItsCommit(tenant, at);
+        (await silencing.SilenceExcursionAsync(excursion, new ExcursionSilence(Lapsed, null), CancellationToken.None))
+            .Should().BeTrue();
+        var (ending, second) = LosingItsCommit(tenant, at);
+        (await ending.EndSilenceAsync(
+                excursion, Lapsed, Ended, hysteresisStartedAt: null, renotifyAt: null, level: 0, renotifyFrom: null, mutedBy: null,
+                CancellationToken.None))
+            .Should().Be(QuietEnd.Ended);
+
+        (first.Fired, second.Fired).Should().Be((true, true));
+        (await EventsAsync(tenant)).Select(e => e.Kind).Should()
+            .BeEquivalentTo([AlertExcursionEventKind.Superseded, AlertExcursionEventKind.SupersessionEnded]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_lapse_that_re_notifies_a_silent_alert_puts_the_end_of_the_silence_on_the_timeline(bool silent)
+    {
+        var (tenant, excursion, instance) = await SeedSnoozedAsync();
+        if (silent)
+            await Repository(tenant).SilenceExcursionAsync(
+                excursion, new ExcursionSilence(Lapsed, null), CancellationToken.None);
+
+        (await Repository(tenant).EndLapsedSnoozeAsync(
+                instance, Lapsed, silencedAt: silent ? Lapsed : null, renotifyAt: Ended, level: 0, renotifyFrom: null, mutedBy: null,
+                CancellationToken.None))
+            .Should().Be(QuietEnd.EndedHoldingOpening);
+
+        (await EventsAsync(tenant)).Where(e => e.OccurredAt == Ended).Select(e => e.Kind).Should().BeEquivalentTo(
+            silent
+                ? [AlertExcursionEventKind.SnoozeEnded, AlertExcursionEventKind.SupersessionEnded]
+                : new[] { AlertExcursionEventKind.SnoozeEnded });
+    }
+
     [Fact]
     public async Task An_extension_that_lost_to_another_writer_is_not_on_the_timeline()
     {
@@ -113,7 +200,7 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
         var (tenant, excursion, instance) = await SeedSnoozedAsync();
         var renotifyAt = Lapsed.AddMinutes(1);
 
-        (await Repository(tenant).EndLapsedSnoozeAsync(instance, Lapsed, silencedAt: null, renotifyAt: renotifyAt, level: 0, renotifyFrom: null, CancellationToken.None))
+        (await Repository(tenant).EndLapsedSnoozeAsync(instance, Lapsed, silencedAt: null, renotifyAt: renotifyAt, level: 0, renotifyFrom: null, mutedBy: null, CancellationToken.None))
             .Should().Be(QuietEnd.EndedHoldingOpening);
 
         var recorded = (await EventsAsync(tenant)).Should().ContainSingle().Subject;
@@ -127,7 +214,7 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
     {
         var (tenant, _, instance) = await SeedSnoozedAsync();
 
-        (await Repository(tenant).EndLapsedSnoozeAsync(instance, Lapsed, silencedAt: null, renotifyAt: null, level: 0, renotifyFrom: null, CancellationToken.None))
+        (await Repository(tenant).EndLapsedSnoozeAsync(instance, Lapsed, silencedAt: null, renotifyAt: null, level: 0, renotifyFrom: null, mutedBy: null, CancellationToken.None))
             .Should().Be(QuietEnd.Ended);
 
         (await EventsAsync(tenant)).Should().BeEmpty();
@@ -138,7 +225,7 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
     {
         var (tenant, _, instance) = await SeedSnoozedAsync();
 
-        (await Repository(tenant).EndLapsedSnoozeAsync(instance, Lapsed.AddMinutes(-5), silencedAt: null, renotifyAt: Lapsed, level: 0, renotifyFrom: null, CancellationToken.None))
+        (await Repository(tenant).EndLapsedSnoozeAsync(instance, Lapsed.AddMinutes(-5), silencedAt: null, renotifyAt: Lapsed, level: 0, renotifyFrom: null, mutedBy: null, CancellationToken.None))
             .Should().Be(QuietEnd.Lost);
 
         (await EventsAsync(tenant)).Should().BeEmpty();
@@ -160,7 +247,7 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
             database.AppConnectionString, tenant, [fault], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d)))
             .ActingAs(Sweep())));
 
-        (await repository.EndLapsedSnoozeAsync(instance, Lapsed, silencedAt: null, renotifyAt: renotifyAt, level: 0, renotifyFrom: null, CancellationToken.None))
+        (await repository.EndLapsedSnoozeAsync(instance, Lapsed, silencedAt: null, renotifyAt: renotifyAt, level: 0, renotifyFrom: null, mutedBy: null, CancellationToken.None))
             .Should().Be(QuietEnd.EndedHoldingOpening);
 
         fault.Fired.Should().BeTrue();
@@ -186,18 +273,18 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
     public enum Renotification { SnoozeLapse, Release, Repeat }
 
     private async Task<QuietEnd> RenotifyAsync(
-        Renotification kind, Guid tenant, Guid excursion, Guid instance, DateTime? renotifyAt)
+        Renotification kind, Guid tenant, Guid excursion, Guid instance, DateTime? renotifyAt, string? mutedBy = null)
     {
         var repository = Repository(tenant);
         switch (kind)
         {
             case Renotification.SnoozeLapse:
                 return await repository.EndLapsedSnoozeAsync(
-                    instance, Lapsed, silencedAt: null, renotifyAt, level: 0, renotifyFrom: null, CancellationToken.None);
+                    instance, Lapsed, silencedAt: null, renotifyAt, level: 0, renotifyFrom: null, mutedBy, CancellationToken.None);
             case Renotification.Release:
-                (await repository.SilenceExcursionAsync(excursion, Lapsed, CancellationToken.None)).Should().BeTrue();
+                (await repository.SilenceExcursionAsync(excursion, new ExcursionSilence(Lapsed, null), CancellationToken.None)).Should().BeTrue();
                 return await repository.EndSilenceAsync(
-                    excursion, Lapsed, hysteresisStartedAt: null, renotifyAt, level: 0, renotifyFrom: null, CancellationToken.None);
+                    excursion, Lapsed, Ended, hysteresisStartedAt: null, renotifyAt, level: 0, renotifyFrom: null, mutedBy, CancellationToken.None);
             default:
                 var read = new RepeatCandidate(excursion, Guid.NewGuid(), instance, "5m", null, null, 0, null, Lapsed, 1);
                 return await repository.RecordRepeatAsync(
@@ -236,6 +323,19 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
         (await InstanceAsync(tenant, instance)).SuppressionReason.Should().Be("dnd:all");
     }
 
+    [Theory]
+    [InlineData(Renotification.SnoozeLapse)]
+    [InlineData(Renotification.Release)]
+    public async Task A_quiet_that_Do_Not_Disturb_ends_marks_an_opening_that_was_never_sent(Renotification kind)
+    {
+        var (tenant, excursion, instance) = await SeedSnoozedAsync();
+
+        (await RenotifyAsync(kind, tenant, excursion, instance, renotifyAt: null, mutedBy: "dnd:all"))
+            .Should().Be(QuietEnd.Ended);
+
+        (await InstanceAsync(tenant, instance)).SuppressionReason.Should().Be("dnd:all");
+    }
+
     [Fact]
     public async Task A_release_whose_commit_reports_failure_but_landed_is_landed_though_a_silence_followed()
     {
@@ -247,9 +347,9 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
             await seed.AlertExcursions.Where(e => e.Id == excursion)
                 .ExecuteUpdateAsync(s => s.SetProperty(e => e.SilencedAt, silencedSince));
         var (repository, fault) = LosingItsCommit(tenant, TransactionFault.AfterCommit, () =>
-            Repository(tenant).SilenceExcursionAsync(excursion, silencedAgain, CancellationToken.None));
+            Repository(tenant).SilenceExcursionAsync(excursion, new ExcursionSilence(silencedAgain, null), CancellationToken.None));
 
-        (await repository.EndSilenceAsync(excursion, silencedSince, hysteresisStartedAt: null, renotifyAt, level: 0, renotifyFrom: null, CancellationToken.None))
+        (await repository.EndSilenceAsync(excursion, silencedSince, Ended, hysteresisStartedAt: null, renotifyAt, level: 0, renotifyFrom: null, mutedBy: null, CancellationToken.None))
             .Should().Be(QuietEnd.EndedHoldingOpening);
 
         fault.Fired.Should().BeTrue();
@@ -316,7 +416,7 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
                 .ExecuteUpdateAsync(s => s.SetProperty(e => e.SilencedAt, (DateTime?)null));
         });
 
-        (await repository.SilenceExcursionAsync(excursion, Lapsed, CancellationToken.None)).Should().BeTrue();
+        (await repository.SilenceExcursionAsync(excursion, new ExcursionSilence(Lapsed, null), CancellationToken.None)).Should().BeTrue();
 
         fault.Fired.Should().BeTrue();
         await using var db = Context(tenant);
@@ -376,7 +476,7 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
         var (tenant, excursion, _) = await SeedSnoozedAsync();
         var (repository, fault) = LosingItsCommit(tenant, TransactionFault.BeforeCommit);
 
-        (await repository.SilenceExcursionAsync(excursion, Lapsed, CancellationToken.None)).Should().BeTrue();
+        (await repository.SilenceExcursionAsync(excursion, new ExcursionSilence(Lapsed, null), CancellationToken.None)).Should().BeTrue();
 
         fault.Fired.Should().BeTrue();
         await using var db = Context(tenant);
@@ -444,7 +544,7 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
                 .ExecuteUpdateAsync(s => s.SetProperty(e => e.SilencedAt, silencedSince));
         var (repository, fault) = LosingItsCommit(tenant, TransactionFault.BeforeCommit);
 
-        (await repository.EndSilenceAsync(excursion, silencedSince, hysteresisStartedAt: null, renotifyAt, level: 0, renotifyFrom: null, CancellationToken.None))
+        (await repository.EndSilenceAsync(excursion, silencedSince, Ended, hysteresisStartedAt: null, renotifyAt, level: 0, renotifyFrom: null, mutedBy: null, CancellationToken.None))
             .Should().Be(QuietEnd.EndedHoldingOpening);
 
         fault.Fired.Should().BeTrue();
@@ -509,5 +609,47 @@ public class AlertRepositorySnoozeEventsPostgresTests(AlertRepositorySnoozeEvent
 
         (await EventsAsync(tenant)).Should().ContainSingle();
         (await EventsAsync(other)).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// The next repeat is one interval after the send that ended the quiet, so the alert is not sent
+    /// twice in a row, and no other open alert's repeat moves with it.
+    /// </summary>
+    [Theory]
+    [InlineData(Renotification.SnoozeLapse)]
+    [InlineData(Renotification.Release)]
+    public async Task A_send_that_ends_a_quiet_restarts_only_its_own_repeat_clock(Renotification kind)
+    {
+        var (tenant, excursion, instance) = await SeedSnoozedAsync();
+        var opened = Lapsed.AddMinutes(-30);
+        var other = Guid.CreateVersion7();
+        await using (var db = Context(tenant))
+        {
+            var seeded = await db.AlertExcursions.SingleAsync();
+            seeded.RenotifyFrom = opened;
+            db.AlertExcursions.Add(new AlertExcursionEntity
+            {
+                Id = other, TenantId = tenant, AlertRuleId = seeded.AlertRuleId, StartedAt = opened, RenotifyFrom = opened,
+            });
+            await db.SaveChangesAsync();
+        }
+        var sentAt = Lapsed.AddMinutes(1);
+        var repository = Repository(tenant);
+
+        if (kind == Renotification.Release)
+        {
+            (await repository.SilenceExcursionAsync(excursion, new(Lapsed, null), CancellationToken.None)).Should().BeTrue();
+            await repository.EndSilenceAsync(
+                excursion, Lapsed, sentAt, hysteresisStartedAt: null, renotifyAt: sentAt, level: 0, renotifyFrom: sentAt, mutedBy: null,
+                CancellationToken.None);
+        }
+        else
+            await repository.EndLapsedSnoozeAsync(
+                instance, Lapsed, silencedAt: null, renotifyAt: sentAt, level: 0, renotifyFrom: sentAt, mutedBy: null, CancellationToken.None);
+
+        await using var read = Context(tenant);
+        var clocks = await read.AlertExcursions.AsNoTracking().ToDictionaryAsync(e => e.Id, e => e.RenotifyFrom);
+        clocks[excursion].Should().Be(sentAt);
+        clocks[other].Should().Be(opened);
     }
 }

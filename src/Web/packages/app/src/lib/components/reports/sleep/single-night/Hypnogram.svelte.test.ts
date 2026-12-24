@@ -36,7 +36,7 @@ const basalOf = (maxBasalRate: number) => ({
 
 async function deliveredHeight(maxBasalRate: number): Promise<number> {
   basal = basalOf(maxBasalRate);
-  const { container } = render(Hypnogram, {
+  const { container } = await render(Hypnogram, {
     stages: [],
     startTime: start,
     endTime: end,
@@ -62,9 +62,94 @@ describe("Hypnogram basal lane", () => {
     }
   );
 
+  it("hatches a basal gap to the next rate and draws no delivery there", async () => {
+    const HOUR = 3_600_000;
+    const point = (hours: number, rate?: number) => ({
+      timestamp: start.getTime() + hours * HOUR,
+      rate,
+      origin: rate === undefined ? "Unknown" : "Scheduled",
+      fillColor: "insulin-basal",
+    });
+    basal = { maxBasalRate: 1, points: [point(0, 1), point(2), point(4, 1)] };
+    const { container } = await render(Hypnogram, { stages: [], startTime: start, endTime: end });
+
+    await expect.poll(() => container.querySelectorAll("[data-testid='basal-gap']").length).toBe(1);
+    const box = (r: Element) => [Number(r.getAttribute("x")), Number(r.getAttribute("width"))];
+    const [gapX, gapWidth] = box(container.querySelector("[data-testid='basal-gap']")!);
+    const [before, after] = [...container.querySelectorAll('rect[opacity="0.6"]')].map(box);
+    expect(before[0] + before[1]).toBeCloseTo(gapX);
+    expect(gapX + gapWidth).toBeCloseTo(after[0]);
+  });
+
+  it("stacks an extended bolus on the scheduled basal under it", async () => {
+    basal = {
+      maxBasalRate: 3,
+      points: [
+        {
+          timestamp: start.getTime(),
+          rate: 3,
+          scheduledRate: 1,
+          extendedBolusRate: 2,
+          origin: "ExtendedBolus",
+          fillColor: "insulin-extended-bolus",
+        },
+      ],
+    };
+    const { container } = await render(Hypnogram, { stages: [], startTime: start, endTime: end });
+
+    await expect.poll(() => container.querySelectorAll('rect[opacity="0.9"]').length).toBe(2);
+    const rects = [...container.querySelectorAll('rect[opacity="0.9"]')];
+    expect(rects.map((r) => r.getAttribute("fill"))).toEqual([
+      "var(--insulin-basal)",
+      "var(--insulin-extended-bolus)",
+    ]);
+    const [below, bolus] = rects.map((r) => ({
+      y: Number(r.getAttribute("y")),
+      height: Number(r.getAttribute("height")),
+    }));
+    expect(bolus.y + bolus.height).toBeCloseTo(below.y);
+    expect(bolus.height).toBeCloseTo(2 * below.height);
+  });
+
+  it("hatches the whole night for a series with no known rate", async () => {
+    basal = { maxBasalRate: 0, points: [{ timestamp: start.getTime(), origin: "Unknown" }] };
+    const { container } = await render(Hypnogram, { stages: [], startTime: start, endTime: end });
+
+    await expect.element(page.getByText("Basal", { exact: true })).toBeVisible();
+    expect(container.querySelectorAll("[data-testid='basal-gap']")).toHaveLength(1);
+  });
+
+  it("draws no basal lane for a series with no point", async () => {
+    basal = { maxBasalRate: 0, points: [] };
+    await render(Hypnogram, { stages: [], startTime: start, endTime: end });
+
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await expect.element(page.getByText("Basal", { exact: true })).not.toBeInTheDocument();
+  });
+
+  it("holds the last rate to now in a night that is not over", async () => {
+    vi.useFakeTimers({ now: start.getTime() + 3 * 3_600_000, toFake: ["Date"] });
+    try {
+      const [now] = basalOf(1).points;
+      const later = { ...now, timestamp: end.getTime() - 3_600_000 };
+      basal = { maxBasalRate: 1, points: [now, later] };
+      const { container } = await render(Hypnogram, { stages: [], startTime: start, endTime: end });
+
+      await expect.element(page.getByText("Basal", { exact: true })).toBeVisible();
+      expect(container.querySelectorAll('rect[opacity="0.6"]')).toHaveLength(1);
+      const rate = container.querySelector('rect[opacity="0.6"]');
+      const width = (r: Element | null) => Number(r?.getAttribute("width"));
+      // The lane is the 6 hour night with half an hour at each side.
+      const lanes = [...container.querySelectorAll("rect.opacity-15")];
+      expect(width(rate) / width(lanes[0])).toBeCloseTo(3 / 7);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("draws no basal lane for the empty range a reader without treatments.read is sent", async () => {
     basal = basalOf(0);
-    render(Hypnogram, { stages: [], startTime: start, endTime: end });
+    await render(Hypnogram, { stages: [], startTime: start, endTime: end });
 
     await new Promise((resolve) => setTimeout(resolve, 200));
     await expect.element(page.getByText("Basal", { exact: true })).not.toBeInTheDocument();
@@ -72,7 +157,7 @@ describe("Hypnogram basal lane", () => {
 
   it("draws no basal lane before the server has answered", async () => {
     basal = undefined;
-    render(Hypnogram, { stages: [], startTime: start, endTime: end });
+    await render(Hypnogram, { stages: [], startTime: start, endTime: end });
 
     await expect.element(page.getByText("Basal", { exact: true })).not.toBeInTheDocument();
   });
@@ -92,7 +177,7 @@ describe("Hypnogram glucose overlay", () => {
       glucoseMax: 300,
       thresholds: {},
     };
-    const { container } = render(Hypnogram, { stages: [], startTime: start, endTime: end });
+    const { container } = await render(Hypnogram, { stages: [], startTime: start, endTime: end });
 
     await expect.poll(() => container.querySelectorAll("circle").length).toBe(2);
     const [low, high] = [...container.querySelectorAll("circle")].map((c) =>
@@ -104,7 +189,7 @@ describe("Hypnogram glucose overlay", () => {
 
   it("draws no overlay for a night with no readings", async () => {
     actogram = { glucoseData: [], glucoseMax: null, thresholds: {} };
-    const { container } = render(Hypnogram, { stages: [], startTime: start, endTime: end });
+    const { container } = await render(Hypnogram, { stages: [], startTime: start, endTime: end });
 
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(container.querySelectorAll("circle")).toHaveLength(0);
@@ -117,7 +202,7 @@ describe("Hypnogram stage spans", () => {
   });
 
   it("marks each span with its display lane, not the stage's text", async () => {
-    const { container } = render(Hypnogram, {
+    const { container } = await render(Hypnogram, {
       stages: [
         {
           stage: SleepStageType.AwakeInBed,

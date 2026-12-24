@@ -380,9 +380,11 @@ public class SignalRBroadcastServiceTests
         );
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(AlarmClearReach.Every, "clear_alarm")]
+    [InlineData(AlarmClearReach.WebOverlay, "overlay_clear_alarm")]
     [Parity]
-    public async Task BroadcastClearAlarmAsync_ShouldSendToAlarmSubscribers()
+    public async Task BroadcastClearAlarmAsync_ShouldSendToAlarmSubscribers(AlarmClearReach reach, string eventName)
     {
         // Arrange
         var clearAlarm = new NotificationBase
@@ -394,19 +396,32 @@ public class SignalRBroadcastServiceTests
         };
 
         // Act
-        await _service.BroadcastClearAlarmAsync(clearAlarm);
+        await _service.BroadcastClearAlarmAsync(clearAlarm, reach);
 
         // Assert
         _mockAlarmClients.Verify(x => x.Group("00000000-0000-0000-0000-000000000001:alarm-subscribers"), Times.Once);
         _mockAlarmGroupProxy.Verify(
             x =>
                 x.SendCoreAsync(
-                    "clear_alarm",
+                    eventName,
                     It.Is<object[]>(args => args[0] == clearAlarm),
                     default
                 ),
             Times.Once
         );
+    }
+
+    [Fact]
+    public async Task A_treatment_announcement_goes_only_to_the_subscribers_that_may_read_treatments()
+    {
+        var announcement = new NotificationBase { Title = "Announcement", IsAnnouncement = true };
+
+        await _service.BroadcastTreatmentAnnouncementAsync(announcement);
+
+        _mockAlarmClients.Verify(x => x.Group("00000000-0000-0000-0000-000000000001:treatment-announcements"), Times.Once);
+        _mockAlarmClients.Verify(x => x.Group(It.IsAny<string>()), Times.Once);
+        _mockAlarmGroupProxy.Verify(
+            x => x.SendCoreAsync("treatment_announcement", It.Is<object[]>(args => args[0] == announcement), default), Times.Once);
     }
 
     [Fact]
@@ -459,7 +474,7 @@ public class SignalRBroadcastServiceTests
                     LogLevel.Error,
                     It.IsAny<EventId>(),
                     It.Is<It.IsAnyType>(
-                        (v, t) => v!.ToString()!.Contains("Error broadcasting storage create event")
+                        (v, t) => LoggedState.Text(v).Contains("Error broadcasting storage create event")
                     ),
                     It.IsAny<Exception?>(),
                     It.IsAny<Func<It.IsAnyType, Exception?, string>>()
@@ -603,7 +618,7 @@ public class SignalRBroadcastServiceTests
         );
 
         var payload = _mockDataGroupProxy.Invocations
-            .Where(i => i.Method.Name == "SendCoreAsync" && (string)i.Arguments[0] == "notificationArchived")
+            .Where(i => i.Method.Name == "SendCoreAsync" && Assert.IsType<string>(i.Arguments[0]) == "notificationArchived")
             .Select(i => Assert.IsType<object[]>(i.Arguments[1])[0])
             .First();
         var wire = JsonSerializer.SerializeToElement(
@@ -764,16 +779,16 @@ public class SignalRBroadcastServiceTests
     }
 
     [Theory]
-    [InlineData("alert_resolved")]
-    [InlineData("alert_acknowledged")]
-    [InlineData("alert_dispatch")]
-    [InlineData("alert_snoozed")]
-    [InlineData("alert_test_fire")]
-    public async Task BroadcastAlertEventAsync_KeepsEventsOffHomeAssistantAlertsGroup(string eventName)
+    [InlineData(HubEvent.AlertResolved, "alert_resolved")]
+    [InlineData(HubEvent.AlertAcknowledged, "alert_acknowledged")]
+    [InlineData(HubEvent.AlertDispatch, "alert_dispatch")]
+    [InlineData(HubEvent.AlertSnoozed, "alert_snoozed")]
+    [InlineData(HubEvent.AlertTestFire, "alert_test_fire")]
+    public async Task BroadcastAlertEventAsync_KeepsEventsOffHomeAssistantAlertsGroup(HubEvent hubEvent, string eventName)
     {
         var (service, _, sent) = RecordingService();
 
-        await service.BroadcastAlertEventAsync(eventName, new { });
+        await service.BroadcastAlertEventAsync(hubEvent, new { });
 
         sent.HomeAssistant.Should().BeEmpty();
         sent.Alert.Should().Equal((TenantPrefix + ":alert-subscribers", eventName));
@@ -803,7 +818,7 @@ public class SignalRBroadcastServiceTests
             ActiveExcursionCount = 1,
         };
 
-        await service.BroadcastAlertEventAsync("alert_dispatch", payload);
+        await service.BroadcastAlertEventAsync(HubEvent.AlertDispatch, payload);
         await provider.SendAsync(SettableTenantAccessor.DefaultTenantId, "ha-instance", payload, CancellationToken.None);
 
         sent.HomeAssistant.Should().Equal((TenantPrefix + ":ha:ha-instance", "alert_dispatch"));

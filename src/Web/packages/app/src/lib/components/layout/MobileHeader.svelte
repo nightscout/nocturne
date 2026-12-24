@@ -1,8 +1,9 @@
 <script lang="ts">
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
-  import { deltaColorClass } from "@nocturne/ui/glucose";
-  import { formatGlucoseDelta, relativeAge, bgText } from "#lib/utils/formatting.js";
+  import { deltaColorClass, shownDirection } from "@nocturne/ui/glucose";
+  import { formatGlucoseDelta, relativeAge } from "#lib/utils/formatting.js";
+  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { GlucoseUnavailable, GlucoseValueIndicator } from "#lib/components/shared/index.js";
   import * as Sidebar from "#lib/components/ui/sidebar/index.js";
@@ -24,7 +25,7 @@
 
   // Get direction info for arrow display
   const glucose = displayedGlucose(realtimeStore);
-  const directionInfo = $derived(getDirectionInfo(glucose.direction));
+  const direction = $derived(shownDirection(glucose.direction, glucose.outsideSensorRange));
 
   // This header is the glucose surface on a phone unless the Current Glucose widget is showing —
   // CurrentBGDisplay hides itself below @md — so it carries the same stale/disconnected states.
@@ -32,7 +33,9 @@
   const lastUpdated = $derived(realtimeStore?.lastUpdated ?? null);
   const tileVariant = $derived(getGlucoseTileVariant(glucose.status));
   const now = $derived(realtimeStore?.now ?? Date.now());
-  const displayCurrentBG = $derived(value === null ? "\u2014" : bgText(value, units));
+  const displayCurrentBG = $derived(
+    value === null ? "\u2014" : shownGlucose(value, glucose.outsideSensorRange, units)
+  );
   const isStale = $derived(isCurrentReadingStale(realtimeStore));
   const isDisconnected = $derived(realtimeStore?.connectionUnavailable ?? false);
   const isLoading = $derived(value === null && !(realtimeStore?.currentReadingLoaded ?? true));
@@ -94,6 +97,7 @@
       {#if value === null && !isLoading}
         <GlucoseUnavailable
           class="sr-only"
+          refused={glucose.readRefused}
           failed={glucose.readFailed}
           empty="No glucose reading"
         />
@@ -114,9 +118,9 @@
            reading that is no longer current. -->
       {#if value !== null && !isStale}
         <div class="flex flex-col items-center text-xs">
-          <span class={deltaColorClass(glucose.direction)}>
-            {#if directionInfo.icon}
-              {@const Icon = directionInfo.icon}
+          <span class={deltaColorClass(direction)}>
+            {#if direction !== null}
+              {@const Icon = getDirectionInfo(direction).icon}
               <Icon class="w-4 h-4" />
             {/if}
           </span>

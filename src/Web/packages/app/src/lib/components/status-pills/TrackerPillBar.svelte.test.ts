@@ -32,7 +32,7 @@ const pill = () => page.getByRole("button", { name: /Infusion Site/ });
 describe("TrackerPillBar", () => {
   it("shows a pill when the clock passes the time the server resolved", async () => {
     const instance = run(now + 2 * HOUR);
-    const screen = render(TrackerPillBar, {
+    const screen = await render(TrackerPillBar, {
       instances: [instance],
       definitions: [DEFINITION],
       now,
@@ -56,7 +56,7 @@ describe("TrackerPillBar", () => {
 
   it("never shows a pill for a tracker with no show time", async () => {
     const instance: TrackerInstanceDto = { ...run(now - HOUR), shownFrom: undefined };
-    render(TrackerPillBar, {
+    await render(TrackerPillBar, {
       instances: [instance],
       definitions: [DEFINITION],
       now: now + 100 * HOUR,

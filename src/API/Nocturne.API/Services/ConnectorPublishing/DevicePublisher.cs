@@ -1,9 +1,15 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Nocturne.API.Services.V4;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.DeviceStatuses;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -29,6 +35,8 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
     private readonly IPatientDeviceRepository _patientDeviceRepository;
     private readonly IPumpSnapshotRepository _pumpSnapshotRepository;
     private readonly IUploaderSnapshotRepository _uploaderSnapshotRepository;
+    private readonly ITreatmentService _treatments;
+    private readonly IDecomposedDeviceStatusKeys _statusKeys;
 
     public DevicePublisher(
         IDeviceStatusService deviceStatuses,
@@ -39,6 +47,8 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         IPatientDeviceRepository patientDeviceRepository,
         IPumpSnapshotRepository pumpSnapshotRepository,
         IUploaderSnapshotRepository uploaderSnapshotRepository,
+        ITreatmentService treatments,
+        IDecomposedDeviceStatusKeys statusKeys,
         PublishSkipTally skips,
         ITenantAccessor tenantAccessor,
         IDocumentProcessingService processing,
@@ -52,8 +62,14 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         _patientDeviceRepository = patientDeviceRepository ?? throw new ArgumentNullException(nameof(patientDeviceRepository));
         _pumpSnapshotRepository = pumpSnapshotRepository ?? throw new ArgumentNullException(nameof(pumpSnapshotRepository));
         _uploaderSnapshotRepository = uploaderSnapshotRepository ?? throw new ArgumentNullException(nameof(uploaderSnapshotRepository));
+        _treatments = treatments ?? throw new ArgumentNullException(nameof(treatments));
+        _statusKeys = statusKeys ?? throw new ArgumentNullException(nameof(statusKeys));
     }
 
+    /// <remarks>
+    /// A device a person deleted stays deleted. A stored one keeps what the connector has no value for
+    /// (<see cref="WithStoredValues"/>).
+    /// </remarks>
     public async Task<bool> PublishPatientDevicesAsync(
         IEnumerable<PatientDevice> devices,
         string source,
@@ -63,9 +79,12 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         {
             var list = devices.ToList();
             if (list.Count == 0) return true;
+            foreach (var device in list)
+                device.Id = await _patientDeviceRepository.StoredIdAsync(device.Id, cancellationToken);
 
             Purify(list);
 
+            var skippedDeleted = 0;
             using (PushSystemAudit())
             {
                 foreach (var device in list)
@@ -73,12 +92,17 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
                     // Upsert on the connector's deterministic Id so re-syncs update the same row.
                     var existing = await _patientDeviceRepository.GetByIdAsync(device.Id, cancellationToken);
                     if (existing != null)
-                        await _patientDeviceRepository.UpdateAsync(device.Id, device, origin, cancellationToken);
+                        await _patientDeviceRepository.UpdateAsync(
+                            device.Id, WithStoredValues(device, existing), origin, cancellationToken);
+                    else if (await _patientDeviceRepository.IsDeletedAsync(device.Id, cancellationToken))
+                        skippedDeleted++;
                     else
                         await _patientDeviceRepository.CreateAsync(device, origin, cancellationToken);
                 }
             }
 
+            Logger.LogSkippedDeleted(nameof(PatientDevice), skippedDeleted);
+            RecordSkippedDeleted(skippedDeleted);
             Logger.LogDebug("Published {Count} PatientDevice records for {Source}", list.Count, source);
             return true;
         }
@@ -89,19 +113,54 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         }
     }
 
-    public async Task<bool> PublishDeviceStatusAsync(
+    /// <summary>
+    /// <paramref name="sent"/> with the value of <paramref name="stored"/> in every field the connector has none for.
+    /// An update writes every field, since a person's edit can empty one, and a connector's never does.
+    /// </summary>
+    private static PatientDevice WithStoredValues(PatientDevice sent, PatientDevice stored) => new()
+    {
+        Id = sent.Id,
+        DeviceCategory = sent.DeviceCategory,
+        Manufacturer = string.IsNullOrWhiteSpace(sent.Manufacturer) ? stored.Manufacturer : sent.Manufacturer,
+        Model = string.IsNullOrWhiteSpace(sent.Model) ? stored.Model : sent.Model,
+        CatalogId = sent.CatalogId ?? stored.CatalogId,
+        AidAlgorithm = sent.AidAlgorithm ?? stored.AidAlgorithm,
+        SerialNumber = sent.SerialNumber ?? stored.SerialNumber,
+        DeviceId = sent.DeviceId ?? stored.DeviceId,
+        StartDate = sent.StartDate ?? stored.StartDate,
+        EndDate = sent.EndDate ?? stored.EndDate,
+        IsCurrent = sent.IsCurrent,
+        Rank = sent.Rank ?? stored.Rank,
+        Notes = sent.Notes ?? stored.Notes,
+        CreatedAt = stored.CreatedAt,
+        ModifiedAt = sent.ModifiedAt,
+    };
+
+    /// <remarks>
+    /// Each snapshot carries the fingerprint of the status it came from (<see cref="UpstreamFingerprintScope"/>),
+    /// which <see cref="PublishRecentDeviceStatusAsync"/> compares against.
+    /// </remarks>
+    public Task<bool> PublishDeviceStatusAsync(
         IEnumerable<DeviceStatus> deviceStatuses,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default)
     {
+        var list = deviceStatuses.ToList();
+        return CreateAsync(list, FingerprintsOf(list, source, _ => null, FingerprintOf), source, origin, cancellationToken);
+    }
+
+    private async Task<bool> CreateAsync(
+        List<DeviceStatus> list, IReadOnlyDictionary<(string? Source, string LegacyId), string?> fingerprints,
+        string source, WriteOrigin origin, CancellationToken cancellationToken)
+    {
         try
         {
-            using var publish = UpstreamFingerprintScope.OpenUnfingerprinted();
-            var skippedDeleted = (await _deviceStatuses.CreateDeviceStatusesAsync(
-                [.. deviceStatuses], source, origin, cancellationToken)).SkippedDeleted;
+            using var publish = UpstreamFingerprintScope.Open(fingerprints);
+            var written = await _deviceStatuses.CreateDeviceStatusesAsync(list, source, origin, cancellationToken);
 
-            Logger.LogSkippedDeleted(nameof(DeviceStatus), skippedDeleted);
-            RecordSkippedDeleted(skippedDeleted);
+            Logger.LogSkippedDeleted(nameof(DeviceStatus), written.SkippedDeleted);
+            RecordSkippedDeleted(written.SkippedDeleted);
+            RecordRefused(written.Rejected.Count);
             return true;
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
@@ -112,32 +171,204 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
     }
 
     /// <inheritdoc />
-    /// <remarks>A device status decomposes into APS, pump and uploader snapshots. One that yields none
-    /// is never held, so it is skipped rather than re-decomposed on every sync.</remarks>
-    public Task<int?> PublishRecentDeviceStatusAsync(
+    /// <remarks>
+    /// A device status decomposes into APS, pump and uploader snapshots. One that yields none
+    /// is never held, so it is skipped rather than re-decomposed on every sync. One the source changed replaces the
+    /// stored status whole (<see cref="IDeviceStatusService.RewriteFromUpstreamAsync"/>), so a section it no longer
+    /// has is removed, which a create would leave. One the source marked invalid goes the way of a create, which
+    /// deletes it.
+    /// </remarks>
+    public async Task<int?> PublishRecentDeviceStatusAsync(
         IEnumerable<DeviceStatus> deviceStatuses,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default)
-        => PublishUnheldAsync(
-            deviceStatuses.Where(_deviceStatuses.HasLegacyKeyedSnapshot),
-            unheld => PublishDeviceStatusAsync(unheld, source, origin, cancellationToken),
-            source,
-            ids => HeldAsync(_apsSnapshotRepository, ids, cancellationToken),
-            ids => HeldAsync(_pumpSnapshotRepository, ids, cancellationToken),
-            ids => HeldAsync(_uploaderSnapshotRepository, ids, cancellationToken));
+    {
+        var candidates = deviceStatuses
+            .Where(s => s.Id is { Length: > 0 } && _deviceStatuses.HasLegacyKeyedSnapshot(s))
+            .ToList();
+        if (candidates.Count == 0)
+            return 0;
 
+        var unheld = new HashSet<DeviceStatus>(ReferenceEqualityComparer.Instance);
+        List<DeviceStatus> selected;
+        try
+        {
+            using (PushSystemAudit())
+                selected = await SelectByFingerprintAsync(
+                    _statusKeys, source, candidates, new Dictionary<DeviceStatus, PulledCopy>(), [],
+                    FingerprintOf,
+                    (status, held) => (status.UpstreamIdentifier is not { Length: > 0 } identifier || !held.Contains(identifier))
+                        && unheld.Add(status),
+                    alwaysWrite: status => status.IsValid == false,
+                    cancellationToken);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            Logger.LogError(ex, "Failed to compare recent device statuses with what is stored for {Source}", source);
+            return null;
+        }
+
+        var byCreate = selected.ToLookup(s => unheld.Contains(s) || s.IsValid == false);
+        if (byCreate[true].Any() && !await CreateLateAsync([.. byCreate[true]], source, origin, cancellationToken))
+            return null;
+        if (byCreate[false].Any() && !await RewriteAsync([.. byCreate[false]], source, origin, cancellationToken))
+            return null;
+
+        return selected.Count;
+    }
+
+    /// <summary>
+    /// Creates <paramref name="late"/> in one batch, stamped with their fingerprints once all of it is written
+    /// (<see cref="IDecomposedDeviceStatusKeys.WriteUnderWay"/>).
+    /// </summary>
+    private async Task<bool> CreateLateAsync(
+        List<DeviceStatus> late, string source, WriteOrigin origin, CancellationToken cancellationToken)
+    {
+        // Before the write, which can change the ids of the documents.
+        var fingerprints = late.GroupBy(s => s.Id!, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => FingerprintOf(g.Last()), StringComparer.Ordinal);
+        var underWay = FingerprintsOf(late, source, _ => null, _ => IDecomposedDeviceStatusKeys.WriteUnderWay);
+        if (!await CreateAsync(late, underWay, source, origin, cancellationToken))
+            return false;
+
+        try
+        {
+            await _statusKeys.FinishWriteAsync(source, fingerprints, cancellationToken);
+            return true;
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            LogPublishFailure(ex, late, source);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Rewrites each status of <paramref name="changed"/>, stamped with its fingerprint once all of it is written
+    /// (<see cref="IDecomposedDeviceStatusKeys.WriteUnderWay"/>).
+    /// </summary>
+    private async Task<bool> RewriteAsync(
+        IReadOnlyList<DeviceStatus> changed, string source, WriteOrigin origin, CancellationToken cancellationToken)
+    {
+        try
+        {
+            foreach (var status in changed)
+            {
+                var (id, fingerprint) = (status.Id!, FingerprintOf(status));
+                using (PushSystemAudit())
+                using (UpstreamFingerprintScope.Open(new Dictionary<(string? Source, string LegacyId), string?>
+                {
+                    [(source, id)] = IDecomposedDeviceStatusKeys.WriteUnderWay,
+                }))
+                    await _deviceStatuses.RewriteFromUpstreamAsync([status], origin, cancellationToken);
+                await _statusKeys.FinishWriteAsync(
+                    source, new Dictionary<string, string> { [id] = fingerprint }, cancellationToken);
+            }
+
+            return true;
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            LogPublishFailure(ex, changed, source);
+            return false;
+        }
+    }
+
+    /// <summary>The fields Nightscout, not the uploader, keeps in a document, and the mark of a deleted one.</summary>
+    private static readonly string[] ServerFields =
+        ["_id", "identifier", "srvCreated", "srvModified", "subject", "modifiedBy", "isReadOnly", "isValid"];
+
+    /// <summary>
+    /// The <see cref="DecomposerBase.Fingerprint"/> of an upstream status as the source serves it, less
+    /// <see cref="ServerFields"/>. The whole document is hashed, its fields in name order and without those that are
+    /// null, so most fields that move from the extension data to a property of their own keep the fingerprint. One that
+    /// then reads otherwise (<c>100.0</c> as <c>100</c>) writes the statuses of the window again once.
+    /// </summary>
+    internal static string UpstreamFingerprint(DeviceStatus ds)
+    {
+        var document = JsonSerializer.SerializeToNode(ds)!.AsObject();
+        foreach (var field in ServerFields)
+            document.Remove(field);
+        return DecomposerBase.Fingerprint([Ordered(document)]);
+
+        static JsonNode? Ordered(JsonNode? node) => node switch
+        {
+            JsonObject fields => new JsonObject(fields.Where(f => f.Value is not null)
+                .OrderBy(f => f.Key, StringComparer.Ordinal)
+                .Select(f => KeyValuePair.Create(f.Key, Ordered(f.Value)))),
+            JsonArray items => new JsonArray([.. items.Select(Ordered)]),
+            _ => node?.DeepClone(),
+        };
+    }
+
+    private readonly ConditionalWeakTable<DeviceStatus, string> _fingerprints = new();
+
+    /// <summary>
+    /// The fingerprint of <paramref name="status"/> as it was first handed over: a write changes the document in place,
+    /// and a connector hands it over again when the page it was in was refused.
+    /// </summary>
+    private string FingerprintOf(DeviceStatus status) =>
+        _fingerprints.GetValue(status, UpstreamFingerprint);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<string, DateTime>> GetStoredDeviceStatusIdsAsync(
+        string source, DateTime from, DateTime to, CancellationToken cancellationToken = default)
+        => _statusKeys.GetStoredFromSourceAsync(source, from, to, cancellationToken);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A status goes whole, with its extras and the override it opened, as a delete by id takes it
+    /// (<see cref="IDeviceStatusService.DeleteDeviceStatusAsync"/>).
+    /// </remarks>
+    public async Task<int> DeleteDeviceStatusesAsync(
+        string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default)
+    {
+        var stored = (await _statusKeys.GetFingerprintsFromSourceAsync(source, ids, cancellationToken)).Keys;
+        var deleted = 0;
+        using (PushSystemAudit())
+        {
+            foreach (var id in stored)
+            {
+                if (await _deviceStatuses.DeleteDeviceStatusAsync(id, cancellationToken))
+                    deleted++;
+            }
+        }
+
+        return deleted;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The suspends and resumes fold in the order the connector sent them, which is what orders two of one instant: a
+    /// pump that resumed in the second it suspended would otherwise read as suspended still.
+    /// </remarks>
     public Task<bool> PublishDeviceEventsAsync(
         IEnumerable<DeviceEvent> records,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default)
-        => PublishAsync(
-            records, _deviceEventRepository, source, origin, cancellationToken,
-            beforeWrite: recordList => _patientDeviceStamper.StampDeviceEventsAsync(
-                recordList, source, cancellationToken));
+    {
+        var sent = records.ToList();
+        return PublishAsync(
+            sent, _deviceEventRepository, source, origin, cancellationToken,
+            beforeWrite: async recordList =>
+            {
+                await _patientDeviceStamper.StampDeviceEventsAsync(recordList, source, cancellationToken);
+                await _treatments.MovePumpSuspensionsAsync(recordList, origin, cancellationToken);
+            },
+            afterWrite: written =>
+            {
+                var order = sent.Select((e, index) => (Id: LegacyIdCase.Stored(e.LegacyId), index)).Where(e => e.Id is not null)
+                    .DistinctBy(e => e.Id).ToDictionary(e => e.Id!, e => e.index, StringComparer.Ordinal);
+                return _treatments.FoldPumpSuspensionsAsync(
+                    [.. written.OrderBy(e => LegacyIdCase.Stored(e.LegacyId) is { } id ? order.GetValueOrDefault(id, int.MaxValue) : int.MaxValue)],
+                    origin, cancellationToken);
+            });
+    }
 
     public Task<bool> RedateDeviceEventsAsync(
         IEnumerable<DeviceEvent> records, string source, CancellationToken cancellationToken = default)
-        => RedateAsync(records, _deviceEventRepository, source, StoredRedate.Record, cancellationToken);
+        => RedateAsync(records, _deviceEventRepository, source, StoredRedate.Record, cancellationToken,
+            beforeWrite: (moved, ct) => _treatments.MovePumpSuspensionsAsync(moved, WriteOrigin.Backfill, ct));
 
     public Task<bool> RedatePumpSnapshotsAsync(
         IEnumerable<PumpSnapshot> records, string source, CancellationToken cancellationToken = default)

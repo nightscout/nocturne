@@ -1,12 +1,12 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Infrastructure.Data.Services;
-using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.TestDoubles;
 
@@ -29,7 +29,7 @@ internal static class EntryDecomposerDoubles
             calibration ?? Mock.Of<ICalibrationRepository>(),
             glucoseResolver ?? Mock.Of<IGlucoseProcessingResolver>(),
             stamper ?? Mock.Of<IPatientDeviceStamper>(),
-            audit ?? new TestAuditActor(),
+            audit ?? new AuditContext(),
             Mock.Of<INocturneDbContextFactory>(),
             keys ?? Mock.Of<IDecomposedEntryKeys>(),
             time ?? TimeProvider.System,

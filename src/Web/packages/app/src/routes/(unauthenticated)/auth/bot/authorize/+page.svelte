@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { platformName } from "@nocturne/bot/platform-names";
   import { page } from "$app/state";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import { goto } from "$app/navigation";
@@ -13,6 +14,8 @@
   import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
+  import { linkRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
+  import RetryLinkButton from "#lib/components/auth/RetryLinkButton.svelte";
 
   // Read state token from URL
   const stateToken = $derived(page.url.searchParams.get("state") ?? "");
@@ -40,8 +43,11 @@
     return "confirm" as const;
   });
 
+  const retryReason = $derived(linkRetryMessage(pendingQuery?.error));
+
   const errorMessage = $derived.by(() => {
     if (!stateToken) return "Missing state token.";
+    if (retryReason) return retryReason;
     if (pendingError)
       return "This link is expired or invalid. Run /connect in your chat app again.";
     return "";
@@ -101,9 +107,17 @@
     <Loader2 class="h-8 w-8 animate-spin text-muted-foreground" />
   </div>
 {:else if mode === "error"}
-  <div class="flex flex-col items-center justify-center min-h-screen gap-4 p-6 text-center">
-    <h1 class="text-2xl font-bold">Cannot complete this link</h1>
+  <div
+    class="flex flex-col items-center justify-center min-h-screen gap-4 p-6 text-center"
+    aria-live="polite"
+  >
+    <h1 class="text-2xl font-bold">
+      {retryReason ? "Could not open the link" : "Cannot complete this link"}
+    </h1>
     <p class="text-destructive max-w-md">{errorMessage}</p>
+    {#if retryReason}
+      <RetryLinkButton query={pendingQuery} />
+    {/if}
   </div>
 {:else if mode === "slug-prompt"}
   <div class="flex flex-col items-center justify-center min-h-screen gap-4 p-6">
@@ -157,13 +171,14 @@
     {:else}
       <p class="text-muted-foreground max-w-md text-center">
         {#if pending?.platformUserName}
-          Link the <strong>{pending.platform}</strong>
+          Link the <strong>{platformName(pending.platform ?? "")}</strong>
           account
           <strong>@{pending.platformUserName}</strong>
-          to your Nocturne account? It will be able to read your glucose and acknowledge your alerts.
+          to your Nocturne account? It will be able to read your glucose and acknowledge your
+          alerts.
         {:else}
           Allow the Nocturne bot to access glucose data on your behalf and send alerts to your
-          <strong>{pending?.platform}</strong>
+          <strong>{platformName(pending?.platform ?? "")}</strong>
           account?
         {/if}
       </p>

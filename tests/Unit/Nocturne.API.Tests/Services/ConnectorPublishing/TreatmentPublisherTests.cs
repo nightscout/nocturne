@@ -21,9 +21,9 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Nocturne.Core.Contracts.V4;
-using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.ConnectorPublishing;
 
@@ -68,7 +68,7 @@ public class TreatmentPublisherTests
             .Setup(r => r.BuildResolverAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Func<long, double?>)(_ => 1.0));
 
-        _publisher = CreatePublisher(new TestAuditActor());
+        _publisher = CreatePublisher(new AuditContext());
     }
 
     private TreatmentPublisher CreatePublisher(IAuditContext auditContext)
@@ -169,7 +169,7 @@ public class TreatmentPublisherTests
 
     /// <summary>
     /// The fingerprint scope and the write are keyed by the id each treatment is stored under, which
-    /// is resolved first, and a write-back echo is not handed on: the write is only told the id of its record.
+    /// is resolved first, and a write-back echo is not handed on: the write is only told it was left out.
     /// </summary>
     [Fact]
     public async Task PublishTreatmentsAsync_ResolvesStoredIdentitiesFirst_AndDropsEchoes()
@@ -191,20 +191,20 @@ public class TreatmentPublisherTests
             .Callback(() => calls.Add("rekey"))
             .ReturnsAsync(0);
         List<Treatment>? written = null;
-        var named = (Echo: false, Moved: true);
+        IReadOnlyList<Treatment> named = [];
         _mockTreatmentService
             .Setup(s => s.CreateTreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .Callback((IEnumerable<Treatment> t, WriteOrigin _, CancellationToken _) =>
             {
                 written = [.. t];
-                named = (EchoedTreatments.Names("loop-1"), EchoedTreatments.Names("aaps-2"));
+                named = LeftOutTreatments.Echoes;
             })
             .ReturnsAsync((IEnumerable<Treatment> t, WriteOrigin _, CancellationToken _) => new BulkWrite<Treatment>(t.ToList(), 0));
 
         var result = await _publisher.PublishTreatmentsAsync([echo, moved], "nightscout-connector", WriteOrigin.Live);
 
         result.Should().BeTrue();
-        named.Should().Be((true, false));
+        named.Should().Equal(echo);
         calls.Should().Equal("resolve", "rekey");
         written.Should().ContainSingle().Which.Id.Should().Be("aaps-2");
     }
@@ -214,7 +214,7 @@ public class TreatmentPublisherTests
     {
         _mockTreatmentService
             .Setup(s => s.CreateTreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new MealCarbsUnansweredException(new HttpRequestException("bad gateway"), sourceResponded: false));
+            .ThrowsAsync(new RecordUnansweredException(new HttpRequestException("bad gateway"), sourceResponded: false));
 
         var result = await _publisher.PublishTreatmentsAsync([new Treatment { Id = "1" }], "test-source", WriteOrigin.Live);
 
@@ -363,6 +363,29 @@ public class TreatmentPublisherTests
         var result = await _publisher.GetLatestTreatmentTimestampAsync("connector-a", DateTime.MaxValue);
 
         result.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(null, 1)]
+    [InlineData(SyncDataType.Boluses, 3)]
+    [InlineData(SyncDataType.CarbIntake, 2)]
+    [InlineData(SyncDataType.ManualBG, 4)]
+    [InlineData(SyncDataType.BGChecks, 4)]
+    [InlineData(SyncDataType.DeviceEvents, 1)]
+    [InlineData(SyncDataType.BolusCalculations, null)]
+    [InlineData(SyncDataType.TempBasals, null)]
+    [InlineData(SyncDataType.BasalInjections, null)]
+    [InlineData(SyncDataType.Notes, null)]
+    public async Task GetMovedTreatmentPointAsync_IsTheTypesOwn_AndTheEarliestOfAllForEveryType(SyncDataType? type, int? expectedHour)
+    {
+        _mockBolusRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(3));
+        _mockCarbIntakeRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(2));
+        _mockBGCheckRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(4));
+        _mockDeviceEventRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(1));
+
+        (await _publisher.GetMovedTreatmentPointAsync(type, "connector-a"))
+            .Should().Be(expectedHour is { } hour ? PerTypeBase.AddHours(hour) : null);
+        (await _publisher.GetMovedTreatmentPointAsync(type, "connector-b")).Should().BeNull();
     }
 
     private static readonly DateTime PerTypeBase = new(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -671,6 +694,55 @@ public class TreatmentPublisherTests
         _mockTreatmentService.Verify(s => s.RepublishSpansAsync(
             It.IsAny<string>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task PublishRecentTreatmentsAsync_TellsTheWriteWhatItLeavesOut()
+    {
+        var (changed, echo) = (new Treatment { Id = "changed" }, new Treatment { Id = "echo" });
+        var (unchanged, other) = (new Treatment { Id = "unchanged" }, new Treatment { Id = "other-source" });
+        _mockTreatmentService
+            .Setup(d => d.SelectForRepublishAsync(
+                It.IsAny<string>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TreatmentRepublish([changed], []) { Echoes = [echo], Unchanged = [unchanged], Unwritten = [other] });
+        _mockTreatmentService
+            .Setup(d => d.ResolveStoredIdentitiesAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Treatment>([echo], ReferenceEqualityComparer.Instance));
+        List<Treatment> written = [];
+        IReadOnlyList<Treatment> echoes = [], kept = [], unwritten = [];
+        _mockTreatmentService
+            .Setup(s => s.CreateTreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((IEnumerable<Treatment> t, WriteOrigin _, CancellationToken _) =>
+            {
+                written = [.. t];
+                echoes = LeftOutTreatments.Echoes;
+                kept = LeftOutTreatments.Unchanged;
+                unwritten = LeftOutTreatments.Unwritten;
+            })
+            .ReturnsAsync(new BulkWrite<Treatment>([], 0));
+
+        await _publisher.PublishRecentTreatmentsAsync([changed, echo, unchanged, other], "nightscout-connector", WriteOrigin.Live);
+
+        written.Should().Equal(changed);
+        echoes.Should().Equal(echo);
+        kept.Should().Equal(unchanged);
+        unwritten.Should().Equal(other);
+        LeftOutTreatments.Unwritten.Should().BeEmpty("the scope ends with the publish");
+    }
+
+    /// <summary>A pull that writes nothing asks the store nothing after the comparison.</summary>
+    [Fact]
+    public async Task PublishRecentTreatmentsAsync_OfOnlyEchoesAndUnchangedTreatments_OnlyCompares()
+    {
+        var (echo, unchanged) = (new Treatment { Id = "echo" }, new Treatment { Id = "unchanged" });
+        _mockTreatmentService
+            .Setup(d => d.SelectForRepublishAsync(
+                It.IsAny<string>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new TreatmentRepublish([], []) { Echoes = [echo], Unchanged = [unchanged] });
+
+        (await _publisher.PublishRecentTreatmentsAsync([echo, unchanged], "nightscout-connector", WriteOrigin.Live)).Should().Be(0);
+
+        _mockTreatmentService.Invocations.Select(i => i.Method.Name).Should().Equal(nameof(ITreatmentService.SelectForRepublishAsync));
     }
 
     [Theory]
@@ -1694,7 +1766,7 @@ public class TreatmentPublisherTests
     #endregion
 
     [Fact]
-    public async Task GetStoredCarbIntakeIdsAsync_AnswersEachHeldLegacyIdWithItsStoredId()
+    public async Task GetStoredCarbIntakesAsync_AnswersEachHeldLegacyIdWithItsRow()
     {
         var held = new CarbIntake { Id = Guid.CreateVersion7(), LegacyId = "glooko_food_a" };
         _mockCarbIntakeRepository
@@ -1703,9 +1775,24 @@ public class TreatmentPublisherTests
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync([held]);
 
-        var stored = await _publisher.GetStoredCarbIntakeIdsAsync(
+        var stored = await _publisher.GetStoredCarbIntakesAsync(
             ["glooko_food_a", "glooko_food_b"], CancellationToken.None);
 
-        stored.Should().BeEquivalentTo(new Dictionary<string, Guid> { ["glooko_food_a"] = held.Id });
+        stored.Should().ContainSingle().Which.Should().Be(new KeyValuePair<string, CarbIntake>("glooko_food_a", held));
+    }
+
+    [Fact]
+    public async Task GetStoredBolusesAsync_AnswersTheBolusesTheSourceItselfStored()
+    {
+        var own = new Bolus { LegacyId = "tandem_bolus_1", DataSource = "tconnectsync-connector", PumpRecordId = "3,1,2" };
+        var foreign = new Bolus { LegacyId = "tandem_bolus_2", DataSource = "another" };
+        _mockBolusRepository
+            .Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([own, foreign]);
+
+        var stored = await _publisher.GetStoredBolusesAsync(
+            "tconnectsync-connector", ["tandem_bolus_1", "tandem_bolus_2", "tandem_bolus_3"], CancellationToken.None);
+
+        stored.Should().ContainSingle().Which.Should().Be(new KeyValuePair<string, Bolus>("tandem_bolus_1", own));
     }
 }

@@ -189,6 +189,12 @@ export default [
     },
   },
   {
+    // The browser's own dialogs are not translated and look like no other question of the app. Ask with
+    // ConfirmDialog, or ConfirmRequest where a handler waits for the answer.
+    files: ["src/**/*.{ts,svelte}"],
+    rules: { "no-alert": "error" },
+  },
+  {
     // Theme cards preview the palettes of themes that are not active, which the
     // active theme's tokens cannot express.
     files: ["src/routes/(authenticated)/settings/appearance/+page.svelte"],
@@ -229,6 +235,24 @@ export default [
               allowTypeImports: true,
               message:
                 "ApiClient pulls every generated sub-client into the browser bundle. Import the specific client from #lib/api/browser-clients.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/lib/components/wrapped/**/*.{ts,svelte}"],
+    ignores: ["src/**/*.test.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex: "^water-ui$|^#lib/watercolour/|/RevealArtwork[.]svelte$",
+              message:
+                "The watercolour engine blocks the story while it boots and paints. Paint the picture ahead of time; see engine/paintings.ts.",
             },
           ],
         },

@@ -41,6 +41,7 @@ internal sealed partial class LoopAnalysisService(
     ICobCalculator cobCalculator,
     ITherapySettingsRepository therapySettingsRepository,
     IPatientRecordRepository patientRecordRepository,
+    ProfileVersionCache profileVersions,
     AidSystemMetricsReader aidSystemMetrics,
     DeviceDateClockResolver deviceDates,
     IDeviceEventRepository deviceEventRepository,
@@ -65,7 +66,15 @@ internal sealed partial class LoopAnalysisService(
         StateSpanCategory.Illness,
         StateSpanCategory.DataExclusion,
         StateSpanCategory.PumpMode,
+        StateSpanCategory.LoopSuspension,
     ];
+
+    /// <summary>
+    /// The <see cref="MaskCategories"/> the caller may see: a loop suspension was uploaded as a treatment, so it needs
+    /// another scope than the pump modes it is masked with.
+    /// </summary>
+    private static IEnumerable<StateSpanCategory> ReadableMaskCategories(LoopAnalysisFilter filter) =>
+        MaskCategories.Where(c => c != StateSpanCategory.LoopSuspension || filter.ReadLoopSuspensions);
 
     /// <summary>What every page loads for a window: at least the sources of its masks.</summary>
     private interface ILoaded
@@ -153,7 +162,7 @@ internal sealed partial class LoopAnalysisService(
         List<ScaleFactorInterval> Overrides,
         ExerciseMarks ExerciseMarks);
 
-    private async Task<Common> LoadCommonAsync(Window window, CancellationToken ct)
+    private async Task<Common> LoadCommonAsync(Window window, LoopAnalysisFilter filter, CancellationToken ct)
     {
         var from = window.From;
         var to = window.To;
@@ -162,11 +171,11 @@ internal sealed partial class LoopAnalysisService(
         var series = window.Series;
 
         var glucoseTask = glucoseRepository.GetForAnalyticsAsync(fromUtc, toUtc, null, null, int.MaxValue, descending: false, ct: ct, streams: GlucoseStreams.Canonical);
-        var bolusTask = bolusRepository.GetAsync(series.InsulinReadStart.ToUtcDateTime(), toUtc, null, null, int.MaxValue, descending: false, ct: ct);
+        var bolusTask = bolusRepository.ReadActingAsync(series.InsulinReadStart.ToUtcDateTime(), toUtc, int.MaxValue, descending: false, ct);
         var tempBasalTask = tempBasalRepository.GetAsync(
             series.TempBasalReadStart.ToUtcDateTime(), (to + NetInsulinAboveSchedule.MaxInferredGapMs).ToUtcDateTime(), null, null, int.MaxValue, descending: false, ct: ct);
         var spanTask = stateSpanRepository.GetByCategories(
-            MaskCategories.Where(c => c != StateSpanCategory.Override), fromUtc, toUtc, ct);
+            ReadableMaskCategories(filter).Where(c => c != StateSpanCategory.Override), fromUtc, toUtc, ct);
         var deviceTask = patientDeviceRepository.GetByDateRangeAsync(fromUtc, toUtc, ct);
         var overrideTask = ScheduledBasal.ReadOverridesAsync(
             stateSpanRepository, series.TempBasalReadStart, to, ct);
@@ -222,34 +231,38 @@ internal sealed partial class LoopAnalysisService(
         var series = await basalSeriesBuilder.BuildAsync(clipped, tickStart, to, common.Overrides, ct);
         var delivered = NetInsulinAboveSchedule.DeliveredFromSeries(series, to, evidence);
 
-        var doses = common.Boluses
-            .Where(b => b.Mills >= from && b.Mills < to)
-            .Select(b => new InsulinDose(b.Mills, b.Insulin, b.Kind == BolusKind.Algorithm, b.CorrelationId));
-
         return new Delivery(
-            new NetInsulinAboveSchedule(delivered, scheduled.Segments(clipped), doses),
+            NetInsulinOf(delivered, scheduled.Segments(clipped), common.Boluses, from, to, now, clipped),
             evidence,
             [.. clipped.OrderBy(t => t.StartMills)],
             timeline,
             scheduled);
     }
 
+    /// <summary>
+    /// The basal and the boluses of <c>[from, to)</c>. Each bolus that starts in it is one dose, and its insulin counts
+    /// when it was given, by <paramref name="now"/>, as insulin on board counts it (<see cref="BolusDelivery"/>): an
+    /// extended bolus that started before the window gives the part that falls in it.
+    /// </summary>
+    internal static NetInsulinAboveSchedule NetInsulinOf(
+        IEnumerable<DeliveredBasalSegment> delivered, IEnumerable<RateSegment> scheduled, IReadOnlyList<Bolus> boluses,
+        long from, long to, long now, IEnumerable<TempBasal>? temps = null)
+    {
+        InsulinDose Dose(Bolus bolus, long mills, double units) =>
+            new(mills, units, bolus.Kind == BolusKind.Algorithm, bolus.CorrelationId);
+
+        return new NetInsulinAboveSchedule(
+            delivered,
+            scheduled,
+            boluses.Where(b => b.Mills >= from && b.Mills < to).Select(b => Dose(b, b.Mills, b.Insulin)),
+            boluses.SelectMany(b => BolusDelivery.Of(b).Steps(Math.Min(to, now))
+                .Where(step => step.Mills >= from && step.Mills < to)
+                .Select(step => Dose(b, step.Mills, step.Units))),
+            temps);
+    }
+
     private static List<ProfileInterval> ProfileIntervals(IEnumerable<ProfileSpan> profiles, long to) =>
         [.. profiles.Select(p => new ProfileInterval(p.ProfileName, p.StartMills, p.EndMills ?? to))];
-
-    /// <summary>
-    /// Each profile's stored versions, newest first, read once per profile name, for
-    /// <see cref="ProfileVersionCache.ActiveAt"/>.
-    /// </summary>
-    private static async Task<Dictionary<string, T[]>> VersionsByProfileAsync<T>(
-        IEnumerable<ProfileSpan> profiles, IProfileScopedRepository<T> repository, CancellationToken ct)
-        where T : class, IV4Record, IProfileScoped
-    {
-        var versions = new Dictionary<string, T[]>(StringComparer.Ordinal);
-        foreach (var name in profiles.Select(p => p.ProfileName).Distinct(StringComparer.Ordinal))
-            versions[name] = [.. (await repository.GetByProfileNameAsync(name, ct)).OrderByDescending(v => v.Timestamp)];
-        return versions;
-    }
 
     private async Task<List<BasalSegment>> ScheduleAsync(long from, long to, CancellationToken ct)
     {
@@ -265,18 +278,18 @@ internal sealed partial class LoopAnalysisService(
     /// the loop ran, whether or not it enacted anything.
     /// </summary>
     internal static List<ApsLoopState> LoopStates(IEnumerable<ApsIobCobPoint> snapshots) =>
-        [.. snapshots.Select(s => new ApsLoopState(s.Timestamp.ToMills(), ApsLoopCycle.IsLoopClosed(s.ClosedLoop)))];
+        [.. snapshots.Select(s => new ApsLoopState(s.Timestamp.ToMills(), ApsLoopCycle.IsLoopClosed(s.ClosedLoop), s.ClosedLoop == true))];
 
     /// <inheritdoc cref="LoopStates(IEnumerable{ApsIobCobPoint})"/>
     internal static List<ApsLoopState> LoopStates(IEnumerable<ApsLoopCycle> cycles) =>
-        [.. cycles.Select(c => new ApsLoopState(c.Mills, c.LoopClosed))];
+        [.. cycles.Select(c => new ApsLoopState(c.Mills, c.LoopClosed, c.ClosedLoop == true))];
 
     /// <summary><see cref="MaskSources"/> over <paramref name="common"/>'s spans, devices and profiles.</summary>
     private static LoopAnalysisMaskSources Sources(
         Common common, IReadOnlyList<ApsLoopState> snapshots, long openEnd) =>
         MaskSources(common.Spans, common.ExerciseMarks, common.Devices, common.DeviceDates, snapshots, common.ProfileIntervals, openEnd);
 
-    /// <param name="spans">The state spans by category: the override, temporary target, exercise, illness, data exclusion and pump mode masks are read from them.</param>
+    /// <param name="spans">The state spans by category: the override, temporary target, exercise, illness, data exclusion, pump mode and loop suspension masks are read from them.</param>
     /// <param name="exerciseMarks">The tenant's marks, which with the exercise keywords decide the temporary targets and overrides counted as exercise (<see cref="ExerciseTimeReader.MarksAsync"/>).</param>
     /// <param name="devices">The registered devices; the pumps among them with a known algorithm are open-loop evidence.</param>
     /// <param name="deviceDates">Turns a pump's start and end dates into the interval it was in use.</param>
@@ -303,11 +316,11 @@ internal sealed partial class LoopAnalysisService(
 
     private static List<(StateSpan Span, MillsInterval Interval)> ActiveTemporaryTargets(
         Dictionary<StateSpanCategory, List<StateSpan>> spans, long openEnd) =>
-        [.. StateSpanIntervals.Of(spans, StateSpanCategory.TemporaryTarget, openEnd)
-            .Where(s => !TemporaryTargetStates.IsCancelled(s.Span.State))];
+        [.. TemporaryTargetRuns.Of(spans.GetValueOrDefault(StateSpanCategory.TemporaryTarget) ?? [])
+            .Select(run => (run.Span, new MillsInterval(run.Span.StartMills, run.EndMills ?? openEnd)))];
 
     /// <summary>
-    /// <see cref="LoopAnalysisMask.OpenLoop"/> from the pump mode spans and the registered pumps. A
+    /// <see cref="LoopAnalysisMask.OpenLoop"/> from the pump mode and loop suspension spans and the registered pumps. A
     /// pump whose algorithm is <see cref="AidAlgorithm.Unknown"/> is neither: it says nothing about
     /// whether the loop was closed.
     /// </summary>
@@ -326,11 +339,28 @@ internal sealed partial class LoopAnalysisService(
         return LoopAnalysisMask.OpenLoop(
             StateSpanIntervals.Of(spans, StateSpanCategory.PumpMode, to)
                 .Where(s => PumpModeLines.ModeOf(s.Span.State) is PumpModeState.Manual or PumpModeState.Off)
-                .Select(s => s.Interval),
+                .Select(s => s.Interval)
+                .Concat(LoopSuspensions(spans, snapshots, to)),
             pumps.Where(p => p.AidAlgorithm == AidAlgorithm.None).Select(Window),
             pumps.Where(p => p.AidAlgorithm != AidAlgorithm.None).Select(Window),
             snapshots);
     }
+
+    /// <summary>
+    /// When the loop was suspended. A suspension with no end stops at the first later snapshot that reports the loop
+    /// closed: only its own app ends it, which never happens for a person who moved to another app.
+    /// </summary>
+    private static IEnumerable<MillsInterval> LoopSuspensions(
+        Dictionary<StateSpanCategory, List<StateSpan>> spans, IReadOnlyList<ApsLoopState> snapshots, long to) =>
+        StateSpanIntervals.Of(spans, StateSpanCategory.LoopSuspension, to)
+            .Where(s => string.Equals(s.Span.State, nameof(LoopSuspensionState.Suspended), StringComparison.OrdinalIgnoreCase))
+            .Select(s => s.Span.EndMills is null
+                ? s.Interval with
+                {
+                    End = snapshots.Where(p => p.ReportsClosed && p.Mills > s.Span.StartMills)
+                        .Select(p => p.Mills).DefaultIfEmpty(to).Min(),
+                }
+                : s.Interval);
 
     private readonly record struct Window(long From, long To)
     {

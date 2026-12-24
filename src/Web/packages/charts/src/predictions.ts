@@ -32,6 +32,8 @@ export interface PredictionData {
   cob: number | null;
   sensitivityRatio: number | null;
   intervalMinutes: number;
+  /** The forecast starts from a reading past the sensor's range. */
+  isEstimate?: boolean;
   curves: PredictionCurves;
 }
 
@@ -49,10 +51,11 @@ const CURVES_DRAWN: Record<
   [PredictionDisplayMode.Cob]: ["cob"],
 };
 
-/** A point of a forecast line, shaped as the glucose line's own points are. */
+/** A point of a forecast line, shaped as the glucose line's own points are but for `isForecast`. */
 export interface ForecastLinePoint {
   time: Date;
   sgv: number;
+  isForecast: true;
 }
 
 /** The spread of the forecast curves at one time. */
@@ -91,12 +94,18 @@ export function drawnForecast(
   until = Infinity
 ): ForecastLinePoint[][] {
   if (displayMode === PredictionDisplayMode.Cone) {
-    return [forecastCone(curves, until).map(({ time, max }) => ({ time, sgv: max }))];
+    return [
+      forecastCone(curves, until).map(({ time, max }) => ({ time, sgv: max, isForecast: true })),
+    ];
   }
   return CURVES_DRAWN[displayMode].map((name) =>
     curves[name]
       .filter((point) => point.timestamp <= until)
-      .map((point) => ({ time: new Date(point.timestamp), sgv: point.value }))
+      .map((point) => ({
+        time: new Date(point.timestamp),
+        sgv: point.value,
+        isForecast: true,
+      }))
   );
 }
 

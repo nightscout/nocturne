@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Statistics;
@@ -460,8 +461,10 @@ public class DataOverviewService : IDataOverviewService
 
             var first = new DateOnly(year, month, 1);
             var end = first.AddMonths(1) < today ? first.AddMonths(1) : today;
-            period.IsBasalEstimated = basal?.IsEstimatedWithin(
-                LocalSlotBinning.DayStartMills(first, tz), LocalSlotBinning.DayStartMills(end, tz)) ?? true;
+            var (fromMills, toMills) = (LocalSlotBinning.DayStartMills(first, tz), LocalSlotBinning.DayStartMills(end, tz));
+            period.IsBasalEstimated = basal?.IsEstimatedWithin(fromMills, toMills) ?? true;
+            if (period.TotalDailyDose is not null)
+                period.BasalScheduleMissingHours = basal?.ScheduleMissingHoursWithin(fromMills, toMills) ?? 0;
             periods.Add(period);
         }
 
@@ -581,25 +584,24 @@ public class DataOverviewService : IDataOverviewService
         var lookbackStartUtc = TimeZoneHelper.ConvertTimeToUtc(localRangeStart, tz);
         var yearEndUtc = TimeZoneHelper.ConvertTimeToUtc(localYearEnd, tz);
 
-        var allReadings = new List<(DateTime Timestamp, double Mgdl)>();
+        var dayGrouping = LocalDayGrouping.Create(localRangeStart, localYearEnd, tz);
 
-        var sensorReadings = await (await SensorReadingsAsync(context, lookbackStartUtc, yearEndUtc, dataSources, cancellationToken))
-            .Select(e => new { e.Timestamp, e.Mgdl })
-            .ToListAsync(cancellationToken);
-        allReadings.AddRange(sensorReadings.Select(r => (r.Timestamp, r.Mgdl)));
+        var sensorDays = await ReadGlucoseDaysAsync(
+            (await SensorReadingsAsync(context, lookbackStartUtc, yearEndUtc, dataSources, cancellationToken))
+                .Select(e => new GlucoseReading { Timestamp = e.Timestamp, Mgdl = e.Mgdl }),
+            dayGrouping, tz, cancellationToken);
 
         var allSourcesRead = true;
-        var meterReadingCount = 0;
+        List<GlucoseDay> meterDays = [];
         try
         {
-            var meterReadings = await context
-                .MeterGlucose.Where(e => e.Timestamp >= lookbackStartUtc && e.Timestamp < yearEndUtc)
-                .Where(e => e.Mgdl > 0 && !double.IsNaN(e.Mgdl))
-                .Where(e => !hasFilter || dataSources!.Contains(e.DataSource!))
-                .Select(e => new { e.Timestamp, e.Mgdl })
-                .ToListAsync(cancellationToken);
-            allReadings.AddRange(meterReadings.Select(r => (r.Timestamp, r.Mgdl)));
-            meterReadingCount = meterReadings.Count;
+            meterDays = await ReadGlucoseDaysAsync(
+                context.MeterGlucose
+                    .Where(e => e.Timestamp >= lookbackStartUtc && e.Timestamp < yearEndUtc)
+                    .Where(e => e.Mgdl > 0 && !double.IsNaN(e.Mgdl))
+                    .Where(e => !hasFilter || dataSources!.Contains(e.DataSource!))
+                    .Select(e => new GlucoseReading { Timestamp = e.Timestamp, Mgdl = e.Mgdl }),
+                dayGrouping, tz, cancellationToken);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
@@ -613,21 +615,18 @@ public class DataOverviewService : IDataOverviewService
         var dailySum = new double[totalDays];
         var dailyCount = new int[totalDays];
 
-        foreach (var (timestamp, mgdl) in allReadings)
+        foreach (var day in sensorDays.Concat(meterDays))
         {
-            if (!GlucoseStatistics.IsReading(mgdl))
-                continue;
-            var localDate = TimeZoneInfo.ConvertTime(new DateTimeOffset(timestamp, TimeSpan.Zero), tz).Date;
-            var dayIndex = (int)(localDate - localRangeStart).TotalDays;
+            var dayIndex = (int)(day.Day - localRangeStart).TotalDays;
             if (dayIndex < 0 || dayIndex >= totalDays)
                 continue;
-            dailySum[dayIndex] += mgdl;
-            dailyCount[dayIndex]++;
+            dailySum[dayIndex] += day.SumMgdl;
+            dailyCount[dayIndex] += day.Count;
         }
 
         var localNow = TimeZoneInfo.ConvertTime(_time.GetUtcNow(), tz);
         var points = BuildEHbA1cPoints(dailySum, dailyCount, localRangeStart, EHbA1cWindowDays, year, localNow.Date);
-        var response = new EHbA1cTimelineResponse { Year = year, Points = points, SensorReadingCount = sensorReadings.Count, MeterReadingCount = meterReadingCount };
+        var response = new EHbA1cTimelineResponse { Year = year, Points = points, SensorReadingCount = sensorDays.Sum(d => d.Count), MeterReadingCount = meterDays.Sum(d => d.Count) };
 
         // Caching a partial timeline would blank the missing source for the whole TTL below.
         if (!allSourcesRead)
@@ -639,6 +638,43 @@ public class DataOverviewService : IDataOverviewService
         // reading (GlucoseStreamWalk) clears every year; the TTL bounds any other write.
         var ttl = isCurrentYear ? TimeSpan.FromHours(1) : TimeSpan.FromDays(14);
         return new CacheResult<EHbA1cTimelineResponse>(response, ttl);
+    }
+
+    private sealed class GlucoseReading
+    {
+        public DateTime Timestamp { get; init; }
+        public double Mgdl { get; init; }
+    }
+
+    /// <summary>The readings of one local day, named by its midnight.</summary>
+    private sealed record GlucoseDay(DateTime Day, double SumMgdl, int Count);
+
+    /// <summary>
+    /// Sums <paramref name="readings"/> by local day: in the database where <paramref name="dayGrouping"/> can name the
+    /// days, else here.
+    /// </summary>
+    private static async Task<List<GlucoseDay>> ReadGlucoseDaysAsync(
+        IQueryable<GlucoseReading> readings,
+        Expression<Func<DateTime, DateTime>>? dayGrouping,
+        TimeZoneInfo tz,
+        CancellationToken cancellationToken)
+    {
+        if (dayGrouping is null)
+            return (await readings.ToListAsync(cancellationToken))
+                .GroupBy(r => TimestampToDate(r.Timestamp, tz).ToDateTime(TimeOnly.MinValue))
+                .Select(g => new GlucoseDay(g.Key, g.Sum(r => r.Mgdl), g.Count()))
+                .ToList();
+
+        var reading = Expression.Parameter(typeof(GlucoseReading), "reading");
+        var day = Expression.Lambda<Func<GlucoseReading, DateTime>>(
+            ReplacingExpressionVisitor.Replace(
+                dayGrouping.Parameters[0],
+                Expression.Property(reading, nameof(GlucoseReading.Timestamp)),
+                dayGrouping.Body),
+            reading);
+        return await readings.GroupBy(day)
+            .Select(g => new GlucoseDay(g.Key, g.Sum(r => r.Mgdl), g.Count()))
+            .ToListAsync(cancellationToken);
     }
 
     /// <summary>
@@ -1163,8 +1199,9 @@ public class DataOverviewService : IDataOverviewService
         foreach (var day in dayMap.Values)
         {
             var date = DateOnly.ParseExact(day.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
-            day.IsBasalEstimated = basal?.IsEstimatedWithin(
-                LocalSlotBinning.DayStartMills(date, tz), LocalSlotBinning.DayStartMills(date.AddDays(1), tz)) ?? true;
+            var (start, end) = (LocalSlotBinning.DayStartMills(date, tz), LocalSlotBinning.DayStartMills(date.AddDays(1), tz));
+            day.IsBasalEstimated = basal?.IsEstimatedWithin(start, end) ?? true;
+            day.BasalScheduleMissingHours = basal?.ScheduleMissingHoursWithin(start, end) ?? 0;
         }
     }
 
@@ -1324,7 +1361,8 @@ public class DataOverviewService : IDataOverviewService
 
             var grouped = counts.Select(group => new
             {
-                Date = group.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), group.Count,
+                Date = group.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                group.Count,
             });
 
             foreach (var group in grouped)

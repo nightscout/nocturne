@@ -1,3 +1,6 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { CSP_REPORT_URI, KIT_CSP, REPORT_ONLY_DIRECTIVES } from "./content-security-policy";
 import { applySecurityHeaders, parseFrameAncestors } from "./security-headers";
@@ -153,6 +156,37 @@ describe("report-only Content-Security-Policy", () => {
     expect(KIT_CSP.mode).toBe("auto");
     expect(KIT_CSP).not.toHaveProperty("directives");
     expect(KIT_CSP.reportOnly).toBe(REPORT_ONLY_DIRECTIVES);
+  });
+});
+
+describe("zod under the policy", () => {
+  const APP = fileURLToPath(new URL("../../..", import.meta.url));
+
+  /**
+   * How often zod reaches for `Function`, which the policy refuses, in a document that runs
+   * `setting` first.
+   */
+  function functionCalls(setting: string): number {
+    const script = `
+      ${setting}
+      let calls = 0;
+      const { Function } = globalThis;
+      globalThis.Function = function (...args) { calls++; return Function(...args); };
+      const { z } = await import("zod");
+      if (z.object({ mills: z.number() }).parse({ mills: 1 }).mills !== 1) throw new Error("parse");
+      console.log(calls);
+    `;
+    const args = ["--input-type=module", "--eval", script];
+    return Number(execFileSync(process.execPath, args, { cwd: APP, encoding: "utf8" }));
+  }
+
+  it("is told by app.html to compile nothing", () => {
+    const appHtml = readFileSync(new URL("../../app.html", import.meta.url), "utf8");
+    const setting = appHtml.match(/globalThis\.__zod_globalConfig = .*;/)?.[0];
+
+    expect(setting).toBeDefined();
+    expect(functionCalls("")).toBeGreaterThan(0);
+    expect(functionCalls(setting!)).toBe(0);
   });
 });
 

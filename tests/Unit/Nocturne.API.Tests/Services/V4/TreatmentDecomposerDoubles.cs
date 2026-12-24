@@ -1,6 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Audit;
+using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Infrastructure;
@@ -55,23 +57,25 @@ internal static partial class TreatmentDecomposerDoubles
         IRecordChangePublisher? changes = null,
         FoodLogCarbHolds? foodLogHolds = null,
         ISitePlacementRepository? sitePlacements = null,
-        SkippedTreatmentMemo? skipped = null)
+        SkippedTreatmentMemo? skipped = null,
+        IPumpSnapshotRepository? pumpSnapshots = null)
     {
         time ??= TimeProvider.System;
         profileActivations ??= ProfileActivationTestDeps.Repository(contexts);
         carbIntake ??= Mock.Of<ICarbIntakeRepository>();
-        audit ??= new TestAuditActor();
+        audit ??= new AuditContext();
         return new TreatmentDecomposer(
             contexts,
             keys ?? new DecomposedTreatmentKeys(contexts, time),
             TestLegacyRepositories.Of(
                 bolus, carbIntake, bgCheck, note, deviceEvent, tempBasal, bolusCalculation, profileActivations, sitePlacements),
-            stateSpans ?? Mock.Of<IStateSpanService>(),
+            stateSpans ??= Mock.Of<IStateSpanService>(),
+            new RemovedPumpEvents(
+                stateSpans, deviceEvent ?? Mock.Of<IDeviceEventRepository>(), pumpSnapshots ?? Mock.Of<IPumpSnapshotRepository>(),
+                Mock.Of<IDeviceStatusService>()),
             profileActivationWriter ?? ProfileActivationTestDeps.Writer(profileActivations),
             foods ?? Mock.Of<ITreatmentFoodService>(),
-            foodLogHolds ?? new FoodLogCarbHolds(
-                carbIntake, new TreatmentFoodRepository(contexts),
-                new ConnectorFoodEntryRepository(contexts, NullLogger<ConnectorFoodEntryRepository>.Instance, time: TimeProvider.System), audit),
+            foodLogHolds ?? new FoodLogCarbHolds(carbIntake, audit),
             devices ?? new UnresolvedDevices(),
             stamper ?? Mock.Of<IPatientDeviceStamper>(),
             activeProfiles ?? new Mock<IActiveProfileResolver>().AnswersInsulinContexts(_ => null).Object,
@@ -108,7 +112,8 @@ internal static partial class TreatmentDecomposerDoubles
         ILogger<TreatmentDecomposer>? logger = null,
         IDeviceEventRepository? deviceEvents = null,
         IDecomposedTreatmentKeys? keys = null,
-        ICarbIntakeRepository? carbIntakes = null)
+        ICarbIntakeRepository? carbIntakes = null,
+        SkippedTreatmentMemo? skipped = null)
     {
         if (foods is null)
         {
@@ -140,7 +145,8 @@ internal static partial class TreatmentDecomposerDoubles
             audit: audit,
             changes: changes,
             logger: logger,
-            time: time);
+            time: time,
+            skipped: skipped);
     }
 
     /// <summary>Uploads treatments live through <see cref="Stored"/>, each call one upload.</summary>

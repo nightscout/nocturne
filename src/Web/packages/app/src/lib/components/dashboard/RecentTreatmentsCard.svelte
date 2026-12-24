@@ -12,7 +12,13 @@
     CardTitle,
   } from "#lib/components/ui/card/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
-  import { EmptyState, ReadFailed, ReadGapNote } from "#lib/components/shared/index.js";
+  import {
+    EmptyState,
+    NotAvailable,
+    ReadFailed,
+    ReadGapNote,
+    ReadPending,
+  } from "#lib/components/shared/index.js";
   import { time } from "#lib/utils/formatting.js";
   import { entryDetails, entryLabel } from "#lib/utils/entry-summary.svelte.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
@@ -33,6 +39,13 @@
   }: ComponentProps = $props();
 
   const LISTS = ["boluses", "carbIntakes", "bgChecks", "notes", "deviceEvents"] as const;
+  const LIST_CATEGORIES = {
+    boluses: "bolus",
+    carbIntakes: "carbs",
+    bgChecks: "bgCheck",
+    notes: "note",
+    deviceEvents: "deviceEvent",
+  } as const;
 
   const realtimeStore = getRealtimeStore();
 
@@ -45,6 +58,8 @@
       : (displayEntries.at(-1)?.data.mills ?? 0)
   );
   const lacksEntries = $derived(!entries && realtimeStore.lacksRowsSince(listedSince, ...LISTS));
+
+  const refused = $derived(entries ? [] : LISTS.filter((list) => realtimeStore.readRefused(list)));
 
   let selectedEntry = $state<EntryRecord | null>(null);
   let correlatedRecords = $state<EntryRecord[]>([]);
@@ -102,7 +117,7 @@
                     <div class="font-medium">
                       {entryLabel(entry)}
                       {#if entryDetails(entry)}
-                        <span class="text-muted-foreground"> - {entryDetails(entry)}</span>
+                        <span class="text-muted-foreground">- {entryDetails(entry)}</span>
                       {/if}
                     </div>
                     <div class="text-sm text-muted-foreground">
@@ -117,10 +132,20 @@
             </li>
           {/each}
         </ul>
+      {:else if refused.length === LISTS.length}
+        <NotAvailable />
       {:else if !entries && realtimeStore.readFailed(...LISTS)}
         <ReadFailed compact message="Could not load the recent entries." />
+      {:else if !entries && realtimeStore.awaitsFirstRead(...LISTS)}
+        <ReadPending />
       {:else}
         <EmptyState art="clock" size="compact" title="No recent entries" />
+      {/if}
+      {#if refused.length > 0 && refused.length < LISTS.length}
+        <NotAvailable
+          class="pb-0"
+          parts={refused.map((list) => entryCategoryName(LIST_CATEGORIES[list]))}
+        />
       {/if}
     </CardContent>
   </svelte:boundary>

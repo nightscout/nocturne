@@ -15,7 +15,7 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Unmapped by EF — it carries no <c>DbSet</c> and no table, so each derived entity keeps its own
 /// table and simply inherits these columns.
 /// <see cref="ISyncDedupable.SyncIdentifier"/> and
-/// <see cref="IDeviceAttributedEntity.PatientDeviceId"/> stay off this type: only some of the
+/// <see cref="IPatientDeviceLinkedEntity.PatientDeviceId"/> stay off this type: only some of the
 /// derived tables carry those columns.
 /// </remarks>
 public abstract class V4TimeSeriesEntityBase

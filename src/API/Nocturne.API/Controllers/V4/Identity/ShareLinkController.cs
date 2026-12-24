@@ -116,13 +116,22 @@ public class ShareLinkController : ControllerBase
     /// stops working immediately. Refused (403) to a caller who cannot read every category the new link
     /// shares, or who is limited to the last 24 hours while it shares full history.
     /// </summary>
+    /// <param name="replace">
+    /// What the caller means to do. True replaces a link that is on: refused (409, <c>share_link_off</c>) while the
+    /// link is off, so a link that was turned off meanwhile stays off. False turns on a link that is off: refused (409,
+    /// <c>share_link_on</c>) while the link is on, so a link that was turned on meanwhile keeps working. Without it, a
+    /// link that is off is turned on and a link that is on is replaced.
+    /// </param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpPost("rotate")]
     [RequireInteractiveSession]
     [RequireScope(Scope.SharingManage)]
     [RemoteCommand(Invalidates = ["GetShareLink"])]
     [ProducesResponseType(typeof(ShareLinkDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    public async Task<ActionResult<ShareLinkDto>> RotateShareLink(CancellationToken ct)
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<ShareLinkDto>> RotateShareLink(
+        [FromQuery] bool? replace = null, CancellationToken ct = default)
     {
         if (await HttpContext.IsCallerInactiveAsync(ct))
             return Challenge();
@@ -131,9 +140,10 @@ public class ShareLinkController : ControllerBase
             return dated;
 
         return await ChangeAsync(
-            link => this.SharingRefusal(link.Enabled ? link.Scopes : link.NewLinkScopes, link.FullHistory),
+            link => IntentRefusal(link, replace)
+                ?? this.SharingRefusal(link.Enabled ? link.Scopes : link.NewLinkScopes, link.FullHistory),
             allows => _shareLinkService.RotateAsync(_tenantAccessor.TenantId, allows, HttpContext.MemberCaller(), ct),
-            () => RotateShareLink(ct), ct);
+            () => RotateShareLink(replace, ct), ct);
     }
 
     /// <summary>Disable public sharing and invalidate the current link.</summary>
@@ -158,7 +168,8 @@ public class ShareLinkController : ControllerBase
 
     /// <summary>
     /// Choose whether the public view shows full history or only the last 24 hours. Full history is refused (403) to
-    /// a caller limited to the last 24 hours, and to one who cannot read every category the link shares.
+    /// a caller limited to the last 24 hours, and to one who cannot read every category the link shares. Refused
+    /// (409, <c>share_link_off</c>) while the link is off, since a new link starts with the last 24 hours.
     /// </summary>
     [HttpPut("full-history")]
     [RequireInteractiveSession]
@@ -166,6 +177,7 @@ public class ShareLinkController : ControllerBase
     [RemoteCommand(Invalidates = ["GetShareLink"])]
     [ProducesResponseType(typeof(ShareLinkDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ShareLinkDto>> SetShareLinkFullHistory(
         [FromBody] SetShareFullHistoryRequest request, CancellationToken ct)
     {
@@ -176,7 +188,8 @@ public class ShareLinkController : ControllerBase
             return dated;
 
         return await ChangeAsync(
-            link => request.FullHistory ? this.SharingRefusal(SharedNow(link), fullHistory: true) : null,
+            link => LinkOffRefusal(link, ShareLinkProblemCodes.ChangeWhileOffDetail)
+                ?? (request.FullHistory ? this.SharingRefusal(link.Scopes, fullHistory: true) : null),
             allows => _shareLinkService.SetFullHistoryAsync(
                 _tenantAccessor.TenantId, request.FullHistory, allows, HttpContext.MemberCaller(), ct),
             () => SetShareLinkFullHistory(request, ct), ct);
@@ -186,7 +199,8 @@ public class ShareLinkController : ControllerBase
     /// Set which data categories anonymous viewers can see. Scopes must be read-permission atoms
     /// drawn from <c>Scope.PublicShareScopes</c>; an empty list keeps the link live but
     /// shares nothing. A caller limited to the last 24 hours cannot add one to a link that shares full
-    /// history (403), but may take one away.
+    /// history (403), but may take one away. Refused (409, <c>share_link_off</c>) while the link is off, since a new
+    /// link starts with its own categories.
     /// </summary>
     [HttpPut("scopes")]
     [RequireInteractiveSession]
@@ -195,6 +209,7 @@ public class ShareLinkController : ControllerBase
     [ProducesResponseType(typeof(ShareLinkDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ShareLinkDto>> SetShareLinkScopes(
         [FromBody] SetShareScopesRequest request, CancellationToken ct)
     {
@@ -207,7 +222,7 @@ public class ShareLinkController : ControllerBase
         try
         {
             return await ChangeAsync(
-                link => this.SharingRefusal(
+                link => LinkOffRefusal(link, ShareLinkProblemCodes.ChangeWhileOffDetail) ?? this.SharingRefusal(
                     request.Scopes, link.FullHistory && request.Scopes.Except(link.Scopes).Any()),
                 allows => _shareLinkService.SetScopesAsync(
                     _tenantAccessor.TenantId, request.Scopes, allows, HttpContext.MemberCaller(), ct),
@@ -221,10 +236,10 @@ public class ShareLinkController : ControllerBase
 
     /// <summary>
     /// Answers with the link <paramref name="change"/> wrote, or with what <paramref name="refusal"/> says of the link:
-    /// as it is now, before any lock is taken, and as the change read it under its locks. A caller who held less by
+    /// as it is now, before any lock is taken, and as the change read it under its locks. <paramref name="refusal"/> is null
+    /// for a change that shares nothing more. A caller who held less by
     /// then is judged by <paramref name="again"/>, the action itself (<see cref="CallerUnderLocks"/>).
     /// </summary>
-    /// <param name="refusal">Null for a change that shares nothing more.</param>
     private async Task<ActionResult<ShareLinkDto>> ChangeAsync(
         Func<ShareLinkDto, ObjectResult?>? refusal,
         Func<Func<ShareLinkDto, bool>?, Task<ShareLinkDto?>> change,
@@ -247,8 +262,40 @@ public class ShareLinkController : ControllerBase
         }
     }
 
+    /// <summary>The 409 for a change that needs a link that is on, or null while it is on.</summary>
+    private ObjectResult? LinkOffRefusal(ShareLinkDto link, string detail) =>
+        link.Enabled
+            ? null
+            : this.ProblemWithCode(ShareLinkProblemCodes.LinkOff, detail, StatusCodes.Status409Conflict);
+
+    /// <summary>The 409 for a caller of rotate who takes the link for on while it is off, or for off while it is on.</summary>
+    private ObjectResult? IntentRefusal(ShareLinkDto link, bool? replace) => replace switch
+    {
+        true => LinkOffRefusal(link, "Public access is off, so there is no link to replace."),
+        // A link read with its URL is the one this request made (IShareLinkService.RotateAsync).
+        false when link is { Enabled: true, Url: null } => this.ProblemWithCode(
+            ShareLinkProblemCodes.LinkOn, "Public access is already on, so the link was not replaced.",
+            StatusCodes.Status409Conflict),
+        _ => null,
+    };
+
     /// <summary>What the link shows anyone who has it: nothing while it is off.</summary>
     private static IReadOnlyList<string> SharedNow(ShareLinkDto link) => link.Enabled ? link.Scopes : [];
+}
+
+/// <summary>
+/// The problem codes of the share routes, and of the member routes for the Public member, which the web app words itself.
+/// </summary>
+public static class ShareLinkProblemCodes
+{
+    /// <summary>The change is to the link or to what it shares, and the link is off.</summary>
+    public const string LinkOff = "share_link_off";
+
+    /// <summary>The caller turns the link on, and it is on.</summary>
+    public const string LinkOn = "share_link_on";
+
+    /// <summary>The detail of <see cref="LinkOff"/> for a change to what the link shares.</summary>
+    public const string ChangeWhileOffDetail = "Public access is off. Turn it on before you change what the link shares.";
 }
 
 public record SetShareFullHistoryRequest(bool FullHistory);

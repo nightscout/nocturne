@@ -47,7 +47,11 @@ vi.mock(
 
 const store = $state({
   currentBG: 123,
-  currentEntry: { mills: 0, sgv: 123 },
+  currentEntry: { mills: 0, sgv: 123 } as {
+    mills: number;
+    sgv: number;
+    outsideSensorRange?: string;
+  },
   lastUpdated: 0,
   now: 0,
   connectionStatus: "connected",
@@ -55,8 +59,12 @@ const store = $state({
   direction: "Flat",
   currentReadingLoaded: true,
   glucoseFailed: false,
+  glucoseRefused: false,
   readFailed(...lists: string[]) {
     return this.glucoseFailed && lists.includes("glucose");
+  },
+  readRefused(list: string) {
+    return this.glucoseRefused && list === "glucose";
   },
 });
 mocked.store = store;
@@ -93,11 +101,47 @@ describe("CurrentGlucoseWidget", () => {
     setGlucoseUnits("mg/dl");
   });
 
+  it.each([
+    ["Below", 39, "LOW"],
+    ["Above", 401, "HIGH"],
+  ])(
+    "shows %s the sensor's range as the word, with no number and no unit",
+    async (side, sgv, word) => {
+      store.currentBG = sgv;
+      store.currentEntry = { mills: now - 2 * 60_000, sgv, outsideSensorRange: side };
+      await render(CurrentGlucoseWidget);
+
+      await expect.element(tile()).toMatchTextContent(word);
+      await expect.element(tile()).not.toMatchTextContent(String(sgv));
+      await expect.element(tile()).not.toMatchTextContent("mg/dL");
+      expect(page.getByText("stable", { exact: true }).elements()).toHaveLength(0);
+    }
+  );
+
+  it("keeps a trend that is not flat beside HIGH", async () => {
+    store.currentBG = 401;
+    store.direction = "SingleUp";
+    store.currentEntry = { mills: now - 2 * 60_000, sgv: 401, outsideSensorRange: "Above" };
+    await render(CurrentGlucoseWidget);
+
+    await expect.element(page.getByText("rising", { exact: true })).toBeInTheDocument();
+    store.direction = "Flat";
+  });
+
+  it("shows the number of a reading that says nothing of the sensor's range", async () => {
+    store.currentBG = 401;
+    store.currentEntry = { mills: now - 2 * 60_000, sgv: 401 };
+    await render(CurrentGlucoseWidget);
+
+    await expect.element(tile()).toMatchTextContent("401");
+    await expect.element(tile()).toMatchTextContent("mg/dL");
+  });
+
   it("lays the still wash over the range fill at once under the Still preference", async () => {
     resetWatercolour();
     illustrations.current = "still";
     summary.current = { ...store.currentEntry, status: GlucoseStatus.High };
-    render(CurrentGlucoseWidget);
+    await render(CurrentGlucoseWidget);
 
     await expect.element(page.getByTestId("artwork-wash")).toBeInTheDocument();
   });
@@ -105,7 +149,7 @@ describe("CurrentGlucoseWidget", () => {
   it("keeps the flat range fill with illustrations off", async () => {
     illustrations.current = "off";
     summary.current = { ...store.currentEntry, status: GlucoseStatus.High };
-    render(CurrentGlucoseWidget);
+    await render(CurrentGlucoseWidget);
 
     const indicator = () => tile().element().querySelector('[data-slot="glucose-value-indicator"]');
     await vi.waitFor(() => expect(indicator()?.innerHTML).toContain("bg-glucose-high"));
@@ -117,7 +161,7 @@ describe("CurrentGlucoseWidget", () => {
   it("lays the wash's still over the reading on screen at once, and blooms the next reading once the engine window is over", async () => {
     resetWatercolour();
     summary.current = { ...store.currentEntry, status: GlucoseStatus.High };
-    render(CurrentGlucoseWidget);
+    await render(CurrentGlucoseWidget);
 
     await expect.element(page.getByTestId("artwork-wash")).toBeInTheDocument();
     expect(page.getByTestId("glucose-tile-bloom").elements()).toHaveLength(0);
@@ -135,9 +179,9 @@ describe("CurrentGlucoseWidget", () => {
 
   it("shows the reading with its unit, trend, change and age, and no range text", async () => {
     summary.current = { ...store.currentEntry, status: GlucoseStatus.Low, delta: 4 };
-    render(CurrentGlucoseWidget);
+    await render(CurrentGlucoseWidget);
 
-    await expect.element(tile()).toHaveTextContent(/^123\s*stable\s*mg\/dL$/);
+    await expect.element(tile()).toMatchTextContent(/^123\s*stable\s*mg\/dL$/);
     await expect.element(page.getByText("+4", { exact: true })).toBeVisible();
     await expect.element(page.getByText(/2\s?m(in\.?)? ago/)).toBeVisible();
   });
@@ -145,27 +189,27 @@ describe("CurrentGlucoseWidget", () => {
   it("shows no reading, with no trend or change, when the newest reading has no value", async () => {
     store.currentBG = 0;
     summary.current = { ...store.currentEntry, status: GlucoseStatus.Unknown, delta: 4 };
-    render(CurrentGlucoseWidget);
+    await render(CurrentGlucoseWidget);
 
-    await expect.element(tile()).toHaveTextContent(/^No glucose reading\s*—$/);
+    await expect.element(tile()).toMatchTextContent(/^No glucose reading\s*—$/);
     await expect.element(page.getByText("+4", { exact: true })).not.toBeInTheDocument();
   });
 
   it("says the readings did not load, not that there is no reading, when their read failed", async () => {
     store.currentBG = 0;
     store.glucoseFailed = true;
-    render(CurrentGlucoseWidget);
+    await render(CurrentGlucoseWidget);
 
     await expect
       .element(tile())
-      .toHaveTextContent(/^Could not load the glucose readings\.\s*\u2014$/);
+      .toMatchTextContent(/^Could not load the glucose readings\.\s*\u2014$/);
     expect(page.getByText("No glucose reading").elements()).toHaveLength(0);
   });
 
   it("shows no change while the server has none for the reading", async () => {
-    const { container } = render(CurrentGlucoseWidget);
+    const { container } = await render(CurrentGlucoseWidget);
 
-    await expect.element(tile()).toHaveTextContent(/^123\s*stable\s*mg\/dL$/);
+    await expect.element(tile()).toMatchTextContent(/^123\s*stable\s*mg\/dL$/);
     expect(container.textContent).not.toMatch(/[+-]\d|mg\/dL.*mg\/dL/s);
   });
 
@@ -174,19 +218,19 @@ describe("CurrentGlucoseWidget", () => {
     [12 * 60_000 + 1, 1],
   ])("marks a reading %d ms old as stale %d times", async (age, marks) => {
     store.lastUpdated = now - age;
-    render(CurrentGlucoseWidget);
+    await render(CurrentGlucoseWidget);
 
-    await expect.element(tile()).toHaveTextContent(/123/);
+    await expect.element(tile()).toMatchTextContent(/123/);
     expect(page.getByText("Stale reading").elements()).toHaveLength(marks);
   });
 
   it("drops the trend and change of a stale reading but keeps its age", async () => {
     summary.current = { ...store.currentEntry, status: GlucoseStatus.High, delta: 4 };
     store.lastUpdated = now - 30 * 60_000;
-    render(CurrentGlucoseWidget);
+    await render(CurrentGlucoseWidget);
 
     await expect.element(page.getByText(/30\s?m(in\.?)? ago/)).toBeVisible();
-    await expect.element(tile()).toHaveTextContent(/^123\s*mg\/dL$/);
+    await expect.element(tile()).toMatchTextContent(/^123\s*mg\/dL$/);
     await expect.element(page.getByText("+4", { exact: true })).not.toBeInTheDocument();
   });
 
@@ -198,7 +242,7 @@ describe("CurrentGlucoseWidget", () => {
       devices: { uploader: {} },
       min: { isCharging: false },
     };
-    render(CurrentGlucoseWidget);
+    await render(CurrentGlucoseWidget);
 
     await expect.element(page.getByText("62%")).toBeVisible();
     await expect.element(page.getByText("Uploader battery", { exact: true })).toBeInTheDocument();
@@ -207,7 +251,7 @@ describe("CurrentGlucoseWidget", () => {
   it("keeps the grey wash while a new reading in the same range waits for its status", async () => {
     const first = store.currentEntry.mills;
     summary.current = { mills: first, sgv: 123, status: GlucoseStatus.High };
-    render(CurrentGlucoseWidget);
+    await render(CurrentGlucoseWidget);
     await expect.element(page.getByTestId("artwork-wash")).toBeInTheDocument();
     const firstWash = page.getByTestId("artwork-wash").element();
 
@@ -217,12 +261,12 @@ describe("CurrentGlucoseWidget", () => {
     store.lastUpdated = second;
     store.now = second + 60_000;
 
-    await expect.element(tile()).toHaveTextContent(/^123/);
+    await expect.element(tile()).toMatchTextContent(/^123/);
     expect(page.getByTestId("artwork-wash").element()).toBe(firstWash);
 
     summary.current = { mills: second, sgv: 130, status: GlucoseStatus.High };
 
-    await expect.element(tile()).toHaveTextContent(/^130/);
+    await expect.element(tile()).toMatchTextContent(/^130/);
     await expect.element(page.getByTestId("artwork-wash")).toBeInTheDocument();
     await expect.element(page.getByTestId("glucose-tile-bloom")).not.toBeInTheDocument();
   });
@@ -231,9 +275,9 @@ describe("CurrentGlucoseWidget", () => {
     await page.viewport(1280, 900);
     const first = store.currentEntry.mills;
     summary.current = { mills: first, sgv: 123, status: GlucoseStatus.InRange };
-    render(CurrentGlucoseWidget);
+    await render(CurrentGlucoseWidget);
     const region = page.getByRole("status");
-    await expect.element(region).toHaveTextContent("123 mg/dL, trend stable, In range");
+    await expect.element(region).toMatchTextContent("123 mg/dL, trend stable, In range");
 
     const spoken: string[] = [];
     const observer = new MutationObserver(() => spoken.push(region.element().textContent ?? ""));
@@ -252,12 +296,12 @@ describe("CurrentGlucoseWidget", () => {
     } finally {
       vi.useRealTimers();
     }
-    await expect.element(tile()).toHaveTextContent(/^190/);
-    await expect.element(region).toHaveTextContent("");
+    await expect.element(tile()).toMatchTextContent(/^190/);
+    await expect.element(region).toMatchTextContent("");
 
     summary.current = { ...store.currentEntry, status: GlucoseStatus.High };
 
-    await expect.element(region).toHaveTextContent("190 mg/dL, trend stable, High");
+    await expect.element(region).toMatchTextContent("190 mg/dL, trend stable, High");
     observer.disconnect();
     expect(spoken.filter((text) => text.includes("190"))).toEqual([
       "190 mg/dL, trend stable, High",
@@ -266,24 +310,24 @@ describe("CurrentGlucoseWidget", () => {
 
   it("speaks the first reading once, when its range arrives, not before", async () => {
     await page.viewport(1280, 900);
-    render(CurrentGlucoseWidget);
-    await expect.element(tile()).toHaveTextContent(/^123/);
+    await render(CurrentGlucoseWidget);
+    await expect.element(tile()).toMatchTextContent(/^123/);
     const region = page.getByRole("status");
-    await expect.element(region).toHaveTextContent("");
+    await expect.element(region).toMatchTextContent("");
 
     const spoken: string[] = [];
     const observer = new MutationObserver(() => spoken.push(region.element().textContent ?? ""));
     observer.observe(region.element(), { childList: true, characterData: true, subtree: true });
     summary.current = { ...store.currentEntry, status: GlucoseStatus.InRange };
 
-    await expect.element(region).toHaveTextContent("123 mg/dL, trend stable, In range");
+    await expect.element(region).toMatchTextContent("123 mg/dL, trend stable, In range");
     observer.disconnect();
     expect(spoken).toEqual(["123 mg/dL, trend stable, In range"]);
   });
 
   it("drops the row under the tile when a stale reading has no battery to show", async () => {
     store.lastUpdated = now - 30 * 60_000;
-    render(CurrentGlucoseWidget);
+    await render(CurrentGlucoseWidget);
     await expect.element(page.getByText(/30\s?m(in\.?)? ago/)).toBeVisible();
 
     await expect.element(tile()).toBeVisible();
@@ -294,7 +338,7 @@ describe("CurrentGlucoseWidget", () => {
 
   it("says a stale reading is stale to a screen reader", async () => {
     store.lastUpdated = now - 30 * 60_000;
-    render(CurrentGlucoseWidget);
+    await render(CurrentGlucoseWidget);
 
     await expect.element(page.getByText("Stale reading")).toBeInTheDocument();
   });
@@ -303,7 +347,7 @@ describe("CurrentGlucoseWidget", () => {
     setGlucoseUnits(units);
     store.currentBG = units === "mmol" ? 222 : 123;
     for (const width of [155, 200, 240, 320, 440]) {
-      const { container, unmount } = render(CurrentGlucoseWidget);
+      const { container, unmount } = await render(CurrentGlucoseWidget);
       container.style.width = `${width}px`;
       await expect.element(tile()).toBeVisible();
 

@@ -107,6 +107,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         CancellationToken ct)
     {
         var joined = new List<Guid>();
+        var untold = new HashSet<Guid>();
         var recordTypeStr = RecordTypeKeys.Key(recordType);
         var wideEligible = WideMatchableTypes.Contains(recordType);
         var deviceEvents = recordType == RecordType.DeviceEvent;
@@ -182,11 +183,10 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
 
         // 4. One query: which input records are already linked?
         var inputIds = records.Select(r => r.RecordId).ToList();
-        var alreadyLinked = (await db.LinkedRecords
+        var alreadyLinked = await db.LinkedRecords
             .Where(lr => lr.RecordType == recordTypeStr && inputIds.Contains(lr.RecordId))
-            .Select(lr => lr.RecordId)
-            .ToListAsync(ct))
-            .ToHashSet();
+            .Select(lr => new { lr.RecordId, lr.IsPrimary })
+            .ToDictionaryAsync(lr => lr.RecordId, lr => lr.IsPrimary, ct);
 
         // 5. Pre-compute structures so the per-record loop is O(log M + window) instead of O(N*(M+N)):
         //    - sortedMatches: timestamp-sorted, sliced via binary search
@@ -241,7 +241,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
 
         foreach (var record in records)
         {
-            if (alreadyLinked.Contains(record.RecordId))
+            if (alreadyLinked.ContainsKey(record.RecordId))
                 continue;
 
             var windowStart = record.Mills - MatchingWindowMillis;
@@ -394,9 +394,22 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             }
 
             if (isNewCanonical || !HoldsServedRecord(canonicalId.Value))
+            {
                 started.Add(canonicalId.Value);
+                UntoldGroups.Started(canonicalId.Value);
+            }
             else if (!started.Contains(canonicalId.Value))
-                joined.Add(record.RecordId);
+            {
+                if (UntoldGroups.Claim(canonicalId.Value))
+                {
+                    started.Add(canonicalId.Value);
+                    untold.Add(canonicalId.Value);
+                }
+                else
+                {
+                    joined.Add(record.RecordId);
+                }
+            }
 
             // IsPrimary iff this is the first link this batch creates for a not-already-existing canonical.
             var isPrimary = !existingCanonicals.Contains(canonicalId.Value)
@@ -466,14 +479,27 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
             ? await DuplicateGroupPrimaries.RepickWithStreamsAsync(db, recordType, repickCanonicals.ToArray(), ct)
             : Repicked.None;
 
+        var tells = untold.Count == 0
+            ? []
+            : await db.LinkedRecords.AsNoTracking()
+                .Where(lr => lr.RecordType == recordTypeStr && lr.IsPrimary && untold.Contains(lr.CanonicalId))
+                .Select(lr => lr.RecordId)
+                .ToListAsync(ct);
+
         return new DeduplicationBatchResult(
             Processed: records.Count,
             GroupsCreated: groupsCreated,
             RecordsLinked: newLinks.Count - restoredLinks,
             DuplicateGroups: duplicateGroups)
         {
-            Hidden = [.. newLinks.Where(l => !l.IsPrimary).Select(l => l.RecordId).Union(repicked.Demoted).Except(repicked.Live)],
-            Promoted = [.. repicked.Live.Except(inputIds)],
+            // A copy a MissedLinks pass linked before its own write did is hidden for that write's clients too.
+            Hidden =
+            [
+                .. newLinks.Where(l => !l.IsPrimary).Select(l => l.RecordId)
+                    .Union(alreadyLinked.Where(l => !l.Value).Select(l => l.Key))
+                    .Union(repicked.Demoted).Except(repicked.Live),
+            ],
+            Promoted = [.. repicked.Live.Union(tells).Except(inputIds)],
             Joined = joined,
         };
     }

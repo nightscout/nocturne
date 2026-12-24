@@ -12,15 +12,18 @@ using static Nocturne.Infrastructure.Data.Services.Deduplication.LinkedRecordTyp
 namespace Nocturne.Infrastructure.Data.Services.Deduplication;
 
 /// <summary>
-/// Keeps the current tenant's duplicate groups right after insert-time linking: merges the groups it
-/// left apart, moves misplaced state span primaries, prunes groups that never gained a second record,
+/// Keeps the current tenant's duplicate groups right after insert-time linking: links the records it
+/// missed (<see cref="MissedLinks"/>), merges the groups it left apart, moves misplaced state span primaries, prunes groups that never gained a second record,
 /// and audits the stored duplicate flags against the links. A reconcile batch and an audit announce the
-/// types whose shown copy they changed once their changes commit (<see cref="RepickAnnouncement"/>).
+/// types whose shown copy they changed once their changes commit (<see cref="RepickAnnouncement"/>), and a merge
+/// or a re-pick of device events tells the trackers (<see cref="TrackerRepicks"/>).
 /// </summary>
 public sealed class DuplicateReconciler(
     INocturneDbContextFactory contexts,
+    IDuplicateLinker linker,
     ILogger<DuplicateReconciler> logger,
-    IRecordChangePublisher? changes = null)
+    IRecordChangePublisher? changes = null,
+    IDeviceEventReactor? reactor = null)
     : IDuplicateReconciler
 {
     /// <summary>
@@ -196,8 +199,16 @@ public sealed class DuplicateReconciler(
     /// <remarks><see cref="RelayPrimaryRepick"/> says how.</remarks>
     public async Task<RelayPrimaryRepickSlice> RepickRelayPrimariesAsync(JobCursor? from, CancellationToken cancellationToken = default)
     {
-        await using var db = await contexts.CreateAsync(cancellationToken);
-        return await RelayPrimaryRepick.RunAsync(db, from, RepickSliceLength, cancellationToken);
+        var outranked = new List<Guid>();
+        try
+        {
+            await using var db = await contexts.CreateAsync(cancellationToken);
+            return await RelayPrimaryRepick.RunAsync(db, from, RepickSliceLength, outranked, cancellationToken);
+        }
+        finally
+        {
+            await TrackerRepicks.TellAsync(contexts, reactor, outranked, logger, CancellationToken.None);
+        }
     }
 
     /// <inheritdoc />
@@ -267,8 +278,12 @@ public sealed class DuplicateReconciler(
         IReadOnlySet<Guid> candidateCanonicalIds,
         CancellationToken ct)
     {
-        await using var db = await contexts.CreateAsync(ct);
-        return await MergeDuplicateGroupsAsync(db, recordType, candidateCanonicalIds, ct);
+        List<Guid> outranked = [];
+        int merged;
+        await using (var db = await contexts.CreateAsync(ct))
+            merged = await MergeDuplicateGroupsAsync(db, recordType, candidateCanonicalIds, outranked, ct);
+        await TrackerRepicks.TellAsync(contexts, reactor, outranked, logger, ct);
+        return merged;
     }
 
     /// <summary>
@@ -288,12 +303,17 @@ public sealed class DuplicateReconciler(
     /// </remarks>
     internal async Task<int> MergeAllAsync(RecordType recordType, CancellationToken ct)
     {
-        await using var db = await contexts.CreateAsync(ct);
-        return await db.ExecuteInTransactionAsync(async token =>
-        {
-            await LockTenantMergesAsync(db, token);
-            return await MergeDuplicateGroupsAsync(db, recordType, null, token);
-        }, ct: ct);
+        List<Guid> outranked = [];
+        int merged;
+        await using (var db = await contexts.CreateAsync(ct))
+            merged = await db.ExecuteInTransactionAsync(async token =>
+            {
+                outranked.Clear();
+                await LockTenantMergesAsync(db, token);
+                return await MergeDuplicateGroupsAsync(db, recordType, null, outranked, token);
+            }, ct: ct);
+        await TrackerRepicks.TellAsync(contexts, reactor, outranked, logger, ct);
+        return merged;
     }
 
     /// <inheritdoc cref="MergeDuplicateGroupsAsync(RecordType, IReadOnlySet{Guid}, CancellationToken)"/>
@@ -301,6 +321,7 @@ public sealed class DuplicateReconciler(
         NocturneDbContext db,
         RecordType recordType,
         IReadOnlySet<Guid>? candidateCanonicalIds,
+        List<Guid> outranked,
         CancellationToken ct)
     {
         var recordTypeStr = RecordTypeKeys.Key(recordType);
@@ -318,7 +339,7 @@ public sealed class DuplicateReconciler(
 
             var all = WithUnlinked(allPrimaries, await UnlinkedAsync(db, recordType, null, null, ct));
             await db.PlanForEachArrayAsync(all.Primaries.Count, ct);
-            return await MergePrimariesAsync(db, recordType, all.Primaries, all.Unlinked, null, null, null, ct);
+            return await MergePrimariesAsync(db, recordType, all.Primaries, all.Unlinked, null, null, null, outranked, ct);
         }
 
         // Candidate-bounded reconcile: never load all primaries. Load only the candidate
@@ -371,7 +392,7 @@ public sealed class DuplicateReconciler(
                     ? loaded.Primaries
                     : loaded.Primaries.Where(p => p.SourceTimestamp >= minTs && p.SourceTimestamp <= maxTs).ToList();
                 var runMerged = await MergePrimariesAsync(
-                    db, recordType, primaries, loaded.Unlinked, candidateCanonicalIds, minTs, maxTs, ct);
+                    db, recordType, primaries, loaded.Unlinked, candidateCanonicalIds, minTs, maxTs, outranked, ct);
 
                 // A merge re-points links, possibly promoting one inside a later run's range.
                 if (runMerged > 0)
@@ -476,6 +497,7 @@ public sealed class DuplicateReconciler(
     /// subtraction.
     /// </param>
     /// <param name="neighbourMaxTs">The end of that span; null exactly when <paramref name="neighbourMinTs"/> is.</param>
+    /// <param name="outranked">Takes the device events that no longer lead their group.</param>
     /// <param name="ct">A token to cancel the operation.</param>
     private async Task<int> MergePrimariesAsync(
         NocturneDbContext db,
@@ -485,6 +507,7 @@ public sealed class DuplicateReconciler(
         IReadOnlySet<Guid>? candidateCanonicalIds,
         long? neighbourMinTs,
         long? neighbourMaxTs,
+        List<Guid> outranked,
         CancellationToken ct)
     {
         var recordTypeStr = RecordTypeKeys.Key(recordType);
@@ -870,6 +893,8 @@ public sealed class DuplicateReconciler(
                 await db.SaveChangesAsync(token);
                 db.ChangeTracker.Clear();
                 await DuplicateGroupPrimaries.SetPrimariesAsync(db, recordType, changes, token);
+                if (recordType == RecordType.DeviceEvent)
+                    outranked.AddRange(changes.Where(c => !c.IsPrimary).Select(c => c.RecordId));
             }
 
             return merged;
@@ -937,6 +962,7 @@ public sealed class DuplicateReconciler(
                 break;
 
             await RepickAnnouncement.PublishAsync(changes, step.Repicked);
+            await TrackerRepicks.TellAsync(contexts, reactor, step.OutrankedEvents, logger, cancellationToken);
             merged += step.Merged;
             if (step.Drained)
                 return new ReconcileResult(merged, true);
@@ -989,7 +1015,7 @@ public sealed class DuplicateReconciler(
             db.TenantId, string.Join(",", batch.Select(l => l.RecordType).Distinct()),
             cursor.CreatedAt, cursor.Id, last.SysCreatedAt, last.Id, attempts);
         await SetCursorAsync(db, new ReconcileCursor(last.SysCreatedAt, last.Id), ct);
-        return new ReconciledBatch(0, batch.Count < batchSize, []);
+        return new ReconciledBatch(0, batch.Count < batchSize, [], []);
     }
 
     /// <summary>
@@ -1008,10 +1034,11 @@ public sealed class DuplicateReconciler(
         var cursor = await GetCursorAsync(db, ct);
         var batch = await LinksAfter(db, cursor, horizon).Take(batchSize).ToListAsync(ct);
         if (batch.Count == 0)
-            return new ReconciledBatch(0, true, []);
+            return new ReconciledBatch(0, true, [], []);
 
         var merged = 0;
         var repicked = new List<RecordType>();
+        var outranked = new List<Guid>();
         foreach (var group in batch.GroupBy(l => l.RecordType))
         {
             if (ParseRecordType(group.Key, logger) is not { } type)
@@ -1023,7 +1050,7 @@ public sealed class DuplicateReconciler(
             try
             {
                 // GroupsMerged is the reduction in group count (k canonicals -> 1 == k-1), matching MergeDuplicateGroupsAsync.
-                var typeMerged = await MergeDuplicateGroupsAsync(db, type, candidateCanonicalIds, ct);
+                var typeMerged = await MergeDuplicateGroupsAsync(db, type, candidateCanonicalIds, outranked, ct);
                 merged += typeMerged;
                 if (typeMerged > 0)
                     repicked.Add(type);
@@ -1040,14 +1067,25 @@ public sealed class DuplicateReconciler(
         var last = batch[^1];
         await SetCursorAsync(db, new ReconcileCursor(last.SysCreatedAt, last.Id), ct);
 
-        return new ReconciledBatch(merged, batch.Count < batchSize, repicked);
+        return new ReconciledBatch(merged, batch.Count < batchSize, repicked, outranked);
+    }
+
+    /// <inheritdoc />
+    /// <remarks><see cref="MissedLinks"/> says how.</remarks>
+    public Task<MissedLinksResult> LinkMissedAsync(
+        DateTimeOffset? checkedThrough, int batchSize, int maxBatches, CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.UtcNow;
+        return new MissedLinks(contexts, linker, logger, changes, reactor)
+            .RunAsync(checkedThrough?.UtcDateTime, now, now - CommitVisibilityLag, batchSize, maxBatches, cancellationToken);
     }
 
     /// <summary>
-    /// One reconcile batch: the groups it merged, whether it drained everything up to the horizon, and
-    /// the record types it merged groups of.
+    /// One reconcile batch: the groups it merged, whether it drained everything up to the horizon, the
+    /// record types it merged groups of, and the device events that no longer lead their group.
     /// </summary>
-    private readonly record struct ReconciledBatch(int Merged, bool Drained, IReadOnlyList<RecordType> Repicked);
+    private readonly record struct ReconciledBatch(
+        int Merged, bool Drained, IReadOnlyList<RecordType> Repicked, IReadOnlyList<Guid> OutrankedEvents);
 
     /// <inheritdoc />
     /// <remarks>

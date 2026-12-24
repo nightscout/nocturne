@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Mappers;
@@ -164,6 +165,51 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
             "two sends of one record would otherwise each write over what the other added");
     }
 
+    public static TheoryData<string> KeyedTables => ["sgv", "mbg", "cal", "span", "heart rate", "steps", "sleep"];
+
+    [Theory]
+    [MemberData(nameof(KeyedTables))]
+    public async Task A_record_upstream_accepted_a_send_of_is_named_by_the_key_it_went_under(string table)
+    {
+        // A heart rate and a step count keep an ObjectId of their own and nothing else.
+        var uuid = table is "heart rate" or "steps" ? "65a1b2c3d4e5f60718293a4b" : "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f";
+        var (named, inUuid, own) = (Row(table, "named"), Row(table, uuid), Row(table, null));
+        var (never, refused, deleted) = (Row(table, "never"), Row(table, "refused"), Row(table, "deleted"));
+        foreach (var row in (IWriteBackFingerprinted[])[named, inUuid, own, deleted])
+            row.WriteBackSentFingerprint = Sent;
+        refused.WriteBackSentFingerprint = WriteBackFingerprint.Sending(null, [Sent], Now, Replaced);
+        ((ISoftDeletable)deleted).DeletedAt = Now.UtcDateTime;
+        await StoreAsync(named, inUuid, own, never, refused, deleted);
+        var keys = (IWriteBackSentKeys)Keys(table);
+
+        (await keys.GetSentKeysAsync(["named", uuid.Contains('-') ? uuid.ToUpperInvariant() : uuid, own.Id.ToString(), "never", "refused", "deleted"]))
+            .Should().BeEquivalentTo(["named", uuid, own.Id.ToString()]);
+        (await keys.GetSentKeysAsync([named.Id.ToString()])).Should().Equal(["named"], "a V4 delete names the row, and upstream its legacy id");
+    }
+
+    [Theory]
+    [InlineData("sgv")]
+    [InlineData("mbg")]
+    [InlineData("cal")]
+    [InlineData("span")]
+    [InlineData("heart rate")]
+    [InlineData("steps")]
+    [InlineData("sleep")]
+    public async Task A_record_the_Nightscout_connector_pulled_has_no_key_to_delete(string table)
+    {
+        var row = Row(table, "pulled");
+        row.WriteBackSentFingerprint = Sent;
+        await StoreAsync(row);
+        await using (var db = Context())
+        {
+            db.Attach(row);
+            db.Entry(row).Property(table == "span" ? "Source" : "DataSource").CurrentValue = DataSources.NightscoutConnector;
+            await db.SaveChangesAsync();
+        }
+
+        (await ((IWriteBackSentKeys)Keys(table)).GetSentKeysAsync(["pulled"])).Should().BeEmpty();
+    }
+
     /// <summary>An uploader may send a uuid in upper case, and the row stores it in lower case.</summary>
     [Theory]
     [InlineData("sgv")]
@@ -305,6 +351,75 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         (await KeptAsync("carbs", own)).Should().Be(Sent);
         foreach (var row in (CarbIntakeEntity[])[named, other, alone])
             (await KeptAsync("carbs", row)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_half_sent_without_its_meal_leaves_nothing_on_the_other_half()
+    {
+        var group = Guid.CreateVersion7();
+        var bolus = Row("bolus", "bolus");
+        ((BolusEntity)bolus).LegacyId = null;
+        ((BolusEntity)bolus).CorrelationId = group;
+        var carbs = new CarbIntakeEntity { Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Carbs = 30, CorrelationId = group };
+        await StoreAsync(bolus, carbs);
+
+        await Keys("bolus").RecordSentAsync([new WriteBackSentRecord(null, bolus.Id, [Sent]) { Rows = [bolus.Id] }]);
+
+        (await KeptAsync("bolus", bolus)).Should().Be(Sent);
+        (await KeptAsync("carbs", carbs)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_send_is_kept_on_each_row_it_carried_whatever_its_legacy_id()
+    {
+        var bolus = Row("bolus", "bolus");
+        var carbs = new CarbIntakeEntity { Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Carbs = 30, LegacyId = "carbs" };
+        await StoreAsync(bolus, carbs);
+
+        await Keys("bolus").RecordSentAsync([new WriteBackSentRecord("bolus", bolus.Id, [Sent]) { Rows = [bolus.Id, carbs.Id] }]);
+
+        (await KeptAsync("bolus", bolus)).Should().Be(Sent);
+        (await KeptAsync("carbs", carbs)).Should().Be(Sent);
+    }
+
+    /// <summary>The source of a half added to a connector's treatment is the connector's too.</summary>
+    [Fact]
+    public async Task A_connectors_own_dose_is_one_no_one_else_wrote_changed_or_sent()
+    {
+        BolusEntity Of(string id, Action<BolusEntity>? change = null)
+        {
+            var bolus = (BolusEntity)Row("bolus", id);
+            bolus.DataSource = "pump-connector";
+            change?.Invoke(bolus);
+            return bolus;
+        }
+
+        var own = Of("own");
+        var refused = Of("refused", b => b.WriteBackSentFingerprint = WriteBackFingerprint.NoSendAccepted + Sent);
+        BolusEntity[] others =
+        [
+            Of("sent", b => b.WriteBackSentFingerprint = Sent),
+            Of("edited", b => b.EditedFields = [nameof(BolusEntity.Insulin)]),
+            Of("app", b => b.DataSource = "app"),
+            Of("pulled", b => b.DataSource = DataSources.NightscoutConnector),
+        ];
+        var carbs = new CarbIntakeEntity { Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Carbs = 30, DataSource = "pump-connector" };
+        BolusCalculationEntity Calculation(string? sent) =>
+            new() { Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, DataSource = "pump-connector", WriteBackSentFingerprint = sent };
+        var (calculation, sentCalculation, grantedCalculation) = (Calculation(null), Calculation(Sent), Calculation(null));
+        var granted = Of("granted");
+        await StoreAsync([own, refused, .. others, carbs, calculation, sentCalculation, grantedCalculation, granted]);
+        await using (var db = await Contexts().CreateAsync())
+        {
+            await db.Boluses.Where(b => b.Id == granted.Id).ExecuteUpdateAsync(u => u.SetProperty(b => b.WriterGrantId, Guid.CreateVersion7()));
+            await db.BolusCalculations.Where(c => c.Id == grantedCalculation.Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.WriterGrantId, Guid.CreateVersion7()));
+        }
+
+        var answered = await new DecomposedTreatmentKeys(Contexts(), _time)
+            .GetConnectorsOwnRowsAsync([own.Id, refused.Id, carbs.Id, calculation.Id, sentCalculation.Id, grantedCalculation.Id, granted.Id, .. others.Select(o => o.Id)]);
+
+        answered.Should().BeEquivalentTo([own.Id, refused.Id, carbs.Id, calculation.Id]);
     }
 
     [Fact]

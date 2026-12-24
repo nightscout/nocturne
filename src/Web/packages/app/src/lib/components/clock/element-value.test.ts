@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import {
   BasalDeliveryOrigin,
+  SensorRangeSide,
   type ClockElement,
   type ClockFaceData,
   type ClockSettings,
@@ -183,6 +184,13 @@ describe("renderClockElementValue", () => {
     ).toBe(text);
   });
 
+  it("marks a forecast that starts from a reading past the sensor's range as an estimate", () => {
+    const data = { ...faceData, forecasts: [{ minutesAhead: 30, mgdl: 390, isEstimate: true }] };
+    expect(render(el({ type: "forecast", minutesAhead: 30 }), mgdl12, glucose, data)).toBe(
+      "≈390 mg/dL"
+    );
+  });
+
   it("renders a forecast in the face's units, at the minutes ahead the element names", () => {
     expect(render(el({ type: "forecast", minutesAhead: 30 }), mgdl12, glucose, faceData)).toBe(
       "150 mg/dL"
@@ -267,6 +275,19 @@ describe("ELEMENT_GROUPS", () => {
       "chart",
     ]) {
       expect(offered).toContain(type);
+    }
+  });
+
+  it("shows LOW or HIGH without a unit for a reading past the sensor's range", () => {
+    const sg = el({ type: "sg", showUnits: true });
+
+    for (const [side, word] of [
+      [SensorRangeSide.Below, "LOW"],
+      [SensorRangeSide.Above, "HIGH"],
+    ] as const) {
+      expect(
+        renderClockElementValue(sg, mgdl12, { ...glucose, outsideSensorRange: side }, now)
+      ).toBe(word);
     }
   });
 });

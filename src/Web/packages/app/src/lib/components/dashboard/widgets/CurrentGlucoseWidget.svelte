@@ -11,14 +11,15 @@
   } from "#lib/stores/current-glucose-status.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
+  import { shownDirection } from "@nocturne/ui/glucose";
   import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
+  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
   import {
     formatGlucoseDelta,
     getUnitLabel,
     relativeAge,
     time,
-    bgText,
     typedPercent,
   } from "#lib/utils/formatting.js";
   import { getCurrentBatteryStatus } from "#lib/api/generated/batteries.generated.remote.js";
@@ -45,7 +46,8 @@
   const isLoading = $derived(glucose.value === null && !realtimeStore.currentReadingLoaded);
   const isStale = $derived(isCurrentReadingStale(realtimeStore));
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
-  const directionInfo = $derived(getDirectionInfo(glucose.direction));
+  const direction = $derived(shownDirection(glucose.direction, glucose.outsideSensorRange));
+  const directionInfo = $derived(direction === null ? null : getDirectionInfo(direction));
   // The mobile header speaks the reading below this width, so the dashboard stays silent there.
   const isMobile = new IsMobile();
   const readingText = $derived(
@@ -56,7 +58,6 @@
     )
   );
   const announcement = $derived(isMobile.current ? "" : readingText.announcement);
-  const DirectionIcon = $derived(directionInfo.icon);
   // Over the flat range fill, so the tile reads the same until it arrives.
   const tileWash = stillArtwork(() => import("../GlucoseTileWash.svelte"));
   trackUnwashedFill(() => ({
@@ -88,7 +89,8 @@
      describes a reading that is no longer current. -->
 {#snippet trend()}
   <span class="flex flex-col items-center gap-1">
-    {#if !isStale}
+    {#if !isStale && directionInfo}
+      {@const DirectionIcon = directionInfo.icon}
       <DirectionIcon
         class="size-5 @[9rem]:size-6 @[12rem]:size-8 @[16rem]:size-10"
         strokeWidth={2.5}
@@ -96,7 +98,9 @@
       />
       <span class="sr-only">{directionInfo.label}</span>
     {/if}
-    <span class="text-xs font-semibold @[9rem]:text-sm">{unitLabel}</span>
+    {#if !glucose.outsideSensorRange}
+      <span class="text-xs font-semibold @[9rem]:text-sm">{unitLabel}</span>
+    {/if}
   </span>
 {/snippet}
 
@@ -173,12 +177,17 @@
       {#if glucose.value === null && !isLoading}
         <GlucoseUnavailable
           class="sr-only"
+          refused={glucose.readRefused}
           failed={glucose.readFailed}
           empty="No glucose reading"
         />
       {/if}
       <GlucoseValueIndicator
-        displayValue={glucose.value === null ? "\u2014" : bgText(glucose.value, units)}
+        displayValue={
+          glucose.value === null
+            ? "\u2014"
+            : shownGlucose(glucose.value, glucose.outsideSensorRange, units)
+        }
         variant={tileVariant}
         {isLoading}
         {isStale}

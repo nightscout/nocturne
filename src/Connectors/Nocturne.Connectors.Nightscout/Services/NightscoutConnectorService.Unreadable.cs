@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Nightscout.Services;
@@ -19,7 +20,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     /// </summary>
     private readonly HashSet<(Type Collection, string Document)> _unreadable = [];
 
-    /// <summary>The treatments this sync crawled that hold a dose it could not read, each once, by <c>_id</c>.</summary>
+    /// <summary>The treatments this sync read that hold a dose it could not read, each once, by <c>_id</c>.</summary>
     private readonly HashSet<string> _unreadDoses = new(StringComparer.Ordinal);
 
     /// <summary>What one request served: the documents read, and those the source holds that could not be.</summary>
@@ -66,7 +67,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     private void CountUnreadable<T>(Served<T> served, string operation)
     {
         if (served.NoneRead)
-            throw FetchFailed(operation, "Nightscout sent a page of records that Nocturne could not read");
+            throw FetchFailed(operation, "Nightscout sent a page of records that Nocturne could not read", ConnectorSyncReason.AnswerUnreadable);
 
         foreach (var document in served.Unreadable)
             _unreadable.Add((typeof(T), UpstreamText.Of(document, "_id") ?? document.GetRawText()));
@@ -75,7 +76,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     }
 
     /// <summary>
-    ///     Counts for <see cref="SyncResult.DosesUnreadable"/> the crawled treatments that were read all but a dose.
+    ///     Counts for <see cref="SyncResult.DosesUnreadable"/> the treatments that were read all but a dose.
     ///     The rest of each is published, and the store keeps what it holds of that dose.
     /// </summary>
     private void CountUnreadDoses(IReadOnlyList<Treatment> treatments, string operation)

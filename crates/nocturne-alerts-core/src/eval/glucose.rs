@@ -62,6 +62,11 @@ fn expiry(ctx: &SensorContext, bound: TimeDelta) -> Option<Elapsed> {
     })
 }
 
+/// Whether the newest reading has a value and is known to be fresh at `now`.
+pub(crate) fn reading_is_fresh(ctx: &SensorContext, bound: TimeDelta, now: DateTime<Utc>) -> bool {
+    ctx.latest_value.is_some() && expiry(ctx, bound).is_none_or(|e| e.truth(now).is_false())
+}
+
 /// `fact` while the reading is known to be fresh at `env.now`, else why it is
 /// not read: absent, stale, or of an age that a timestamp ahead of the clock
 /// leaves unknown.
@@ -94,6 +99,21 @@ pub(super) fn judged_value<T>(fact: Option<T>, env: &mut Env) -> Result<T, Held>
         return Err(Held::unknown(ContextFact::SensorState, reason));
     }
     fresh(fact, env).map_err(|reason| Held::unknown(ContextFact::Glucose, reason))
+}
+
+/// The time of the newest reading, at most `now`, when it is usable: it has a
+/// value, is known to be fresh by `bound`, and its sensor's state leaves a
+/// judged leaf known.
+pub(crate) fn usable_reading_at(
+    ctx: &SensorContext,
+    bound: TimeDelta,
+    now: DateTime<Utc>,
+) -> Option<DateTime<Utc>> {
+    let at = ctx.latest_timestamp?;
+    let usable = ctx.latest_value.is_some()
+        && sensor_gate(ctx, now).is_none()
+        && expiry(ctx, bound).is_none_or(|e| e.truth(now).is_false());
+    usable.then(|| at.min(now))
 }
 
 /// A judged glucose leaf: `test` of the fresh fact, holding since the newest
@@ -280,13 +300,13 @@ pub(super) fn predicted_met(p: &PredictedPayload, env: &mut Env) -> (Held, Optio
     )
 }
 
-/// Whether the host sent every series `p` selects, with at least one point.
+/// Whether the host sent the series `p` selects, or at least one of those it
+/// combines, with at least one point.
 fn series_present(p: &PredictedPayload, ctx: &SensorContext) -> bool {
+    let present = |curve: ForecastCurve| !ctx.prediction_series(curve).is_empty();
     match p.selection() {
-        CurveSelection::One(curve) => !ctx.prediction_series(curve).is_empty(),
-        CurveSelection::Combined(_, curves) => curves
-            .iter()
-            .all(|&curve| !ctx.prediction_series(curve).is_empty()),
+        CurveSelection::One(curve) => present(curve),
+        CurveSelection::Combined(_, curves) => curves.iter().any(|&curve| present(curve)),
     }
 }
 
@@ -312,6 +332,7 @@ fn first_met(p: &PredictedPayload, ctx: &SensorContext, limit: Decimal) -> Optio
             let series: Vec<(ForecastCurve, &[PredictedPoint])> = curves
                 .iter()
                 .map(|&curve| (curve, ctx.prediction_series(curve)))
+                .filter(|(_, points)| !points.is_empty())
                 .collect();
             shared_offsets(&series, within)
                 .into_iter()
@@ -329,7 +350,7 @@ fn absent_series() -> Held {
 }
 
 /// The offsets within the horizon at which every series has a point, in
-/// order: a combined value exists only where each listed curve does.
+/// order: a combined value exists only where each curve that was sent does.
 fn shared_offsets(series: &[(ForecastCurve, &[PredictedPoint])], within: i32) -> BTreeSet<i32> {
     let offsets = |points: &[PredictedPoint]| -> BTreeSet<i32> {
         points

@@ -26,6 +26,7 @@ import { getContext, setContext } from "svelte";
 import { PersistedState } from "runed";
 import { setMode, mode, userPrefersMode } from "mode-watcher";
 import supportedLocales from "@nocturne/locales";
+import { ENERGY_UNITS, type EnergyUnit } from "@nocturne/ui/energy";
 import {
   A1cNamePreference,
   A1cUnitsPreference,
@@ -57,9 +58,6 @@ import { resolveCookieDomain } from "../utils/tenant-host";
 import { isOneOf, isRecord } from "../utils/type-guards";
 import { isWrappedHostDocument } from "../wrapped-host-document";
 import { type ColorTheme, type GlucoseRangePalette } from "./appearance-values";
-
-/** The unit food energy is shown in. */
-type EnergyUnit = `${EnergyUnitPreference}`;
 
 // ==========================================
 // Type Definitions
@@ -435,14 +433,14 @@ export const glucoseUnits = new SyncedPref<GlucoseUnits>(
 );
 
 /**
- * The food energy unit the user chose, or `null` to follow the backend's resolution from their
- * region format (see {@link getEnergyUnit}).
+ * The food energy unit the user chose. Empty (the default) follows the backend's resolution from
+ * their region format (see {@link getEnergyUnit}).
  */
-export const energyUnit = new SyncedPref<EnergyUnit | null>(
+export const energyUnit = new SyncedPref<`${EnergyUnitPreference}`>(
   "nocturne-energy-unit",
-  null,
+  "",
   (p) => p.energyUnit,
-  oneOfPref<EnergyUnit>(Object.values(EnergyUnitPreference))
+  oneOfPref<`${EnergyUnitPreference}`>(Object.values(EnergyUnitPreference))
 );
 
 // @wc-ignore
@@ -656,7 +654,7 @@ export function setGlucoseUnits(units: GlucoseUnits): void {
 // Energy Unit Helpers
 // ==========================================
 
-const energyUnitPref = oneOfPref<EnergyUnit>(Object.values(EnergyUnitPreference));
+const energyUnitPref = oneOfPref<EnergyUnit>(ENERGY_UNITS);
 
 /**
  * The backend's `effectiveEnergyUnit`. It is an answer rather than a preference, so it is never
@@ -850,7 +848,7 @@ export function collectPreferences(): UserDisplayPreferences {
     carbRatioFormat: carbRatioFormat.stored,
     timeFormat: timeFormat.stored,
     regionFormat: regionFormat.stored,
-    energyUnit: energyUnit.stored ?? undefined,
+    energyUnit: energyUnit.stored,
     colorTheme: colorTheme.stored,
     glucoseRangePalette: glucoseRangePalette.stored,
     nightModeSchedule: nightModeSchedule.stored,
@@ -1077,9 +1075,9 @@ function unknownCookieFields(): {
 
 /**
  * Mirror a preference set into this device's cookies: units into the host-only
- * {@link UNITS_COOKIE_NAME}, everything else into `nocturne-prefs` on the base domain. A known field
- * takes the payload's value, absent when the payload has none; a field the cookie holds that the
- * store has no preference for, nested ones included, is carried over.
+ * {@link UNITS_COOKIE_NAME}, everything else into `nocturne-prefs` on the base domain. A known
+ * field takes the payload's value, absent when the payload has none; a field the cookie holds that
+ * the store has no preference for, nested ones included, is carried over.
  */
 function writePrefsCookie(prefs: UserDisplayPreferences): void {
   const { glucoseUnits: units, ...shared } = prefs;

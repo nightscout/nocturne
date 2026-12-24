@@ -6,6 +6,7 @@ using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Services.NotificationActionHandlers;
 using Nocturne.API.Services.Notifications;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Tests.Services.Notifications;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -54,6 +55,7 @@ internal sealed class NotificationActionHarness
             Mock.Of<ISignalRBroadcastService>(),
             Mock.Of<INotificationTemplateRegistry>(),
             Mock.Of<INotificationBell>(),
+            DeviceText.New(),
             new NotificationActionHandlerTable(Handlers),
             NullLogger<InAppNotificationService>.Instance);
         Service
@@ -110,7 +112,7 @@ internal sealed class NotificationActionHarness
     public IEnumerable<(Guid Id, NotificationArchiveReason Reason)> Archives =>
         Repository.Invocations
             .Where(i => i.Method.Name == nameof(IInAppNotificationRepository.ArchiveAsync))
-            .Select(i => ((Guid)i.Arguments[0], (NotificationArchiveReason)i.Arguments[1]));
+            .Select(i => (Assert.IsType<Guid>(i.Arguments[0]), Assert.IsType<NotificationArchiveReason>(i.Arguments[1])));
 
     /// <summary>
     /// Declares <c>declared</c>'s scopes, and records each run with the result a test sets in

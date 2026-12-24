@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { LegacyConsumableKind, PumpModeState, type SystemEventType } from "./enums.js";
+  import { LegacyConsumableKind, type SystemEventType } from "./enums.js";
   import TextureSwatch from "./print/TextureSwatch.svelte";
   import BgCheckSwatch from "./legend/BgCheckSwatch.svelte";
+  import BasalGapSwatch from "./legend/BasalGapSwatch.svelte";
   import SensorErrorSwatch from "./legend/SensorErrorSwatch.svelte";
   import type { Snippet } from "svelte";
   import { cn } from "@nocturne/ui/utils";
@@ -85,7 +86,10 @@
     systemEvents: SystemEvent[];
     pumpModeSpans: PumpModeSpan[];
     scheduledTrackerMarkers: ScheduledTrackerMarker[];
+    /** Undefined when there is no mode data: the legend then names no mode. */
     currentPumpMode: string | undefined;
+    /** How long ago the mode was last known to be true; unset while it is current. */
+    currentPumpModeAge?: string;
     uniquePumpModes: (string | undefined)[];
 
     // Pump mode expansion
@@ -100,7 +104,11 @@
     hasExcludedTime?: boolean;
     /** Hatched basal: inferred from the schedule, or past the pump's last sync. */
     hasUnreportedBasal?: boolean;
+    /** Part of the time in view has no known basal rate, so the basal track hatches it. */
+    hasBasalGap?: boolean;
     hasScheduledBasal?: boolean;
+    /** The basal track draws an extended bolus on top of the scheduled basal. */
+    hasExtendedBolus?: boolean;
     /** Toggles left out, for tracks the host has no data for (e.g. a scope it was not granted). */
     omitted?: readonly LegendToggle[];
   }
@@ -136,6 +144,7 @@
     pumpModeSpans,
     scheduledTrackerMarkers,
     currentPumpMode,
+    currentPumpModeAge,
     uniquePumpModes,
     expandedPumpModes,
     onToggleExpandedPumpModes,
@@ -143,7 +152,9 @@
     hasInvalidReadings = false,
     hasExcludedTime = false,
     hasUnreportedBasal = false,
+    hasBasalGap = false,
     hasScheduledBasal = false,
+    hasExtendedBolus = false,
     glucoseUnits,
     locale,
     labels,
@@ -202,14 +213,16 @@
 
 <!-- Icon snippets -->
 <!-- Scheduled step, then temp step: the pair the basal track draws. -->
-{#snippet basalIcon()}<div class="flex items-end">
+{#snippet basalIcon()}
+  <div class="flex items-end">
     <div class="w-2 h-1.5 bg-insulin-basal"></div>
     <div class="w-2 h-2.5 bg-insulin-temp-basal border border-insulin-bolus"></div>
-  </div>{/snippet}
+  </div>
+{/snippet}
 {#snippet iobIcon()}<div class="w-3 h-2 bg-iob-basal border border-insulin"></div>{/snippet}
-{#snippet cobIcon()}<div
-    class="w-3 h-2 bg-carbs/40 border border-carbs {bgPatternClass('carbs')}"
-  ></div>{/snippet}
+{#snippet cobIcon()}
+  <div class="w-3 h-2 bg-carbs/40 border border-carbs {bgPatternClass('carbs')}"></div>
+{/snippet}
 {#snippet bolusIconSnippet()}<BolusIcon size={16} />{/snippet}
 {#snippet carbsIconSnippet()}<CarbsIcon size={16} />{/snippet}
 {#snippet renewalIndicator(renewal: LegacyConsumableKind, label: string)}
@@ -228,37 +241,37 @@
     <span>{label}</span>
   </div>
 {/snippet}
-{#snippet rangeLimitSwatch()}<TextureSwatch
-    texture="target-range-limit"
-    color="currentColor"
-    shape="line"
-  />{/snippet}
-{#snippet targetSwatch()}<TextureSwatch
-    texture="glucose-target"
-    color="currentColor"
-    shape="line"
-  />{/snippet}
-{#snippet scheduledBasalSwatch()}<TextureSwatch
-    texture="insulin-scheduled-basal"
-    color="currentColor"
-    shape="line"
-  />{/snippet}
+{#snippet rangeLimitSwatch()}
+  <TextureSwatch texture="target-range-limit" color="currentColor" shape="line" />
+{/snippet}
+{#snippet targetSwatch()}
+  <TextureSwatch texture="glucose-target" color="currentColor" shape="line" />
+{/snippet}
+{#snippet scheduledBasalSwatch()}
+  <TextureSwatch texture="insulin-scheduled-basal" color="currentColor" shape="line" />
+{/snippet}
 {#snippet bgCheckSwatch()}<BgCheckSwatch />{/snippet}
 {#snippet sensorErrorSwatch()}<SensorErrorSwatch />{/snippet}
-{#snippet excludedTimeSwatch()}<div
-    class="h-3 w-3 rounded-sm bg-muted-foreground/15"
-  ></div>{/snippet}
+{#snippet excludedTimeSwatch()}
+  <div class="h-3 w-3 rounded-sm bg-muted-foreground/15"></div>
+{/snippet}
 {#snippet hatchSwatch()}<TextureSwatch texture="basal-unreported" color="transparent" />{/snippet}
-{#snippet overrideIcon()}<div
-    class="w-3 h-2 rounded border border-pump-mode-boost bg-pump-mode-boost opacity-30"
-  ></div>{/snippet}
-{#snippet profileIcon()}<div
-    class="w-3 h-2 rounded border border-chart-1 bg-chart-1 opacity-20"
-  ></div>{/snippet}
-{#snippet activityIcon()}<div class="flex items-center gap-0.5">
+{#snippet basalGapSwatch()}<BasalGapSwatch />{/snippet}
+{#snippet extendedBolusSwatch()}
+  <div class="h-2.5 w-3 bg-insulin-extended-bolus"></div>
+{/snippet}
+{#snippet overrideIcon()}
+  <div class="w-3 h-2 rounded border border-pump-mode-boost bg-pump-mode-boost opacity-30"></div>
+{/snippet}
+{#snippet profileIcon()}
+  <div class="w-3 h-2 rounded border border-chart-1 bg-chart-1 opacity-20"></div>
+{/snippet}
+{#snippet activityIcon()}
+  <div class="flex items-center gap-0.5">
     <div class="w-2 h-2 rounded bg-pump-mode-sleep"></div>
     <div class="w-2 h-2 rounded bg-pump-mode-exercise"></div>
-  </div>{/snippet}
+  </div>
+{/snippet}
 
 <!-- Compact below @md: at a phone's width the full-size legend wraps to three
      rows and pushes the widgets below the fold. -->
@@ -318,11 +331,17 @@
   {#if !omitted.includes("basal")}
     {@render legendToggle(showBasal, onToggleBasal, labels.basal, basalIcon)}
   {/if}
+  {#if hasExtendedBolus}
+    {@render legendIndicator(extendedBolusSwatch, labels.extendedBolus)}
+  {/if}
   {#if hasScheduledBasal}
     {@render printKey(scheduledBasalSwatch, labels.scheduledBasal)}
   {/if}
   {#if hasUnreportedBasal}
     {@render printKey(hatchSwatch, labels.notReportedByPump)}
+  {/if}
+  {#if hasBasalGap}
+    {@render legendIndicator(basalGapSwatch, labels.noBasalSchedule)}
   {/if}
   {#if !omitted.includes("iob")}
     {@render legendToggle(showIob, onToggleIob, labels.iob, iobIcon)}
@@ -344,7 +363,7 @@
   {@render renewalIndicator(LegacyConsumableKind.PumpBattery, labels.battery)}
 
   <!-- Pump mode toggle with expandable dropdown -->
-  {#if !omitted.includes("pumpModes")}
+  {#if currentPumpMode && !omitted.includes("pumpModes")}
     <div class={cn("relative flex items-center", !showPumpModes && "print:hidden")}>
       <!-- eslint-disable-next-line no-restricted-syntax -- chart legend series toggle -->
       <button
@@ -356,12 +375,14 @@
         onclick={onTogglePumpModes}
       >
         <PumpModeIcon
-          state={currentPumpMode ?? PumpModeState.Automatic}
+          state={currentPumpMode}
           size={14}
           class={showPumpModes ? "opacity-70" : "opacity-40"}
         />
         <span class={cn(!showPumpModes && "line-through")}>
-          {labels.spanState(currentPumpMode ?? PumpModeState.Automatic)}
+          {currentPumpModeAge
+            ? labels.spanStateAge(labels.spanState(currentPumpMode), currentPumpModeAge)
+            : labels.spanState(currentPumpMode)}
         </span>
       </button>
       {#if uniquePumpModes.length > 1 && showPumpModes}
@@ -396,7 +417,7 @@
   {/if}
 
   {#if showPumpModes && uniquePumpModes.length > 1 && !omitted.includes("pumpModes")}
-    {#each uniquePumpModes.filter((m) => m !== (currentPumpMode ?? PumpModeState.Automatic)) as state (state)}
+    {#each uniquePumpModes.filter((m) => m !== currentPumpMode) as state (state)}
       {@const span = pumpModeSpans.find((s) => s.state === state)}
       {#if span}
         <div class="hidden items-center gap-1 print:flex">
@@ -425,9 +446,9 @@
           <SystemEventIcon
             {eventType}
             size={14}
-            color={showAlarms
-              ? (event.color ?? "var(--muted-foreground)")
-              : "var(--muted-foreground)"}
+            color={
+              showAlarms ? (event.color ?? "var(--muted-foreground)") : "var(--muted-foreground)"
+            }
           />
         {/if}
       {/each}

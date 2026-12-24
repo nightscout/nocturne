@@ -11,7 +11,7 @@
   import { channelLabel } from "./channelText.svelte";
   import { isNotSending } from "./channelState.svelte";
   import { findChannelMeta } from "./channelMeta";
-  import { highestLevel, wholeWithin, type ChannelDef } from "./types";
+  import { currentChannelState, highestLevel, wholeWithin, type ChannelDef } from "./types";
 
   interface Props {
     /** How often the open alert is sent again, and its escalation steps; null sends it once. */
@@ -73,10 +73,11 @@
     channels.map((c) => ((c.fromLevel ?? 0) <= highest ? (c.fromLevel ?? 0) : 0))
   );
   const firstAlertChannels = $derived(effectiveLevels.filter((l) => l === 0).length);
+  const notSending = $derived(channels.map((c) => isNotSending(currentChannelState(c))));
   const firstAlertFallsBack = $derived(
     firstAlertChannels > 0 &&
-      channels.every((c, i) => effectiveLevels[i] > 0 || isNotSending(c)) &&
-      channels.some((c, i) => effectiveLevels[i] > 0 && !isNotSending(c))
+      effectiveLevels.every((level, i) => level > 0 || notSending[i]) &&
+      effectiveLevels.some((level, i) => level > 0 && !notSending[i])
   );
 
   function afterFloor(i: number): number | undefined {
@@ -160,7 +161,7 @@
 
   /** Whether the channel is at level 0 but the API says it does not send, so it gets no first alert. */
   function missesTheFirstAlert(i: number): boolean {
-    return effectiveLevels[i] === 0 && isNotSending(channels[i]);
+    return effectiveLevels[i] === 0 && notSending[i];
   }
 
   function levelDescription(i: number): string | undefined {
@@ -175,9 +176,9 @@
 <div class="space-y-4" data-testid="alert-repeat">
   <div class="flex items-center gap-2">
     <Switch id="alert-repeat-on" checked={renotify !== null} onCheckedChange={setOn} />
-    <Label for="alert-repeat-on" variant="option"
-      >Send the alert again until someone acknowledges it</Label
-    >
+    <Label for="alert-repeat-on" variant="option">
+      Send the alert again until someone acknowledges it
+    </Label>
   </div>
 
   {#if renotify}
@@ -191,12 +192,13 @@
         max={maxInterval}
         step="1"
         aria-invalid={intervalError !== undefined}
-        aria-describedby={intervalError
-          ? "alert-repeat-interval-error"
-          : "alert-repeat-interval-help"}
+        aria-describedby={
+          intervalError ? "alert-repeat-interval-error" : "alert-repeat-interval-help"
+        }
         value={renotify.intervalMinutes ?? ""}
         oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-          setInterval(e.currentTarget.value)}
+          setInterval(e.currentTarget.value)
+        }
       />
       {#if intervalError}
         <p id="alert-repeat-interval-error" class="text-xs text-destructive">{intervalError}</p>
@@ -233,7 +235,8 @@
                 aria-describedby={after ? `alert-repeat-after-${i}-error` : undefined}
                 value={step.after ?? ""}
                 oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
-                  setStep(i, "after", wholeNumber(e.currentTarget.value))}
+                  setStep(i, "after", wholeNumber(e.currentTarget.value))
+                }
               />
               <Label size="sm" for="alert-repeat-level-{i}">times, use</Label>
               <Select.Root
@@ -310,9 +313,9 @@
           {#each channels as channel, i (channel._uid ?? i)}
             {@const holds = holdsTheFirstAlert(i)}
             <li class="flex flex-wrap items-center gap-2">
-              <Label size="sm" for="alert-channel-level-{i}" class="min-w-40"
-                >{channelName(channel)}</Label
-              >
+              <Label size="sm" for="alert-channel-level-{i}" class="min-w-40">
+                {channelName(channel)}
+              </Label>
               <Select.Root
                 type="single"
                 value={String(effectiveLevels[i])}

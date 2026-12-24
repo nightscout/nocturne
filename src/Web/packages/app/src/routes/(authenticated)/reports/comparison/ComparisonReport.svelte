@@ -11,6 +11,7 @@
   import * as Select from "#lib/components/ui/select/index.js";
   import GlucoseRangeCalendarPicker from "#lib/components/alerts/GlucoseRangeCalendarPicker.svelte";
   import TemplateChart from "#lib/components/reports/TemplateChart.svelte";
+  import ExcludedTimeNotice from "#lib/components/reports/ExcludedTimeNotice.svelte";
   import TimeZoneNote from "#lib/components/reports/TimeZoneNote.svelte";
   import { openAsCustomQuery } from "#lib/components/reports/custom/workspace/open-as-custom.js";
   import { useReportMenuLinks } from "#lib/hooks/report-slots.svelte.js";
@@ -26,6 +27,7 @@
   import { untrack } from "svelte";
   import { useSearchParams } from "runed/kit";
   import { z } from "zod";
+  import { reportInstants } from "#lib/reports/report-day.js";
   import { dayCount, dayPart, isDayString, startOfDay } from "#lib/utils/date-range.js";
 
   let { today }: { today: string } = $props();
@@ -223,6 +225,13 @@
 </script>
 
 <div class="@container space-y-6">
+  <ExcludedTimeNotice
+    periods={[committed.a, committed.b].map((period) => ({
+      ...reportInstants(period),
+      label: period.label.trim() || rangeDisplay(period.from, period.to),
+    }))}
+  />
+
   <!-- Period controls — pickers/toggles are print chaff; compared period
        labels + ranges remain visible in the diff strip and TIR cards below. -->
   <Card.Root class="print:hidden">
@@ -263,12 +272,15 @@
           {@const p = draft[cfg.side]}
           <div>
             <div class="mb-2 flex items-center gap-2">
-              <span class="inline-block h-2 w-2 rounded-full bg-(--dot)" style:--dot={cfg.color}
+              <span
+                class="inline-block h-2 w-2 rounded-full bg-(--dot)"
+                style:--dot={cfg.color}
               ></span>
               <Input
                 value={p.label}
                 onchange={(e: Event & { currentTarget: HTMLInputElement }) =>
-                  setLabel(cfg.side, e.currentTarget.value)}
+                  setLabel(cfg.side, e.currentTarget.value)
+                }
                 size="sm"
                 variant="title"
               />

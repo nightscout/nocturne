@@ -22,7 +22,7 @@ import {
 async function renderAt(n: number, offDomain = 0) {
   const counter = { marks: 0, components: 0 };
   const clicked: string[] = [];
-  const { container } = render(Harness, {
+  const { container } = await render(Harness, {
     counter,
     n,
     offDomain,
@@ -158,7 +158,7 @@ describe("glucose-chart mark registration", () => {
 
     // Inferred basal draws one fill rect per step, under a single <pattern>
     // per segment rather than one per step.
-    expect(container.querySelectorAll("rect[fill='insulin-temp-basal']").length).toBe(n - 1);
+    expect(container.querySelectorAll("rect[fill='insulin-temp-basal']").length).toBe(n);
     expect(container.querySelectorAll("pattern").length).toBeLessThanOrEqual(2);
   });
 

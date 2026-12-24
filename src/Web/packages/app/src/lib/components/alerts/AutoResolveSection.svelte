@@ -2,12 +2,14 @@
   import { Switch } from "#lib/components/ui/switch/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
+  import { ConfirmRequest, ConfirmRequestDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import Wand2 from "@lucide/svelte/icons/wand-sparkles";
   import RuleBuilder from "./RuleBuilder.svelte";
   import { defaultPayload, ensureCompositeRoot, type ConditionNode } from "./types";
   import { toast } from "svelte-sonner";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { oppositeCondition } from "./oppositeCondition.js";
+  import AutoResolveOverlapWarning from "./AutoResolveOverlapWarning.svelte";
 
   interface AvailableRule {
     id: string;
@@ -45,9 +47,18 @@
 
   let suggesting = $state(false);
 
+  const request = new ConfirmRequest();
+
   async function applySuggestion(): Promise<void> {
     const replaces = enabled && (condition?.composite?.conditions.length ?? 0) > 0;
-    if (replaces && !confirm("Replace the conditions with the suggestion?")) return;
+    if (
+      replaces &&
+      !(await request.ask({
+        title: "Replace the conditions with the suggestion?",
+        confirmLabel: "Replace",
+      }))
+    )
+      return;
     suggesting = true;
     const asked = JSON.stringify(firingCondition);
     try {
@@ -92,6 +103,14 @@
   </div>
 
   {#if enabled && condition !== null}
+    {#if canEdit && firingCondition}
+      <AutoResolveOverlapWarning
+        {firingCondition}
+        resolveCondition={condition}
+        {suggesting}
+        onSuggest={applySuggestion}
+      />
+    {/if}
     <RuleBuilder bind:node={condition} {availableRules} purpose="resolve" />
   {:else if enabled}
     <p class="text-sm text-muted-foreground">
@@ -103,3 +122,5 @@
     </p>
   {/if}
 </div>
+
+<ConfirmRequestDialog {request} />

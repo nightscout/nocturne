@@ -12,15 +12,15 @@ const logger = createLogger();
 const failed = (action: string) => `Failed to ${action}. Please try again.`;
 
 /**
- * What the thread is told about an acknowledgement. A mute is named as one:
- * the tapping user stopped the alert only for themselves, so nobody reading
- * the thread may take it as handled. An acknowledgement credits whoever the
- * API recorded, which is not the tapping user when it was already acknowledged.
+ * What the thread is told about an acknowledgement. A mute is named as one: the tapping user
+ * stopped the alert only for themselves, so nobody reading the thread may take it as handled. An
+ * acknowledgement credits whoever the API recorded, which is not the tapping user when it was
+ * already acknowledged.
  */
 function confirmation(
   result: AcknowledgementResult,
   tappedBy: string,
-  wholeTenant: boolean,
+  wholeTenant: boolean
 ): { title: string; detail: string } {
   switch (result.outcome) {
     case "acknowledged": {
@@ -53,70 +53,76 @@ function confirmation(
     case "closed":
       return {
         title: "Nothing to acknowledge",
-        detail: wholeTenant
-          ? "There are no active alerts."
-          : "This alert has already ended.",
+        detail: wholeTenant ? "There are no active alerts." : "This alert has already ended.",
       };
   }
 }
 
 export function registerAlertCommands(bot: Chat) {
-  bot.onAction("ack_alert", settled("ack_alert", async (event) => {
-    await requireLinkForAction(event, async (link) => {
-      const { excursionId, unreadableExcursion } = decodeActionValue(event.value);
-      if (unreadableExcursion) {
-        await event.thread?.postEphemeral(
-          event.user,
-          "Couldn't tell which alert this button is for. Nothing was acknowledged.",
-          { fallbackToDM: true },
-        );
-        return;
-      }
-
-      const acknowledgedBy = event.user.fullName ?? "Unknown";
-      let result: AcknowledgementResult;
-
-      try {
-        // A value that names no excursion at all addresses the whole tenant.
-        result = await getApi().alerts.acknowledgeAsLinkedMember(link.id, {
-          platform: event.adapter.name,
-          platformUserId: event.user.userId,
-          excursionId: excursionId ?? undefined,
-          acknowledgedBy,
-        });
-      } catch (err) {
-        logger.error("Error acknowledging alert:", err);
-        await event.thread?.postEphemeral(event.user, failed("acknowledge"), { fallbackToDM: true });
-        return;
-      }
-
-      // The acknowledge has landed, so a confirmation that cannot be posted is
-      // not a failure to report back as one.
-      try {
-        await event.thread?.post(
-          AcknowledgedCard(confirmation(result, acknowledgedBy, !excursionId)),
-        );
-      } catch (err) {
-        logger.error("Acknowledged, but could not confirm in the thread:", err);
-      }
-    });
-  }));
-
-  bot.onSlashCommand("/alerts", settled("/alerts", async (event) => {
-    await requireLink(event, async (link) => {
-      try {
-        const excursions = (await getApi().alerts.getActiveAlerts()) ?? [];
-
-        if (!excursions.length) {
-          await event.channel.post(`No active alerts for ${link.displayName}.`);
+  bot.onAction(
+    "ack_alert",
+    settled("ack_alert", async (event) => {
+      await requireLinkForAction(event, async (link) => {
+        const { excursionId, unreadableExcursion } = decodeActionValue(event.value);
+        if (unreadableExcursion) {
+          await event.thread?.postEphemeral(
+            event.user,
+            "Couldn't tell which alert this button is for. Nothing was acknowledged.",
+            { fallbackToDM: true }
+          );
           return;
         }
 
-        await event.channel.post(ActiveAlertsCard({ excursions }));
-      } catch (err) {
-        logger.error("Error handling /alerts command:", err);
-        await event.channel.post(failed("fetch alerts"));
-      }
-    });
-  }));
+        const acknowledgedBy = event.user.fullName ?? "Unknown";
+        let result: AcknowledgementResult;
+
+        try {
+          // A value that names no excursion at all addresses the whole tenant.
+          result = await getApi().alerts.acknowledgeAsLinkedMember(link.id, {
+            platform: event.adapter.name,
+            platformUserId: event.user.userId,
+            excursionId: excursionId ?? undefined,
+            acknowledgedBy,
+          });
+        } catch (err) {
+          logger.error("Error acknowledging alert:", err);
+          await event.thread?.postEphemeral(event.user, failed("acknowledge"), {
+            fallbackToDM: true,
+          });
+          return;
+        }
+
+        // The acknowledge has landed, so a confirmation that cannot be posted is
+        // not a failure to report back as one.
+        try {
+          await event.thread?.post(
+            AcknowledgedCard(confirmation(result, acknowledgedBy, !excursionId))
+          );
+        } catch (err) {
+          logger.error("Acknowledged, but could not confirm in the thread:", err);
+        }
+      });
+    })
+  );
+
+  bot.onSlashCommand(
+    "/alerts",
+    settled("/alerts", async (event) => {
+      await requireLink(event, async (link) => {
+        try {
+          const excursions = (await getApi().alerts.getActiveAlerts()) ?? [];
+
+          if (!excursions.length) {
+            await event.channel.post(`No active alerts for ${link.displayName}.`);
+            return;
+          }
+
+          await event.channel.post(ActiveAlertsCard({ excursions }));
+        } catch (err) {
+          logger.error("Error handling /alerts command:", err);
+          await event.channel.post(failed("fetch alerts"));
+        }
+      });
+    })
+  );
 }

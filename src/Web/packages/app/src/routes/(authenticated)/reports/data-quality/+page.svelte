@@ -17,6 +17,7 @@
   } from "#lib/api/generated/compressionLows.generated.remote.js";
   import { getRejectedUploads } from "#lib/api/generated/rejectedUploads.generated.remote.js";
   import { reportDescription } from "#lib/navigation/report-navigation.svelte.js";
+  import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import ShieldCheck from "@lucide/svelte/icons/shield-check";
   import Clock from "@lucide/svelte/icons/clock";
@@ -29,13 +30,15 @@
 
   setReportPrintMeta(() => ({ period: { label: "All recorded nights" } }));
 
-  const suggestionsResource = contextResource(() => getCompressionLowSuggestions({}), {
+  const sent = documentAnswers();
+  const readSuggestions = sent.over("getCompressionLowSuggestions", getCompressionLowSuggestions);
+  const suggestionsResource = contextResource(() => readSuggestions({}), {
     errorTitle: "Error loading data quality report",
   });
 
   const suggestions = $derived(suggestionsResource.current ?? []);
 
-  const rejectedUploads = getRejectedUploads({ limit: 1 });
+  const rejectedUploads = sent.over("getRejectedUploads", getRejectedUploads)({ limit: 1 });
   const rejectedCount = $derived(rejectedUploads.current?.pagination?.total ?? 0);
 
   const pendingCount = $derived(
@@ -265,7 +268,8 @@
         </div>
         {#if detectionResult}
           <p class="mt-4 text-sm text-muted-foreground">
-            Found {detectionResult.totalSuggestionsCreated} compression low(s) across {detectionResult.nightsProcessed}
+            Found {detectionResult.totalSuggestionsCreated} compression low(s) across
+            {detectionResult.nightsProcessed}
             night(s)
           </p>
         {/if}

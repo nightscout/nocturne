@@ -164,6 +164,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                     Rssi = e.Rssi,
                     Quality = SensorGlucoseWireFields.ParseQuality(e.Quality),
                     SensorStatus = e.SensorStatus,
+                    OutsideSensorRange = SensorGlucoseWireFields.ParseRangeSide(e.OutsideSensorRange),
                 },
                 e.AdditionalPropertiesJson,
                 Deleted = e.DeletedAt != null || e.Quality == SensorGlucoseQualityRules.InvalidStored,
@@ -366,13 +367,38 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Walks <c>ix_sensor_glucose_tenant_visible_timestamp_id</c> back from <paramref name="to"/> and stops
+    /// at the first usable reading, so it passes over only the readings with no value since then.
+    /// </remarks>
+    public async Task<SensorGlucose?> GetLatestUsableAsync(
+        DateTime from, DateTime to, string? source, GlucoseStreams streams, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var entity = await BuildReadQuery(ctx, from, to, device: null, source, limit: 1, offset: 0,
+                descending: true, afterTimestamp: null, afterId: null, patientDeviceId: null, streams,
+                narrow: query => query.WithUsableValue())
+            .FirstOrDefaultAsync(ct);
+        return entity is null ? null : SensorGlucoseMapper.ToDomainModel(entity);
+    }
+
+    /// <inheritdoc />
     public async Task<int> CountTrustedAsync(DateTime? from, DateTime? to, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await Matching(ctx.SensorGlucose.AsNoTracking(), from, to, device: null, source: null,
-                query => WithAttribution(query, patientDeviceId: null, GlucoseStreams.Canonical).Trusted())
-            .CountAsync(ct);
+        return await TrustedCanonical(ctx, from, to).CountAsync(ct);
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DateTime>> GetTrustedTimesAsync(DateTime from, DateTime to, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await TrustedCanonical(ctx, from, to).Select(e => e.Timestamp).ToListAsync(ct);
+    }
+
+    private IQueryable<SensorGlucoseEntity> TrustedCanonical(NocturneDbContext ctx, DateTime? from, DateTime? to) =>
+        Matching(ctx.SensorGlucose.AsNoTracking(), from, to, device: null, source: null,
+            query => WithAttribution(query, patientDeviceId: null, GlucoseStreams.Canonical).Trusted());
 
     /// <inheritdoc />
     public async Task<int> CountAsync(
@@ -420,6 +446,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
                 Direction = SensorGlucoseMapper.ParseDirection(e.Direction),
                 TrendRate = e.TrendRate,
                 Noise = e.Noise,
+                OutsideSensorRange = SensorGlucoseWireFields.ParseRangeSide(e.OutsideSensorRange),
             })
             .ToListAsync(ct);
     }
@@ -489,6 +516,15 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         CancellationToken ct)
     {
         var written = await base.BulkWriteAsync(records, origin, updateByLegacyId, replaced, ct);
+        await AdvanceTenantLastReadingAsync([.. written], ct);
+        return written;
+    }
+
+    /// <inheritdoc />
+    public override async Task<BulkWrite<SensorGlucose>> MoveHereAsync(
+        SensorGlucose record, Guid? onto, IReadOnlyList<IRecordRetirement> from, WriteOrigin origin, CancellationToken ct = default)
+    {
+        var written = await base.MoveHereAsync(record, onto, from, origin, ct);
         await AdvanceTenantLastReadingAsync([.. written], ct);
         return written;
     }
@@ -571,7 +607,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         {
             // One device is the overwhelmingly common case (a single uploader): keep it an
             // equality so the plan stays the index seek the multi-device `= ANY` cannot be.
-            var device = devices.First();
+            var device = ColumnText.DeviceOrApp(devices.First());
             query = query.Where(e => e.Device == device);
         }
         else if (devices is { Count: > 1 })
@@ -579,7 +615,8 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             // `= ANY($1)`, generic-planned once auto-prepare has run it ten times on a connection. The
             // list is a chunk's devices, a handful, which a custom plan searches end to end as well
             // (ArrayFilterPlans.HashedArrayLength).
-            query = query.Where(e => e.Device != null && devices.Contains(e.Device));
+            var stored = devices.Select(d => ColumnText.DeviceOrApp(d)).Distinct(StringComparer.Ordinal).ToList();
+            query = query.Where(e => e.Device != null && stored.Contains(e.Device));
         }
         return query.OrderByDescending(e => e.Timestamp).ThenByDescending(e => e.Id);
     }
@@ -660,7 +697,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         }
         else
         {
-            var device = reading.Device ?? "";
+            var device = ColumnText.DeviceOrApp(reading.Device) ?? "";
             query = query.Where(e => e.PatientDeviceId == null && (e.Device ?? "") == device);
         }
 
@@ -828,8 +865,8 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             ct);
 
         return await ServeForEntriesAsync(ctx, [.. entities
-            .Select(e => (Reading: ToDomain(e), e.DeletedAt))
-            .Select(r => new HistoryRecord<SensorGlucose>(r.Reading, r.DeletedAt is not null || !r.Reading.IsTrusted()))], ct);
+            .Select(e => (Reading: ToDomain(e), e.DeletedAt, e.Moved))
+            .Select(r => new HistoryRecord<SensorGlucose>(r.Reading, r.DeletedAt is not null || !r.Reading.IsTrusted()) { Moved = r.DeletedAt is not null && r.Moved })], ct);
     }
 
     /// <inheritdoc />
@@ -864,5 +901,15 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         var rows = ctx.SensorGlucose.MatchingEntry(clientId, timestamp, onlyId);
         return await AuditedSoftDeleteAndBroadcastAsync(
             ctx, rows, $"client id or timestamp={timestamp:O}", DuplicateDelete.PromoteSurvivor, origin, ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<int> DeleteAtInstantsAsync(
+        IReadOnlyCollection<DateTime> instants, WriteOrigin origin, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await AuditedSoftDeleteAndBroadcastAsync(
+            ctx, ctx.SensorGlucose.AtInstants(instants), $"timestamp={instants.Count} instants, {instants.Min():O}..{instants.Max():O}",
+            DuplicateDelete.PromoteSurvivor, origin, ct);
     }
 }

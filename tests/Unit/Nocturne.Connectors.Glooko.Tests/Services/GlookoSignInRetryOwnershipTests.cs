@@ -64,10 +64,12 @@ public class GlookoSignInRetryOwnershipTests
         glooko.SignIns.Should().Be(2);
     }
 
+    /// <summary>The 403 is unverified: no recorded 403 of Glooko names its cause.</summary>
     [Theory]
-    [InlineData(HttpStatusCode.Unauthorized)]
-    [InlineData(HttpStatusCode.Forbidden)]
-    public async Task ASignInAnsweredWithARefusal_IsSentOnce_AndNamesTheCredentials(HttpStatusCode refusal)
+    [InlineData(HttpStatusCode.Unauthorized, ConnectorSyncReason.SignInCredentialsRefused)]
+    [InlineData(HttpStatusCode.Forbidden, ConnectorSyncReason.SignInUnavailable)]
+    public async Task ASignInAnsweredWithARefusal_IsSentOnce_AndNamesTheCredentialsOnlyFor401(
+        HttpStatusCode refusal, ConnectorSyncReason expected)
     {
         var glooko = new FakeGlooko(_ => new HttpResponseMessage(refusal));
 
@@ -75,7 +77,7 @@ public class GlookoSignInRetryOwnershipTests
 
         token.Should().BeNull();
         glooko.SignIns.Should().Be(1);
-        reason.Should().Be(ConnectorSyncReason.SignInCredentialsRefused);
+        reason.Should().Be(expected);
     }
 
     [Fact]

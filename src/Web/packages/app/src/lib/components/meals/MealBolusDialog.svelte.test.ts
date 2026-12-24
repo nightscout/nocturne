@@ -32,10 +32,11 @@ vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
   getInsulins: () => remoteQuery(() => []),
 }));
 
+import { STORED_ENTRIES, storedValues } from "#lib/components/entries/stored-entry-fixtures.js";
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import Wrapper from "./meal-bolus-dialog-test-wrapper.svelte";
 
-function mount(
+async function mount(
   meal: {
     correlationId?: string;
     boluses?: ({ id: string; mills: number; insulin: number } & Record<string, unknown>)[];
@@ -43,7 +44,7 @@ function mount(
 ) {
   let store!: RealtimeStore;
   const onSave = vi.fn();
-  render(Wrapper, {
+  await render(Wrapper, {
     props: {
       meal: { boluses: [{ id: "b1", mills: Date.now(), insulin: 4 }], ...meal },
       onstore: (s: RealtimeStore) => (store = s),
@@ -69,7 +70,7 @@ describe("MealBolusDialog", () => {
 
   it("tells the realtime store a treatment changed once a delete succeeds", async () => {
     removeBolus.mockResolvedValue(undefined);
-    const { store, onSave } = mount();
+    const { store, onSave } = await mount();
     const before = store.treatmentRevision;
 
     await deleteBolus();
@@ -80,7 +81,7 @@ describe("MealBolusDialog", () => {
 
   it("leaves the store alone when the delete fails", async () => {
     removeBolus.mockRejectedValue(new Error("nope"));
-    const { store, onSave } = mount();
+    const { store, onSave } = await mount();
     const before = store.treatmentRevision;
 
     await deleteBolus();
@@ -91,7 +92,7 @@ describe("MealBolusDialog", () => {
   });
 
   it("tells the realtime store a treatment changed once a save succeeds", async () => {
-    const { store, onSave } = mount();
+    const { store, onSave } = await mount();
     const before = store.treatmentRevision;
 
     await page.getByRole("button", { name: "Add bolus" }).click();
@@ -103,7 +104,7 @@ describe("MealBolusDialog", () => {
 
   it("leaves the store alone when the save fails", async () => {
     createBolus.mockResolvedValueOnce(undefined);
-    const { store } = mount();
+    const { store } = await mount();
     const before = store.treatmentRevision;
 
     await page.getByRole("button", { name: "Add bolus" }).click();
@@ -116,7 +117,7 @@ describe("MealBolusDialog", () => {
 
   it("leaves the saving state and says why when the server refuses the save", async () => {
     createBolus.mockRejectedValueOnce({ status: 400, body: { message: "Insulin is too high" } });
-    const { store, onSave } = mount();
+    const { store, onSave } = await mount();
     const before = store.treatmentRevision;
 
     await page.getByRole("button", { name: "Add bolus" }).click();
@@ -129,7 +130,7 @@ describe("MealBolusDialog", () => {
   });
 
   it("posts a new bolus as the create schema takes it", async () => {
-    mount({ correlationId: "0192f0e4-0000-7000-8000-000000000001" });
+    await mount({ correlationId: "0192f0e4-0000-7000-8000-000000000001" });
 
     await page.getByRole("button", { name: "Add bolus" }).click();
     await page.getByRole("button", { name: "Save" }).click();
@@ -144,8 +145,29 @@ describe("MealBolusDialog", () => {
     expect(body).not.toHaveProperty("mills");
   });
 
+  it("saves again under the same id after a lost answer, and the next bolus under its own", async () => {
+    createBolus.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await mount();
+    const save = page.getByRole("button", { name: "Save" });
+
+    await page.getByRole("button", { name: "Add bolus" }).click();
+    await save.click();
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalled());
+    await expect.element(save).toBeEnabled();
+    await save.click();
+    await page.getByRole("button", { name: "Add bolus" }).click();
+    await save.click();
+
+    await vi.waitFor(() => expect(createBolus).toHaveBeenCalledTimes(3));
+    const [lost, again, next] = createBolus.mock.calls.map(([body]) => body.recordId);
+    expect(lost).toMatch(/^[0-9a-f-]{36}$/);
+    expect(again).toBe(lost);
+    expect(next).not.toBe(lost);
+    expect(createBolus.mock.calls.map(([body]) => body.isRepeat)).toEqual([false, true, false]);
+  });
+
   it("posts an edited bolus under request, as the update schema takes it", async () => {
-    mount();
+    await mount();
 
     await page.getByRole("button", { name: "Edit bolus" }).click();
     await page.getByRole("button", { name: "Save" }).click();
@@ -156,7 +178,7 @@ describe("MealBolusDialog", () => {
 
   it("keeps the optional fields an edited bolus already holds", async () => {
     const patientInsulinId = "0192f0e4-0000-7000-8000-000000000002";
-    mount({
+    await mount({
       boluses: [
         {
           id: "b1",
@@ -186,8 +208,21 @@ describe("MealBolusDialog", () => {
     });
   });
 
+  it("posts every field of the stored bolus that the update request takes", async () => {
+    mount({ boluses: [STORED_ENTRIES.bolus.record.data] });
+
+    await page.getByRole("button", { name: "Edit bolus" }).click();
+    await expect
+      .element(page.getByText("Nocturne cannot save a new type for a stored bolus."))
+      .toBeVisible();
+    await page.getByRole("button", { name: "Save" }).click();
+
+    await vi.waitFor(() => expect(updateBolus).toHaveBeenCalledOnce());
+    expect(updateBolus.mock.calls[0][0].request).toEqual(storedValues("bolus"));
+  });
+
   it("does not offer a bolus on a meal with no correlation id", async () => {
-    mount({ boluses: [] });
+    await mount({ boluses: [] });
 
     await expect.element(page.getByText("No insulin records for this meal")).toBeVisible();
     await expect

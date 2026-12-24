@@ -54,9 +54,12 @@ Nocturne/
 - [.NET 11.0 SDK](https://dotnet.microsoft.com/download/dotnet/11.0) or later
 - [Docker Desktop](https://www.docker.com/products/docker-desktop)
 - [Node.js 24+](https://nodejs.org/)
-- [pnpm 9+](https://pnpm.io/)
+- [pnpm 11](https://pnpm.io/)
 - Optional: [Rust](https://rustup.rs/), only to change the alert engine (`crates/`). Without it, the
   build downloads the engine library that main published for your checkout's `crates/`.
+
+On Debian or Ubuntu, `scripts/setup.sh` installs all of these but Docker and Rust, under
+`/opt/nocturne-dev`, and prints the two variables to export. The devcontainer runs it for you.
 
 Aspire orchestrates all services with a single command:
 
@@ -292,12 +295,6 @@ Both the API and web containers are instrumented with OpenTelemetry and export m
 Full setup guide: [Observability docs](src/Web/packages/portal/src/content/docs/observability.svx).
 
 ## Other stuff
-
-### License
-
-Nocturne is licensed under the [GNU Affero General Public License v3.0 (AGPL-3.0)](https://www.gnu.org/licenses/agpl-3.0.html). Commercial licensing is available for organizations that need to use Nocturne without AGPL obligations — contact the maintainers for details.
-
-The client SDKs generated from its API (`sdk/`, published for TypeScript, C#, Python, Java, Kotlin, Swift and Rust) are licensed under the GNU Affero General Public License, version 3 or (at your option) any later version (AGPL-3.0-or-later). Each package ships the license text, which is also in [sdk/LICENSE](sdk/LICENSE).
 
 ### Disclaimer
 

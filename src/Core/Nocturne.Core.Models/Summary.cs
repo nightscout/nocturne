@@ -130,7 +130,9 @@ public class SummaryTempBasal
     /// <summary>
     /// Absolute basal rate in units per hour
     /// </summary>
+    /// <remarks>Always written: a zero rate is a suspension, which a client cannot tell from an unknown rate.</remarks>
     [JsonPropertyName("absolute")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double Absolute { get; set; }
 
     /// <summary>
@@ -161,7 +163,9 @@ public class SummaryTarget
     /// <summary>
     /// Duration in seconds
     /// </summary>
+    /// <remarks>Always written: a zero duration ends the target before it.</remarks>
     [JsonPropertyName("duration")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public int Duration { get; set; }
 
     /// <summary>

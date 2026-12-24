@@ -5,13 +5,7 @@
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { onMount, onDestroy } from "svelte";
-  import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-  } from "@nocturne/ui/ui/card";
+  import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@nocturne/ui/ui/card";
   import { Button } from "@nocturne/ui/ui/button";
   import { Switch } from "@nocturne/ui/ui/switch";
   import { Label } from "@nocturne/ui/ui/label";
@@ -53,9 +47,7 @@
   let unlistenFloatClosed: (() => void) | undefined;
   let unlistenLinked: (() => void) | undefined;
 
-  const selectedClockName = $derived(
-    clockFaces.find((c) => c.id === preferences.clockId)?.name,
-  );
+  const selectedClockName = $derived(clockFaces.find((c) => c.id === preferences.clockId)?.name);
 
   function describeError(e: unknown): string {
     return commandErrorMessage(e) ?? "Something went wrong.";
@@ -275,13 +267,13 @@
     <CardHeader>
       <CardTitle>Floating clock</CardTitle>
       <CardDescription>
-        Show a Nocturne clock face in an always-on-top window. Create and style clocks in Nocturne
-        under Clock, then paste the clock's link here.
+        Show a Nocturne clock in an always-on-top window. Create and style clocks in Nocturne under
+        Clock, then paste the clock's link here.
       </CardDescription>
     </CardHeader>
     <CardContent class="space-y-4">
       <div class="space-y-2">
-        <Label>Clock face</Label>
+        <Label>Clock</Label>
         {#if !linked}
           <p class="text-muted-foreground text-xs">Connect a data source first.</p>
         {:else if loadingClocks}

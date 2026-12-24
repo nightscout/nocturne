@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.Authorization;
+
 namespace Nocturne.Core.Contracts.Auth;
 
 /// <summary>
@@ -6,21 +8,21 @@ namespace Nocturne.Core.Contracts.Auth;
 public interface IRefreshTokenService
 {
     /// <summary>
-    /// Create and store a new refresh token for a subject
+    /// Create and store a new refresh token for a subject. <paramref name="oidcSessionId"/> is kept for
+    /// logout. <paramref name="loginCodeId"/> is the login code the session was redeemed from, which its
+    /// rotation chain carries; null for a session the subject signed in for. <paramref name="proof"/> is what the
+    /// sign-in proved the subject with (<see cref="IFirstPartyTokenRepository.CreateAsync"/>).
     /// </summary>
-    /// <param name="oidcSessionId">OIDC session ID (for logout)</param>
-    /// <param name="deviceDescription">Device description for session management</param>
-    /// <param name="ipAddress">Client IP address</param>
-    /// <param name="loginCodeId">The login code the session was redeemed from, which its rotation
-    /// chain carries; null for a session the subject signed in for.</param>
     /// <returns>Plain refresh token string (only returned once)</returns>
+    /// <exception cref="SignInProofEndedException">Part of <paramref name="proof"/> is gone.</exception>
     Task<string> CreateRefreshTokenAsync(
         Guid subjectId,
         string? oidcSessionId = null,
         string? deviceDescription = null,
         string? ipAddress = null,
         string? userAgent = null,
-        Guid? loginCodeId = null);
+        Guid? loginCodeId = null,
+        SignInProof? proof = null);
 
     /// <summary>
     /// Validate a refresh token and return its owner if valid
@@ -41,7 +43,6 @@ public interface IRefreshTokenService
     /// Rotate a refresh token - invalidate old one and create new one
     /// Used for refresh token rotation security pattern
     /// </summary>
-    /// <param name="ipAddress">Client IP address</param>
     /// <returns>New refresh token if rotation succeeded, null if old token invalid</returns>
     Task<string?> RotateRefreshTokenAsync(
         string oldRefreshToken,
@@ -84,32 +85,25 @@ public interface IRefreshTokenService
     Task<int> RevokeSessionForSubjectAsync(Guid subjectId, string sessionId, string reason);
 
     /// <summary>
-    /// Revoke every session of a subject except the given one (log out everywhere else).
+    /// Revoke every session of a subject except the one whose session key is <paramref name="currentSessionId"/>,
+    /// and stop trusting every device except the one <paramref name="trustedDeviceToken"/> names (log out everywhere
+    /// else), as one step. With no token, or one that names no device of the subject, every device is removed.
     /// </summary>
-    /// <param name="currentSessionId">Session key to keep</param>
-    /// <param name="reason">Reason for revocation</param>
-    /// <returns>Number of tokens revoked</returns>
-    Task<int> RevokeOtherSessionsForSubjectAsync(Guid subjectId, string currentSessionId, string reason);
+    Task<EndedElsewhere> EndOthersForSubjectAsync(
+        Guid subjectId, string currentSessionId, string? trustedDeviceToken, string reason);
 
     /// <summary>Revoke every session of a subject.</summary>
-    /// <param name="reason">Reason for revocation</param>
     /// <returns>Number of tokens revoked</returns>
     Task<int> RevokeAllSessionsForSubjectAsync(Guid subjectId, string reason, CancellationToken ct = default);
 
     /// <param name="refreshToken">Plain refresh token string</param>
     Task UpdateLastUsedAsync(string refreshToken);
-
-    /// <summary>
-    /// Delete expired refresh tokens from the database
-    /// </summary>
-    /// <param name="olderThan">Delete tokens that expired before this date</param>
-    /// <returns>Number of tokens deleted</returns>
-    Task<int> PruneExpiredRefreshTokensAsync(DateTime? olderThan = null);
 }
 
 /// <summary>
 /// The subject a refresh token was issued to and the session its rotation chain belongs to.
 /// </summary>
+/// <param name="SubjectId">The subject the token was issued to.</param>
 /// <param name="SessionId">The OIDC session id the chain shares, or for a legacy chain issued
 /// before sessions were tagged, the id of its first token, which rotation carries forward.</param>
 /// <param name="HandedOff">Whether the chain began with a redeemed login code.</param>

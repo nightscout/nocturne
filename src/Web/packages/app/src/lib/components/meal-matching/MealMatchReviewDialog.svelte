@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatShortDate } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -211,13 +212,16 @@
           </div>
           {#if foodEntry.servingDescription}
             <div class="text-sm text-muted-foreground">
+              {foodEntry.servingDescription}
+              ·
               {#if isScaled}
                 <span class="line-through opacity-50">{foodEntry.servings ?? 1}</span>
-                <span class="font-medium text-foreground">{scaledServings}</span>
+                <span class="font-medium text-foreground">
+                  {plural(scaledServings, ["# portion", "# portions"])}
+                </span>
               {:else}
-                {foodEntry.servings ?? 1}
+                {plural(foodEntry.servings ?? 1, ["# portion", "# portions"])}
               {/if}
-              x {foodEntry.servingDescription}
             </div>
           {/if}
           <div class="mt-1 text-sm text-muted-foreground">
@@ -228,20 +232,24 @@
               {foodEntry.carbs}g carbs
             {/if}
             {#if foodEntry.protein}
-              · {#if isScaled}
+              ·
+              {#if isScaled}
                 <span class="line-through opacity-50">{foodEntry.protein}g</span>
                 <span class="font-medium text-foreground">{scaledProtein}g</span>
               {:else}
                 {foodEntry.protein}g
-              {/if} protein
+              {/if}
+              protein
             {/if}
             {#if foodEntry.fat}
-              · {#if isScaled}
+              ·
+              {#if isScaled}
                 <span class="line-through opacity-50">{foodEntry.fat}g</span>
                 <span class="font-medium text-foreground">{scaledFat}g</span>
               {:else}
                 {foodEntry.fat}g
-              {/if} fat
+              {/if}
+              fat
             {/if}
           </div>
         </div>

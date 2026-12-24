@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Treatments;
 using System.Globalization;
 using System.Net;
 using System.Reflection;
@@ -257,6 +258,7 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             services.GetRequiredService<IDeletionAttribution>(),
             services.GetRequiredService<MutationAuditHorizon>(),
             services.GetRequiredService<IBasalRateResolver>(),
+            services.GetRequiredService<ITreatmentService>(),
             clock ?? TimeProvider.System);
 
         var outcome = await redate.RunAsync(
@@ -926,6 +928,28 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     }
 
     /// <summary>
+    /// The re-date moves no time a person set, so the difference from the pump's clock restores no deleted row.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_system_deleted_row_is_not_restored_for_a_time_a_person_set(bool byPerson)
+    {
+        await SyncWithoutTheSetAsync();
+        await ClearAuditLogAsync();
+        var swept = (await RowsAsync("device_events"))[0];
+        await DeleteAsync("device_events", swept.Id, byUser: false);
+        await ExecuteAsync(
+            "UPDATE device_events SET \"timestamp\" = \"timestamp\" + interval '20 minutes', edited_fields = @edited WHERE id = @id",
+            ("edited", byPerson ? "Timestamp" : "Notes"), ("id", swept.Id));
+
+        var applied = await RedateAsync(apply: true);
+
+        applied.Restored.Should().Be(byPerson ? 0 : 1);
+        ((await RowsAsync("device_events")).Single(b => b.Id == swept.Id).DeletedAt is null).Should().Be(!byPerson);
+    }
+
+    /// <summary>
     /// A tombstone without <c>deleted_by_user</c> that one audit row of a person covers. Each case holds
     /// only the row its clause reads: a per-row delete; a bulk delete recorded as the row was deleted;
     /// an allow re-import recorded after it, whose delete row retention has purged; and the bulk delete
@@ -1583,6 +1607,14 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         public Task<bool> PublishPatientDevicesAsync(
             IEnumerable<PatientDevice> devices, string source, WriteOrigin origin, CancellationToken cancellationToken = default) =>
             inner.PublishPatientDevicesAsync(devices, source, origin, cancellationToken);
+
+        public Task<IReadOnlyDictionary<string, DateTime>> GetStoredDeviceStatusIdsAsync(
+            string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) =>
+            inner.GetStoredDeviceStatusIdsAsync(source, from, to, cancellationToken);
+
+        public Task<int> DeleteDeviceStatusesAsync(
+            string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default) =>
+            inner.DeleteDeviceStatusesAsync(source, ids, cancellationToken);
 
         public Task<DateTime?> GetLatestDeviceStatusTimestampAsync(
             string source, DateTime notAfter, CancellationToken cancellationToken = default) =>

@@ -14,7 +14,7 @@ internal sealed partial class LoopAnalysisService
     {
         var (primary, comparison, names) = await ForRangesAsync(
             filter,
-            window => LoadLoopHealthAsync(window, zone, filter.Now.ToMills(), ct),
+            window => LoadLoopHealthAsync(window, zone, filter, ct),
             (loaded, window) => CalculateLoopHealth(loaded, filter, window, zone));
         return new LoopHealthResponse { Primary = primary, Comparison = comparison, ProfileNames = names };
     }
@@ -32,17 +32,18 @@ internal sealed partial class LoopAnalysisService
     /// temp running at its start is read, and the repository adds the nearest cycle beyond each end,
     /// so a loop gap that straddles either end is bounded.
     /// </remarks>
-    private async Task<LoopHealthLoaded> LoadLoopHealthAsync(Window window, TimeZoneInfo zone, long now, CancellationToken ct)
+    private async Task<LoopHealthLoaded> LoadLoopHealthAsync(
+        Window window, TimeZoneInfo zone, LoopAnalysisFilter filter, CancellationToken ct)
     {
         var to = window.To;
         var cyclesTask = apsSnapshotRepository.GetSuggestedLoopCyclesAsync(
             (window.From - LoopHealthCalculator.TempLookbackMs - LoopHealthCalculator.SetterWindowMs).ToUtcDateTime(), to.ToUtcDateTime(), ct);
-        var commonTask = LoadCommonAsync(window, ct);
+        var commonTask = LoadCommonAsync(window, filter, ct);
         await Task.WhenAll(cyclesTask, commonTask);
 
         var cycles = await cyclesTask;
         var common = await commonTask;
-        var delivery = await DeliveryAsync(common, window, now, ct);
+        var delivery = await DeliveryAsync(common, window, filter.Now.ToMills(), ct);
 
         var inputs = new LoopHealthInputs
         {
@@ -103,7 +104,7 @@ internal sealed partial class LoopAnalysisService
     private async Task<StepTimeline<double>> LoopMaximumBasalRateAsync(
         IReadOnlyList<ProfileSpan> profiles, long to, CancellationToken ct)
     {
-        var versions = await VersionsByProfileAsync(profiles, therapySettingsRepository, ct);
+        var versions = await profileVersions.GetVersionsByProfileAsync(therapySettingsRepository, profiles, ct);
         return LoopMaximumBasalRate.Steps(profiles, versions, to);
     }
 }

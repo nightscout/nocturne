@@ -64,8 +64,9 @@
       <CircleX class="h-3.5 w-3.5 text-destructive" />
       <span class="text-destructive">{availability.message}</span>
     {:else}
-      <span class="text-muted-foreground">Use 3 to 63 lowercase letters, numbers, and hyphens.</span
-      >
+      <span class="text-muted-foreground">
+        Use 3 to 63 lowercase letters, numbers, and hyphens.
+      </span>
     {/if}
   </p>
 

@@ -135,8 +135,12 @@ public class EntryV1Response
     public double? TrendRate => _entry.TrendRate;
 
     [JsonPropertyName("isCalibration")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public bool IsCalibration => _entry.IsCalibration;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? IsCalibration => _entry.IsCalibration;
+
+    [JsonPropertyName("sensorMgdlAtPairing")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? SensorMgdlAtPairing => _entry.SensorMgdlAtPairing;
 
     [JsonPropertyName("type")]
     public string Type => _entry.Type;
@@ -185,6 +189,10 @@ public class EntryV1Response
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SensorStatus => _entry.SensorStatus;
 
+    [JsonPropertyName("outsideSensorRange")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OutsideSensorRange => _entry.OutsideSensorRange;
+
     [JsonPropertyName("slope")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? Slope => _entry.Slope;
@@ -212,6 +220,11 @@ public class EntryV1Response
     [JsonPropertyName("isValid")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? IsValid => _entry.IsValid;
+
+    /// <summary>The member of a refused record's echo that <c>TreatmentEcho.RefusalMember</c> names.</summary>
+    [JsonPropertyName("nocturneError")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Refusal => _entry.Refusal;
 
     [JsonPropertyName("isReadOnly")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -303,8 +316,12 @@ public class EntryV3Response
     public double? TrendRate => _entry.TrendRate;
 
     [JsonPropertyName("isCalibration")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public bool IsCalibration => _entry.IsCalibration;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? IsCalibration => _entry.IsCalibration;
+
+    [JsonPropertyName("sensorMgdlAtPairing")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? SensorMgdlAtPairing => _entry.SensorMgdlAtPairing;
 
     [JsonPropertyName("type")]
     public string Type => _entry.Type;
@@ -352,6 +369,10 @@ public class EntryV3Response
     [JsonPropertyName("sensorStatus")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SensorStatus => _entry.SensorStatus;
+
+    [JsonPropertyName("outsideSensorRange")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OutsideSensorRange => _entry.OutsideSensorRange;
 
     [JsonPropertyName("slope")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

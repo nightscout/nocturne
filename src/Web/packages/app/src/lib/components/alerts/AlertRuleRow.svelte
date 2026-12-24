@@ -13,9 +13,8 @@
   import MoreHorizontal from "@lucide/svelte/icons/ellipsis";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import Hourglass from "@lucide/svelte/icons/hourglass";
-  import { storedConditionIssuesMessage } from "./conditionIssues.svelte";
   import { holdFactLines, holdSinceText } from "./holdText.svelte";
-  import { reviewReasonMessage } from "./reviewReason.svelte";
+  import { ruleReviewMessage } from "./ruleReview";
   import { summarizeCondition, type SummarizeContext } from "./summarizeCondition.svelte";
   import { severity } from "./severity";
   import { severityLabel } from "./severityLabel.svelte";
@@ -33,7 +32,7 @@
     isToggling: boolean;
     isDeleting: boolean;
     isTesting: boolean;
-    onToggleEnabled: () => void;
+    onSetEnabled: (enabled: boolean) => void;
     /** Opens the rule, which a viewer who cannot change it can still read. */
     onOpen: () => void;
     onDelete: () => void;
@@ -50,7 +49,7 @@
     isToggling,
     isDeleting,
     isTesting,
-    onToggleEnabled,
+    onSetEnabled,
     onOpen,
     onDelete,
     onTestFire,
@@ -79,22 +78,15 @@
   let confirmingDisable = $state(false);
 
   // The switch stays where the server last put it until the change is confirmed.
-  function requestToggle(): void {
-    if (endsLowCover(rule) && rule.isEnabled) {
+  function requestEnabled(enabled: boolean): void {
+    if (endsLowCover(rule) && !enabled) {
       confirmingDisable = true;
     } else {
-      onToggleEnabled();
+      onSetEnabled(enabled);
     }
   }
 
-  let attention = $derived(
-    [
-      reviewReasonMessage(rule.reviewReason, canManage),
-      storedConditionIssuesMessage(rule.conditionIssues, canManage, options),
-    ]
-      .filter((m): m is string => m !== null)
-      .join(" ")
-  );
+  let attention = $derived(ruleReviewMessage(rule, canManage, options));
 </script>
 
 <div
@@ -199,9 +191,7 @@
         </span>
       {/each}
       {#if rule.channels.length > 4}
-        <span class="text-xs text-muted-foreground">
-          +{rule.channels.length - 4}
-        </span>
+        <span class="text-xs text-muted-foreground">+{rule.channels.length - 4}</span>
       {/if}
     </div>
   {/if}
@@ -210,7 +200,7 @@
   <div class="flex items-center gap-1 shrink-0">
     {#if canManage}
       <Switch
-        bind:checked={() => rule.isEnabled ?? false, requestToggle}
+        bind:checked={() => rule.isEnabled ?? false, requestEnabled}
         disabled={isToggling}
         aria-label="Enable rule"
       />
@@ -220,7 +210,7 @@
         confirmLabel="Disable"
         destructive
         busy={isToggling}
-        onConfirm={onToggleEnabled}
+        onConfirm={() => onSetEnabled(false)}
       >
         {#snippet description()}
           {lastLowCoverMessage()}
@@ -276,8 +266,8 @@
                 {#if endsLowCover(rule)}
                   {lastLowCoverMessage()}
                 {/if}
-                This rule will stop firing immediately. Existing alert history is preserved. This action
-                cannot be undone.
+                This rule will stop firing immediately. Existing alert history is preserved. This
+                action cannot be undone.
               {/snippet}
             </ConfirmDialog>
           {/if}

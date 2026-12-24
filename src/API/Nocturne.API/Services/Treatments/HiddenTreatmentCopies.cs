@@ -1,25 +1,49 @@
 using System.Collections.Concurrent;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Treatments;
 
-/// <summary>The treatment records a write linked as copies.</summary>
+/// <summary>What a write did to treatment records that changes which of them reads show.</summary>
 /// <param name="Hidden">Those it left as copies reads hide (<see cref="RecordTypeChange.Hidden"/>), by model.</param>
 /// <param name="Joined">Those it inserted into a stored duplicate group (<see cref="RecordTypeChange.Joined"/>), by model.</param>
-internal sealed record LinkedCopies(ILookup<Type, Guid> Hidden, ILookup<Type, Guid> Joined)
+/// <param name="Inserted">Those it inserted, by model.</param>
+/// <param name="Deleted">Those it deleted, by model.</param>
+/// <param name="Resized">
+/// The boluses and carb intakes of a correlation as they were before it changed their amount, which decides the two that
+/// are served as its Meal Bolus (<see cref="LegacyTreatmentTables.MealHalf{T}"/>).
+/// </param>
+/// <param name="DeletedCopies">Those of <paramref name="Deleted"/> reads already hid (<see cref="RecordTypeChange.DeletedCopies"/>).</param>
+internal sealed record LinkedCopies(
+    ILookup<Type, Guid> Hidden, ILookup<Type, Guid> Joined, ILookup<Type, Guid> Inserted, ILookup<Type, Guid> Deleted,
+    IReadOnlySet<Guid> DeletedCopies, IReadOnlyList<IV4Record> Resized)
 {
+    /// <summary>The boluses and carbs it inserted, or whose dose or time it changed.</summary>
+    public IReadOnlySet<Guid> Dosed { get; init; } = new HashSet<Guid>();
+
+    /// <summary>The boluses and carbs it deleted.</summary>
+    public IReadOnlyList<V4TreatmentChanges.Row> DeletedHalves { get; init; } = [];
+
     public static LinkedCopies None { get; } = new HiddenTreatmentCopies().Take();
 }
 
 /// <summary>
-/// Keeps the treatment records the live writes of its scope linked as copies, for <see cref="TreatmentService"/>
-/// to announce the write by.
+/// Keeps the treatment records the live writes of its scope linked as copies, inserted, deleted or gave another dose or
+/// time, for <see cref="TreatmentService"/> to announce the write by.
 /// </summary>
 internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
 {
     private readonly ConcurrentQueue<(Type Model, Guid Id)> _hidden = new();
     private readonly ConcurrentQueue<(Type Model, Guid Id)> _joined = new();
+    private readonly ConcurrentQueue<(Type Model, Guid Id)> _inserted = new();
+    private readonly ConcurrentQueue<(Type Model, Guid Id)> _deleted = new();
+    private readonly ConcurrentQueue<(Type Model, Guid Id)> _deletedCopies = new();
+    private readonly ConcurrentQueue<(Type Model, Guid Id)> _dosed = new();
+    private readonly ConcurrentQueue<IV4Record> _resized = new();
+
+    private readonly ConcurrentQueue<V4TreatmentChanges.Row> _deletedHalves = new();
 
     public RecordChangeStage Stage => RecordChangeStage.Invalidate;
 
@@ -29,23 +53,107 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
         {
             if (change.Origin != WriteOrigin.Live || !LegacyTreatmentTables.Models.Contains(change.RecordType))
                 continue;
-            foreach (var id in change.Hidden)
-                _hidden.Enqueue((change.RecordType, id));
-            foreach (var id in change.Joined)
-                _joined.Enqueue((change.RecordType, id));
+            Keep(_hidden, change.Hidden);
+            Keep(_joined, change.Joined);
+            Keep(_inserted, change.Created.Select(RowOf).OfType<Guid>());
+            Keep(_deleted, change.Deleted.Select(RowOf).OfType<Guid>());
+            Keep(_deletedCopies, change.DeletedCopies);
+            Keep(_dosed, DosedBy(change));
+            foreach (var half in change.Deleted.Where(record => record is Bolus or CarbIntake).Select(V4TreatmentChanges.RowOf).OfType<V4TreatmentChanges.Row>())
+                _deletedHalves.Enqueue(half);
+            var updated = change.Updated.OfType<IV4Record>().ToLookup(record => record.Id);
+            foreach (var before in change.Vacated.OfType<IV4Record>())
+            {
+                if (before.CorrelationId is not null && updated[before.Id].Any(after => AmountOf(after) != AmountOf(before)))
+                    _resized.Enqueue(before);
+            }
+
+            void Keep(ConcurrentQueue<(Type Model, Guid Id)> kept, IEnumerable<Guid> ids)
+            {
+                foreach (var id in ids)
+                    kept.Enqueue((change.RecordType, id));
+            }
         }
 
         return Task.CompletedTask;
     }
 
-    /// <summary>The records kept since the last call.</summary>
-    public LinkedCopies Take() => new(Drain(_hidden), Drain(_joined));
+    private static IEnumerable<Guid> DosedBy(RecordTypeChange change)
+    {
+        if (change.RecordType != typeof(Bolus) && change.RecordType != typeof(CarbIntake))
+            return [];
 
-    private static ILookup<Type, Guid> Drain(ConcurrentQueue<(Type Model, Guid Id)> kept)
+        var before = change.Vacated.Cast<IV4Record>().DistinctBy(record => record.Id).ToDictionary(record => record.Id);
+        return change.Created.Cast<IV4Record>()
+            .Concat(change.Updated.Cast<IV4Record>().Where(record => !before.TryGetValue(record.Id, out var was) || GivesAnother(was, record)))
+            .Select(record => record.Id);
+    }
+
+    /// <remarks>
+    /// An edit of a meal restates both halves, and gives carbs with foods the fat and protein the foods add up to, so
+    /// those two do not tell that the carbs of a connector were changed.
+    /// </remarks>
+    private static bool GivesAnother(IV4Record was, IV4Record now) => was.Mills != now.Mills || (was, now) switch
+    {
+        (Bolus before, Bolus after) => (before.Insulin, before.Duration) != (after.Insulin, after.Duration),
+        (CarbIntake before, CarbIntake after) =>
+            (before.Carbs, before.CarbTime, before.AbsorptionTime) != (after.Carbs, after.CarbTime, after.AbsorptionTime)
+            || (!V4TreatmentChanges.IsOfAConnector(after.DataSource)
+                && (before.FatGrams, before.ProteinGrams) != (after.FatGrams, after.ProteinGrams)),
+        _ => true,
+    };
+
+    /// <summary>The records kept since the last call.</summary>
+    public LinkedCopies Take() => new(
+        ByModel(Drain(_hidden)), ByModel(Drain(_joined)), ByModel(Drain(_inserted)), ByModel(Drain(_deleted)), Ids(Drain(_deletedCopies)),
+        DrainResized())
+    {
+        Dosed = Ids(Drain(_dosed)),
+        DeletedHalves = DrainHalves(),
+    };
+
+    private List<V4TreatmentChanges.Row> DrainHalves()
+    {
+        var taken = new List<V4TreatmentChanges.Row>();
+        while (_deletedHalves.TryDequeue(out var half))
+            taken.Add(half);
+        return taken;
+    }
+
+    /// <summary>The first state of each row, which is what clients hold.</summary>
+    private List<IV4Record> DrainResized()
+    {
+        var first = new Dictionary<Guid, IV4Record>();
+        while (_resized.TryDequeue(out var record))
+            first.TryAdd(record.Id, record);
+        return [.. first.Values];
+    }
+
+    private static double? AmountOf(IV4Record record) => record switch
+    {
+        Bolus bolus => bolus.Insulin,
+        CarbIntake carbs => carbs.Carbs,
+        _ => null,
+    };
+
+    private static Guid? RowOf(object record) => record switch
+    {
+        IV4Record { Id: var id } => id,
+        StateSpan { RecordId: var id } => id,
+        _ => null,
+    };
+
+    private static HashSet<(Type Model, Guid Id)> Drain(ConcurrentQueue<(Type Model, Guid Id)> kept)
     {
         var taken = new HashSet<(Type Model, Guid Id)>();
-        while (kept.TryDequeue(out var copy))
-            taken.Add(copy);
-        return taken.ToLookup(copy => copy.Model, copy => copy.Id);
+        while (kept.TryDequeue(out var record))
+            taken.Add(record);
+        return taken;
     }
+
+    private static ILookup<Type, Guid> ByModel(IEnumerable<(Type Model, Guid Id)> records) =>
+        records.ToLookup(record => record.Model, record => record.Id);
+
+    private static IReadOnlySet<Guid> Ids(IEnumerable<(Type Model, Guid Id)> records) =>
+        records.Select(record => record.Id).ToHashSet();
 }

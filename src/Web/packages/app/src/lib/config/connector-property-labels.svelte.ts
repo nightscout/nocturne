@@ -250,14 +250,6 @@ function propertyLabels(): Record<ConnectorPropertyKeyName, PropertyLabels> {
       label: "Consolidate meal carbs",
       description: "Combine multiple carb entries from the same meal",
     },
-    EnableTempBasalConsolidation: {
-      label: "Consolidate temp basals",
-      description: "Combine consecutive temporary basal segments",
-    },
-    TempBasalConsolidationWindowMinutes: {
-      label: "Temp basal window",
-      description: "Time window in minutes for consolidating temp basals",
-    },
     AppPlatform: {
       label: "App platform",
       description: "Mobile platform identifier (iOS/Android)",
@@ -353,6 +345,14 @@ function connectorPropertyLabels(
             US: "United States (US)",
             OUS: "Outside the United States (OUS)",
           },
+        },
+      };
+    case "mylife":
+      return {
+        PatientId: {
+          label: "Patient ID (optional)",
+          description:
+            "Keep this empty if the account shows only one person. If the account shows more than one person, enter the email address or the mylife patient ID of the person whose data you want.",
         },
       };
     default:

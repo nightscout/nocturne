@@ -399,7 +399,7 @@ public class DataSourceService : IDataSourceService
     )
     {
         var sources = await GetActiveDataSourcesAsync(cancellationToken);
-        return sources.FirstOrDefault(s => s.DeviceId == deviceId || s.Id == deviceId);
+        return sources.FirstOrDefault(s => s.DeviceId == ColumnText.DeviceOrApp(deviceId) || s.Id == deviceId);
     }
 
     /// <inheritdoc />
@@ -719,6 +719,30 @@ public class DataSourceService : IDataSourceService
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlySet<string>> ConnectorsWithRecordsSinceAsync(
+        DateTime since, CancellationToken cancellationToken = default)
+    {
+        var sources = await _sourceData.SourcesSinceAsync(since, cancellationToken);
+        var connectors = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var connector in ConnectorMetadataService.GetAll())
+        {
+            if (sources.Contains(connector.DataSourceId))
+            {
+                connectors.Add(connector.DataSourceId);
+                continue;
+            }
+
+            foreach (var purge in PurgesOf(connector))
+            {
+                if ((await purge.DescribeAsync(since, since, cancellationToken)).Any(stats => stats.Count > 0))
+                    connectors.Add(connector.DataSourceId);
+            }
+        }
+
+        return connectors;
+    }
+
+    /// <inheritdoc />
     public async Task<ConnectorDataSummary> GetConnectorDataSummaryAsync(
         string connectorId,
         CancellationToken cancellationToken = default
@@ -972,7 +996,7 @@ public class DataSourceService : IDataSourceService
 
             var sources = await GetActiveDataSourcesAsync(cancellationToken);
             var source = sources.FirstOrDefault(s =>
-                s.Id == dataSourceId || s.DeviceId == dataSourceId
+                s.Id == dataSourceId || s.DeviceId == ColumnText.DeviceOrApp(dataSourceId)
             );
 
             source ??= await FindStoredSourceAsync(dataSourceId, cancellationToken);
@@ -1088,13 +1112,54 @@ public class DataSourceService : IDataSourceService
         _demoPurge.HoldsDataAsync(cancellationToken);
 
     /// <inheritdoc />
+    /// <remarks>The connectors page asks for every connector there is, and a tenant has rows from a few of them.</remarks>
+    public async Task<IReadOnlyDictionary<string, DataSourceStats>> GetDataSourceStatsAsync(
+        IReadOnlyCollection<string> dataSources,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var withRows = await _sourceData.SourcesWithStatsAsync(dataSources, cancellationToken);
+        var stats = new Dictionary<string, DataSourceStats>();
+        foreach (var dataSource in dataSources.Distinct())
+        {
+            stats[dataSource] = withRows.Contains(dataSource)
+                ? await GetDataSourceStatsAsync(dataSource, cancellationToken)
+                : await WithSourcelessRecordsAsync(DataSourceStats.Empty(dataSource), cancellationToken);
+        }
+
+        return stats;
+    }
+
+    /// <summary>
+    /// <paramref name="stats"/> with the records of the source's connector that carry no data source id. A type
+    /// the stats already count is left as it is: the food entries of Google Health are in both reads.
+    /// </summary>
+    private async Task<DataSourceStats> WithSourcelessRecordsAsync(DataSourceStats stats, CancellationToken ct)
+    {
+        var last24Hours = _time.GetUtcNow().UtcDateTime.AddHours(-24);
+        foreach (var connector in ConnectorMetadataService.GetAll().Where(c => c.DataSourceId == stats.DataSource))
+        foreach (var purge in PurgesOf(connector))
+        foreach (var type in await purge.DescribeAsync(null, last24Hours, ct))
+        {
+            if (type.Count == 0 || !stats.TypeBreakdown.TryAdd(type.DataType, type.Count))
+                continue;
+
+            stats.TypeBreakdownLast24Hours[type.DataType] = type.CountLast24Hours;
+            stats = stats with { LastOtherTime = Later(stats.LastOtherTime, type.Latest) };
+        }
+
+        return stats;
+    }
+
+    private static DateTime? Later(DateTime? one, DateTime? other) => one > other || other is null ? one : other;
+
+    /// <summary>The statistics of one data source, aggregated across all tables.</summary>
     public async Task<DataSourceStats> GetDataSourceStatsAsync(
         string dataSource,
         CancellationToken cancellationToken = default
     )
     {
-        var now = _time.GetUtcNow();
-        var oneDayAgoDate = now.AddHours(-24).UtcDateTime;
+        var oneDayAgoDate = _time.GetUtcNow().AddHours(-24).UtcDateTime;
 
         var stats = await _sourceData.StatsBySourceAsync(dataSource, oneDayAgoDate, cancellationToken);
         SourceTypeStats Of(string type) => stats.First(s => s.DataType == type);
@@ -1111,27 +1176,29 @@ public class DataSourceService : IDataSourceService
         var stateSpanStats = Of(SourceDataTypes.StateSpans);
         var treatments = _sourceData.TreatmentDataTypes.Select(Of).ToList();
         var totalTreatments = treatments.Sum(t => t.Count);
-        var treatments24h = treatments.Sum(t => t.CountLast24Hours);
-        var lastTreatmentTime = await GetLatestTreatmentTimestampBySourceAsync(dataSource, cancellationToken);
-        var firstTreatmentTime = await GetOldestTreatmentTimestampBySourceAsync(dataSource, cancellationToken);
+        var firstTreatmentTime = totalTreatments > 0
+            ? await GetOldestTreatmentTimestampBySourceAsync(dataSource, cancellationToken)
+            : null;
 
-        return new DataSourceStats(
+        var held = new DataSourceStats(
             dataSource,
             sgStats.Count,
             sgStats.CountLast24Hours,
             sgStats.Latest,
             sgStats.Oldest,
             totalTreatments,
-            treatments24h,
-            lastTreatmentTime,
+            treatments.Sum(t => t.CountLast24Hours),
+            treatments.Max(t => t.Latest),
             firstTreatmentTime,
             stateSpanStats.Count,
             stateSpanStats.CountLast24Hours,
             stateSpanStats.Latest,
             stateSpanStats.Oldest,
             typeBreakdown,
-            typeBreakdown24h
+            typeBreakdown24h,
+            stats.Except([sgStats, stateSpanStats, .. treatments]).Max(t => t.Latest)
         );
+        return await WithSourcelessRecordsAsync(held, cancellationToken);
     }
 
     /// <inheritdoc />

@@ -164,6 +164,32 @@ public static class AuthTestHelpers
     }
 
     /// <summary>
+    /// A primary factor <paramref name="subjectId"/> holds, for a step-up token minted without the sign-in before
+    /// it: their passkey, or a provider identity linked here when they have none.
+    /// </summary>
+    public static async Task<SignInFactor> PrimaryFactorOfAsync(NpgsqlConnection conn, Guid subjectId)
+    {
+        await using (var command = conn.CreateCommand())
+        {
+            command.CommandText = "SELECT id FROM passkey_credentials WHERE subject_id = @subject LIMIT 1;";
+            command.Parameters.AddWithValue("subject", subjectId);
+            if (await command.ExecuteScalarAsync() is Guid passkey)
+                return new SignInFactor.Passkey(passkey);
+        }
+
+        var identity = Guid.CreateVersion7();
+        await conn.ExecuteAsync(
+            """
+            INSERT INTO oidc_providers (id, name, issuer_url, client_id, is_enabled, display_order, scopes, claim_mappings, default_roles, created_at, updated_at)
+            VALUES (@identity, 'Factor IdP', @issuer, 'nocturne', true, 0, '["openid"]'::jsonb, '{}'::jsonb, '[]'::jsonb, now(), now());
+            INSERT INTO subject_oidc_identities (id, subject_id, provider_id, oidc_subject_id, issuer, linked_at)
+            VALUES (@identity, @subject, @identity, 'factor', @issuer, now());
+            """,
+            ("identity", identity), ("subject", subjectId), ("issuer", $"https://{identity:N}.example"));
+        return new SignInFactor.OidcIdentity(identity);
+    }
+
+    /// <summary>
     /// Creates a subject with tenant membership (full access unless <paramref name="permissions"/>
     /// says otherwise) and admin role but WITHOUT a passkey credential.
     /// Used for testing tenant setup guard scenarios where passkey enrollment is required.

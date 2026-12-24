@@ -28,6 +28,7 @@ internal sealed class AlertSnoozeService(
     INocturneDbContextFactory contextFactory,
     ITenantAccessor tenantAccessor,
     IAlertRepository repository,
+    IAlertSupersessionReader supersession,
     ISignalRBroadcastService broadcastService,
     IEngineAlarmRelay alarmRelay,
     AlertRenotifier renotifier,
@@ -94,7 +95,7 @@ internal sealed class AlertSnoozeService(
             foreach (var claim in claims)
             {
                 var excursionId = instances.Single(i => i.Id == claim.InstanceId).AlertExcursionId;
-                await broadcastService.BroadcastAlertEventAsync("alert_snoozed", new
+                await broadcastService.BroadcastAlertEventAsync(HubEvent.AlertSnoozed, new
                 {
                     tenantId,
                     excursionId,
@@ -130,7 +131,7 @@ internal sealed class AlertSnoozeService(
         var ruleEntity = excursion?.AlertRule;
         if (excursion is null || ruleEntity is null)
         {
-            await repository.EndLapsedSnoozeAsync(instance.Id, lapsed, silencedAt: null, renotifyAt: null, level: 0, renotifyFrom: null, ct);
+            await repository.EndLapsedSnoozeAsync(instance.Id, lapsed, silencedAt: null, renotifyAt: null, level: 0, renotifyFrom: null, mutedBy: null, ct);
             return false;
         }
 
@@ -143,7 +144,7 @@ internal sealed class AlertSnoozeService(
             {
                 Type = RustLifecycleActionType.SnoozeLapsed,
                 ConditionType = AlertConditionTypeNames.ToWireString(AlertRuleMapper.Readable(ruleEntity.ConditionType)),
-                Supersession = RustEnvelopeMapper.BuildSupersession(await repository.GetSupersessionAsync(ct)),
+                Supersession = RustEnvelopeMapper.BuildSupersession(await supersession.ReadAsync(ct)),
             },
             now,
             ruleEntity.Id,
@@ -160,18 +161,19 @@ internal sealed class AlertSnoozeService(
             || !ruleEntity.IsEnabled
             || !AlertRuleMapper.IsReadable(ruleEntity))
         {
-            await repository.EndLapsedSnoozeAsync(instance.Id, lapsed, silencedAt: null, renotifyAt: null, level: 0, renotifyFrom: null, ct);
+            await repository.EndLapsedSnoozeAsync(instance.Id, lapsed, silencedAt: null, renotifyAt: null, level: 0, renotifyFrom: null, mutedBy: null, ct);
             if (lapse.Tracker?.SilencedSince is { } silencedSince && excursion.SilencedAt is null)
-                await repository.SilenceExcursionAsync(excursion.Id, silencedSince, ct);
+                await repository.SilenceExcursionAsync(
+                    excursion.Id, new ExcursionSilence(silencedSince, lapse.SupersededBy), ct);
             return false;
         }
 
         var rule = AlertRuleMapper.ToSnapshot(ruleEntity);
         var sent = await renotifier.RenotifyAsync(
             rule, excursion.Id, instance.Id, now,
-            renotifyAt => repository.EndLapsedSnoozeAsync(
+            (renotifyAt, mutedBy) => repository.EndLapsedSnoozeAsync(
                 instance.Id, lapsed, excursion.SilencedAt, renotifyAt, lapse.Transition.Level,
-                lapse.Tracker?.RenotifyFrom, ct),
+                lapse.Tracker?.RenotifyFrom, mutedBy, ct),
             ct);
         if (sent == Renotification.EndedWhileSending)
             await resolutionHandler.CloseAgainIfEndedAsync(excursion.Id, tenantAccessor.TenantId, ct);

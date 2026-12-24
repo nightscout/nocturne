@@ -2,14 +2,20 @@ import { isInternalOnlyApiPath } from "#lib/server/internal-only-api-paths.js";
 import { isCrossSiteFormRequest, isProxiedApiPath, isWebAppApiPath } from "#lib/server/csrf.js";
 import { randomUUID } from "#lib/utils/index.js";
 import { isRecord, nonEmptyString } from "#lib/utils/type-guards.js";
+import { fillHeadScripts } from "#lib/server/head-scripts.js";
 import { applySecurityHeaders, parseFrameAncestors } from "#lib/server/security-headers.js";
 import { MARKETING_URL, ALLOWED_FRAME_ANCESTORS } from "$app/env/private";
 import { PUBLIC_DEFAULT_LANGUAGE } from "$app/env/public";
 import { building, dev } from "$app/env";
-import { getApiBaseUrl, createServerApiClient } from "#lib/server/api-client-factory.js";
+import {
+  getApiBaseUrl,
+  createServerApiClient,
+  type ServerHttpClientOptions,
+} from "#lib/server/api-client-factory.js";
 import { signInAddressForRequest } from "#lib/server/request-sign-in.js";
+import { unexpectedError } from "#lib/api/remote-messages.svelte.js";
 import { answerUnauthorizedCommand, answerUnauthorizedQuery } from "#lib/server/unauthorized.js";
-import { isApiOutage } from "#lib/server/api-outage.js";
+import { isApiOutage } from "#lib/api/api-outage.js";
 import { forgetSession, getCachedSession, sessionCacheKey } from "#lib/server/session-cache.js";
 import { applyGrant } from "#lib/server/resolve-permissions.js";
 import { authenticateGuestSession } from "#lib/server/guest-session-auth.js";
@@ -20,6 +26,7 @@ import {
   type HandleServerError,
   type ServerInit,
 } from "@sveltejs/kit/hooks";
+import type { SessionInfo } from "@nocturne/api-client";
 import type { AuthUser } from "./app.d";
 import { AUTH_COOKIE_NAMES, readPendingIdentityLink } from "#lib/config/auth-cookies.js";
 import { buildProxyHeaders, buildProxyResponseHeaders } from "#lib/server/api-proxy-headers.js";
@@ -36,7 +43,7 @@ import {
 import { isWrappedHost } from "#lib/wrapped-host.js";
 import { WRAPPED_HOST_ATTRIBUTE } from "#lib/wrapped-host-document.js";
 import { wrappedHostAllows } from "#lib/server/wrapped-host-gate.js";
-import { redactCapabilityUrl } from "#lib/server/telemetry-redaction.js";
+import { redactCapabilityText, redactCapabilityUrl } from "#lib/server/telemetry-redaction.js";
 
 import {
   STATIC_ASSET_PREFIXES,
@@ -65,6 +72,52 @@ await loadLocales(js.key, js.loadCount, js.loadCatalog, locales);
 // Turn off SSL validation during development for self-signed certs
 if (dev) {
   process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
+}
+
+/** Shown for an error thrown before the request has a language. */
+// @wc-ignore
+const UNEXPECTED_ERROR = "Nocturne could not do this. Try again.";
+
+/**
+ * How long the access token must still live once a page's session check is done. A page can send
+ * reads after its response is made, when a rotation's cookies no longer reach the browser and the
+ * token family would go on without it. The API judges the token as a read starts, so this has to
+ * cover the time to the last start, not to the last answer. A browser that never gets the renewed
+ * cookies presents the old refresh token once its access token ends, and the API redeems it again.
+ */
+const PAGE_TOKEN_LIFE_MS = 20_000;
+
+/** Whether the request's reads may still run after its response is made: only a document streams. */
+function mayOutliveResponse(event: Parameters<Handle>[0]["event"]): boolean {
+  return (
+    event.request.method === "GET" &&
+    !event.isRemoteRequest &&
+    !event.isDataRequest &&
+    !isProxiedApiPath(event.url.pathname) &&
+    !event.locals.mintedSession
+  );
+}
+
+function endsDuringPage(session: SessionInfo): boolean {
+  if (!session.isAuthenticated || session.isPlatformAccessGrant || !session.expiresAt) return false;
+  return new Date(session.expiresAt).getTime() - Date.now() < PAGE_TOKEN_LIFE_MS;
+}
+
+/**
+ * Has the API rotate the session now, by presenting the refresh token alone. Null when it does not:
+ * the access token the page came with is still good.
+ */
+async function renewSession(
+  apiBaseUrl: string,
+  options: ServerHttpClientOptions
+): Promise<SessionInfo | null> {
+  try {
+    const renewed = await createServerApiClient(apiBaseUrl, fetch, options).oidc.getSession();
+    return renewed.isAuthenticated ? renewed : null;
+  } catch (error) {
+    console.error("Failed to renew the session ahead of a page:", error);
+    return null;
+  }
 }
 
 /** Auth handler - extracts session from cookies and validates with API */
@@ -130,7 +183,14 @@ const authHandle: Handle = async ({ event, resolve }) => {
       forwardedHost,
       authExtraHeaders["X-Forwarded-Proto"],
     ]);
-    const session = await getCachedSession(
+    const sessionClient: ServerHttpClientOptions = {
+      refreshToken,
+      platformAccessToken,
+      extraHeaders: authExtraHeaders,
+      responseCookies: event.cookies,
+      rawSetCookies: event.locals.rawSetCookies,
+    };
+    let session = await getCachedSession(
       sessionKey,
       async () => {
         let cacheable = true;
@@ -141,16 +201,15 @@ const authHandle: Handle = async ({ event, resolve }) => {
         };
         const apiClient = createServerApiClient(apiBaseUrl, observingFetch, {
           accessToken,
-          refreshToken,
-          platformAccessToken,
-          extraHeaders: authExtraHeaders,
-          responseCookies: event.cookies,
-          rawSetCookies: event.locals.rawSetCookies,
+          ...sessionClient,
         });
         return { session: await apiClient.oidc.getSession(), cacheable };
       },
       { fresh: mayWrite }
     );
+    if (refreshToken && mayOutliveResponse(event) && endsDuringPage(session)) {
+      session = (await renewSession(apiBaseUrl, sessionClient)) ?? session;
+    }
 
     if (session?.isAuthenticated && session.subjectId) {
       const user: AuthUser = {
@@ -518,14 +577,17 @@ export const handleError: HandleServerError = async ({ kind, error, event }) => 
   if (kind === "app" || kind === "validation") return;
 
   const errorId = randomUUID();
-  console.error(`Error ID: ${errorId}`, error);
-  console.log(`Error occurred during request: ${event.request.method} ${event.request.url}`);
+  // SvelteKit's own message names the path.
+  const logged = kind === "framework" ? redactCapabilityText(error.message) : error;
+  console.error(`Error ID: ${errorId}`, logged);
+  const { method, url } = event.request;
+  console.log(`Error occurred during request: ${method} ${redactCapabilityUrl(url) ?? url}`);
 
   // SvelteKit's own errors (a 404, a 405) carry a message meant for the page.
   if (kind === "framework") return { message: error.message, errorId };
 
   // Extract meaningful error message
-  let message = "An unexpected error occurred";
+  let message: string | undefined;
   let details: string | undefined;
 
   if (error instanceof Error) {
@@ -547,8 +609,9 @@ export const handleError: HandleServerError = async ({ kind, error, event }) => 
     message = error;
   }
 
+  // Outside the `locale` handle there is no catalogue, and every text is then empty.
   return {
-    message,
+    message: message ?? (unexpectedError() || UNEXPECTED_ERROR),
     details,
     errorId,
   };
@@ -721,7 +784,7 @@ const rootClassHandle: Handle = async ({ event, resolve }) => {
     transformPageChunk: ({ html }) => {
       link ||= earlyHintsLink(html, event.url);
       const rendered = renderRootClasses(
-        preloadsAfterContent(html, catalog()),
+        preloadsAfterContent(fillHeadScripts(html, event.locals), catalog()),
         cookies,
         event.locals
       );

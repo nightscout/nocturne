@@ -16,10 +16,20 @@ vi.mock("$app/navigation", async (importOriginal) => ({
   goto,
 }));
 
+const live = $state({ error: undefined as unknown });
+const refresh = vi.fn(async () => {
+  live.error = undefined;
+});
+const claim_query = <T>(read: () => T) =>
+  remoteQuery(() => (live.error === undefined ? read() : undefined), {
+    error: () => live.error,
+    refresh: () => refresh(),
+  });
+
 vi.mock("./finalize.remote", () => ({
-  getDiscordLinkClaim: () => remoteQuery(() => ({ discordUsername: "linked-account" })),
+  getDiscordLinkClaim: () => claim_query(() => ({ discordUsername: "linked-account" })),
   confirmDiscordLink: confirm_discord_link,
-  getRelayDiscordClaim: () => remoteQuery(() => relay_claim.current),
+  getRelayDiscordClaim: () => claim_query(() => relay_claim.current),
   confirmRelayDiscordLink: confirm_relay_link,
 }));
 
@@ -33,6 +43,42 @@ describe("finalizing a Discord link", () => {
       "http://localhost/auth/bot/discord/finalize?claim=signed-claim"
     ) as typeof page.url;
     confirm_discord_link.mockReset();
+    live.error = undefined;
+  });
+
+  it.each([
+    ["the API is down", "", { status: 503, body: { message: "Service Unavailable" } }],
+    ["the network drops", "", new TypeError("Failed to fetch")],
+    ["the API is down for a relayed claim", "&state=signed", { status: 502, body: {} }],
+  ])("offers the same link again when %s", async (_name, state, failure) => {
+    page.url = new URL(
+      `http://localhost/auth/bot/discord/finalize?claim=signed-claim${state}`
+    ) as typeof page.url;
+    relay_claim.current = { purpose: "link", discordUsername: "linked-account" };
+    live.error = failure;
+    await render(FinalizePage);
+
+    await expect
+      .element(
+        browser_page.getByText("Nocturne could not check the link. Wait a minute and try again.")
+      )
+      .toBeVisible();
+    expect(
+      browser_page.getByText("This link has expired", { exact: false }).elements()
+    ).toHaveLength(0);
+    await browser_page.getByRole("button", { name: "Try again" }).click();
+
+    await expect.element(browser_page.getByRole("button", { name: "Link account" })).toBeVisible();
+  });
+
+  it("says the link has expired when the claim is refused", async () => {
+    live.error = { status: 403, body: { message: "Forbidden" } };
+    await render(FinalizePage);
+
+    await expect
+      .element(browser_page.getByText("This link has expired", { exact: false }))
+      .toBeVisible();
+    expect(browser_page.getByRole("button", { name: "Try again" }).elements()).toHaveLength(0);
   });
 
   it.each([
@@ -41,7 +87,7 @@ describe("finalizing a Discord link", () => {
     [500, "We could not complete the Discord link. If the link expired, try again from Settings."],
   ])("tells the member why a %i refusal linked nothing", async (status, message) => {
     confirm_discord_link.mockRejectedValue({ status, body: { message: "server wording" } });
-    render(FinalizePage);
+    await render(FinalizePage);
 
     await browser_page.getByRole("button", { name: "Link account" }).click();
 
@@ -54,7 +100,7 @@ describe("finalizing a Discord link", () => {
       status: 403,
       body: { message: "server wording", code: "sign_in_required" },
     });
-    render(FinalizePage);
+    await render(FinalizePage);
 
     await browser_page.getByRole("button", { name: "Link account" }).click();
 
@@ -69,7 +115,7 @@ describe("finalizing a Discord link", () => {
 
   it("offers a handed-off session a sign-in in place of Link account", async () => {
     page.data.isHandedOffSession = true;
-    render(FinalizePage);
+    await render(FinalizePage);
 
     await expect
       .element(browser_page.getByText("Sign in again to link your Discord account."))
@@ -81,7 +127,7 @@ describe("finalizing a Discord link", () => {
   it("sends a visitor with no session to sign in, returning to the claim", async () => {
     page.data.isAuthenticated = false;
     goto.mockClear();
-    render(FinalizePage);
+    await render(FinalizePage);
 
     await vi.waitFor(() =>
       expect(goto).toHaveBeenCalledWith(
@@ -107,7 +153,7 @@ describe("finalizing a Discord sign-in through Nocturne Relay", () => {
     relayed("state=l.x.n.s&claim=relay-claim");
     relay_claim.current = { purpose: "link", discordUsername: "dana" };
     confirm_relay_link.mockResolvedValue({ label: "dana", displayName: "Dana" });
-    render(FinalizePage);
+    await render(FinalizePage);
 
     await expect.element(browser_page.getByText("@dana")).toBeVisible();
     await browser_page.getByRole("button", { name: "Link account" }).click();
@@ -123,7 +169,7 @@ describe("finalizing a Discord sign-in through Nocturne Relay", () => {
   it("says the bot was added when the relay added it to a server", async () => {
     relayed("state=i.x.n.s&claim=relay-claim");
     relay_claim.current = { purpose: "install", guildId: "1300000000000000001" };
-    render(FinalizePage);
+    await render(FinalizePage);
 
     await expect.element(browser_page.getByText("Bot added to your Discord server")).toBeVisible();
     expect(browser_page.getByRole("button", { name: "Link account" }).elements()).toHaveLength(0);
@@ -132,7 +178,7 @@ describe("finalizing a Discord sign-in through Nocturne Relay", () => {
   it("cannot complete a claim that is not the member's to finish", async () => {
     relayed("state=l.x.n.s&claim=relay-claim");
     relay_claim.current = null;
-    render(FinalizePage);
+    await render(FinalizePage);
 
     await expect.element(browser_page.getByText("Cannot complete this link")).toBeVisible();
   });
@@ -142,7 +188,7 @@ describe("finalizing a Discord sign-in through Nocturne Relay", () => {
     ["failed", "Discord did not complete the request."],
   ])("explains a sign-in the relay reports as %s", async (error, sentence) => {
     relayed(`state=l.x.n.s&error=${error}`);
-    render(FinalizePage);
+    await render(FinalizePage);
 
     await expect.element(browser_page.getByText(sentence)).toBeVisible();
   });
@@ -151,7 +197,7 @@ describe("finalizing a Discord sign-in through Nocturne Relay", () => {
     page.data.isHandedOffSession = true;
     relayed("state=l.x.n.s&claim=relay-claim");
     relay_claim.current = { purpose: "link", discordUsername: "dana" };
-    render(FinalizePage);
+    await render(FinalizePage);
 
     await expect
       .element(browser_page.getByText("Sign in again to link your Discord account."))
@@ -163,7 +209,7 @@ describe("finalizing a Discord sign-in through Nocturne Relay", () => {
     page.data.isAuthenticated = false;
     relayed("state=l.x.n.s&claim=relay-claim");
     goto.mockClear();
-    render(FinalizePage);
+    await render(FinalizePage);
 
     await vi.waitFor(() =>
       expect(goto).toHaveBeenCalledWith(

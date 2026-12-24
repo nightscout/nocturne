@@ -20,11 +20,13 @@ const { now, store, settings } = vi.hoisted(() => {
       demoMode: false,
       currentReservoir: 120 as number | null,
       currentLinkBatteryVoltage: null as number | null,
+      pumpValuesMills: Date.now() as number | null,
       trackerInstances: [] as unknown[],
       trackerDefinitions: [] as unknown[],
       legacyFallbacks: [] as unknown[],
       refreshTrackers: () => Promise.resolve(),
       readFailed: () => false,
+      readRefused: () => false,
     },
     settings: { features: { trackerPills: { enabled: true } } },
   };
@@ -95,6 +97,7 @@ describe("StatusRail", () => {
     settings.features.trackerPills.enabled = true;
     store.currentReservoir = 120;
     store.currentLinkBatteryVoltage = null;
+    store.pumpValuesMills = Date.now();
     store.trackerDefinitions = [SENSOR_DEFINITION];
     store.trackerInstances = [SENSOR_INSTANCE];
     store.legacyFallbacks = [];
@@ -124,7 +127,7 @@ describe("StatusRail", () => {
 
   it("shows a legacy age after the tracker pills, on desktop and mobile", async () => {
     store.legacyFallbacks = [SITE_FALLBACK];
-    render(CurrentBGDisplay);
+    await render(CurrentBGDisplay);
 
     await expect
       .element(page.getByTestId(DESKTOP).getByRole("button", { name: /Infusion site/ }))
@@ -141,7 +144,7 @@ describe("StatusRail", () => {
   it("shows the trackers item for a legacy age alone", async () => {
     store.trackerInstances = [];
     store.legacyFallbacks = [SITE_FALLBACK];
-    render(CurrentBGDisplay);
+    await render(CurrentBGDisplay);
 
     await expect
       .element(page.getByTestId(DESKTOP).getByRole("button", { name: /Infusion site/ }))
@@ -152,7 +155,7 @@ describe("StatusRail", () => {
   it("does not show a legacy age the user hid", async () => {
     store.legacyFallbacks = [SITE_FALLBACK];
     hiddenLegacyFallbacks.hydrate([LegacyConsumableKind.Site]);
-    render(CurrentBGDisplay);
+    await render(CurrentBGDisplay);
 
     await expect
       .element(page.getByTestId(DESKTOP).getByRole("button", { name: /Sensor/ }))
@@ -162,7 +165,7 @@ describe("StatusRail", () => {
 
   it("shows the ordered items first and the rest after them in default order", async () => {
     dashboardRail.hydrate({ order: [Reservoir, Iob] });
-    render(CurrentBGDisplay);
+    await render(CurrentBGDisplay);
 
     await expect.element(page.getByTestId(DESKTOP).getByText("Reservoir")).toBeVisible();
     expect(railItems(DESKTOP)).toEqual([Reservoir, Iob, Cob, Basal, Loop, Trackers]);
@@ -170,7 +173,7 @@ describe("StatusRail", () => {
 
   it("does not show an item the user hid", async () => {
     dashboardRail.hydrate({ hidden: [Basal, Loop, Trackers] });
-    render(CurrentBGDisplay);
+    await render(CurrentBGDisplay);
 
     await expect.element(page.getByTestId(DESKTOP).getByText("COB")).toBeVisible();
     expect(railItems(DESKTOP)).toEqual([Cob, Iob, Reservoir]);
@@ -178,7 +181,7 @@ describe("StatusRail", () => {
   });
 
   it("shows every item, trackers included, for the default preference", async () => {
-    render(CurrentBGDisplay);
+    await render(CurrentBGDisplay);
 
     await expect
       .element(page.getByTestId(DESKTOP).getByRole("button", { name: /Sensor/ }))
@@ -189,7 +192,7 @@ describe("StatusRail", () => {
   it("hides trackers while the tenant turns tracker pills off, even where the user placed them", async () => {
     settings.features.trackerPills.enabled = false;
     dashboardRail.hydrate({ order: [Trackers, Cob] });
-    render(CurrentBGDisplay);
+    await render(CurrentBGDisplay);
 
     await expect.element(page.getByTestId(DESKTOP).getByText("COB")).toBeVisible();
     expect(railItems(DESKTOP)).toEqual([Cob, Basal, Iob, Loop, Reservoir]);
@@ -198,7 +201,7 @@ describe("StatusRail", () => {
 
   it("keeps the reservoir out while the pump reports none", async () => {
     store.currentReservoir = null;
-    render(CurrentBGDisplay);
+    await render(CurrentBGDisplay);
 
     await expect.element(page.getByTestId(DESKTOP).getByText("COB")).toBeVisible();
     expect(railItems(DESKTOP)).not.toContain(Reservoir);
@@ -206,16 +209,26 @@ describe("StatusRail", () => {
 
   it("shows the link battery after the reservoir once a voltage is reported", async () => {
     store.currentLinkBatteryVoltage = 2.93;
-    render(CurrentBGDisplay);
+    await render(CurrentBGDisplay);
 
     await expect.element(page.getByTestId(DESKTOP).getByText("2.93 V")).toBeVisible();
     expect(railItems(DESKTOP)).toEqual([Cob, Basal, Iob, Loop, Reservoir, LinkBattery, Trackers]);
   });
 
+  it("dates the reservoir and the link battery when the pump went silent", async () => {
+    store.currentLinkBatteryVoltage = 2.93;
+    store.pumpValuesMills = Date.now() - 3 * 3600_000;
+    await render(CurrentBGDisplay);
+
+    const desktop = page.getByTestId(DESKTOP);
+    await expect.element(desktop.getByText("120.0 U · 3h ago")).toBeVisible();
+    await expect.element(desktop.getByText("2.93 V · 3h ago")).toBeVisible();
+  });
+
   it("shows the same rail, trackers included, in the mobile layout", async () => {
     await page.viewport(400, 900);
     dashboardRail.hydrate({ order: [Trackers, Loop, Cob], hidden: [Basal, Iob, Reservoir] });
-    render(CurrentBGDisplay);
+    await render(CurrentBGDisplay);
 
     const mobile = page.getByTestId(MOBILE);
     await expect.element(mobile.getByRole("button", { name: /Sensor/ })).toBeVisible();
@@ -228,7 +241,7 @@ describe("StatusRail", () => {
     store.trackerInstances = [];
     store.currentReservoir = null;
     dashboardRail.hydrate({ hidden: [Cob, Basal, Iob, Loop] });
-    render(CurrentBGDisplay);
+    await render(CurrentBGDisplay);
 
     await expect.element(page.getByTestId(DESKTOP)).toBeInTheDocument();
     expect(page.getByTestId(MOBILE).elements()).toHaveLength(0);
@@ -236,7 +249,7 @@ describe("StatusRail", () => {
 
   it("shows the first four items on a phone and the rest after Show all", async () => {
     await page.viewport(400, 900);
-    render(CurrentBGDisplay);
+    await render(CurrentBGDisplay);
 
     const mobile = page.getByTestId(MOBILE);
     const toggle = mobile.getByRole("button", { name: "Show all" });
@@ -263,7 +276,7 @@ describe("StatusRail", () => {
         schedule: [{ urgency: "Warn", firesAt: new Date(now - 3600_000).toISOString() }],
       },
     ];
-    render(CurrentBGDisplay);
+    await render(CurrentBGDisplay);
 
     const mobile = page.getByTestId(MOBILE);
     await expect.element(mobile.getByRole("button", { name: /Sensor/ })).toBeVisible();
@@ -271,7 +284,7 @@ describe("StatusRail", () => {
   });
 
   it("shows every desktop item without a Show all button", async () => {
-    render(CurrentBGDisplay);
+    await render(CurrentBGDisplay);
 
     await expect.element(page.getByTestId(DESKTOP).getByText("Reservoir level")).toBeVisible();
     expect(
@@ -280,7 +293,7 @@ describe("StatusRail", () => {
   });
 
   it("hides the mobile layout at desktop width", async () => {
-    render(CurrentBGDisplay);
+    await render(CurrentBGDisplay);
 
     await expect.element(page.getByTestId(DESKTOP)).toBeVisible();
     await expect.element(page.getByTestId(MOBILE)).not.toBeVisible();

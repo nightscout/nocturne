@@ -4,6 +4,8 @@ using Nocturne.Core.Models.V4;
 namespace Nocturne.Core.Contracts.Treatments;
 
 /// <summary>Basal delivered over <c>[Start, End)</c>, in Unix milliseconds, against what was scheduled.</summary>
+/// <param name="Start">Inclusive start, in Unix milliseconds.</param>
+/// <param name="End">Exclusive end, in Unix milliseconds.</param>
 /// <param name="AboveSchedule">The delivered rate less the scheduled one in U/h; below zero where basal was withheld.</param>
 public readonly record struct NetBasalStep(long Start, long End, double AboveSchedule)
 {
@@ -22,9 +24,9 @@ public interface IIobCalculator
     /// describes.
     /// </summary>
     /// <param name="suspensions">Time in them that no temp basal covers delivers no basal.</param>
-    /// <param name="deliveredUntil">When temp basals stop delivering; <paramref name="time"/> when null
-    /// or later. A reading after the present, such as the carb delay's activity at a future decay time,
-    /// passes the present so a running temp does not deliver into the future.</param>
+    /// <param name="deliveredUntil">When temp basals and extended boluses stop delivering; <paramref name="time"/>
+    /// when null or later. A reading after the present, such as the carb delay's activity at a future decay time,
+    /// passes the present so a running one does not deliver into the future.</param>
     /// <param name="live">Whether <paramref name="time"/> is the newest instant, as a live endpoint reads
     /// it; see <c>DeviceReportedValues</c>.</param>
     /// <param name="boluses">Boluses that may still be active at <paramref name="time"/>.</param>
@@ -56,17 +58,21 @@ public interface IIobCalculator
     /// <summary>
     /// The steps net basal IOB at <paramref name="time"/> is worked out from, each measured against the schedule as
     /// <see cref="CalculateFromTreatmentsAsync"/> measures it, in start order. A step of
-    /// unknown rate, or with nothing scheduled under it, is not among them.
+    /// unknown rate, with nothing scheduled under it, or that starts before <paramref name="since"/> (Unix
+    /// milliseconds), is not among them.
     /// </summary>
-    /// <param name="since">Steps that start before this, in Unix milliseconds, are left out.</param>
     Task<IReadOnlyList<NetBasalStep>> NetBasalStepsAsync(
         List<TempBasal> tempBasals, PumpSuspensions suspensions, long time, long since, CancellationToken ct = default);
 
+    /// <summary>
+    /// The IOB at <paramref name="currentTime"/> of what <paramref name="boluses"/> had given by then: an extended
+    /// bolus counts in parts over its duration (<c>BolusDelivery</c>).
+    /// </summary>
     IobResult FromBoluses(List<Bolus> boluses, long currentTime);
 
     /// <summary>
-    /// What remains of <paramref name="bolus"/> at <paramref name="currentTime"/>; null when it has no
-    /// curve of its own and no insulin action time is set.
+    /// What remains at <paramref name="currentTime"/> of what <paramref name="bolus"/> had given by then; null when
+    /// it has no curve of its own and no insulin action time is set.
     /// </summary>
     IobContribution? CalcBolus(Bolus bolus, long currentTime);
 
@@ -80,7 +86,11 @@ public interface IIobCalculator
     IobContribution? CalcBolus(Bolus bolus, TherapySnapshot snapshot, long time);
 
     /// <inheritdoc cref="FromBoluses(List{Bolus}, long)"/>
-    IobResult FromBoluses(List<Bolus> boluses, TherapySnapshot snapshot, long time);
+    /// <param name="deliveredUntil">When extended boluses stop delivering, in Unix milliseconds.</param>
+    /// <param name="snapshot">The therapy settings in force at <paramref name="time"/>.</param>
+    /// <param name="time">The instant IOB is read at, in Unix milliseconds.</param>
+    /// <param name="boluses">Boluses that may still be active at <paramref name="time"/>.</param>
+    IobResult FromBoluses(List<Bolus> boluses, TherapySnapshot snapshot, long time, long deliveredUntil);
 
     /// <summary>
     /// Net basal IOB at <paramref name="time"/> of temp basals delivered up to

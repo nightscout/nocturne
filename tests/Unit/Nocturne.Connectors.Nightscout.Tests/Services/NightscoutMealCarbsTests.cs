@@ -79,6 +79,62 @@ public class NightscoutMealCarbsTests
     }
 
     [Fact]
+    public async Task Carbs_sent_in_another_document_that_moved_are_found_by_its_identifier()
+    {
+        const string sentAs = "0198c2a4-9999-7c2d-9e55-6a1b2c3d4e5f";
+        var harness = new Harness { OtherIds = [sentAs] };
+        harness.Upstream.Add("65f1a2b3c4d5e6f7a8b9c0ee", MealAt.AddDays(-5), d =>
+        {
+            Carbs(d);
+            d["identifier"] = sentAs;
+        });
+
+        await harness.SyncAsync();
+
+        harness.Answers.Should().Equal(true);
+    }
+
+    /// <summary>
+    /// A meal of many boluses has more ids than one list may hold. The bolus the first list finds holds no carbs, which
+    /// does not show that no other document has them.
+    /// </summary>
+    [Fact]
+    public async Task Carbs_that_can_be_in_many_documents_are_found_by_the_last_of_their_ids()
+    {
+        string[] sentAs = [.. Enumerable.Range(0, 12).Select(i => $"0198c2a4-9999-7c2d-9e55-6a1b2c3d4e{i:x2}")];
+        var harness = new Harness { OtherIds = sentAs };
+        harness.Upstream.Add("65f1a2b3c4d5e6f7a8b9c0ee", MealAt.AddDays(-5), d =>
+        {
+            Carbs(d);
+            d["identifier"] = sentAs[^1];
+        });
+        harness.Upstream.Add("65f1a2b3c4d5e6f7a8b9c0ef", MealAt.AddDays(-5).AddMinutes(1), d =>
+        {
+            d["eventType"] = "Correction Bolus";
+            d["insulin"] = 1;
+            d["identifier"] = sentAs[0];
+        });
+
+        await harness.SyncAsync();
+
+        harness.Answers.Should().Equal(true);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Carbs_sent_in_another_document_are_held_only_under_an_id_the_question_names(bool named)
+    {
+        const string sentAs = "65f1a2b3c4d5e6f7a8b9c0ee";
+        var harness = new Harness { OtherIds = named ? [sentAs] : [] };
+        harness.Upstream.Add(sentAs, MealAt, Carbs);
+
+        await harness.SyncAsync();
+
+        harness.Answers.Should().Equal(named);
+    }
+
+    [Fact]
     public async Task Carbs_with_a_time_of_their_own_are_read_at_that_time()
     {
         var harness = new Harness { CarbsAt = MealAt.AddDays(-3) };
@@ -91,13 +147,17 @@ public class NightscoutMealCarbsTests
     }
 
     [Theory]
-    [InlineData("15.0.8", ObjectIdKey)]
-    [InlineData("15.0.6", ObjectIdKey)]
-    [InlineData("15.0.8", UuidKey)]
-    public async Task Carbs_that_moved_further_than_the_read_by_time_reaches_are_found_by_id(string version, string key)
+    [InlineData("15.0.8", ObjectIdKey, true)]
+    [InlineData("15.0.6", ObjectIdKey, true)]
+    [InlineData("15.0.8", UuidKey, true)]
+    [InlineData("15.0.8", ObjectIdKey, false)]
+    [InlineData("15.0.6", ObjectIdKey, false)]
+    [InlineData("15.0.6", UuidKey, false)]
+    public async Task Carbs_that_moved_further_than_the_read_by_time_reaches_are_found_by_id(
+        string version, string key, bool asObjectId)
     {
         var harness = new Harness(version) { CarbsKey = key };
-        harness.Upstream.Add(MongoObjectId.Coerce(key)!, MealAt.AddDays(-5), Carbs);
+        harness.Upstream.Add(MongoObjectId.Coerce(key)!, MealAt.AddDays(-5), Carbs, asObjectId);
 
         await harness.SyncAsync();
 
@@ -105,7 +165,7 @@ public class NightscoutMealCarbsTests
     }
 
     [Theory]
-    [InlineData(null, 3)]
+    [InlineData(null, 4)]
     [InlineData(HttpStatusCode.BadGateway, 1)]
     public async Task Carbs_the_read_by_time_does_not_have_are_gone_even_when_the_finds_by_id_fail(
         HttpStatusCode? idReads, int finds)
@@ -150,7 +210,7 @@ public class NightscoutMealCarbsTests
     /// </summary>
     [Theory]
     [InlineData(10.0, 3, 2)]
-    [InlineData(2.5, 12, 1)]
+    [InlineData(2.5, 12, 2)]
     public async Task All_finds_by_id_of_a_sync_share_thirty_seconds(double secondsEach, int finds, int mealsNotSearchedFor)
     {
         var harness = new Harness { OtherMeals = 4 };
@@ -161,7 +221,7 @@ public class NightscoutMealCarbsTests
         harness.Answers.Should().Equal(new bool?[] { false, false, false, false, false });
         harness.Upstream.IdReads.Should().HaveCount(finds);
         harness.Log.Warnings.Where(w => w.Contains("not searched for", StringComparison.Ordinal))
-            .Should().ContainSingle().Which.Should().Contain($"carbs of {mealsNotSearchedFor} meals");
+            .Should().ContainSingle().Which.Should().Contain($"{mealsNotSearchedFor} stored records");
     }
 
     [Fact]
@@ -255,6 +315,18 @@ public class NightscoutMealCarbsTests
         harness.Answers.Should().Equal(true);
     }
 
+    /// <summary>The read ends at such a page, so the carbs may lie below it, whatever other id the page names.</summary>
+    [Fact]
+    public async Task A_page_of_which_nothing_can_be_read_does_not_show_that_the_carbs_are_gone()
+    {
+        var harness = new Harness { CarbsAt = MealAt.AddDays(-3) };
+        harness.Upstream.Add("65f1a2b3c4d5e6f7a8b9c0fe", harness.CarbsAt, d => d["boluscalc"] = "synthetic text");
+
+        await harness.SyncAsync();
+
+        harness.Answers.Should().Equal(true);
+    }
+
     /// <summary>Nothing around the carbs' own time is an answer, since the source serves the meal at the meal's.</summary>
     [Fact]
     public async Task An_empty_read_at_the_carbs_own_time_is_an_answer_when_the_meals_time_serves_the_meal()
@@ -310,6 +382,7 @@ public class NightscoutMealCarbsTests
     {
         public FakeNightscoutTreatments Upstream { get; } = new(version);
         public string CarbsKey { get; init; } = ObjectIdKey;
+        public string[] OtherIds { get; init; } = [];
         public DateTime MealTime { get; init; } = MealAt;
         public DateTime CarbsAt { get; init; } = MealAt;
         public DateTime SyncFrom { get; init; } = MealAt.AddDays(-1);
@@ -378,10 +451,10 @@ public class NightscoutMealCarbsTests
                 var before = Upstream.Reads.Count;
                 try
                 {
-                    Answers.Add(await ServedMealCarbs.StillServedAsync(
-                        new StoredMealCarbs(CarbsKey, record, CarbsAt, HasCarbs, meal), ct));
+                    Answers.Add(await ServedRecords.StillServedAsync(
+                        new StoredMealCarbs(CarbsKey, record, CarbsAt, HasCarbs, meal) { OtherIds = OtherIds }, ct));
                 }
-                catch (MealCarbsUnansweredException)
+                catch (RecordUnansweredException)
                 {
                     Answers.Add(null);
                     answered = false;
@@ -415,6 +488,9 @@ public class NightscoutMealCarbsTests
                 .ReturnsAsync(new Dictionary<string, DateTime>());
             treatments
                 .Setup(p => p.GetOpenSpanTreatmentsAsync(It.IsAny<string>(), It.IsAny<StoredTreatmentKey?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
+            treatments
+                .Setup(p => p.GetClosedSpanTreatmentsAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<StoredTreatmentKey?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync([]);
 
             var publisher = new Mock<IConnectorPublisher>();

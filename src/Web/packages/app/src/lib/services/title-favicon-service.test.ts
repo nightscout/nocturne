@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import { TitleFaviconService } from "./title-favicon-service.svelte";
 import type { TitleFaviconSettings } from "#lib/components/settings/title-favicon-settings.js";
-import { GlucoseStatus, type AlarmVisualSettings } from "@nocturne/api-client";
+import { GlucoseStatus, SensorRangeSide, type AlarmVisualSettings } from "@nocturne/api-client";
 import { getGlucoseStatusColor, getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
 import { renderGlucoseIcon } from "@nocturne/ui/glucose-icon";
 
@@ -238,6 +238,25 @@ describe("TitleFaviconService", () => {
       expect(vi.mocked(renderGlucoseIcon).mock.lastCall![0].bgColor).toBe("teal");
     });
 
+    it("shows HIGH in the title, and no value in the favicon, for a reading past the sensor's range", () => {
+      const shown = make_settings({ faviconEnabled: true, faviconShowBg: true });
+      service.update(
+        401,
+        "Flat",
+        null,
+        shown,
+        "very-high",
+        false,
+        false,
+        "",
+        SensorRangeSide.Above
+      );
+      expect(document.title).toContain("HIGH");
+      expect(document.title).not.toContain("401");
+      expect(document.title).not.toContain("→");
+      expect(vi.mocked(renderGlucoseIcon).mock.lastCall![0].text ?? null).toBeNull();
+    });
+
     it("keeps the grey fill of a stale reading", () => {
       palette["--muted-foreground"] = "grey";
       service.update(110, "Flat", 0, settings(), "in-range", false, true);
@@ -280,6 +299,23 @@ describe("TitleFaviconService", () => {
     beforeEach(() => {
       stubDom();
       service.initialize();
+    });
+
+    it("flashes the range alone, not HIGH twice, for a reading past the sensor's range", () => {
+      service.update(
+        401,
+        "Flat",
+        null,
+        make_settings(),
+        "very-high",
+        false,
+        false,
+        "",
+        SensorRangeSide.Above
+      );
+      service.syncAlarmFlash(GlucoseStatus.UrgentHigh, alarmVisual);
+      expect(document.title.match(/HIGH/g)).toHaveLength(1);
+      expect(document.title).not.toContain("401");
     });
 
     it("keeps flashing while the new reading's status loads, and stops on a loaded non-urgent one", () => {

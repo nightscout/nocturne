@@ -27,6 +27,9 @@ internal interface ITreatmentStore
     /// <inheritdoc cref="ITreatmentService.GetLatestTreatmentOfTypeAsync"/>
     Task<Treatment?> GetLatestOfTypeAsync(string eventType, long fromMills, long toMills, CancellationToken ct = default);
 
+    /// <inheritdoc cref="ITreatmentService.GetTreatmentToEditAsync"/>
+    Task<Treatment?> GetToEditAsync(string id, CancellationToken ct = default);
+
     /// <summary>
     /// The deleted treatment records <paramref name="id"/> names, under any key
     /// <see cref="GetByIdAsync"/> resolves.
@@ -113,8 +116,23 @@ internal interface ITreatmentStore
     Task<TreatmentReadBack> ReadBackAsync(
         IReadOnlyList<StoredTreatment> stored, CancellationToken ct = default);
 
+    /// <summary>
+    /// What upstream is sent of the edited treatment <paramref name="written"/>: itself, unless it is carbs served apart
+    /// from a bolus that holds their legacy id. Upstream holds the two as one document, which the carbs alone would
+    /// replace, so it is sent as the bolus is served, or with those carbs when that has none. Nothing is sent when the
+    /// caller's history clamp hides that bolus.
+    /// </summary>
+    Task<UpstreamDocument> GetUpstreamDocumentAsync(Treatment written, CancellationToken ct = default);
+
     /// <inheritdoc cref="IV4ToLegacyProjectionService.GetServedCopiesAsync"/>
     Task<ServedCopies> ReadServedCopiesAsync(CopyWrite write, CancellationToken ct = default);
+
+    /// <inheritdoc cref="IV4ToLegacyProjectionService.GetServedRowsAsync"/>
+    Task<ServedByRows> ReadServedRowsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default);
+
+    /// <inheritdoc cref="IV4ToLegacyProjectionService.GetReshapedAsync"/>
+    Task<ServedReshape> ReadReshapedAsync(
+        LinkedCopies write, IReadOnlySet<Guid> besideStored, CancellationToken ct = default);
 
     /// <summary>
     /// Updates an existing treatment by ID, propagating changes to V4 tables.
@@ -171,9 +189,6 @@ internal abstract record StoredTreatment(Treatment Created)
     /// <summary>The records the create left stored for the treatment, but for its state span.</summary>
     public IReadOnlyList<IV4Record> Records { get; init; } = [];
 
-    /// <inheritdoc cref="TreatmentDecomposition.RemovedCarbs"/>
-    public IReadOnlyList<CarbIntake> RemovedCarbs { get; init; } = [];
-
     /// <summary>The rows the create inserted for the treatment.</summary>
     public IReadOnlyList<Guid> InsertedRows { get; init; } = [];
 
@@ -188,10 +203,17 @@ internal abstract record StoredTreatment(Treatment Created)
     internal sealed record Served(Treatment Created, Guid RecordId) : StoredTreatment(Created);
 
     /// <summary>
-    /// <see cref="Treatment.Id"/> of <paramref name="Created"/> is the id reads serve the treatment
-    /// under, and it starts at <paramref name="Mills"/>.
+    /// <see cref="Treatment.Id"/> of <paramref name="Created"/> names the treatment, which starts at
+    /// <paramref name="Mills"/>.
     /// </summary>
-    internal sealed record Named(Treatment Created, long Mills) : StoredTreatment(Created);
+    internal sealed record Named(Treatment Created, long Mills) : StoredTreatment(Created)
+    {
+        /// <summary>
+        /// The id a read of <see cref="Mills"/> alone serves the treatment under, or <c>null</c> when that read lacks a
+        /// part of it that has another time.
+        /// </summary>
+        public string? ServedId { get; init; } = Created.Id;
+    }
 
     /// <summary><paramref name="Created"/> keeps the id it was sent with, which a read resolves.</summary>
     internal sealed record Unnamed(Treatment Created) : StoredTreatment(Created);
@@ -209,13 +231,20 @@ internal abstract record StoredTreatment(Treatment Created)
 /// </param>
 /// <param name="UpstreamLegacyIds">
 /// The legacy ids of the deleted records whose upstream copy write-back may delete, as
-/// <see cref="LegacyTreatmentStore.UpstreamCopiesMayBeDeletedAsync"/> decides it; none for a state span.
+/// <see cref="LegacyTreatmentStore.UpstreamCopiesMayBeDeletedAsync"/> decides it, and for a state span the treatment id
+/// it was written under when its own row holds a send upstream accepted.
 /// </param>
 internal sealed record TreatmentDeletion(Treatment? Served, IReadOnlyList<string> UpstreamLegacyIds)
 {
     /// <summary>A deletion whose upstream copies stay.</summary>
     public TreatmentDeletion(Treatment? served) : this(served, []) { }
+
+    /// <summary>The id of the treatment left of a meal whose carbs alone were deleted, or <c>null</c>.</summary>
+    public string? LeftId { get; init; }
 }
+
+/// <summary>The document to send upstream, or none (<see cref="ITreatmentStore.GetUpstreamDocumentAsync"/>).</summary>
+internal sealed record UpstreamDocument(Treatment? Treatment);
 
 /// <summary>What the write of <see cref="ITreatmentStore.EditAsync"/> answers.</summary>
 /// <param name="Served">The treatment the edit serves, or <c>null</c> when it serves none.</param>

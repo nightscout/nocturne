@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatMediumDateTime, formatNumber, onePlacePercent } from "#lib/utils/formatting.js";
+  import { formatMediumDateTime, formatNumber } from "#lib/utils/formatting.js";
   import {
     Card,
     CardContent,
@@ -18,14 +18,14 @@
   import ArrowRightLeft from "@lucide/svelte/icons/arrow-right-left";
   import ShieldCheck from "@lucide/svelte/icons/shield-check";
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
+  import ShieldOff from "@lucide/svelte/icons/shield-off";
   import Clock from "@lucide/svelte/icons/clock";
-  import BarChart3 from "@lucide/svelte/icons/chart-column";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { databaseArtwork } from "#lib/watercolour-icons.js";
   import { resolve } from "$app/paths";
   import { getTransitionStatus } from "#lib/api/generated/nightscoutTransitions.generated.remote.js";
   import { plural } from "#lib/utils/plural.js";
-  import { CompatibilityBand, DisconnectBlocker } from "#lib/api/index.js";
+  import { DisconnectBlocker } from "#lib/api/index.js";
   import {
     writeBackPauseReason,
     writeBackPauseRemedy,
@@ -46,7 +46,7 @@
   function blockerText(blocker: DisconnectBlocker): string {
     switch (blocker) {
       case DisconnectBlocker.ConnectorNotConfigured:
-        return "The Nightscout connector is not configured.";
+        return "The Nightscout connector is off or is not set up correctly.";
       case DisconnectBlocker.MigrationNotStarted:
         return "Nocturne has not imported your history yet.";
       case DisconnectBlocker.WriteBackUnhealthy:
@@ -57,10 +57,6 @@
         return status?.writeBack?.pause
           ? `Write-back is paused. ${writeBackPauseReason(status.writeBack.pause)} ${writeBackPauseRemedy()}`
           : `Write-back is paused. ${writeBackPauseRemedy()}`;
-      case DisconnectBlocker.CompatibilityBelowThreshold:
-        return status?.compatibility?.compatibilityScore == null
-          ? "API compatibility is too low. Look at the differences."
-          : `API compatibility is ${onePlacePercent(status.compatibility.compatibilityScore)}. Look at the differences.`;
     }
   }
 
@@ -85,33 +81,6 @@
         return "Not ready";
     }
   });
-
-  function compatibilityBandLabels(): Record<CompatibilityBand, string> {
-    return {
-      [CompatibilityBand.Excellent]: "Excellent",
-      [CompatibilityBand.Good]: "Good",
-      [CompatibilityBand.Fair]: "Fair",
-      [CompatibilityBand.Poor]: "Poor",
-      [CompatibilityBand.Critical]: "Critical",
-      [CompatibilityBand.NoData]: "No data",
-    };
-  }
-
-  const compatibilityBadgeVariants: Record<
-    CompatibilityBand,
-    "default" | "secondary" | "destructive"
-  > = {
-    [CompatibilityBand.Excellent]: "default",
-    [CompatibilityBand.Good]: "default",
-    [CompatibilityBand.Fair]: "secondary",
-    [CompatibilityBand.Poor]: "destructive",
-    [CompatibilityBand.Critical]: "destructive",
-    [CompatibilityBand.NoData]: "secondary",
-  };
-
-  const compatibilityBand = $derived(status?.compatibility?.band ?? CompatibilityBand.NoData);
-  const compatibilityBadgeVariant = $derived(compatibilityBadgeVariants[compatibilityBand]);
-  const compatibilityBadgeLabel = $derived(compatibilityBandLabels()[compatibilityBand]);
 </script>
 
 {#if statusQuery.loading}
@@ -145,7 +114,9 @@
       <CardContent class="space-y-4">
         {#if Object.keys(status.migration?.recordCounts ?? {}).length > 0}
           <dl class="grid grid-cols-2 gap-x-6 gap-y-4 @sm:grid-cols-3">
-            {#each Object.entries(status.migration?.recordCounts ?? {}) as [dataType, count] (dataType)}
+            {#each
+              Object.entries(status.migration?.recordCounts ?? {}) as [dataType, count] (dataType)
+            }
               <div>
                 <dt class="text-sm text-muted-foreground capitalize">{dataType}</dt>
                 <dd class="text-xl font-semibold tabular-nums">{formatNumber(count)}</dd>
@@ -170,16 +141,23 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <CardTitle>Write-back health</CardTitle>
           <Badge
-            variant={status.writeBack?.circuitBreakerOpen
-              ? "destructive"
-              : status.writeBack?.pause != null
-                ? "warning"
-                : "default"}
+            variant={
+              !status.writeBack?.enabled
+                ? "secondary"
+                : status.writeBack.circuitBreakerOpen
+                  ? "destructive"
+                  : status.writeBack.pause != null
+                    ? "warning"
+                    : "default"
+            }
           >
-            {#if status.writeBack?.circuitBreakerOpen}
+            {#if !status.writeBack?.enabled}
+              <ShieldOff class="h-3 w-3" />
+              Off
+            {:else if status.writeBack.circuitBreakerOpen}
               <ShieldAlert class="h-3 w-3" />
               Failing
-            {:else if status.writeBack?.pause != null}
+            {:else if status.writeBack.pause != null}
               <ShieldAlert class="h-3 w-3" />
               Paused
             {:else}
@@ -193,53 +171,6 @@
         </CardDescription>
       </CardHeader>
     </Card>
-
-    {#if status.compatibility}
-      <Card>
-        <CardHeader>
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle>API compatibility</CardTitle>
-            <Badge variant={compatibilityBadgeVariant} data-testid="compatibility-badge">
-              {#if compatibilityBadgeVariant === "default"}
-                <CheckCircle2 class="h-3 w-3" />
-              {:else if compatibilityBadgeVariant === "destructive"}
-                <AlertCircle class="h-3 w-3" />
-              {:else}
-                <BarChart3 class="h-3 w-3" />
-              {/if}
-              {compatibilityBadgeLabel}
-            </Badge>
-          </div>
-          <CardDescription>
-            Nocturne compares its API responses with the responses from your Nightscout site.
-          </CardDescription>
-        </CardHeader>
-        <CardContent class="space-y-4">
-          <dl class="grid grid-cols-3 gap-x-6 gap-y-4">
-            <div>
-              <dt class="text-sm text-muted-foreground">Score</dt>
-              <dd class="text-2xl font-semibold tabular-nums">
-                {status.compatibility.compatibilityScore != null
-                  ? onePlacePercent(status.compatibility.compatibilityScore)
-                  : "--"}
-              </dd>
-            </div>
-            <div>
-              <dt class="text-sm text-muted-foreground">Comparisons</dt>
-              <dd class="text-xl font-semibold tabular-nums">
-                {formatNumber(status.compatibility.totalComparisons)}
-              </dd>
-            </div>
-            <div>
-              <dt class="text-sm text-muted-foreground">Discrepancies</dt>
-              <dd class="text-xl font-semibold tabular-nums text-destructive">
-                {formatNumber(status.compatibility.discrepancies)}
-              </dd>
-            </div>
-          </dl>
-        </CardContent>
-      </Card>
-    {/if}
 
     <Card>
       <CardHeader>
@@ -259,7 +190,10 @@
             {recommendationLabel}
           </Badge>
 
-          {#if status.recommendation?.status === "almost-ready" && status.recommendation?.stabilityDaysRemaining != null}
+          {#if
+            status.recommendation?.status === "almost-ready" &&
+            status.recommendation?.stabilityDaysRemaining != null
+          }
             <span class="text-sm text-muted-foreground">
               {plural(status.recommendation.stabilityDaysRemaining, [
                 "# stability day remaining",

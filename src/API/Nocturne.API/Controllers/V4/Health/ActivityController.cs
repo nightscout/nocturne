@@ -54,8 +54,14 @@ public class ActivityController : ControllerBase
     /// Get activity records with pagination, newest first, optionally within a window of start times.
     /// A window wider than the V4 date span limit is refused. The page size is clamped. Records in categories the caller cannot read are left out after paging, so a page can hold fewer than <c>limit</c> records; the total counts only categories the caller can read.
     /// </summary>
+    /// <param name="limit">
+    /// The most records to return, 100 by default. Lowered so that it and <paramref name="offset"/> reach no more than the
+    /// first 10,000 records.
+    /// </param>
+    /// <param name="offset">How many of the newest records to skip. A negative value counts as 0, and a page at or past 10,000 is empty.</param>
     /// <param name="from">Earliest start time to include, inclusive. Applies to every source.</param>
     /// <param name="to">Latest start time to include, inclusive. Applies to every source.</param>
+    /// <param name="cancellationToken">Stops the read.</param>
     /// <remarks>
     /// The window bounds each record by its start, in all four sources, and the total counts only
     /// records inside it. This read merges four sources in memory, so the page is bounded by
@@ -146,6 +152,7 @@ public class ActivityController : ControllerBase
     [ScopeDecidedBy(typeof(ActivityWriteScopeGuard))]
     [ProducesResponseType(typeof(IEnumerable<Activity>), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<IEnumerable<Activity>>> CreateActivities(
         [FromBody] UpsertActivityRequest[] requests,
         CancellationToken cancellationToken = default)

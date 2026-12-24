@@ -62,6 +62,9 @@ public interface IAlertRepository
     /// <remarks>Callers are bound as for <see cref="GetRulesAsync"/>.</remarks>
     Task<AlertRuleRecord?> GetRuleAsync(Guid ruleId, CancellationToken ct);
 
+    /// <summary>Those of <paramref name="ruleIds"/> that name no rule of the tenant, enabled or not.</summary>
+    Task<IReadOnlySet<Guid>> GetDeletedRuleIdsAsync(IReadOnlyCollection<Guid> ruleIds, CancellationToken ct);
+
     /// <summary>
     /// Counts the tenant's rules, enabled or not.
     /// </summary>
@@ -76,18 +79,16 @@ public interface IAlertRepository
     Task<IReadOnlyList<Guid>> GetUnacknowledgedExcursionIdsAsync(string managedBy, CancellationToken ct);
 
     /// <summary>
-    /// The instance <paramref name="excursionId"/>'s opening raised, created
-    /// <c>triggered</c> at <paramref name="triggeredAt"/> when it has none. Serialised per
-    /// excursion across processes with <see cref="ResolveInstancesForExcursionAsync"/>, so callers
-    /// acting on one opening at once raise one instance, and an opening and its close do not
-    /// interleave.
+    /// The instance <paramref name="excursionId"/>'s opening raised, created <c>triggered</c> at
+    /// <paramref name="triggeredAt"/> when it has none. Serialised per excursion across processes with
+    /// <see cref="ResolveInstancesForExcursionAsync"/>, so callers acting on one opening at once raise one
+    /// instance, and an opening and its close do not interleave. With <paramref name="whileOpen"/>, null
+    /// instead of an instance once the excursion has ended or no longer exists: a late opening must not
+    /// raise an instance its close will never resolve. <paramref name="metBy"/>, what the opening evaluation's
+    /// conditions met, is stored with the instance this creates.
     /// </summary>
-    /// <param name="whileOpen">
-    /// When true, null instead of an instance once the excursion has ended or no longer exists: a
-    /// late opening must not raise an instance its close will never resolve.
-    /// </param>
     Task<OpenedInstance?> EnsureInstanceAsync(
-        Guid excursionId, DateTime triggeredAt, bool whileOpen, CancellationToken ct);
+        Guid excursionId, DateTime triggeredAt, bool whileOpen, IReadOnlyList<AlertMetPoint> metBy, CancellationToken ct);
 
     /// <summary>
     /// The tenant's excursions of a condition, and notices that were resolved, whose opening or close
@@ -132,11 +133,13 @@ public interface IAlertRepository
     /// stored since loses it, and the snooze stays lapsed for the next resume to decide. The
     /// re-notification is recorded at <paramref name="level"/>, the escalation level the engine gave
     /// it, and the excursion's repeat clock moves to <paramref name="renotifyFrom"/>, the engine's,
-    /// when it has one (docs/alerts/engine-semantics.md §6.5.7).
+    /// when it has one (docs/alerts/engine-semantics.md §6.5.7). Without a
+    /// <paramref name="renotifyAt"/>, <paramref name="mutedBy"/> is the Do Not Disturb reason that stopped the
+    /// send, marked in the same write on an instance never sent, as <see cref="MarkInstanceSuppressedAsync"/> does.
     /// </summary>
     Task<QuietEnd> EndLapsedSnoozeAsync(
         Guid instanceId, DateTime lapsedUntil, DateTime? silencedAt, DateTime? renotifyAt, int level,
-        DateTime? renotifyFrom, CancellationToken ct);
+        DateTime? renotifyFrom, string? mutedBy, CancellationToken ct);
 
     /// <summary>
     /// Stores the snoozes the engine decided, each claim's instance until its
@@ -177,26 +180,36 @@ public interface IAlertRepository
         IReadOnlySet<Guid> ruleIds, CancellationToken ct);
 
     /// <summary>
-    /// Records that the open excursion <paramref name="excursionId"/> is silent from
-    /// <paramref name="silencedAt"/> while it is open and not silent already. False otherwise.
+    /// Records <paramref name="silence"/> on the open excursion <paramref name="excursionId"/> while it is
+    /// open and not silent already, with its event on the alarm's timeline. False otherwise, with
+    /// nothing recorded.
     /// </summary>
-    Task<bool> SilenceExcursionAsync(Guid excursionId, DateTime silencedAt, CancellationToken ct);
+    Task<bool> SilenceExcursionAsync(Guid excursionId, ExcursionSilence silence, CancellationToken ct);
+
+    /// <summary>
+    /// Records on the timeline of the open excursion <paramref name="excursionId"/>, which is not silent,
+    /// that <paramref name="higherRuleId"/> is open and would silence it but reaches nobody. Recorded once
+    /// until the alarm is silenced or another rule is named, so a check that finds it again writes nothing.
+    /// </summary>
+    Task RecordUnheardSupersederAsync(Guid excursionId, Guid higherRuleId, DateTime at, CancellationToken ct);
 
     /// <summary>
     /// Ends the silence of <paramref name="excursionId"/> while it still holds the value
     /// <paramref name="silencedSince"/> the engine read, so of two releases of one silence only one
-    /// ends it. With <paramref name="renotifyAt"/>, the same write records it as the start of the
+    /// ends it, and only while the excursion is open, with the event of its end at <paramref name="endedAt"/> on the alarm's timeline. With
+    /// <paramref name="renotifyAt"/>, the same write records it as the start of the
     /// latest send of the excursion's unresolved instances (<c>renotified_at</c>) and holds its
     /// opening owed, as <see cref="EndLapsedSnoozeAsync"/> does, and only while the excursion still
     /// holds <paramref name="hysteresisStartedAt"/>, the hysteresis state the engine read: a release
-    /// that an entry into hysteresis overtook keeps the silence for the resume to release
+    /// that an entry into hysteresis overtook keeps the silence for the resume to release, and one that an
+    /// acknowledgement or a snooze overtook keeps it for the next check to end quietly
     /// (docs/alerts/engine-semantics.md §6.5.6). The re-notification is recorded at
     /// <paramref name="level"/> with the repeat clock <paramref name="renotifyFrom"/>, as
-    /// <see cref="EndLapsedSnoozeAsync"/> records them.
+    /// <see cref="EndLapsedSnoozeAsync"/> records them, as it does <paramref name="mutedBy"/>.
     /// </summary>
     Task<QuietEnd> EndSilenceAsync(
-        Guid excursionId, DateTime silencedSince, DateTime? hysteresisStartedAt, DateTime? renotifyAt, int level,
-        DateTime? renotifyFrom, CancellationToken ct);
+        Guid excursionId, DateTime silencedSince, DateTime endedAt, DateTime? hysteresisStartedAt, DateTime? renotifyAt,
+        int level, DateTime? renotifyFrom, string? mutedBy, CancellationToken ct);
 
     /// <summary>
     /// The open excursions of a condition, a test fire aside, that are neither acknowledged nor
@@ -226,28 +239,38 @@ public interface IAlertRepository
     /// </summary>
     Task<bool> StartRepeatClockAsync(RepeatCandidate read, DateTime renotifyFrom, CancellationToken ct);
 
-    /// <param name="excursionId">The <see cref="AlertExcursion"/> identifier.</param>
-    /// <returns>A read-only list of alert instances for the excursion.</returns>
+    /// <summary>
+    /// The open alerts that Do Not Disturb kept from being sent (<see cref="MarkInstanceSuppressedAsync"/>)
+    /// and nobody has answered: active, unacknowledged, unsnoozed, not silent, a test fire aside, with an
+    /// opening that owes no work.
+    /// </summary>
+    Task<IReadOnlyList<MutedAlert>> GetMutedAlertsAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Clears the mark that <paramref name="alert"/> was kept from being sent and holds its opening owed,
+    /// taken up at <paramref name="at"/>, for the caller to dispatch. The repeat clock, when the excursion
+    /// has one, moves to <paramref name="at"/>, since it runs from the last notification
+    /// (docs/alerts/engine-semantics.md §6.5.7). Only while the alert is still one
+    /// <see cref="GetMutedAlertsAsync"/> returns; false otherwise, with nothing written, so of two runs
+    /// one sends.
+    /// </summary>
+    Task<bool> OweMutedOpeningAsync(MutedAlert alert, DateTime at, CancellationToken ct);
+
     Task<IReadOnlyList<AlertInstanceSnapshot>> GetInstancesForExcursionAsync(Guid excursionId, CancellationToken ct);
 
     /// <summary>
     /// The rule an excursion belongs to, or null when the excursion does not exist.
     /// </summary>
-    /// <param name="excursionId">The <see cref="AlertExcursion"/> identifier.</param>
     Task<ExcursionRuleSnapshot?> GetExcursionRuleAsync(Guid excursionId, CancellationToken ct);
 
     /// <summary>
-    /// Resolves all active alert instances for the specified excursion, marking them
-    /// with the given resolution timestamp and reason, under the excursion's instance lock
-    /// (<see cref="EnsureInstanceAsync"/>).
+    /// Resolves all active alert instances for the specified excursion, marking them with the given
+    /// resolution timestamp and reason, under the excursion's instance lock
+    /// (<see cref="EnsureInstanceAsync"/>). <paramref name="resolutionReason"/> is the wire string of
+    /// <see cref="Nocturne.Core.Models.Alerts.ExcursionCloseReason"/> (e.g. <c>"hysteresis"</c>,
+    /// <c>"auto"</c>); null is allowed only as a defensive fall-back, since every production call site has
+    /// a reason.
     /// </summary>
-    /// <param name="excursionId">The <see cref="AlertExcursion"/> identifier.</param>
-    /// <param name="resolvedAt">The timestamp when the excursion was resolved.</param>
-    /// <param name="resolutionReason">
-    /// Wire string from <see cref="Nocturne.Core.Models.Alerts.ExcursionCloseReason"/>
-    /// (e.g. <c>"hysteresis"</c>, <c>"auto"</c>). Null is allowed only as a defensive
-    /// fall-back — every production call site has a reason.
-    /// </param>
     Task ResolveInstancesForExcursionAsync(Guid excursionId, DateTime resolvedAt, string? resolutionReason, CancellationToken ct);
 
     /// <summary>
@@ -262,14 +285,12 @@ public interface IAlertRepository
     /// <c>ExcursionResolutionHandler</c> to auto-archive in-app notifications when the
     /// excursion closes.
     /// </summary>
-    /// <param name="excursionId">The <see cref="AlertExcursion"/> identifier.</param>
     Task<IReadOnlyList<string>> GetInAppDestinationsForExcursionAsync(Guid excursionId, CancellationToken ct);
 
     /// <summary>
     /// Expires all pending (unsent) deliveries for the specified alert instances,
     /// typically called when instances are resolved or acknowledged.
     /// </summary>
-    /// <param name="instanceIds">The alert instance identifiers whose pending deliveries should be expired.</param>
     Task ExpirePendingDeliveriesAsync(IReadOnlyList<Guid> instanceIds, CancellationToken ct);
 
     /// <summary>
@@ -300,9 +321,8 @@ public interface IAlertRepository
     Task<IReadOnlyList<Guid>> GetUnsentFallbacksAsync(DateTime createdBefore, DateTime since, CancellationToken ct);
 
     /// <summary>
-    /// Deletes every member's mute of an excursion, so no mute outlives the excursion it silenced.
+    /// Deletes every member's mute of a closed excursion, so no mute outlives the excursion it silenced.
     /// </summary>
-    /// <param name="excursionId">The closed excursion.</param>
     Task DeleteExcursionMutesAsync(Guid excursionId, CancellationToken ct);
 
     /// <summary>
@@ -315,6 +335,12 @@ public interface IAlertRepository
     /// </summary>
     /// <returns>A read-only list of excursion snapshots in hysteresis.</returns>
     Task<IReadOnlyList<HysteresisExcursionSnapshot>> GetExcursionsInHysteresisAsync(CancellationToken ct);
+
+    /// <summary>
+    /// The tenant's rules that are off and whose tracker still holds an excursion open: the close that
+    /// follows turning a rule off did not finish. A test alert has no tracker, so it is not among them.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> GetDisabledRulesWithOpenExcursionAsync(CancellationToken ct);
 
     /// <summary>
     /// Returns the tenant-level alert context (global mute state, timezone, etc.) used
@@ -330,10 +356,12 @@ public interface IAlertRepository
     /// (<c>DndSuppressionGate.SuppressionReason</c>).
     /// </summary>
     /// <remarks>
-    /// The mark stands until the instance is sent: each write that records a re-notification
+    /// The mark stands until the instance is sent: the write that owes its opening once Do Not Disturb no
+    /// longer covers it (<see cref="OweMutedOpeningAsync"/>) and each write that records a re-notification
     /// (<see cref="RecordRepeatAsync"/>, <see cref="EndLapsedSnoozeAsync"/> and
-    /// <see cref="EndSilenceAsync"/> with a <c>renotifyAt</c>) clears it. A re-notification Do Not
-    /// Disturb covers is not recorded, so it leaves the mark.
+    /// <see cref="EndSilenceAsync"/> with a <c>renotifyAt</c>) clear it. A re-notification Do Not
+    /// Disturb covers is not recorded, so it leaves the mark, and marks an instance never sent. The one after a long gap is recorded before
+    /// Do Not Disturb is read, and marks the instance again when it is covered.
     /// <para>
     /// Does nothing to an instance with a delivery row: its dispatch may have reached a channel, and
     /// a late run of its opening (the sweep finishing an opening or a snooze's re-notification that
@@ -415,8 +443,6 @@ public interface IAlertRepository
     /// Returns the tenant's snoozed alert instances whose snooze period has expired as of
     /// <paramref name="asOf"/>, so they can resume escalation.
     /// </summary>
-    /// <param name="asOf">The point-in-time cutoff for expired snoozes.</param>
-    /// <returns>A read-only list of previously snoozed instance snapshots.</returns>
     Task<IReadOnlyList<SnoozedInstanceSnapshot>> GetExpiredSnoozedInstancesAsync(DateTime asOf, CancellationToken ct);
 
     /// <summary>
@@ -448,6 +474,9 @@ public record RepeatCandidate(
     DateTime? HysteresisStartedAt,
     DateTime? SnoozedUntil,
     int SnoozeCount);
+
+/// <summary>An open alert that Do Not Disturb kept from being sent (<see cref="IAlertRepository.GetMutedAlertsAsync"/>).</summary>
+public record MutedAlert(Guid ExcursionId, Guid AlertRuleId, Guid InstanceId);
 
 /// <summary>
 /// An open excursion a supersession action is applied to, with the lifecycle fields of its rows
@@ -482,9 +511,9 @@ public record OwedTransition(
 
 /// <summary>
 /// A send through Nocturne Relay with no status yet, or failed, whose alert has not fallen back
-/// (<see cref="IAlertRepository.GetRelaySendsOwingFallbackAsync"/>).
+/// (<see cref="IAlertRepository.GetRelaySendsOwingFallbackAsync"/>). <paramref name="FallbackReason"/>
+/// is the reason written with its failure; null while it is pending or when the expiry failed it.
 /// </summary>
-/// <param name="FallbackReason">The reason written with its failure; null while it is pending or when the expiry failed it.</param>
 public sealed record RelaySendOwingFallback(
     Guid DeliveryId,
     DateTime CreatedAt,

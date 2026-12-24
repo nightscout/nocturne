@@ -11,7 +11,7 @@ import type { ReadGap } from "#lib/stores/window-list.svelte.js";
  * component init.
  */
 export function createTestRealtimeStore(): RealtimeStore {
-  return createRealtimeStore({
+  const store = createRealtimeStore({
     url: "",
     reconnectAttempts: 0,
     reconnectDelay: 0,
@@ -19,6 +19,15 @@ export function createTestRealtimeStore(): RealtimeStore {
     pingTimeout: 0,
     pingInterval: 0,
   });
+  store.readsLiveData = () => false;
+  return store;
+}
+
+/** Puts the store where `initialize()` leaves it until the first reads land. */
+export function awaitFirstReads(store: RealtimeStore): void {
+  store.readsLiveData = () => true;
+  store.currentReadingLoaded = false;
+  store.isReady = false;
 }
 
 /**
@@ -31,11 +40,17 @@ export function setListRead(
   read: ListRead,
   gap: ReadGap = { fromMs: 0, toMs: Infinity }
 ): void {
-  const { lists, failed } = store as unknown as {
-    lists: Partial<Record<ReadList, { gap: ReadGap | null }>>;
+  const fields = store as unknown as {
+    lists: Partial<Record<ReadList, { gap: ReadGap | null; refused: boolean }>>;
     failed: Partial<Record<ReadList, boolean>>;
+    trackerAccess: "allowed" | "withheld";
   };
-  const held = lists[list];
-  if (held) held.gap = read === "failed" ? gap : null;
-  else failed[list] = read === "failed";
+  const held = fields.lists[list];
+  if (held) {
+    held.gap = read === "failed" ? gap : null;
+    held.refused = read === "refused";
+    return;
+  }
+  fields.failed[list] = read === "failed";
+  if (list === "trackers") fields.trackerAccess = read === "refused" ? "withheld" : "allowed";
 }

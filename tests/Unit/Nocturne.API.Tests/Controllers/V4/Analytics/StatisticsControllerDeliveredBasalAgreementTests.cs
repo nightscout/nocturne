@@ -110,6 +110,56 @@ public partial class StatisticsControllerTests
         await EveryReaderShouldCountAsync(day, 20, onPump: false);
     }
 
+    /// <summary>The schedule ends six hours into the day, and a temp of 2 U/h runs from the eighth hour to the tenth.</summary>
+    [Theory]
+    [MemberData(nameof(DaysAroundTheClockChanges))]
+    public async Task EveryReader_OfADayWithNoSchedulePastTheMorning_LeavesOutTheSameHours(string date)
+    {
+        var day = LocalDay.Of(date);
+        SetupPerson(day, temps: [day.Temp(-3, -2, 2.0), day.Temp(8, 10, 2.0)]);
+        var ends = Mills(day.Start.AddHours(6));
+        _basalSegmentsMock
+            .Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Returns((long from, long to, CancellationToken _) =>
+                AsAsync(from < ends ? [new BasalSegment(from, Math.Min(to, ends), 1.0, 1.0, "Default")] : Array.Empty<BasalSegment>()));
+        var time = new FakeTimeProvider(new DateTimeOffset(day.End));
+        var statistics = new StatisticsService(time);
+        var controller = CreateController(statisticsService: statistics, timeProvider: time);
+        var reader = InsulinDeliveryReaders.Over(
+            _tempBasalRepoMock.Object, _basalInjectionRepoMock.Object, time, _bolusRepoMock.Object,
+            _stateSpanRepoMock.Object, _basalSegmentsMock.Object);
+
+        var delivery = Served(await controller.GetInsulinDeliveryStatistics(day.Start, day.End));
+        var analysis = Served(await controller.GetBasalAnalysis(day.Start, day.End));
+        var square = Served(await controller.GetPunchCardData(day.Date, day.Date)).Months.Single().Days.Single();
+        var overview = (await YearOverview(reader, statistics, time).GetDailySummaryAsync(day.Date.Year)).Days
+            .Single(d => d.Date == day.Date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+        var card = Served(await controller.GetPunchCardData(day.Date, day.Date)).Months.Single().Summary!;
+        var ratios = Served(await controller.GetDailyBasalBolusRatios(day.Start, day.End));
+        var hourly = Served(await controller.GetHourlyInsulinDelivery(day.Start, day.End));
+        var figures = new List<(double Basal, double Missing)>
+        {
+            (card.Tdd!.Value, card.BasalScheduleMissingHours),
+            (ratios.DailyData.Sum(d => d.Basal), ratios.BasalScheduleMissingHours),
+            (hourly.BasalPeriods.DailyTotal, hourly.BasalScheduleMissingHours),
+            (delivery.TotalBasal, delivery.BasalScheduleMissingHours),
+            (analysis.Stats.TotalDelivered, analysis.BasalScheduleMissingHours),
+            (square.TotalBasal, square.BasalScheduleMissingHours),
+            (overview.TotalBasalUnits ?? double.NaN, overview.BasalScheduleMissingHours),
+        };
+        if (day.Hours == 24)
+        {
+            var lastDay = Served(await controller.GetMultiPeriodStatistics()).LastDay!.InsulinDelivery!;
+            figures.Add((lastDay.TotalBasal, lastDay.BasalScheduleMissingHours));
+        }
+
+        figures.Should().AllSatisfy(f =>
+        {
+            f.Basal.Should().BeApproximately(6 + 4, 0.011);
+            f.Missing.Should().Be(day.Hours - 8);
+        });
+    }
+
     private void SetupPerson(LocalDay day, TempBasal[]? temps = null, StateSpan[]? spans = null, BasalInjection[]? doses = null)
     {
         SetupGlucose([.. Enumerable.Range(1, 24).Select(i => new SensorGlucose { Timestamp = day.End.AddMinutes(-5 * i), Mgdl = 120 })]);

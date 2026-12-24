@@ -51,15 +51,32 @@ export function withRunBreaks<T extends RunPoint>(points: T[]): BreakablePoint<T
 }
 
 /**
- * The readings that are a run of their own, which a line and an area leave undrawn: a reading that
- * starts a run (or begins the series) and is followed by another run's start, or by nothing.
+ * The reading to show as a dot for each run a line and an area leave undrawn: the last reading of a
+ * run that spans less than a minute, such as one reading alone or one sent twice.
  */
 export function loneRunPoints<T extends RunPoint>(points: T[]): T[] {
-  return points.filter(
-    (point, i) =>
-      (i === 0 || point.startsRun === true) &&
-      (i === points.length - 1 || points[i + 1].startsRun === true)
-  );
+  let start = 0;
+  return points.filter((point, i) => {
+    if (point.startsRun) start = i;
+    const endsRun = i === points.length - 1 || points[i + 1].startsRun === true;
+    return endsRun && point.time.getTime() - points[start].time.getTime() < MS_PER_MINUTE;
+  });
+}
+
+/** Whether `count` readings leave room for a point each across `width` pixels. */
+export const pointsFit = (count: number, width: number): boolean =>
+  count / Math.max(width, 1) < 0.5;
+
+/**
+ * What a glucose line draws of `points`, oldest first: the `line`, for the `isDrawn` accessor, and
+ * the readings shown as `dots`, which are all of them with `showPoints` and else the runs too short
+ * for a line.
+ */
+export function glucoseMarks<T extends RunPoint>(
+  points: T[],
+  showPoints: boolean
+): { line: BreakablePoint<T>[]; dots: T[] } {
+  return { line: withRunBreaks(points), dots: showPoints ? points : loneRunPoints(points) };
 }
 
 /** The `defined` accessor of a line or area drawn over `withRunBreaks`. */

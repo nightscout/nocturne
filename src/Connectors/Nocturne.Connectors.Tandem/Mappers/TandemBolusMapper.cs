@@ -16,6 +16,26 @@ public sealed class TandemBolusResult
 
     /// <summary>The times of the completed boluses left out because no delivered amount is known.</summary>
     public List<DateTime> WithoutAmount { get; } = [];
+
+    /// <summary>
+    /// The boluses of <see cref="Boluses"/> put together from some of their events alone, by legacy id, with what they lack.
+    /// </summary>
+    public Dictionary<string, BolusPart> InPart { get; } = [];
+
+    /// <summary>
+    /// The calculations of <see cref="BolusCalculations"/> whose first message was not read, which holds what went into them.
+    /// </summary>
+    public HashSet<BolusCalculation> CalculationsInPart { get; } = new(ReferenceEqualityComparer.Instance);
+}
+
+/// <summary>What the events a bolus was put together from did not say.</summary>
+public enum BolusPart
+{
+    /// <summary>The request: whether the pump gave it by itself, its type and its programmed duration.</summary>
+    Request,
+
+    /// <summary>What the extended part gave.</summary>
+    ExtendedEnd,
 }
 
 /// <summary>
@@ -28,40 +48,58 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
 {
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<TandemConnectorConfiguration>();
 
+    private const string FirstRequest = "LID_BOLUS_REQUESTED_MSG1";
+
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     private readonly TandemPumpClock _clock = clock ?? throw new ArgumentNullException(nameof(clock));
+
+    /// <summary>The bolus <paramref name="ev"/> belongs to, or <c>null</c> when it names none.</summary>
+    internal static (long SequenceGroup, long BolusId)? BolusOf(TandemPumpEvent ev) =>
+        ev.Raw("BolusID") is { } bolusId ? (ev.SequenceGroup, bolusId) : null;
+
+    /// <summary>
+    /// The boluses of <paramref name="events"/> that were requested before the pump date <paramref name="day"/>: the pump
+    /// logs the first request message before every other event of a bolus, and these have an event by the end of that date and not that one.
+    /// </summary>
+    internal static HashSet<(long SequenceGroup, long BolusId)> RequestedBefore(DateTime day, IEnumerable<TandemPumpEvent> events) =>
+        [.. ById(events)
+            .Where(bolus => !bolus.Value.ContainsKey(FirstRequest)
+                && bolus.Value.Values.Any(ev => TandemTimeResolver.WallClock(ev.RawTimestampSeconds).Date <= day.Date))
+            .Select(bolus => bolus.Key)];
+
+    private static Dictionary<(long SequenceGroup, long BolusId), Dictionary<string, TandemPumpEvent>> ById(
+        IEnumerable<TandemPumpEvent> events)
+    {
+        var byId = new Dictionary<(long SequenceGroup, long BolusId), Dictionary<string, TandemPumpEvent>>();
+        foreach (var ev in events)
+        {
+            if (BolusOf(ev) is not { } bolus)
+                continue;
+            if (!byId.TryGetValue(bolus, out var group))
+                byId[bolus] = group = [];
+            group[ev.Name] = ev;
+        }
+
+        return byId;
+    }
 
     public TandemBolusResult Map(IEnumerable<TandemPumpEvent> events)
     {
         var result = new TandemBolusResult();
 
-        // Group every bolus message by its bolus id within its sequence group so the completion
-        // event can pull in the matching request/extended messages.
-        var byId = new Dictionary<(long SequenceGroup, long BolusId), Dictionary<string, TandemPumpEvent>>();
-        foreach (var ev in events)
-        {
-            var bolusId = ev.Raw("BolusID");
-            if (bolusId == null)
-                continue;
-            if (!byId.TryGetValue((ev.SequenceGroup, bolusId.Value), out var group))
-                byId[(ev.SequenceGroup, bolusId.Value)] = group = new Dictionary<string, TandemPumpEvent>();
-            group[ev.Name] = ev;
-        }
-
-
-        foreach (var ((sequenceGroup, bolusNumber), group) in byId)
+        foreach (var ((sequenceGroup, bolusNumber), group) in ById(events))
         {
             var bolusKey = TandemMapHelpers.EventKey(pump, sequenceGroup, bolusNumber);
             if (!group.TryGetValue("LID_BOLUS_COMPLETED", out var completed))
                 continue;
 
-            group.TryGetValue("LID_BOLUS_REQUESTED_MSG1", out var msg1);
+            group.TryGetValue(FirstRequest, out var msg1);
             group.TryGetValue("LID_BOLUS_REQUESTED_MSG2", out var msg2);
             group.TryGetValue("LID_BOLUS_REQUESTED_MSG3", out var msg3);
             group.TryGetValue("LID_BOLEX_COMPLETED", out var bolex);
 
             var (timestamp, utcOffset) = _clock.Resolve(completed);
-            var correlationId = Guid.CreateVersion7();
+            var correlationId = LegacyIds.GroupOf("bolus", bolusKey);
 
             // Record every contributing event's sequence number for provenance, as process_bolus.py does.
             var seqNums = string.Join(",", new[] { completed, msg1, msg2, msg3, bolex }
@@ -84,7 +122,14 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
                 + (isExtended ? Amount(bolex, "InsulinRequested") : 0);
             var isAutomatic = options is "Automatic Bolus" or "Eating Soon Automatic Bolus";
 
+            var bolusType = isExtended ? (standardPercent > 0 ? BolusType.Dual : BolusType.Square) : BolusType.Normal;
+
             if (delivered is { } insulin)
+            {
+                if (msg1 is null)
+                    result.InPart[LegacyIds.Of("bolus", bolusKey)] = BolusPart.Request;
+                else if (isExtended && bolex is null)
+                    result.InPart[LegacyIds.Of("bolus", bolusKey)] = BolusPart.ExtendedEnd;
                 result.Boluses.Add(new Bolus
                 {
                     Timestamp = timestamp,
@@ -96,13 +141,20 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
                     Insulin = TandemMapHelpers.Round2(insulin),
                     Programmed = Rounded(requested),
                     Delivered = TandemMapHelpers.Round2(insulin),
-                    BolusType = isExtended ? (standardPercent > 0 ? BolusType.Dual : BolusType.Square) : BolusType.Normal,
+                    BolusType = bolusType,
                     Automatic = isAutomatic,
                     Kind = isAutomatic ? BolusKind.Algorithm : BolusKind.Manual,
-                    Duration = duration > 0 ? duration : null,
+                    Duration = Bolus.RanFor(
+                        duration > 0 ? duration : null, Amount(bolex, "InsulinDelivered"), Amount(bolex, "InsulinRequested")),
+                    // Left out while the extended part runs: the pump has not said what that part gave, and an
+                    // immediate part equal to the whole would read as a bolus that is complete.
+                    ImmediateInsulin = bolusType is BolusType.Dual && Amount(bolex, "InsulinDelivered") is not null
+                        ? Rounded(Amount(completed, "InsulinDelivered"))
+                        : null,
                     PumpRecordId = seqNums,
                     AdditionalProperties = BuildNotes(options, msg2),
                 });
+            }
             else
                 result.WithoutAmount.Add(timestamp);
 
@@ -122,7 +174,8 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
             if (msg1 != null || msg3 != null)
             {
                 var bg = msg1?.Num("BG") ?? 0;
-                result.BolusCalculations.Add(new BolusCalculation
+                var (forCarbs, forCorrection) = Recommended(msg2, msg3, calculated: carbAmount > 0 || bg > 0);
+                var calculation = new BolusCalculation
                 {
                     Timestamp = timestamp,
                     UtcOffset = utcOffset,
@@ -132,11 +185,15 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
                     CarbInput = carbAmount > 0 ? carbAmount : null,
                     BloodGlucoseInput = bg > 0 ? bg : null,
                     InsulinOnBoard = msg1?.Num("IOB"),
-                    CarbRatio = msg1?.Num("CarbRatio"),
-                    InsulinRecommendation = msg3?.Num("TotalBolusSize"),
-                    InsulinRecommendationForCarbs = msg3?.Num("FoodBolusSize"),
-                    InsulinProgrammed = Rounded(requested),
-                });
+                    CarbRatio = msg1?.Num("CarbRatio") is { } ratio and > 0 ? ratio : null,
+                    InsulinRecommendation = Rounded(forCarbs + forCorrection) is { } recommended ? Math.Max(0, recommended) : null,
+                    InsulinRecommendationForCarbs = forCarbs,
+                    InsulinRecommendationForCorrection = forCorrection,
+                    InsulinProgrammed = Rounded(requested ?? Amount(msg3, "TotalBolusSize")),
+                };
+                result.BolusCalculations.Add(calculation);
+                if (msg1 is null)
+                    result.CalculationsInPart.Add(calculation);
             }
         }
 
@@ -157,6 +214,47 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
     private static double? KnownTotal(double? immediate, double? extended) =>
         immediate is null && extended is null ? null : (immediate ?? 0) + (extended ?? 0);
 
+    /// <summary>
+    /// <paramref name="read"/> with what it lacks taken from the <paramref name="stored"/> row of the same bolus, where each
+    /// holds an event the other does not: one the request, the other the end of the extended part.
+    /// </summary>
+    internal static Bolus Together(Bolus read, Bolus stored, BolusPart lacks)
+    {
+        var (request, amounts) = lacks is BolusPart.Request ? (stored, read) : (read, stored);
+        var immediate = amounts.ImmediateInsulin;
+        read.Duration = Bolus.RanFor(request.Duration, amounts.Insulin - immediate, amounts.Programmed - immediate);
+        (read.Insulin, read.Delivered, read.Programmed) = (amounts.Insulin, amounts.Delivered, amounts.Programmed);
+        (read.Automatic, read.Kind, read.BolusType) = (request.Automatic, request.Kind, request.BolusType);
+        read.AdditionalProperties = request.AdditionalProperties;
+        read.ImmediateInsulin = request.BolusType is BolusType.Dual ? immediate : null;
+        read.PumpRecordId = string.Join(',', $"{read.PumpRecordId},{stored.PumpRecordId}"
+            .Split(',', StringSplitOptions.RemoveEmptyEntries).Distinct());
+        return read;
+    }
+
+    /// <summary>
+    /// What the pump's calculator recommended for carbs and for a correction. Its total field is not that: it is the
+    /// size the person asked for, with the change they made to it.
+    /// </summary>
+    /// <remarks>
+    /// The correction already has the insulin on board taken off: a captured bolus at 151 mg/dL with 1.18 U on board has a
+    /// correction of 0. The parts are unknown, not 0, when the calculator had nothing to work with (a quick bolus), and so
+    /// is a correction of 0 that the person declined, since the pump recommended one.
+    /// </remarks>
+    private static (double? ForCarbs, double? ForCorrection) Recommended(
+        TandemPumpEvent? msg2, TandemPumpEvent? msg3, bool calculated)
+    {
+        var forCarbs = Amount(msg3, "FoodBolusSize");
+        var forCorrection = msg3?.Num("CorrectionBolusSize") is { } units && double.IsFinite(units) ? units : (double?)null;
+        if (!calculated && forCarbs is null or 0 && forCorrection is null or 0)
+            return (null, null);
+
+        return (forCarbs, forCorrection == 0 && IsYes(msg2, "DeclinedCorrection") ? null : forCorrection);
+    }
+
+    private static bool IsYes(TandemPumpEvent? ev, string field) =>
+        ev?.EnumName(field)?.StartsWith("\"Yes\"", StringComparison.Ordinal) == true;
+
     private static double? Rounded(double? units) =>
         units is { } known ? TandemMapHelpers.Round2(known) : null;
 
@@ -165,9 +263,9 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
         var notes = new List<string>();
         if (!string.IsNullOrEmpty(options))
             notes.Add(options);
-        if (msg2?.EnumName("UserOverride")?.StartsWith("\"Yes\"", StringComparison.Ordinal) == true)
+        if (IsYes(msg2, "UserOverride"))
             notes.Add("(Override)");
-        if (msg2?.EnumName("DeclinedCorrection")?.StartsWith("\"Yes\"", StringComparison.Ordinal) == true)
+        if (IsYes(msg2, "DeclinedCorrection"))
             notes.Add("(Declined Correction)");
 
         return notes.Count > 0

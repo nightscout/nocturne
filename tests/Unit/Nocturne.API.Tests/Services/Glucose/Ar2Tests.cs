@@ -60,6 +60,14 @@ public class Ar2Tests
         Assert.Equal(0, result.Forecast.AvgLoss);
     }
 
+    [Theory]
+    [InlineData(35.9, false)]
+    [InlineData(36.0, true)]
+    public void CanForecast_FromTheLowestReadingNightscoutForecasts(double mean, bool expected) =>
+        Assert.Equal(expected, _ar2Service.CanForecast(
+            new Dictionary<string, object> { ["mean"] = mean },
+            new Dictionary<string, object> { ["mean5MinsAgo"] = 100d }));
+
     [Fact]
     public async Task CalculateForecastAsync_AvgLoss_MatchesNightscoutForAKnownSeries()
     {
@@ -91,7 +99,7 @@ public class Ar2Tests
         var ar2 = await GetAr2PropertyAsync(150, 170);
 
         Assert.Equal("BG 15m: 206 mg/dl", ar2.GetProperty("displayLine").GetString());
-        Assert.Equal("warn", ar2.GetProperty("level").GetString());
+        Assert.Equal(1, ar2.GetProperty("level").GetInt32());
         Assert.Equal("high", ar2.GetProperty("eventName").GetString());
     }
 

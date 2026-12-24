@@ -9,19 +9,24 @@ namespace Nocturne.API.Services.Identity;
 /// <remarks>
 /// A <see cref="PeopleQuery"/> is judged in two steps. <see cref="NarrowAsync"/> keeps the people whose search and
 /// person facts hold before any figure is judged, so nothing of anyone else is read for the query. The fact filters are
-/// then judged with the flag rules by one judging (<see cref="IViewerFlagRules"/>), and the flagged filter on the reasons
-/// that gives (<see cref="KeptItemsAsync"/>).
+/// then judged with the flag rules by one judging (<see cref="IViewerFlagRules"/>), and the flagged and goal filters on the
+/// reasons and goals that gives (<see cref="KeptItemsAsync"/>).
 /// </remarks>
 public partial class TenantOverviewService
 {
-    /// <summary>The kept items of one read, in order, how many people are still being checked, and the teams whose rules it judged.</summary>
+    /// <summary>The kept items of one read, in order, how many people wait on the rules or fact filters, and the teams whose rules it judged.</summary>
+    /// <param name="Items">The kept items, in order.</param>
+    /// <param name="Pending">As <see cref="TenantOverviewResponse.PeopleWithRulesPending"/>.</param>
+    /// <param name="LeftOutPending">As <see cref="TenantOverviewResponse.PeopleLeftOutPending"/>.</param>
+    /// <param name="RuleTeams">As <see cref="TenantOverviewResponse.RuleTeams"/>.</param>
     private sealed record KeptItems(
-        List<TenantOverviewItem> Items, int Pending, IReadOnlyList<TenantOverviewRuleTeam> RuleTeams);
+        List<TenantOverviewItem> Items, int Pending, int LeftOutPending, IReadOnlyList<TenantOverviewRuleTeam> RuleTeams);
 
     /// <summary>
     /// The items of the people of <paramref name="glucoseReadTenants"/> <paramref name="query"/> keeps, in its order
-    /// (<see cref="PeopleOrder.Compare"/>). A person still being checked for a fact filter is left out and counted. The
-    /// read never waits on a figure (<see cref="IViewerFlagRuleRun"/>).
+    /// (<see cref="PeopleOrder.Compare"/>). A person still being checked for a fact or goal filter is left out and counted.
+    /// The read never waits on a figure (<see cref="IViewerFlagRuleRun"/>). The goals are judged when <paramref name="goals"/>
+    /// asks for them or the query needs them (<see cref="PeopleQuery.NeedsGoals"/>).
     /// </summary>
     private async Task<KeptItems> KeptItemsAsync(
         Guid subjectId,
@@ -32,6 +37,7 @@ public partial class TenantOverviewService
         bool goals,
         CancellationToken ct)
     {
+        goals |= query.NeedsGoals;
         var people = await NarrowAsync(subjectId, glucoseReadTenants, query, credentialLimitTo24Hours, ct);
         var run = await BeginRulesAsync(subjectId, rules, query, people, credentialLimitTo24Hours, goals, ct);
         return await KeepAsync(people, run, query, credentialLimitTo24Hours, goals, ct);
@@ -50,7 +56,7 @@ public partial class TenantOverviewService
         CancellationToken ct)
     {
         var hasFactFilters = query.AllFilters.Any(f => f.Kind == PeopleFilterKind.Fact);
-        List<(TenantOverviewItem Item, bool MatchesFilters)> built;
+        List<BuiltItem> built;
         try
         {
             built = await BuildItemsAsync(people, run, hasFactFilters, credentialLimitTo24Hours, goals, ct);
@@ -63,12 +69,36 @@ public partial class TenantOverviewService
 
         var flaggedOnly = query.AllFilters.Any(f => f.Kind == PeopleFilterKind.Flagged);
         var now = _time.GetUtcNow().UtcDateTime;
-        var items = built
+        var candidates = built
             .Where(b => b.MatchesFilters && (!flaggedOnly || PeopleOrder.IsFlagged(b.Item)))
+            .ToList();
+        var items = candidates
+            .Where(b => HoldsGoalFilters(b.Item.Goals, query.AllFilters))
             .Select(b => b.Item)
             .ToList();
         items.Sort((a, b) => PeopleOrder.Compare(a, b, query, now));
-        return new KeptItems(items, run?.PeopleWithRulesPending ?? 0, run?.Teams ?? []);
+
+        // A person who waits on a fact filter matches none, so they are no candidate and are counted once.
+        var factsPending = hasFactFilters ? run?.PeopleWithRulesPending ?? 0 : 0;
+        var goalsPending = query.AllFilters.Any(f => f.Kind == PeopleFilterKind.GoalNotMet)
+            ? candidates.Count(b => b.Item.Goals?.State == TenantOverviewGoalsState.Pending)
+            : 0;
+        return new KeptItems(items, run?.PeopleWithRulesPending ?? 0, factsPending + goalsPending, run?.Teams ?? []);
+    }
+
+    /// <summary>
+    /// Whether every goal filter of <paramref name="filters"/> holds for <paramref name="goals"/>. A person with no goal in
+    /// force is judged at once, so <see cref="PeopleFilterKind.NoGoals"/> never waits.
+    /// </summary>
+    private static bool HoldsGoalFilters(TenantOverviewGoals? goals, IReadOnlyList<PeopleFilter> filters)
+    {
+        var judged = goals is { State: TenantOverviewGoalsState.Judged } ? goals : null;
+        return filters.All(f => f.Kind switch
+        {
+            PeopleFilterKind.GoalNotMet => PeopleOrder.GoalsNotMet(judged) > 0,
+            PeopleFilterKind.NoGoals => judged is { Goals.Count: 0 },
+            _ => true,
+        });
     }
 
     /// <inheritdoc/>
@@ -235,12 +265,17 @@ internal static class PeopleOrder
     /// <summary>Whether a person has a reason for attention, as the Flagged list holds them.</summary>
     public static bool IsFlagged(TenantOverviewItem item) => item.Attention.Count > 0;
 
+    /// <summary>How many of a person's goals are judged not met; null when none was judged.</summary>
+    public static int? GoalsNotMet(TenantOverviewGoals? goals) => goals is { Judged: > 0 } ? goals.Judged - goals.Met : null;
+
     /// <summary>
     /// Whether the review read needs the overview's items to judge <paramref name="query"/>: for a fact filter, the
-    /// flagged filter, or a sort by a Now column, all of which turn on the overview's figures or reasons.
+    /// flagged filter, a goal filter, or a sort by a Now or goal column, all of which turn on the overview's figures or
+    /// reasons.
     /// </summary>
     public static bool NeedsItems(PeopleQuery query) =>
-        query.Sort is { } sort && PeopleSort.NowColumns.Contains(sort.Column)
+        query.NeedsGoals
+        || query.Sort is { } sort && PeopleSort.NowColumns.Contains(sort.Column)
         || query.AllFilters.Any(f => f.Kind is PeopleFilterKind.Fact or PeopleFilterKind.Flagged);
 
     /// <summary>Whether the review read orders its people by <paramref name="sort"/> itself (<see cref="CompareReview"/>).</summary>
@@ -257,8 +292,8 @@ internal static class PeopleOrder
             return ByName(a.DisplayName, a.Slug, b.DisplayName, b.Slug, descending: false);
 
         return By(
-            (a.DisplayName, a.Slug, NowKey(a, sort.Column, now)),
-            (b.DisplayName, b.Slug, NowKey(b, sort.Column, now)),
+            (a.DisplayName, a.Slug, ItemKey(a, sort.Column, now)),
+            (b.DisplayName, b.Slug, ItemKey(b, sort.Column, now)),
             sort,
             ties: 0);
     }
@@ -331,7 +366,7 @@ internal static class PeopleOrder
         return StringComparer.OrdinalIgnoreCase.Compare(aSlug, bSlug);
     }
 
-    private static double? NowKey(TenantOverviewItem item, PeopleSortColumn column, DateTime now) => column switch
+    private static double? ItemKey(TenantOverviewItem item, PeopleSortColumn column, DateTime now) => column switch
     {
         PeopleSortColumn.Glucose => item.Latest?.Mgdl,
         PeopleSortColumn.ReadingAge => item.LastReadingAt is { } at ? (now - at).TotalSeconds : null,
@@ -340,6 +375,8 @@ internal static class PeopleOrder
         PeopleSortColumn.PumpBattery => item.Devices?.PumpBatteryPercent,
         PeopleSortColumn.Iob => item.Therapy is { IobKnown: true } therapy ? therapy.Iob : null,
         PeopleSortColumn.Cob => item.Therapy is { CobKnown: true } therapy ? therapy.Cob : null,
+        PeopleSortColumn.GoalsMet => item.Goals is { Judged: > 0 } goals ? goals.Met : null,
+        PeopleSortColumn.GoalsNotMet => GoalsNotMet(item.Goals),
         _ => null,
     };
 

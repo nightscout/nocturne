@@ -163,6 +163,7 @@ public class RetrospectiveController : ControllerBase
                 Bolus = iobResult.BolusIob,
                 Basal = iobResult.BasalIob,
                 Activity = iobResult.Activity,
+                ExtendedBolusCountedWhole = iobResult.ExtendedBolusCountedWhole,
                 Source = iobResult.Source
             },
             Cob = cobResult is null ? null : new CobData
@@ -242,6 +243,7 @@ public class RetrospectiveController : ControllerBase
                 TimeLabel = timestamp.ToString("HH:mm", CultureInfo.InvariantCulture),
                 Glucose = glucose?.Value,
                 GlucoseDirection = glucose?.Direction,
+                OutsideSensorRange = glucose?.OutsideSensorRange,
                 Iob = tick.Iob is { } iob ? ScaledRounding.Round(iob, 3) : null,
                 BolusIob = tick.Iob is null ? null : ScaledRounding.Round(tick.BolusIob ?? 0, 3),
                 BasalIob = tick.Iob is null ? null : ScaledRounding.Round(tick.BasalIob ?? 0, 3),
@@ -361,6 +363,7 @@ public class RetrospectiveController : ControllerBase
             {
                 Value = (int)before.GlucoseMgdl(),
                 Direction = before.Direction,
+                OutsideSensorRange = SideOf(before),
                 Delta = CalculateDelta(sortedEntries, before)
             };
         }
@@ -370,6 +373,17 @@ public class RetrospectiveController : ControllerBase
             var beforeValue = (int)before.GlucoseMgdl();
             var afterValue = (int)after.GlucoseMgdl();
             var ratio = (double)(targetTime - before.Mills) / (after.Mills - before.Mills);
+            // No value lies between a measurement and a stand-in, so the nearer reading stands.
+            if (SideOf(before) is not null || SideOf(after) is not null)
+            {
+                var nearer = ratio < 0.5 ? before : after;
+                return new GlucoseData
+                {
+                    Value = (int)nearer.GlucoseMgdl(),
+                    Direction = nearer.Direction,
+                    OutsideSensorRange = SideOf(nearer),
+                };
+            }
             var interpolated = beforeValue + (afterValue - beforeValue) * ratio;
             return new GlucoseData
             {
@@ -385,6 +399,7 @@ public class RetrospectiveController : ControllerBase
             {
                 Value = (int)before.GlucoseMgdl(),
                 Direction = before.Direction,
+                OutsideSensorRange = SideOf(before),
                 Delta = CalculateDelta(sortedEntries, before)
             };
         }
@@ -394,13 +409,18 @@ public class RetrospectiveController : ControllerBase
             {
                 Value = (int)after.GlucoseMgdl(),
                 Direction = after.Direction,
+                OutsideSensorRange = SideOf(after),
                 Delta = null
             };
         }
         return null;
     }
+    private static SensorRangeSide? SideOf(Entry entry) =>
+        SensorGlucoseWireFields.ParseRangeSide(entry.OutsideSensorRange);
+
     /// <summary>
-    /// Calculate delta from previous entry
+    /// The change from the entry before; null when either is past the sensor's range, since a change from or to a
+    /// stand-in is not known.
     /// </summary>
     private int? CalculateDelta(List<Entry> entries, Entry current)
     {
@@ -409,7 +429,7 @@ public class RetrospectiveController : ControllerBase
             .Where(e => e.Mills < current.Mills && Math.Abs(e.Mills - targetPrevTime) < 10 * 60 * 1000)
             .OrderByDescending(e => e.Mills)
             .FirstOrDefault();
-        if (previous != null)
+        if (previous != null && SideOf(current) is null && SideOf(previous) is null)
         {
             var currentValue = (int)current.GlucoseMgdl();
             var previousValue = (int)previous.GlucoseMgdl();
@@ -431,7 +451,7 @@ public class RetrospectiveController : ControllerBase
         foreach (var tb in tempBasals.Where(tb => tb.EndMills is not null))
         {
             if (targetTime >= tb.StartMills && targetTime < tb.EndMills)
-                return tb.Rate is { } rate ? new BasalData { Rate = rate, IsTemp = true } : null;
+                return tb.DeliveredRate() is { } rate ? new BasalData { Rate = rate, IsTemp = true } : null;
         }
         return scheduledRateAt(targetTime) is { } scheduled
             ? new BasalData { Rate = scheduled, IsTemp = false }
@@ -448,6 +468,9 @@ public class GlucoseData
     public int Value { get; set; }
     public string? Direction { get; set; }
     public int? Delta { get; set; }
+
+    /// <inheritdoc cref="SensorGlucose.OutsideSensorRange"/>
+    public SensorRangeSide? OutsideSensorRange { get; set; }
 }
 /// <summary>
 /// IOB data at a specific point in time
@@ -463,6 +486,9 @@ public class IobData
     /// <summary>The net basal part of <see cref="Total"/>; null when no temp basal delivered, or a device reported the total without it.</summary>
     public double? Basal { get; set; }
     public double? Activity { get; set; }
+
+    /// <inheritdoc cref="Nocturne.Core.Models.Widget.V4OnBoardDetail.ExtendedBolusCountedWhole"/>
+    public bool ExtendedBolusCountedWhole { get; set; }
     public string? Source { get; set; }
 }
 /// <summary>
@@ -528,6 +554,10 @@ public class RetrospectiveDataPoint
     public string? TimeLabel { get; set; }
     public int? Glucose { get; set; }
     public string? GlucoseDirection { get; set; }
+
+    /// <inheritdoc cref="SensorGlucose.OutsideSensorRange"/>
+    public SensorRangeSide? OutsideSensorRange { get; set; }
+
     /// <summary>Null while the IOB is unknown, and so are its parts.</summary>
     public double? Iob { get; set; }
     public double? BolusIob { get; set; }

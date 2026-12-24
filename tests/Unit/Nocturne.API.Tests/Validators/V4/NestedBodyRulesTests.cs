@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using FluentValidation;
 using Nocturne.API.Controllers.V4.Analytics;
@@ -57,43 +58,12 @@ public class NestedBodyRulesTests
             .Should().BeEmpty();
     }
 
-    [Fact]
-    public void A_forwarded_discrepancy_detail_longer_than_its_column_is_refused()
-    {
-        var forwarded = new ForwardedDiscrepancyDto
-        {
-            SourceId = "eu-1",
-            Analysis = new DiscrepancyAnalysisDto
-            {
-                Discrepancies = [new DiscrepancyDetailDto { Field = new string('a', ColumnLengths.DiscrepancyDetail.Field + 1) }],
-            },
-        };
-
-        Errors(new ForwardedDiscrepancyDtoValidator(), forwarded).Should().Contain("Analysis.Discrepancies[0].Field");
-    }
-
-    [Fact]
-    public void A_forwarded_summary_is_capped_as_it_is_stored_with_its_source()
-    {
-        var sourceId = "eu-1";
-        var room = ColumnLengths.DiscrepancyAnalysis.Summary - $"[{sourceId}] ".Length;
-
-        Errors(new ForwardedDiscrepancyDtoValidator(), Forwarded(sourceId, new string('a', room))).Should().NotContain("SourceId");
-        Errors(new ForwardedDiscrepancyDtoValidator(), Forwarded(sourceId, new string('a', room + 1))).Should().Contain("SourceId");
-    }
-
     /// <summary>A null stands second in each list, after an item.</summary>
     public static TheoryData<IValidator, object, string> BodiesWithANullItem() => new()
     {
         { new ConnectorFoodEntryImportValidator(), new ConnectorFoodEntryImport { Nutrients = [new(), null!] }, "Nutrients[1]" },
         { new CreateTrackerDefinitionRequestValidator(), new CreateTrackerDefinitionRequest { NotificationThresholds = [new(), null!] }, "NotificationThresholds[1]" },
         { new UpdateTrackerDefinitionRequestValidator(), new UpdateTrackerDefinitionRequest { NotificationThresholds = [new(), null!] }, "NotificationThresholds[1]" },
-        { new DiscrepancyAnalysisDtoValidator(), new DiscrepancyAnalysisDto { Discrepancies = [new(), null!] }, "Discrepancies[1]" },
-        {
-            new ForwardedDiscrepancyDtoValidator(),
-            new ForwardedDiscrepancyDto { SourceId = "eu-1", Analysis = new DiscrepancyAnalysisDto { Discrepancies = [new(), null!] } },
-            "Analysis.Discrepancies[1]"
-        },
         { new UpdateRelayFallbackChannelsRequestValidator(), new UpdateRelayFallbackChannelsRequest { Channels = [new(), null!] }, "Channels[1]" },
         { new CreateAlertRuleRequestValidator(), new CreateAlertRuleRequest { Channels = [new(), null!] }, "Channels[1]" },
         { new UpdateAlertRuleRequestValidator(), new UpdateAlertRuleRequest { Channels = [new(), null!] }, "Channels[1]" },
@@ -200,6 +170,19 @@ public class NestedBodyRulesTests
             .Should().Equal(place);
     }
 
+    [Theory]
+    [InlineData("5", false)]
+    [InlineData("\"5\"", false)]
+    [InlineData("\"Unsmoothed\"", true)]
+    public void A_source_default_whose_processing_is_an_undefined_number_is_refused(string processing, bool accepted)
+    {
+        var request = JsonSerializer.Deserialize<SetGlucoseProcessingSourceDefaultsRequest>(
+            $$"""{"rules":[{"match":"xDrip","field":"app","processing":{{processing}}}]}""", JsonSerializerOptions.Web)!;
+
+        Errors(new SetGlucoseProcessingSourceDefaultsRequestValidator(), request)
+            .Should().Equal(accepted ? [] : ["Rules[0].Processing"]);
+    }
+
     [Fact]
     public void Settings_with_a_section_left_null_have_no_list_to_refuse()
     {
@@ -236,9 +219,6 @@ public class NestedBodyRulesTests
 
     private static AlarmProfileConfiguration ProfileWithANullRange() =>
         new() { Schedule = new AlarmScheduleSettings { ActiveRanges = [new(), null!] } };
-
-    private static ForwardedDiscrepancyDto Forwarded(string sourceId, string summary) =>
-        new() { SourceId = sourceId, Analysis = new DiscrepancyAnalysisDto { Summary = summary } };
 
     private static List<string> Errors<T>(IValidator<T> validator, T request) =>
         validator.Validate(request).Errors.Select(f => f.PropertyName).ToList();

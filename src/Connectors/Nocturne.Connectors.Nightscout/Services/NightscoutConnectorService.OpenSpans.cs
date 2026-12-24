@@ -114,7 +114,30 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                             held.Add(id);
                         return copies.Count > 0 || mayHold;
                     },
-                    cancellationToken);
+                    cancellationToken,
+                    async (ids, ct) =>
+                    {
+                        string[] asked = [.. ids.Where(id => !LookedUpRecently(RecheckCutOff(id), now))];
+                        held.UnionWith(ids.Except(asked));
+                        try
+                        {
+                            var moved = new List<ProcessableDocumentBase>();
+                            await FindAtAnyDateAsync<Treatment>(
+                                asked, moved, held, RecheckCutOff, ct,
+                                (group, limited) => FindByStringIdAsync<Treatment>("treatments", group, limited, maxAttempts: 1));
+                            found.AddRange(moved.Cast<Treatment>());
+                        }
+                        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct))
+                        {
+                            // Not shown gone. The ends of the other spans, read already, must still be published.
+                            _logger.LogWarning(ex,
+                                "[{ConnectorSource}] Looking open overrides and temporary targets up at any date failed; keeping those not found",
+                                ConnectorSource);
+                            held.UnionWith(ids);
+                        }
+
+                        return held;
+                    });
                 if (confirmed is null)
                     return new PagedCrawlOutcome(0, true);
 
@@ -154,13 +177,13 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                 retry.Add(start);
         }
 
-        var ended = live.Where(t => t.Duration is > 0 && !due.Any(s => s.Trio && Names(t, s.LegacyId)
-                && (s.End - s.At)?.TotalMilliseconds == (long)(t.Duration.Value * 60 * 1000)))
+        var ended = live.Where(t => SentDuration.Ends(t) && !due.Any(s => s.Trio && Names(t, s.LegacyId)
+                && (s.End - s.At)?.TotalMilliseconds == (long)(t.Duration!.Value * 60 * 1000)))
             .Concat(reposts)
             .GroupBy(t => t.Id)
             .SelectMany(copies => copies.Key is null ? copies : copies.Take(1))
             .ToList();
-        // No find by _id reaches a string 24-hex _id an older release stored (ReadAroundAsync), so the copy found
+        // The finds by _id above miss a string 24-hex one an older release stored (ReadAroundAsync), so the copy found
         // by its identifier would be published after the crawl or the recheck served the _id copy, ended or not.
         var copies = new IdentifierCopies();
         copies.Read(recent?.Records ?? []);
@@ -192,7 +215,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         foreach (var span in due.Where(span => !RecheckTrio(span) && !gone.Contains(span.LegacyId)))
         {
             var runningNow = span.Running && now - span.At < RecentlyStarted
-                && live.Any(t => Names(t, span.LegacyId) && t.Duration is not > 0);
+                && live.Any(t => Names(t, span.LegacyId) && !SentDuration.Ends(t));
             _lookups.Remember(LookupSource, span.LegacyId, now + (runningNow ? RunningLookUpAgainAfter : LookUpAgainAfter));
         }
 
@@ -217,15 +240,35 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     }
 
     /// <summary>
-    ///     Whether <paramref name="treatment"/> is the document a span stored under
-    ///     <paramref name="legacyId"/> came from: by its <c>_id</c>, its uploader's <c>id</c>, or the
+    ///     Whether <paramref name="document"/> is the one a row stored under
+    ///     <paramref name="legacyId"/> came from: by its <c>_id</c>, a treatment's uploader <c>id</c>, or the
     ///     <c>identifier</c> write-back gave it (<see cref="TreatmentExistsUpstreamAsync"/>).
     /// </summary>
-    private static bool Names(Treatment treatment, string legacyId) =>
-        LegacyIdCase.NamesUpstream(treatment.Id, legacyId)
-        || LegacyIdCase.NamesUpstream(TreatmentClientId.Of(treatment), legacyId)
-        || (treatment.UpstreamIdentifier is { Length: > 0 } identifier
+    private static bool Names(ProcessableDocumentBase document, string legacyId) =>
+        LegacyIdCase.NamesUpstream(document.Id, legacyId)
+        || (document is Treatment treatment && LegacyIdCase.NamesUpstream(TreatmentClientId.Of(treatment), legacyId))
+        || (document.UpstreamIdentifier is { Length: > 0 } identifier
             && (LegacyIdCase.NamesUpstream(identifier, legacyId) || identifier == MongoObjectId.Coerce(legacyId)));
+
+    /// <summary>
+    ///     Whether <paramref name="treatment"/> names <paramref name="legacyId"/> only by a form of it that the store
+    ///     cannot turn back without the time of the row: the hash of an id that is neither an ObjectId nor a uuid, or a
+    ///     uuid prefix that is not <see cref="MongoObjectId.IsGuidPrefixShaped"/>.
+    /// </summary>
+    private static bool NamesByHash(Treatment treatment, string legacyId) =>
+        treatment.UpstreamIdentifier is { Length: > 0 } identifier
+        && identifier == MongoObjectId.Coerce(legacyId)
+        && !LegacyIdCase.NamesUpstream(identifier, legacyId)
+        && !LegacyIdCase.NamesUpstream(treatment.Id, legacyId)
+        && !LegacyIdCase.NamesUpstream(TreatmentClientId.Of(treatment), legacyId)
+        && !(LegacyIdCase.IsUuidShaped(legacyId) && MongoObjectId.IsGuidPrefixShaped(identifier));
+
+    /// <summary>
+    ///     <see cref="Names"/>, or an <c>_id</c> that differs from <paramref name="legacyId"/> in case alone. Such a
+    ///     document shows the source holds the record, but published it would be stored beside the row.
+    /// </summary>
+    private static bool NamesInAnyCase(ProcessableDocumentBase document, string legacyId) =>
+        Names(document, legacyId) || string.Equals(document.Id, legacyId, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     ///     The documents behind <paramref name="open"/> that a find by <c>_id</c> returns: first all in
@@ -248,14 +291,14 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         take(await FetchDocumentsAsync<Treatment>(url, "FetchOpenSpans", cancellationToken));
 
         foreach (var span in open.Where(span => MongoObjectId.IsObjectIdAnyCase(span.LegacyId) && !found(span)))
-            take(await FindTreatmentByObjectIdAsync(span.LegacyId, span.At, cancellationToken));
+            take(await FindTreatmentByObjectIdAsync(span.LegacyId, cancellationToken));
     }
 
     /// <summary>
     ///     The documents with a <c>created_at</c> within <see cref="ReconcileReadMargin"/> of
     ///     <paramref name="at"/> that name <paramref name="legacyId"/>, by <c>_id</c> in either case,
     ///     <c>id</c> or <c>identifier</c>. A miss is confirmed this way because 15.0.7 and 15.0.8 cast a
-    ///     24-hex value in every find by <c>_id</c>, so they cannot find a document an older release stored
+    ///     24-hex value of <see cref="ReadOpenSpansAsync"/>, so they do not find a document an older release stored
     ///     under a string 24-hex <c>_id</c>. When checking a Trio deletion, also gather the
     ///     valid overrides posted at exactly that start in <paramref name="trio"/>.
     /// </summary>
@@ -270,8 +313,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             "ConfirmTreatmentGone", cancellationToken, unreadable.Take))
         {
             if (legacyId is not null)
-                copies.AddRange(page.Where(t =>
-                    Names(t, legacyId) || string.Equals(t.Id, legacyId, StringComparison.OrdinalIgnoreCase)));
+                copies.AddRange(page.Where(t => NamesInAnyCase(t, legacyId)));
             trio?.AddRange(page.Where(t => t.Id is { Length: > 0 } && t.IsValid != false
                 && t.IsTrioExercise() && TreatmentTime(t) == at));
         }

@@ -45,6 +45,39 @@ public class GlookoAuthTokenProviderV3CodeTests
         handler.SignInCount.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData("""{"id":"1","glookoCode":"parent-1"}""", """{"id":"2","glookoCode":"child-2"}""")]
+    [InlineData("""{"glookoCode":"parent-1"}""", """{"glookoCode":"child-2"}""")]
+    [InlineData("""{"id":"1","glookoCode":"parent-1"}""", """{"id":"2"}""")]
+    [InlineData("""{"id":"1"}""", """{"id":"2","glookoCode":"child-2"}""")]
+    [InlineData("""{"id":"1","glookoCode":"parent-1"}""", """{"id":"1","glookoCode":"child-2"}""")]
+    public async Task GetValidTokenAsync_V3PatientIsAnotherPerson_FailsWithoutSigningInAgainAndSaysSo(
+        string user, string patient)
+    {
+        var handler = new V3Handler(ProfileOf(user, patient));
+
+        var (token, reason) = await AuthenticateAsync(handler, maxRetryAttempts: 3);
+
+        token.Should().BeNull();
+        handler.SignInCount.Should().Be(1);
+        reason.Should().Be(ConnectorSyncReason.GlookoOtherPatient);
+    }
+
+    [Theory]
+    [InlineData("""{"id":"1","glookoCode":"blue-duke-4165"}""", """{"id":"1","glookoCode":"blue-duke-4165"}""")]
+    [InlineData("""{"id":"1","glookoCode":"blue-duke-4165"}""", """{"id":"9","glookoCode":" Blue-Duke-4165 "}""")]
+    [InlineData("""{"id":"1","glookoCode":"blue-duke-4165"}""", """{"id":"1"}""")]
+    [InlineData("""{"id":"1","glookoCode":"blue-duke-4165"}""", """{"glookoCode":""}""")]
+    [InlineData("""{"glookoCode":"blue-duke-4165"}""", """{"id":"1"}""")]
+    [InlineData("""{"glookoCode":"blue-duke-4165"}""", "null")]
+    [InlineData("null", """{"glookoCode":"blue-duke-4165"}""")]
+    public async Task GetValidTokenAsync_V3AnswerDoesNotShowTwoPeople_ReturnsTheSession(string user, string patient)
+    {
+        var (token, _) = await AuthenticateAsync(new V3Handler(ProfileOf(user, patient)), maxRetryAttempts: 1);
+
+        token.Should().Be($"{GlookoConstants.SessionCookieName}=session-abc");
+    }
+
     /// <summary>
     /// On a client with no retry handler, which is how credential verification is registered, a
     /// profile fetch that hit a transport failure or a retryable status is the loop's to retry.
@@ -163,6 +196,11 @@ public class GlookoAuthTokenProviderV3CodeTests
             "Set-Cookie", $"{GlookoConstants.SessionCookieName}=session-abc; Path=/; HttpOnly");
         return response;
     }
+
+    private static Func<HttpResponseMessage> ProfileOf(string user, string patient) => () => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent($"{{\"currentUser\":{user},\"currentPatient\":{patient}}}"),
+    };
 
     private static HttpResponseMessage CodeProfile() => new(HttpStatusCode.OK)
     {

@@ -36,9 +36,36 @@ public class LifecycleCorpusParityTests
         var (scenario, expected) = await CorpusLocator.LoadLifecycleScenarioAsync(scenarioName);
 
         RustTrackerState? tracker = null;
+        Dictionary<string, DateTime>? timers = null, notTrue = null;
         var steps = new JsonArray();
         foreach (var step in scenario["steps"]!.AsArray())
         {
+            if (step!["call"]!.GetValue<string>() == "evaluate")
+            {
+                var evaluated = RustAlertEngine.Evaluate(new RustEvaluateRequest
+                {
+                    Rule = step["rule"].Deserialize<RustAlertRule>(AlertEnvelopeJson.Options)!,
+                    Context = step["context"].Deserialize<JsonElement>(),
+                    Now = step["now"].Deserialize<DateTime>(AlertEnvelopeJson.Options),
+                    Tracker = tracker,
+                    Timers = timers,
+                    NotTrue = notTrue,
+                    Supersession = step["supersession"].Deserialize<RustSupersession>(AlertEnvelopeJson.Options),
+                    Arrivals = step["arrivals"].Deserialize<List<RustArrival>>(AlertEnvelopeJson.Options),
+                });
+                var typed = RustAlertEngine.GetRuleResult(evaluated);
+                typed.AcknowledgementEnded.Should().Be(evaluated.Result!.Value.TryGetProperty("acknowledgement_ended", out _));
+                (typed.Renotify?.AfterGap ?? false).Should().Be(
+                    evaluated.Result.Value.TryGetProperty("renotify", out var sent) && sent.TryGetProperty("after_gap", out _));
+                (tracker, timers, notTrue) = (evaluated.Tracker, evaluated.Timers, evaluated.NotTrue);
+                steps.Add(new JsonObject
+                {
+                    ["result"] = JsonNode.Parse(evaluated.Result!.Value.GetRawText()),
+                    ["tracker"] = Project(tracker!),
+                });
+                continue;
+            }
+
             var (transition, malformed, next) = Run(step!, tracker);
             tracker = next;
             var projected = new JsonObject();
@@ -135,6 +162,8 @@ public class LifecycleCorpusParityTests
             t["renotify_count"] = tracker.RenotifyCount;
         if (tracker.RenotifyFrom is { } from)
             t["renotify_from"] = Node(from);
+        if (tracker.WatchedUntil is { } watched)
+            t["watched_until"] = Node(watched);
         return t;
     }
 }

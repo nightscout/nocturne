@@ -3,6 +3,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const PO = require("./vendor/pofile/po.js");
 const { run, readCatalog, writeCatalog } = require("./translator-merge.cjs");
+const { pushWithDeployKey } = require("./push-with-deploy-key.cjs");
 
 const PATH = "src/Web/locales/de.po";
 const TRANSLATOR = { login: "translator", id: 42 };
@@ -48,9 +49,14 @@ function fakeGitHub(o = {}) {
     head1: { [PATH]: { text: o.head ?? TRANSLATED, mode: o.headMode ?? "100644" } },
   };
   const blobs = {};
-  const log = { comments: [], commits: [], refs: [], closed: false, prReads: 0 };
+  const log = { comments: [], commits: [], refs: [], closed: false, prReads: 0, statuses: [] };
   let refFailures = o.refFailures ?? 0;
   let main = "main1";
+  const advanceMain = () => {
+    const moved = `${main}+`;
+    commits[moved] = commits[main];
+    main = moved;
+  };
 
   const treeEntries = (sha, prefix) => {
     const seen = new Map();
@@ -76,7 +82,7 @@ function fakeGitHub(o = {}) {
           data: [
             {
               number: 7,
-              title: "German update",
+              title: o.title ?? "German update",
               draft: o.draft ?? false,
               user: { login: TRANSLATOR.login, id: o.userId ?? TRANSLATOR.id },
               head: { sha: "head1", repo: { full_name: "fork/nocturne" } },
@@ -93,7 +99,17 @@ function fakeGitHub(o = {}) {
           return { data: {} };
         },
       },
+      actions: {
+        listJobsForWorkflowRun: async () => ({ data: o.jobs ?? [{ name: "tests-passed", conclusion: "success" }] }),
+      },
       repos: {
+        getBranchRules: async () => ({
+          data: [{ type: "required_status_checks", parameters: { required_status_checks: [{ context: "tests-passed" }] } }],
+        }),
+        createCommitStatus: async ({ sha, context, state, description }) => {
+          log.statuses.push({ sha, context, state, description });
+          return { data: {} };
+        },
         compareCommitsWithBasehead: async () => ({
           data: { files: o.files ?? [{ filename: PATH, status: "modified" }], merge_base_commit: { sha: "mb1" } },
         }),
@@ -120,7 +136,10 @@ function fakeGitHub(o = {}) {
           return { data: { sha: `landed-${log.commits.length}` } };
         },
         updateRef: async (args) => {
-          if (refFailures-- > 0) throw new Error("Update is not a fast forward");
+          if (refFailures-- > 0) {
+            advanceMain();
+            throw new Error("Update is not a fast forward");
+          }
           log.refs.push(args);
           return { data: {} };
         },
@@ -142,14 +161,23 @@ function fakeGitHub(o = {}) {
     log.landedText = blobs[args.tree[0].sha];
     return createTree(args);
   };
-  return { github, log };
+  return { github, log, advanceMain };
 }
 
 async function land(o) {
-  const { github, log } = fakeGitHub(o);
+  const { github, log, advanceMain } = fakeGitHub(o);
   const core = { info() {}, warning() {} };
   const context = { repo: { owner: "o", repo: "r" }, payload: { repository: { default_branch: "main" } } };
-  const landed = await run({ github, context, core, allowlist, headSha: "head1", headRepository: o?.headRepository ?? "fork/nocturne" });
+  const landed = await run({
+    github,
+    context,
+    core,
+    allowlist,
+    headSha: "head1",
+    headRepository: o?.headRepository ?? "fork/nocturne",
+    runId: 1,
+    moveBranch: o?.moveBranch && ((move) => o.moveBranch(move, advanceMain)),
+  });
   return { landed, ...log };
 }
 
@@ -278,6 +306,19 @@ test("refuses a pull request that changes no translation", async () => {
   assert.match(r.comments[0], /changes no translation/);
 });
 
+test("lands nothing after a run that skipped the tests, as a draft's does", async () => {
+  const r = await land({ jobs: [{ name: "changes", conclusion: "success" }, { name: "matrix.check", conclusion: "skipped" }] });
+  assert.equal(r.landed, false);
+  assert.deepEqual(r.commits, []);
+});
+
+test("gives the commit the checks main requires", async () => {
+  const r = await land();
+  assert.deepEqual(r.statuses, [
+    { sha: "landed-1", context: "tests-passed", state: "success", description: `Not run: only ${PATH} changed, and #7 passed the tests` },
+  ]);
+});
+
 test("tries again when main moves while landing", async () => {
   const r = await land({ refFailures: 2 });
   assert.equal(r.landed, true);
@@ -357,4 +398,66 @@ test("the catalogs Wuchale writes round-trip through writeCatalog", () => {
   const path = require("node:path");
   const text = fs.readFileSync(path.join(__dirname, "../../src/Web/locales/en.po"), "utf8");
   assert.equal(writeCatalog(readCatalog(text)), text);
+});
+
+test("moves main with the given function in place of the API, and tries again when main moved", async () => {
+  const moves = [];
+  const r = await land({
+    moveBranch: async (move, advanceMain) => {
+      moves.push(move);
+      if (moves.length > 1) return;
+      advanceMain();
+      throw new Error("rejected (non-fast-forward)");
+    },
+  });
+  assert.equal(r.landed, true);
+  assert.deepEqual(r.refs, []);
+  assert.deepEqual(moves, [
+    { owner: "o", repo: "r", branch: "main", sha: "landed-1" },
+    { owner: "o", repo: "r", branch: "main", sha: "landed-2" },
+  ]);
+});
+
+test("reports a refused push when main has not moved, instead of trying again", async () => {
+  let moves = 0;
+  const refused = land({
+    moveBranch: async () => {
+      moves++;
+      throw new Error("Permission denied (publickey)");
+    },
+  });
+  await assert.rejects(refused, /Permission denied/);
+  assert.equal(moves, 1);
+});
+
+test("a title cannot stop main's workflows", async () => {
+  const r = await land({ title: "German update [skip ci]" });
+  assert.equal(r.commits[0].message.split("\n")[0], "German update (#7)");
+});
+
+test("the deploy key push moves a branch to a commit no branch holds, and never by force", () => {
+  const { execFileSync } = require("node:child_process");
+  const fs = require("node:fs");
+  const dir = fs.mkdtempSync(require("node:path").join(require("node:os").tmpdir(), "push-test-"));
+  const git = (...args) =>
+    execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { encoding: "utf8", stdio: "pipe" }).trim();
+  try {
+    git("init", "--quiet", "--bare");
+    // As GitHub does, serve a commit that no ref reaches.
+    git("config", "uploadpack.allowAnySHA1InWant", "true");
+    const tree = execFileSync("git", ["-C", dir, "mktree"], { input: "", encoding: "utf8" }).trim();
+    const old = git("commit-tree", tree, "-m", "old");
+    const tip = git("commit-tree", tree, "-p", old, "-m", "tip");
+    const next = git("commit-tree", tree, "-p", tip, "-m", "next");
+    const sibling = git("commit-tree", tree, "-p", tip, "-m", "sibling");
+    git("update-ref", "refs/heads/main", tip);
+    const push = (sha) => pushWithDeployKey({ owner: "o", repo: "r", branch: "main", sha, key: "unused", url: `file://${dir.replaceAll("\\", "/")}` });
+
+    push(next);
+    assert.equal(git("rev-parse", "main"), next);
+    assert.throws(() => push(sibling), /rejected/);
+    assert.equal(git("rev-parse", "main"), next);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

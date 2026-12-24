@@ -262,7 +262,7 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
         }
 
         IQueryable<MarkColumns>? query = null;
-        foreach (var device in devices.Distinct())
+        foreach (var device in devices.Select(ColumnText.DeviceOrApp).Distinct())
         {
             var marks = Of(device).Where(e => e.Timestamp > after && e.Timestamp <= through).Select(Mark)
                 .Concat(Of(device).Where(e => e.Timestamp > through)
@@ -272,6 +272,25 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
 
         var rows = await query!.ToListAsync(ct);
         return [.. rows.DistinctBy(r => r.Id).Select(r => new ApsSnapshotMark(r.Id, r.LegacyId, r.Device, r.Timestamp))];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SentOverride>> GetSentOverridesAsync(
+        string? device, DateTime from, bool forward, int offset, int limit, CancellationToken ct = default)
+    {
+        var stored = ColumnText.DeviceOrApp(device);
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var snapshots = ctx.ApsSnapshots.AsNoTracking().Where(e => e.Device == stored && e.OverrideJson != null);
+        snapshots = forward
+            ? snapshots.Where(e => e.Timestamp >= from).OrderBy(e => e.Timestamp).ThenBy(e => e.Id)
+            : snapshots.Where(e => e.Timestamp < from).OrderByDescending(e => e.Timestamp).ThenByDescending(e => e.Id);
+        var page = snapshots.Skip(offset).Take(limit)
+            .Select(e => new { e.Id, e.LegacyId, e.Device, e.Timestamp, e.OverrideJson });
+        var rows = await ctx.WriteWithHistoryClampLiftedAsync(token => page.ToListAsync(token), ct);
+        return
+        [
+            .. rows.Select(r => new SentOverride(new ApsSnapshotMark(r.Id, r.LegacyId, r.Device, r.Timestamp), r.OverrideJson!)),
+        ];
     }
 
     /// <inheritdoc />

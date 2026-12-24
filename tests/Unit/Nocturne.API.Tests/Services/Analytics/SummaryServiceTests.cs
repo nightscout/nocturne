@@ -1,3 +1,5 @@
+using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Services.Profiles.Resolvers;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
@@ -14,6 +16,7 @@ using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.API.Tests.Services.Analytics;
 
@@ -42,9 +45,6 @@ public class SummaryServiceTests
         _mockPropertiesService = new Mock<IPropertiesService>();
         _mockActiveProfileResolver = ActiveProfileResolverMock.WithDefault();
         _mockTherapySettings = new Mock<ITherapySettingsRepository>();
-        _mockTherapySettings
-            .Setup(x => x.GetDefaultsAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
         _mockTherapySettings
             .Setup(x => x.GetStoreIndexAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
@@ -84,6 +84,7 @@ public class SummaryServiceTests
             _mockIobCobReader.Object,
             _mockActiveProfileResolver.Object,
             _mockTherapySettings.Object,
+            new ProfileVersionCache(TestTenantCache.Create()),
             new ProfileProjectionService(
                 _mockTherapySettings.Object,
                 _mockBasal.Object,
@@ -193,11 +194,11 @@ public class SummaryServiceTests
     }
 
     [Fact]
-    public async Task GetSummaryAsync_SwitchNamingNoStoredEntryFallsBackToTheDefault()
+    public async Task GetSummaryAsync_AProfileThatIsNotStored_IsLeftEmpty_NotFilledFromTheMarkedOne()
     {
         var summary = await SummaryJsonAsync(NightAndDay(nightFirst: true), "Exercise");
 
-        summary["profile"]!["carbratio"]![0]!["value"]!.GetValue<double>().Should().Be(12);
+        summary["profile"]!.AsObject().Count.Should().Be(0);
     }
 
     [Fact]
@@ -240,6 +241,21 @@ public class SummaryServiceTests
     }
 
     [Fact]
+    public async Task GetSummaryAsync_ReadsTheVersionInForce_NotOneThatStartsLater()
+    {
+        List<TherapySettings> rows =
+        [
+            StoredRow("Day", true, 14, 1.4, Minutes(60)),
+            StoredRow("Day", true, 12, 0.9, Minutes(-60)),
+        ];
+        rows[0].LegacyId = "doc2:Day";
+
+        var summary = await SummaryJsonAsync(rows, "Day");
+
+        summary["profile"]!.ToJsonString().Should().Contain("0.9").And.NotContain("1.4");
+    }
+
+    [Fact]
     public async Task GetSummaryAsync_WithNoProfile_ReturnsAnEmptyObject()
     {
         var summary = await SummaryJsonAsync([], null);
@@ -265,12 +281,8 @@ public class SummaryServiceTests
         _mockPropertiesService
             .Setup(x => x.GetAllPropertiesAsync(It.IsAny<DData>(), It.IsAny<IobCobReading?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(CreateTestProperties());
-        _mockActiveProfileResolver
-            .Setup(x => x.GetActiveProfileNameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(switchedProfile);
-        _mockTherapySettings
-            .Setup(x => x.GetDefaultsAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(rows.Where(r => r.IsDefault).ToList());
+        var read = switchedProfile ?? rows.FirstOrDefault(r => r.IsDefault)?.ProfileName ?? "Default";
+        _mockActiveProfileResolver.SetupActiveAt(_ => new ActiveProfileAt(read, null));
 
         var result = await _service.GetSummaryAsync(6, CancellationToken.None);
 
@@ -595,6 +607,20 @@ public class SummaryServiceTests
         var result = await StateAsync();
 
         result.Bwp.Should().Be(expected, "Nightscout's summary is Math.round(bolusEstimate * 100) / 100, which rounds a half up");
+    }
+
+    [Fact]
+    public async Task SummaryState_ReadsBwpAsANumberOnAServerThatWritesADecimalComma()
+    {
+        using var _ = new CultureScope("de-DE");
+        _mockPropertiesService
+            .Setup(x => x.GetAllPropertiesAsync(It.IsAny<DData>(), It.IsAny<IobCobReading?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, object>
+            {
+                ["bwp"] = new Dictionary<string, object> { ["bolusEstimate"] = 1.25 },
+            });
+
+        (await StateAsync()).Bwp.Should().Be(1.25);
     }
 
     [Fact]

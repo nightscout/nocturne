@@ -14,7 +14,7 @@ A connection carries several independent streams — glucose, treatments (boluse
 - On a normal background sync each enabled type fetches from `latest_stored_record − 5min` (a small overlap absorbs clock drift).
 - When a type has **no** data yet, it performs an initial backfill over a bounded window (currently 6 months) so a new connection fills in recent history.
 - Profiles and food are small and fetched in full on every sync rather than windowed.
-- Glooko has no per-type resume point, because Glooko itself receives pump data in batches days after the fact. A scheduled sync reads the last day. Every three hours it re-reads a fixed lookback (`lookbackDays`, default 10), and once a day it walks the full 6-month window so anything that arrived late still lands; a walk that fails is retried after an hour, not on the next cycle. A manual sync (range or no range) and the SSV2 cursor mode are unaffected.
+- Glooko has no per-type resume point, because Glooko itself receives pump data in batches days after the fact. A scheduled sync reads the last day. Every three hours it re-reads a fixed lookback (`lookbackDays`, default 10), and once a day it walks the full 6-month window so anything that arrived late still lands; a walk that fails is retried after an hour, not on the next cycle. A manual sync (range or no range) is unaffected, and so is the SSV2 cursor mode, except for its pump modes, which have no cursor and follow the same schedule.
 
 ## Resilient ingestion
 
@@ -50,6 +50,13 @@ A given record normally carries **one** of these keys, not both.
 Clients that integrate over the REST API supply their own stable identifier on each write, scoped by `dataSource`. On create, if a record with the same `(dataSource, syncIdentifier)` already exists, the endpoint updates that record in place — an idempotent upsert — instead of inserting a duplicate. Enforced by a unique index on `(tenant_id, data_source, sync_identifier)`.
 
 Use this when **you** control the writer and can guarantee a stable ID that survives retries.
+
+A pump and an app can both report the same bolus or carbs. Nocturne links the two records and lists one. To delete by key:
+
+- `DELETE .../by-sync-id` deletes the dose: your record and every copy of it from other sources.
+- `DELETE .../by-sync-id/own` withdraws only your record. A copy from another source stays and counts. Boluses and carb intakes have this operation. Basal injections have it too, but two reports of one basal injection are not linked: both are listed until you withdraw yours. Use it when your app replaces its own provisional record with the one from the pump.
+
+After either one, a create with the same key does not bring the record back.
 
 #### `legacyId` — content-derived
 

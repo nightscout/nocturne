@@ -95,8 +95,9 @@ the stack never came up). A crash in the API writes a minidump and a JSON crash 
 thread's stack to `e2e/crash-dumps/`, which CI uploads with the logs. Playwright keeps traces,
 screenshots and video for failed tests only.
 
-**The dev-only endpoints.** Specs seed tenants and mint sessions through
-`/api/v4/dev-only/admin/seed-tenant` and `/api/v4/dev-only/auth/login`. They exist in
+**The dev-only endpoints.** Specs seed tenants, add members to them and mint sessions
+through `/api/v4/dev-only/admin/seed-tenant`, `/api/v4/dev-only/admin/tenants/{id}/members` and
+`/api/v4/dev-only/auth/login`. They exist in
 Development, or when `NOCTURNE_ENABLE_DEV_ONLY_ENDPOINTS` is exactly `true`
 (`DevOnlyEndpoints`); the API logs a warning at startup when it is. `DevOnlyEndpointsTests`
 asserts the default is off and that no appsettings file, compose bundle, Portainer stack or Helm
@@ -190,7 +191,7 @@ it clones the nearest checkpoint at or below it and migrates the rest (at most 2
 checkpoints are template databases every 25 migrations, each built once per process on first use by
 cloning the one before it and migrating forward; the fully migrated template is built apart from
 them. A migration name not in the chain throws. The chain starts at the squashed baseline (see
-"Migration baseline" in `CLAUDE.md`), so a test can seed no earlier than it.
+`scripts/squash-migrations.cs`), so a test can seed no earlier than it.
 
 **`ApiIntegrationTestFixture`** runs the API with `WebApplicationFactory` on a real Kestrel port
 (so HttpClient and SignalR connect over sockets) as Development, against its own `SharedPostgres`
@@ -294,8 +295,8 @@ report's count of a pull request's unmeasured app lines. The
 `coverage` job merges the .NET reports with ReportGenerator and runs
 `.github/scripts/coverage-report.mjs`, which writes line and branch coverage per area (API,
 Infrastructure, Core, Connectors, Services, app, bot, portal, bridge, cms), the change against
-the last baseline main uploaded, and the coverage of the lines the pull request adds. The report goes to the job summary and to one comment on the pull
-request that is updated on every push. The `coverage` job posts it for a pull request from this
+the nearest earlier baseline main uploaded, and the coverage of the lines the pull request adds. The report goes to the job summary and to one comment on the pull
+request that is updated by every run. The `coverage` job posts it for a pull request from this
 repository. A fork's pull request runs with a read-only token, so `coverage-comment.yml` posts it
 instead, on `workflow_run` with a write token; it never checks out the pull request and only
 comments where the pull request's head is the tested commit. Generated code (the API client,
@@ -333,8 +334,52 @@ node .github/scripts/coverage-report.mjs --base origin/main \
 ## CI
 
 `.github/workflows/tests.yml` starts with a `changes` job (`dorny/paths-filter`) that skips jobs a
-pull request does not touch; pushes to main and manual runs test everything. Require
+pull request does not touch; manual runs test everything, and so do pushes to main that did not come
+through the merge queue. Require
 `tests-passed`: it is green when every job it depends on passed or was skipped.
+
+On main a run that has started always finishes, and a newer push replaces the run that waits. In a
+burst of merges some main commits therefore get no run. A pull request's coverage is compared with
+the nearest earlier main commit that has a report, and the report names it.
+
+`tests.yml`, `video.yml`, which bundles the films, and `codeql.yml`, which scans the code, run only
+their `changes` job on a draft. `gh pr ready` starts the rest, and from then on every push starts
+them again. Before a merge, wait for six checks by name: `tests-passed`, `video-build (report)`,
+`video-build (feature)`, `CodeQL (actions)`, `CodeQL (csharp)` and `CodeQL (javascript-typescript)`.
+`tests-passed` does not include the other five. A commit pushed to a draft has none of the six, so a
+green run or "no check failed" does not mean that it was tested.
+
+Going back to draft cancels the three and turns `tests-passed` red. The next `gh pr ready` starts
+new runs, and the red check stays until the new one replaces it at the end of the run. When a ready
+pull request has no run in progress and one of the six is red from the draft or missing, go back to draft and make it
+ready again. That can happen to a pull request from a fork, and after a merge conflict. Do the same
+after you change the base branch by hand: no run starts by itself, and the old checks did not see
+the new difference. Do not run the red `tests-passed` of a draft again: it stays red, and it cancels
+the run that would replace it.
+
+Auto-merge waits only for the checks a ruleset for main requires; without one it merges at once.
+With it, `gh pr merge <number> --auto --squash --match-head-commit <sha>` merges when they are
+green. The head is compared only when the command runs: when someone with write access pushes later,
+auto-merge stays on and merges the new commit once its own checks are green. A Claude cloud session
+cannot turn it on, since GitHub has it only in GraphQL. There, `gh api -X PUT
+repos/nightscout/nocturne/pulls/<number>/merge -f merge_method=squash -f sha=<sha>` merges at once,
+and GitHub answers 405 until the required checks are green.
+
+Two workflows change main without a pull request, and both change translations only:
+`sync-translations.yml` and `translator-merge.yml`. They write each required check on their own
+commit as a status that says it was not tested (`.github/scripts/land-commit.cjs`). Once a check is
+required, GitHub refuses every other direct push to main of a commit without it.
+
+The workflows are ready for a merge queue, which is on once a ruleset for main requires it
+(Settings, Rules); until then `gh pr merge` merges at once. The queue tests each pull request again
+on top of main and the pull requests ahead of it (`merge_group`), with the same path filter, and
+moves main to the commit it tested. `CodeQL (...)` reports success in a merge group without a scan;
+main is scanned after the merge. Main's own run then leaves out the jobs the queue passed on that
+commit, except those that leave a cache or a coverage report behind
+(`.github/scripts/queue-passed.sh`). A direct push gets the full run. With the queue on, `gh pr
+merge` only adds a pull request to it: it is merged when `gh pr view` says `MERGED`. A change to
+`src/Web/vendor/water-ui` needs a merge commit, which the queue does not make: an administrator
+merges it with `gh pr merge --merge --admin`.
 
 `build` compiles every test project once and runs the API client codegen; `unit`, `integration-db`,
 `integration-api`, `alert-corpus-check` and `alerts-ffi-parity` run its assemblies with
@@ -342,7 +387,7 @@ pull request does not touch; pushes to main and manual runs test everything. Req
 `web-app-browser` read its generated client. `sdk-tolerant-models` (Java) and `sdk-rust` generate
 an SDK from its OpenAPI document and build it, so a spec a generator cannot build fails the pull
 request instead of `sdk-publish.yml` on a release tag. `images` builds the API and web images once and `e2e`,
-`migration-upgrade`, `migration-overlap` and `home-assistant-image` (the Home Assistant app image, pull requests only) load
+`migration-upgrade`, `migration-overlap` and `home-assistant-image` (the Home Assistant app image, pull requests and merge groups only) load
 them from artifacts. It runs beside `build` to keep the e2e path short, so it generates its
 own client for the web image. The repeated setup lives in composite actions under
 `.github/actions/`: .NET and the NuGet cache, Node and pnpm with the store cache, Playwright's

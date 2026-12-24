@@ -2,6 +2,7 @@ using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Analytics;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -71,8 +72,10 @@ public sealed class InsulinDeliveryReader(
     ITempBasalRepository tempBasalRepository,
     IBasalInjectionRepository basalInjectionRepository,
     IStateSpanRepository stateSpanRepository,
+    IPumpSnapshotRepository pumpSnapshotRepository,
     IBasalSegmentService basalSegments,
     IStatisticsService statisticsService,
+    ICategoryReadContext categoryReadContext,
     TimeProvider timeProvider)
 {
     /// <remarks>
@@ -122,6 +125,16 @@ public sealed class InsulinDeliveryReader(
         records.Within(startUtc, endUtc).DeliverAsync(schedule, UntilMills(endUtc), ct);
 
     /// <summary>
+    /// Whether the person was on a pump in the window or shortly before it (<see cref="BasalRecords.ReadStart"/>): a
+    /// record of what one delivered, a suspension, or a status it sent. A status is device data, which the basal
+    /// figures do not ask for, so <see cref="DeliveredBasal.ScheduleMissingHours"/> goes by the records alone.
+    /// </summary>
+    public async Task<bool> ShowsAPumpAsync(DateTime from, DateTime to, CancellationToken ct) =>
+        (await pumpSnapshotRepository.GetLatestFromPumpAsync(to, ct) is { } status
+            && ChartDataService.PumpContactMills(status) >= BasalRecords.ReadStart(from).ToMills())
+        || (await ReadBasalAsync(from, to, ct)).HoldsAPumpRecord;
+
+    /// <summary>
     /// The basal that left the pump between two instants, for the insulin its reservoir still holds. An injection does
     /// not come from the reservoir and does not stop the pump, so none is read and the schedule runs beside one.
     /// </summary>
@@ -163,6 +176,15 @@ public sealed class InsulinDeliveryReader(
     /// </remarks>
     public Task<IEnumerable<TempBasal>> ReadTempBasalsAsync(DateTime from, DateTime to, CancellationToken ct) =>
         ReadTempBasalsAsync(tempBasalRepository, from, to, ct);
+
+    /// <summary>The temp basal that started last at or before <paramref name="to"/>, however long ago; null when there is none.</summary>
+    public async Task<TempBasal?> ReadNewestTempBasalAsync(DateTime to, CancellationToken ct) =>
+        (await tempBasalRepository.GetAsync(null, to, null, null, limit: 1, offset: 0, descending: true, ct: ct))
+        .FirstOrDefault();
+
+    /// <inheritdoc cref="IStateSpanRepository.GetNewestPumpSuspensionAsync"/>
+    public Task<StateSpan?> ReadNewestPumpSuspensionAsync(DateTime to, CancellationToken ct) =>
+        stateSpanRepository.GetNewestPumpSuspensionAsync(to, ct);
 
     /// <inheritdoc cref="StatisticsService.ReadPumpSuspensionsAsync"/>
     public Task<PumpSuspensions> ReadPumpSuspensionsAsync(DateTime windowStart, DateTime to, CancellationToken ct) =>
@@ -206,11 +228,14 @@ public sealed class InsulinDeliveryReader(
 
     /// <summary>
     /// The profile's basal schedule for the window, read from <see cref="StatisticsService.TempBasalReadStart"/> so that
-    /// it also gives the scheduled rate of a temp basal that began before the window.
+    /// it also gives the scheduled rate of a temp basal that began before the window. No schedule is shared, so a public
+    /// share would read an empty one, which is not a missing one.
     /// </summary>
     public BasalScheduleAccess ScheduleOver(DateTime startUtc, DateTime endUtc) =>
-        BasalScheduleAccess.From(async ct =>
-            await ReadBasalScheduleAsync(StatisticsService.TempBasalReadStart(startUtc), endUtc, ct));
+        categoryReadContext.IsShare
+            ? BasalScheduleAccess.NotReadable
+            : BasalScheduleAccess.From(async ct =>
+                await ReadBasalScheduleAsync(StatisticsService.TempBasalReadStart(startUtc), endUtc, ct));
 
     private long UntilMills(DateTime endUtc) => StatisticsService.UntilMills(endUtc, timeProvider.GetUtcNow());
 
@@ -300,6 +325,7 @@ public sealed class InsulinDeliveryReader(
             UntilMills(DateTime.SpecifyKind(endDate, DateTimeKind.Utc)),
             basal.InjectionsGiven);
         statistics.IsBasalEstimated = basal.IsEstimated;
+        statistics.BasalScheduleMissingHours = basal.ScheduleMissingHours;
         return statistics;
     }
 

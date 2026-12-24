@@ -53,10 +53,16 @@ export default defineConfig({
       provider: playwright(),
       // Always headless: the default follows process.env.CI and opens a visible window locally.
       headless: true,
+      // Text and names match by substring, ignoring case; from Vitest 5 the default is the exact string.
+      locators: { exact: false },
       instances: [{ browser: "chromium" }],
       ...(Number.isInteger(browserApiPort) ? { api: { port: browserApiPort } } : {}),
     },
     alias: {
+      // The bot publishes built output; reading the source needs no build.
+      "@nocturne/bot/platform-names": fileURLToPath(
+        new URL("../bot/src/platforms/display-names.ts", import.meta.url)
+      ),
       // Before `$app/env`, which would otherwise match them as a prefix.
       "$app/env/private": fileURLToPath(
         new URL("./src/lib/test-stubs/app-env-vars.ts", import.meta.url)
@@ -76,6 +82,8 @@ export default defineConfig({
       // Before `@sveltejs/kit`, which would otherwise match it as a prefix and point it into the
       // stub. The param matchers (src/params) are real code the client imports.
       "@sveltejs/kit/params": fileURLToPath(import.meta.resolve("@sveltejs/kit/params")),
+      // What Kit's own client code imports, for the tests that run it.
+      "@sveltejs/kit/internal": fileURLToPath(import.meta.resolve("@sveltejs/kit/internal")),
       "@sveltejs/kit": fileURLToPath(new URL("./src/lib/test-stubs/sveltekit.ts", import.meta.url)),
     },
   },

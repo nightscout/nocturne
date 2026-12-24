@@ -22,6 +22,8 @@
   import TrackerHistoryTab from "#lib/components/trackers/TrackerHistoryTab.svelte";
   import TrackerDefinitionsTab from "#lib/components/trackers/TrackerDefinitionsTab.svelte";
   import TrackerPresetsTab from "#lib/components/trackers/TrackerPresetsTab.svelte";
+  import TrackerPresetApplyDialog from "#lib/components/trackers/TrackerPresetApplyDialog.svelte";
+  import TrackerRunEditDialog from "#lib/components/trackers/TrackerRunEditDialog.svelte";
   import TrackerEditorDialog from "#lib/components/trackers/TrackerEditorDialog.svelte";
   import Timer from "@lucide/svelte/icons/timer";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
@@ -33,7 +35,8 @@
   import { untrack } from "svelte";
   import { page } from "$app/state";
   import * as trackersRemote from "#lib/api/generated/trackers.generated.remote.js";
-  import { refreshHistoryOnTrackerChange } from "#lib/components/trackers/refresh-history-on-tracker-change.svelte.js";
+  import { refreshOnTrackerChange } from "#lib/components/trackers/refresh-on-tracker-change.svelte.js";
+  import { fresh } from "#lib/api/fresh-query.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { toast } from "svelte-sonner";
@@ -42,11 +45,12 @@
   import {
     NotificationUrgency,
     TrackerCategory,
-    CompletionReason,
     ReservoirReportKind,
     type TrackerDefinitionDto,
     type TrackerInstanceDto,
     type TrackerPresetDto,
+    type CompletionReason,
+    type TrackerReplacementDto,
   } from "#lib/api/index.js";
 
   // State
@@ -56,7 +60,8 @@
   const activeInstancesQuery = trackersRemote.getActiveInstances();
   const historyInstancesQuery = trackersRemote.getInstanceHistory(undefined);
   const presetsQuery = trackersRemote.getPresets();
-  refreshHistoryOnTrackerChange(historyInstancesQuery);
+  refreshOnTrackerChange("active", activeInstancesQuery);
+  refreshOnTrackerChange("history", historyInstancesQuery);
 
   // Mirrors via `.current` for event handlers (which run outside the boundary's
   // template scope and can't see {@const} bindings).
@@ -132,24 +137,15 @@
     isReservoirReportDialogOpen = true;
   }
 
+  // Correct a run
+  let editingRun = $state.raw<TrackerInstanceDto | null>(null);
+
+  function openEditRunDialog(run: TrackerInstanceDto) {
+    editingRun = run;
+  }
+
   // Derived counts
   const activeCount = $derived(activeInstances.length);
-
-  // Completion reason labels
-  const completionReasonLabels: Record<CompletionReason, string> = {
-    [CompletionReason.Completed]: "Completed",
-    [CompletionReason.Expired]: "Expired",
-    [CompletionReason.Other]: "Other",
-    [CompletionReason.Failed]: "Failed",
-    [CompletionReason.FellOff]: "Fell off",
-    [CompletionReason.ReplacedEarly]: "Replaced early",
-    [CompletionReason.Empty]: "Empty",
-    [CompletionReason.Refilled]: "Refilled",
-    [CompletionReason.Attended]: "Attended",
-    [CompletionReason.Rescheduled]: "Rescheduled",
-    [CompletionReason.Cancelled]: "Canceled",
-    [CompletionReason.Missed]: "Missed",
-  };
 
   // Category colors (icons handled by TrackerCategoryIcon component)
   const categoryColors: Record<TrackerCategory, string> = {
@@ -237,10 +233,51 @@
   }
 
   // Apply preset
-  async function applyPresetHandler(presetId: string) {
+  let applyingPreset = $state.raw<{
+    preset: TrackerPresetDto;
+    replacement: TrackerReplacementDto;
+  } | null>(null);
+
+  let presetBusy = false;
+
+  /** Asks why the run the preset replaces ended, and applies at once when it replaces none. */
+  async function applyPresetHandler(preset: TrackerPresetDto) {
+    if (presetBusy) return;
+    presetBusy = true;
+    try {
+      await askOrApply(preset);
+    } finally {
+      presetBusy = false;
+    }
+  }
+
+  async function askOrApply(preset: TrackerPresetDto) {
+    try {
+      const replacement = await fresh(trackersRemote.getReplacement({ id: preset.definitionId! }));
+      if (replacement.run) {
+        applyingPreset = { preset, replacement };
+        return;
+      }
+    } catch (err) {
+      toast.error(describeSubmitError(err));
+      return;
+    }
+    await applyPreset(preset);
+  }
+
+  async function applyPreset(
+    preset: TrackerPresetDto,
+    replaced?: { run: TrackerInstanceDto; reason: CompletionReason }
+  ) {
+    applyingPreset = null;
     try {
       await trackersRemote
-        .applyPreset({ id: presetId })
+        .applyPreset({
+          id: preset.id!,
+          request: replaced && {
+            replacedRun: { instanceId: replaced.run.id!, reason: replaced.reason },
+          },
+        })
         .updates(activeInstancesQuery, historyInstancesQuery);
     } catch (err) {
       toast.error(describeSubmitError(err));
@@ -328,12 +365,14 @@
       </Card>
     {/snippet}
 
-    {void (await Promise.all([
-      definitionsQuery,
-      activeInstancesQuery,
-      historyInstancesQuery,
-      presetsQuery,
-    ]))}
+    {
+      void (await Promise.all([
+        definitionsQuery,
+        activeInstancesQuery,
+        historyInstancesQuery,
+        presetsQuery,
+      ]))
+    }
 
     <Tabs.Root bind:value={activeTab} class="space-y-6">
       <Tabs.List variant="wrap">
@@ -367,6 +406,7 @@
         {openStartDialog}
         {openCompleteDialog}
         {openReservoirReportDialog}
+        {openEditRunDialog}
         {openDeleteInstanceDialog}
         {getInstanceLevel}
         {getTimeRemaining}
@@ -375,7 +415,7 @@
       />
 
       <!-- History Tab -->
-      <TrackerHistoryTab {historyInstances} {completionReasonLabels} {formatAge} {formatDate} />
+      <TrackerHistoryTab {historyInstances} {openEditRunDialog} {formatAge} {formatDate} />
 
       <!-- Definitions Tab -->
       <TrackerDefinitionsTab
@@ -414,6 +454,29 @@
   onClose={() => (startDefinition = null)}
   onStart={() => (startDefinition = null)}
 />
+
+{#if applyingPreset?.replacement.run && applyingPreset.replacement.reason}
+  {@const { preset, replacement } = applyingPreset}
+  {@const run = replacement.run!}
+  <TrackerPresetApplyDialog
+    {preset}
+    {run}
+    inferred={replacement.reason!}
+    onApply={(reason) => applyPreset(preset, reason && { run, reason })}
+    onClose={() => (applyingPreset = null)}
+  />
+{/if}
+
+{#if editingRun}
+  {#key editingRun}
+    <TrackerRunEditDialog
+      run={editingRun}
+      {definitions}
+      {presets}
+      onClose={() => (editingRun = null)}
+    />
+  {/key}
+{/if}
 
 <!-- Complete Instance Dialog -->
 <TrackerCompletionDialog

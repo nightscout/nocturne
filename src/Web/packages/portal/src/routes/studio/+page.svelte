@@ -1,20 +1,25 @@
 <script lang="ts">
-  import ContentEditor from '@nocturne/cms/editor/ContentEditor.svelte';
-  import { blogMetadataFields } from '@nocturne/cms/editor/types';
-  import { toSvx } from '@nocturne/cms/editor/markdown';
-  import type { ContentTypeConfig, EditorCallbacks, ContentItem, ContentData } from '@nocturne/cms/editor/types';
-  import type { ComponentDefinition } from '@nocturne/cms/editor/extensions/svelte-component';
-  import LanguageSelector from '#lib/components/LanguageSelector.svelte';
-  import { Button } from '@nocturne/ui/ui/button';
-  import { Input } from '@nocturne/ui/ui/input';
-  import { Textarea } from '@nocturne/ui/ui/textarea';
+  import ContentEditor from "@nocturne/cms/editor/ContentEditor.svelte";
+  import { blogMetadataFields } from "@nocturne/cms/editor/types";
+  import { toSvx } from "@nocturne/cms/editor/markdown";
+  import type {
+    ContentTypeConfig,
+    EditorCallbacks,
+    ContentItem,
+    ContentData,
+  } from "@nocturne/cms/editor/types";
+  import type { ComponentDefinition } from "@nocturne/cms/editor/extensions/svelte-component";
+  import LanguageSelector from "#lib/components/LanguageSelector.svelte";
+  import { Button } from "@nocturne/ui/ui/button";
+  import { Input } from "@nocturne/ui/ui/input";
+  import { Textarea } from "@nocturne/ui/ui/textarea";
 
   const portalComponents: ComponentDefinition[] = [
     {
-      name: 'LanguageSelector',
-      label: 'Language Selector',
-      importPath: '#lib/components/LanguageSelector.svelte',
-      defaultProps: { compact: 'true' },
+      name: "LanguageSelector",
+      label: "Language Selector",
+      importPath: "#lib/components/LanguageSelector.svelte",
+      defaultProps: { compact: "true" },
     },
   ];
 
@@ -22,8 +27,8 @@
     LanguageSelector,
   };
 
-  const STORAGE_KEY = 'nocturne-studio-blog';
-  const CONTRIBUTOR_KEY = 'nocturne-studio-contributor';
+  const STORAGE_KEY = "nocturne-studio-blog";
+  const CONTRIBUTOR_KEY = "nocturne-studio-contributor";
 
   interface Proposal {
     slug: string;
@@ -36,17 +41,17 @@
   let proposing = $state(false);
   let proposeError = $state<string | null>(null);
   let proposedPr = $state<{ url: string; number: number } | null>(null);
-  let contributorName = $state('');
-  let contributorGitHub = $state('');
-  let contributorEmail = $state('');
-  let proposalNote = $state('');
+  let contributorName = $state("");
+  let contributorGitHub = $state("");
+  let contributorEmail = $state("");
+  let proposalNote = $state("");
 
   $effect(() => {
     try {
-      const stored = JSON.parse(localStorage.getItem(CONTRIBUTOR_KEY) || '{}');
-      contributorName = stored.name ?? '';
-      contributorGitHub = stored.gitHubUsername ?? '';
-      contributorEmail = stored.email ?? '';
+      const stored = JSON.parse(localStorage.getItem(CONTRIBUTOR_KEY) || "{}");
+      contributorName = stored.name ?? "";
+      contributorGitHub = stored.gitHubUsername ?? "";
+      contributorEmail = stored.email ?? "";
     } catch {
       // Ignore malformed stored contributor info.
     }
@@ -63,11 +68,11 @@
           name: contributorName,
           gitHubUsername: contributorGitHub,
           email: contributorEmail,
-        }),
+        })
       );
-      const res = await fetch('/studio/propose', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      const res = await fetch("/studio/propose", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           slug: proposal.slug,
           title: proposal.title,
@@ -81,15 +86,15 @@
         }),
       });
       if (!res.ok) {
-        const detail = await res.text().catch(() => '');
-        throw new Error(detail || 'Failed to propose the change');
+        const detail = await res.text().catch(() => "");
+        throw new Error(detail || "Failed to propose the change");
       }
       const result = await res.json();
-      proposedPr = { url: result.prUrl ?? '', number: result.prNumber ?? 0 };
+      proposedPr = { url: result.prUrl ?? "", number: result.prNumber ?? 0 };
       proposal.resolve();
       proposal = null;
     } catch (e) {
-      proposeError = e instanceof Error ? e.message : 'Failed to propose the change';
+      proposeError = e instanceof Error ? e.message : "Failed to propose the change";
     } finally {
       proposing = false;
     }
@@ -106,7 +111,7 @@
 
   function getStorage(): Record<string, ContentData> {
     try {
-      return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+      return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
     } catch {
       return {};
     }
@@ -117,9 +122,11 @@
   }
 
   /** Fetch published .svx files from the filesystem */
-  async function fetchFilesystemPosts(): Promise<Array<{ slug: string; content: string; metadata: Record<string, unknown> }>> {
+  async function fetchFilesystemPosts(): Promise<
+    Array<{ slug: string; content: string; metadata: Record<string, unknown> }>
+  > {
     try {
-      const res = await fetch('/studio/content');
+      const res = await fetch("/studio/content");
       if (!res.ok) return [];
       return await res.json();
     } catch {
@@ -128,10 +135,10 @@
   }
 
   const config: ContentTypeConfig = {
-    mode: 'blog',
-    label: 'Blog Posts',
+    mode: "blog",
+    label: "Blog Posts",
     metadataFields: blogMetadataFields,
-    preview: 'markdown',
+    preview: "markdown",
   };
 
   const callbacks: EditorCallbacks = {
@@ -145,8 +152,8 @@
       const fsItems: ContentItem[] = fsPosts.map((post) => ({
         id: post.slug,
         title: String(post.metadata.title || post.slug),
-        status: 'published' as const,
-        updatedAt: String(post.metadata.date || ''),
+        status: "published" as const,
+        updatedAt: String(post.metadata.date || ""),
         metadata: post.metadata,
       }));
 
@@ -156,9 +163,9 @@
         .filter(([id]) => !fsSlugs.has(id) && !fsSlugs.has(String(storage[id].metadata.slug)))
         .map(([id, data]) => ({
           id,
-          title: String(data.metadata.title || 'Untitled'),
-          status: 'draft' as const,
-          updatedAt: String(data.metadata.date || ''),
+          title: String(data.metadata.title || "Untitled"),
+          status: "draft" as const,
+          updatedAt: String(data.metadata.date || ""),
           metadata: data.metadata,
         }));
 
@@ -179,7 +186,7 @@
         return { id: post.slug, content: post.content, metadata: post.metadata };
       }
 
-      return { id, content: '', metadata: {} };
+      return { id, content: "", metadata: {} };
     },
 
     async save(id: string, content: string, metadata: Record<string, unknown>) {
@@ -211,7 +218,7 @@
     async create(metadata: Record<string, unknown>): Promise<string> {
       const id = crypto.randomUUID();
       const storage = getStorage();
-      storage[id] = { id, content: '', metadata };
+      storage[id] = { id, content: "", metadata };
       setStorage(storage);
       return id;
     },
@@ -229,7 +236,9 @@
 </svelte:head>
 
 {#if proposedPr}
-  <div class="flex items-center justify-between gap-3 border-b border-border bg-muted/50 px-4 py-2 text-sm">
+  <div
+    class="flex items-center justify-between gap-3 border-b border-border bg-muted/50 px-4 py-2 text-sm"
+  >
     <span>
       Proposed as pull request
       {#if proposedPr.url}
@@ -244,22 +253,27 @@
       {/if}
       — the post updates once the pull request merges.
     </span>
-    <Button variant="subtle" size="inline" onclick={() => (proposedPr = null)}>
-      Dismiss
-    </Button>
+    <Button variant="subtle" size="inline" onclick={() => (proposedPr = null)}>Dismiss</Button>
   </div>
 {/if}
 
-<ContentEditor {config} {callbacks} components={portalComponents} previewComponentMap={previewComponents} />
+<ContentEditor
+  {config}
+  {callbacks}
+  components={portalComponents}
+  previewComponentMap={previewComponents}
+/>
 
 {#if proposal}
   <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-    <div class="w-full max-w-lg space-y-4 rounded-lg border border-border bg-background p-6 shadow-lg">
+    <div
+      class="w-full max-w-lg space-y-4 rounded-lg border border-border bg-background p-6 shadow-lg"
+    >
       <div>
         <h2 class="text-lg font-semibold">Propose as pull request</h2>
         <p class="mt-1 text-sm text-muted-foreground">
-          "{proposal.title}" is proposed to the Nocturne project as a pull
-          request. Your name appears in the commit credit.
+          "{proposal.title}" is proposed to the Nocturne project as a pull request. Your name
+          appears in the commit credit.
         </p>
       </div>
       <div class="space-y-3">
@@ -284,14 +298,12 @@
         {/if}
       </div>
       <div class="flex justify-end gap-2">
-        <Button variant="outline" onclick={cancelProposal} disabled={proposing}>
-          Cancel
-        </Button>
+        <Button variant="outline" onclick={cancelProposal} disabled={proposing}>Cancel</Button>
         <Button
           onclick={submitProposal}
           disabled={proposing || contributorName.trim().length === 0}
         >
-          {proposing ? 'Proposing…' : 'Propose'}
+          {proposing ? "Proposing…" : "Propose"}
         </Button>
       </div>
     </div>

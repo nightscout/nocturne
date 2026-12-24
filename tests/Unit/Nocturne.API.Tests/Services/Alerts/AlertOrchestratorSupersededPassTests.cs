@@ -13,7 +13,7 @@ using Xunit;
 namespace Nocturne.API.Tests.Services.Alerts;
 
 /// <summary>
-/// A pass skips only the rules a newer context has already decided (<see cref="AlertRuleDecisions"/>),
+/// A pass skips only the rules a pass that read later has already decided (<see cref="AlertRuleDecisions"/>),
 /// rule by rule: a delivery that holds an older pass cannot let it drive a rule a newer reading
 /// decided, and a rule the newer pass never evaluated is still evaluated by the older one.
 /// </summary>
@@ -77,11 +77,11 @@ public sealed class AlertOrchestratorSupersededPassTests
         enricher
             .Setup(x => x.EnrichAsync(It.IsAny<SensorContext>(), It.IsAny<IEnumerable<AlertRuleSnapshot>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((SensorContext c, IEnumerable<AlertRuleSnapshot> _, CancellationToken _) =>
-                c.LatestValue == _enrichmentFailsFor ? throw new TimeoutException("store unavailable") : c);
+                _enrichmentFailsFor is { } failing && c.LatestValue == failing ? throw new TimeoutException("store unavailable") : c);
 
         return new AlertOrchestrator(
             engine.Object,
-            Mock.Of<IAlertRepository>(r => r.GetSupersessionAsync(It.IsAny<CancellationToken>()) == Task.FromResult(AlertSupersession.None)),
+            StoredSupersession.Of(AlertSupersession.None),
             new AlertRuleEvaluationGate(),
             _decisions,
             SettableTenantAccessor.Resolved(Tenant),
@@ -91,13 +91,14 @@ public sealed class AlertOrchestratorSupersededPassTests
             Mock.Of<IUnevaluableRuleNotice>(),
             Mock.Of<IClockAnomalyNotice>(),
             Mock.Of<IAlertSupersessionCheck>(),
+            Mock.Of<IAcknowledgementEndedHandler>(),
             new ListLogger<AlertOrchestrator>());
     }
 
     private Task<AlertPassOutcome> PassAsync(AlertOrchestrator orchestrator, SensorGlucose reading, long readAt, params AlertRuleSnapshot[] rules) =>
         orchestrator.EvaluateRulesAsync(
             rules, rules.Select(r => r.Id).ToHashSet(), CanonicalAlertEvaluator.ContextFor(reading, default),
-            readAt, CancellationToken.None);
+            readAt, runsAgain: false, CancellationToken.None);
 
     /// <summary>Starts pass A on <paramref name="older"/> and holds it in rule <see cref="First"/>'s delivery.</summary>
     private async Task<Task<AlertPassOutcome>> HoldPassAAsync(AlertOrchestrator orchestrator, SensorGlucose older)
@@ -111,6 +112,19 @@ public sealed class AlertOrchestratorSupersededPassTests
     {
         _firstDeliveryReleased.SetResult();
         await passA.WaitAsync(Eventually.DefaultPatience);
+    }
+
+    [Fact]
+    public async Task A_pass_with_a_fact_it_could_not_read_decides_its_rules_and_is_not_complete()
+    {
+        _firstDeliveryReleased.SetResult();
+        var context = CanonicalAlertEvaluator.ContextFor(Reading(0, 60), default) with { SleepSessionUnknown = true };
+
+        var outcome = await Orchestrator().EvaluateRulesAsync(
+            [First, Second], new HashSet<Guid> { First.Id, Second.Id }, context, _decisions.BeginRead().Sequence, runsAgain: false, CancellationToken.None);
+
+        outcome.Should().Be(AlertPassOutcome.Failed, "the sweep then evaluates the reading again");
+        _evaluated.Select(e => e.Rule).Should().BeEquivalentTo([First.Id, Second.Id]);
     }
 
     [Fact]
@@ -191,7 +205,7 @@ public sealed class AlertOrchestratorSupersededPassTests
         _decisions.Decided(First.Id, Stamp(Reading(5, 52), readAt: 9));
         _decisions.Decided(First.Id, Stamp(Reading(5, 52), readAt: 5));
 
-        _decisions.DecidedByNewer(First.Id, Stamp(Reading(0, 80), readAt: 7)).Should().BeTrue(
+        _decisions.DecidedByLater(First.Id, Stamp(Reading(0, 80), readAt: 7), runsAgain: false).Should().BeTrue(
             "the record keeps the later read, which a read between the two must not pass");
     }
 
@@ -239,7 +253,7 @@ public sealed class AlertOrchestratorSupersededPassTests
     }
 
     [Fact]
-    public async Task The_same_reading_never_supersedes_itself()
+    public async Task A_later_pass_on_the_same_reading_evaluates_it_again()
     {
         var orchestrator = Orchestrator();
         var reading = Reading(0, 80);
@@ -251,6 +265,45 @@ public sealed class AlertOrchestratorSupersededPassTests
         _evaluated.Should().HaveCount(4);
     }
 
+    /// <summary>
+    /// The later pass may have held the rule on a fact it failed to read, and nothing evaluates a write's
+    /// reading again; the sweep evaluates its rules on its next run, so it yields.
+    /// </summary>
+    [Theory]
+    [InlineData(false, AlertPassOutcome.Decided)]
+    [InlineData(true, AlertPassOutcome.Superseded)]
+    public async Task Only_a_pass_that_runs_again_yields_to_a_later_one_on_the_same_reading(bool runsAgain, AlertPassOutcome outcome)
+    {
+        var orchestrator = Orchestrator();
+        _firstDeliveryReleased.SetResult();
+        var reading = Reading(0, 80);
+        var earlier = _decisions.BeginRead().Sequence;
+        await PassAsync(orchestrator, reading, _decisions.BeginRead().Sequence, First).WaitAsync(Eventually.DefaultPatience);
+
+        (await orchestrator.EvaluateRulesAsync(
+            [First], new HashSet<Guid> { First.Id }, CanonicalAlertEvaluator.ContextFor(reading, default),
+            earlier, runsAgain, CancellationToken.None).WaitAsync(Eventually.DefaultPatience)).Should().Be(outcome);
+
+        _evaluated.Should().HaveCount(runsAgain ? 1 : 2);
+    }
+
+    /// <summary>A write's pass can take its place before the sweep and still read a newer reading after it.</summary>
+    [Fact]
+    public async Task A_pass_that_runs_again_never_stops_a_writes_pass()
+    {
+        var orchestrator = Orchestrator();
+        _firstDeliveryReleased.SetResult();
+        var write = _decisions.BeginRead().Sequence;
+        await orchestrator.EvaluateRulesAsync(
+            [First], new HashSet<Guid> { First.Id }, CanonicalAlertEvaluator.ContextFor(Reading(0, 80), default),
+            _decisions.BeginRead().Sequence, runsAgain: true, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
+
+        (await PassAsync(orchestrator, Reading(5, 52), write, First).WaitAsync(Eventually.DefaultPatience))
+            .Should().Be(AlertPassOutcome.Decided);
+
+        _evaluated.Should().Equal((First.Id, 80m), (First.Id, 52m));
+    }
+
     [Fact]
     public void An_older_reading_read_before_the_newer_was_decided_is_superseded_and_does_not_supersede_it()
     {
@@ -258,9 +311,9 @@ public sealed class AlertOrchestratorSupersededPassTests
         var newer = Stamp(Reading(5, 52), _decisions.BeginRead().Sequence);
         _decisions.Decided(First.Id, newer);
 
-        _decisions.DecidedByNewer(First.Id, older).Should().BeTrue();
+        _decisions.DecidedByLater(First.Id, older, runsAgain: false).Should().BeTrue();
         _decisions.Decided(Second.Id, older);
-        _decisions.DecidedByNewer(Second.Id, newer).Should().BeFalse();
+        _decisions.DecidedByLater(Second.Id, newer, runsAgain: false).Should().BeFalse();
     }
 
     [Fact]
@@ -270,32 +323,26 @@ public sealed class AlertOrchestratorSupersededPassTests
         _decisions.Decided(First.Id, deleted);
         var remaining = Stamp(Reading(0, 80), _decisions.BeginRead().Sequence);
 
-        _decisions.DecidedByNewer(First.Id, remaining).Should().BeFalse();
+        _decisions.DecidedByLater(First.Id, remaining, runsAgain: false).Should().BeFalse();
         _decisions.Decided(First.Id, remaining);
-        _decisions.DecidedByNewer(First.Id, deleted).Should().BeTrue();
+        _decisions.DecidedByLater(First.Id, deleted, runsAgain: false).Should().BeTrue();
     }
 
     [Fact]
-    public async Task An_unordered_pass_is_neither_skipped_nor_recorded()
+    public async Task A_pass_with_no_reading_is_ordered_like_any_other()
     {
         var orchestrator = Orchestrator();
         _firstDeliveryReleased.SetResult();
-        var readByWrite = _decisions.BeginRead().Sequence;
-        await PassAsync(orchestrator, Reading(5, 52), _decisions.BeginRead().Sequence, Second).WaitAsync(Eventually.DefaultPatience);
+        var none = new SensorContext { LatestValue = null, LatestTimestamp = null, TrendRate = null, LastReadingAt = null };
+        Task<AlertPassOutcome> WithoutAReadingAsync(long readAt) => orchestrator.EvaluateRulesAsync(
+            [First], new HashSet<Guid> { First.Id }, none, readAt, runsAgain: true, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
+        var before = _decisions.BeginRead().Sequence;
 
-        await orchestrator.EvaluateRulesAsync(
-            [Second], new HashSet<Guid> { Second.Id }, CanonicalAlertEvaluator.ContextFor(Reading(0, 80), default),
-            readAt: null, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
-        await PassAsync(orchestrator, Reading(5, 52), readByWrite, Second).WaitAsync(Eventually.DefaultPatience);
+        await PassAsync(orchestrator, Reading(0, 80), _decisions.BeginRead().Sequence, First).WaitAsync(Eventually.DefaultPatience);
 
-        _evaluated.Should().Equal((Second.Id, 52m), (Second.Id, 80m), (Second.Id, 52m));
-    }
-
-    [Fact]
-    public void A_context_without_a_reading_time_is_never_ordered()
-    {
-        AlertRuleDecisions.StampOf(new SensorContext { LatestValue = null, LatestTimestamp = null, TrendRate = null, LastReadingAt = null }, _decisions.BeginRead().Sequence)
-            .Should().BeNull();
+        (await WithoutAReadingAsync(before)).Should().Be(AlertPassOutcome.Superseded);
+        (await WithoutAReadingAsync(_decisions.BeginRead().Sequence)).Should().Be(AlertPassOutcome.Decided);
+        _evaluated.Should().Equal((First.Id, 80m), (First.Id, (decimal?)null));
     }
 
     /// <summary>A wall clock a test can step back, as an NTP correction does.</summary>
@@ -307,5 +354,5 @@ public sealed class AlertOrchestratorSupersededPassTests
     }
 
     private static ContextStamp Stamp(SensorGlucose reading, long readAt) =>
-        AlertRuleDecisions.StampOf(CanonicalAlertEvaluator.ContextFor(reading, default), readAt)!.Value;
+        AlertRuleDecisions.StampOf(CanonicalAlertEvaluator.ContextFor(reading, default), readAt);
 }

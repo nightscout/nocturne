@@ -44,6 +44,8 @@ type HarnessProps = ComponentProps<typeof DashboardTourHarness>;
 
 const pageData: HarnessProps["data"] = {
   tenantless: false,
+  opening: null,
+  reportTimeZone: null,
   dataSourceLabels: [],
   isAuthenticated: true,
   hasAccount: true,
@@ -70,7 +72,7 @@ const pageData: HarnessProps["data"] = {
   lastSignIn: null,
   identityOffer: null,
   dashboardSlugs: [],
-  effectivePermissions: [],
+  effectivePermissions: ["*"],
   limitTo24Hours: false,
   refusedAsDemoSubject: false,
   refusedStaffWritesAsDemoSubject: false,
@@ -88,13 +90,16 @@ const pageData: HarnessProps["data"] = {
     roles: [],
     permissions: [],
   },
-  initialChartData: transformChartData({
-    maxBasalRate: 0,
-    maxIob: 0,
-    minIob: 0,
-    maxCob: 0,
-    glucoseData: [],
-  }),
+  initialChartData: {
+    ...transformChartData({
+      maxBasalRate: 0,
+      maxIob: 0,
+      minIob: 0,
+      maxCob: 0,
+      glucoseData: [],
+    }),
+    readAt: 0,
+  },
   plotSnapshot: null,
   initialUiSettings: null,
   initialPredictionsAvailable: null,
@@ -104,7 +109,6 @@ const pageData: HarnessProps["data"] = {
   streamedChartData: null,
   servedAt: null,
   PeoplePage: null,
-  initialWindowStart: Date.now() - 6 * 60 * 60 * 1000,
 };
 
 const chartTip = () => page.getByRole("dialog", { name: "Interactive chart" });
@@ -144,7 +148,7 @@ describe.each([
 
   it("does not point the tour at the chart while the waiting-for-first-reading card may replace it", async () => {
     const tip = watchTip();
-    const screen = render(DashboardTourHarness, {
+    const screen = await render(DashboardTourHarness, {
       props: { data: pageData, currentReadingLoaded: false },
     });
 
@@ -164,8 +168,24 @@ describe.each([
     expect(tip.changes).not.toContain("tip on screen (quick-tour.chart)");
   });
 
+  it("gives a viewer who may not read glucose no chart step, which describes readings", async () => {
+    const tip = watchTip();
+    await render(DashboardTourHarness, {
+      props: {
+        data: { ...pageData, effectivePermissions: ["treatments.read"] },
+        currentReadingLoaded: false,
+      },
+    });
+
+    await expect.element(page.getByRole("dialog", { name: "Customisable widgets" })).toBeVisible();
+    await settle();
+    tip.stop();
+
+    expect(tip.changes).not.toContain("tip on screen (quick-tour.chart)");
+  });
+
   it("shows the chart step once the first reading draws the chart", async () => {
-    const screen = render(DashboardTourHarness, {
+    const screen = await render(DashboardTourHarness, {
       props: { data: pageData, currentReadingLoaded: true },
     });
     await expect.element(page.getByTestId("first-reading-empty-state")).toBeVisible();

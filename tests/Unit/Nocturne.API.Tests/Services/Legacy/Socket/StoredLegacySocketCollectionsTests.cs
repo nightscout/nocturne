@@ -11,6 +11,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Tests.Services.Legacy.Socket;
 
@@ -86,7 +87,7 @@ public class StoredLegacySocketCollectionsTests
         var activities = new Mock<IActivityService>();
         activities
             .Setup(a => a.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<Activity> sent, WriteOrigin _, CancellationToken _) => sent.ToList());
+            .ReturnsAsync((IEnumerable<Activity> sent, WriteOrigin _, CancellationToken _) => new BulkWrite<Activity>(sent.ToList(), 0));
 
         var stored = await new ActivitySocketCollection(activities.Object, Mock.Of<IActivityDecomposer>()).AddAsync(
             JsonNode.Parse("""{"type":"exercise","mills":1780000000000}""")!.AsObject(), CancellationToken.None);
@@ -162,6 +163,20 @@ public class StoredLegacySocketCollectionsTests
         (await collection.ChangeAsync("e1", JsonNode.Parse(set)!.AsObject(), [], CancellationToken.None)).Should().BeTrue();
 
         saved()!.Type.Should().Be(type);
+    }
+
+    [Theory]
+    [InlineData("cal", """{"type":"mbg","mbg":120}""", null)]
+    [InlineData("cal", """{"type":"mbg","isCalibration":true}""", true)]
+    [InlineData("cal", """{"slope":900}""", true)]
+    [InlineData("mbg", """{"type":"mbg","mbg":120}""", true)]
+    public async Task A_cal_set_to_another_type_is_a_calibration_only_when_the_set_says_so(string storedType, string set, bool? expected)
+    {
+        var (collection, saved) = StoredEntry(new Entry { Id = "e1", Mills = 1780000000000, Type = storedType, IsCalibration = true });
+
+        await collection.ChangeAsync("e1", JsonNode.Parse(set)!.AsObject(), [], CancellationToken.None);
+
+        saved()!.IsCalibration.Should().Be(expected);
     }
 
     [Fact]
@@ -476,6 +491,33 @@ public class StoredLegacySocketCollectionsTests
 
         answer.ToJsonString().Should().Be("""{"result":"success"}""");
         activities.Verify(a => a.DeleteActivityAsync("a", WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_dbAdd_the_history_clamp_refuses_adds_nothing_and_the_rest_are_stored()
+    {
+        var activities = new Mock<IActivityService>();
+        activities
+            .Setup(a => a.GetStoredActivitiesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        activities
+            .Setup(a => a.CreateActivitiesAsync(It.IsAny<IEnumerable<Activity>>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Activity> sent, WriteOrigin _, CancellationToken _) =>
+                sent.Single().Id == "hidden" ? throw new HistoryClampRefusalException() : new BulkWrite<Activity>(sent.ToList(), 0));
+        var decomposer = new Mock<IActivityDecomposer>();
+        decomposer.Setup(d => d.RequiredWriteScope(It.IsAny<Activity>())).Returns(Scope.TreatmentsReadWrite);
+        var service = new LegacySocketWriteService(
+            [new ActivitySocketCollection(activities.Object, decomposer.Object)],
+            new FakeTimeProvider(), NullLogger<LegacySocketWriteService>.Instance);
+
+        var answer = await service.HandleAsync(
+            LegacySocketEvent.DbAdd,
+            JsonDocument.Parse("""{"collection":"activity","data":[{"_id":"hidden","type":"exercise"},{"_id":"new","type":"exercise"}]}""").RootElement,
+            authorized: true,
+            new LegacySocketPermissions(Read: true, Write: true, WriteTreatment: true) { WriteScopes = Scope.Normalize([Scope.FullAccess]) },
+            CancellationToken.None);
+
+        answer.AsArray().Should().ContainSingle().Which!["_id"]!.GetValue<string>().Should().Be("new");
     }
 
     private static readonly Activity StoredHeartRate = new() { Id = "hr" };

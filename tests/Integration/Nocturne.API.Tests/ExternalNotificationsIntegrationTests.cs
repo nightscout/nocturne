@@ -291,6 +291,38 @@ public class ExternalNotificationsIntegrationTests : ApiIntegrationTestBase
         (await JsonAsync(members)).GetProperty("error").GetString().Should().Be("audience_not_allowed");
     }
 
+    /// <summary>The seeded members set no language, so they get the English text, which is not the first.</summary>
+    [Fact]
+    public async Task ATextForEachLanguageIsReadOnBothRoutes()
+    {
+        var (member, app) = await SeedMemberAppAsync(["glucose.read"]);
+        using var operatorClient = InstanceKeyClient();
+
+        foreach (var (client, route, audience, reader) in new[]
+                 {
+                     (app, AppRoute, (string?)null, member),
+                     (operatorClient, OperatorRoute(Fixture.TenantId), "owners", Fixture.OwnerSubjectId),
+                 })
+        {
+            var key = Key();
+            var notice = Notice(key, audience);
+            notice["title"] = new { de = "Titel", en = "Title" };
+            notice["body"] = new { de = "Text", en = "Body" };
+
+            (await client.PostAsJsonAsync(route, notice)).StatusCode.Should().Be(HttpStatusCode.OK, route);
+
+            var received = (await TrayAsync(reader)).Single(n => n.GetProperty("sourceId").GetString() == key);
+            received.GetProperty("title").GetString().Should().Be("Title");
+            received.GetProperty("subtitle").GetString().Should().Be("Body");
+
+            notice["key"] = Key();
+            notice["title"] = new { };
+            var refused = await client.PostAsJsonAsync(route, notice);
+            refused.StatusCode.Should().Be(HttpStatusCode.BadRequest, route);
+            (await JsonAsync(refused)).GetProperty("error").GetString().Should().Be("invalid_title");
+        }
+    }
+
     [Fact]
     public async Task AnAppCannotSendAWarn()
     {

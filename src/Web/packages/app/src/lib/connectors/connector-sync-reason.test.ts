@@ -17,6 +17,11 @@ describe("connector sync reasons", () => {
     ConnectorSyncReason.SignInUnavailable,
     ConnectorSyncReason.SignInBlocked,
     ConnectorSyncReason.RequestRefused,
+    ConnectorSyncReason.AccessRefused,
+    ConnectorSyncReason.RateLimited,
+    ConnectorSyncReason.SourceUnreachable,
+    ConnectorSyncReason.SourceUnavailable,
+    ConnectorSyncReason.AnswerUnreadable,
   ])("does not send a person to their credentials for %s", (reason) => {
     expect(syncReasonText(reason)).not.toMatch(/sign-in details|password|secret|token/i);
   });
@@ -32,6 +37,20 @@ describe("connector sync reasons", () => {
     }
   );
 
+  it.each([
+    [ConnectorSyncReason.SignInCredentialsRefused, "waits for you"],
+    [ConnectorSyncReason.SignInSecretRefused, "will not connect again until you act"],
+    [ConnectorSyncReason.SignInWrongServer, "will not sign in again until you act"],
+    [ConnectorSyncReason.SignInAccountLocked, "then waits for you"],
+  ])("says that Nocturne waits for the person after %s", (reason, words) => {
+    expect(syncReasonText(reason)).toContain(words);
+    expect(syncReasonText(reason)).not.toMatch(/will try again|next sync/i);
+  });
+
+  it("names both settings that select a server", () => {
+    expect(syncReasonText(ConnectorSyncReason.SignInWrongServer)).toContain("Server or Region");
+  });
+
   it("names the API secret or token, not a password, for a refused secret", () => {
     const text = syncReasonText(ConnectorSyncReason.SignInSecretRefused);
     expect(text).toContain("API secret or token");
@@ -41,14 +60,24 @@ describe("connector sync reasons", () => {
   it.each([
     [ConnectorSyncReason.EversenseFollowsNobody, "does not follow anyone in Eversense NOW"],
     [ConnectorSyncReason.EversenseFollowsSeveral, "set Patient username"],
+    [
+      ConnectorSyncReason.GlookoOtherPatient,
+      "Use the Glooko account of the person whose data you want",
+    ],
     [ConnectorSyncReason.TwiistFollowsNobody, "Nobody shares Twiist data"],
     [ConnectorSyncReason.TwiistFollowsSeveral, "from more than one person"],
+    [ConnectorSyncReason.MyLifePatientUnknown, "set Patient ID"],
   ])("names the follow problem for %s", (reason, words) => {
     expect(syncReasonText(reason)).toContain(words);
   });
 
   it("does not send a person to a Patient username field that Twiist does not have", () => {
     expect(syncReasonText(ConnectorSyncReason.TwiistFollowsSeveral)).not.toContain("username");
+  });
+
+  it("tells a person to start later only for a sync that was cut short", () => {
+    expect(syncReasonText(ConnectorSyncReason.SyncCutShort)).toContain("Try a later start date");
+    expect(syncReasonText(ConnectorSyncReason.ReimportCutShort)).not.toContain("start date");
   });
 
   it("does not echo text the server did not tag as a reason", () => {

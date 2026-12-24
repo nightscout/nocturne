@@ -2,21 +2,39 @@ using Nocturne.Core.Models;
 
 namespace Nocturne.Core.Contracts.Connectors;
 
-/// <seealso cref="IMealMatchingService"/>
+/// <seealso cref="Treatments.IMealMatchingService"/>
 /// <seealso cref="IConnectorFoodEntryRepository"/>
 public interface IConnectorFoodEntryService
 {
     /// <summary>
-    /// Import connector food entries, deduplicating foods and entries as needed.
+    /// Import connector food entries, deduplicating foods and entries as needed. An entry that only a
+    /// re-correction moved (<see cref="ConnectorFoodEntryUpsert.Recorrected"/>) raises no match suggestion, and
+    /// loses the one raised for its old time.
     /// </summary>
     /// <param name="userId">
     /// Subject the match suggestions are raised for. Null when the caller has no subject to
     /// attribute them to; the entries still import, without suggestions.
     /// </param>
     /// <param name="imports">The food entry imports to process</param>
+    /// <param name="cancellationToken">Stops the import.</param>
     Task<IReadOnlyList<ConnectorFoodEntry>> ImportAsync(
         string? userId,
         IEnumerable<ConnectorFoodEntryImport> imports,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <inheritdoc cref="IConnectorFoodEntryRepository.GetStoredEntriesAsync"/>
+    Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredEntriesAsync(
+        string connectorSource,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <inheritdoc cref="IConnectorFoodEntryRepository.FindMissingAsync"/>
+    Task<IReadOnlyList<string>> FindMissingAsync(
+        string connectorSource,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        IEnumerable<string> presentExternalEntryIds,
         CancellationToken cancellationToken = default
     );
 
@@ -38,6 +56,7 @@ public interface IConnectorFoodEntryService
     /// <param name="from">Start of the window to reconcile, inclusive</param>
     /// <param name="to">End of the window to reconcile, inclusive</param>
     /// <param name="presentExternalEntryIds">Every external entry id the source still reports</param>
+    /// <param name="cancellationToken">Stops the write.</param>
     /// <returns>The number of entries marked deleted</returns>
     Task<int> MarkMissingAsDeletedAsync(
         string? userId,

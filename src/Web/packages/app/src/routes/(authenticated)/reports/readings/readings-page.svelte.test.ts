@@ -5,6 +5,7 @@ import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const hoisted = vi.hoisted(() => ({
   asked: [] as unknown[],
+  charts: {} as Record<number, unknown>,
   served: {} as { startDate: string; endDate: string; reachesToday: boolean },
 }));
 
@@ -13,6 +14,12 @@ vi.mock("#lib/api/reports.remote.js", () => ({
     hoisted.asked.push(input);
     return remoteQuery(() => hoisted.served);
   },
+}));
+
+vi.mock("#lib/api/chart-data.remote.js", () => ({
+  // One query for one window, as the framework caches it, and not asked yet.
+  getChartData: ({ endTime }: { endTime: number }) =>
+    (hoisted.charts[endTime] ??= remoteQuery(() => "asked", { ready: () => false })),
 }));
 
 vi.mock("#lib/hooks/date-params.svelte.js", () => ({
@@ -26,11 +33,14 @@ vi.mock("#lib/components/dashboard/glucose-chart/index.js", async () => ({
   GlucoseChartCard: (await import("#lib/test-stubs/GlucoseChartCard.test-stub.svelte")).default,
 }));
 
+import { page as appPage } from "$app/state";
+import { openingKey } from "#lib/reports/opening.js";
 import ReadingsPage from "./+page.svelte";
 
 describe("readings report", () => {
   beforeEach(() => {
     hoisted.asked = [];
+    hoisted.charts = {};
     hoisted.served = {
       startDate: "2025-05-31T23:00:00.000Z",
       endDate: "2025-06-14T22:59:59.999Z",
@@ -39,7 +49,7 @@ describe("readings report", () => {
   });
 
   it("asks for the picked days and draws the instants the server read them as", async () => {
-    render(ReadingsPage);
+    await render(ReadingsPage);
 
     await expect
       .element(page.getByTestId("glucose-chart"))
@@ -51,7 +61,7 @@ describe("readings report", () => {
   });
 
   it("asks for no forecast over a range the server says ends before today", async () => {
-    render(ReadingsPage);
+    await render(ReadingsPage);
 
     await expect
       .element(page.getByTestId("glucose-chart"))
@@ -60,7 +70,7 @@ describe("readings report", () => {
 
   it("asks for a forecast over a range the server says reaches today, whatever its end instant", async () => {
     hoisted.served = { ...hoisted.served, reachesToday: true };
-    render(ReadingsPage);
+    await render(ReadingsPage);
 
     await expect
       .element(page.getByTestId("glucose-chart"))
@@ -68,5 +78,32 @@ describe("readings report", () => {
     await expect
       .element(page.getByTestId("glucose-chart"))
       .toHaveAttribute("data-to", "2025-06-14T22:59:59.999Z");
+  });
+
+  describe("whose document brought the first two windows", () => {
+    const hours = (n: number) => ({ startTime: 0, endTime: n * 3_600_000, intervalMinutes: 5 });
+    const read = () => page.getByTestId("chart-read");
+
+    beforeEach(() => {
+      appPage.data.opening = {
+        servedAt: Date.now(),
+        answers: {
+          [openingKey("getChartData", hours(1))]: Promise.resolve("sent 1"),
+          [openingKey("getChartData", hours(2))]: Promise.resolve("sent 2"),
+        },
+      };
+      return () => {
+        delete appPage.data.opening;
+      };
+    });
+
+    it("draws the one it opens on, and asks for a window it comes to later", async () => {
+      await render(ReadingsPage);
+      await expect.element(read()).toMatchTextContent("sent 1");
+
+      await page.getByRole("button", { name: "Next window" }).click();
+
+      await expect.element(read()).toMatchTextContent("asked");
+    });
   });
 });

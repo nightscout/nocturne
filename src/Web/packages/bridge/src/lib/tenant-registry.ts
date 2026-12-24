@@ -1,4 +1,4 @@
-import logger from './logger.js';
+import logger from "./logger.js";
 
 /** An active tenant as the API lists it. The id tells a recreated slug from the tenant it replaced. */
 export interface DiscoveredTenant {
@@ -20,20 +20,29 @@ export interface TenantConnection {
 
 export interface TenantRegistryOptions<C extends TenantConnection> {
   discover: () => Promise<TenantDirectory>;
-  /** Opens a relay for the tenant `id` reached at `slug`, pinned to that id (see TenantAwareHub.ExpectedTenantHeader in the API). */
+  /**
+   * Opens a relay for the tenant `id` reached at `slug`, pinned to that id (see
+   * TenantAwareHub.ExpectedTenantHeader in the API).
+   */
   createConnection: (slug: string, id: string) => C;
-  /** The least time between the starts of two discoveries, which bounds what a burst of misses costs the API. */
+  /**
+   * The least time between the starts of two discoveries, which bounds what a burst of misses costs
+   * the API.
+   */
   refreshIntervalMs: number;
-  /** Called once a slug's tenant is gone, deactivated or replaced, before any new connection for it opens. */
+  /**
+   * Called once a slug's tenant is gone, deactivated or replaced, before any new connection for it
+   * opens.
+   */
   onTenantRemoved?: (slug: string) => void;
   onApexChanged?: (slug: string | null) => void;
 }
 
 /**
- * The bridge's hub connections, one per active tenant, kept in step with the API's tenant list.
- * The list is read again whenever the bridge meets a tenant it holds no connection for and when a
- * connection is lost, so a tenant created, deleted or deactivated while the bridge runs is picked up
- * then rather than at the next restart.
+ * The bridge's hub connections, one per active tenant, kept in step with the API's tenant list. The
+ * list is read again whenever the bridge meets a tenant it holds no connection for and when a
+ * connection is lost, so a tenant created, deleted or deactivated while the bridge runs is picked
+ * up then rather than at the next restart.
  */
 export default class TenantRegistry<C extends TenantConnection> {
   private readonly options: TenantRegistryOptions<C>;
@@ -72,7 +81,10 @@ export default class TenantRegistry<C extends TenantConnection> {
     if (ids.some((id) => !held.has(id))) void this.refresh();
   }
 
-  /** Whether `slug` names the tenant `id`, reading the tenant list again first when it names no tenant or another. */
+  /**
+   * Whether `slug` names the tenant `id`, reading the tenant list again first when it names no
+   * tenant or another.
+   */
   async holds(slug: string, id: string): Promise<boolean> {
     if (this.holdsNow(slug, id)) return true;
     await this.refresh();
@@ -96,9 +108,9 @@ export default class TenantRegistry<C extends TenantConnection> {
 
   /**
    * Reads the tenant list and reconciles the connections with it. The read starts after this call,
-   * and no sooner than `refreshIntervalMs` after the previous one started; calls that arrive while one
-   * waits share it. Resolves true once the list was read and applied, false when the read failed or
-   * the registry stopped.
+   * and no sooner than `refreshIntervalMs` after the previous one started; calls that arrive while
+   * one waits share it. Resolves true once the list was read and applied, false when the read
+   * failed or the registry stopped.
    */
   refresh(): Promise<boolean> {
     if (this.stopped) return Promise.resolve(false);
@@ -187,7 +199,7 @@ export default class TenantRegistry<C extends TenantConnection> {
 
     if (directory.apexSlug !== this.apex) {
       this.apex = directory.apexSlug;
-      logger.info(`Apex domain serves tenant: ${this.apex ?? '(none)'}`);
+      logger.info(`Apex domain serves tenant: ${this.apex ?? "(none)"}`);
       this.options.onApexChanged?.(this.apex);
     }
   }

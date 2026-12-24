@@ -36,6 +36,14 @@
     onAddElement,
   }: Props = $props();
 
+  /** The page moves focus to the element it adds, so the closing menu does not take it back. */
+  let added = false;
+
+  function add(type: ClockElementType) {
+    added = true;
+    onAddElement(type, position);
+  }
+
   const chartReason = $derived(
     chartOptionsReady
       ? null
@@ -74,14 +82,31 @@
 </script>
 
 <Popover.Root {open} {onOpenChange}>
-  <Popover.Trigger class="w-full">
-    <div
-      class="flex h-8 w-full items-center justify-center rounded-lg border border-dashed border-white/20 text-white/30 transition-colors hover:border-white/40 hover:text-white/50"
-    >
-      <Plus class="size-4" />
-    </div>
+  <Popover.Trigger>
+    {#snippet child({ props }: { props: Record<string, unknown> })}
+      <!-- eslint-disable-next-line no-restricted-syntax -- add bar drawn on the clock canvas -->
+      <button
+        {...props}
+        type="button"
+        aria-label={
+          position === "top" ? "Add an element to the first row" : "Add an element to the last row"
+        }
+        data-add-element={position}
+        class="flex h-8 w-full items-center justify-center rounded-lg border border-dashed border-white/60 text-white/80 transition-colors hover:border-white hover:text-white"
+      >
+        <Plus class="size-4" />
+      </button>
+    {/snippet}
   </Popover.Trigger>
-  <Popover.Content class="w-64" side={position === "top" ? "bottom" : "top"} align="center">
+  <Popover.Content
+    class="w-64"
+    side={position === "top" ? "bottom" : "top"}
+    align="center"
+    onCloseAutoFocus={(e) => {
+      if (added) e.preventDefault();
+      added = false;
+    }}
+  >
     <div class="space-y-3">
       <h4 class="font-medium">Add element</h4>
       {#each ELEMENT_GROUPS as group (group.id)}
@@ -95,7 +120,7 @@
                 variant="outline"
                 size="xs"
                 disabled={!addable(type)}
-                onclick={() => onAddElement(type, position)}
+                onclick={() => add(type)}
               >
                 {elementName(type)}
               </Button>

@@ -1,7 +1,7 @@
-using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -19,24 +19,17 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// file is not covered by its neighbour.
 /// </summary>
 /// <remarks>
-/// The match is syntactic. It follows a qualified or <c>global::</c> name, a <c>using</c> alias of
-/// <c>TenantJobScope</c> and a <c>using static</c> of it or of the scope extensions. It does not follow
-/// a delegate or a reflection call that names none of these.
+/// Each use is bound, so the receiver of a helper is known and an alias or a <c>using static</c> counts. It
+/// does not follow a delegate handed on or a reflection call.
 /// </remarks>
 [Trait("Category", "Unit")]
 [Trait("Category", "Guard")]
-public partial class ChildScopeGuardTests
+public class ChildScopeGuardTests
 {
-    private const string JobScope = nameof(TenantJobScope);
-
-    /// <summary>What a helper's declared type names; see <see cref="ReturnsScope"/>.</summary>
-    private const string ScopeType = "ServiceScope";
-
     private const string Seam = "src/Infrastructure/Nocturne.Infrastructure.Data/Services/TenantJobScope.cs";
 
-    private static readonly string[] ScannedTrees = ["src"];
-
-    private static readonly string[] RawScopeMethods = ["CreateScope", "CreateAsyncScope"];
+    private static readonly string[] RawScopeMethods =
+        [nameof(ServiceProviderServiceExtensions.CreateScope), nameof(ServiceProviderServiceExtensions.CreateAsyncScope)];
 
     private static readonly string[] Allowed =
     [
@@ -49,12 +42,12 @@ public partial class ChildScopeGuardTests
         "src/API/Nocturne.API/Hubs/HubConnectionRevalidator.cs: HubConnectionRevalidator.RevalidateAsync",
         "src/API/Nocturne.API/Services/Alerts/AlertRuleConditionAuditService.cs: AlertRuleConditionAuditService.ExecuteAsync",
         "src/API/Nocturne.API/Services/Auth/AuthorizationSeedService.cs: AuthorizationSeedService.StartAsync",
+        "src/API/Nocturne.API/Services/Auth/OidcClientSecrets.cs: OidcClientSecrets.CheckStoredAsync",
         "src/API/Nocturne.API/Services/Auth/OidcProviderService.cs: OidcProviderService.SyncConfigProvidersAsync",
         "src/API/Nocturne.API/Services/BackgroundServices/DemoServiceHealthMonitor.cs: DemoServiceHealthMonitor.CleanupDemoDataAsync",
         "src/API/Nocturne.API/Services/BackgroundServices/NightscoutConnectorBackgroundService.cs: NightscoutConnectorBackgroundService.StartListenerCoreAsync",
         "src/API/Nocturne.API/Services/BackgroundServices/NocturneRemoteConnectorBackgroundService.cs: NocturneRemoteConnectorBackgroundService.StartRealtimeListenersAsync",
         "src/API/Nocturne.API/Services/Chat/ChatIdentityPendingLinkCleanupService.cs: ChatIdentityPendingLinkCleanupService.SweepAsync",
-        "src/API/Nocturne.API/Services/Compatibility/DiscrepancyMaintenanceService.cs: DiscrepancyMaintenanceService.PerformMaintenanceAsync",
         "src/API/Nocturne.API/Services/Connectors/Tandem/TandemDedupeSnapshotsCommand.cs: TandemDedupeSnapshotsCommand.RunAsync",
         "src/API/Nocturne.API/Services/Connectors/Tandem/TandemRedateCommand.cs: TandemRedateCommand.RunAsync",
         "src/API/Nocturne.API/Services/Database/DatabaseStartup.cs: DatabaseStartup.Production",
@@ -105,7 +98,6 @@ public partial class ChildScopeGuardTests
         // inference would take the rows the caller cannot see for missing ones.
         "src/API/Nocturne.API/Controllers/Authentication/PasskeyController.cs: PasskeyController.AccessRequestComplete",
         "src/API/Nocturne.API/Controllers/V4/DevOnly/DevAdminController.cs: DevAdminController.SyncAll",
-        "src/API/Nocturne.API/Middleware/CompatibilityProxyMiddleware.cs: CompatibilityProxyMiddleware.InvokeAsync",
         "src/API/Nocturne.API/Middleware/Handlers/ApiKeyHandler.cs: ApiKeyHandler.SendRotationNudgeAsync",
         "src/API/Nocturne.API/Services/Alerts/AlertFactEvaluationScheduler.cs: AlertFactEvaluationScheduler.RunAsync",
         "src/API/Nocturne.API/Services/Auth/AccountLinkService.cs: RecoveryLinkRequests.RequestAsync",
@@ -123,6 +115,7 @@ public partial class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/Migration/MigrationJobService.cs: MigrationJob.TransformProfileAsync",
         "src/API/Nocturne.API/Services/Profiles/ProfileMoveStamper.cs: ProfileMoveStamper.RunAsync",
         "src/API/Nocturne.API/Services/Seeding/SampleDataSeeder.cs: SampleDataSeeder.SeedInTenantScopeAsync",
+        "src/API/Nocturne.API/Services/Treatments/V4TreatmentChanges.cs: V4TreatmentChanges.SendAsync",
         "src/API/Nocturne.API/Services/V4/LoopClosedLoopStamper.cs: LoopClosedLoopStamper.RunAsync",
         "src/API/Nocturne.API/Services/V4/TempBasalRateReresolver.cs: TempBasalRateReresolver.RunAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/DemoDataPurgeRepository.cs: DemoDataPurgeRepository.ReportInTenantAsync",
@@ -135,234 +128,201 @@ public partial class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/V4/TreatmentDecomposer.cs: TreatmentDecomposer.DropAbsentAsync",
         "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReplaceHiddenSameEventAsync",
 
+        // Reads what every client of the tenant holds around rows a history-clamped caller deletes or restores, to
+        // send them the difference; the caller is answered nothing of it.
+        "src/API/Nocturne.API/Services/Treatments/ServedRowChanges.cs: ServedRowChanges.ReadAsync",
+
         // Notices a sender outside the tenant puts in members' trays. The operator's request has no
         // tenant of its own to read as; each returns only the ids of the notices the sender wrote.
         "src/API/Nocturne.API/Services/Notifications/External/ExternalNotificationService.cs: ExternalNotificationService.SendAsync",
         "src/API/Nocturne.API/Services/Notifications/External/ExternalNotificationService.cs: ExternalNotificationService.WithdrawAsync",
     ];
 
-    private static readonly IReadOnlyList<string> Openers = Scan();
+    private static readonly Lazy<IReadOnlyDictionary<SyntaxTree, List<Opening>>> Openings = new(() => OpeningsIn(RepoCompilation.Under("src"), RepoSources.Src));
+
+    private static readonly AllowlistFence Openers = new(
+        "work done for a caller opens its scope with TenantJobScope.OpenFor(TenantReader.Of(...))",
+        Allowed,
+        (_, source) => Members(source, Openings.Value));
 
     [Fact]
-    public void OnlyTheAllowlistOpensAScopeThatReadsAsNoOne()
-    {
-        Openers.Except(Allowed).Should().BeEmpty(
-            "work done for a caller opens its scope with TenantJobScope.OpenFor(TenantReader.Of(...)); "
-            + "allowlist a scope that reads as no one here deliberately, under the reason it fits");
-    }
+    public void OnlyTheAllowlistOpensAScopeThatReadsAsNoOne() =>
+        Openers.ShouldAdmitOnlyTheListed("allowlist a scope that reads as no one here deliberately, under the reason it fits");
 
     [Fact]
-    public void EveryAllowlistEntryStillOpensOne()
-    {
-        Allowed.Except(Openers).Should().BeEmpty("a stale entry would silently cover a future scope in that member");
-    }
+    public void EveryAllowlistEntryStillOpensOne() => Openers.ShouldHaveNoStaleEntry();
 
     [Theory]
     [InlineData("class C { void M(IServiceProvider p) { using var s = p.CreateScope(); } }", "C.M")]
     [InlineData("class C { async Task M(IServiceScopeFactory f) { await using var s = f.CreateAsyncScope(); } }", "C.M")]
+    [InlineData("class C { void M(IServiceScopeFactory f) { using var s = f.CreateScope(); } }", "C.M")]
     [InlineData("class C { void M(IServiceProvider? p) { using var s = p?.CreateScope(); } }", "C.M")]
-    [InlineData("class C { void M() { var s = TenantJobScope.Open(p, t, \"a\"); } }", "C.M")]
-    [InlineData("class C { void M() { var s = Nocturne.Infrastructure.Data.Services.TenantJobScope.Open(p, t, \"a\"); } }", "C.M")]
-    [InlineData("class C { void M() { var s = global::Nocturne.Infrastructure.Data.Services.TenantJobScope.Open(p, t, \"a\"); } }", "C.M")]
-    [InlineData("using Jobs = Nocturne.Infrastructure.Data.Services.TenantJobScope; class C { void M() { var s = Jobs.Open(p, t, \"a\"); } }", "C.M")]
-    [InlineData("using static Nocturne.Infrastructure.Data.Services.TenantJobScope; class C { void M() { var s = Open(p, t, \"a\"); } }", "C.M")]
-    [InlineData("using static Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions; class C { void M() { using var s = CreateScope(p); } }", "C.M")]
-    [InlineData("class C { void M() { using var s = ServiceProviderServiceExtensions.CreateScope(p); } }", "C.M")]
-    [InlineData("class C { void M() => Use(p.CreateScope); }", "C.M")]
-    [InlineData("class C { void M() { Task.Run(async () => { await using var s = f.CreateAsyncScope(); }); } }", "C.M")]
-    [InlineData("class O { class C { IServiceScope P => p.CreateScope(); } }", "O.C.P")]
-    [InlineData("class C { IServiceScope Helper() => p.CreateScope(); void M() { using var s = Helper(); } }", "C.Helper,C.M")]
-    [InlineData("class C { AsyncServiceScope Helper() => TenantJobScope.Open(p, t, \"a\"); void M() { using var s = this.Helper(); } }", "C.Helper,C.M")]
-    [InlineData("class C { IServiceScope Scope => p.CreateScope(); void M() { using var s = Scope; } }", "C.Scope,C.M")]
-    [InlineData("class C { static readonly Func<IServiceScope> Make = () => p.CreateScope(); void M() { using var s = Make(); } }", "C.Make,C.M")]
-    [InlineData("class C { IServiceScope Helper() => p.CreateScope(); } class D { void M() { var s = Helper(); } }", "C.Helper")]
-    [InlineData("class C { IServiceScope Helper() => p.CreateScope(); } class D { void M(C c) { using var s = c.Helper(); } }", "C.Helper,D.M")]
+    [InlineData("class C { void M(IServiceProvider p) { var s = TenantJobScope.Open(p, null, \"a\"); } }", "C.M")]
+    [InlineData("class C { void M(IServiceProvider p) { var s = global::Nocturne.Infrastructure.Data.Services.TenantJobScope.Open(p, null, \"a\"); } }", "C.M")]
+    [InlineData("using Jobs = Nocturne.Infrastructure.Data.Services.TenantJobScope; class C { void M(IServiceProvider p) { var s = Jobs.Open(p, null, \"a\"); } }", "C.M")]
+    [InlineData("using static Nocturne.Infrastructure.Data.Services.TenantJobScope; class C { void M(IServiceProvider p) { var s = Open(p, null, \"a\"); } }", "C.M")]
+    [InlineData("using static Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions; class C { void M(IServiceProvider p) { using var s = p.CreateScope(); } }", "C.M")]
+    [InlineData("class C { void M(IServiceProvider p) { using var s = ServiceProviderServiceExtensions.CreateScope(p); } }", "C.M")]
+    [InlineData("class C { Func<IServiceScope> M(IServiceProvider p) => p.CreateScope; }", "C.M")]
+    [InlineData("class C { void M(IServiceScopeFactory f) { Task.Run(async () => { await using var s = f.CreateAsyncScope(); }); } }", "C.M")]
+    [InlineData("class O { class C { IServiceProvider p = null!; IServiceScope P => p.CreateScope(); } }", "O.C.P")]
+    [InlineData("class C { IServiceProvider p = null!; IServiceScope Helper() => p.CreateScope(); void M() { using var s = Helper(); } }", "C.Helper,C.M")]
+    [InlineData("class C { IServiceProvider p = null!; AsyncServiceScope Helper() => TenantJobScope.Open(p, null, \"a\"); void M() { using var s = this.Helper(); } }", "C.Helper,C.M")]
+    [InlineData("class C { IServiceProvider p = null!; Task<AsyncServiceScope> Inner() => Task.FromResult(p.CreateAsyncScope()); Task<AsyncServiceScope> Outer() => Inner(); async Task M() { await using var s = await Outer(); } }", "C.Inner,C.M,C.Outer")]
+    [InlineData("class C { IServiceProvider p = null!; IServiceScope Scope => p.CreateScope(); void M() { using var s = Scope; } }", "C.M,C.Scope")]
+    [InlineData("class C { static IServiceProvider p = null!; static readonly Func<IServiceScope> Make = () => p.CreateScope(); void M() { using var s = Make(); } }", "C.M,C.Make")]
+    [InlineData("class C { IServiceProvider p = null!; public IServiceScope Helper() => p.CreateScope(); } class D { void Helper() { } void M() { Helper(); } }", "C.Helper")]
+    [InlineData("class C { IServiceProvider p = null!; public IServiceScope Helper() => p.CreateScope(); } class D { void M(C c) { using var s = c.Helper(); } }", "C.Helper,D.M")]
+    [InlineData("class C { IServiceProvider p = null!; public IServiceScope Helper() => p.CreateScope(); } class Other { public void Helper() { } } class D { void M(Other o) { o.Helper(); } }", "C.Helper")]
+    [InlineData("interface I { IServiceScope Make(); } class C : I { IServiceProvider p = null!; public IServiceScope Make() => p.CreateScope(); } class D { void M(I i) { using var s = i.Make(); } }", "C.Make,D.M")]
+    [InlineData("interface I { IServiceScope Make(); } class B { IServiceProvider p = null!; public IServiceScope Make() => p.CreateScope(); } class X : B, I { } class D { void M(I i) { using var s = i.Make(); } }", "B.Make,D.M")]
+    [InlineData("abstract class B { public abstract IServiceScope Make(); } class C : B { IServiceProvider p = null!; public override IServiceScope Make() => p.CreateScope(); } class D { void M(B b) { using var s = b.Make(); } }", "C.Make,D.M")]
     [InlineData("class C { void M(IServiceProvider p) { using var s = p.Create\\u0053cope(); } }", "C.M")]
-    [InlineData("class C { void M() { var s = TenantJobScope.OpenFor(p, r, \"a\"); } }", null)]
-    [InlineData("class C { void M() { var s = File.Open(path); } }", null)]
-    [InlineData("class C { void M() { var s = Open(path); } }", null)]
+    [InlineData("class C { void M(IServiceProvider p, TenantReader r) { var s = TenantJobScope.OpenFor(p, r, \"a\"); } }", null)]
+    [InlineData("class C { void M(string path) { var s = File.Open(path, FileMode.Open); } }", null)]
+    [InlineData("class C { void Open(string path) { } void M(string path) { Open(path); } }", null)]
+    [InlineData("class Mine { public void CreateScope() { } } class C { void M(Mine m) => m.CreateScope(); }", null)]
     public void FindsTheOpeningMember(string source, string? expected)
     {
-        var tree = CSharpSyntaxTree.ParseText(source);
-        var helpers = ScopeHelpers([tree]);
-        var members = OpeningMembers(tree, helpers);
+        var found = FoundIn(source);
 
-        if (expected is null)
-            members.Should().BeEmpty();
-        else
-            members.Should().Equal(expected.Split(','));
+        found.Unbound.Should().BeEmpty();
+        found.Members.Order(StringComparer.Ordinal).Should().Equal(expected is null ? [] : expected.Split(',').Select(member => $"src/X.cs: {member}"));
+    }
 
-        if (helpers.Count > 0)
-            MayDeclareHelper(source).Should().BeTrue("the scan does not parse a file this filter turns away");
-        if (members.Count > 0)
-            MayOpen(source, helpers.Keys).Should().BeTrue("the scan does not parse a file this filter turns away");
+    [Theory]
+    [InlineData("class C { object M(Missing m) => m.CreateScope(); }")]
+    [InlineData("class C { object M(IServiceProvider p) => Missing.Open(p, null, \"a\"); }")]
+    [InlineData("class C { IServiceProvider p = null!; public IServiceScope Helper() => p.CreateScope(); } class D { object M(Missing m) => m.Helper(); }")]
+    public void ANameTheScanCannotBindIsReported(string source) => FoundIn(source).Unbound.Should().ContainSingle();
+
+    private static MemberUses FoundIn(string source)
+    {
+        var file = new SourceFile("src/X.cs", source);
+        return Members(file, OpeningsIn(
+            RepoCompilation.BesideTheApi(file, "global using Nocturne.Core.Contracts.Multitenancy; global using Nocturne.Infrastructure.Data.Services;"), [file]));
+    }
+
+    /// <summary>A name that opens a scope, or, with <paramref name="Bound"/> false, one the model cannot bind that may.</summary>
+    private sealed record Opening(SimpleNameSyntax Name, bool Bound);
+
+    private static MemberUses Members(SourceFile source, IReadOnlyDictionary<SyntaxTree, List<Opening>> openings)
+    {
+        var here = openings.GetValueOrDefault(source.Tree) ?? [];
+        return new(
+            [.. here.Where(opening => opening.Bound).Select(opening => $"{source.Path}: {EnclosingMember.Of(opening.Name)}").Distinct()],
+            [.. here.Where(opening => !opening.Bound).Select(opening => $"{source.Path}: {EnclosingMember.Of(opening.Name)}")]);
     }
 
     /// <summary>
-    /// Methods, properties and fields outside the seam that return a scope opened by an opener in their
-    /// body or initializer, by name, with the types declaring them; found to a fixed point so a helper
-    /// over a helper is one too.
+    /// Every use, a call or a method group, of a raw scope method, of <c>TenantJobScope.Open</c> or of a helper: a
+    /// method, property or field outside the seam that returns a scope and opens it, found to a fixed point
+    /// so a helper over a helper is one too.
     /// </summary>
-    private static Dictionary<string, HashSet<string>> ScopeHelpers(IReadOnlyList<SyntaxTree> trees)
+    private static IReadOnlyDictionary<SyntaxTree, List<Opening>> OpeningsIn(CSharpCompilation compilation, IReadOnlyList<SourceFile> sources)
     {
-        var helpers = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        bool grew;
-        do
+        var openings = new Dictionary<SyntaxTree, List<Opening>>();
+        var helpers = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        var names = RawScopeMethods.Append(nameof(TenantJobScope.Open)).ToHashSet(StringComparer.Ordinal);
+
+        for (var first = true; names.Count > 0; first = false)
         {
-            grew = false;
-            foreach (var tree in trees)
-            {
-                var file = FileNames.Of(tree.GetRoot());
-                foreach (var (name, type, body) in ScopeReturningMembers(tree.GetRoot()))
-                {
-                    if (!OpeningNodes(body, file, helpers).Any())
-                        continue;
-
-                    if (!helpers.TryGetValue(name, out var types))
-                        helpers[name] = types = new HashSet<string>(StringComparer.Ordinal);
-                    grew |= types.Add(type);
-                }
-            }
-        }
-        while (grew);
-
-        return helpers;
-    }
-
-    private static IEnumerable<(string Name, string DeclaringType, SyntaxNode Body)> ScopeReturningMembers(SyntaxNode root)
-    {
-        foreach (var member in root.DescendantNodes().OfType<MemberDeclarationSyntax>())
-        {
-            var declaringType = member.Parent is BaseTypeDeclarationSyntax type ? type.Identifier.ValueText : null;
-            if (declaringType is null)
-                continue;
-
-            switch (member)
-            {
-                case MethodDeclarationSyntax method when ReturnsScope(method.ReturnType):
-                    yield return (method.Identifier.ValueText, declaringType, method);
-                    break;
-                case PropertyDeclarationSyntax property when ReturnsScope(property.Type):
-                    yield return (property.Identifier.ValueText, declaringType, property);
-                    break;
-                case FieldDeclarationSyntax field when ReturnsScope(field.Declaration.Type):
-                    foreach (var variable in field.Declaration.Variables)
-                        yield return (variable.Identifier.ValueText, declaringType, variable);
-                    break;
-            }
-        }
-    }
-
-    private static bool ReturnsScope(TypeSyntax type) =>
-        type.ToString().Contains(ScopeType, StringComparison.Ordinal);
-
-    private static List<string> OpeningMembers(SyntaxTree tree, Dictionary<string, HashSet<string>> helpers) =>
-        OpeningNodes(tree.GetRoot(), FileNames.Of(tree.GetRoot()), helpers)
-            .Select(EnclosingMember.Of)
-            .Distinct()
-            .ToList();
-
-    /// <summary>
-    /// Every mention by name of an opener in <paramref name="node"/>: a call, a conditional call or a
-    /// method group of a raw scope method, every <c>TenantJobScope.Open</c> however it is named, and
-    /// every use of a helper: through a member access by its name (the receiver's type is not known to
-    /// syntax), or by its bare name inside a type declaring it.
-    /// </summary>
-    private static IEnumerable<SyntaxNode> OpeningNodes(
-        SyntaxNode node, FileNames file, Dictionary<string, HashSet<string>> helpers) =>
-        node.DescendantNodes().Where(candidate => candidate switch
-        {
-            MemberAccessExpressionSyntax member =>
-                IsRawOrHelper(member.Name.Identifier.ValueText, helpers)
-                || (member.Name.Identifier.ValueText == nameof(TenantJobScope.Open)
-                    && file.NamesJobScope(member.Expression)),
-            MemberBindingExpressionSyntax binding => IsRawOrHelper(binding.Name.Identifier.ValueText, helpers),
-            IdentifierNameSyntax name when name.Parent is not (MemberAccessExpressionSyntax or MemberBindingExpressionSyntax
-                or QualifiedNameSyntax or AliasQualifiedNameSyntax or UsingDirectiveSyntax) =>
-                RawScopeMethods.Contains(name.Identifier.ValueText)
-                || (helpers.TryGetValue(name.Identifier.ValueText, out var types)
-                    && name.Ancestors().OfType<BaseTypeDeclarationSyntax>().Any(t => types.Contains(t.Identifier.ValueText)))
-                || (name.Identifier.ValueText == nameof(TenantJobScope.Open) && file.ImportsJobScope),
-            _ => false,
-        });
-
-    private static bool IsRawOrHelper(string name, Dictionary<string, HashSet<string>> helpers) =>
-        RawScopeMethods.Contains(name) || helpers.ContainsKey(name);
-
-    /// <summary>How one file can name <c>TenantJobScope</c>: by its name, an alias, or a <c>using static</c>.</summary>
-    private sealed record FileNames(IReadOnlySet<string> JobScopeNames, bool ImportsJobScope)
-    {
-        public static FileNames Of(SyntaxNode root)
-        {
-            var usings = root.DescendantNodes().OfType<UsingDirectiveSyntax>()
-                .Where(u => u.NamespaceOrType is { } target && RightmostName(target) == JobScope)
+            var found = sources.AsParallel()
+                .Where(source => source.MayName(names))
+                .SelectMany(source => Uses(source.Tree, first))
                 .ToList();
 
-            var names = usings.Where(u => u.Alias is not null)
-                .Select(u => u.Alias!.Name.Identifier.ValueText)
-                .Append(JobScope)
-                .ToHashSet(StringComparer.Ordinal);
+            names.Clear();
+            foreach (var opening in found)
+            {
+                if (!openings.TryGetValue(opening.Name.SyntaxTree, out var here))
+                    openings[opening.Name.SyntaxTree] = here = [];
+                here.Add(opening);
 
-            return new FileNames(names, usings.Any(u => u.StaticKeyword.IsKind(SyntaxKind.StaticKeyword)));
+                if (opening.Bound && HelperAround(opening.Name) is { } helper)
+                    names.UnionWith(WithDeclarations(compilation, helper).Where(helpers.Add).Select(declared => declared.Name[(declared.Name.LastIndexOf('.') + 1)..]));
+            }
         }
 
-        public bool NamesJobScope(ExpressionSyntax expression) =>
-            RightmostName(expression) is { } name && JobScopeNames.Contains(name);
+        return openings;
 
-        private static string? RightmostName(SyntaxNode node) => node switch
+        IEnumerable<Opening> Uses(SyntaxTree tree, bool openers)
         {
-            IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
-            QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
-            AliasQualifiedNameSyntax alias => alias.Name.Identifier.ValueText,
-            MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
-            _ => null,
-        };
-    }
-
-    /// <summary>
-    /// Whether <paramref name="text"/> can declare a helper: <see cref="ReturnsScope"/> reads the
-    /// declared type as written, so it names <see cref="ScopeType"/>. The scan parses only the files
-    /// these filters admit, since the migrations are most of <c>src</c>.
-    /// </summary>
-    private static bool MayDeclareHelper(string text) => text.Contains(ScopeType, StringComparison.Ordinal);
-
-    /// <summary>
-    /// Whether <paramref name="text"/> can hold an opening node: an identifier naming a raw scope
-    /// method, <c>Open</c> or one of <paramref name="helpers"/>. Identifiers are matched by value, so
-    /// the text is read with its <c>\u</c> escapes decoded.
-    /// </summary>
-    private static bool MayOpen(string text, IEnumerable<string> helpers)
-    {
-        if (text.Contains(@"\u", StringComparison.OrdinalIgnoreCase))
-            text = UnicodeEscape().Replace(text, Decode);
-
-        static string Decode(System.Text.RegularExpressions.Match escape) =>
-            Convert.ToInt32(escape.Groups[1].Success ? escape.Groups[1].Value : escape.Groups[2].Value, 16) switch
+            var model = compilation.GetSemanticModel(tree);
+            foreach (var name in tree.GetRoot().DescendantNodes().OfType<SimpleNameSyntax>().Where(name => names.Contains(name.Identifier.ValueText)))
             {
-                <= 0xFFFF and var unit => ((char)unit).ToString(),
-                <= 0x10FFFF and var point => char.ConvertFromUtf32(point),
-                _ => escape.Value,
-            };
+                var symbol = model.BoundLoosely(name);
+                if (symbol is null && (!SymbolMatching.IsUnreferenced(tree) || RawScopeMethods.Contains(name.Identifier.ValueText)))
+                    yield return new Opening(name, Bound: false);
+                else if (symbol is not null && (openers ? OpensAScope(symbol) : helpers.Contains(symbol.OriginalDefinition)))
+                    yield return new Opening(name, Bound: true);
+            }
+        }
 
-        var names = RawScopeMethods.Append(nameof(TenantJobScope.Open)).Concat(helpers).Select(Regex.Escape);
-        return Regex.IsMatch(text, $@"\b(?:{string.Join('|', names)})\b", RegexOptions.CultureInvariant);
+        ISymbol? HelperAround(SimpleNameSyntax name)
+        {
+            if (name.SyntaxTree.FilePath == Seam)
+                return null;
+
+            var model = compilation.GetSemanticModel(name.SyntaxTree);
+            return name.Ancestors().Select(node => node switch
+                {
+                    MethodDeclarationSyntax method => model.GetDeclaredSymbol(method),
+                    PropertyDeclarationSyntax property => (ISymbol?)model.GetDeclaredSymbol(property),
+                    VariableDeclaratorSyntax { Parent.Parent: FieldDeclarationSyntax } field => model.GetDeclaredSymbol(field),
+                    _ => null,
+                })
+                .FirstOrDefault(member => member is not null) is { } member && ReturnsScope(member) ? member.OriginalDefinition : null;
+        }
     }
 
-    [GeneratedRegex(@"\\(?:u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8}))")]
-    private static partial Regex UnicodeEscape();
-
-    private static List<string> Scan()
+    /// <summary>
+    /// A helper with the members it overrides or implements, through which it is called too. A derived type can
+    /// implement an interface with a helper it inherits.
+    /// </summary>
+    private static IEnumerable<ISymbol> WithDeclarations(CSharpCompilation compilation, ISymbol helper)
     {
-        var sources = ScannedTrees.SelectMany(RepoSources.Under).ToList();
+        for (var member = helper; member is not null; member = member switch
+        {
+            IMethodSymbol method => method.OverriddenMethod,
+            IPropertySymbol property => property.OverriddenProperty,
+            _ => null,
+        })
+            yield return member.OriginalDefinition;
 
-        var helpers = ScopeHelpers(sources
-            .Where(s => s.Path != Seam && MayDeclareHelper(s.Text))
-            .Select(s => s.Tree)
-            .ToList());
+        var holders = compilation.GetSymbolsWithName(_ => true, SymbolFilter.Type).OfType<INamedTypeSymbol>()
+            .Where(type => type.TypeKind is TypeKind.Class or TypeKind.Struct && DerivesFrom(type, helper.ContainingType));
 
-        return sources
-            .Where(s => MayOpen(s.Text, helpers.Keys))
-            .SelectMany(s => OpeningMembers(s.Tree, helpers).Select(member => $"{s.Path}: {member}"))
-            .ToList();
+        foreach (var declared in holders.SelectMany(type => type.AllInterfaces.SelectMany(implemented => implemented.GetMembers())
+                     .Where(member => SymbolEqualityComparer.Default.Equals(type.FindImplementationForInterfaceMember(member)?.OriginalDefinition, helper.OriginalDefinition))))
+            yield return declared.OriginalDefinition;
     }
+
+    private static bool DerivesFrom(INamedTypeSymbol type, INamedTypeSymbol ancestor)
+    {
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, ancestor.OriginalDefinition))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool OpensAScope(ISymbol symbol) =>
+        RawScopeMethods.Any(method => symbol.IsMember(typeof(ServiceProviderServiceExtensions), method))
+        || symbol.IsMemberOrImplementation(typeof(IServiceScopeFactory), nameof(IServiceScopeFactory.CreateScope))
+        || symbol.IsMember(typeof(TenantJobScope), nameof(TenantJobScope.Open));
+
+    private static bool ReturnsScope(ISymbol member) => HoldsScope(member switch
+    {
+        IMethodSymbol method => method.ReturnType,
+        IPropertySymbol property => property.Type,
+        IFieldSymbol field => field.Type,
+        _ => null,
+    });
+
+    private static bool HoldsScope(ITypeSymbol? type) =>
+        type.Is(typeof(IServiceScope)) || type.Is(typeof(AsyncServiceScope))
+        || type is INamedTypeSymbol { TypeArguments: var arguments } && arguments.Any(HoldsScope);
 }

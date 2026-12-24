@@ -50,7 +50,7 @@ describe("alerts/sounds page", () => {
   });
 
   it("shows the upload control, the custom sounds list and where they are kept", async () => {
-    render(SoundsPage, {});
+    await render(SoundsPage, {});
 
     await expect.element(page.getByRole("heading", { name: "Sounds" })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Upload sound" })).toBeVisible();
@@ -59,7 +59,7 @@ describe("alerts/sounds page", () => {
   });
 
   it("says alarm profiles can use the sounds on this browser", async () => {
-    render(SoundsPage, {});
+    await render(SoundsPage, {});
 
     await expect
       .element(
@@ -72,7 +72,7 @@ describe("alerts/sounds page", () => {
   });
 
   it("refuses a file over the size limit from the page", async () => {
-    render(SoundsPage, {});
+    await render(SoundsPage, {});
 
     await page.getByRole("button", { name: "Upload sound" }).click();
     await page.getByLabelText("Audio file").upload(
@@ -87,7 +87,7 @@ describe("alerts/sounds page", () => {
 
   it("names a profile whose custom sound is not on this browser, with the notice", async () => {
     config = { enabled: true, profiles: [profile("night", "Night high", "custom-gone-away")] };
-    render(SoundsPage, {});
+    await render(SoundsPage, {});
 
     await expect.element(page.getByText("Night high")).toBeVisible();
     await expect.element(page.getByText(missingNotice)).toBeVisible();
@@ -95,7 +95,7 @@ describe("alerts/sounds page", () => {
 
   it("names a profile whose built-in sound id the player does not hold", async () => {
     config = { enabled: true, profiles: [profile("night", "Night high", "alarm-renamed")] };
-    render(SoundsPage, {});
+    await render(SoundsPage, {});
 
     await expect.element(page.getByText("Night high")).toBeVisible();
     await expect.element(page.getByText(missingNotice)).toBeVisible();
@@ -111,7 +111,7 @@ describe("alerts/sounds page", () => {
         profile("gone", "Gone profile", "custom-gone-away"),
       ],
     };
-    render(SoundsPage, {});
+    await render(SoundsPage, {});
 
     await expect.element(page.getByText("Gone profile")).toBeVisible();
     expect(page.getByText(missingNotice).elements()).toHaveLength(1);
@@ -120,13 +120,13 @@ describe("alerts/sounds page", () => {
   });
 
   it("names the profile once its custom sound is deleted from the page", async () => {
-    vi.stubGlobal("confirm", () => true);
     const custom = await storeCustomSound(`Doomed ${crypto.randomUUID()}`);
     config = { enabled: true, profiles: [profile("night", "Night high", custom.id)] };
-    render(SoundsPage, {});
+    await render(SoundsPage, {});
     await expect.element(page.getByText(missingNotice)).not.toBeInTheDocument();
 
     await page.getByRole("button", { name: `Delete ${custom.name}` }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
 
     await expect.element(page.getByText(missingNotice)).toBeVisible();
   });

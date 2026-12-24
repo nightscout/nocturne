@@ -27,7 +27,7 @@
     markStyle?: "line" | "dots";
     /** Radius of a forecast dot. */
     dotRadius?: number;
-    labels: Pick<ChartLabels, "loadingPredictions" | "predictionsUnavailable">;
+    labels: Pick<ChartLabels, "loadingPredictions" | "predictionsUnavailable" | "forecastEstimate">;
   }
 
   let {
@@ -200,17 +200,32 @@
       {#if cobPredictionData.length > 0}
         {@render mark(cobPredictionData, "cob", "faint")}
       {/if}
-    {:else if predictionDisplayMode === PredictionDisplayMode.Main && predictionCurveData.length > 0}
+    {:else if
+      predictionDisplayMode === PredictionDisplayMode.Main && predictionCurveData.length > 0
+    }
       {@render mark(predictionCurveData, "main", "strong")}
     {:else if predictionDisplayMode === PredictionDisplayMode.Iob && iobPredictionData.length > 0}
       {@render mark(iobPredictionData, "iob", "strong")}
-    {:else if predictionDisplayMode === PredictionDisplayMode.Zt && zeroTempPredictionData.length > 0}
+    {:else if
+      predictionDisplayMode === PredictionDisplayMode.Zt && zeroTempPredictionData.length > 0
+    }
       {@render mark(zeroTempPredictionData, "zt", "strong")}
     {:else if predictionDisplayMode === PredictionDisplayMode.Uam && uamPredictionData.length > 0}
       {@render mark(uamPredictionData, "uam", "strong")}
     {:else if predictionDisplayMode === PredictionDisplayMode.Cob && cobPredictionData.length > 0}
       {@render mark(cobPredictionData, "cob", "strong")}
     {/if}
+  {/if}
+  {#if showPredictions && predictionEnabled && predictionData?.isEstimate}
+    <text
+      x={chartCtx.width - 4}
+      y={glucoseTrackTop + 12}
+      text-anchor="end"
+      class="text-2xs fill-muted-foreground"
+      data-testid="forecast-estimate"
+    >
+      {labels.forecastEstimate}
+    </text>
   {/if}
   {#if predictionEnabled && predictionError}
     <text x={50} y={glucoseTrackTop + 20} dy="-0.355em" class="text-xs fill-destructive">

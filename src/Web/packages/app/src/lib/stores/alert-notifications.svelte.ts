@@ -1,6 +1,7 @@
 import type { InAppNotificationDto } from "@nocturne/api-client";
 import { createSystemNotification } from "#lib/audio/alarm-sounds.js";
-import { resolveNotificationLabel } from "#lib/utils/notification-labels.js";
+import { chartFormat } from "#lib/utils/formatting.js";
+import { notificationSubtitle, notificationTitle } from "#lib/utils/notification-labels.svelte.js";
 import { WebSocketClient } from "#lib/websocket/websocket-client.svelte.js";
 import { BROWSER_SOCKET_TIMING } from "#lib/websocket/socket-options.js";
 
@@ -11,7 +12,7 @@ const shown = new Map<string, Notification>();
  * Raises a newly created notification the server marks `raisedOnDevice` as a system notification:
  * the "this device" delivery of an alert. Called for a create only, so an alert marked read or
  * updated elsewhere is not raised again. `granted` is the reader's scopes, as
- * `resolveNotificationLabel` takes them.
+ * `notificationSubtitle` takes them.
  */
 export function raiseAlertNotification(
   notification: InAppNotificationDto,
@@ -19,9 +20,10 @@ export function raiseAlertNotification(
 ): void {
   const id = notification.id;
   if (!notification.raisedOnDevice || !id || shown.has(id)) return;
+  const format = chartFormat();
   const raised = createSystemNotification(
-    notification.title ?? "",
-    resolveNotificationLabel(notification.subtitle, granted),
+    notificationTitle(notification, format),
+    notificationSubtitle(notification, format, granted),
     `alert-${id}`,
     false
   );

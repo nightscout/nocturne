@@ -597,32 +597,19 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
         LengthOf((await SpansOfAsync(device)).Should().ContainSingle(s => s.DeletedAt == null).Subject).Should().Be(expected);
     }
 
-    /// <summary>
-    /// A status whose key another live span has holds no second one, and one whose span a person deleted reports
-    /// no override any more.
-    /// </summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_delete_takes_the_override_when_the_other_statuss_own_span_was_moved_or_deleted(bool deletedByPerson)
+    /// <summary>A status whose key another live span has holds no second one.</summary>
+    [Fact]
+    public async Task A_delete_takes_the_override_when_the_other_statuss_own_span_was_moved()
     {
         var client = CreateAuthenticatedClient();
         var device = $"loop://same-time-taken-{Guid.NewGuid().ToString("N")[..12]}";
         var createdAt = Now(77);
         var other = await PostOverrideStatusAsync(client, device, createdAt);
-        if (deletedByPerson)
+        await EditSpanAsync(client, other, new
         {
-            var delete = await client.DeleteAsync($"/api/v4/state-spans/{other}");
-            delete.IsSuccessStatusCode.Should().BeTrue(await delete.Content.ReadAsStringAsync());
-        }
-        else
-        {
-            await EditSpanAsync(client, other, new
-            {
-                startMills = DateTimeOffset.Parse(createdAt).AddMinutes(1).ToUnixTimeMilliseconds(),
-                metadata = RenamedTo("Run"),
-            });
-        }
+            startMills = DateTimeOffset.Parse(createdAt).AddMinutes(1).ToUnixTimeMilliseconds(),
+            metadata = RenamedTo("Run"),
+        });
 
         var id = await PostOverrideStatusAsync(client, device, createdAt);
         (await SpansOfAsync(device)).Should().ContainSingle(s => s.LegacyId == id && s.DeletedAt == null);
@@ -631,7 +618,24 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
 
         var spans = await SpansOfAsync(device);
         spans.Should().ContainSingle(s => s.LegacyId == id).Which.DeletedAt.Should().NotBeNull();
-        (spans.Should().ContainSingle(s => s.LegacyId == other).Which.DeletedAt is null).Should().Be(!deletedByPerson);
+        spans.Should().ContainSingle(s => s.LegacyId == other).Which.DeletedAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Another_status_of_the_same_time_opens_no_span_for_an_override_a_person_deleted()
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://same-time-deleted-{Guid.NewGuid().ToString("N")[..12]}";
+        var createdAt = Now(78);
+        var other = await PostOverrideStatusAsync(client, device, createdAt);
+        var delete = await client.DeleteAsync($"/api/v4/state-spans/{other}");
+        delete.IsSuccessStatusCode.Should().BeTrue(await delete.Content.ReadAsStringAsync());
+
+        await PostOverrideStatusAsync(client, device, createdAt);
+
+        var span = (await SpansOfAsync(device)).Should().ContainSingle().Subject;
+        span.LegacyId.Should().Be(other);
+        span.DeletedAt.Should().NotBeNull();
     }
 
     [Fact]
@@ -1322,6 +1326,31 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
         scope.ServiceProvider.GetRequiredService<ITenantAccessor>().SetTenant(
             new TenantContext(Fixture.TenantId, ApiIntegrationTestFixture.TenantSlug, "Integration", true, false));
         return await action(scope.ServiceProvider);
+    }
+
+    /// <summary>Loop sends <c>pump.suspended</c>. The snapshot reads it, and v1 and v3 return the pump as Loop sent it.</summary>
+    [Fact]
+    public async Task A_loop_status_is_returned_with_its_suspended_value_where_loop_sent_it()
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://suspended-{Guid.NewGuid():N}";
+        var response = await client.PostAsJsonAsync("/api/v1/devicestatus", new[]
+        {
+            new { device, created_at = Now(7), pump = new { manufacturer = "Insulet", suspended = true } },
+        });
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var snapshot = (await ListV4Async(client, "pump", device)).Should().ContainSingle().Subject!;
+        snapshot["suspended"]!.GetValue<bool>().Should().BeTrue();
+
+        var v1 = JsonNode.Parse(await client.GetStringAsync(
+            $"/api/v1/devicestatus.json?find[device]={Uri.EscapeDataString(device)}&count=5"))!.AsArray().Should().ContainSingle().Subject!;
+        var v3 = await GetV3Async(client, v1["_id"]!.GetValue<string>());
+
+        foreach (var pump in new[] { v1["pump"], v3!["pump"] })
+        {
+            pump!["suspended"]!.GetValue<bool>().Should().BeTrue();
+            pump["status"].Should().BeNull();
+        }
     }
 
     private static async Task<JsonNode?> GetV3Async(HttpClient client, string id)

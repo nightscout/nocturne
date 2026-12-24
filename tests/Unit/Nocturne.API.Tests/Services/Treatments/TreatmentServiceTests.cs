@@ -409,6 +409,23 @@ public class TreatmentServiceTests
     }
 
     [Fact]
+    public async Task DeleteTrioOverrideAsync_TellsClientsTheOverrideWasRemoved()
+    {
+        const long start = 1_700_000_000_000;
+        var run = new Treatment { Id = "run", Mills = start, EventType = "Exercise", EnteredBy = "Trio" };
+        _mockStore.Setup(x => x.GetByRangeAsync(start, start, It.IsAny<CancellationToken>())).ReturnsAsync([run]);
+        _mockStore.Setup(x => x.DeleteAsync("run", false, It.IsAny<CancellationToken>())).ReturnsAsync(new TreatmentDeletion(run));
+
+        (await _treatmentService.DeleteTrioOverrideAsync(start)).Should().Be(1);
+
+        _mockEvents.Verify(x => x.OnDeletedAsync(run, It.IsAny<CancellationToken>()), Times.Once);
+        _mockEvents.Verify(x => x.OnServedChangedAsync(
+            It.Is<IReadOnlyList<Treatment>>(created => created.Count == 0),
+            It.Is<IReadOnlyList<Treatment>>(updated => updated.Count == 0),
+            It.Is<IReadOnlyList<Treatment>>(removed => removed.Single() == run), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task DeleteTreatmentsAsync_ReturnsTheDecomposersCount()
     {
         _mockDecomposer.Setup(x => x.BulkDeleteAsync(It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>())).ReturnsAsync(5);
@@ -557,7 +574,7 @@ public class TreatmentServiceTests
         _mockStore.Verify(x => x.ReadServedCopiesAsync(It.IsAny<CopyWrite>(), It.IsAny<CancellationToken>()), Times.Never);
         _mockEvents.Verify(x => x.OnServedChangedAsync(
             It.Is<IReadOnlyList<Treatment>>(told => told.Single() == created),
-            It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0), It.IsAny<CancellationToken>()), Times.Once);
+            It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>The group is one the writer's history clamp hides, or its read failed.</summary>
@@ -575,8 +592,8 @@ public class TreatmentServiceTests
         await OverHiddenCopies(hiddenCopies).CreateTreatmentsAsync([new Treatment()]);
 
         _mockEvents.Verify(x => x.OnServedChangedAsync(
-            It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0),
-            It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0), It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<IReadOnlyList<Treatment>>(),
+            It.IsAny<CancellationToken>()), Times.Never);
         _mockEvents.Verify(x => x.OnCreatedAsync(
             It.Is<IReadOnlyList<Treatment>>(announced => announced.Single() == copy), It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -608,7 +625,7 @@ public class TreatmentServiceTests
         _mockEvents.Verify(x => x.OnServedChangedAsync(
             It.Is<IReadOnlyList<Treatment>>(told =>
                 told.Single().Id == carbs.Id.ToString() && told.Single().Carbs == 24 && told.Single().Insulin == null),
-            It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0), It.IsAny<CancellationToken>()), Times.Once);
+            It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()), Times.Once);
         _mockEvents.Verify(x => x.OnCreatedAsync(
             It.Is<IReadOnlyList<Treatment>>(announced => announced.Single() == meal), It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -635,7 +652,7 @@ public class TreatmentServiceTests
 
         _mockEvents.Verify(x => x.OnServedChangedAsync(
             It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0),
-            It.Is<IReadOnlyList<Treatment>>(told => told.Single() == served), It.IsAny<CancellationToken>()), Times.Once);
+            It.Is<IReadOnlyList<Treatment>>(told => told.Single() == served), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>A write that ends an earlier override reports that one's hidden copy too, which says nothing of the new one.</summary>
@@ -665,7 +682,7 @@ public class TreatmentServiceTests
         _mockEvents.Verify(x => x.OnServedChangedAsync(
             It.Is<IReadOnlyList<Treatment>>(told => told.SequenceEqual(created)),
             It.Is<IReadOnlyList<Treatment>>(told => told.SequenceEqual(updated)),
-            It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>Clients hold the group the bolus took over, which no read showed the writer.</summary>
@@ -706,7 +723,7 @@ public class TreatmentServiceTests
         _mockEvents.Verify(x => x.OnServedChangedAsync(
             It.Is<IReadOnlyList<Treatment>>(told =>
                 told.Count == 2 && told[0].Id == carbs.Id.ToString() && told[0].Insulin == null && told[1] == other),
-            It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0), It.IsAny<CancellationToken>()), Times.Once);
+            It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>A clamped writer's own old dose does not read back either.</summary>
@@ -725,7 +742,7 @@ public class TreatmentServiceTests
             It.IsAny<CancellationToken>()), Times.Once);
         _mockEvents.Verify(x => x.OnServedChangedAsync(
             It.Is<IReadOnlyList<Treatment>>(told => told.Single() == dose),
-            It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0), It.IsAny<CancellationToken>()), Times.Once);
+            It.Is<IReadOnlyList<Treatment>>(told => told.Count == 0), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -761,6 +778,68 @@ public class TreatmentServiceTests
 
         _mockStore.Verify(x => x.ReadServedCopiesAsync(It.IsAny<CopyWrite>(), It.IsAny<CancellationToken>()), Times.Never);
     }
+
+    /// <summary>
+    /// A meal of two records is sent half by half, and to no sink whole. What a pull stores is known as the pull's to
+    /// the sink alone, and what a connector publishes is no edit.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "upload", false)]
+    [InlineData(false, "upload", true)]
+    [InlineData(true, "pull", true)]
+    [InlineData(true, "connector", true)]
+    public async Task CreateTreatmentsAsync_OnlyAMealOfTwoRecordsIsKeptFromTheSink(bool joins, string writer, bool toSink)
+    {
+        var meal = new Treatment { Id = "1", RecordId = Guid.CreateVersion7(), Insulin = 2, Carbs = 24, JoinsRecords = joins };
+        StoresAll(meal);
+        var scopes = new Mock<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>();
+        var service = SendingMealsApart(new HiddenTreatmentCopies(), scopes.Object);
+
+        using (writer == "pull" ? NightscoutPull.Begin() : null)
+        using (writer == "connector" ? Nocturne.Infrastructure.Data.Services.UpstreamFingerprintScope.Open(new Dictionary<(string? Source, string LegacyId), string?>()) : null)
+            await service.CreateTreatmentsAsync([new Treatment()]);
+
+        _mockEvents.Verify(
+            x => x.OnCreatedAsync(It.Is<IReadOnlyList<Treatment>>(sent => sent.Single() == meal), It.IsAny<CancellationToken>()),
+            Times.Exactly(toSink ? 1 : 0));
+        scopes.Verify(x => x.CreateScope(), Times.Exactly(toSink ? 0 : 1));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UpdateTreatmentAsync_ThatTookOutAHalf_IsKeptFromTheSink(bool tookOut)
+    {
+        var left = new Treatment { Id = "1", RecordId = Guid.CreateVersion7(), Insulin = 2 };
+        _mockStore.Setup(x => x.ReadReshapedAsync(It.IsAny<LinkedCopies>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ServedReshape.None);
+        var hiddenCopies = new HiddenTreatmentCopies();
+        _mockStore.Setup(x => x.UpdateAsync("1", It.IsAny<Treatment>(), It.IsAny<TreatmentWriteMode>(), It.IsAny<CancellationToken>()))
+            .Returns(async () =>
+            {
+                if (tookOut)
+                    await hiddenCopies.OnChangedAsync(new RecordsChanged(
+                        [new(typeof(CarbIntake), WriteOrigin.Live, [], [], [new CarbIntake { Id = Guid.CreateVersion7(), Carbs = 24 }])]),
+                        CancellationToken.None);
+                return left;
+            });
+        var scopes = new Mock<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>();
+
+        await SendingMealsApart(hiddenCopies, scopes.Object).UpdateTreatmentAsync("1", new Treatment(), CancellationToken.None);
+
+        _mockEvents.Verify(x => x.OnUpdatedAsync(left, It.IsAny<CancellationToken>()), Times.Exactly(tookOut ? 0 : 1));
+        scopes.Verify(x => x.CreateScope(), Times.Exactly(tookOut ? 1 : 0));
+    }
+
+    private TreatmentService SendingMealsApart(
+        HiddenTreatmentCopies hiddenCopies, Microsoft.Extensions.DependencyInjection.IServiceScopeFactory scopes) =>
+        new(
+            _mockStore.Object, _mockDecomposer.Object, _mockCache.Object, _mockEvents.Object,
+            _mockLogger.Object,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
+            hiddenCopies: hiddenCopies,
+            meals: new V4TreatmentChanges(
+                scopes, Mock.Of<Nocturne.Core.Contracts.Multitenancy.ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance));
 
     private TreatmentService OverHiddenCopies(HiddenTreatmentCopies hiddenCopies) =>
         new(

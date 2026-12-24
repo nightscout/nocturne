@@ -101,38 +101,6 @@ public class EfFirstPartyTokenRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task RevokeOtherSessionsForSubject_keeps_current_session_and_other_subjects()
-    {
-        var current = "current-session";
-        var mine1 = AddToken(_subjectId, current);
-        var mine2 = AddToken(_subjectId, "other-session");
-        var legacy = AddToken(_subjectId, oidcSessionId: null);
-        var theirs = AddToken(_otherSubjectId, "their-session");
-
-        var count = await _repository.RevokeOtherSessionsForSubjectAsync(_subjectId, current, "test");
-
-        count.Should().Be(2);
-        _context.RefreshTokens.AsNoTracking().Single(t => t.Id == mine1.Id).RevokedAt.Should().BeNull();
-        _context.RefreshTokens.AsNoTracking().Single(t => t.Id == mine2.Id).RevokedAt.Should().NotBeNull();
-        _context.RefreshTokens.AsNoTracking().Single(t => t.Id == legacy.Id).RevokedAt.Should().NotBeNull();
-        _context.RefreshTokens.AsNoTracking().Single(t => t.Id == theirs.Id).RevokedAt.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task RevokeOtherSessionsForSubject_with_legacy_current_keeps_that_token()
-    {
-        var legacyCurrent = AddToken(_subjectId, oidcSessionId: null);
-        var other = AddToken(_subjectId, "some-session");
-
-        var count = await _repository.RevokeOtherSessionsForSubjectAsync(
-            _subjectId, legacyCurrent.Id.ToString(), "test");
-
-        count.Should().Be(1);
-        _context.RefreshTokens.AsNoTracking().Single(t => t.Id == legacyCurrent.Id).RevokedAt.Should().BeNull();
-        _context.RefreshTokens.AsNoTracking().Single(t => t.Id == other.Id).RevokedAt.Should().NotBeNull();
-    }
-
-    [Fact]
     public async Task GetActiveSessions_projects_oidc_session_id_and_skips_revoked_and_expired()
     {
         var active = AddToken(_subjectId, "session-a");
@@ -303,18 +271,6 @@ public class EfFirstPartyTokenRepositoryTests : IDisposable
 
         (await IsLiveAsync("first")).Should().BeFalse();
         (await IsLiveAsync("second")).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task Ending_every_other_session_leaves_the_current_one_live()
-    {
-        AddToken(_subjectId, "current");
-        AddToken(_subjectId, "other");
-
-        await _repository.RevokeOtherSessionsForSubjectAsync(_subjectId, "current", "Revoked by user (logout everywhere else)");
-
-        (await IsLiveAsync("current")).Should().BeTrue();
-        (await IsLiveAsync("other")).Should().BeFalse();
     }
 
     [Fact]

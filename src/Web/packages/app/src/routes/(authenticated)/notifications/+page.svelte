@@ -26,14 +26,13 @@
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import Settings2 from "@lucide/svelte/icons/settings-2";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
-  import { EmptyState, ReadFailed } from "#lib/components/shared/index.js";
+  import { EmptyState, NotAvailable, ReadFailed } from "#lib/components/shared/index.js";
   import { cn } from "#lib/utils/index.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import * as trackersRemote from "#lib/api/generated/trackers.generated.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import { CompletionReason, type TrackerInstanceDto } from "#lib/api/index.js";
 
-  import type { PageData } from "./$types";
   import NotificationItem from "#lib/components/layout/NotificationItem.svelte";
   import { activeProfileManager } from "#lib/utils/profile-manager.svelte.js";
   import NotificationDialogs from "#lib/components/layout/NotificationDialogs.svelte";
@@ -41,17 +40,16 @@
     createNotificationActions,
     sortNotifications,
   } from "#lib/components/layout/notification-actions.svelte.js";
-  import { refreshHistoryOnTrackerChange } from "#lib/components/trackers/refresh-history-on-tracker-change.svelte.js";
+  import { completionReasonLabel } from "#lib/components/trackers/completion-reasons.svelte.js";
+  import { refreshOnTrackerChange } from "#lib/components/trackers/refresh-on-tracker-change.svelte.js";
   import * as Collapsible from "#lib/components/ui/collapsible/index.js";
   import { untrack } from "svelte";
-
-  const { data }: { data: PageData } = $props();
 
   // Get the realtime store for reactive tracker data
   const realtimeStore = getRealtimeStore();
 
   const historyQuery = trackersRemote.getInstanceHistory(undefined);
-  refreshHistoryOnTrackerChange(historyQuery);
+  refreshOnTrackerChange("history", historyQuery);
 
   const inAppNotifications = $derived(sortNotifications(realtimeStore.inAppNotifications));
   const actions = createNotificationActions();
@@ -64,22 +62,6 @@
 
   const hazardCount = $derived(trackerNotifications.filter((n) => n.level === "hazard").length);
   const warnCount = $derived(trackerNotifications.filter((n) => n.level === "warn").length);
-
-  // Completion reason labels
-  const completionReasonLabels: Record<CompletionReason, string> = {
-    [CompletionReason.Completed]: "Completed",
-    [CompletionReason.Expired]: "Expired",
-    [CompletionReason.Other]: "Other",
-    [CompletionReason.Failed]: "Failed",
-    [CompletionReason.FellOff]: "Fell off",
-    [CompletionReason.ReplacedEarly]: "Replaced early",
-    [CompletionReason.Empty]: "Empty",
-    [CompletionReason.Refilled]: "Refilled",
-    [CompletionReason.Attended]: "Attended",
-    [CompletionReason.Rescheduled]: "Rescheduled",
-    [CompletionReason.Cancelled]: "Canceled",
-    [CompletionReason.Missed]: "Missed",
-  };
 
   // Format date
   function formatDate(dateStr: string | undefined): string {
@@ -163,6 +145,7 @@
   const totalActiveCount = $derived(inAppNotifications.length + trackerNotifications.length);
   const notificationsFailed = $derived(realtimeStore.readFailed("notifications"));
   const trackersFailed = $derived(realtimeStore.readFailed("trackers"));
+  const trackersRefused = $derived(realtimeStore.readRefused("trackers"));
 </script>
 
 <svelte:head>
@@ -189,16 +172,21 @@
   </div>
 
   <div class="space-y-6">
-    {#if data.canViewRealtimeData && !realtimeStore.isReady}
+    {#if realtimeStore.awaitsFirstRead("notifications", "trackers")}
       <Skeleton class="h-40 w-full rounded-lg" data-testid="notifications-loading" />
     {:else if totalActiveCount === 0 && (notificationsFailed || trackersFailed)}
       <ReadFailed
-        message={notificationsFailed && trackersFailed
-          ? "Could not load the notifications and tracker alerts. Reload the page to try again."
-          : notificationsFailed
-            ? "Could not load the notifications. Reload the page to try again."
-            : "Could not load the tracker alerts. Reload the page to try again."}
+        message={
+          notificationsFailed && trackersFailed
+            ? "Could not load the notifications and tracker alerts. Reload the page to try again."
+            : notificationsFailed
+              ? "Could not load the notifications. Reload the page to try again."
+              : "Could not load the tracker alerts. Reload the page to try again."
+        }
       />
+    {:else if totalActiveCount === 0 && trackersRefused}
+      <EmptyState art="confirmation-mark" title="No active notifications" />
+      <NotAvailable parts={["Tracker alerts"]} />
     {:else if totalActiveCount === 0}
       <EmptyState art="confirmation-mark" title="No active notifications or tracker alerts" />
     {:else}
@@ -224,7 +212,7 @@
                 <NotificationItem
                   {notification}
                   profileManager={activeProfileManager}
-                  onAction={(actionId) => actions.handleAction(notification, actionId)}
+                  onAction={(action) => actions.handleAction(notification, action)}
                 />
               {/each}
             </div>
@@ -261,7 +249,9 @@
           </div>
         </CardHeader>
         <CardContent>
-          {#if trackerNotifications.length === 0 && trackersFailed}
+          {#if trackerNotifications.length === 0 && trackersRefused}
+            <NotAvailable />
+          {:else if trackerNotifications.length === 0 && trackersFailed}
             <ReadFailed
               compact
               message="Could not load the tracker alerts. Reload the page to try again."
@@ -380,9 +370,9 @@
                             </div>
                             <div class="text-sm text-muted-foreground">
                               Duration: {formatAge(instance.ageHours ?? 0)} ·
-                              {completionReasonLabels[
+                              {completionReasonLabel(
                                 instance.completionReason ?? CompletionReason.Completed
-                              ]}
+                              )}
                               {#if instance.completionNotes}
                                 · {instance.completionNotes}
                               {/if}

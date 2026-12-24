@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Mvc;
-using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Models.Requests.V4;
@@ -54,25 +53,7 @@ public class CarbIntakeController(
     protected override V4BulkNaming BulkNaming => new("Carb intake", "intakes");
 
     /// <inheritdoc/>
-    /// <remarks>
-    /// Overridden, as are <see cref="Update"/> and <see cref="Delete"/>, only to name the queries its
-    /// generated remote function refreshes, which the base actions leave undeclared.
-    /// </remarks>
-    [RemoteForm]
-    public override Task<ActionResult<CarbIntake>> Create(
-        [FromBody] CreateCarbIntakeRequest request, CancellationToken ct = default)
-        => base.Create(request, ct);
-
-    /// <inheritdoc/>
-    [RemoteForm]
-    public override Task<ActionResult<CarbIntake>> Update(
-        Guid id, [FromBody] UpdateCarbIntakeRequest request, CancellationToken ct = default)
-        => base.Update(id, request, ct);
-
-    /// <inheritdoc/>
-    [RemoteCommand]
-    public override Task<ActionResult> Delete(Guid id, CancellationToken ct = default)
-        => base.Delete(id, ct);
+    protected override bool MintsGroup => true;
 
     /// <inheritdoc/>
     /// <remarks>
@@ -86,7 +67,8 @@ public class CarbIntakeController(
             return null;
 
         if (await foodLogHolds.HoldAsync(existing, model, WriteOrigin.Live, ct) is not { } held)
-            return Problem(statusCode: StatusCodes.Status404NotFound, title: "Carb entry not found");
+            return Problem(
+                statusCode: StatusCodes.Status409Conflict, title: "Conflict", detail: "The carb entry was changed or deleted meanwhile.");
 
         TenantCacheWriteFootprint.Of(HttpContext)?.AddRange([existing.Timestamp, held.Timestamp]);
         await EnrichCommittedAsync([held], ct);
@@ -105,9 +87,7 @@ public class CarbIntakeController(
         AbsorptionTime = request.AbsorptionTime,
         FatGrams = request.FatGrams,
         ProteinGrams = request.ProteinGrams,
-        // Records split from one source share a correlation_id; it is a free-standing
-        // grouping value (no batch row to persist), so honour a client-supplied id or mint one.
-        CorrelationId = request.CorrelationId ?? Guid.CreateVersion7(),
+        CorrelationId = request.CorrelationId,
     }.WithHeaderFrom(request);
 
     protected override CarbIntake MapUpdateToModel(Guid id, UpdateCarbIntakeRequest request, CarbIntake existing) => new CarbIntake
@@ -141,7 +121,42 @@ public class CarbIntakeController(
         if (SyncIdentifierRefusal(dataSource, syncIdentifier) is { } refusal)
             return refusal;
 
-        var deleted = await Repository.DeleteBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct);
+        var repository = Repository;
+        var deleted = await this.AnnouncingRowsAsync(
+            typeof(CarbIntake),
+            async () => await repository.FindBySyncIdentifierAsync(dataSource, syncIdentifier, ct) is { } stored ? [stored.Id] : [],
+            () => repository.DeleteBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct), ct);
         return deleted > 0 ? NoContent() : NotFound();
+    }
+
+    /// <summary>
+    /// Withdraw your own copy of a carb intake, found by its external sync identifier (dataSource + syncIdentifier pair).
+    /// </summary>
+    /// <remarks>
+    /// Use this when another source also reported the same carb intake, for example the pump. Only the record with this
+    /// `dataSource` and `syncIdentifier` is deleted. A copy from another source stays, is listed, and counts.
+    /// `DELETE by-sync-id` deletes every copy.
+    ///
+    /// A withdrawn record does not come back: a create with the same key returns `409`.
+    /// </remarks>
+    [HttpDelete("by-sync-id/own")]
+    [RequireDeclaredWriteScope]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult> WithdrawBySyncIdentifier(
+        [FromQuery] string dataSource,
+        [FromQuery] string syncIdentifier,
+        CancellationToken ct = default)
+    {
+        if (SyncIdentifierRefusal(dataSource, syncIdentifier) is { } refusal)
+            return refusal;
+
+        var withdrawn = await this.AnnouncingRowsAsync(
+            typeof(CarbIntake),
+            async () => await Repository.FindBySyncIdentifierAsync(dataSource, syncIdentifier, ct) is { } stored ? [stored.Id] : [],
+            () => Repository.WithdrawBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct), ct);
+        return withdrawn > 0 ? NoContent() : NotFound();
     }
 }

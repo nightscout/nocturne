@@ -42,7 +42,7 @@ describe("ReportGlucoseChart", () => {
   it("reads the window it is given and draws the hosts' marks behind and over the trace", async () => {
     getChartData.mockClear();
 
-    render(Harness, { props: { from, to, insulin: true } });
+    await render(Harness, { props: { from, to, insulin: true } });
 
     await vi.waitFor(() =>
       expect(getChartData.mock.calls.at(-1)?.[0].startTime).toBe(from.getTime())
@@ -54,7 +54,7 @@ describe("ReportGlucoseChart", () => {
   });
 
   it("leaves out the insulin tracks when asked for glucose only", async () => {
-    render(Harness, { props: { from, to, insulin: false } });
+    await render(Harness, { props: { from, to, insulin: false } });
 
     await expect.element(page.getByTestId("over")).toBeInTheDocument();
     await expect.element(page.getByText("Basal", { exact: true })).not.toBeInTheDocument();
@@ -71,7 +71,7 @@ describe("ReportGlucoseChart", () => {
     const held = deferredQuery<ReturnType<typeof transformed>>();
     getChartData.mockClear();
     getChartData.mockReturnValueOnce(held.query);
-    const { container } = render(Harness, { props: { from, to, insulin: false } });
+    const { container } = await render(Harness, { props: { from, to, insulin: false } });
     await vi.waitFor(() => expect(getChartData).toHaveBeenCalled());
 
     expect(page.getByTestId("over").elements()).toHaveLength(0);
@@ -85,11 +85,11 @@ describe("ReportGlucoseChart", () => {
 
   it("shows a load error in the plot", async () => {
     getChartData.mockReturnValueOnce(remoteQueryError(new Error("offline")));
-    render(Harness, { props: { from, to, insulin: false } });
+    await render(Harness, { props: { from, to, insulin: false } });
 
     await expect
       .element(page.getByRole("alert"))
-      .toHaveTextContent("The chart data could not be loaded.");
+      .toMatchTextContent("The chart data could not be loaded.");
     await expect.element(page.getByTestId("over")).toBeInTheDocument();
   });
 
@@ -98,7 +98,7 @@ describe("ReportGlucoseChart", () => {
     const held = deferredQuery<ReturnType<typeof transformed>>();
     getChartData.mockClear();
     getChartData.mockReturnValueOnce(held.query);
-    const { rerender } = render(Harness, { props: { from, to, insulin: false } });
+    const { rerender } = await render(Harness, { props: { from, to, insulin: false } });
     await vi.waitFor(() => expect(getChartData).toHaveBeenCalledTimes(1));
     const next = new Date(to.getTime() + 24 * 60 * 60 * 1000);
 
@@ -115,7 +115,7 @@ describe("ReportGlucoseChart", () => {
   it("makes a new chart for a new window without an error once the first has drawn", async () => {
     consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     getChartData.mockClear();
-    const { rerender } = render(Harness, { props: { from, to, insulin: false } });
+    const { rerender } = await render(Harness, { props: { from, to, insulin: false } });
     await expect.element(page.getByTestId("over")).toBeInTheDocument();
     const next = new Date(to.getTime() + 24 * 60 * 60 * 1000);
 
@@ -130,7 +130,7 @@ describe("ReportGlucoseChart", () => {
 
   it("reports the read finished with data, once", async () => {
     const onSettled = vi.fn();
-    render(Harness, { props: { from, to, insulin: false, onSettled } });
+    await render(Harness, { props: { from, to, insulin: false, onSettled } });
 
     await vi.waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
   });
@@ -139,7 +139,7 @@ describe("ReportGlucoseChart", () => {
     consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     getChartData.mockReturnValueOnce(remoteQueryError(new Error("offline")));
     const onSettled = vi.fn();
-    render(Harness, { props: { from, to, insulin: false, onSettled } });
+    await render(Harness, { props: { from, to, insulin: false, onSettled } });
 
     await vi.waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
   });

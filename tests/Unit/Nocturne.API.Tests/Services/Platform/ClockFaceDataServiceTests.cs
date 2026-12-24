@@ -29,6 +29,13 @@ public class ClockFaceDataServiceTests
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 11, 28, 6, 0, 0, TimeSpan.Zero));
     private readonly Mock<IPredictionService> _predictions = new(MockBehavior.Strict);
 
+    public ClockFaceDataServiceTests()
+    {
+        _predictions.Setup(p => p.MarkEstimateAsync(It.IsAny<GlucosePredictionResponse>(), It.IsAny<CancellationToken>()))
+            .Callback((GlucosePredictionResponse forecast, CancellationToken _) => forecast.IsEstimate = true)
+            .Returns(Task.CompletedTask);
+    }
+
     private ClockFaceDataService Service() => new(
         _iobCob.Object, CurrentBasalReaders.Over(InsulinDeliveryReaders.Over()), _charts.Object,
         _glucose.Object, _statistics.Object, _trackers.Object,
@@ -226,7 +233,7 @@ public class ClockFaceDataServiceTests
             Face(new ClockElement { Type = "forecast", MinutesAhead = minutesAhead }),
             AllScopes, CancellationToken.None);
 
-        data.Forecasts.Should().ContainSingle().Which.Mgdl.Should().Be(100 + index);
+        data.Forecasts.Should().ContainSingle().Which.Should().BeEquivalentTo(new { Mgdl = 100.0 + index, IsEstimate = true });
     }
 
     [Theory]
@@ -258,7 +265,7 @@ public class ClockFaceDataServiceTests
             .ReturnsAsync(new DashboardChartData
             {
                 GlucoseGapLimitMinutes = 15,
-                GlucoseData = [new GlucosePointDto { Time = 1, Sgv = 120, DataSource = "xdrip", Direction = "Flat", StartsRun = true }],
+                GlucoseData = [new GlucosePointDto { Time = 1, Sgv = 120, DataSource = "xdrip", Direction = "Flat", StartsRun = true, OutsideSensorRange = SensorRangeSide.Above }],
                 BolusMarkers = [new BolusMarkerDto { Time = 1, Insulin = 2, TreatmentId = "t1", DataSource = "loop" }],
                 CarbMarkers = [new CarbMarkerDto { Time = 1, Carbs = 40, Label = "Pizza at Joe's", TreatmentId = "t2" }],
                 DeviceEventMarkers = [new DeviceEventMarkerDto
@@ -289,6 +296,7 @@ public class ClockFaceDataServiceTests
 
         chart.GlucoseData.Should().ContainSingle().Which.DataSource.Should().BeNull();
         chart.GlucoseData[0].StartsRun.Should().BeTrue();
+        chart.GlucoseData[0].OutsideSensorRange.Should().BeNull();
         chart.GlucoseMax.Should().Be(120);
         chart.GlucoseGapLimitMinutes.Should().Be(15);
         chart.BolusMarkers.Should().ContainSingle().Which.TreatmentId.Should().BeNull();
@@ -305,7 +313,7 @@ public class ClockFaceDataServiceTests
     }
 
     [Fact]
-    public async Task AChartForecast_CarriesOnlyTheCurvesAndTheTimeTheyStartAt()
+    public async Task AChartForecast_CarriesOnlyTheCurvesTheTimeTheyStartAtAndTheEstimateMark()
     {
         _charts.Setup(c => c.GetDashboardChartDataAsync(
                 It.IsAny<long>(), It.IsAny<long>(), 5, false, It.IsAny<CancellationToken>()))
@@ -341,6 +349,7 @@ public class ClockFaceDataServiceTests
         {
             Timestamp = startedAt,
             IntervalMinutes = 10,
+            IsEstimate = true,
             Predictions = new PredictionCurves
             {
                 Default = [100, 101],

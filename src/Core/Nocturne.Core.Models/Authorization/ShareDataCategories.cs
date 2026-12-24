@@ -76,8 +76,8 @@ public static class ShareDataCategories
         };
 
     /// <summary>
-    /// Recency column per governed table, driving the share 24-hour clamp: a share without
-    /// full history sees only rows whose recency column is within the last 24 hours. An
+    /// Recency column per governed table, driving the 24-hour clamp: a share without
+    /// full history, or a clamped member, sees only rows whose recency column is within the last 24 hours. An
     /// explicit <c>null</c> marks a table as deliberately unclamped (catalog data with no
     /// per-row time, e.g. the food database). Every governed table must appear here — the
     /// type initializer throws on a missing entry, so a new governed table cannot silently
@@ -128,7 +128,7 @@ public static class ShareDataCategories
     /// rows a history-clamped member still reads only the last 24 hours of. <c>notes</c> holds the
     /// Note and Announcement treatments the legacy treatment reads serve;
     /// <c>compression_low_suggestions</c> holds glucose-derived regions (nadir, drop rate) of past
-    /// nights. A <c>discrepancy_details</c> row is recorded with its analysis, so the two clamp together.
+    /// nights.
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string> HiddenRecencyColumns =
         new Dictionary<string, string>(StringComparer.Ordinal)
@@ -139,8 +139,6 @@ public static class ShareDataCategories
             ["lab_hba1c_results"] = "measured_at",
             ["system_events"] = "mills",
             ["device_clock_observations"] = "observed_at",
-            ["discrepancy_analyses"] = "analysis_timestamp",
-            ["discrepancy_details"] = "recorded_at",
         };
 
     /// <summary>
@@ -242,7 +240,8 @@ public static class ShareDataCategories
     /// The rows a share may read of a table no scope governs, so that every other row of it stays hidden.
     /// The marked periods of <c>state_spans</c> say which readings no statistic counts, so a share with
     /// glucose access reads them to show the owner's numbers. The policy hides rows, not columns:
-    /// <c>StateSpanRepository</c> serves a share their bounds and kind only.
+    /// <c>StateSpanRepository</c> serves a share their bounds, clipped to its window, and kind only, and any
+    /// other read of the table must serve a share no more.
     /// </summary>
     public static readonly IReadOnlyDictionary<string, SharedRows> PartlySharedTables =
         new Dictionary<string, SharedRows>(StringComparer.Ordinal)

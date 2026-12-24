@@ -37,10 +37,12 @@ public class LoopAnalysisServiceReadTests
     private readonly Mock<IApsSnapshotRepository> _snapshots = new();
     private readonly Mock<IPatientDeviceRepository> _devices = new();
     private readonly Mock<IBasalSeriesBuilder> _series = new();
+    private readonly List<SensorGlucose> _glucose = [];
     private readonly List<TempBasal> _seriesTemps = [];
     private readonly List<ScaleFactorInterval> _seriesOverrides = [];
     private readonly List<StateSpan> _overrideSpans = [];
     private readonly List<StateSpan> _pumpModeSpans = [];
+    private readonly List<StateSpan> _loopSuspensions = [];
     private readonly List<long> _timelineStarts = [];
     private readonly Mock<ISleepSessionRepository> _sleep = new();
     private readonly Mock<IDeviceEventRepository> _deviceEvents = new();
@@ -84,17 +86,19 @@ public class LoopAnalysisServiceReadTests
         _spans
             .Setup(r => r.GetByCategories(
                 It.IsAny<IEnumerable<StateSpanCategory>>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => new Dictionary<StateSpanCategory, List<StateSpan>>
-            {
-                [StateSpanCategory.Override] = [.. _overrideSpans],
-                [StateSpanCategory.PumpMode] = [.. _pumpModeSpans],
-            });
+            .ReturnsAsync((IEnumerable<StateSpanCategory> asked, DateTime _, DateTime _, CancellationToken _) =>
+                new Dictionary<StateSpanCategory, List<StateSpan>>
+                {
+                    [StateSpanCategory.Override] = [.. _overrideSpans],
+                    [StateSpanCategory.PumpMode] = [.. _pumpModeSpans],
+                    [StateSpanCategory.LoopSuspension] = [.. _loopSuspensions],
+                }.Where(spans => asked.Contains(spans.Key)).ToDictionary());
         var glucose = new Mock<ISensorGlucoseRepository>();
         glucose
             .Setup(r => r.GetForAnalyticsAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
                 It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()))
-            .ReturnsAsync([]);
+            .ReturnsAsync(() => [.. _glucose]);
         var timeline = new Mock<ITherapyTimelineResolver>();
         timeline
             .Setup(t => t.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
@@ -125,6 +129,7 @@ public class LoopAnalysisServiceReadTests
             cobCalculator: Mock.Of<ICobCalculator>(),
             therapySettingsRepository: therapySettings ?? Mock.Of<ITherapySettingsRepository>(),
             patientRecordRepository: patientRecords ?? Mock.Of<IPatientRecordRepository>(),
+            profileVersions: new ProfileVersionCache(TestTenantCache.Create()),
             aidSystemMetrics: MetricsReader(),
             deviceDates: DeviceDateClockDoubles.Utc(),
             deviceEventRepository: _deviceEvents.Object,
@@ -166,7 +171,10 @@ public class LoopAnalysisServiceReadTests
     {
         var entry = new CarbIntake
         {
-            Timestamp = From, Carbs = 30, FatGrams = fat, ProteinGrams = protein,
+            Timestamp = From,
+            Carbs = 30,
+            FatGrams = fat,
+            ProteinGrams = protein,
             AdditionalProperties = new() { [UploadedAppFields.EnteredByKey] = uploader },
         };
         var logged = LoopAnalysisService.LoggedMealEntry(entry);
@@ -246,8 +254,13 @@ public class LoopAnalysisServiceReadTests
 
         report.Primary!.InsulinAction.SettingsDias.Should().ContainSingle().Which.Should().BeEquivalentTo(new SettingsEvidenceDiaSpan
         {
-            From = From, To = To, Hours = 5.0,
-            FromDate = "2026-06-09", FromTime = "00:00", ToDate = "2026-06-10", ToTime = "00:00",
+            From = From,
+            To = To,
+            Hours = 5.0,
+            FromDate = "2026-06-09",
+            FromTime = "00:00",
+            ToDate = "2026-06-10",
+            ToTime = "00:00",
         });
         report.Primary.InsulinAction.OwnDias.Should().BeEmpty("no record in the range carries a DIA of its own");
     }
@@ -263,9 +276,35 @@ public class LoopAnalysisServiceReadTests
 
         evidence.Primary!.MealAnnouncement.Should().BeEquivalentTo(new MealAnnouncementProfile
         {
-            Days = 1, LoggedMealsPerDay = 0, UnannouncedRisesPerDay = 0, Style = MealAnnouncementStyle.Unannounced,
+            Days = 1,
+            LoggedMealsPerDay = 0,
+            UnannouncedRisesPerDay = 0,
+            Style = MealAnnouncementStyle.Unannounced,
         });
         events.Primary.MealAnnouncement.Should().BeEquivalentTo(evidence.Primary.MealAnnouncement);
+    }
+
+    /// <summary>6 U over four hours from two hours before the window: 3 U of it fall in its first two hours.</summary>
+    [Fact]
+    public void BolusInsulin_CountsInTheWindowItIsGivenIn()
+    {
+        var from = new DateTimeOffset(From).ToUnixTimeMilliseconds();
+        const long hour = 3_600_000;
+        List<Bolus> boluses =
+        [
+            new() { Timestamp = From.AddHours(-2), Insulin = 6, BolusType = Nocturne.Core.Models.V4.BolusType.Square, Duration = 240 },
+            new() { Timestamp = From.AddHours(1), Insulin = 1 },
+            new() { Timestamp = From.AddHours(-1), Insulin = 9 },
+        ];
+
+        double Units(long to, long now) =>
+            LoopAnalysisService.NetInsulinOf([], [], boluses, from, to, now).Over(from, to).ManualBolus;
+
+        Units(from + 6 * hour, from + 6 * hour).Should().BeApproximately(4, 1e-9);
+        Units(from + hour, from + 6 * hour).Should().BeApproximately(1.5, 1e-9);
+        Units(from + 6 * hour, from + hour / 2).Should().BeApproximately(0.75, 1e-9);
+        LoopAnalysisService.NetInsulinOf([], [], boluses, from - 3 * hour, from + 6 * hour, from + 6 * hour)
+            .Doses.Select(d => d.Units).Should().Equal(6, 9, 1);
     }
 
     [Fact]
@@ -276,7 +315,7 @@ public class LoopAnalysisServiceReadTests
         await Service().GetDailyProfileAsync(new LoopAnalysisFilter { From = From, To = To, Now = To }, Utc);
 
         _timelineStarts.Should().NotBeEmpty().And.OnlyContain(start =>
-            start == new DateTimeOffset(From).ToUnixTimeMilliseconds() - DailyProfileCalculator.ActingMs);
+            start == new DateTimeOffset(From.AddHours(-24)).ToUnixTimeMilliseconds());
     }
 
     [Fact]
@@ -286,13 +325,14 @@ public class LoopAnalysisServiceReadTests
 
         await Service().GetDailyProfileAsync(new LoopAnalysisFilter { From = from, To = To, Now = To }, Utc);
 
-        var insulinFrom = From.AddHours(-8);
-        var tempBasalFrom = From.AddHours(-32);
+        var insulinFrom = From.AddHours(-24);
+        var tempBasalFrom = From.AddHours(-48);
         _boluses.Verify(r => r.GetAsync(
             insulinFrom, It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
             It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
+        _boluses.Verify(r => r.GetExtendedRunningAtAsync(insulinFrom, It.IsAny<CancellationToken>()), Times.Once);
         _carbs.Verify(r => r.GetAsync(
-            insulinFrom, It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
+            From.AddHours(-8), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
             It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
         _tempBasals.Verify(r => r.GetAsync(
             tempBasalFrom, It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
@@ -362,6 +402,24 @@ public class LoopAnalysisServiceReadTests
     }
 
     [Theory]
+    [InlineData(TempBasalOrigin.ExtendedBolus, true)]
+    [InlineData(TempBasalOrigin.Manual, false)]
+    public async Task Predictions_ReadAnExtendedBolusGivenAsATempBasal_AsAManualBolus(TempBasalOrigin origin, bool interrupted)
+    {
+        var start = From.AddHours(10);
+        _tempBasals
+            .Setup(r => r.GetDeliveriesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<IReadOnlyCollection<string>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new TempBasal { StartTimestamp = start.AddMinutes(2), EndTimestamp = start.AddHours(2), Rate = 2.5, Origin = origin }]);
+        _snapshots
+            .Setup(r => r.GetPredictionsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ApsPredictionPoint(start, "loop://iPhone", true, AidAlgorithm.Loop, "[120,120,120,120,120,120,120]", null, null, null, null)]);
+
+        var report = await Service().GetPredictionAccuracyAsync(new LoopAnalysisFilter { From = From, To = To, Now = To.AddDays(1) }, Utc);
+
+        report.Primary.Curves.Single().Horizons.Any(h => h.Interrupted > 0).Should().Be(interrupted);
+    }
+
+    [Theory]
     [InlineData("Manual", 0)]
     [InlineData("manual", 0)]
     [InlineData("Off", 0)]
@@ -386,6 +444,98 @@ public class LoopAnalysisServiceReadTests
 
         report.Primary.Predictions.Should().Be(counted,
             "a pump mode of Manual or Off is open loop, and any other is not, whatever case it is stored in");
+    }
+
+    /// <summary>
+    /// The prediction is 10 hours into the window, on a pump registered with AAPS's loop, with no snapshot near it that
+    /// says how the loop ran.
+    /// </summary>
+    [Theory]
+    [InlineData("Suspended", 9, 11, true, 0)]
+    [InlineData("suspended", 9, 11, true, 0)]
+    [InlineData("Suspended", 9, null, true, 0)]
+    [InlineData("Suspended", 7, 9, true, 1)]
+    [InlineData("Running", 9, 11, true, 1)]
+    [InlineData("Suspended", 9, 11, false, 1)]
+    public async Task Predictions_AreOpenLoop_WhileTheLoopWasSuspended_ForACallerWhoMaySeeIt(
+        string state, int fromHour, int? toHour, bool readable, int counted)
+    {
+        var start = From.AddHours(10);
+        _loopSuspensions.Add(new StateSpan
+        {
+            Category = StateSpanCategory.LoopSuspension,
+            State = state,
+            StartTimestamp = From.AddHours(fromHour),
+            EndTimestamp = toHour is { } end ? From.AddHours(end) : null,
+        });
+        _devices
+            .Setup(r => r.GetByDateRangeAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new PatientDevice
+            {
+                Id = Guid.NewGuid(),
+                DeviceCategory = DeviceCategory.InsulinPump,
+                AidAlgorithm = AidAlgorithm.AndroidAps,
+                StartDate = DateOnly.FromDateTime(From),
+                EndDate = DateOnly.FromDateTime(From),
+            }]);
+        _snapshots
+            .Setup(r => r.GetPredictionsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ApsPredictionPoint(start, "openaps://phone", true, AidAlgorithm.AndroidAps, "[120,120,120,120,120,120,120]", null, null, null, null)]);
+
+        var report = await Service().GetPredictionAccuracyAsync(
+            new LoopAnalysisFilter { From = From, To = To, Now = To.AddDays(1), ReadLoopSuspensions = readable }, Utc);
+
+        report.Primary.Predictions.Should().Be(counted);
+    }
+
+    [Theory]
+    [InlineData(null, true, 3)]
+    [InlineData(null, null, 8)]
+    [InlineData(null, false, 8)]
+    [InlineData(8, true, 8)]
+    public void ASuspensionWithNoEnd_StopsWhereALaterSnapshotReportsTheLoopClosed(int? endHour, bool? closedLoop, int openUntilHour)
+    {
+        StateSpan Suspended(int from, int? to) => new()
+        {
+            Category = StateSpanCategory.LoopSuspension,
+            State = "Suspended",
+            StartTimestamp = From.AddHours(from),
+            EndTimestamp = to is { } end ? From.AddHours(end) : null,
+        };
+        ApsLoopCycle Cycle(int hour, bool? closed) => new() { Timestamp = From.AddHours(hour), ClosedLoop = closed };
+
+        var open = LoopAnalysisService.OpenLoop(
+            new() { [StateSpanCategory.LoopSuspension] = [Suspended(1, endHour)] },
+            [], new DeviceDateClock(new TimezoneTimeline([]), null, null),
+            LoopAnalysisService.LoopStates([Cycle(0, true), Cycle(3, closedLoop)]), From.AddHours(8).ToMills());
+
+        open.Intervals.Should().Equal(new MillsInterval(From.AddHours(1).ToMills(), From.AddHours(openUntilHour).ToMills()));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EveryPage_ReadsTheLoopSuspensions_OnlyForACallerWhoMaySeeThem(bool readable)
+    {
+        _snapshots
+            .Setup(r => r.GetSuggestedLoopCyclesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var filter = new LoopAnalysisFilter { From = From, To = To, Now = To.AddDays(1), ReadLoopSuspensions = readable };
+
+        foreach (var read in new Func<Task>[]
+                 {
+                     () => Service().GetDailyProfileAsync(filter, Utc),
+                     () => Service().GetLoopHealthAsync(filter, Utc),
+                     () => Service().GetPredictionAccuracyAsync(filter, Utc),
+                 })
+        {
+            _spans.Invocations.Clear();
+            await read();
+            _spans.Invocations
+                .Where(call => call.Method.Name == nameof(IStateSpanRepository.GetByCategories))
+                .SelectMany(call => (IEnumerable<StateSpanCategory>)call.Arguments[0]!)
+                .Contains(StateSpanCategory.LoopSuspension).Should().Be(readable);
+        }
     }
 
     [Theory]
@@ -416,6 +566,28 @@ public class LoopAnalysisServiceReadTests
         sources.TemporaryTargets.Should().HaveCount(masked);
     }
 
+    [Fact]
+    public void MaskSources_EndATemporaryTargetAtItsCancel()
+    {
+        StateSpan Target(string state, DateTime start, DateTime? end) => new()
+        {
+            Category = StateSpanCategory.TemporaryTarget,
+            State = state,
+            StartTimestamp = start,
+            EndTimestamp = end,
+        };
+        var spans = new Dictionary<StateSpanCategory, List<StateSpan>>
+        {
+            [StateSpanCategory.TemporaryTarget] =
+                [Target("Active", From.AddHours(1), From.AddHours(3)), Target("Cancelled", From.AddHours(2), null)],
+        };
+
+        var sources = LoopAnalysisService.MaskSources(
+            spans, ExerciseMarks.None, [], new DeviceDateClock(new TimezoneTimeline([]), null, null), [], [], To.ToMills());
+
+        sources.TemporaryTargets.Should().Equal(new MillsInterval(From.AddHours(1).ToMills(), From.AddHours(2).ToMills()));
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, true)]
@@ -425,9 +597,9 @@ public class LoopAnalysisServiceReadTests
         var at = From.AddHours(3);
 
         LoopAnalysisService.LoopStates([new ApsLoopCycle { Timestamp = at, ClosedLoop = closedLoop }])
-            .Should().Equal(new ApsLoopState(at.ToMills(), closed));
+            .Should().Equal(new ApsLoopState(at.ToMills(), closed, ReportsClosed: closedLoop == true));
         LoopAnalysisService.LoopStates([SeriesPoints.Aps(at, null, closedLoop: closedLoop)])
-            .Should().Equal(new ApsLoopState(at.ToMills(), closed));
+            .Should().Equal(new ApsLoopState(at.ToMills(), closed, ReportsClosed: closedLoop == true));
     }
 
     [Theory]
@@ -449,6 +621,35 @@ public class LoopAnalysisServiceReadTests
             new EventResponseDefinition { Cohorts = [new EventCohortDefinition { Cohort = 1, Anchor = anchor }] }, Utc);
 
         report.Primary.Cohorts.Single().Anchors.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task RecurringEvents_CountASiteFromTheFirstRecordOfTheLastSiteChange()
+    {
+        // A slow climb, so the high follows no unannounced rise: above 180 mg/dL from 08:05 to 16:00.
+        for (var minute = 0; minute < 24 * 60; minute += 5)
+            _glucose.Add(new SensorGlucose
+            {
+                Timestamp = From.AddMinutes(minute),
+                Mgdl = minute >= 16 * 60 ? 120 : Math.Min(200, 100 + minute / 6.0),
+            });
+        var dayBeforeTheHigh = From.AddHours(8).AddMinutes(5).AddDays(-1);
+        _deviceEvents
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<Guid?>(),
+                It.IsAny<IReadOnlyCollection<DeviceEventType>?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new Core.Models.V4.DeviceEvent { Timestamp = dayBeforeTheHigh.AddMinutes(-30), EventType = DeviceEventType.PodChange },
+                new Core.Models.V4.DeviceEvent { Timestamp = dayBeforeTheHigh.AddMinutes(30), EventType = DeviceEventType.PodActivated },
+                new Core.Models.V4.DeviceEvent { Timestamp = From.AddHours(1), EventType = DeviceEventType.ReservoirChange },
+            ]);
+
+        var report = await Service().GetRecurringEventsAsync(
+            new LoopAnalysisFilter { From = From, To = To, Now = To.AddDays(1) }, Utc, siteChanges: true);
+
+        report.Primary!.Events.Single(e => e.Kind == RecurringEventKind.LongHigh)
+            .Occurrences.Single().SiteDay.Should().Be(2);
     }
 
     [Theory]
@@ -537,8 +738,7 @@ public class LoopAnalysisServiceReadTests
             .TargetRangesAsync([span], [], To.ToMills(), CancellationToken.None);
 
         var active = ActiveProfileResolverMock.WithDefault();
-        active.Setup(r => r.GetActiveSchedulesAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync(span.Schedules);
-        active.Setup(r => r.GetCircadianAdjustmentAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync(span.Adjustment);
+        active.SetupActive(adjustment: span.Adjustment, schedules: span.Schedules);
         using var cache = new MemoryCache(new MemoryCacheOptions());
         var resolver = new TargetRangeResolver(
             schedules.Object, therapy.Object, patient.Object, active.Object,

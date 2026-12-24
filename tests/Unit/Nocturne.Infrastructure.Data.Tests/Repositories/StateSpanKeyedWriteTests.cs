@@ -86,6 +86,66 @@ public sealed class StateSpanKeyedWriteTests : IDisposable
     }
 
     [Fact]
+    public async Task A_keyed_write_with_no_end_over_a_span_a_person_made_a_data_exclusion_is_refused()
+    {
+        await SeedAsync(Tandem);
+        await StoredAsync(row => row.Category = nameof(StateSpanCategory.DataExclusion));
+
+        var write = () => _repository.UpsertStateSpanAsync(
+            Span(Tandem, "Exercise (Timed)", Start.AddMinutes(5), end: null), WriteOrigin.Live);
+
+        await write.Should().ThrowAsync<DataExclusionWithoutEndException>();
+        await TheExclusionIsUntouchedAsync();
+    }
+
+    [Fact]
+    public async Task A_connector_bulk_write_with_no_end_over_a_span_a_person_made_a_data_exclusion_leaves_it_and_writes_the_rest()
+    {
+        await SeedAsync(Tandem);
+        await StoredAsync(row => row.Category = nameof(StateSpanCategory.DataExclusion));
+        _changes.Announced.Clear();
+        var other = Span(Tandem, "Exercise", Start.AddHours(5), end: null);
+        other.OriginalId = "tandem_usermode_1800";
+
+        BulkWrite<StateSpan> written;
+        using (UpstreamFingerprintScope.Open(new Dictionary<(string? Source, string LegacyId), string?>()))
+            written = await _repository.CreateActivitiesAsStateSpansAsync(
+                [Span(Tandem, "Exercise (Timed)", Start.AddMinutes(5), end: null), other], WriteOrigin.Live);
+
+        await TheExclusionIsUntouchedAsync();
+        written.Unchanged.Should().ContainSingle().Which.EndTimestamp.Should().Be(End);
+        written.SkippedDeleted.Should().Be(0);
+        _changes.Announced.SelectMany(change => change.Updated.Cast<object>()).Should().BeEmpty();
+        await using var db = _db.CreateContext();
+        (await db.StateSpans.SingleAsync(row => row.LegacyId == other.OriginalId)).EndTimestamp.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_keyed_write_with_an_end_over_a_span_a_person_made_a_data_exclusion_moves_it()
+    {
+        await SeedAsync(Tandem);
+        await StoredAsync(row => row.Category = nameof(StateSpanCategory.DataExclusion));
+
+        await _repository.UpsertStateSpanAsync(Span(Tandem, "Exercise", Start, End.AddMinutes(30)), WriteOrigin.Live);
+
+        var row = await RowAsync();
+        (row.Category, row.EndTimestamp).Should().Be((nameof(StateSpanCategory.DataExclusion), (DateTime?)End.AddMinutes(30)));
+    }
+
+    [Fact]
+    public async Task A_new_data_exclusion_with_no_end_is_refused_and_not_stored()
+    {
+        var sent = Span(Tandem, nameof(DataExclusionState.SensorError), Start, end: null);
+        sent.Category = StateSpanCategory.DataExclusion;
+
+        var write = () => _repository.UpsertStateSpanAsync(sent, WriteOrigin.Backfill);
+
+        await write.Should().ThrowAsync<DataExclusionWithoutEndException>();
+        await using var db = _db.CreateContext();
+        (await db.StateSpans.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_keyed_write_over_a_span_of_another_source_is_refused_and_counted()
     {
         await SeedAsync(Glooko);
@@ -154,7 +214,7 @@ public sealed class StateSpanKeyedWriteTests : IDisposable
         }
 
         BulkWrite<StateSpan> written;
-        using (UpstreamFingerprintScope.OpenUnfingerprinted())
+        using (UpstreamFingerprintScope.Open(new Dictionary<(string? Source, string LegacyId), string?>()))
             written = await _repository.CreateActivitiesAsStateSpansAsync(
                 [Span(Tandem, "Exercise", Start, End)], WriteOrigin.Live);
 
@@ -168,7 +228,7 @@ public sealed class StateSpanKeyedWriteTests : IDisposable
         await SeedAsync(Glooko);
 
         IReadOnlyList<StateSpanUpsert> written;
-        using (UpstreamFingerprintScope.OpenUnfingerprinted())
+        using (UpstreamFingerprintScope.Open(new Dictionary<(string? Source, string LegacyId), string?>()))
             written = await _repository.BulkUpsertAsync(
                 [Span(Tandem, "Exercise (Timed)", Start.AddMinutes(5), End)], WriteOrigin.Live);
 
@@ -184,7 +244,7 @@ public sealed class StateSpanKeyedWriteTests : IDisposable
         await SeedAsync(Glooko);
 
         BulkWrite<StateSpan> written;
-        using (UpstreamFingerprintScope.OpenUnfingerprinted())
+        using (UpstreamFingerprintScope.Open(new Dictionary<(string? Source, string LegacyId), string?>()))
             written = await _repository.CreateActivitiesAsStateSpansAsync(
                 [Span(Tandem, "Exercise (Timed)", Start.AddMinutes(5), End)], WriteOrigin.Live);
 
@@ -219,7 +279,7 @@ public sealed class StateSpanKeyedWriteTests : IDisposable
         {
             await _repository.UpsertStateSpanAsync(
                 Span(DataSources.NightscoutConnector, "Exercise (Timed)", Start.AddMinutes(5), End), WriteOrigin.Live);
-            using (UpstreamFingerprintScope.OpenUnfingerprinted())
+            using (UpstreamFingerprintScope.Open(new Dictionary<(string? Source, string LegacyId), string?>()))
                 await _repository.BulkUpsertAsync(
                     [Span(DataSources.NightscoutConnector, "Exercise (Stopped)", Start.AddMinutes(10), End)], WriteOrigin.Live);
         }
@@ -227,6 +287,62 @@ public sealed class StateSpanKeyedWriteTests : IDisposable
         var row = await RowAsync();
         (row.Source, row.State, row.StartTimestamp).Should().Be((Glooko, "Exercise (Stopped)", Start.AddMinutes(10)));
         _held.Count.Should().Be(0);
+    }
+
+    /// <summary>
+    /// An activity the history clamp refuses is left out, named and logged under its source, or under the API when it
+    /// has none, and the rest of its batch is stored.
+    /// </summary>
+    [Theory]
+    [InlineData(Tandem, Tandem)]
+    [InlineData(null, "api")]
+    public async Task An_activity_the_history_clamp_refuses_is_left_out_and_the_rest_are_stored(string? source, string loggedAs)
+    {
+        using var db = TestDbContextFactory.CreateSqliteWithTenant(TenantId, "test", new RefusingKey());
+        var repository = new StateSpanRepository(
+            new SuppliedContextFactory(db.CreateContext), Mock.Of<IDuplicateLinker>(), new TestAuditActor { IsSystem = true }, _warnings);
+        var stored = Span(Tandem, "Exercise", Start, End);
+        stored.OriginalId = "stored";
+        var refused = Span(source, "Exercise", Start, End);
+
+        var written = await repository.CreateActivitiesAsStateSpansAsync([stored, refused], WriteOrigin.Live);
+
+        written.Select(s => s.OriginalId).Should().Equal("stored");
+        var rejection = written.Rejected.Should().ContainSingle().Subject;
+        (rejection.Index, rejection.Reason).Should().Be((1, new HistoryClampRefusalException().Message));
+        rejection.Record.Should().BeSameAs(refused);
+        _warnings.Messages.Should().ContainSingle().Which.Should()
+            .Contain(nameof(StateSpan)).And.Contain($"from {loggedAs}:").And.Contain(rejection.Reason);
+    }
+
+    /// <summary>Refuses a save of the span stored under <see cref="Key"/>, as the clamp refuses one it hides.</summary>
+    private sealed class RefusingKey : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
+    {
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
+            Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+            eventData.Context!.ChangeTracker.Entries<StateSpanEntity>().Any(e => e.Entity.LegacyId == Key)
+                ? throw new HistoryClampRefusalException()
+                : base.SavingChangesAsync(eventData, result, cancellationToken);
+    }
+
+    /// <summary>The history clamp shows a live span still open, or ended at or after the start of its window.</summary>
+    [Theory]
+    [InlineData(null, false, true)]
+    [InlineData(0, false, true)]
+    [InlineData(1, false, true)]
+    [InlineData(-1, false, false)]
+    [InlineData(null, true, false)]
+    public void A_span_is_in_the_window_when_live_and_open_or_ended_no_earlier_than_its_start(
+        int? endedMinutesAfterStart, bool deleted, bool expected)
+    {
+        var row = new StateSpanEntity
+        {
+            EndTimestamp = endedMinutesAfterStart is { } minutes ? Start.AddMinutes(minutes) : null,
+            DeletedAt = deleted ? Start : null,
+        };
+
+        StateSpanRepository.AnyInWindow([row], Start + Nocturne.Core.Models.Authorization.HistoryClamp.Window).Should().Be(expected);
     }
 
     public static TheoryData<string?> Claimable => [null, DataSources.MongoDbImport, DataSources.NightscoutApiImport];
@@ -245,8 +361,74 @@ public sealed class StateSpanKeyedWriteTests : IDisposable
         _held.Count.Should().Be(0);
     }
 
+    private static readonly IReadOnlySet<StateSpanCategory> Activities =
+        new HashSet<StateSpanCategory> { StateSpanCategory.Exercise, StateSpanCategory.Illness };
+
+    /// <summary>A null source is one the write would claim, and so write whole, category included.</summary>
+    [Theory]
+    [InlineData(Tandem, false)]
+    [InlineData(null, false)]
+    [InlineData(Glooko, false)]
+    [InlineData(Tandem, true)]
+    public async Task A_keyed_write_over_a_span_of_a_category_its_writer_may_not_write_is_refused(string? stored, bool deleted)
+    {
+        await SeedAsync(stored);
+        await StoredAsync(row => row.Category = nameof(StateSpanCategory.DataExclusion));
+        if (deleted)
+            await _repository.DeleteStateSpanAsync(Key, WriteOrigin.Live);
+        _changes.Announced.Clear();
+
+        var write = () => _repository.UpsertStateSpanAsync(
+            Span(Tandem, "Exercise (Timed)", Start.AddMinutes(5), End.AddMinutes(30)), Activities, WriteOrigin.Live);
+
+        (await write.Should().ThrowAsync<StateSpanCategoryRefusedException>())
+            .Which.Category.Should().Be(StateSpanCategory.DataExclusion);
+        _changes.Announced.Should().BeEmpty();
+        if (!deleted)
+            await TheExclusionIsUntouchedAsync();
+    }
+
+    [Fact]
+    public async Task A_keyed_write_over_a_span_of_another_category_its_writer_may_write_is_written()
+    {
+        await SeedAsync(Tandem);
+        await StoredAsync(row => row.Category = nameof(StateSpanCategory.Illness));
+
+        await _repository.UpsertStateSpanAsync(Span(Tandem, "Exercise (Timed)", Start, End), Activities, WriteOrigin.Live);
+
+        var row = await RowAsync();
+        (row.Category, row.State).Should().Be((nameof(StateSpanCategory.Illness), "Exercise (Timed)"));
+    }
+
+    [Fact]
+    public async Task A_keyed_write_over_a_span_of_a_category_this_build_lacks_needs_full_access()
+    {
+        await SeedAsync(Tandem);
+        await StoredAsync(row => row.Category = "Retired");
+
+        var write = () => _repository.UpsertStateSpanAsync(Span(Tandem, "Exercise", Start, End), Activities, WriteOrigin.Live);
+
+        (await write.Should().ThrowAsync<StateSpanCategoryRefusedException>())
+            .Which.Category.Should().Be(StateSpanCategory.Profile);
+    }
+
+    [Fact]
+    public async Task A_new_span_is_written_whatever_its_writer_may_not_write()
+    {
+        await _repository.UpsertStateSpanAsync(Span(Tandem, "Exercise", Start, End), Activities, WriteOrigin.Live);
+
+        (await RowAsync()).Category.Should().Be(nameof(StateSpanCategory.Exercise));
+    }
+
     private async Task SeedAsync(string? source) =>
         await _repository.BulkUpsertAsync([Span(source, "Exercise", Start, End)], WriteOrigin.Live);
+
+    private async Task TheExclusionIsUntouchedAsync()
+    {
+        var row = await RowAsync();
+        (row.Category, row.State, row.StartTimestamp, row.EndTimestamp)
+            .Should().Be((nameof(StateSpanCategory.DataExclusion), "Exercise", Start, (DateTime?)End));
+    }
 
     private async Task TheGlookoRowIsUntouchedAsync()
     {

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.Connectors;
+using Nocturne.Core.Models.Services;
 
 namespace Nocturne.API.Models;
 
@@ -21,14 +22,20 @@ public class ConnectorStatusDto
     public required string Name { get; set; }
 
     /// <summary>
-    /// High-level status label (e.g. "Active", "Error", "Disabled").
+    /// The one status of the connector, the same on every surface that names it. A connector with no
+    /// record of any type from the last 24 hours is never <see cref="ConnectionStatus.Active"/>.
     /// </summary>
-    public required string Status { get; set; }
+    public required ConnectionStatus Status { get; set; }
 
     /// <summary>
-    /// Total number of entries imported by this connector over its lifetime.
+    /// Total number of records of every type this connector has imported over its lifetime.
     /// </summary>
     public long TotalEntries { get; set; }
+
+    /// <summary>
+    /// Whether this connector has ever imported a glucose reading or a treatment.
+    /// </summary>
+    public bool HasGlucoseOrTreatment { get; set; }
 
     /// <summary>
     /// Days back from now that <see cref="TotalEntries"/> covers, or null when it counts the connector's lifetime.
@@ -36,20 +43,14 @@ public class ConnectorStatusDto
     public int? TotalEntriesWindowDays { get; set; }
 
     /// <summary>
-    /// Timestamp of the most recent entry imported by this connector.
+    /// Timestamp of the most recent record of any type imported by this connector.
     /// </summary>
     public DateTime? LastEntryTime { get; set; }
 
     /// <summary>
-    /// Number of entries imported in the last 24 hours.
+    /// Number of records of every type from the last 24 hours.
     /// </summary>
     public int EntriesLast24Hours { get; set; }
-
-    /// <summary>
-    /// Current operational state of the connector.
-    /// </summary>
-    /// <value>Defaults to "Idle".</value>
-    public string State { get; set; } = "Idle";
 
     /// <summary>
     /// Why the connector's last sync failed, when it did. The web app words it.
@@ -58,14 +59,9 @@ public class ConnectorStatusDto
 
     /// <summary>
     /// Why the connector sends no write-back, or null when it does. Reading from the source is not
-    /// affected, so this does not change <see cref="State"/> or <see cref="IsHealthy"/>.
+    /// affected, so this does not change <see cref="Status"/>.
     /// </summary>
     public ConnectorWriteBackPause? WriteBackPause { get; set; }
-
-    /// <summary>
-    /// Whether the connector is considered healthy based on recent sync activity.
-    /// </summary>
-    public bool IsHealthy { get; set; }
 
     /// <summary>
     /// When the connector last attempted to sync

@@ -166,6 +166,33 @@ public class DDataServiceTests
     }
 
     [Fact]
+    public async Task GetDDataFrameAsync_ServesTreatmentsDeviceStatusesAndActivityOldestFirst()
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Treatment Temp(long mills) => new() { Id = $"temp-{mills}", EventType = "Temp Basal", Mills = mills, Duration = 5, Absolute = 1 };
+        _mockTreatmentService
+            .Setup(x => x.GetTreatmentsAsync(It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Temp(now - 60_000), Temp(now - 900_000), Temp(now - 600_000)]);
+        _mockDeviceStatusService
+            .Setup(x => x.GetDeviceStatusesAsync(
+                It.IsAny<FindQuery>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>(),
+                It.IsAny<bool>(), It.IsAny<ReadSortField>()))
+            .ReturnsAsync([new DeviceStatus { Mills = now - 60_000 }, new DeviceStatus { Mills = now - 600_000 }]);
+        _mockActivityService
+            .Setup(x => x.GetActivitiesAsync(
+                It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<int?>(),
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new Activity { Mills = now - 60_000 }, new Activity { Mills = now - 600_000 }]);
+
+        var frame = await _ddataService.GetDDataFrameAsync(now, CancellationToken.None);
+
+        Assert.Equal([now - 900_000, now - 600_000, now - 60_000], frame.Treatments.Select(t => t.Mills));
+        Assert.Equal([now - 900_000, now - 600_000, now - 60_000], frame.TempBasalTreatments.Select(t => t.Mills));
+        Assert.Equal([now - 600_000, now - 60_000], frame.DeviceStatus.Select(status => status.Mills));
+        Assert.Equal([now - 600_000, now - 60_000], frame.Activity.Select(a => a.Mills));
+    }
+
+    [Fact]
     public async Task GetDDataFrameAsync_AnOlderTimestampPagesFromIt()
     {
         var at = DateTimeOffset.UtcNow.AddMinutes(-10).ToUnixTimeMilliseconds();
@@ -373,7 +400,7 @@ public class DDataServiceTests
 
         var frame = await _ddataService.GetDDataFrameAsync(at, CancellationToken.None);
 
-        Assert.Equal(inside.OrderByDescending(m => m), frame.Treatments.Select(t => t.Mills));
+        Assert.Equal(inside, frame.Treatments.Select(t => t.Mills));
     }
 
     [Fact]
@@ -396,11 +423,19 @@ public class DDataServiceTests
         var at = now - 5 * Day;
         var profileSwitch = new Treatment
         {
-            Id = "switch", EventType = "Profile Switch", Mills = at - 90 * Day, Duration = 0, Profile = "Weekday",
+            Id = "switch",
+            EventType = "Profile Switch",
+            Mills = at - 90 * Day,
+            Duration = 0,
+            Profile = "Weekday",
         };
         var olderSwitch = new Treatment
         {
-            Id = "older-switch", EventType = "Profile Switch", Mills = at - 100 * Day, Duration = 0, Profile = "Old",
+            Id = "older-switch",
+            EventType = "Profile Switch",
+            Mills = at - 100 * Day,
+            Duration = 0,
+            Profile = "Old",
         };
         var siteChange = new Treatment { Id = "site", EventType = "Site Change", Mills = at - 20 * Day };
         var olderSiteChange = new Treatment { Id = "older-site", EventType = "Site Change", Mills = at - 25 * Day };
@@ -409,7 +444,7 @@ public class DDataServiceTests
 
         var frame = await _ddataService.GetDDataFrameAsync(at, CancellationToken.None);
 
-        Assert.Equal(["bolus-" + (at - Day), "site", "switch"], frame.Treatments.Select(t => t.Id));
+        Assert.Equal(["switch", "site", "bolus-" + (at - Day)], frame.Treatments.Select(t => t.Id));
         Assert.Equal([siteChange.Id], frame.SiteChangeTreatments.Select(t => t.Id));
         Assert.Equal("Weekday", frame.LastProfileFromSwitch);
     }
@@ -483,7 +518,7 @@ public class DDataServiceTests
 
         var frame = await _ddataService.GetDDataFrameAsync(at, CancellationToken.None);
 
-        Assert.Equal(["bolus-" + (at - Day), "site"], frame.Treatments.Select(t => t.Id));
+        Assert.Equal(["site", "bolus-" + (at - Day)], frame.Treatments.Select(t => t.Id));
     }
 
     [Fact]
@@ -554,6 +589,62 @@ public class DDataServiceTests
         var baseTreatment = result.FirstOrDefault(t => t.Mills == 1000);
         Assert.NotNull(baseTreatment);
         Assert.True(baseTreatment.Duration < 60); // Should be cut by end event
+    }
+
+    /// <summary>The temp basal uploaded is itself cut, and every reader of a length takes the milliseconds first.</summary>
+    [Fact]
+    public void ACancelledTempBasalOrTarget_EndsInTheExactLengthToo()
+    {
+        const long start = 1_780_000_000_000;
+        Treatment Of(string type, int at, int minutes) => new()
+        {
+            EventType = type,
+            Mills = start + at * 60_000L,
+            Duration = minutes,
+            DurationInMilliseconds = minutes * 60_000L,
+        };
+        var (temp, target) = (Of("Temp Basal", 0, 30), Of("Temporary Target", 1, 60));
+
+        var ddata = _ddataService.ProcessTreatments([temp, Of("Temp Basal", 10, 0), target, Of("Temporary Target", 21, 0)], false);
+
+        Assert.Equal(10 * 60_000, temp.LengthInMilliseconds);
+        Assert.Equal(20 * 60_000, Assert.Single(ddata.TempTargetTreatments).LengthInMilliseconds);
+    }
+
+    [Fact]
+    public void ATempBasalCancelledInItsLastPartOfAMinute_EndsThere()
+    {
+        var temp = new Treatment { EventType = "Temp Basal", Mills = 1_780_000_000_000, Duration = 4, DurationInMilliseconds = 271_500 };
+
+        _ddataService.ProcessDurations([temp, new Treatment { Mills = temp.Mills + 250_000, Duration = 0 }], false);
+
+        Assert.Equal(250_000, temp.LengthInMilliseconds);
+    }
+
+    [Fact]
+    public void ProcessDurations_CutsTemporaryTargetsAsTheStoredSpansAreRead()
+    {
+        const long start = 1_780_000_000_000;
+        const long minute = 60_000;
+        (long Mills, double Duration)[] uploaded =
+            [(start, 60), (start + 20 * minute, 0), (start + 40 * minute, 60), (start + 70 * minute, 45)];
+
+        var served = _ddataService
+            .ProcessDurations([.. uploaded.Select(t => new Treatment { Mills = t.Mills, Duration = t.Duration })], false)
+            .Select(t => (t.Mills, End: t.Mills + t.Duration * minute))
+            .ToList();
+        var read = TemporaryTargetRuns.Of(uploaded.Select(t => new StateSpan
+        {
+            Category = StateSpanCategory.TemporaryTarget,
+            State = t.Duration > 0 ? "Active" : "Cancelled",
+            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(t.Mills).UtcDateTime,
+            EndTimestamp = t.Duration > 0
+                ? DateTimeOffset.FromUnixTimeMilliseconds(t.Mills).UtcDateTime.AddMinutes(t.Duration)
+                : null,
+        })).Select(r => (Mills: r.Span.StartMills, End: (double?)r.EndMills)).ToList();
+
+        Assert.Equal(read, served);
+        Assert.Equal(new[] { 20d, 70d, 115d }, served.Select(t => (t.End!.Value - start) / minute));
     }
 
     [Fact]

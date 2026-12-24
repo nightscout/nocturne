@@ -1,5 +1,6 @@
 using Nocturne.API.Services.Health;
 using Nocturne.API.Services.V4;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
@@ -25,18 +26,22 @@ public class StateSpanService : IStateSpanService
 {
     private readonly IStateSpanRepository _repository;
     private readonly ILogger<StateSpanService> _logger;
+    private readonly IUpstreamDeletion<Activity>? _upstreamDeletion;
 
     /// <summary>
     /// Initializes a new instance of <see cref="StateSpanService"/>.
     /// </summary>
     /// <param name="repository">The state span repository for data access.</param>
     /// <param name="logger">The logger instance.</param>
+    /// <param name="upstreamDeletion">None where no write-back connector is installed.</param>
     public StateSpanService(
         IStateSpanRepository repository,
-        ILogger<StateSpanService> logger)
+        ILogger<StateSpanService> logger,
+        IUpstreamDeletion<Activity>? upstreamDeletion = null)
     {
         _repository = repository;
         _logger = logger;
+        _upstreamDeletion = upstreamDeletion;
     }
 
     /// <inheritdoc />
@@ -125,6 +130,14 @@ public class StateSpanService : IStateSpanService
     }
 
     /// <inheritdoc />
+    public Task<StateSpan> UpsertStateSpanAsync(
+        StateSpan stateSpan,
+        IReadOnlySet<StateSpanCategory> writable,
+        WriteOrigin origin,
+        CancellationToken cancellationToken = default)
+        => _repository.UpsertStateSpanAsync(stateSpan, writable, origin, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<StateSpanUpsert>> UpsertStateSpansAsync(
         IReadOnlyList<StateSpan> stateSpans,
         WriteOrigin origin,
@@ -166,6 +179,16 @@ public class StateSpanService : IStateSpanService
         => _repository.GetStateSpansAroundAsync(category, from, through, followingSources, following, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<StateSpan>> GetStateSpansAroundPastClampAsync(
+        StateSpanCategory category,
+        DateTime from,
+        DateTime through,
+        IReadOnlyCollection<string?> followingSources,
+        int following,
+        CancellationToken cancellationToken = default)
+        => _repository.GetStateSpansAroundPastClampAsync(category, from, through, followingSources, following, cancellationToken);
+
+    /// <inheritdoc />
     public Task<(DateTime Start, DateTime? End)?> GetResetPumpModeSpanAsync(string key, CancellationToken cancellationToken = default)
         => _repository.GetResetPumpModeSpanAsync(key, cancellationToken);
 
@@ -179,6 +202,20 @@ public class StateSpanService : IStateSpanService
         => _repository.GetStateSpansKeyedOrEndingAsync(category, originalIds, endingAt, firstSuspensionAfter, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(
+        IReadOnlyCollection<string> originalIds, CancellationToken cancellationToken = default)
+        => _repository.GetStateSpansKeyedAsync(originalIds, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingPastClampAsync(
+        StateSpanCategory category,
+        IReadOnlyCollection<string> originalIds,
+        IReadOnlyCollection<DateTime> endingAt,
+        IReadOnlyCollection<DateTime> firstSuspensionAfter,
+        CancellationToken cancellationToken = default)
+        => _repository.GetStateSpansKeyedOrEndingPastClampAsync(category, originalIds, endingAt, firstSuspensionAfter, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<StateSpan>> DeleteStateSpanAsync(
         string id,
         WriteOrigin origin,
@@ -186,7 +223,8 @@ public class StateSpanService : IStateSpanService
     {
         _logger.LogDebug("Deleting state span with ID: {Id}", id);
 
-        return await _repository.DeleteStateSpanAsync(id, origin, cancellationToken);
+        return await _upstreamDeletion.AroundAsync(
+            id, () => _repository.DeleteStateSpanAsync(id, origin, cancellationToken), spans => spans.Count > 0, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -199,6 +237,37 @@ public class StateSpanService : IStateSpanService
     /// <inheritdoc />
     public Task<bool> EraseWithdrawnAsync(Guid recordId, CancellationToken cancellationToken = default)
         => _repository.EraseWithdrawnAsync(recordId, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlySet<string>> GetDeletedPumpSuspensionsAsync(
+        IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default)
+        => _repository.GetDeletedPumpSuspensionsAsync(keys, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<bool> IsPumpSuspensionCorrectedAsync(
+        IReadOnlyCollection<string> statusKeys, DateTime from, DateTime through, DateTime openSince, DateTime since,
+        CancellationToken cancellationToken = default)
+        => _repository.IsPumpSuspensionCorrectedAsync(statusKeys, from, through, openSince, since, cancellationToken);
+
+    /// <inheritdoc />
+    /// <remarks>Reads on past <paramref name="to"/>, as a target that starts there can have ended one inside it.</remarks>
+    public async Task<IReadOnlyList<StateSpan>> GetTemporaryTargetRunsAsync(
+        DateTime from, DateTime to, int limit, CancellationToken cancellationToken = default)
+    {
+        var spans = await _repository.GetByCategories([StateSpanCategory.TemporaryTarget], from, to: null, cancellationToken);
+        var ran = TemporaryTargetRuns.Of(spans[StateSpanCategory.TemporaryTarget])
+            .Where(run => run.Span.StartTimestamp <= to && (run.EndMills is null || run.EndMills >= from.ToMills()))
+            .Reverse().Take(limit).ToList();
+        foreach (var (span, end) in ran)
+            span.EndTimestamp = end?.ToUtcDateTime();
+        return [.. ran.Select(run => run.Span)];
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<StateSpan>> GetDeletedOverridesAsync(
+        IReadOnlyCollection<string?> sources, DateTime from, DateTime through, int around,
+        CancellationToken cancellationToken = default)
+        => _repository.GetDeletedOverridesAsync(sources, from, through, around, cancellationToken);
 
     /// <inheritdoc />
     public Task<IReadOnlySet<string>> GetTakenKeysAsync(
@@ -259,6 +328,14 @@ public class StateSpanService : IStateSpanService
     {
         return await _repository.GetActiveAtAsync(category, state, at, cancellationToken);
     }
+
+    /// <inheritdoc />
+    public Task<bool> IsOverrunAtAsync(
+        StateSpanCategory category,
+        string? state,
+        DateTime at,
+        CancellationToken cancellationToken = default) =>
+        _repository.IsOverrunAtAsync(category, state, at, cancellationToken);
 
     /// <inheritdoc />
     public Task<IReadOnlyList<StateSpan>> GetAllCopiesAsync(
@@ -368,6 +445,7 @@ public class StateSpanService : IStateSpanService
         {
             Updated = Stored(createdSpans.Updated),
             Unchanged = Stored(createdSpans.Unchanged),
+            Rejected = [.. createdSpans.Rejected.Select(r => new BulkWriteRejection<Activity>(r.Index, activityList[r.Index], r.Reason))],
         };
 
         List<Activity> Stored(IEnumerable<StateSpan> spans) =>
@@ -409,7 +487,8 @@ public class StateSpanService : IStateSpanService
     {
         _logger.LogDebug("Deleting activity with ID: {Id}", id);
 
-        var deleted = await _repository.DeleteActivityStateSpanAsync(id, origin, cancellationToken);
+        var deleted = await _upstreamDeletion.AroundAsync(
+            id, () => _repository.DeleteActivityStateSpanAsync(id, origin, cancellationToken), spans => spans.Count > 0, cancellationToken);
         if (deleted.Count == 0)
             return [];
 

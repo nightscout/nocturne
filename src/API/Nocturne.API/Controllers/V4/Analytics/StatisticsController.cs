@@ -635,18 +635,19 @@ public class StatisticsController : ControllerBase
     }
 
     /// <summary>
-    /// Gets comprehensive statistics for multiple time periods (1, 3, 7, 30, and 90 days).
+    /// Gets comprehensive statistics for multiple time periods (1, 3, 7, 14, 30, and 90 days).
     /// Reads sensor glucose, bolus, carb, and temp-basal data for the 90-day window once and slices each period from it,
     /// computes <see cref="GlucoseAnalytics"/>, <see cref="TreatmentSummary"/>, and
     /// <see cref="InsulinDeliveryStatistics"/>, and caches the result for 5 minutes. Profile basal
     /// stands in for the time a period's pump reported nothing. GMI reliability is
     /// assessed per period against a recommended-days minimum suited to the period's length. Time in range
     /// is judged by the person's target group, which a public share never reads (it gets the default
-    /// 70-180 group). Each response is narrowed to the caller's read scopes.
+    /// 70-180 group). Each response is narrowed to the caller's read scopes, and each period lists what
+    /// that left out in `withheldParts`.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A <see cref="MultiPeriodStatistics"/> containing a <see cref="PeriodStatistics"/>
-    /// entry for each of the five standard periods.</returns>
+    /// entry for each of the six standard periods.</returns>
     /// <remarks>
     /// Profile basal stands in for the time a period's pump reported nothing; see
     /// <see cref="InsulinDeliveryReader.DeliverAsync"/>.
@@ -670,13 +671,14 @@ public class StatisticsController : ControllerBase
             TimeSpan.FromMinutes(5),
             cancellationToken);
 
-        return Ok(StatisticsReadScopeGuard.Redact(result, HttpContext.GetGrantedScopes()));
+        return Ok(StatisticsReadScopeGuard.Redact(
+            result, HttpContext.GetGrantedScopes(), HttpContext.IsShareAccess()));
     }
 
     private async Task<MultiPeriodStatistics> ComputeMultiPeriodStatisticsAsync(CancellationToken cancellationToken)
     {
         // Calculate statistics for each period
-        var periods = new[] { 1, 3, 7, 30, 90 };
+        var periods = new[] { 1, 3, 7, 14, 30, 90 };
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         var result = new MultiPeriodStatistics { LastUpdated = now };
 
@@ -686,7 +688,7 @@ public class StatisticsController : ControllerBase
         // inclusive lower bound on Timestamp is reproduced by the slices below.
         var widestStart = now.AddDays(-periods.Max());
         var glucoseTask = RangeAnalyticsReader.ReadGlucoseAsync(_sensorGlucoseRepository, widestStart, now, cancellationToken);
-        var carbTask    = _carbIntakeRepository.GetAsync(from: (DateTime?)widestStart, to: (DateTime?)now, device: null, source: null, limit: int.MaxValue, descending: false, ct: cancellationToken);
+        var carbTask = _carbIntakeRepository.GetAsync(from: (DateTime?)widestStart, to: (DateTime?)now, device: null, source: null, limit: int.MaxValue, descending: false, ct: cancellationToken);
         var sessionTask = _deviceEventRepository.GetAllCopiesAsync(widestStart, now, SensorSessionInference.SessionEventTypes, cancellationToken);
         var insulin = await _insulinDelivery.ReadRecordsAsync(widestStart, now, cancellationToken, glucoseTask, carbTask, sessionTask);
         var schedule = _insulinDelivery.ScheduleOver(widestStart, now);
@@ -702,10 +704,10 @@ public class StatisticsController : ControllerBase
             var startDate = now.AddDays(-days);
             var endDate = now;
 
-            var filteredBoluses  = insulin.ManualBoluses.Where(b => b.Timestamp >= startDate).ToList();
+            var filteredBoluses = insulin.ManualBoluses.Where(b => b.Timestamp >= startDate).ToList();
             var algorithmBoluses = insulin.AlgorithmBoluses.Where(b => b.Timestamp >= startDate).ToList();
-            var filteredEntries  = allGlucose.Where(g => g.Timestamp >= startDate).ToList();
-            var filteredCarbs    = allCarbs.Where(c => c.Timestamp >= startDate).ToList();
+            var filteredEntries = allGlucose.Where(g => g.Timestamp >= startDate).ToList();
+            var filteredCarbs = allCarbs.Where(c => c.Timestamp >= startDate).ToList();
 
             var basal = await _insulinDelivery.DeliverAsync(
                 insulin.Basal,
@@ -730,7 +732,10 @@ public class StatisticsController : ControllerBase
                 UntilMills(endDate),
                 clock.Zone);
             if (statistics.InsulinDelivery is { } delivery)
+            {
                 delivery.IsBasalEstimated = basal.IsEstimated;
+                delivery.BasalScheduleMissingHours = basal.ScheduleMissingHours;
+            }
             periodResults.Add((days, statistics));
         }
 
@@ -750,6 +755,9 @@ public class StatisticsController : ControllerBase
                     break;
                 case 7:
                     result.LastWeek = periodResult.Statistics;
+                    break;
+                case 14:
+                    result.Last14Days = periodResult.Statistics;
                     break;
                 case 30:
                     result.LastMonth = periodResult.Statistics;
@@ -866,6 +874,7 @@ public class StatisticsController : ControllerBase
             carbs
         );
         result.IsBasalEstimated = basal.IsEstimated;
+        result.BasalScheduleMissingHours = basal.ScheduleMissingHours;
         // A clamped caller is served part of yesterday, and nothing in the records says so.
         if (!HttpContext.IsCallerHistoryClamped())
             CompleteDayDose.AddTo(result, insulin, basal, startDt, _timeProvider.GetUtcNow(), tz);
@@ -925,8 +934,13 @@ public class StatisticsController : ControllerBase
         if (clock.Zone is not { } tz)
             return Ok(new PunchCardResponse { TimeZoneUnavailableReason = clock.Reason });
 
-        var treatmentsAllowed = StatisticsReadScopeGuard.AllowsTreatmentAggregates(HttpContext.GetGrantedScopes());
-        return Ok((await _punchCard.ReadAsync(startDate, endDate, tz, treatmentsAllowed, schedule: true, cancellationToken)).Card);
+        var granted = HttpContext.GetGrantedScopes();
+        return Ok((await _punchCard.ReadAsync(
+            startDate, endDate, tz,
+            StatisticsReadScopeGuard.AllowsTreatmentAggregates(granted),
+            schedule: true,
+            excludedDays: AnalyticsReadScopes.Allows(granted, Scope.GlucoseRead),
+            cancellationToken)).Card);
     }
 
     /// <summary>
@@ -996,6 +1010,7 @@ public class StatisticsController : ControllerBase
         );
         result.TimeZoneUnavailableReason = clock.Reason;
         result.IsBasalEstimated = basal.IsEstimated;
+        result.BasalScheduleMissingHours = basal.ScheduleMissingHours;
         return Ok(result);
     }
 
@@ -1058,6 +1073,7 @@ public class StatisticsController : ControllerBase
             profileSegments
         );
         result.IsBasalEstimated = basal.IsEstimated;
+        result.BasalScheduleMissingHours = basal.ScheduleMissingHours;
         return Ok(result);
     }
 

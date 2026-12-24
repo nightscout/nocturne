@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -37,7 +38,8 @@ internal static class ModelConventions
         // column leading, the planner walks backwards across every other tenant's rows, so a tenant whose newest
         // row for that source is old reads most of the table to return one value. The deleted_at
         // filter keeps the scan index-only: soft-deleted rows left in the index have to be skipped a
-        // heap fetch at a time, which is why it is not a size saving.
+        // heap fetch at a time, which is why it is not a size saving. A record a person can edit is read from
+        // its row (PersonEdits.IsMoved), so there the scan fetches the rows it passes: the moved ones and one more.
         foreach (var entity in SourceTimestampIndexedEntities.Select(t => modelBuilder.Entity(t)))
         {
             entity.HasIndex(
@@ -60,7 +62,7 @@ internal static class ModelConventions
         }
 
         // The connector page's per-source count (CountsBySourceAsync, every table in V4RecordTables.All)
-        // and the stats over V4RecordTables.Counted read the rows only their Device names as ranges
+        // and stats (StatsBySourceAsync, the same tables) read the rows only their Device names as ranges
         // of this index (SourceFilter.Parts). Without it each read goes through the tenant's rows of
         // that table, for every connector on every page load. Rows a connector writes usually carry
         // its id in both handles, so the ranges that leave out DataSource = Device are usually empty.
@@ -284,6 +286,30 @@ internal static class ModelConventions
 
     private static readonly ValueConverter<string, string> DocumentKeyCaseConverter =
         new(id => id, id => LegacyIdCase.StoredDocumentKey(id)!);
+
+    private static readonly ValueConverter<string[], string> EditedFieldsConverter =
+        new(names => string.Join(',', names), names => names.Split(',', StringSplitOptions.RemoveEmptyEntries));
+
+    private static readonly ValueComparer<string[]> EditedFieldsComparer = new(
+        (left, right) => (left ?? Array.Empty<string>()).SequenceEqual(right ?? Array.Empty<string>()),
+        names => names.Aggregate(0, (hash, name) => HashCode.Combine(hash, name)),
+        names => names.ToArray());
+
+    /// <summary>
+    /// Stores <see cref="IPersonEditedEntity.EditedFields"/> as one text. The insert by arrays
+    /// (<see cref="ArrayInsertExtensions"/>) sends an array for each column, so it cannot write an array column.
+    /// </summary>
+    internal static void ConfigureEditedFields(ModelBuilder modelBuilder)
+    {
+        foreach (var edited in modelBuilder.Model.GetEntityTypes()
+                     .Where(e => typeof(IPersonEditedEntity).IsAssignableFrom(e.ClrType)).ToList())
+        {
+            modelBuilder.Entity(edited.ClrType).Property<string[]>(nameof(IPersonEditedEntity.EditedFields))
+                .HasConversion(EditedFieldsConverter, EditedFieldsComparer)
+                .HasColumnType("text")
+                .IsRequired(false);
+        }
+    }
 
     /// <summary>Keeps <see cref="IDuplicateFlagged.IsDuplicate"/> out of every save; see <see cref="IDuplicateFlagged"/>.</summary>
     internal static void ConfigureDuplicateFlags(ModelBuilder modelBuilder)

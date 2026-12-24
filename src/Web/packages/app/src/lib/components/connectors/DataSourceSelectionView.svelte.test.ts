@@ -23,8 +23,25 @@ const props = {
 };
 
 describe("DataSourceSelectionView", () => {
+  it.each([
+    ["with the data sources", {}],
+    ["while it loads", { isLoading: true }],
+    ["after a failed load", { loadError: "unavailable" }],
+  ])("leaves the page title and intro to the page %s", async (_, state) => {
+    const { container } = await render(DataSourceSelectionView, {
+      ...props,
+      connectors: [{ id: "dexcom", name: "Dexcom", available: true }],
+      uploaderApps: [xdrip],
+      ...state,
+    });
+
+    expect(container.childElementCount).toBeGreaterThan(0);
+    expect(page.getByRole("heading", { level: 1 }).elements()).toHaveLength(0);
+    expect(page.getByText(/Choose a cloud service/).elements()).toHaveLength(0);
+  });
+
   it("does not offer Google Health, which is set up on its own page", async () => {
-    render(DataSourceSelectionView, {
+    await render(DataSourceSelectionView, {
       ...props,
       connectors: [
         { id: "googlehealth", name: "Google Health", available: true },
@@ -37,7 +54,7 @@ describe("DataSourceSelectionView", () => {
   });
 
   it("offers an interactive session the phone apps and their platform filter", async () => {
-    render(DataSourceSelectionView, {
+    await render(DataSourceSelectionView, {
       ...props,
       connectors: [{ id: "dexcom", name: "Dexcom", available: true }],
       uploaderApps: [xdrip],
@@ -57,7 +74,11 @@ describe("DataSourceSelectionView", () => {
       platform: UploaderPlatform.Mobile,
       category: UploaderCategory.AidSystem,
     };
-    render(DataSourceSelectionView, { ...props, connectors: [], uploaderApps: [xdrip, rockit] });
+    await render(DataSourceSelectionView, {
+      ...props,
+      connectors: [],
+      uploaderApps: [xdrip, rockit],
+    });
     const rockitButton = page.getByRole("button", { name: "Rockit" });
 
     await page.getByRole("button", { name: "iOS", exact: true }).click();
@@ -70,7 +91,7 @@ describe("DataSourceSelectionView", () => {
   });
 
   it("offers a handed-off session a sign-in in place of the phone apps, and keeps the cloud services", async () => {
-    render(DataSourceSelectionView, {
+    await render(DataSourceSelectionView, {
       ...props,
       connectors: [{ id: "dexcom", name: "Dexcom", available: true }],
       uploaderApps: [xdrip],

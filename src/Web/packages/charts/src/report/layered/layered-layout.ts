@@ -8,6 +8,7 @@ import { scaleLinear } from "d3-scale";
 import { resolveChartColor } from "../../colors.js";
 import { isChartColor, type ChartColor } from "../../enums.js";
 import type { ChartFormat } from "../../format.js";
+import { loneRunPoints } from "../../view/glucose-runs.js";
 import { textureKey, type TextureKey } from "../../print/patterns.js";
 import { cohortBands, type BandColors } from "../percentile-bands.js";
 import {
@@ -260,7 +261,44 @@ export interface ChartHorizon {
    * A time the host names, such as a due date: a dashed rule there, with the host's words over it.
    * A time after the end of the axis has no rule: its words are at the axis's end.
    */
-  mark?: { at: number; label: string };
+  mark?: { at: number; label: string; pin?: HorizonPin };
+}
+
+/** How a pin's head is drawn: a host's own pin on its page has the same three. */
+export type PinHead = "filled" | "hollow" | "dashed";
+
+/** The head drawn where a steps layer's step in force meets the horizon's named time. */
+export interface HorizonPin {
+  /** The steps layer, by its id. */
+  layer: string;
+  head: PinHead;
+}
+
+/** The value a steps layer holds at a time: the latest step's that has started and not ended. */
+export function stepValueAt(layer: ReportLayer, at: number): number | null {
+  const { start, end, y } = layer.bindings;
+  const field = boundFields(layer, y)[0];
+  if (!field) return null;
+  const held = sortedBy(layer.rows, start ?? "").findLast((row) => {
+    const from = num(row, start);
+    const to = num(row, end);
+    return from !== null && to !== null && from <= at && at <= to && num(row, field.name) !== null;
+  });
+  return held ? num(held, field.name) : null;
+}
+
+/** The last value of each line of a line layer, for a layer whose last row is at `at`. */
+export function lineEnds(
+  layer: ReportLayer,
+  at: number
+): { field: ReportField; value: number; color: string }[] {
+  if (layer.mark !== "line" || layer.bindings.series) return [];
+  const last = layer.rows.find((row) => num(row, layer.bindings.x) === at);
+  if (!last) return [];
+  return boundFields(layer, layer.bindings.y).flatMap((field) => {
+    const value = num(last, field.name);
+    return value === null ? [] : [{ field, value, color: fieldColor(layer, field) }];
+  });
 }
 
 /**
@@ -401,7 +439,12 @@ interface SideExtent {
   unit: string | null;
   min: number;
   max: number;
+  /** The highest step of a steps layer, which needs {@link STEP_ROOM} over it. */
+  step: number | null;
 }
+
+/** The pixels kept clear over the highest step, for its mark and the mark's words. */
+export const STEP_ROOM = 26;
 
 function sideExtent(
   track: ReportTrack,
@@ -412,6 +455,7 @@ function sideExtent(
   if (!placed) return null;
   let min = 0;
   let max = 0;
+  let step: number | null = null;
   let glucose = false;
   for (const layer of drawnLayers(track).filter((l) => l.side === which))
     for (const field of valueFields(layer)) {
@@ -421,10 +465,11 @@ function sideExtent(
         if (v === null) continue;
         min = Math.min(min, v);
         max = Math.max(max, v);
+        if (layer.mark === "steps") step = Math.max(step ?? v, v);
       }
     }
   if (glucose && highLimit !== null) max = Math.max(max, highLimit);
-  return { unit: placed.unit ?? null, min, max };
+  return { unit: placed.unit ?? null, min, max, step };
 }
 
 /** The values each side of a track must cover beyond its own, as `sharedValueExtents` gives them. */
@@ -451,7 +496,12 @@ export function sideScales(
     let max = also ? Math.max(own.max, also[1]) : own.max;
     if (max === min) max = min + 1;
     const span = max - min;
-    const domain: [number, number] = [min < 0 ? min - span * 0.05 : min, max + span * 0.08];
+    const from = min < 0 ? min - span * 0.05 : min;
+    // On a track too low for the room and a chart, the step keeps the lower half at least. Panels that
+    // share a scale keep it: the room of one panel's own steps would part it from the others.
+    const room = Math.min(0.5, STEP_ROOM / band.height);
+    const overStep = own.step === null || also ? -Infinity : from + (own.step - from) / (1 - room);
+    const domain: [number, number] = [from, Math.max(max + span * 0.08, overStep)];
     const scale = scaleLinear().domain(domain).range([band.bottom, band.top]);
     return { unit: own.unit, domain, toPixel: (v: number) => scale(v) };
   }
@@ -541,6 +591,62 @@ export function layerColor(layer: ReportLayer): string {
 type XPixel = (raw: number) => number;
 type YPixel = (value: number) => number;
 
+type RunsOf = Pick<ReportField, "name" | "runField">;
+
+const startsRun = (row: ReportRow, { runField }: Pick<RunsOf, "runField">): boolean =>
+  !!runField && row[runField] === "yes";
+
+/** The rows by x, with an empty one, which no line reaches, before each that starts a run. */
+function runRows(
+  rows: readonly ReportRow[],
+  xName: string,
+  field: Pick<RunsOf, "runField">
+): ReportRow[] {
+  return sortedBy(rows, xName).flatMap((row) => (startsRun(row, field) ? [{}, row] : [row]));
+}
+
+/** Where a line of a field draws a dot: the rows of a field whose run is too short for a line. */
+export function loneRunMarks(
+  rows: readonly ReportRow[],
+  xName: string,
+  field: ReportField,
+  x: XPixel,
+  y: YPixel
+): { key: number; cx: number; cy: number }[] {
+  if (!field.runField) return [];
+  const points = sortedBy(rows, xName).flatMap((row) => {
+    const at = num(row, xName);
+    const value = num(row, field.name);
+    return at === null || value === null
+      ? []
+      : [{ time: new Date(at), value, startsRun: startsRun(row, field) }];
+  });
+  return loneRunPoints(points).map(({ time, value }) => ({
+    key: time.getTime(),
+    cx: x(time.getTime()),
+    cy: y(value),
+  }));
+}
+
+/**
+ * The rows of a step field with each run closed where the row after it has no value: a step is
+ * drawn only towards a following point of its own run, so without this the last value before a gap
+ * would end at the row it starts on.
+ */
+function closedRuns(
+  rows: ReportRow[],
+  xName: string,
+  defined: (row: ReportRow) => boolean
+): ReportRow[] {
+  let held: ReportRow | null = null;
+  return rows.flatMap((row) => {
+    if (num(row, xName) === null) return [];
+    const closing = !defined(row) && held ? [{ ...held, [xName]: row[xName] }] : [];
+    held = defined(row) ? row : null;
+    return [...closing, row];
+  });
+}
+
 /** A line through the rows' values of one field, in pixels, a step field drawn as steps. */
 export function linePath(
   rows: readonly ReportRow[],
@@ -549,12 +655,16 @@ export function linePath(
   x: XPixel,
   y: YPixel
 ): string {
+  const defined = (r: ReportRow) => num(r, xName) !== null && num(r, field.name) !== null;
+  const sorted = runRows(rows, xName, field);
   return (
     line<ReportRow>()
-      .defined((r) => num(r, xName) !== null && num(r, field.name) !== null)
+      .defined(defined)
       .x((r) => x(num(r, xName)!))
       .y((r) => y(num(r, field.name)!))
-      .curve(field.step ? curveStepAfter : curveMonotoneX)(sortedBy(rows, xName)) ?? ""
+      .curve(field.step ? curveStepAfter : curveMonotoneX)(
+      field.step ? closedRuns(sorted, xName, defined) : sorted
+    ) ?? ""
   );
 }
 
@@ -563,19 +673,24 @@ export function areaPath(
   rows: readonly ReportRow[],
   xName: string,
   low: string | number,
-  high: string,
+  { name: high, runField }: RunsOf,
   x: XPixel,
   y: YPixel,
   step = false
 ): string {
   const lowOf = (r: ReportRow) => (typeof low === "number" ? low : num(r, low));
+  const defined = (r: ReportRow) =>
+    num(r, xName) !== null && lowOf(r) !== null && num(r, high) !== null;
+  const sorted = runRows(rows, xName, { runField });
   return (
     area<ReportRow>()
-      .defined((r) => num(r, xName) !== null && lowOf(r) !== null && num(r, high) !== null)
+      .defined(defined)
       .x((r) => x(num(r, xName)!))
       .y0((r) => y(lowOf(r)!))
       .y1((r) => y(num(r, high)!))
-      .curve(step ? curveStepAfter : curveMonotoneX)(sortedBy(rows, xName)) ?? ""
+      .curve(step ? curveStepAfter : curveMonotoneX)(
+      step ? closedRuns(sorted, xName, defined) : sorted
+    ) ?? ""
   );
 }
 
@@ -934,6 +1049,62 @@ export interface ReachedMark {
   cy: number;
   color: string;
   at: number;
+  /** Where the riser to the step after it is, when that step is higher: the words stop before it. */
+  until?: number;
+}
+
+/** About the width of one character of the plot's 10 to 11 px words. */
+export const WORD_PIXELS = 6.5;
+
+/** A mark's words, and where they sit. */
+export interface MarkWords {
+  words: string;
+  x: number;
+  anchor: "start" | "middle" | "end";
+}
+
+/**
+ * Where a mark's words sit so that they stay between the plot's left edge and `limit`; from the
+ * left edge where they are too long for both.
+ */
+export function wordsWithin(center: number, words: string, limit: number): MarkWords {
+  const width = words.length * WORD_PIXELS;
+  if (width > limit || center - width / 2 < 0) return { words, x: 0, anchor: "start" };
+  if (center + width / 2 > limit) return { words, x: limit, anchor: "end" };
+  return { words, x: center, anchor: "middle" };
+}
+
+const startOf = ({ words, x, anchor }: MarkWords): number =>
+  x - words.length * WORD_PIXELS * { start: 0, middle: 0.5, end: 1 }[anchor];
+
+/**
+ * The words of each reached mark, placed: the host's words around its date, or the date alone for
+ * every mark where the words of one do not fit or those of two would meet.
+ */
+export function reachedWords(
+  marks: readonly ReachedMark[],
+  dates: readonly string[],
+  reachedText: ((date: string) => string) | undefined,
+  limit: number
+): MarkWords[] {
+  const limitOf = (mark: ReachedMark) => Math.min(limit, (mark.until ?? Infinity) - 4);
+  const place = (texts: readonly string[]) =>
+    marks.map((mark, i) => wordsWithin(mark.cx, texts[i], limitOf(mark)));
+  if (!reachedText) return place(dates);
+  const full = place(dates.map(reachedText));
+  const width = (i: number) => full[i].words.length * WORD_PIXELS;
+  const crowded = full.some(
+    (words, i) =>
+      width(i) > limitOf(marks[i]) ||
+      full.some(
+        (other, j) =>
+          j > i &&
+          Math.abs(marks[i].cy - marks[j].cy) < 14 &&
+          startOf(words) < startOf(other) + width(j) &&
+          startOf(other) < startOf(words) + width(i)
+      )
+  );
+  return crowded ? place(dates) : full;
 }
 
 /**
@@ -973,8 +1144,16 @@ export function stepMarks(
           color,
         });
       const at = num(row, reachedField);
+      const rises = next && num(next, start) === to && y(num(next, field.name)!) < y(value);
       if (at !== null)
-        reached.push({ key: `${i}-${field.name}`, cx: x(at), cy: y(value), color, at });
+        reached.push({
+          key: `${i}-${field.name}`,
+          cx: x(at),
+          cy: y(value),
+          color,
+          at,
+          until: rises ? x(to) : undefined,
+        });
     });
   }
   return { steps, risers, reached };

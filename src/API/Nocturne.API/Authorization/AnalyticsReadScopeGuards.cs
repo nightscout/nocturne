@@ -55,6 +55,13 @@ internal static class ChartDataReadScopeGuard
         Scope.FoodRead,
     ];
 
+    /// <summary>
+    /// A series with no known rate is served because something shows a pump, which may be a status alone, so it needs
+    /// the devices scope too.
+    /// </summary>
+    public static List<BasalPoint> NarrowBasalSeries(List<BasalPoint> series, IReadOnlySet<string> grantedScopes) =>
+        AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead) || series.Any(p => p.Rate is not null) ? series : [];
+
     public static DashboardChartData Redact(
         DashboardChartData data,
         IReadOnlySet<string> grantedScopes)
@@ -81,6 +88,7 @@ internal static class ChartDataReadScopeGuard
             data.BasalInjectionMarkers = [];
             data.OverrideSpans = [];
             data.TemporaryTargetSpans = [];
+            data.PumpModeSpans.RemoveAll(s => s.Category == StateSpanCategory.LoopSuspension);
             data.TempBasalSpans = [];
             data.BasalDeliverySpans = [];
             data.DefaultBasalRate = null;
@@ -96,6 +104,8 @@ internal static class ChartDataReadScopeGuard
             data.SystemEventMarkers = [];
             data.PumpModeSpans = [];
         }
+
+        data.BasalSeries = NarrowBasalSeries(data.BasalSeries, grantedScopes);
 
         // Read off both the basal delivery spans and the pump status, so it needs both scopes.
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead)
@@ -177,6 +187,7 @@ internal static class RetrospectiveReadScopeGuard
             {
                 point.Glucose = null;
                 point.GlucoseDirection = null;
+                point.OutsideSensorRange = null;
             }
 
             if (!treatments)
@@ -213,6 +224,7 @@ internal static class PredictionReadScopeGuard
             data.CurrentBg = null;
             data.Delta = null;
             data.EventualBg = null;
+            data.IsEstimate = false;
             data.Predictions = new PredictionCurves();
         }
 
@@ -383,6 +395,7 @@ internal static class WidgetSummaryReadScopeGuard
                 WarnFromMills = loop.WarnFromMills,
                 UrgentFromMills = loop.UrgentFromMills,
                 EventualBg = glucose ? loop.EventualBg : null,
+                EventualBgIsEstimate = glucose && loop.EventualBgIsEstimate,
                 Iob = treatments ? loop.Iob : null,
                 Cob = treatments ? loop.Cob : null,
                 Enacted = loop.Enacted is { } enacted
@@ -410,6 +423,7 @@ internal static class WidgetSummaryReadScopeGuard
             Mills = reading.Mills,
             Noise = reading.Noise,
             Status = reading.Status,
+            OutsideSensorRange = reading.OutsideSensorRange,
         };
 
     /// <summary>The detail of a figure a device reported; null for a calculated one, which a share is not served.</summary>
@@ -435,7 +449,10 @@ internal static class WidgetSummaryReadScopeGuard
             data.Predictions = null;
             data.Thresholds = null;
             if (data.Loop is { } cycle)
+            {
                 cycle.EventualBg = null;
+                cycle.EventualBgIsEstimate = false;
+            }
         }
 
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead))
@@ -524,7 +541,7 @@ internal static class CurrentTherapyStateReadScopeGuard
         Scope.TherapyRead,
     ];
 
-    /// <summary>Whether the caller may read the pump: its mode, reservoir and battery.</summary>
+    /// <summary>Whether the caller may read the pump: its mode, reservoir and battery, and their times.</summary>
     public static bool ReadsPumpState(IReadOnlySet<string> grantedScopes) =>
         AnalyticsReadScopes.Allows(grantedScopes, Scope.DevicesRead);
 
@@ -535,6 +552,9 @@ internal static class CurrentTherapyStateReadScopeGuard
         if (!ReadsPumpState(grantedScopes))
         {
             data.CurrentPumpMode = null;
+            data.PumpModeStartMills = null;
+            data.PumpValuesMills = null;
+            data.PumpLastReportedMills = null;
             data.Reservoir = null;
             data.PumpBatteryPercent = null;
             data.PumpBatteryVoltage = null;
@@ -562,10 +582,16 @@ internal static class CurrentTherapyStateReadScopeGuard
 /// <remarks>
 /// Insulin and carb aggregates need <c>reports.read</c> or <c>treatments.read</c>; a list of
 /// individual treatment records needs <c>treatments.read</c>, as <c>insulin-delivery-stats</c> does
-/// for <c>ManualBoluses</c>. A share without the treatments category has no rows to aggregate.
+/// for <c>ManualBoluses</c>.
 /// <c>GET /periods</c> is served from <see cref="Nocturne.API.Services.Caching.ITenantCache"/>,
 /// whose value holds every category; <see cref="Redact"/> narrows a copy and never the cached
-/// instance. The treatment and device narrowings are independent.
+/// instance.
+/// <para>
+/// Row level security leaves a share no rows of a category it does not hold, whatever else it holds,
+/// so for a share the figures of such a category are zeros or absent and are withheld here. The
+/// insulin and carb figures of a period are computed only when it has enough readings, so a share
+/// needs <c>glucose.read</c> for them too.
+/// </para>
 /// </remarks>
 /// <seealso cref="AnalyticsReadScopes"/>
 internal static class StatisticsReadScopeGuard
@@ -585,39 +611,68 @@ internal static class StatisticsReadScopeGuard
 
     public static MultiPeriodStatistics Redact(
         MultiPeriodStatistics data,
-        IReadOnlySet<string> grantedScopes)
+        IReadOnlySet<string> grantedScopes,
+        bool isShare)
     {
-        var treatments = AllowsTreatmentAggregates(grantedScopes);
+        var glucose = !isShare || AnalyticsReadScopes.Allows(grantedScopes, Scope.GlucoseRead);
+        var treatments = isShare
+            ? glucose && AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead)
+            : AllowsTreatmentAggregates(grantedScopes);
         var devices = AllowsDevices(grantedScopes);
 
-        if (treatments && devices)
+        if (!isShare && treatments && devices)
             return data;
+
+        PeriodStatistics Narrow(PeriodStatistics period) =>
+            StatisticsReadScopeGuard.Narrow(period, WithheldParts(glucose, treatments, devices));
 
         return new MultiPeriodStatistics
         {
-            LastDay = Narrow(data.LastDay, treatments, devices),
-            Last3Days = Narrow(data.Last3Days, treatments, devices),
-            LastWeek = Narrow(data.LastWeek, treatments, devices),
-            LastMonth = Narrow(data.LastMonth, treatments, devices),
-            Last90Days = Narrow(data.Last90Days, treatments, devices),
+            LastDay = Narrow(data.LastDay),
+            Last3Days = Narrow(data.Last3Days),
+            LastWeek = Narrow(data.LastWeek),
+            Last14Days = Narrow(data.Last14Days),
+            LastMonth = Narrow(data.LastMonth),
+            Last90Days = Narrow(data.Last90Days),
             LastUpdated = data.LastUpdated,
         };
     }
 
-    private static PeriodStatistics Narrow(PeriodStatistics period, bool treatments, bool devices) => new()
+    private static List<StatisticsPart> WithheldParts(bool glucose, bool treatments, bool devices)
     {
-        PeriodDays = period.PeriodDays,
-        StartDate = period.StartDate,
-        EndDate = period.EndDate,
-        Analytics = devices ? period.Analytics : WithoutSensorWarmups(period.Analytics),
-        TreatmentSummary = treatments ? period.TreatmentSummary : null,
-        InsulinDelivery = treatments ? period.InsulinDelivery : null,
-        HasSufficientData = period.HasSufficientData,
-        Gmi = period.Gmi,
-        Reliability = period.Reliability,
-        EntryCount = period.EntryCount,
-        TreatmentCount = treatments ? period.TreatmentCount : null,
-    };
+        List<StatisticsPart> withheld = [];
+        if (!glucose)
+            withheld.Add(StatisticsPart.Glucose);
+        if (!treatments)
+            withheld.Add(StatisticsPart.Treatments);
+        if (!devices)
+            withheld.Add(StatisticsPart.SensorWarmups);
+        return withheld;
+    }
+
+    private static PeriodStatistics Narrow(PeriodStatistics period, List<StatisticsPart> withheld)
+    {
+        var glucose = !withheld.Contains(StatisticsPart.Glucose);
+        var treatments = !withheld.Contains(StatisticsPart.Treatments);
+        var devices = !withheld.Contains(StatisticsPart.SensorWarmups);
+        var analytics = glucose ? period.Analytics : null;
+
+        return new PeriodStatistics
+        {
+            PeriodDays = period.PeriodDays,
+            StartDate = period.StartDate,
+            EndDate = period.EndDate,
+            Analytics = devices ? analytics : WithoutSensorWarmups(analytics),
+            TreatmentSummary = treatments ? period.TreatmentSummary : null,
+            InsulinDelivery = treatments ? period.InsulinDelivery : null,
+            HasSufficientData = glucose && period.HasSufficientData,
+            Gmi = glucose ? period.Gmi : null,
+            Reliability = glucose ? period.Reliability : null,
+            EntryCount = glucose ? period.EntryCount : null,
+            TreatmentCount = treatments ? period.TreatmentCount : null,
+            WithheldParts = withheld,
+        };
+    }
 
     private static GlucoseAnalytics? WithoutSensorWarmups(GlucoseAnalytics? analytics) =>
         analytics is null
@@ -713,7 +768,8 @@ internal static class AidSystemMetricsReadScopeGuard
 /// by any override, the target range overlays temporary targets), so they need treatments too.
 /// The masks follow the categories of the spans they are drawn from, as
 /// <see cref="ChartDataReadScopeGuard"/> serves them: overrides, temporary targets, exercise and
-/// illness are treatments, pump mode and the registered pumps are devices.
+/// illness are treatments, pump mode and the registered pumps are devices. A loop suspension is masked with the pump
+/// modes and is a treatment, so its part of that mask needs both (<see cref="ReadsLoopSuspensions"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -737,6 +793,10 @@ internal static class AidSystemMetricsReadScopeGuard
 internal static partial class LoopAnalysisReadScopeGuard
 {
     public const string AdmissionScope = Scope.ReportsRead;
+
+    /// <inheritdoc cref="LoopAnalysisFilter.ReadLoopSuspensions"/>
+    public static bool ReadsLoopSuspensions(IReadOnlySet<string> grantedScopes) =>
+        AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead);
 
     /// <summary>
     /// Drops from <paramref name="masks"/> every part the caller could not otherwise see: a profile

@@ -1,0 +1,780 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Infrastructure;
+using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Repositories.V4;
+using Nocturne.Tests.Shared.Infrastructure;
+using BolusType = Nocturne.Core.Models.V4.BolusType;
+
+namespace Nocturne.Infrastructure.Data.Tests.Repositories.V4;
+
+/// <summary>
+/// The rule of <see cref="PersonEdits"/>, through every way a repository writes onto a stored row.
+/// </summary>
+[Trait("Category", "Unit")]
+[Trait("Category", "Repository")]
+public class PersonEditsTests : IDisposable
+{
+    private const string Source = DataSources.GlookoConnector;
+    private const string LegacyId = "glooko_1";
+    private const string SyncId = "glooko-sync-1";
+
+    private static readonly Guid Tenant = Guid.Parse("00000000-0000-0000-0000-00000000000c");
+    private static readonly DateTime Noon = new(2026, 12, 3, 12, 0, 0, DateTimeKind.Utc);
+    private static readonly Guid Humalog = Guid.NewGuid();
+    private static readonly Guid Fiasp = Guid.NewGuid();
+    private static readonly Guid PumpA = Guid.NewGuid();
+    private static readonly Guid PumpB = Guid.NewGuid();
+
+    private readonly SqliteTestDatabase _db = TestDbContextFactory.CreateSqliteWithTenant(Tenant, "tenant-c");
+    private readonly NocturneDbContext _context;
+    private readonly TestAuditActor _actor = new();
+    private readonly List<RecordsChanged> _published = [];
+    private readonly BolusRepository _boluses;
+    private readonly CarbIntakeRepository _carbIntakes;
+    private readonly BGCheckRepository _bgChecks;
+    private readonly DeviceEventRepository _deviceEvents;
+
+    public PersonEditsTests()
+    {
+        _context = _db.CreateContext();
+        _context.PatientDevices.AddRange(new[] { PumpA, PumpB }.Select(id => new PatientDeviceEntity { Id = id, TenantId = Tenant }));
+        _context.SaveChanges();
+        var contexts = new TestNocturneDbContextFactory(_context);
+        var linker = Mock.Of<IDuplicateLinker>();
+        var changes = new Mock<IRecordChangePublisher>();
+        changes.Setup(c => c.PublishAsync(It.IsAny<RecordsChanged>(), It.IsAny<CancellationToken>()))
+            .Callback<RecordsChanged, CancellationToken>((batch, _) => _published.Add(batch))
+            .Returns(Task.CompletedTask);
+        _boluses = new BolusRepository(contexts, linker, _actor, NullLogger<BolusRepository>.Instance, changes.Object);
+        _carbIntakes = new CarbIntakeRepository(contexts, linker, _actor, NullLogger<CarbIntakeRepository>.Instance, changes.Object);
+        _bgChecks = new BGCheckRepository(contexts, linker, _actor, NullLogger<BGCheckRepository>.Instance, changes.Object);
+        _deviceEvents = new DeviceEventRepository(contexts, linker, _actor, NullLogger<DeviceEventRepository>.Instance, changes.Object);
+    }
+
+    public void Dispose()
+    {
+        _context.Dispose();
+        _db.Dispose();
+        GC.SuppressFinalize(this);
+    }
+
+    private void ActAs(AuthType authType, Guid? grant = null)
+    {
+        (_actor.IsSystem, _actor.SubjectId, _actor.AuthType, _actor.TokenId) = (false, Guid.NewGuid(), authType.ToString(), grant);
+    }
+
+    private void ActAsAPerson() => ActAs(AuthType.SessionCookie, Guid.NewGuid());
+
+    private void ActAsTheConnector() =>
+        (_actor.IsSystem, _actor.SubjectId, _actor.AuthType, _actor.TokenId) = (true, null, null, null);
+
+    public enum Path
+    {
+        SyncBatch,
+        SyncOne,
+        ByLegacyId,
+        ById,
+    }
+
+    private async Task WriteAsync<TModel, TEntity>(
+        SyncUpsertRepositoryBase<TModel, TEntity> repository, Path path, TModel record)
+        where TModel : class, IV4Record
+        where TEntity : class, IV4TimeSeriesEntity, IAuditable, ISystemTimestamped, ISyncDedupable
+    {
+        _context.ChangeTracker.Clear();
+        switch (path)
+        {
+            case Path.SyncBatch: await repository.BulkCreateAsync([record], WriteOrigin.Live); break;
+            case Path.SyncOne: await repository.CreateAsync(record, WriteOrigin.Live); break;
+            case Path.ByLegacyId: await repository.BulkUpsertAsync([record], WriteOrigin.Live); break;
+            default:
+                var id = await _context.Set<TEntity>().AsNoTracking().Select(e => e.Id).SingleAsync();
+                await repository.UpdateAsync(id, record, WriteOrigin.Live);
+                break;
+        }
+
+        _context.ChangeTracker.Clear();
+    }
+
+    private async Task<TModel> StoredAsync<TModel, TEntity>(SyncUpsertRepositoryBase<TModel, TEntity> repository)
+        where TModel : class, IV4Record
+        where TEntity : class, IV4TimeSeriesEntity, IAuditable, ISystemTimestamped, ISyncDedupable
+    {
+        _context.ChangeTracker.Clear();
+        return (await repository.GetByIdAsync(await _context.Set<TEntity>().AsNoTracking().Select(e => e.Id).SingleAsync()))!;
+    }
+
+    private static Bolus Bolus() => new()
+    {
+        Timestamp = Noon,
+        UtcOffset = 60,
+        DataSource = Source,
+        SyncIdentifier = SyncId,
+        LegacyId = LegacyId,
+        Device = "pump",
+        Insulin = 4,
+        Programmed = 5,
+        Delivered = 4,
+        BolusType = BolusType.Normal,
+        Duration = 10,
+        Unabsorbed = 1,
+        InsulinType = "Humalog",
+        InsulinContext = Insulin(Humalog, 4),
+        PatientDeviceId = PumpA,
+    };
+
+    private static CarbIntake Carbs() => new()
+    {
+        Timestamp = Noon,
+        UtcOffset = 60,
+        DataSource = Source,
+        SyncIdentifier = SyncId,
+        LegacyId = LegacyId,
+        Device = "pump",
+        Carbs = 40,
+        CarbTime = 5,
+        AbsorptionTime = 180,
+        FatGrams = 10,
+        ProteinGrams = 12,
+    };
+
+    private static BGCheck Check() => new()
+    {
+        Timestamp = Noon,
+        UtcOffset = 60,
+        DataSource = Source,
+        SyncIdentifier = SyncId,
+        LegacyId = LegacyId,
+        Device = "meter",
+        Glucose = 120,
+        Units = GlucoseUnit.MgDl,
+        GlucoseType = GlucoseType.Finger,
+    };
+
+    private static DeviceEvent Change() => new()
+    {
+        Timestamp = Noon,
+        UtcOffset = 60,
+        DataSource = Source,
+        SyncIdentifier = SyncId,
+        LegacyId = LegacyId,
+        Device = "pump",
+        EventType = DeviceEventType.SiteChange,
+        Notes = "left",
+        PatientDeviceId = PumpA,
+    };
+
+    private static TreatmentInsulinContext Insulin(Guid id, double dia) =>
+        new() { PatientInsulinId = id, InsulinName = "x", Dia = dia, Peak = 75 };
+
+    /// <summary>
+    /// A field a person can change: the edit, the source's later correction of the same field, and the value.
+    /// </summary>
+    private sealed record Case<T>(string Field, Action<T> Edit, Action<T> Correct, Func<T, object?> Read);
+
+    private static readonly Case<Bolus>[] BolusCases =
+    [
+        new("Timestamp", r => r.Timestamp = Noon.AddMinutes(7), r => r.Timestamp = Noon.AddHours(-5), r => r.Timestamp),
+        new("Insulin", r => r.Insulin = 3, r => r.Insulin = 4.5, r => r.Insulin),
+        new("Programmed", r => r.Programmed = 6, r => r.Programmed = 7, r => r.Programmed),
+        new("Programmed", r => r.Programmed = null, r => r.Programmed = 7, r => r.Programmed),
+        new("Delivered", r => r.Delivered = 3, r => r.Delivered = 2, r => r.Delivered),
+        new("BolusType", r => r.BolusType = BolusType.Square, r => r.BolusType = BolusType.Dual, r => r.BolusType),
+        new("Kind", r => r.Automatic = true, _ => { }, r => (r.Automatic, r.Kind)),
+        new("Duration", r => r.Duration = 20, r => r.Duration = 30, r => r.Duration),
+        new("Duration", r => r.Duration = null, r => r.Duration = 30, r => r.Duration),
+        new("InsulinType", r => (r.InsulinType, r.InsulinContext) = ("Fiasp", Insulin(Fiasp, 3)),
+            r => (r.InsulinType, r.InsulinContext) = ("Novolog", Insulin(Humalog, 5)), r => (r.InsulinType, r.InsulinContext)),
+        new("InsulinType", r => (r.InsulinType, r.InsulinContext) = ("Fiasp", null),
+            r => (r.InsulinType, r.InsulinContext) = ("Novolog", Insulin(Humalog, 5)), r => (r.InsulinType, r.InsulinContext)),
+        new("Unabsorbed", r => r.Unabsorbed = 2, r => r.Unabsorbed = 3, r => r.Unabsorbed),
+    ];
+
+    private static readonly Case<CarbIntake>[] CarbCases =
+    [
+        new("Timestamp", r => r.Timestamp = Noon.AddMinutes(7), r => r.Timestamp = Noon.AddHours(-5), r => r.Timestamp),
+        new("Carbs", r => r.Carbs = 30, r => r.Carbs = 50, r => r.Carbs),
+        new("CarbTime", r => r.CarbTime = 10, r => r.CarbTime = 15, r => r.CarbTime),
+        new("CarbTime", r => r.CarbTime = null, r => r.CarbTime = 15, r => r.CarbTime),
+        new("AbsorptionTime", r => r.AbsorptionTime = 240, r => r.AbsorptionTime = 120, r => r.AbsorptionTime),
+        new("FatGrams", r => r.FatGrams = 20, r => r.FatGrams = 30, r => r.FatGrams),
+        new("ProteinGrams", r => r.ProteinGrams = 20, r => r.ProteinGrams = 30, r => r.ProteinGrams),
+    ];
+
+    private static readonly Case<BGCheck>[] CheckCases =
+    [
+        new("Timestamp", r => r.Timestamp = Noon.AddMinutes(7), r => r.Timestamp = Noon.AddHours(-5), r => r.Timestamp),
+        new("Glucose", r => r.Glucose = 100, r => (r.Glucose, r.Units) = (7, GlucoseUnit.Mmol), r => (r.Glucose, r.Units)),
+        new("Glucose", r => (r.Glucose, r.Units) = (6, GlucoseUnit.Mmol), r => r.Glucose = 130, r => (r.Glucose, r.Units)),
+        new("GlucoseType", r => r.GlucoseType = GlucoseType.Sensor, _ => { }, r => r.GlucoseType),
+    ];
+
+    private static readonly Case<DeviceEvent>[] ChangeCases =
+    [
+        new("Timestamp", r => r.Timestamp = Noon.AddMinutes(7), r => r.Timestamp = Noon.AddHours(-5), r => r.Timestamp),
+        new("EventType", r => r.EventType = DeviceEventType.SensorChange, r => r.EventType = DeviceEventType.InsulinChange, r => r.EventType),
+        new("Notes", r => r.Notes = "right", r => r.Notes = "abdomen", r => r.Notes),
+        new("Notes", r => r.Notes = null, r => r.Notes = "abdomen", r => r.Notes),
+    ];
+
+    public static TheoryData<string, int, Path> Edits()
+    {
+        var data = new TheoryData<string, int, Path>();
+        foreach (var path in Enum.GetValues<Path>())
+        {
+            foreach (var (type, count) in new[]
+                     {
+                         ("bolus", BolusCases.Length), ("carbs", CarbCases.Length),
+                         ("check", CheckCases.Length), ("device event", ChangeCases.Length),
+                     })
+                for (var i = 0; i < count; i++)
+                    data.Add(type, i, path);
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(Edits))]
+    public Task A_field_a_person_changed_keeps_their_value_and_every_other_field_follows_the_source(string type, int index, Path path) =>
+        type switch
+        {
+            "bolus" => KeepsOnlyTheEditAsync(_boluses, Bolus, BolusCases, index, path),
+            "carbs" => KeepsOnlyTheEditAsync(_carbIntakes, Carbs, CarbCases, index, path),
+            "check" => KeepsOnlyTheEditAsync(_bgChecks, Check, CheckCases, index, path),
+            _ => KeepsOnlyTheEditAsync(_deviceEvents, Change, ChangeCases, index, path),
+        };
+
+    private async Task KeepsOnlyTheEditAsync<TModel, TEntity>(
+        SyncUpsertRepositoryBase<TModel, TEntity> repository, Func<TModel> record, Case<TModel>[] cases, int index, Path path)
+        where TModel : class, IV4Record, IPersonEditable
+        where TEntity : class, IV4TimeSeriesEntity, IAuditable, ISystemTimestamped, ISyncDedupable
+    {
+        var edited = cases[index];
+        ActAsTheConnector();
+        await WriteAsync(repository, Path.SyncBatch, record());
+
+        ActAsAPerson();
+        var edit = record();
+        edited.Edit(edit);
+        await WriteAsync(repository, Path.ById, edit);
+        (await StoredAsync(repository)).EditedFields.Should().Equal(edited.Field);
+
+        ActAsTheConnector();
+        var correction = Corrected(record, cases);
+        await WriteAsync(repository, path, Corrected(record, cases));
+
+        var stored = await StoredAsync(repository);
+        edited.Read(stored).Should().Be(edited.Read(edit));
+        stored.EditedFields.Should().Equal(edited.Field);
+        foreach (var other in cases.Where(c => c.Field != edited.Field))
+            other.Read(stored).Should().Be(other.Read(correction), "{0} was not edited", other.Field);
+    }
+
+    private static T Corrected<T>(Func<T> record, IEnumerable<Case<T>> cases)
+    {
+        var corrected = record();
+        foreach (var field in cases)
+            field.Correct(corrected);
+        return corrected;
+    }
+
+    [Theory]
+    [MemberData(nameof(Paths))]
+    public async Task A_record_nobody_edited_follows_its_source_whole(Path path)
+    {
+        ActAsTheConnector();
+        await WriteAsync(_boluses, Path.SyncBatch, Bolus());
+
+        var correction = Corrected(Bolus, BolusCases);
+        await WriteAsync(_boluses, path, correction);
+
+        var stored = await StoredAsync(_boluses);
+        stored.EditedFields.Should().BeNull();
+        foreach (var field in BolusCases)
+            field.Read(stored).Should().Be(field.Read(correction));
+    }
+
+    public static TheoryData<string, bool> ResumeEdits => new()
+    {
+        { "bolus", true }, { "carbs", true }, { "check", true }, { "event", true },
+        { "bolus", false }, { "carbs", false }, { "check", false }, { "event", false },
+    };
+
+    /// <summary>
+    /// The point a sync goes on from, through a person's own edit: a moved record leaves it, an edit of another
+    /// field does not.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(ResumeEdits))]
+    public Task Only_a_time_a_person_set_leaves_the_resume_point(string type, bool moves) =>
+        type switch
+        {
+            "bolus" => ResumesAsync(_boluses, Bolus, r => r.Insulin = 9, moves),
+            "carbs" => ResumesAsync(_carbIntakes, Carbs, r => r.CarbTime = 9, moves),
+            "check" => ResumesAsync(_bgChecks, Check, r => r.Glucose = 9, moves),
+            _ => ResumesAsync(_deviceEvents, Change, r => r.Notes = "other", moves),
+        };
+
+    private async Task ResumesAsync<TModel, TEntity>(
+        SyncUpsertRepositoryBase<TModel, TEntity> repository, Func<TModel> record, Action<TModel> editOther, bool moves)
+        where TModel : V4RecordBase, IPersonEditable
+        where TEntity : class, IV4TimeSeriesEntity, IAuditable, ISystemTimestamped, ISyncDedupable
+    {
+        ActAsTheConnector();
+        await WriteAsync(repository, Path.SyncBatch, record());
+        ActAsAPerson();
+        var edit = record();
+        if (moves)
+            edit.Timestamp = Noon.AddHours(3);
+        else
+            editOther(edit);
+        await WriteAsync(repository, Path.ById, edit);
+
+        (await StoredAsync(repository)).EditedFields.Should().ContainSingle();
+        (await repository.GetLatestTimestampAsync(Source, DateTime.MaxValue)).Should().Be(moves ? null : Noon);
+        (await repository.GetMovedResumePointAsync(Source)).Should().Be(moves ? Noon.AddHours(3) : null);
+        (await repository.GetMovedResumePointAsync("other")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Two_edits_keep_both_fields_and_an_edit_of_nothing_keeps_none()
+    {
+        ActAsTheConnector();
+        await WriteAsync(_carbIntakes, Path.SyncBatch, Carbs());
+
+        ActAsAPerson();
+        await WriteAsync(_carbIntakes, Path.ById, Carbs());
+        (await StoredAsync(_carbIntakes)).EditedFields.Should().BeNull();
+        var edit = Carbs();
+        edit.Carbs = 30;
+        await WriteAsync(_carbIntakes, Path.ById, edit);
+        edit = Carbs();
+        (edit.Carbs, edit.Timestamp) = (30, Noon.AddMinutes(5));
+        await WriteAsync(_carbIntakes, Path.ById, edit);
+
+        ActAsTheConnector();
+        await WriteAsync(_carbIntakes, Path.SyncBatch, Corrected(Carbs, CarbCases));
+
+        var stored = await StoredAsync(_carbIntakes);
+        (stored.Carbs, stored.Timestamp, stored.FatGrams).Should().Be((30, Noon.AddMinutes(5), 30));
+        stored.EditedFields.Should().Equal("Carbs", "Timestamp");
+    }
+
+    [Theory]
+    [InlineData(AuthType.SessionCookie, null, true)]
+    [InlineData(AuthType.LegacyJwt, null, true)]
+    [InlineData(AuthType.RemoteSession, null, true)]
+    [InlineData(AuthType.PlatformAccess, null, true)]
+    [InlineData(AuthType.LegacyJwt, "grant", false)]
+    [InlineData(AuthType.OAuthAccessToken, "grant", false)]
+    [InlineData(AuthType.ApiKey, "grant", false)]
+    [InlineData(AuthType.DirectGrant, "grant", false)]
+    [InlineData(AuthType.DirectGrant, null, false)]
+    [InlineData(AuthType.InstanceKey, null, false)]
+    [InlineData(AuthType.None, null, false)]
+    public async Task Only_a_signed_in_person_edits(AuthType authType, string? grant, bool keeps)
+    {
+        ActAsTheConnector();
+        await WriteAsync(_boluses, Path.SyncBatch, Bolus());
+
+        ActAs(authType, grant is null ? null : Guid.NewGuid());
+        var write = Bolus();
+        write.Insulin = 3;
+        await WriteAsync(_boluses, Path.ById, write);
+
+        ActAsTheConnector();
+        await WriteAsync(_boluses, Path.SyncBatch, Bolus());
+
+        (await StoredAsync(_boluses)).Insulin.Should().Be(keeps ? 3 : 4);
+    }
+
+    [Fact]
+    public void A_signed_in_request_with_no_subject_is_no_person()
+    {
+        ActAsAPerson();
+        _actor.SubjectId = null;
+
+        _actor.IsPerson().Should().BeFalse();
+    }
+
+    [Theory]
+    [MemberData(nameof(Paths))]
+    public async Task A_write_of_the_connector_itself_is_no_edit(Path path)
+    {
+        ActAsTheConnector();
+        await WriteAsync(_boluses, Path.SyncBatch, Bolus());
+        var first = Bolus();
+        first.Insulin = 3;
+        await WriteAsync(_boluses, path, first);
+
+        await WriteAsync(_boluses, path, Bolus());
+
+        var stored = await StoredAsync(_boluses);
+        (stored.Insulin, stored.EditedFields).Should().Be((4, null));
+    }
+
+    [Fact]
+    public async Task An_apps_write_replaces_the_edit_of_the_field_it_changes_and_no_other()
+    {
+        ActAsTheConnector();
+        await WriteAsync(_carbIntakes, Path.SyncBatch, Carbs());
+        ActAsAPerson();
+        var edit = Carbs();
+        (edit.Carbs, edit.AbsorptionTime, edit.FatGrams) = (30, 240, 20);
+        await WriteAsync(_carbIntakes, Path.ById, edit);
+
+        ActAs(AuthType.OAuthAccessToken, Guid.NewGuid());
+        (edit.Carbs, edit.FatGrams) = (35, null);
+        await WriteAsync(_carbIntakes, Path.ById, edit);
+        var stored = await StoredAsync(_carbIntakes);
+        (stored.Carbs, stored.FatGrams).Should().Be((35, null));
+        stored.EditedFields.Should().Equal("AbsorptionTime");
+
+        ActAsTheConnector();
+        await WriteAsync(_carbIntakes, Path.SyncBatch, Carbs());
+        stored = await StoredAsync(_carbIntakes);
+        (stored.Carbs, stored.FatGrams, stored.AbsorptionTime).Should().Be((40, 10, 240));
+    }
+
+    [Theory]
+    [InlineData(DataSources.AndroidAps)]
+    [InlineData(DataSources.ManualEntry)]
+    [InlineData(DataSources.NightscoutApiImport)]
+    public async Task A_record_no_connector_stored_keeps_no_edits(string source)
+    {
+        Bolus From()
+        {
+            var bolus = Bolus();
+            bolus.DataSource = source;
+            return bolus;
+        }
+
+        ActAsTheConnector();
+        await WriteAsync(_boluses, Path.SyncBatch, From());
+        ActAsAPerson();
+        var edit = From();
+        edit.Insulin = 3;
+        await WriteAsync(_boluses, Path.ById, edit);
+
+        var stored = await StoredAsync(_boluses);
+        (stored.Insulin, stored.EditedFields).Should().Be((3, null));
+    }
+
+    /// <summary>A client can leave these fields out, so its edit of another field clears them.</summary>
+    [Fact]
+    public async Task A_field_the_edit_left_out_is_not_the_persons_and_the_source_fills_it_again()
+    {
+        ActAsTheConnector();
+        await WriteAsync(_boluses, Path.SyncBatch, Bolus());
+        await WriteAsync(_carbIntakes, Path.SyncBatch, Carbs());
+
+        ActAsAPerson();
+        await WriteAsync(_boluses, Path.ById, new Bolus
+        {
+            Timestamp = Noon,
+            Insulin = 3,
+            Programmed = 5,
+            Delivered = 4,
+            Duration = 10,
+            InsulinType = "Humalog",
+            LegacyId = LegacyId,
+            PatientDeviceId = PumpA,
+        });
+        await WriteAsync(_carbIntakes, Path.ById, new CarbIntake
+        {
+            Timestamp = Noon,
+            Carbs = 30,
+            CarbTime = 5,
+            AbsorptionTime = 180,
+            LegacyId = LegacyId,
+        });
+        (await StoredAsync(_boluses)).EditedFields.Should().Equal("Insulin");
+        (await StoredAsync(_carbIntakes)).EditedFields.Should().Equal("Carbs");
+
+        ActAsTheConnector();
+        await WriteAsync(_boluses, Path.SyncBatch, Bolus());
+        await WriteAsync(_carbIntakes, Path.SyncBatch, Carbs());
+
+        var bolus = await StoredAsync(_boluses);
+        (bolus.Insulin, bolus.UtcOffset, bolus.Unabsorbed, bolus.BolusType, bolus.Device)
+            .Should().Be((3, 60, 1, BolusType.Normal, "pump"));
+        bolus.InsulinContext.Should().Be(Insulin(Humalog, 4));
+        var carbs = await StoredAsync(_carbIntakes);
+        (carbs.Carbs, carbs.UtcOffset, carbs.FatGrams, carbs.ProteinGrams).Should().Be((30, 60, 10, 12));
+    }
+
+    /// <summary>A client can fill in its own offset, and the server attributes an unattributed record.</summary>
+    [Fact]
+    public async Task An_offset_and_a_device_an_edit_filled_in_are_not_the_persons()
+    {
+        Bolus Unattributed()
+        {
+            var bolus = Bolus();
+            (bolus.UtcOffset, bolus.PatientDeviceId) = (null, null);
+            return bolus;
+        }
+
+        ActAsTheConnector();
+        await WriteAsync(_boluses, Path.SyncBatch, Unattributed());
+        ActAsAPerson();
+        var edit = Unattributed();
+        (edit.Insulin, edit.UtcOffset, edit.PatientDeviceId) = (3, 60, PumpA);
+        await WriteAsync(_boluses, Path.ById, edit);
+        (await StoredAsync(_boluses)).EditedFields.Should().Equal("Insulin");
+
+        ActAsTheConnector();
+        var again = Unattributed();
+        again.PatientDeviceId = PumpB;
+        await WriteAsync(_boluses, Path.SyncBatch, again);
+
+        var stored = await StoredAsync(_boluses);
+        (stored.Insulin, stored.UtcOffset, stored.PatientDeviceId).Should().Be((3, null, PumpB));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_apps_write_of_the_same_insulin_leaves_it_the_persons(bool named)
+    {
+        ActAsTheConnector();
+        await WriteAsync(_boluses, Path.SyncBatch, Bolus());
+        ActAsAPerson();
+        var edit = Bolus();
+        (edit.InsulinType, edit.InsulinContext) = ("Fiasp", Insulin(Fiasp, 3));
+        await WriteAsync(_boluses, Path.ById, edit);
+
+        ActAs(AuthType.OAuthAccessToken, Guid.NewGuid());
+        (edit.Timestamp, edit.InsulinContext) = (Noon.AddMinutes(1), named ? Insulin(Fiasp, 4) : null);
+        await WriteAsync(_boluses, Path.ById, edit);
+        (await StoredAsync(_boluses)).EditedFields.Should().Equal("InsulinType");
+
+        ActAs(AuthType.OAuthAccessToken, Guid.NewGuid());
+        (edit.InsulinType, edit.InsulinContext) = ("Humalog", Insulin(Humalog, 4));
+        await WriteAsync(_boluses, Path.ById, edit);
+        (await StoredAsync(_boluses)).EditedFields.Should().BeNull();
+    }
+
+    /// <summary>A client can send the insulin's name without its settings.</summary>
+    [Theory]
+    [InlineData(AuthType.SessionCookie, null)]
+    [InlineData(AuthType.OAuthAccessToken, "grant")]
+    public async Task A_later_edit_that_leaves_out_the_insulin_settings_a_person_chose_does_not_clear_them(AuthType authType, string? grant)
+    {
+        ActAsTheConnector();
+        await WriteAsync(_boluses, Path.SyncBatch, Bolus());
+        ActAsAPerson();
+        var edit = Bolus();
+        (edit.InsulinType, edit.InsulinContext, edit.Unabsorbed) = ("Fiasp", Insulin(Fiasp, 3), 2);
+        await WriteAsync(_boluses, Path.ById, edit);
+
+        ActAs(authType, grant is null ? null : Guid.NewGuid());
+        (edit.Timestamp, edit.InsulinContext) = (Noon.AddMinutes(1), null);
+        await WriteAsync(_boluses, Path.ById, edit);
+
+        var stored = await StoredAsync(_boluses);
+        (stored.Timestamp, stored.InsulinType, stored.InsulinContext).Should().Be((Noon.AddMinutes(1), "Fiasp", Insulin(Fiasp, 3)));
+        stored.EditedFields.Should().Contain("InsulinType");
+    }
+
+    [Fact]
+    public async Task A_later_edit_that_leaves_out_what_a_person_set_keeps_it()
+    {
+        ActAsTheConnector();
+        await WriteAsync(_carbIntakes, Path.SyncBatch, Carbs());
+        ActAsAPerson();
+        var edit = Carbs();
+        edit.FatGrams = 20;
+        await WriteAsync(_carbIntakes, Path.ById, edit);
+        (edit.Carbs, edit.FatGrams) = (30, null);
+        await WriteAsync(_carbIntakes, Path.ById, edit);
+
+        var stored = await StoredAsync(_carbIntakes);
+        (stored.Carbs, stored.FatGrams).Should().Be((30, 20));
+        stored.EditedFields.Should().Equal("Carbs", "FatGrams");
+    }
+
+    [Fact]
+    public async Task A_sync_that_read_the_row_before_an_edit_does_not_write_over_it()
+    {
+        ActAsTheConnector();
+        await WriteAsync(_boluses, Path.SyncBatch, Bolus());
+        await using var sync = _db.CreateContext();
+        (await sync.Boluses.SingleAsync()).Insulin = 5;
+
+        ActAsAPerson();
+        var edit = Bolus();
+        edit.Insulin = 3;
+        await WriteAsync(_boluses, Path.ById, edit);
+
+        await sync.Invoking(s => s.SaveChangesAsync()).Should().ThrowAsync<DbUpdateConcurrencyException>();
+        (await StoredAsync(_boluses)).Insulin.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task The_same_insulin_with_the_settings_of_today_is_no_edit_of_it()
+    {
+        ActAsTheConnector();
+        await WriteAsync(_boluses, Path.SyncBatch, Bolus());
+
+        ActAsAPerson();
+        var edit = Bolus();
+        (edit.Insulin, edit.InsulinType, edit.InsulinContext) = (3, "My Humalog", Insulin(Humalog, 5));
+        await WriteAsync(_boluses, Path.ById, edit);
+
+        (await StoredAsync(_boluses)).EditedFields.Should().Equal("Insulin");
+    }
+
+    [Theory]
+    [InlineData(null, "Unknown", true)]
+    [InlineData("Unknown", "", true)]
+    [InlineData(null, "Fiasp", false)]
+    [InlineData("Fiasp", "Unknown", false)]
+    public async Task A_name_for_an_insulin_that_had_none_is_an_edit_of_it(string? type, string snapshotName, bool isEdit)
+    {
+        var unlinked = Insulin(Guid.Empty, 4) with { InsulinName = snapshotName };
+        ActAsTheConnector();
+        var bolus = Bolus();
+        (bolus.InsulinType, bolus.InsulinContext) = (type, unlinked);
+        await WriteAsync(_boluses, Path.SyncBatch, bolus);
+
+        ActAsAPerson();
+        var edit = Bolus();
+        (edit.InsulinType, edit.InsulinContext) = ("fiasp", unlinked);
+        await WriteAsync(_boluses, Path.ById, edit);
+
+        (await StoredAsync(_boluses)).EditedFields.Should().BeEquivalentTo(isEdit ? ["InsulinType"] : null);
+    }
+
+    [Fact]
+    public async Task What_a_form_fills_in_for_an_absent_unit_or_kind_of_reading_is_no_edit()
+    {
+        ActAsTheConnector();
+        var check = Check();
+        (check.Units, check.GlucoseType) = (null, null);
+        await WriteAsync(_bgChecks, Path.SyncBatch, check);
+
+        ActAsAPerson();
+        var edit = Check();
+        edit.Timestamp = Noon.AddMinutes(1);
+        await WriteAsync(_bgChecks, Path.ById, edit);
+
+        (await StoredAsync(_bgChecks)).EditedFields.Should().Equal("Timestamp");
+    }
+
+    [Fact]
+    public async Task A_time_stored_below_the_millisecond_and_sent_back_at_it_is_no_edit()
+    {
+        ActAsTheConnector();
+        await WriteAsync(_boluses, Path.SyncBatch, Bolus());
+        await _context.Boluses.ExecuteUpdateAsync(b => b.SetProperty(e => e.Timestamp, Noon.AddTicks(4560)));
+
+        ActAsAPerson();
+        await WriteAsync(_boluses, Path.ById, Bolus());
+
+        (await StoredAsync(_boluses)).EditedFields.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_sync_that_differs_from_the_row_only_in_what_a_person_changed_writes_and_announces_nothing()
+    {
+        ActAsTheConnector();
+        await WriteAsync(_boluses, Path.SyncBatch, Bolus());
+        ActAsAPerson();
+        var edit = Bolus();
+        edit.Timestamp = Noon.AddMinutes(7);
+        await WriteAsync(_boluses, Path.ById, edit);
+        _published.Clear();
+
+        ActAsTheConnector();
+        (await _boluses.BulkCreateAsync([Bolus()], WriteOrigin.Live)).Unchanged.Should().ContainSingle();
+        _context.ChangeTracker.Clear();
+        (await _boluses.BulkUpsertAsync([Bolus()], WriteOrigin.Live)).Unchanged.Should().ContainSingle();
+
+        _published.SelectMany(b => b.Changes).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_meal_half_the_history_clamp_hides_keeps_the_edit()
+    {
+        ActAsTheConnector();
+        await WriteAsync(_carbIntakes, Path.SyncBatch, Carbs());
+        ActAsAPerson();
+        var edit = Carbs();
+        edit.Carbs = 30;
+        await WriteAsync(_carbIntakes, Path.ById, edit);
+        var id = (await StoredAsync(_carbIntakes)).Id;
+
+        ActAsTheConnector();
+        _context.ChangeTracker.Clear();
+        await _carbIntakes.UpdateMealHalvesAsync([(id, Corrected(Carbs, CarbCases))], WriteOrigin.Live);
+
+        var stored = await StoredAsync(_carbIntakes);
+        (stored.Carbs, stored.FatGrams).Should().Be((30, 30));
+    }
+
+    [Fact]
+    public async Task A_delete_by_the_source_removes_an_edited_record()
+    {
+        ActAsTheConnector();
+        await WriteAsync(_boluses, Path.SyncBatch, Bolus());
+        ActAsAPerson();
+        var edit = Bolus();
+        edit.Timestamp = Noon.AddMinutes(7);
+        await WriteAsync(_boluses, Path.ById, edit);
+
+        ActAsTheConnector();
+        (await _boluses.DeleteFromSourceAsync(Source, [LegacyId], WriteOrigin.Live)).Should().Be(1);
+
+        (await _context.Boluses.AsNoTracking().AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public void The_names_of_edited_fields_never_reach_the_wire()
+    {
+        object[] records =
+        [
+            new Bolus { EditedFields = ["Insulin"] }, new CarbIntake { EditedFields = ["Carbs"] },
+            new BGCheck { EditedFields = ["Glucose"] }, new DeviceEvent { EditedFields = ["Notes"] },
+        ];
+
+        foreach (var record in records)
+            JsonSerializer.Serialize(record).Should().NotContainEquivalentOf("editedFields");
+    }
+
+    /// <summary>
+    /// The columns a person's edit never holds, so they follow the source. A new column of one of these tables goes
+    /// here, or into the fields of <see cref="PersonEdits"/> and the cases above.
+    /// </summary>
+    private static readonly HashSet<string> FollowTheSource =
+    [
+        "Id", "TenantId", "Device", "App", "DataSource", "WriterGrantId", "CorrelationId", "LegacyId", "SyncIdentifier",
+        "UtcOffset", "PatientDeviceId", "SysCreatedAt", "SysUpdatedAt", "DeletedAt", "AdditionalPropertiesJson", "EditedFields", "IsDuplicate",
+        "WrittenLive", "WriteBackSentFingerprint", "UpstreamFingerprint", "DeviceId", "PumpRecordId",
+        "BolusCalculationId", "ApsSnapshotId", "ImmediateInsulin", "IsInferred", "InferenceHidden", "LatestPossibleMills",
+    ];
+
+    [Theory]
+    [InlineData(typeof(BolusEntity), "Timestamp,Insulin,Programmed,Delivered,BolusType,Automatic,BolusKind,Duration,InsulinType,InsulinContextJson,Unabsorbed")]
+    [InlineData(typeof(CarbIntakeEntity), "Timestamp,Carbs,CarbTime,AbsorptionTime,FatGrams,ProteinGrams")]
+    [InlineData(typeof(BGCheckEntity), "Timestamp,Glucose,Units,GlucoseType")]
+    [InlineData(typeof(DeviceEventEntity), "Timestamp,EventType,Notes")]
+    public void Every_column_is_a_persons_to_change_or_follows_the_source(Type entity, string editable)
+    {
+        var columns = _context.Model.FindEntityType(entity)!.GetProperties().Where(p => !p.IsShadowProperty()).Select(p => p.Name);
+
+        columns.Where(c => !FollowTheSource.Contains(c)).Should().BeEquivalentTo(editable.Split(','));
+    }
+
+    public static TheoryData<Path> Paths() => [.. Enum.GetValues<Path>()];
+}

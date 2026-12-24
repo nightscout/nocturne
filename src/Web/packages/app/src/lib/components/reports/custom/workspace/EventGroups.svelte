@@ -3,7 +3,7 @@
   the events are, a chip for each narrowing, and the count of events from the last preview.
 -->
 <script lang="ts">
-  import { formatList } from "#lib/utils/formatting.js";
+  import { chartFormat, formatList } from "#lib/utils/formatting.js";
   import { before, removeThenFocus } from "./refocus.js";
   import {
     anchorGroupLabel,
@@ -11,7 +11,7 @@
     anchorPhrase,
     scopeWord,
   } from "./vocabulary-words.svelte.js";
-  import type { ReportResult } from "@nocturne/charts/core";
+  import { formatReportFact, type ReportResult } from "@nocturne/charts/core";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
@@ -317,30 +317,30 @@
         <div class="flex flex-wrap items-center gap-2">
           <span class="flex w-8 shrink-0 items-center gap-1.5 text-sm font-medium">
             <Swatch
-              swatch={ws.show === "each"
-                ? layerSwatchOf(report, moment.cohorts[0]?.layer ?? "")
-                : ws.show === "spread" || ws.show === "when"
-                  ? fieldSwatchOf(
-                      report,
-                      moment.cohorts[0]?.layer,
-                      ws.smallMultiples ? "events1" : `events${i + 1}`
-                    )
-                  : !ws.groupsApart
-                    ? { kind: "none" }
-                    : cohortSwatch(
+              swatch={
+                ws.show === "each"
+                  ? layerSwatchOf(report, moment.cohorts[0]?.layer ?? "")
+                  : ws.show === "spread" || ws.show === "when"
+                    ? fieldSwatchOf(
                         report,
                         moment.cohorts[0]?.layer,
-                        (moment.cohorts[0]?.cohort ?? i + 1) - 1
-                      )}
+                        ws.smallMultiples ? "events1" : `events${i + 1}`
+                      )
+                    : !ws.groupsApart
+                      ? { kind: "none" }
+                      : cohortSwatch(
+                          report,
+                          moment.cohorts[0]?.layer,
+                          (moment.cohorts[0]?.cohort ?? i + 1) - 1
+                        )
+              }
             />
-            <span aria-hidden="true">{LETTERS[i]}</span><span class="sr-only"
-              >Group {LETTERS[i]}</span
-            >
+            <span aria-hidden="true">{LETTERS[i]}</span><span class="sr-only">
+              Group {LETTERS[i]}
+            </span>
           </span>
           {#if moment.everythingElse}
-            <Badge variant="outline">
-              All other {anchorPhrase(moment.what)}
-            </Badge>
+            <Badge variant="outline">All other {anchorPhrase(moment.what)}</Badge>
           {:else}
             <DropdownMenu.Root>
               <DropdownMenu.Trigger>
@@ -357,11 +357,7 @@
                   </Button>
                 {/snippet}
               </DropdownMenu.Trigger>
-              <DropdownMenu.Content
-                align="start"
-                class="max-h-(--bits-dropdown-menu-content-available-height) w-80 overflow-y-auto"
-                data-testid="anchor-menu"
-              >
+              <DropdownMenu.Content align="start" class="w-80" data-testid="anchor-menu">
                 <DropdownMenu.RadioGroup
                   bind:value={() => moment.what, (what: string) => setAnchor(i, what)}
                 >
@@ -414,7 +410,8 @@
                         from={moment.timeOfDay.fromMinute}
                         to={moment.timeOfDay.toMinute}
                         onchange={(fromMinute, toMinute) =>
-                          update(i, { timeOfDay: { fromMinute, toMinute } })}
+                          update(i, { timeOfDay: { fromMinute, toMinute } })
+                        }
                         onclear={() => {
                           open = null;
                           removeNarrowing(i, moment, "timeOfDay");
@@ -472,7 +469,8 @@
                         onchange={(b) =>
                           update(i, {
                             startGlucose: fromDisplay(b, ws.glucoseUnits),
-                          })}
+                          })
+                        }
                       />
                     {:else if kind === "insulinOnBoard"}
                       {@const limits = ws.conditionLimits("insulinOnBoard")}
@@ -535,14 +533,15 @@
           {/if}
           <span class="ml-auto flex items-center gap-2">
             {#if fact}
+              {@const figure = formatReportFact(fact, chartFormat())}
               <span class="text-right" data-testid="moment-count">
                 <span class="block text-sm font-medium tabular-nums">
-                  {fact.value}
-                  {fact.unit ?? ""}
+                  {figure.text}
+                  {figure.unit ?? ""}
                 </span>
-                {#if fact.note}
+                {#if figure.note}
                   <span class="block text-xs text-muted-foreground">
-                    {fact.note}
+                    {figure.note}
                   </span>
                 {/if}
               </span>
@@ -559,7 +558,13 @@
             {/if}
           </span>
         </div>
-        {#if !moment.everythingElse && ws.anchorRule(moment.what) && ws.momentViews.findIndex((m) => !m.everythingElse && ws.anchorRule(m.what) === ws.anchorRule(moment.what)) === i}
+        {#if
+          !moment.everythingElse &&
+          ws.anchorRule(moment.what) &&
+          ws.momentViews.findIndex(
+            (m) => !m.everythingElse && ws.anchorRule(m.what) === ws.anchorRule(moment.what)
+          ) === i
+        }
           {@const rule = ruleParts(ws.anchorRule(moment.what) ?? "")}
           <div class="mt-1 pl-10" data-testid="anchor-rule">
             <Popover.Root>

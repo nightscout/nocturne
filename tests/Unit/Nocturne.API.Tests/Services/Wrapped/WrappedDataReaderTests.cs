@@ -71,7 +71,7 @@ public class WrappedDataReaderTests
         {
             insulin ??= new InsulinDeliveryReader(
                 Boluses.Object, Mock.Of<ICarbIntakeRepository>(), Mock.Of<ITempBasalRepository>(), Injections.Object,
-                StateSpans.Object, Profile.Object, Mock.Of<IStatisticsService>(),
+                StateSpans.Object, Mock.Of<IPumpSnapshotRepository>(), Profile.Object, Mock.Of<IStatisticsService>(), new CategoryReadContext(),
                 new FakeTimeProvider(new DateTimeOffset(To.AddDays(1))));
             return new WrappedDataReader(
                 Glucose.Object, insulin, DeviceEvents.Object, Steps.Object, HeartRate.Object, Sleep.Object,

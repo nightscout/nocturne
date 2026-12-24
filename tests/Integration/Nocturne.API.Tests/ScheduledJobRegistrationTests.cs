@@ -21,8 +21,9 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
     private static readonly (string Name, JobEnrolment Enrolment)[] Jobs =
     [
         ("aaps-icfg-insulin-repair-v3", JobEnrolment.PerTenant),
+        ("abandoned-enrolment-cleanup", JobEnrolment.Platform),
         ("alarm-reraise-into-renotify", JobEnrolment.PerTenant),
-        ("alert-rule-scope-class-backfill-v2", JobEnrolment.PerTenant),
+        ("alert-rule-scope-class-backfill-v3", JobEnrolment.PerTenant),
         ("alert-sweep", JobEnrolment.PerTenant),
         ("aps-snapshot-curves-v2", JobEnrolment.PerTenant),
         ("audit-retention", JobEnrolment.PerTenant),
@@ -52,6 +53,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("refold-carelink-pump-clock-spans", JobEnrolment.PerTenant),
         ("refold-cut-short-pump-mode-spans", JobEnrolment.PerTenant),
         ("refold-overlapping-pump-suspensions", JobEnrolment.PerTenant),
+        ("refresh-token-cleanup", JobEnrolment.Platform),
         ("relay-discord-notice", JobEnrolment.Platform),
         ("relay-ending", JobEnrolment.Platform),
         ("relay-outage", JobEnrolment.Platform),

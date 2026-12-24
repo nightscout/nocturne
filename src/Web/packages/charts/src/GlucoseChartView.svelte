@@ -3,6 +3,7 @@
   the legend. Everything it shows comes in as props; what a click opens is the host's.
 -->
 <script lang="ts">
+  import { relativeAge } from "@nocturne/ui/relative-time";
   import type { ComponentProps, Snippet } from "svelte";
   import GlucoseChartShell from "./GlucoseChartShell.svelte";
   import ChartLegend from "./ChartLegend.svelte";
@@ -68,7 +69,7 @@
     plotHeight?: number;
     inspection?: ChartInspector;
     onMarkerClick?: (treatmentId: string) => void;
-    onTimeClick?: (time: Date | undefined) => void;
+    timeHref?: (time: Date | undefined) => string;
     /** Shown in the plot's box until it is drawn. */
     placeholder?: Snippet;
     /** Between the plot and the legend, e.g. an overview strip. */
@@ -106,7 +107,7 @@
     plotHeight = $bindable(0),
     inspection,
     onMarkerClick,
-    onTimeClick,
+    timeHref,
     placeholder,
     belowPlot,
     tooltipExtras,
@@ -147,6 +148,12 @@
     return scheduleStep?.(() => (stepsDrawn += 1));
   });
   const covered = $derived(placeholder !== undefined && step < LAST_STEP);
+
+  const pumpModeAge = $derived(
+    view.pumpModeLastKnownMills !== null
+      ? relativeAge(view.pumpModeLastKnownMills, format.locale, { now: view.nowMinute })
+      : undefined
+  );
 
   const hasUnreportedBasal = $derived(
     legend.basal &&
@@ -234,7 +241,7 @@
           {/if}
         {/snippet}
         {#snippet overlays()}
-          <ChartTooltip {onTimeClick} {tooltipExtras} />
+          <ChartTooltip {timeHref} {tooltipExtras} />
         {/snippet}
       </GlucoseChartShell>
     </div>
@@ -282,13 +289,16 @@
     pumpModeSpans={view.displayPumpModeSpans}
     scheduledTrackerMarkers={view.displayTrackerMarkers}
     currentPumpMode={view.currentPumpMode}
+    currentPumpModeAge={pumpModeAge}
     uniquePumpModes={view.uniquePumpModes}
     expandedPumpModes={legend.expandedPumpModes}
     hasBgChecks={view.bgCheckMarkers.length > 0}
     hasInvalidReadings={view.invalidGlucoseData.length > 0}
     hasExcludedTime={view.displayDataExclusionSpans.length > 0}
     {hasUnreportedBasal}
+    hasBasalGap={legend.basal && view.basalGaps.length > 0}
     hasScheduledBasal={legend.basal && view.hasScheduledBasal}
+    hasExtendedBolus={legend.basal && view.basalData.some((p) => p.extendedBolusRate != null)}
     onToggleExpandedPumpModes={() => legend.toggle("expandedPumpModes")}
   />
 {/if}

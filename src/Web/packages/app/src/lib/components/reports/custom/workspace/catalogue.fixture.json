@@ -2552,6 +2552,18 @@
      "setting": false
     },
     {
+     "name": "basalScheduleMissingHours",
+     "label": "Time without a basal schedule",
+     "kind": "number",
+     "unit": "h",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": "sum",
+     "marker": null,
+     "setting": true
+    },
+    {
      "name": "totalCarbs",
      "label": "Carbs",
      "kind": "number",
@@ -2598,7 +2610,8 @@
       "partial"
      ],
      "onRequest": [
-      "basalEstimated"
+      "basalEstimated",
+      "basalScheduleMissingHours"
      ]
     }
    ],
@@ -2650,6 +2663,7 @@
         "totalInsulin",
         "totalBolus",
         "totalBasal",
+        "basalScheduleMissingHours",
         "totalCarbs"
        ],
        "counts": [],
@@ -2727,6 +2741,7 @@
         "totalInsulin",
         "totalBolus",
         "totalBasal",
+        "basalScheduleMissingHours",
         "totalCarbs"
        ],
        "counts": [],
@@ -2790,6 +2805,7 @@
         "totalInsulin",
         "totalBolus",
         "totalBasal",
+        "basalScheduleMissingHours",
         "totalCarbs"
        ],
        "counts": [],
@@ -2809,6 +2825,7 @@
         "totalInsulin",
         "totalBolus",
         "totalBasal",
+        "basalScheduleMissingHours",
         "totalCarbs"
        ],
        "counts": [],
@@ -4690,7 +4707,7 @@
      "excludeOpenLoop": {
       "type": "boolean",
       "title": "Exclude manual mode",
-      "description": "Leave out time the pump was in manual mode or had no AID algorithm. Needs the devices permission.",
+      "description": "Leave out time the pump was in manual mode or had no AID algorithm, or the loop was suspended. Needs the devices permission.",
       "x-scope": "devices.read",
       "default": true
      },
@@ -7056,6 +7073,18 @@
      "aggregate": "last",
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "startsRun",
+     "label": "Starts a run",
+     "kind": "category",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
@@ -7817,6 +7846,18 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "basalScheduleMissingHours",
+     "label": "Time without a basal schedule",
+     "kind": "number",
+     "unit": "h",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": true
     }
    ],
    "xKinds": [],
@@ -7864,7 +7905,8 @@
       "icr",
       "daysWithData",
       "readingsPerDay",
-      "basalEstimated"
+      "basalEstimated",
+      "basalScheduleMissingHours"
      ]
     },
     {
@@ -7910,7 +7952,8 @@
       "icr",
       "daysWithData",
       "readingsPerDay",
-      "basalEstimated"
+      "basalEstimated",
+      "basalScheduleMissingHours"
      ]
     }
    ],
@@ -10014,6 +10057,30 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "basalScheduleMissingHoursA",
+     "label": "Time without a basal schedule, period A",
+     "kind": "number",
+     "unit": "h",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": true
+    },
+    {
+     "name": "basalScheduleMissingHoursB",
+     "label": "Time without a basal schedule, period B",
+     "kind": "number",
+     "unit": "h",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": true
     }
    ],
    "xKinds": [],
@@ -10034,7 +10101,9 @@
       "color"
      ],
      "onRequest": [
-      "basalEstimated"
+      "basalEstimated",
+      "basalScheduleMissingHoursA",
+      "basalScheduleMissingHoursB"
      ]
     },
     {
@@ -10053,7 +10122,9 @@
       "color"
      ],
      "onRequest": [
-      "basalEstimated"
+      "basalEstimated",
+      "basalScheduleMissingHoursA",
+      "basalScheduleMissingHoursB"
      ]
     }
    ],
@@ -10721,6 +10792,18 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "basalScheduleMissingHours",
+     "label": "Time without a basal schedule",
+     "kind": "number",
+     "unit": "h",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": true
     }
    ],
    "xKinds": [
@@ -10786,7 +10869,8 @@
       "icr",
       "daysWithData",
       "readingsPerDay",
-      "basalEstimated"
+      "basalEstimated",
+      "basalScheduleMissingHours"
      ]
     }
    ],
@@ -10876,7 +10960,8 @@
         "preBolusPercent",
         "postMealWalkPercent",
         "fluidPerDay",
-        "fluidDaysPercent"
+        "fluidDaysPercent",
+        "basalScheduleMissingHours"
        ],
        "counts": [],
        "required": true,
@@ -10980,7 +11065,8 @@
         "preBolusPercent",
         "postMealWalkPercent",
         "fluidPerDay",
-        "fluidDaysPercent"
+        "fluidDaysPercent",
+        "basalScheduleMissingHours"
        ],
        "counts": [],
        "required": true,
@@ -11042,7 +11128,8 @@
         "preBolusPercent",
         "postMealWalkPercent",
         "fluidPerDay",
-        "fluidDaysPercent"
+        "fluidDaysPercent",
+        "basalScheduleMissingHours"
        ],
        "counts": [],
        "required": false,
@@ -11136,7 +11223,8 @@
         "preBolusPercent",
         "postMealWalkPercent",
         "fluidPerDay",
-        "fluidDaysPercent"
+        "fluidDaysPercent",
+        "basalScheduleMissingHours"
        ],
        "counts": [],
        "required": true,

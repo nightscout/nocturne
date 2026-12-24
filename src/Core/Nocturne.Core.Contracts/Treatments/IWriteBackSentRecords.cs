@@ -35,15 +35,41 @@ public interface IWriteBackSends
     Task RecordSendingAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default);
 }
 
+/// <summary><see cref="IWriteBackSends"/> over rows upstream finds by one key each, with what a delete of one asks of them.</summary>
+public interface IWriteBackSentKeys : IWriteBackSends
+{
+    /// <summary>
+    /// The keys upstream holds the records <paramref name="ids"/> name under: the legacy id of each live row
+    /// that holds a send upstream accepted (<see cref="WriteBackFingerprint.SendAccepted"/>), or its uuid when it
+    /// has none. A row the Nightscout connector pulled is left out: upstream holds that record's original, which
+    /// Nocturne did not create.
+    /// </summary>
+    /// <param name="ids">A legacy id, or a row's own uuid.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    Task<IReadOnlySet<string>> GetSentKeysAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default);
+}
+
 /// <summary><see cref="IWriteBackSends"/> over the rows of treatments, with what an edit and a delete of one ask of them.</summary>
 public interface IWriteBackSentRecords : IWriteBackSends
 {
     /// <summary>
     /// The ids among <paramref name="rowIds"/> of live treatment rows that hold a send upstream accepted
     /// (<see cref="WriteBackFingerprint.SendAccepted"/>). It answers for those rows alone: a tombstone
-    /// or another row under the same legacy id does not count.
+    /// or another row under the same legacy id does not count, nor does a state span the Nightscout connector pulled.
     /// </summary>
     Task<IReadOnlySet<Guid>> GetSentRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
+
+    /// <summary>As <see cref="GetSentRowsAsync"/>, for rows that are deleted, each asked for by its own id.</summary>
+    Task<IReadOnlySet<Guid>> GetSentDeletedRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
+
+    /// <summary>
+    /// The ids among <paramref name="rowIds"/> of live boluses, carbs and bolus calculations that are a connector's as it stored them: no
+    /// credential inserted them, no person changed them, and upstream accepted no send of them. A half that an edit adds
+    /// to a connector's treatment takes that treatment's source, so the source alone does not tell. The Nightscout
+    /// connector's are not among them: upstream holds those itself. A bolus calculation keeps no
+    /// mark of a person's change, so one is among them until upstream accepts a send of it.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> GetConnectorsOwnRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
 
     /// <summary>
     /// The legacy id of a live copy the Nightscout connector pulled into the duplicate group of the stored
@@ -70,4 +96,11 @@ public interface IWriteBackSentRecords : IWriteBackSends
 /// (<see cref="WriteBackFingerprint.Applied"/>).
 /// </param>
 public sealed record WriteBackSentRecord(
-    string? LegacyId, Guid? RecordId, IReadOnlyList<string> Documents, string? Replaced = null, bool RecordAccepted = false);
+    string? LegacyId, Guid? RecordId, IReadOnlyList<string> Documents, string? Replaced = null, bool RecordAccepted = false)
+{
+    /// <summary>
+    /// The rows whose content the documents carried, which keep the send beside those of <see cref="LegacyId"/>. When
+    /// null, a record named by its uuid is taken to carry the rows of its meal that have no legacy id.
+    /// </summary>
+    public IReadOnlyCollection<Guid>? Rows { get; init; }
+}

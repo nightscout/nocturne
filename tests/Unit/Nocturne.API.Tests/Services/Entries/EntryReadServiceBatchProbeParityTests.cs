@@ -52,7 +52,7 @@ public class EntryReadServiceBatchProbeParityTests : IDisposable
                 NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System),
             new MeterGlucoseRepository(factory, audit, NullLogger<MeterGlucoseRepository>.Instance),
             new CalibrationRepository(factory, audit, NullLogger<CalibrationRepository>.Instance),
-            new DemoReadScope(demoMode.Object, new SettableTenantAccessor()), Mock.Of<IDecomposedEntryKeys>(),
+            new DemoReadScope(demoMode.Object, new SettableTenantAccessor()),
             NullLogger<EntryReadService>.Instance);
     }
 
@@ -184,6 +184,25 @@ public class EntryReadServiceBatchProbeParityTests : IDisposable
 
         batch.Single().Should().NotBeNull();
         single.Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData("sgv")]
+    [InlineData("mbg")]
+    [InlineData("cal")]
+    public async Task ALongDeviceName_IsADuplicateOfTheReadingThatHoldsItCut(string type)
+    {
+        var device = "xDrip-".PadRight(300, 'x');
+        SeedSgv(Start, 120, device);
+        SeedMbg(Start, 120, device);
+        SeedCal(Start, device);
+
+        var batch = await _sut.CheckDuplicatesAsync([Probe(device, type, Start), Probe("other", type, Start)]);
+        var single = await _sut.CheckDuplicateAsync(device, type, Start.ToMills());
+
+        single.Should().NotBeNull();
+        batch[0]!.Entry.Id.Should().Be(single!.Id);
+        batch[1].Should().BeNull();
     }
 
     [Fact]

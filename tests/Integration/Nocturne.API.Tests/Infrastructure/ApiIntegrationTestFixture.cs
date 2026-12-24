@@ -1,8 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -18,6 +16,7 @@ using Nocturne.API.Controllers.V4.DevOnly;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Caching;
+using Nocturne.API.Services.BackgroundServices;
 using Nocturne.API.Services.Jobs;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Seeding;
@@ -208,13 +207,11 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     {
         var n = Interlocked.Increment(ref _clientAddressCount);
         var address = new IPAddress([10, (byte)(n >> 16), (byte)(n >> 8), (byte)n]).ToString();
-        var signature = Convert.ToHexStringLower(
-            HMACSHA256.HashData(Encoding.UTF8.GetBytes(InstanceKey), Encoding.UTF8.GetBytes(address)));
 
         client.DefaultRequestHeaders.Remove(ServiceNames.Headers.ClientIp);
         client.DefaultRequestHeaders.Remove(ServiceNames.Headers.ClientIpSignature);
         client.DefaultRequestHeaders.Add(ServiceNames.Headers.ClientIp, address);
-        client.DefaultRequestHeaders.Add(ServiceNames.Headers.ClientIpSignature, signature);
+        client.DefaultRequestHeaders.Add(ServiceNames.Headers.ClientIpSignature, ClientAddressSignature.Of(address, InstanceKey));
     }
 
     /// <summary>How many ports <see cref="InitializeAsync"/> tries before it gives up.</summary>
@@ -437,6 +434,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "ui_settings",
         "myfitnesspal_matching_settings",
         "exercise_adjustment_settings",
+        "glucose_processing_settings",
         "sample_data_timelines",
         "foods",
         // The v4 records the legacy entries, treatments and profile endpoints decompose into.
@@ -537,6 +535,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
                 SecretEncryptionSwitch.Register(services);
                 RemoveJobScheduler(services);
                 RemoveSampleDataLiveFeed(services);
+                RemoveConnectorRealtime(services);
                 AlertEvaluations.Install(services);
             });
         });
@@ -564,6 +563,13 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     /// </summary>
     internal static void RemoveSampleDataLiveFeed(IServiceCollection services) =>
         services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(SampleDataLiveFeedService)));
+
+    /// <summary>
+    /// Takes <see cref="ConnectorRealtimeSupervisor"/> out of a test host. It connects to the source of every tenant
+    /// whose connector is on, and its requests would count among those a write-back test records.
+    /// </summary>
+    internal static void RemoveConnectorRealtime(IServiceCollection services) =>
+        services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(ConnectorRealtimeSupervisor)));
 
     private static int FreeLoopbackPort()
     {

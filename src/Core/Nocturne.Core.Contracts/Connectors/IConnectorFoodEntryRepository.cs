@@ -8,16 +8,15 @@ public interface IConnectorFoodEntryRepository
     /// <returns>The matching food entry, or null if not found.</returns>
     Task<ConnectorFoodEntry?> GetByIdAsync(Guid id, CancellationToken ct = default);
 
-    /// <param name="from">Start of the time range (inclusive).</param>
-    /// <param name="to">End of the time range (inclusive).</param>
-    /// <returns>Food entries with pending status within the given range.</returns>
+    /// <returns>
+    /// Food entries with pending status from <paramref name="from"/> to <paramref name="to"/>, both
+    /// inclusive.
+    /// </returns>
     Task<IReadOnlyList<ConnectorFoodEntry>> GetPendingInTimeRangeAsync(
         DateTimeOffset from,
         DateTimeOffset to,
         CancellationToken ct = default);
 
-    /// <param name="ids">The IDs to look up.</param>
-    /// <returns>Food entries matching the given IDs.</returns>
     Task<IReadOnlyList<ConnectorFoodEntry>> GetByIdsAsync(
         IEnumerable<Guid> ids,
         CancellationToken ct = default);
@@ -34,17 +33,15 @@ public interface IConnectorFoodEntryRepository
     Task<DismissMatchOutcome> DismissAsync(Guid id, CancellationToken ct = default);
 
     /// <summary>
-    /// Links a pending food entry to a carb intake: claims the entry and writes its
-    /// <see cref="TreatmentFood"/> row in one transaction, so two accepts racing for one entry write
-    /// one row and only the winner reports <see cref="AcceptMatchOutcome.Linked"/>.
+    /// Links a pending food entry to a carb intake: claims the entry and writes
+    /// <paramref name="treatmentFood"/>, whose id must be set, in one transaction, so two accepts racing
+    /// for one entry write one row and only the winner reports <see cref="AcceptMatchOutcome.Linked"/>.
     /// </summary>
     /// <remarks>
     /// An entry already matched to <see cref="TreatmentFood.CarbIntakeId"/> is
     /// <see cref="AcceptMatchOutcome.AlreadyLinked"/>. One matched to another carb intake or to none
     /// on record, dismissed or withdrawn is <see cref="AcceptMatchOutcome.AlreadyResolved"/>.
     /// </remarks>
-    /// <param name="foodEntryId">The food entry to link.</param>
-    /// <param name="treatmentFood">The row to write when this call wins the claim. Its id must be set.</param>
     Task<AcceptMatchOutcome> AcceptMatchAsync(
         Guid foodEntryId,
         TreatmentFood treatmentFood,
@@ -55,27 +52,37 @@ public interface IConnectorFoodEntryRepository
     /// failure leaves neither half written.
     /// </summary>
     /// <remarks>
-    /// A food is matched on connector source and external id. A food the user deleted stays deleted
-    /// and its entries are not linked to it; one a system sweep deleted is restored on its own row.
-    /// Foods are published as written (<see cref="Events.IRecordChangePublisher"/>) after the commit
-    /// when an existing one changed, since a legacy treatment is served with the name of its food.
-    /// Imports of one connector source and trimmed external entry id are one entry, written from the
-    /// first of them; the others, and the food they carry, are ignored.
+    /// An import with no connector source or no external entry id is skipped. A food is matched on
+    /// connector source and external id. A food the user deleted stays deleted and its entries are not
+    /// linked to it; one a system sweep deleted is restored on its own row. Foods are published as written
+    /// (<see cref="Events.IRecordChangePublisher"/>) after the commit when an existing one changed, since a
+    /// legacy treatment is served with the name of its food. Imports of one connector source and trimmed
+    /// external entry id are one entry, written from the first of them; the others, and the food they
+    /// carry, are ignored.
     /// </remarks>
-    /// <param name="imports">Imports with no connector source or no external entry id are skipped.</param>
     Task<ConnectorFoodEntryUpsert> UpsertAsync(
         IReadOnlyList<ConnectorFoodEntryImport> imports,
         CancellationToken ct = default);
 
     /// <summary>
-    /// Marks the pending entries of <paramref name="connectorSource"/> consumed in the window and
-    /// absent from <paramref name="presentExternalEntryIds"/> as <see cref="ConnectorFoodEntryStatus.Deleted"/>.
-    /// Each is claimed with an update conditional on it still being pending, so an entry matched or
-    /// dismissed since the read is left alone and is not returned.
+    /// The external entry ids of the pending entries of <paramref name="connectorSource"/> consumed in the window
+    /// and absent from <paramref name="presentExternalEntryIds"/>, which
+    /// <see cref="MarkMissingAsDeletedAsync"/> would mark.
     /// </summary>
-    /// <param name="from">Start of the window, inclusive.</param>
-    /// <param name="to">End of the window, inclusive.</param>
-    /// <param name="resolvedAt">Stamped on every entry marked.</param>
+    Task<IReadOnlyList<string>> FindMissingAsync(
+        string connectorSource,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        IReadOnlySet<string> presentExternalEntryIds,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Marks the pending entries of <paramref name="connectorSource"/> consumed in the window, both ends
+    /// inclusive, and absent from <paramref name="presentExternalEntryIds"/> as
+    /// <see cref="ConnectorFoodEntryStatus.Deleted"/>, stamped <paramref name="resolvedAt"/>. Each is
+    /// claimed with an update conditional on it still being pending, so an entry matched or dismissed since
+    /// the read is left alone and is not returned.
+    /// </summary>
     /// <returns>The ids of the entries marked.</returns>
     Task<IReadOnlyList<Guid>> MarkMissingAsDeletedAsync(
         string connectorSource,
@@ -98,6 +105,13 @@ public interface IConnectorFoodEntryRepository
     /// </summary>
     Task<IReadOnlyList<ConnectorFoodEntry>> GetBySourceExternalIdsAsync(
         string connectorSource, IReadOnlyCollection<string> externalEntryIds, CancellationToken ct = default);
+
+    /// <summary>
+    /// Every stored entry of <paramref name="connectorSource"/> that is not
+    /// <see cref="ConnectorFoodEntryStatus.Deleted"/>, by its external entry id.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredEntriesAsync(
+        string connectorSource, CancellationToken ct = default);
 
     /// <summary>The matched entries that are food lines of the carb intakes in <paramref name="carbIntakeIds"/>, oldest first.</summary>
     Task<IReadOnlyList<ConnectorFoodEntry>> GetMatchedToAsync(
@@ -128,6 +142,11 @@ public interface IConnectorFoodEntryRepository
     /// </summary>
     Task<int> PurgeSourceAsync(string connectorSource, bool keepOut, CancellationToken ct = default);
 }
+
+/// <summary>What a re-correction needs to know of an entry already stored.</summary>
+/// <param name="MealName">Its meal name, empty when it has none.</param>
+/// <param name="ConsumedAt">The time it is stored at, before the re-correction.</param>
+public sealed record StoredFoodEntry(string MealName, DateTimeOffset ConsumedAt);
 
 /// <summary>How many entries a source holds, and the span of their consumed times.</summary>
 public sealed record ConnectorFoodEntryStats(long Count, int CountLast24Hours, DateTime Latest, DateTime Oldest);

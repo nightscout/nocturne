@@ -2,14 +2,17 @@
   import WidgetCard from "./WidgetCard.svelte";
   import WidgetStatSkeleton from "./WidgetStatSkeleton.svelte";
   import { tileStatistics } from "../tile-statistics.svelte";
-  import { ReadFailed } from "#lib/components/shared/index.js";
-  import { GlycemicVariabilityStatus } from "#lib/api/index.js";
+  import StatisticsReadFailed from "./StatisticsReadFailed.svelte";
+  import { NotAvailable } from "#lib/components/shared/index.js";
+  import { GlycemicVariabilityStatus, StatisticsPart } from "#lib/api/index.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { getUnitLabel, bgText, wholePercent } from "#lib/utils/formatting.js";
   import TrendingUp from "@lucide/svelte/icons/trending-up";
   import TrendingDown from "@lucide/svelte/icons/trending-down";
   import Minus from "@lucide/svelte/icons/minus";
   import { plural } from "#lib/utils/plural.js";
+  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
 
   const units = $derived(glucoseUnits.current);
   const unitLabel = $derived(getUnitLabel(units));
@@ -44,7 +47,9 @@
     {:then stats}
       {@const day = stats?.lastDay}
       {@const basic = day?.analytics?.basicStats}
-      {#if basic && (basic.count ?? 0) > 0}
+      {#if day?.withheldParts?.includes(StatisticsPart.Glucose)}
+        <NotAvailable />
+      {:else if basic && (basic.count ?? 0) > 0}
         {@const gv = day?.analytics?.glycemicVariability}
         {@const status = gv?.coefficientOfVariationStatus
           ? variability[gv.coefficientOfVariationStatus]
@@ -58,7 +63,7 @@
               <span class="text-xs text-muted-foreground ml-1">{unitLabel} avg</span>
             </div>
             <div class="text-right">
-              <span class="text-lg font-semibold text-glucose-in-range">
+              <span class="text-lg font-semibold text-glucose-in-range-text">
                 {wholePercent(day?.analytics?.timeInRange?.percentages?.target ?? 0)}
               </span>
               <span class="text-xs text-muted-foreground ml-1">TIR</span>
@@ -66,12 +71,8 @@
           </div>
 
           <div class="flex justify-between text-xs text-muted-foreground">
-            <span>
-              ↓ {bgText(basic.min ?? 0, units)}
-            </span>
-            <span>
-              ↑ {bgText(basic.max ?? 0, units)}
-            </span>
+            <span>↓ {shownGlucose(basic.min ?? 0, basic.minOutsideSensorRange, units)}</span>
+            <span>↑ {shownGlucose(basic.max ?? 0, basic.maxOutsideSensorRange, units)}</span>
           </div>
 
           {#if status}
@@ -87,15 +88,16 @@
           <div class="text-xs text-muted-foreground text-right">
             {plural(basic.count ?? 0, ["# reading", "# readings"])}
           </div>
+          <SensorRangeNote share={day?.analytics?.timeInRange?.outsideSensorRange} />
         </div>
       {:else}
         <div class="flex flex-col items-center justify-center text-muted-foreground py-4">
           <p class="text-xs">No data in the last 24h</p>
         </div>
       {/if}
-    {:catch}
-      <ReadFailed
-        compact
+    {:catch error}
+      <StatisticsReadFailed
+        {error}
         message="Could not load the daily summary. Reload the page to try again."
       />
     {/await}

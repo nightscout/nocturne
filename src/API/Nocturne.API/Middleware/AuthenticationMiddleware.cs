@@ -246,7 +246,7 @@ public class AuthenticationMiddleware
 
                 // The share host never resolves to more than public read access, whatever the
                 // Public membership holds.
-                var publicScopes = Scope.PublicShareOf(publicAccess.EffectivePermissions, publicAccess.DirectPermissions);
+                var publicScopes = publicAccess.SharedCategories;
                 context.SetGrantedScopes(publicScopes);
 
                 // Legacy (HasPermissions-gated) endpoints check the trie, so derive it from the
@@ -470,8 +470,8 @@ public class AuthenticationMiddleware
                 "NocturneInvite"));
 
         _logger.LogInformation(
-            "MemberInviteAudit: {Event} invite_id={InviteId} tenant_id={TenantId} subject_id={SubjectId}",
-            "invite_identity_kept", invite.Id, resolvedAuth.TenantId, resolvedAuth.SubjectId);
+            "Kept the identity of subject {SubjectId}, who holds invite {InviteId} of tenant {TenantId}",
+            resolvedAuth.SubjectId, invite.Id, resolvedAuth.TenantId);
 
         return true;
     }

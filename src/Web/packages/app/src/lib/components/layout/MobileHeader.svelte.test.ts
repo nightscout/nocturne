@@ -14,8 +14,12 @@ const store = vi.hoisted(() => {
     now,
     connectionUnavailable: false,
     glucoseFailed: false,
+    glucoseRefused: false,
     readFailed(...lists: string[]) {
       return this.glucoseFailed && lists.includes("glucose");
+    },
+    readRefused(list: string) {
+      return this.glucoseRefused && list === "glucose";
     },
   };
 });
@@ -51,7 +55,7 @@ describe("MobileHeader", () => {
     store.currentEntry = null as never;
     store.glucoseFailed = true;
 
-    render(Harness);
+    await render(Harness);
 
     await expect
       .element(page.getByText("Could not load the glucose readings."))
@@ -63,7 +67,7 @@ describe("MobileHeader", () => {
     store.currentBG = 0;
     store.currentEntry = { mills: store.now, sgv: 0 };
 
-    render(Harness);
+    await render(Harness);
 
     await expect.element(page.getByText("No glucose reading")).toBeInTheDocument();
     await expect.element(page.getByText("—", { exact: true })).toBeVisible();
@@ -71,7 +75,7 @@ describe("MobileHeader", () => {
   });
 
   it("shows the current reading", async () => {
-    render(Harness);
+    await render(Harness);
 
     await expect.element(page.getByText("123", { exact: true })).toBeVisible();
     expect(page.getByText("Connection error").elements()).toHaveLength(0);
@@ -85,11 +89,11 @@ describe("MobileHeader", () => {
     "speaks the reading, its direction in words and its %s range, and shows no range text",
     async (status, label) => {
       summary.current = { ...store.currentEntry, status };
-      render(Harness);
+      await render(Harness);
 
       await expect
         .element(page.getByRole("status"))
-        .toHaveTextContent(`123 mg/dL, trend stable, ${label}`);
+        .toMatchTextContent(`123 mg/dL, trend stable, ${label}`);
       await expect.element(page.getByText("123", { exact: true })).toBeVisible();
       expect(page.getByText(label, { exact: true }).elements()).toHaveLength(0);
     }
@@ -98,7 +102,7 @@ describe("MobileHeader", () => {
   it("says the connection failed in place of the reading age", async () => {
     store.connectionUnavailable = true;
 
-    render(Harness);
+    await render(Harness);
 
     await expect.element(page.getByText("Connection error")).toBeVisible();
   });

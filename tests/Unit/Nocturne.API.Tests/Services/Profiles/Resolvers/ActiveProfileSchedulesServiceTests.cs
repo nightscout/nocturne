@@ -109,6 +109,35 @@ public sealed class ActiveProfileSchedulesServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task TheScheduleReported_IsTheOneInForceLongestInAll()
+    {
+        Spans(new ProfileSpan("Default", From, To, null));
+        BasalVersions(
+            "Default",
+            Version("Default", From + 11 * Hour / 4, 0.8), Version("Default", From + Hour, 1.5), Version("Default", From - 24 * Hour, 0.8));
+
+        var only = (await Service().GetForRangeAsync(From, To)).Single();
+
+        only.Basal.Single().Value.Should().Be(0.8, "it ran for 2 h 15 min in two stretches, and 1.5 for 1 h 45 min in one");
+        only.BasalChanges.ChangeCount.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASwitchsOwnSchedule_CountsOnlyForTheTimeTheSwitchRan(bool switchFirst)
+    {
+        var own = new ProfileActivationSnapshot { Basal = [new ScheduleEntry { TimeAsSeconds = 0, Value = 0.5 }] };
+        var change = switchFirst ? From + Hour : To - Hour;
+        Spans(
+            new ProfileSpan("Default", From, change, null, switchFirst ? own : null),
+            new ProfileSpan("Default", change, To, null, switchFirst ? null : own));
+        BasalVersions("Default", Version("Default", From - 24 * Hour, 0.8));
+
+        (await Service().GetForRangeAsync(From, To)).Single().Basal.Single().Value.Should().Be(0.8);
+    }
+
+    [Fact]
     public async Task AnEditAfterTheWindow_LeavesTheVersionInForce()
     {
         Spans(new ProfileSpan("Default", From, To, null));
@@ -169,14 +198,26 @@ public sealed class ActiveProfileSchedulesServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task AWindowOpeningBeforeTheFirstVersion_ReadsTheOldest_NeverAnEditMadeAfterIt()
+    public async Task AWindowOpeningBeforeTheFirstVersion_ReadsTheNewestUntilIt_AsTheCalculationsDo()
     {
         Spans(new ProfileSpan("Default", From, To, null));
         BasalVersions("Default", Version("Default", To + Hour, 1.5), Version("Default", From + Hour, 0.8));
 
         var only = (await Service().GetForRangeAsync(From, To)).Single();
 
-        only.Basal.Single().Value.Should().Be(0.8);
+        only.Basal.Single().Value.Should().Be(0.8, "it ran for the three hours from its start");
+        only.BasalChanges.LastChangedAt.Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(From + Hour).UtcDateTime);
+    }
+
+    [Fact]
+    public async Task AWindowBeforeEveryVersion_ReadsTheNewest_AsTheCalculationsDo()
+    {
+        Spans(new ProfileSpan("Default", From, To, null));
+        BasalVersions("Default", Version("Default", To + 2 * Hour, 1.5), Version("Default", To + Hour, 0.8));
+
+        var only = (await Service().GetForRangeAsync(From, To)).Single();
+
+        only.Basal.Single().Value.Should().Be(1.5);
         only.BasalChanges.ChangedDuringPeriod.Should().BeFalse();
     }
 

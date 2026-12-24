@@ -91,6 +91,7 @@ public class TidepoolV4TreatmentMapperDecompositionBatchTests
         var batchId = batches[0].Id;
         mappedBoluses[0].CorrelationId.Should().Be(batchId);
         mappedCarbs[0].CorrelationId.Should().Be(batchId);
+        _mapper.MapTreatments(boluses, foods).Batches[0].Id.Should().Be(batchId, "every sync names the same group");
     }
 
     [Fact]

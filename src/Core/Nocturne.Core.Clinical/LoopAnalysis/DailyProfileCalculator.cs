@@ -32,7 +32,7 @@ public sealed record DailyProfileInputs
 
     /// <summary>
     /// <see cref="LoopAnalysisFilter.HistoryVisibleFrom"/>. A calculated IOB or COB is a value only
-    /// <see cref="DailyProfileCalculator.ActingMs"/> after it, once no hidden dose can still act.
+    /// <see cref="DailyProfileCalculator.ActingMs"/> after it, once no hidden dose with a DIA up to that can still act.
     /// </summary>
     public long? HistoryVisibleFrom { get; init; }
 
@@ -86,7 +86,9 @@ public static class DailyProfileCalculator
     /// <summary>
     /// How long after a dose or carb entry it is taken to still act. Eight hours covers the
     /// longest DIA an AID profile commonly runs (Loop's and the oref systems' curves end by 6 to 8
-    /// hours) and the six hours <see cref="IobCobSeries"/> lets a carb entry absorb over.
+    /// hours) and the six hours <see cref="IobCobSeries"/> lets a carb entry absorb over. It decides where
+    /// Loop analysis takes a calculated insulin on board as a value (<see cref="DailyProfileInputs.Stands"/>), not how
+    /// long insulin counts in it: that is the DIA, over <see cref="IobCobSeriesWindow.InsulinReadStart"/>.
     /// </summary>
     public const long ActingMs = 8 * LocalSlotBinning.HourMs;
 
@@ -158,20 +160,21 @@ public static class DailyProfileCalculator
                         acc.ScheduledW[i] += scheduled * ms;
                         acc.ScheduledMs[i] += ms;
                     }
-                    if (piece.Delivered is { } delivered)
+                    if (piece.Basal is { } basal)
                     {
-                        acc.DeliveredW[i] += delivered * ms;
+                        acc.DeliveredW[i] += basal * ms;
                         acc.DeliveredMs[i] += ms;
+                        acc.ManualBolusU[i] += piece.Bolus * ms / LocalSlotBinning.HourMs;
                     }
                     if (piece.HasDelta)
                     {
                         acc.BothMs[i] += ms;
                         acc.BothScheduledW[i] += piece.Scheduled!.Value * ms;
-                        var delta = (piece.Delivered!.Value - piece.Scheduled.Value) * ms;
+                        var delta = (piece.Basal!.Value - piece.Scheduled.Value) * ms;
                         switch (piece.Origin)
                         {
                             case NetInsulinOrigin.AlgorithmTemp: acc.AlgorithmW[i] += delta; break;
-                            case NetInsulinOrigin.ManualTemp: acc.ManualTempW[i] += delta; break;
+                            case NetInsulinOrigin.ManualTemp or NetInsulinOrigin.ManualBolus: acc.ManualTempW[i] += delta; break;
                             case NetInsulinOrigin.Suspend: acc.SuspendW[i] += delta; break;
                             default: acc.InferredW[i] += delta; break;
                         }
@@ -194,6 +197,12 @@ public static class DailyProfileCalculator
                 acc.ManualBolusU[i] += dose.Units;
                 acc.ManualBolusN[i]++;
             }
+        }
+
+        foreach (var start in inputs.Insulin.ExtendedBolusStarts)
+        {
+            if (mask.Analysed.Contains(start) && index(LocalSlotBinning.LocalTime(start, tz)) is var i and >= 0)
+                acc.ManualBolusN[i]++;
         }
 
         foreach (var carb in inputs.Carbs)

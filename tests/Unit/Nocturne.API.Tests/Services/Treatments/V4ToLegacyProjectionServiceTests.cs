@@ -560,6 +560,7 @@ public class V4ToLegacyProjectionServiceTests
 
         var result = (await _service.GetProjectedTreatmentsModifiedSinceAsync(CursorMills, 100)).ToList();
 
+        result.RemoveAll(t => t.IsValid == false && t.Id == carbId.ToString()).Should().Be(1, "a client may hold the carbs apart");
         result.Should().ContainSingle();
         result[0].EventType.Should().Be(TreatmentTypes.MealBolus);
         result[0].Id.Should().Be(bolusId.ToString());
@@ -598,8 +599,8 @@ public class V4ToLegacyProjectionServiceTests
 
         var result = (await _service.GetProjectedTreatmentsModifiedSinceAsync(CursorMills, 100)).ToList();
 
-        result.Should().ContainSingle();
-        result[0].SrvModified.Should().Be(new DateTimeOffset(newest, TimeSpan.Zero).ToUnixTimeMilliseconds());
+        result.Where(t => t.IsValid != false).Should().ContainSingle();
+        result.Select(t => t.SrvModified).Should().AllBeEquivalentTo(new DateTimeOffset(newest, TimeSpan.Zero).ToUnixTimeMilliseconds());
     }
 
     [Fact]
@@ -769,7 +770,7 @@ public class V4ToLegacyProjectionServiceTests
     }
 
     [Fact]
-    public async Task GetProjectedTreatmentsModifiedSince_DeletedMeal_IsOneDeletedMealBolus()
+    public async Task GetProjectedTreatmentsModifiedSince_DeletedMeal_IsADeletedMealBolusAndATombstoneOfItsCarbs()
     {
         var correlationId = Guid.CreateVersion7();
         var deletedAt = Cursor.AddMinutes(3);
@@ -787,7 +788,10 @@ public class V4ToLegacyProjectionServiceTests
 
         var result = (await _service.GetProjectedTreatmentsModifiedSinceAsync(CursorMills, 100)).ToList();
 
-        var meal = result.Should().ContainSingle().Subject;
+        result.Should().HaveCount(2);
+        var meal = result.Should().ContainSingle(t => t.EventType == TreatmentTypes.MealBolus).Subject;
+        var apart = result.Should().ContainSingle(t => t.Id == carb.Id.ToString()).Subject;
+        (apart.IsValid, apart.Carbs).Should().Be(((bool?)false, (double?)null));
         meal.EventType.Should().Be(TreatmentTypes.MealBolus);
         meal.Id.Should().Be(bolus.Id.ToString());
         meal.IsValid.Should().BeFalse();
@@ -861,13 +865,16 @@ public class V4ToLegacyProjectionServiceTests
     {
         var bolusDeletedAt = Cursor.AddMinutes(2);
         var carbDeletedAt = Cursor.AddMinutes(4);
-        var (bolus, _) = await AddMealAsync(
+        var (bolus, carb) = await AddMealAsync(
             bolusDeletedAt: bolusDeletedAt, bolusModified: bolusDeletedAt,
             carbDeletedAt: carbDeletedAt, carbModified: carbDeletedAt);
 
         var result = (await _service.GetProjectedTreatmentsModifiedSinceAsync(CursorMills, 100)).ToList();
 
-        var meal = result.Should().ContainSingle().Subject;
+        result.Should().HaveCount(2);
+        var meal = result.Should().ContainSingle(t => t.EventType == TreatmentTypes.MealBolus).Subject;
+        var apart = result.Should().ContainSingle(t => t.Id == carb.Id.ToString()).Subject;
+        (apart.IsValid, apart.Carbs).Should().Be(((bool?)false, (double?)null));
         (meal.Id, meal.EventType, meal.IsValid, meal.SrvModified)
             .Should().Be((bolus.Id.ToString(), TreatmentTypes.MealBolus, (bool?)false, Mills(carbDeletedAt)));
     }
@@ -1111,7 +1118,7 @@ public class V4ToLegacyProjectionServiceTests
 
         var delivered = await WalkHistoryAsync(limit: 3, mealCarbIntakeId: carb.Id);
 
-        delivered.Should().BeEquivalentTo(new[]
+        delivered.Distinct().Should().BeEquivalentTo(new[]
         {
             bolus.Id, carb.Id, notes[0].Id, notes[1].Id, notes[2].Id,
         });
@@ -1146,7 +1153,7 @@ public class V4ToLegacyProjectionServiceTests
 
         var firstPage = (await _service.GetProjectedTreatmentsModifiedSinceAsync(CursorMills, 3)).ToList();
 
-        firstPage.Should().HaveCount(2);
+        firstPage.Where(t => t.IsValid != false).Should().HaveCount(2);
         firstPage.Should().ContainSingle(t => t.EventType == TreatmentTypes.MealBolus)
             .Which.Id.Should().Be(bolus.Id.ToString());
 
@@ -1263,7 +1270,7 @@ public class V4ToLegacyProjectionServiceTests
             if (treatments.Count == 0)
                 break;
 
-            foreach (var treatment in treatments)
+            foreach (var treatment in treatments.Where(t => t.IsValid != false))
             {
                 delivered.Add(Guid.Parse(treatment.Id!));
                 if (treatment.EventType == TreatmentTypes.MealBolus && mealCarbIntakeId.HasValue)
@@ -1322,7 +1329,10 @@ public class V4ToLegacyProjectionServiceTests
         _bgCheckRepo.Setup(r => r.CountAsync(from, to, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(4);
         _deviceEventRepo.Setup(r => r.CountAsync(from, to, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(8);
         _tempBasalRepo.Setup(r => r.CountAsync(from, to, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(16);
-        _bolusCalcRepo.Setup(r => r.CountAsync(from, to, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(32);
+        _dbContext.BolusCalculations.AddRange(Enumerable.Range(0, 32).Select(i => new BolusCalculationEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = from.AddMinutes(i), CorrelationId = Guid.CreateVersion7(),
+        }));
         _dbContext.CarbIntakes.AddRange(Enumerable.Range(0, 2).Select(i => CarbIntake(from.AddMinutes(i), null)));
         _dbContext.ProfileActivations.AddRange(
             Enumerable.Range(0, 64).Select(i => Activation($"ps-{i}", from.AddMinutes(i)))

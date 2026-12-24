@@ -1,6 +1,12 @@
+using System.Text;
 using FluentAssertions;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
+using Nocturne.API.Authorization;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Infrastructure.Data;
 using Xunit;
 
@@ -25,5 +31,20 @@ public class SqliteWebAppFactoryBaseTests(AuthenticationTestFactory factory)
         await using var other = await pool.CreateDbContextAsync();
 
         (await other.Tenants.CountAsync()).Should().Be(1);
+    }
+
+    /// <summary>Both keys are read from <c>builder.Configuration</c> while the services are registered.</summary>
+    [Fact]
+    public void TheInstanceKeyReachesTheServicesRegisteredBeforeTheHostIsBuilt()
+    {
+        var instanceKey = Encoding.UTF8.GetBytes(AuthenticationTestFactory.ApiSecret);
+        var id = Guid.NewGuid();
+
+        var bearer = factory.Services.GetRequiredService<IOptionsMonitor<JwtBearerOptions>>()
+            .Get(JwtBearerDefaults.AuthenticationScheme);
+        bearer.TokenValidationParameters.IssuerSigningKey.Should().BeOfType<SymmetricSecurityKey>()
+            .Which.Key.Should().Equal(instanceKey);
+        factory.Services.GetRequiredService<IAuditEntityIdKey>().Of("entry", id)
+            .Should().Be(new AuditEntityIdKey(instanceKey).Of("entry", id));
     }
 }

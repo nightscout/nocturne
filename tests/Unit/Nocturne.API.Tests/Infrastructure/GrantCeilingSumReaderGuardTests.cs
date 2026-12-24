@@ -1,5 +1,10 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Nocturne.API.Extensions;
+using Nocturne.API.Middleware;
+using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Tests.Infrastructure;
 
@@ -17,13 +22,22 @@ namespace Nocturne.API.Tests.Infrastructure;
 public class GrantCeilingSumReaderGuardTests
 {
     private static readonly string[] SumReaders =
-        ["GetGrantedScopes", "IsCallerHistoryClamped", "CallerAccessEndsAt"];
+    [
+        nameof(HttpContextExtensions.GetGrantedScopes), nameof(HttpContextExtensions.IsCallerHistoryClamped),
+        nameof(HttpContextExtensions.CallerAccessEndsAt),
+    ];
 
-    /// <summary>Properties that read the sum; a method of the same name (<c>MemberScopeResolver.IsHistoryClamped</c>) only computes.</summary>
-    private static readonly string[] SumProperties = ["IsHistoryClamped"];
+    /// <summary>
+    /// The property that reads the sum. A method of the same name (<c>MemberScopeResolver.IsHistoryClamped</c>) only
+    /// computes, and a property of the same name on a response (<c>ShareLinkDto.CallerAccessEndsAt</c>) is no reader.
+    /// </summary>
+    private const string SumProperty = nameof(ICategoryReadContext.IsHistoryClamped);
 
-    /// <summary>Calls that read the sum through another name.</summary>
-    private static readonly string[] SumAliases = ["HasScope", "HasPermission", "IsSuperuser"];
+    /// <summary>What reads the sum through another name.</summary>
+    private static readonly string[] SumAliases =
+    [
+        nameof(HttpContextExtensions.HasScope), nameof(HttpContextExtensions.HasPermission), nameof(HttpContextExtensions.IsSuperuser),
+    ];
 
     private enum Reads
     {
@@ -85,7 +99,8 @@ public class GrantCeilingSumReaderGuardTests
         ["src/API/Nocturne.API/Controllers/V4/Identity/SetupAlertsController.cs"] = (Reads.LivesWithSum, "stamps the caller's own alert channels with their end"),
         ["src/API/Nocturne.API/Controllers/V4/Identity/TeamsController.cs"] = (Reads.ApproverCredential, "TeamRepository judges the approval by the chosen site's direct reason"),
         ["src/API/Nocturne.API/Controllers/V4/Monitoring/AlertReplayController.cs"] = (Reads.AccessCheck, "redacts and clamps the caller's replay"),
-        ["src/API/Nocturne.API/Controllers/V4/Monitoring/AlertRulesController.cs"] = (Reads.LivesWithSum, "stamps the caller's own alert channels with their end"),
+        ["src/API/Nocturne.API/Controllers/V4/Monitoring/AlertRulesController.cs"] = (Reads.LivesWithSum, "stamps the caller's own alert channels with their end; the overlap check reads the profile only for a caller who may"),
+        ["src/API/Nocturne.API/Controllers/V4/Monitoring/AlertsController.cs"] = (Reads.AccessCheck, "redacts what met an alert for a caller who may not read it"),
         ["src/API/Nocturne.API/Controllers/V4/Platform/ServicesController.cs"] = (Reads.LivesWithSum, "a saved secret stops with the credential maker's end; who may adopt one reads the ceiling"),
         ["src/API/Nocturne.API/Controllers/V4/Profiles/ProfileHistoryController.cs"] = (Reads.AccessCheck, "redacts what the caller may not read"),
         ["src/API/Nocturne.API/Controllers/V4/Profiles/UISettingsController.cs"] = (Reads.AccessCheck, "gates a settings section on its read scope"),
@@ -99,6 +114,8 @@ public class GrantCeilingSumReaderGuardTests
         ["src/API/Nocturne.API/Reports/ReportCatalogue.cs"] = (Reads.AccessCheck, "offers the reports the caller may read"),
         ["src/API/Nocturne.API/Reports/ReportRenderer.cs"] = (Reads.AccessCheck, "redacts and clamps the caller's report"),
         ["src/API/Nocturne.API/Services/Identity/AuthorizationService.cs"] = (Reads.HoldsFullAccess, "limits a device subject's token as its [RequireSuperuser] maker reads"),
+        ["src/API/Nocturne.API/Services/Treatments/ServedRowChanges.cs"] = (Reads.AccessCheck, "reads what other clients hold past the clamp only for a clamped caller, who is answered none of it"),
+        ["src/API/Nocturne.API/Services/Treatments/TreatmentService.cs"] = (Reads.AccessCheck, "looks a re-sent meal up past the clamp only for a clamped caller"),
         ["src/API/Nocturne.API/Services/Platform/StatusService.cs"] = (Reads.AccessCheck, "reports only what the caller may read"),
     };
 
@@ -143,27 +160,34 @@ public class GrantCeilingSumReaderGuardTests
             "whether the list shows every role to a role manager or the assignable ones; CanGrant reads the ceiling",
     };
 
-    private static readonly IReadOnlyList<(string File, string Member)> Calls = Scan();
+    private static readonly Lazy<MemberUses> Calls = new(() => RepoCompilation.ScanSrc(InTheApi(SumReads)));
 
-    private static readonly IReadOnlyList<(string File, string Member)> AliasCalls = ScanAliases();
+    private static readonly Lazy<MemberUses> AliasCalls = new(() => RepoCompilation.ScanSrc(InTheApi(AliasReads)));
+
+    [Fact]
+    public void EveryNameTheGuardReadsIsBound()
+    {
+        Calls.Value.Unbound.Should().BeEmpty("a name the scan cannot bind may read the sum");
+        AliasCalls.Value.Unbound.Should().BeEmpty("a name the scan cannot bind may read the sum");
+    }
 
     [Fact]
     public void EveryFileThatReadsTheSumIsPinned()
     {
-        Calls.Select(c => c.File).Distinct().Except(Pinned.Keys).Should().BeEmpty(
+        Sites(Calls).Select(c => c.File).Distinct().Except(Pinned.Keys).Should().BeEmpty(
             "a file that reads the sum is pinned here with its class and why; one that gives to others reads CallerGrantCeiling");
     }
 
     [Fact]
     public void EveryPinnedFileStillReadsTheSum()
     {
-        Pinned.Keys.Except(Calls.Select(c => c.File)).Should().BeEmpty("a stale entry would silently cover a future call");
+        Pinned.Keys.Except(Sites(Calls).Select(c => c.File)).Should().BeEmpty("a stale entry would silently cover a future call");
     }
 
     [Fact]
     public void NoSiteThatGivesToOthersReadsTheSum()
     {
-        Calls.Where(c => GivesToOthers.Any(site => Covers(site, c)))
+        Sites(Calls).Where(c => GivesToOthers.Any(site => Covers(site, c)))
             .Select(c => $"{c.File}: {c.Member}")
             .Should().BeEmpty("what a member gives anyone else is bounded by CallerGrantCeiling, not the sum");
     }
@@ -171,7 +195,7 @@ public class GrantCeilingSumReaderGuardTests
     [Fact]
     public void NoSiteThatGivesToOthersReadsTheSumThroughAnAlias()
     {
-        AliasCalls.Where(c => GivesToOthers.Any(site => Covers(site, c)))
+        Sites(AliasCalls).Where(c => GivesToOthers.Any(site => Covers(site, c)))
             .Select(c => $"{c.File}: {c.Member}")
             .Except(AccessChecksInGivingSites.Keys)
             .Should().BeEmpty("HasScope, HasPermission, IsSuperuser, AuthContext.Scopes and RequestMembership.Of read the sum too");
@@ -180,7 +204,7 @@ public class GrantCeilingSumReaderGuardTests
     [Fact]
     public void EveryAccessCheckInAGivingSiteStillReadsAnAlias()
     {
-        AccessChecksInGivingSites.Keys.Except(AliasCalls.Select(c => $"{c.File}: {c.Member}"))
+        AccessChecksInGivingSites.Keys.Except(Sites(AliasCalls).Select(c => $"{c.File}: {c.Member}"))
             .Should().BeEmpty("a stale entry would silently cover a future call");
     }
 
@@ -212,82 +236,81 @@ public class GrantCeilingSumReaderGuardTests
     private static (string File, string? Member) Split(string site) =>
         site.Split(": ", 2) is [var file, var member] ? (file, member) : (site, null);
 
-    private static List<(string File, string Member)> Scan() =>
-        Find(SumReaders.Concat(SumProperties), name =>
-            Named(name, SumReaders) && IsCalled(name)
-            || Named(name, SumProperties) && name.Parent is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax && !IsInvoked(name));
+    private const string Usings = """
+        global using Nocturne.API.Extensions;
+        global using Nocturne.API.Middleware;
+        global using Nocturne.Core.Contracts.Multitenancy;
+        global using Nocturne.Core.Models.Authorization;
+        """;
 
-    private static List<(string File, string Member)> ScanAliases() =>
-        Find([.. SumAliases, "Scopes", "RequestMembership"], name =>
-            Named(name, SumAliases) && IsCalled(name)
-            || name.Identifier.ValueText == "Scopes" && ReadsTheCredentialsScopes(name)
-            || name.Identifier.ValueText == "Of" && IsCalled(name)
-                && name.Parent is MemberAccessExpressionSyntax { Expression: var type }
-                && (type as SimpleNameSyntax ?? (type as MemberAccessExpressionSyntax)?.Name)?.Identifier.ValueText == "RequestMembership");
+    [Theory]
+    [InlineData("class C { object M(HttpContext c) => c.GetGrantedScopes(); }", true)]
+    [InlineData("class C { object M(HttpContext c) => HttpContextExtensions.GetGrantedScopes(c); }", true)]
+    [InlineData("using static Nocturne.API.Extensions.HttpContextExtensions;\nclass C { object M(HttpContext c) => c.IsCallerHistoryClamped(); }", true)]
+    [InlineData("using X = Nocturne.API.Extensions.HttpContextExtensions;\nclass C { object? M(HttpContext c) => X.CallerAccessEndsAt(c); }", true)]
+    [InlineData("class C { Func<object> M(HttpContext c) => c.GetGrantedScopes; }", true)]
+    [InlineData("class C { bool M(ICategoryReadContext c) => c.IsHistoryClamped; }", true)]
+    [InlineData("class C { bool M(ICategoryReadContext c) => c is { IsHistoryClamped: true }; }", true)]
+    [InlineData("class C { bool M() => MemberScopeResolver.IsHistoryClamped(false, false, []); }", false)]
+    [InlineData("class Dto { public DateTime? CallerAccessEndsAt; } class C { object? M(Dto d) => d.CallerAccessEndsAt; }", false)]
+    [InlineData("class C { object? M(HttpContext c) => c.CallerGrantCeiling(); }", false)]
+    public void SeesAReadOfTheSum(string source, bool expected) => Finds(SumReads, source, expected);
 
-    private static List<(string File, string Member)> Find(IEnumerable<string> names, Func<SimpleNameSyntax, bool> reads)
+    [Theory]
+    [InlineData("class C { bool M(HttpContext c) => c.HasScope(\"x\"); }", true)]
+    [InlineData("using static Nocturne.API.Extensions.HttpContextExtensions;\nclass C { bool M(HttpContext c) => c.IsSuperuser(); }", true)]
+    [InlineData("class C { bool M(HttpContext c) => c.GetAuthContext()!.HasPermission(\"x\"); }", true)]
+    [InlineData("class C { object? M(HttpContext c) => c.GetAuthContext()?.Scopes; }", true)]
+    [InlineData("class C { object? M(HttpContext c) { var auth = c.GetAuthContext(); return auth?.Scopes; } }", true)]
+    [InlineData("class C { object? M(AuthContext auth) => auth.Scopes; }", true)]
+    [InlineData("class C { object? M(AuthContext auth) => auth is { Scopes: var held } ? held : null; }", true)]
+    [InlineData("class C { object? M(HttpContext c) => RequestMembership.Of(c); }", true)]
+    [InlineData("using R = Nocturne.API.Middleware.RequestMembership;\nclass C { object? M(HttpContext c) => R.Of(c); }", true)]
+    [InlineData("class Row { public string[]? Scopes; public static object Of(object o) => o; } class C { object? M(Row r) => Row.Of(r.Scopes!); }", false)]
+    [InlineData("class Row { public bool HasScope(string s) => true; } class C { bool M(Row r) => r.HasScope(\"x\"); }", false)]
+    public void SeesAReadOfTheSumThroughAnAlias(string source, bool expected) => Finds(AliasReads, source, expected);
+
+    [Fact]
+    public void ANameTheScanCannotBindIsReported() =>
+        FoundIn(SumReads, "class C { object M(Missing m) => m.GetGrantedScopes(); }").Unbound.Should().ContainSingle();
+
+    private static void Finds(Func<CSharpCompilation, SourceFile, MemberUses> find, string source, bool expected)
     {
-        var any = names.ToList();
-        return RepoSources.Under("src/API")
-            .Where(source => any.Any(name => source.Text.Contains(name, StringComparison.Ordinal)))
-            .SelectMany(source => source.Tree.GetRoot()
-                .DescendantNodes()
-                .OfType<SimpleNameSyntax>()
-                .Where(reads)
-                .Select(node => (source.Path, EnclosingMember.Of(node)))
-                .Distinct())
-            .ToList();
+        var found = FoundIn(find, source);
+
+        found.Unbound.Should().BeEmpty();
+        found.Members.Should().Equal(expected ? ["src/API/X.cs: C.M"] : []);
     }
 
-    private static bool Named(SimpleNameSyntax name, string[] names) => names.Contains(name.Identifier.ValueText);
-
-    private static ExpressionSyntax Use(SimpleNameSyntax name) => name.Parent switch
+    private static MemberUses FoundIn(Func<CSharpCompilation, SourceFile, MemberUses> find, string source)
     {
-        MemberAccessExpressionSyntax access when access.Name == name => access,
-        MemberBindingExpressionSyntax binding => binding,
-        _ => name,
-    };
-
-    // A property of the same name on a response (ShareLinkDto.CallerAccessEndsAt) is not a read of the sum.
-    private static bool IsCalled(SimpleNameSyntax name) => IsInvoked(name) || Use(name).Parent is ArgumentSyntax;
-
-    private static bool IsInvoked(SimpleNameSyntax name) =>
-        Use(name) is var use && use.Parent is InvocationExpressionSyntax call && call.Expression == use;
-
-    /// <summary>
-    /// <c>Scopes</c> read off <c>GetAuthContext()</c>, directly, through <c>?.</c>, or through a local or
-    /// pattern variable the member binds to it.
-    /// </summary>
-    private static bool ReadsTheCredentialsScopes(SimpleNameSyntax name)
-    {
-        var receiver = name.Parent switch
-        {
-            MemberAccessExpressionSyntax access when access.Name == name => access.Expression,
-            MemberBindingExpressionSyntax binding => binding.FirstAncestorOrSelf<ConditionalAccessExpressionSyntax>()?.Expression,
-            _ => null,
-        };
-        if (receiver is null)
-            return false;
-        if (CallsGetAuthContext(receiver))
-            return true;
-        if (receiver is not IdentifierNameSyntax variable)
-            return false;
-
-        return name.FirstAncestorOrSelf<MemberDeclarationSyntax>()?.DescendantNodes().Any(node => node switch
-        {
-            VariableDeclaratorSyntax declarator => declarator.Identifier.ValueText == variable.Identifier.ValueText
-                && declarator.Initializer is { } init && CallsGetAuthContext(init.Value),
-            SingleVariableDesignationSyntax designation => designation.Identifier.ValueText == variable.Identifier.ValueText
-                && designation.FirstAncestorOrSelf<IsPatternExpressionSyntax>() is { } pattern && CallsGetAuthContext(pattern.Expression),
-            _ => false,
-        }) == true;
+        var file = new SourceFile("src/API/X.cs", source);
+        return find(RepoCompilation.BesideTheApi(file, Usings), file);
     }
 
-    private static bool CallsGetAuthContext(SyntaxNode node) =>
-        node.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Any(call => call.Expression switch
-        {
-            MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText == "GetAuthContext",
-            IdentifierNameSyntax direct => direct.Identifier.ValueText == "GetAuthContext",
-            _ => false,
-        });
+    private static Func<CSharpCompilation, SourceFile, MemberUses> InTheApi(Func<CSharpCompilation, SourceFile, MemberUses> find) =>
+        (compilation, source) => source.Path.StartsWith("src/API/", StringComparison.Ordinal) ? find(compilation, source) : MemberUses.None;
+
+    private static IEnumerable<(string File, string Member)> Sites(Lazy<MemberUses> uses) =>
+        uses.Value.Members.Select(use => use.Split(": ", 2)).Select(parts => (parts[0], parts[1]));
+
+    private static MemberUses SumReads(CSharpCompilation compilation, SourceFile source) => compilation.MembersUsing(
+        source,
+        [.. SumReaders, SumProperty],
+        symbol => SumReaders.Any(reader => symbol.IsMember(typeof(HttpContextExtensions), reader))
+            || symbol.IsMemberOrImplementation(typeof(ICategoryReadContext), SumProperty));
+
+    private static MemberUses AliasReads(CSharpCompilation compilation, SourceFile source) => MemberUses.Of(
+    [
+        compilation.MembersUsing(
+            source,
+            [.. SumAliases, nameof(AuthContext.Scopes)],
+            symbol => SumAliases.Any(alias => symbol.IsMember(typeof(HttpContextExtensions), alias) || symbol.IsMember(typeof(AuthContext), alias))
+                || symbol.IsMember(typeof(AuthContext), nameof(AuthContext.Scopes))),
+        // Every type has an Of, so only the files that can reach this one are bound.
+        !source.Text.Contains(nameof(RequestMembership), StringComparison.Ordinal) ? MemberUses.None : compilation.MembersUsing(
+            source,
+            [nameof(RequestMembership.Of)],
+            symbol => symbol.IsMember(typeof(RequestMembership), nameof(RequestMembership.Of))),
+    ]);
 }

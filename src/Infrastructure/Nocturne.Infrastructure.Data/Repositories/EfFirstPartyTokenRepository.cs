@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Demo;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -23,12 +24,46 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
     }
 
     /// <inheritdoc />
-    public async Task CreateAsync(RefreshTokenRecord record, CancellationToken ct = default)
+    public async Task CreateAsync(RefreshTokenRecord record, SignInProof? proof = null, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        var isDemoSubject = await db.Subjects.AnyAsync(s => s.Id == record.SubjectId && s.IsDemoSubject, ct);
-        await AddAsync(db, record, isDemoSubject, ct);
-        await db.SaveChangesAsync(ct);
+        await db.ExecuteInTransactionAsync<object?>(
+            async token =>
+            {
+                var isDemoSubject = await db.LockSubjectRowSharedReadingDemoAsync(record.SubjectId, token);
+                if (proof is not null)
+                    await RequireHeldAsync(db, record.SubjectId, proof, token);
+                await AddAsync(db, record, isDemoSubject, token);
+                await db.SaveChangesAsync(token);
+                return null;
+            },
+            verifySucceeded: (_, token) => db.RefreshTokens.AnyAsync(t => t.Id == record.Id, token),
+            ct: ct);
+    }
+
+    /// <summary>
+    /// Refuses a proof the subject no longer holds all of. Read after the subject's row is locked, so what an end
+    /// of the sessions removed in its own transaction is seen as gone (<see cref="MembershipLock"/>).
+    /// </summary>
+    private static async Task RequireHeldAsync(
+        NocturneDbContext db, Guid subjectId, SignInProof proof, CancellationToken ct)
+    {
+        var primaryHeld = proof.Primary switch
+        {
+            SignInFactor.Passkey { CredentialId: var id } =>
+                await db.PasskeyCredentials.AnyAsync(p => p.Id == id && p.SubjectId == subjectId, ct),
+            SignInFactor.OidcIdentity { IdentityId: var id } =>
+                await db.SubjectOidcIdentities.AnyAsync(i => i.Id == id && i.SubjectId == subjectId, ct),
+            _ => throw new ArgumentOutOfRangeException(nameof(proof)),
+        };
+        if (!primaryHeld
+            || (proof.AuthenticatorId is { } authenticatorId
+                && !await db.TotpCredentials.AnyAsync(c => c.Id == authenticatorId && c.SubjectId == subjectId, ct)))
+            throw new SignInProofEndedException(subjectId, onlyTrustedDevice: false);
+
+        if (proof.TrustedDeviceTokenHash is { } tokenHash
+            && !await db.TrustedDevices.AnyAsync(d => d.TokenHash == tokenHash && d.SubjectId == subjectId, ct))
+            throw new SignInProofEndedException(subjectId, onlyTrustedDevice: true);
     }
 
     private static async Task AddAsync(
@@ -79,7 +114,8 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
     /// <para>
     /// Expired and revoked rows go first, so a live session is only displaced once there is nothing
     /// dead left to clear. A row rotated inside <see cref="RefreshTokenRotation.GracePeriod"/> is
-    /// kept: it is how a request still carrying it finds the successor to replay. So the rows a
+    /// kept: it is how a request still carrying it finds the successor to replay. An older one goes, so a
+    /// visitor whose lost answer is older starts a new session. So the rows a
     /// visitor looping refresh holds are bounded by that window rather than by the cap. Concurrent
     /// callers can each observe a count under the cap and each insert, so the true ceiling is the
     /// cap plus the number of simultaneous writers: bounded, which is the property being bought
@@ -121,9 +157,7 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
 
         // A set-based delete rather than tracked removals: visitors arriving together read the same
         // surplus, and a tracked delete that finds its row already gone fails the whole save with
-        // DbUpdateConcurrencyException. Here the later caller deletes nothing and carries on. Outside
-        // a transaction the trim commits ahead of the insert, which loses nothing: every row it
-        // deletes is one the cap displaces anyway.
+        // DbUpdateConcurrencyException. Here the later caller deletes nothing and carries on.
         if (!db.Database.IsNpgsql())
         {
             await db.RefreshTokens.Where(t => doomed.Contains(t.Id)).ExecuteDeleteAsync(ct);
@@ -155,7 +189,7 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
     }
 
     /// <inheritdoc />
-    public async Task<bool> TryRotateAsync(
+    public async Task<RefreshTokenStanding> RedeemSessionTokenAsync(
         Guid tokenId,
         RefreshTokenRecord successor,
         CancellationToken ct = default)
@@ -168,33 +202,77 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
                 var isDemoSubject = await db.LockSubjectRowSharedReadingDemoAsync(successor.SubjectId, token);
                 var now = DateTime.UtcNow;
 
-                // Single atomic UPDATE ... WHERE id = @id AND revoked_at IS NULL. The database admits
-                // exactly one concurrent caller while the row is still active, so parallel refresh
-                // requests cannot each mint a successor and fork the token chain.
-                var affected = await db.RefreshTokens
-                    .Where(t => t.Id == tokenId && t.RevokedAt == null)
-                    .ExecuteUpdateAsync(
-                        s => s
-                            .SetProperty(t => t.RevokedAt, now)
-                            .SetProperty(t => t.RevokedReason, "Rotated")
-                            .SetProperty(t => t.ReplacedByTokenId, (Guid?)successor.Id)
-                            // Rotation is the token being exchanged: stamp last use here since the
-                            // rotation path never reaches UpdateLastUsedAsync.
-                            .SetProperty(t => t.LastUsedAt, now)
-                            .SetProperty(t => t.UpdatedAt, now),
-                        token);
+                var presented = await LockTokenAsync(db, tokenId, token);
+                var replacement = presented?.ReplacedByTokenId is { } replacementId
+                    ? await LockTokenAsync(db, replacementId, token)
+                    : null;
+                var standing = Judge(presented, replacement, now);
+                if (standing is not (RefreshTokenStanding.Live or RefreshTokenStanding.AnswerLost))
+                    return standing;
 
-                if (affected != 1)
-                    return false;
+                if (replacement is not null)
+                    await ReplaceAsync(db, replacement.Id, successor.Id, RetiredReason, now, token);
+                await ReplaceAsync(db, tokenId, successor.Id, RotatedReason, now, token);
 
                 await AddAsync(db, successor, isDemoSubject, token);
                 await db.SaveChangesAsync(token);
-                return true;
+                return standing;
             },
-            verifySucceeded: async (claimed, token) =>
-                claimed && await db.RefreshTokens.AnyAsync(t => t.Id == successor.Id, token),
+            verifySucceeded: async (_, token) => await db.RefreshTokens.AnyAsync(t => t.Id == successor.Id, token),
             ct: ct);
     }
+
+    private const string RotatedReason = "Rotated";
+
+    /// <summary>
+    /// Marks a replacement that a later redemption of its origin superseded unused. Its
+    /// <see cref="RefreshTokenEntity.ReplacedByTokenId"/> is set as a rotation sets it, so only this
+    /// reason tells the two apart.
+    /// </summary>
+    private const string RetiredReason = "Retired unused";
+
+    private static RefreshTokenStanding Judge(
+        RefreshTokenEntity? presented, RefreshTokenEntity? replacement, DateTime now) =>
+        presented switch
+        {
+            null => RefreshTokenStanding.SignedOut,
+            { RevokedAt: null } => RefreshTokenStanding.Live,
+            { ReplacedByTokenId: null } => RefreshTokenStanding.SignedOut,
+            { RevokedReason: RetiredReason } => RefreshTokenStanding.Retired,
+            _ when replacement is { RevokedAt: not null, ReplacedByTokenId: null } => RefreshTokenStanding.SignedOut,
+            _ when presented.RevokedAt > now - RefreshTokenRotation.GracePeriod => RefreshTokenStanding.Concurrent,
+            _ when replacement is { RevokedAt: null, LastUsedAt: null } => RefreshTokenStanding.AnswerLost,
+            _ => RefreshTokenStanding.Reused,
+        };
+
+    /// <summary>
+    /// The row as it stands once no other transaction holds it, held to the commit, so a replacement is
+    /// not refreshed between the judgement and the write that follows from it.
+    /// </summary>
+    private static async Task<RefreshTokenEntity?> LockTokenAsync(NocturneDbContext db, Guid tokenId, CancellationToken ct)
+    {
+        var row = db.Database.IsNpgsql()
+            ? db.RefreshTokens.FromSql($"SELECT * FROM refresh_tokens WHERE id = {tokenId} FOR UPDATE")
+            : db.RefreshTokens.Where(t => t.Id == tokenId);
+        return (await row.AsNoTracking().ToListAsync(ct)).SingleOrDefault();
+    }
+
+    private static Task<int> ReplaceAsync(
+        NocturneDbContext db, Guid tokenId, Guid successorId, string reason, DateTime now, CancellationToken ct) =>
+        db.RefreshTokens
+            .Where(t => t.Id == tokenId)
+            .ExecuteUpdateAsync(
+                s =>
+                {
+                    s.SetProperty(t => t.RevokedAt, now)
+                        .SetProperty(t => t.RevokedReason, reason)
+                        .SetProperty(t => t.ReplacedByTokenId, (Guid?)successorId)
+                        .SetProperty(t => t.UpdatedAt, now);
+                    // A redemption is a use, and never reaches UpdateLastUsedAsync.
+                    if (reason == RotatedReason)
+                        s.SetProperty(t => t.LastUsedAt, now);
+                },
+                ct);
 
     /// <inheritdoc />
     public Task<int> RevokeAllForSubjectAsync(
@@ -261,14 +339,28 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
         RevokeLiveAsync(subjectId, reason, RefreshTokenEntity.InSession(sessionId).Compile(), ct);
 
     /// <inheritdoc />
-    public Task<int> RevokeOtherSessionsForSubjectAsync(
+    public async Task<EndedElsewhere> EndOthersForSubjectAsync(
         Guid subjectId,
         string currentSessionId,
+        string? keepDeviceTokenHash,
         string reason,
         CancellationToken ct = default)
     {
         var isCurrent = RefreshTokenEntity.InSession(currentSessionId).Compile();
-        return RevokeLiveAsync(subjectId, reason, token => !isCurrent(token), ct);
+        await using var db = await _contexts.CreateAsync(ct);
+        return await db.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                var revoked = await StageRevokeAsync(db, subjectId, reason, t => !isCurrent(t), token);
+                await db.SaveChangesAsync(token);
+                var untrusted = await db.TrustedDevices
+                    .Where(d => d.SubjectId == subjectId
+                        && (keepDeviceTokenHash == null || d.TokenHash != keepDeviceTokenHash))
+                    .ExecuteDeleteAsync(token);
+                return new EndedElsewhere(revoked, untrusted);
+            },
+            standsWithoutCheck: ended => ended is { Tokens: 0, TrustedDevices: 0 },
+            ct: ct);
     }
 
     /// <inheritdoc />
@@ -285,22 +377,47 @@ public class EfFirstPartyTokenRepository : IFirstPartyTokenRepository
     }
 
     /// <inheritdoc />
-    public async Task<int> PruneExpiredAsync(DateTime cutoff, CancellationToken ct = default)
+    /// <remarks>
+    /// On a platform context, so with no subject pinned the rows of every subject are in reach. A row
+    /// another transaction holds is skipped and left for the next prune, so a prune waits for no
+    /// session's writer.
+    /// </remarks>
+    public async Task<int> PruneExpiredAsync(DateTime cutoff, int batchSize, CancellationToken ct = default)
     {
-        await using var db = await _contexts.CreateAsync(ct);
-        if (!db.Database.IsNpgsql())
-        {
-            return await db.RefreshTokens
-                .Where(t => t.ExpiresAt < cutoff || (t.RevokedAt != null && t.RevokedAt < cutoff))
-                .ExecuteDeleteAsync(ct);
-        }
+        ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
 
+        await using var db = await _contexts.CreatePlatformAsync(ct);
         return await db.Database.ExecuteSqlAsync(
             $"""
             WITH unheld AS (
-                SELECT id FROM refresh_tokens WHERE expires_at < {cutoff} OR revoked_at < {cutoff}
-                FOR UPDATE SKIP LOCKED)
+                SELECT t.id FROM refresh_tokens t
+                WHERE t.expires_at < {cutoff}
+                  AND (EXISTS (SELECT 1 FROM subjects s WHERE s.id = t.subject_id AND s.last_login_at IS NOT NULL)
+                       OR EXISTS (SELECT 1 FROM refresh_tokens newer WHERE newer.subject_id = t.subject_id
+                                    AND (newer.expires_at, newer.id) > (t.expires_at, t.id)))
+                ORDER BY t.expires_at
+                LIMIT {batchSize}
+                FOR UPDATE OF t SKIP LOCKED)
             DELETE FROM refresh_tokens t USING unheld u WHERE t.id = u.id
+            """,
+            ct);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Reaches and skips rows as <see cref="PruneExpiredAsync"/> does.</remarks>
+    public async Task<int> ClearExpiredClientDetailsAsync(DateTime cutoff, CancellationToken ct = default)
+    {
+        await using var db = await _contexts.CreatePlatformAsync(ct);
+        return await db.Database.ExecuteSqlAsync(
+            $"""
+            WITH unheld AS (
+                SELECT id FROM refresh_tokens
+                WHERE expires_at < {cutoff}
+                  AND (ip_address IS NOT NULL OR user_agent IS NOT NULL OR device_description IS NOT NULL)
+                FOR UPDATE SKIP LOCKED)
+            UPDATE refresh_tokens t
+                SET ip_address = NULL, user_agent = NULL, device_description = NULL, updated_at = now()
+            FROM unheld u WHERE t.id = u.id
             """,
             ct);
     }

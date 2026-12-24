@@ -35,6 +35,10 @@ public class CreateMealRequestValidator : AbstractValidator<CreateMealRequest>
         RuleFor(x => x.Carbs).GreaterThanOrEqualTo(0).WithMessage("Carbs must be >= 0");
         RuleFor(x => x.Duration).GreaterThanOrEqualTo(0).When(x => x.Duration is not null)
             .WithMessage("Duration must be >= 0");
+        RuleFor(x => x.ImmediateInsulin).GreaterThanOrEqualTo(0).When(x => x.ImmediateInsulin is not null)
+            .WithMessage("ImmediateInsulin must be >= 0");
+        RuleFor(x => x.ImmediateInsulin).LessThanOrEqualTo(x => x.Insulin).When(x => x.ImmediateInsulin is not null)
+            .WithMessage("ImmediateInsulin must not be more than Insulin");
         RuleFor(x => x.AbsorptionTime).GreaterThanOrEqualTo(0).When(x => x.AbsorptionTime is not null)
             .WithMessage("AbsorptionTime must be >= 0");
         RuleFor(x => x.SyncIdentifier).WithinSyncIdentifier();

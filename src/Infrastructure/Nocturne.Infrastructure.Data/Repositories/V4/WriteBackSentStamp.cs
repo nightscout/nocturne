@@ -15,6 +15,37 @@ internal static class WriteBackSendAcceptedQuery
         where T : class, IWriteBackFingerprinted =>
         rows.Where(e => e.WriteBackSentFingerprint != null
             && !e.WriteBackSentFingerprint.StartsWith(WriteBackFingerprint.NoSendAccepted));
+
+    /// <summary><see cref="IWriteBackSentKeys.GetSentKeysAsync"/> over one table whose rows are named by their legacy id.</summary>
+    public static async Task<IEnumerable<string>> SentKeysAsync<T>(
+        this IQueryable<T> rows, IReadOnlyCollection<string> ids, CancellationToken ct)
+        where T : class, IWriteBackSent
+    {
+        var forms = LegacyIdCase.LookupForms(ids);
+        var rowIds = RowIds(ids);
+        return (await rows.AsNoTracking().WhereSendAccepted()
+                .Where(e => (e.LegacyId != null && forms.Contains(e.LegacyId)) || rowIds.Contains(e.Id))
+                .Select(e => new { e.Id, e.LegacyId })
+                .ToListAsync(ct))
+            .Select(e => e.LegacyId ?? e.Id.ToString());
+    }
+
+    /// <summary><see cref="IWriteBackSentKeys.GetSentKeysAsync"/> over one table whose rows are named by their original id.</summary>
+    public static async Task<IEnumerable<string>> SentKeysByOriginalIdAsync<T>(
+        this IQueryable<T> rows, IReadOnlyCollection<string> ids, CancellationToken ct)
+        where T : class, IOriginalIdentified, IWriteBackFingerprinted
+    {
+        var forms = LegacyIdCase.LookupForms(ids);
+        var rowIds = RowIds(ids);
+        return (await rows.AsNoTracking().WhereSendAccepted()
+                .Where(e => (e.OriginalId != null && forms.Contains(e.OriginalId)) || rowIds.Contains(e.Id))
+                .Select(e => new { e.Id, e.OriginalId })
+                .ToListAsync(ct))
+            .Select(e => e.OriginalId ?? e.Id.ToString());
+    }
+
+    private static Guid[] RowIds(IEnumerable<string> ids) =>
+        [.. ids.Select(id => Guid.TryParse(id, out var row) ? row : (Guid?)null).OfType<Guid>()];
 }
 
 /// <summary>A live row of a record write-back sends, that send, and what the row stores of earlier ones.</summary>
@@ -45,6 +76,8 @@ internal sealed class WriteBackSentStamp
                 ByLegacyId[LegacyIdCase.Stored(legacyId)!] = record;
             else if (record.RecordId is { } recordId)
                 ByRow[recordId] = record;
+            foreach (var row in record.Rows ?? [])
+                ByRow[row] = record;
         }
     }
 

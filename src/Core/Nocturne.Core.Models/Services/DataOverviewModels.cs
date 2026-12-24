@@ -56,6 +56,10 @@ public class GriTimelinePeriod
     [JsonPropertyName("isBasalEstimated")]
     public bool IsBasalEstimated { get; set; }
 
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleMissingHours"/>, over the days of <see cref="TotalDailyDose"/>.</summary>
+    [JsonPropertyName("basalScheduleMissingHours")]
+    public double BasalScheduleMissingHours { get; set; }
+
     /// <summary>Carbs per day over the same days as <see cref="TotalDailyDose"/>.</summary>
     [JsonPropertyName("averageDailyCarbs")]
     public double? AverageDailyCarbs { get; set; }
@@ -167,6 +171,10 @@ public class DailySummaryDay
     /// <summary>As <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>, for <see cref="TotalBasalUnits"/>.</summary>
     [JsonPropertyName("isBasalEstimated")]
     public bool IsBasalEstimated { get; set; }
+
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleMissingHours"/>, for this day.</summary>
+    [JsonPropertyName("basalScheduleMissingHours")]
+    public double BasalScheduleMissingHours { get; set; }
 
     [JsonPropertyName("totalDailyDose")]
     public double? TotalDailyDose { get; set; }

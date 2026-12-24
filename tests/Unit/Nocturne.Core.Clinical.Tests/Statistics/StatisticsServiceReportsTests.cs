@@ -25,6 +25,20 @@ public class StatisticsServiceReportsTests
             from, to, zone ?? TimeZoneInfo.Utc, now ?? Now);
 
     [Fact]
+    public void PunchCard_MarksTheEntryAfterMissingReadings()
+    {
+        var midnight = new DateTime(2026, 1, 5, 0, 0, 0, DateTimeKind.Utc);
+        double[] minutes = [0, 5, 10, 15, 60, 65, 70];
+
+        var card = PunchCard(
+            minutes.Select(m => new SensorGlucose { Timestamp = midnight.AddMinutes(m), Mgdl = 110 }).Reverse(),
+            new DateOnly(2026, 1, 5), new DateOnly(2026, 1, 5));
+
+        card.Months.Single().Days.Single().Entries.Select(e => e.StartsRun)
+            .Should().Equal(false, false, false, false, true, false, false);
+    }
+
+    [Fact]
     public void Buckets_PutARecordInEveryWindowContainingIt()
     {
         PunchCardDayWindow[] windows = [new(0, 99), new(60, 159), new(100, 199)];
@@ -416,5 +430,59 @@ public class StatisticsServiceReportsTests
 
         statistics.InsulinDelivery!.IcRatio.Should().Be(25.0);
         statistics.TreatmentSummary!.CarbToInsulinRatio.Should().Be(statistics.InsulinDelivery.IcRatio);
+    }
+
+    private static SensorGlucose Past(DateTime at, SensorRangeSide side) =>
+        new() { Timestamp = at, Mgdl = side == SensorRangeSide.Below ? 39 : 401, OutsideSensorRange = side };
+
+    /// <summary>The share is of time, so a one-minute sensor's LOW does not outweigh a five-minute sensor's readings.</summary>
+    [Fact]
+    public void ThePartOfThePeriodPastTheSensorsRange_IsSaidBesideTheFiguresItMakesEstimates()
+    {
+        SensorGlucose[] readings =
+        [
+            .. Enumerable.Range(0, 12).Select(i => Reading(June1.AddMinutes(5 * i), 110)),
+            .. Enumerable.Range(12, 9).Select(i => Past(June1.AddMinutes(5 * i), SensorRangeSide.Above)),
+            .. Enumerable.Range(21, 3).Select(i => Past(June1.AddMinutes(5 * i), SensorRangeSide.Below)),
+        ];
+
+        var analysis = _service.AnalyzeGlucoseDataExtended(readings, [], [], 1, June1, June1.AddDays(1));
+
+        analysis.TimeInRange.OutsideSensorRange.Should().Be(new SensorRangeShare(12.5, 37.5));
+        analysis.BasicStats.MinOutsideSensorRange.Should().Be(SensorRangeSide.Below);
+        analysis.BasicStats.MaxOutsideSensorRange.Should().Be(SensorRangeSide.Above);
+        analysis.BasicStats.Count.Should().Be(24, "the readings still count");
+        analysis.TimeInRange.Percentages.VeryHigh.Should().Be(37.5);
+
+        var day = PunchCard(readings, new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 1)).Months.Single();
+        day.Days.Single().OutsideSensorRange.Should().Be(new SensorRangeShare(12.5, 37.5));
+    }
+
+    [Fact]
+    public void AMonthsShare_WeighsEachDayByTheTimeItsReadingsCover()
+    {
+        SensorGlucose[] readings =
+        [
+            .. Enumerable.Range(0, 30).Select(i => Reading(June1.AddMinutes(5 * i), 110)),
+            .. Enumerable.Range(0, 10).Select(i => Past(June1.AddDays(1).AddMinutes(5 * i), SensorRangeSide.Above)),
+        ];
+
+        var month = PunchCard(readings, new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 2)).Months.Single();
+
+        month.Days.Select(d => d.OutsideSensorRange).Should().Equal(null, new SensorRangeShare(0, 100));
+        month.Summary!.OutsideSensorRange!.AbovePercent.Should().BeApproximately(25, 1e-9);
+        month.Summary.OutsideSensorRange.BelowPercent.Should().Be(0);
+    }
+
+    [Fact]
+    public void AValueAtTheEdgeThatTheSourceDidNotMark_IsAMeasurement()
+    {
+        SensorGlucose[] readings = [Reading(June1, 39), Reading(June1.AddMinutes(5), 401)];
+
+        var analysis = _service.AnalyzeGlucoseDataExtended(readings, [], [], 1, June1, June1.AddDays(1));
+
+        analysis.TimeInRange.OutsideSensorRange.Should().BeNull();
+        analysis.BasicStats.MinOutsideSensorRange.Should().BeNull();
+        analysis.BasicStats.MaxOutsideSensorRange.Should().BeNull();
     }
 }

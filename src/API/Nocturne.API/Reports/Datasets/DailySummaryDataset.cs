@@ -56,13 +56,18 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
         new("totalBolus", "Bolus", ReportFieldKind.Number, "U", "The day's bolus insulin, the algorithm's included.", Scope.TreatmentsRead, ChartColor.InsulinBolus, Aggregate: ReportAggregate.Sum),
         new("totalBasal", "Basal", ReportFieldKind.Number, "U", "The day's basal insulin.", Scope.TreatmentsRead, ChartColor.InsulinBasal, Aggregate: ReportAggregate.Sum),
         GlucoseStatisticsDataset.BasalEstimatedField,
+        GlucoseStatisticsDataset.BasalScheduleMissingField with { Aggregate = ReportAggregate.Sum },
         new("totalCarbs", "Carbs", ReportFieldKind.Number, "g", "The day's carbs.", Scope.TreatmentsRead, ChartColor.Carbs, Aggregate: ReportAggregate.Sum),
         new("partial", "Partial day", ReportFieldKind.Category, null,
             "true for a day that starts before the last 24 hours a history-limited token reads: its row covers only part of the day."),
     ];
 
     /// <summary>The fields read from insulin and carb records.</summary>
-    internal static readonly IReadOnlyList<string> TreatmentFields = ["totalInsulin", "totalBolus", "totalBasal", GlucoseStatisticsDataset.BasalEstimatedField.Name, "totalCarbs"];
+    internal static readonly IReadOnlyList<string> TreatmentFields =
+    [
+        "totalInsulin", "totalBolus", "totalBasal", GlucoseStatisticsDataset.BasalEstimatedField.Name,
+        GlucoseStatisticsDataset.BasalScheduleMissingField.Name, "totalCarbs",
+    ];
 
     public override ReportLayerBindings? DefaultBindings(ReportMark mark) => mark switch
     {
@@ -103,7 +108,7 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
         var startDate = LocalSlotBinning.LocalDay(request.From.ToUnixTimeMilliseconds(), zone);
         var endDate = LocalSlotBinning.LocalDay(request.To.ToUnixTimeMilliseconds() - 1, zone);
         var read = await services.GetRequiredService<PunchCardReader>().ReadAsync(
-            startDate, endDate, zone, treatments, schedule: request.HasScope(Scope.TherapyRead), cancellationToken);
+            startDate, endDate, zone, treatments, schedule: request.HasScope(Scope.TherapyRead), excludedDays: false, cancellationToken);
         var glucose = read.Glucose;
 
         if (glucose.Count > 0)
@@ -143,6 +148,7 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
                 row["totalBolus"] = ScaledRounding.Round(d.TotalBolus, 1);
                 row["totalBasal"] = ScaledRounding.Round(d.TotalBasal, 1);
                 row[GlucoseStatisticsDataset.BasalEstimatedField.Name] = d.IsBasalEstimated;
+                row[GlucoseStatisticsDataset.BasalScheduleMissingField.Name] = d.BasalScheduleMissingHours;
                 row["totalCarbs"] = ScaledRounding.Round(d.TotalCarbs, 0);
             }
             return (IReadOnlyDictionary<string, object?>)row;
@@ -212,6 +218,7 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
     /// <summary>The extremes across the days, each with its date as the note.</summary>
     internal static IReadOnlyList<ReportFact> FactsOf(IReadOnlyList<IReadOnlyDictionary<string, object?>> rows, bool useMmol, bool treatments)
     {
+        static ReportText? Date(IReadOnlyDictionary<string, object?> row) => ReportText.Words((string?)row["date"]);
         var withData = rows.Where(r => r["readings"] is int n && n > 0).ToList();
         var facts = new List<ReportFact>();
         if (withData.Count > 0)
@@ -220,17 +227,17 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
             var worst = withData.MinBy(r => (double)r["timeInRange"]!)!;
             var mostBelow = withData.MaxBy(r => (double)r["timeBelow"]!)!;
             var highest = withData.MaxBy(r => (double)r["mean"]!)!;
-            facts.Add(ReportFacts.Percent("Highest time in range", (double)best["timeInRange"]!, (string?)best["date"]).Of("timeInRange"));
-            facts.Add(ReportFacts.Percent("Lowest time in range", (double)worst["timeInRange"]!, (string?)worst["date"]).Of("timeInRange"));
-            facts.Add(ReportFacts.Percent("Most below range", (double)mostBelow["timeBelow"]!, (double)mostBelow["timeBelow"]! > 0 ? (string?)mostBelow["date"] : "on no day").Of("timeBelow"));
-            facts.Add(new ReportFact("Highest mean", ReportFacts.Number((double)highest["mean"]!, useMmol ? "0.0" : "0"), ReportFacts.GlucoseUnit(useMmol), (string?)highest["date"], ["mean"]));
+            facts.Add(ReportFacts.Percent("Highest time in range", (double)best["timeInRange"]!, Date(best)).Of("timeInRange"));
+            facts.Add(ReportFacts.Percent("Lowest time in range", (double)worst["timeInRange"]!, Date(worst)).Of("timeInRange"));
+            facts.Add(ReportFacts.Percent("Most below range", (double)mostBelow["timeBelow"]!, (double)mostBelow["timeBelow"]! > 0 ? Date(mostBelow) : ReportText.Words("on no day")).Of("timeBelow"));
+            facts.Add(ReportFacts.Figure("Highest mean", (double)highest["mean"]!, ReportFacts.GlucoseUnit(useMmol), ReportFacts.GlucoseFormat(useMmol), Date(highest)).Of("mean"));
         }
         if (treatments && rows.Count > 0)
         {
             var most = rows.MaxBy(r => (double)r["totalInsulin"]!)!;
             var carbs = rows.MaxBy(r => (double)r["totalCarbs"]!)!;
-            facts.Add(new ReportFact("Most insulin", ReportFacts.Number((double)most["totalInsulin"]!), "U", (string?)most["date"], ["totalInsulin"]));
-            facts.Add(new ReportFact("Most carbs", ReportFacts.Number((double)carbs["totalCarbs"]!, "0"), "g", (string?)carbs["date"], ["totalCarbs"]));
+            facts.Add(ReportFacts.Figure("Most insulin", (double)most["totalInsulin"]!, "U", note: Date(most)).Of("totalInsulin"));
+            facts.Add(ReportFacts.Figure("Most carbs", (double)carbs["totalCarbs"]!, "g", "0", Date(carbs)).Of("totalCarbs"));
         }
         return facts;
     }
@@ -287,6 +294,11 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
             lines.Add(Equals(least["totalInsulin"], most["totalInsulin"])
                 ? $"Insulin by day: {N(most["totalInsulin"], "0.#")} U on every day."
                 : $"Insulin by day: from {N(least["totalInsulin"], "0.#")} U on {least["date"]} to {N(most["totalInsulin"], "0.#")} U on {most["date"]}.");
+            var missing = rows.Select(r => r.GetValueOrDefault(GlucoseStatisticsDataset.BasalScheduleMissingField.Name))
+                .OfType<double>().Where(hours => hours > 0).ToList();
+            if (missing.Count > 0)
+                lines.Add(GlucoseStatisticsDataset.ScheduleMissingNote(
+                    missing.Sum(), $" over {ReportFacts.Plural(missing.Count, "day")}").TrimStart());
             lines.Add($"Most carbs: {N(carbs["totalCarbs"], "0")} g on {carbs["date"]}.");
         }
 

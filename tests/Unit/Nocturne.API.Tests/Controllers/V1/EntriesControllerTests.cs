@@ -13,6 +13,7 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Extensions;
 using Xunit;
 using Nocturne.Core.Contracts.Entries;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.API.Tests.Controllers.V1;
 
@@ -774,7 +775,7 @@ public class EntriesControllerTests
             l => l.Log(
                 LogLevel.Information,
                 It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((v, _) => v!.ToString()!.Contains(fragment)),
+                It.Is<It.IsAnyType>((v, _) => LoggedState.Text(v).Contains(fragment)),
                 It.IsAny<Exception?>(),
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             times);

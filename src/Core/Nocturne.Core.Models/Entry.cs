@@ -186,7 +186,14 @@ public class Entry : ProcessableDocumentBase
     public double? TrendRate { get; set; }
 
     [JsonPropertyName("isCalibration")]
-    public bool IsCalibration { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? IsCalibration { get; set; }
+
+    /// <summary>The sensor glucose in mg/dL that AAPS paired a calibration with, its <c>mbg</c> being the meter's.</summary>
+    [JsonPropertyName("sensorMgdlAtPairing")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
+    public double? SensorMgdlAtPairing { get; set; }
 
     /// <summary>
     /// Direction as a strongly-typed enum value
@@ -275,6 +282,14 @@ public class Entry : ProcessableDocumentBase
     [JsonPropertyName("sensorStatus")]
     [JsonConverter(typeof(FlexibleStringConverter))]
     public string? SensorStatus { get; set; }
+
+    /// <summary>
+    /// The <see cref="V4.SensorGlucose.OutsideSensorRange"/> of an <c>sgv</c>. Not a Nightscout field; an
+    /// <c>sgv</c> carries it like any other key.
+    /// </summary>
+    [JsonPropertyName("outsideSensorRange")]
+    [JsonConverter(typeof(FlexibleStringConverter))]
+    public string? OutsideSensorRange { get; set; }
 
     [JsonPropertyName("slope")]
     public double? Slope { get; set; }
@@ -394,6 +409,12 @@ public class Entry : ProcessableDocumentBase
     [JsonPropertyName("subject")]
     [JsonConverter(typeof(FlexibleStringConverter))]
     public string? Subject { get; set; }
+
+    /// <summary>
+    /// Why an uploaded entry was not stored, which only the v1 reply to its upload serves; null for every other entry.
+    /// </summary>
+    [JsonIgnore]
+    public string? Refusal { get; set; }
 
     /// <summary>
     /// Catches unknown JSON fields during v1/v3 deserialization so they survive round-trip

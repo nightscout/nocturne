@@ -43,7 +43,7 @@
   const VISIBLE_DAYS = 14;
 
   const report = useActogramReport("Error loading sleep report");
-  const { params: reportsParams, resource: actogramResource } = report;
+  const { params: reportsParams, resource: actogramResource, sent } = report;
 
   /**
    * "All sources" is a frontend-only sentinel; omitted from the request when selected. Held in the
@@ -74,9 +74,10 @@
   // fetched over the user-selected (unpadded) range so tiles/coverage/chart
   // reflect exactly the picker range — unlike the actogram, which loads the
   // padded window for double-plot context.
+  const readSleepTrends = sent.over("getSleepTrends", getSleepTrends);
   const trendsResource = contextResource(
     () =>
-      getSleepTrends({
+      readSleepTrends({
         ...reportsParams.dateRangeInput,
         source: sourceFilter === "all" ? undefined : sourceFilter,
       }),
@@ -273,9 +274,9 @@
             <CalendarRange class="h-5 w-5 text-report-lifestyle" />
             Weekly breakdown
           </CardTitle>
-          <CardDescription class="print:hidden"
-            >Each tracked night links to its full report.</CardDescription
-          >
+          <CardDescription class="print:hidden">
+            Each tracked night links to its full report.
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <SleepWeeklyBreakdown weeks={sleepWeeks} nights={sleepNights} />

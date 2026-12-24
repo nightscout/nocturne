@@ -114,6 +114,10 @@ public class WidgetSummaryService : IWidgetSummaryService
         var cycleRead = _currentBasal.ReadNewestCycleAsync(currentTime, cancellationToken);
         var newestCycle = await NoneWhenFailedAsync(cycleRead);
         response.Loop = LoopStatusOf(newestCycle, currentTime);
+        var estimate = new Lazy<Task<bool>>(() => ForecastEstimate.OfLoopAsync(
+            _entryService, newestCycle!.Timestamp.ToMills(), _logger, cancellationToken));
+        if (response.Loop is { EventualBg: not null } loop)
+            loop.EventualBgIsEstimate = await estimate.Value;
         if (onBoard is not null)
         {
             response.Basal = await _currentBasal.ReadAsync(onBoard.Inputs, cycleRead, currentTime, cancellationToken);
@@ -139,6 +143,8 @@ public class WidgetSummaryService : IWidgetSummaryService
         if (includePredictions)
         {
             ProcessPredictions(response, newestCycle);
+            if (response.Predictions is { } forecast)
+                forecast.IsEstimate = await estimate.Value;
         }
 
         return response;
@@ -266,6 +272,7 @@ public class WidgetSummaryService : IWidgetSummaryService
             Delta = entry.Delta,
             Mills = entry.Mills,
             Noise = entry.Noise,
+            OutsideSensorRange = SensorGlucoseWireFields.ParseRangeSide(entry.OutsideSensorRange),
         };
     }
 
@@ -298,6 +305,7 @@ public class WidgetSummaryService : IWidgetSummaryService
                     reading.Iob.ReportedByDevice, reading.Iob.DeviceAlgorithm, reading.Iob.Device,
                     reading.Iob.DeviceHoldsUntil ?? now + DeviceReportedValues.RecencyThresholdMs);
                 response.IobDetail.BasalIob = reading.Iob.BasalIob is { } basalIob ? OnBoardRounding.Iob(basalIob) : null;
+                response.IobDetail.ExtendedBolusCountedWhole = reading.Iob.ExtendedBolusCountedWhole;
             }
 
             if (response.CobKnown)

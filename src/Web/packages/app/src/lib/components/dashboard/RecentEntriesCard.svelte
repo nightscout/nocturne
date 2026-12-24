@@ -7,13 +7,20 @@
     CardHeader,
     CardTitle,
   } from "#lib/components/ui/card/index.js";
-  import { EmptyState, ReadFailed, ReadGapNote } from "#lib/components/shared/index.js";
+  import {
+    EmptyState,
+    NotAvailable,
+    ReadFailed,
+    ReadGapNote,
+    ReadPending,
+  } from "#lib/components/shared/index.js";
 
   import { getRealtimeStore, RECENT_READINGS } from "#lib/stores/realtime-store.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-  import { formatGlucoseDelta, getUnitLabel, time, bgText } from "#lib/utils/formatting.js";
+  import { formatGlucoseDelta, getUnitLabel, time } from "#lib/utils/formatting.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
-  import { deltaColorClass } from "@nocturne/ui/glucose";
+  import { rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
+  import { deltaColorClass, shownDirection } from "@nocturne/ui/glucose";
 
   interface ComponentProps {
     entries?: Entry[];
@@ -50,14 +57,18 @@
     {#if recentEntries.length > 0}
       <ul class="m-0 list-none divide-y divide-border p-0">
         {#each recentEntries as entry, i (entry._id || `${entry.mills}-${i}`)}
-          {@const directionInfo = getDirectionInfo(entry.direction)}
-          {@const Icon = directionInfo.icon}
+          {@const side = rangeSideOf(entry.outsideSensorRange)}
+          {@const direction = shownDirection(entry.direction, side)}
+          {@const Icon = direction === null ? null : getDirectionInfo(direction).icon}
           <li class="flex items-center justify-between py-2.5">
             <div class="flex items-center gap-2 @md:gap-3">
               <div>
                 <div class="font-medium tabular-nums">
                   {#if entry.sgv}
-                    {bgText(entry.sgv, units)} {unitLabel}
+                    {shownGlucose(entry.sgv, side, units)}
+                    {#if !side}
+                      {unitLabel}
+                    {/if}
                   {/if}
                   {#if entry.notes}
                     - {entry.notes}
@@ -69,18 +80,30 @@
               </div>
             </div>
             <div class="flex items-center gap-2 text-sm text-muted-foreground">
-              {#if entry.delta !== undefined}
+              {#if
+                entry.delta !== undefined &&
+                !side &&
+                !rangeSideOf(displayEntries[i + 1]?.outsideSensorRange)
+              }
                 {formatGlucoseDelta(entry.delta, units)}
               {:else}
                 —
               {/if}
-              <Icon class="h-4 w-4 {deltaColorClass(entry.direction)}" />
+              {#if Icon}
+                <Icon class="h-4 w-4 {deltaColorClass(direction)}" />
+              {:else}
+                <span class="size-4"></span>
+              {/if}
             </div>
           </li>
         {/each}
       </ul>
+    {:else if !entries && realtimeStore.readRefused("glucose")}
+      <NotAvailable />
     {:else if !entries && realtimeStore.readFailed("glucose")}
       <ReadFailed compact message="Could not load the glucose readings." />
+    {:else if !entries && realtimeStore.awaitsFirstRead("glucose")}
+      <ReadPending />
     {:else}
       <EmptyState art="clock" size="compact" title="No recent entries" />
     {/if}
