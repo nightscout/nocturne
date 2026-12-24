@@ -177,6 +177,15 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
     }
 
     /// <inheritdoc />
+    public async Task<DateTime?> GetFirstAapsModeAsync(CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await ctx.PumpSnapshots.AsNoTracking()
+            .Where(e => Suspended.Contains(e.PumpStatus) || Delivering.Contains(e.PumpStatus))
+            .MinAsync(e => (DateTime?)e.Timestamp, ct);
+    }
+
+    /// <inheritdoc />
     public async Task<PumpSnapshot?> GetFirstSuspendedAsync(DateTime from, DateTime? before, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);

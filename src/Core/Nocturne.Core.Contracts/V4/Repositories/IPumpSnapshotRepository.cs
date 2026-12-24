@@ -73,6 +73,9 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>,
     Task<PumpSnapshot?> GetFirstOfSilenceAsync(
         DateTime reportedAt, DateTime expiresAt, DateTime? storedBy = null, CancellationToken ct = default);
 
+    /// <summary>When the oldest snapshot is dated whose status text is an AAPS running mode; null when none is.</summary>
+    Task<DateTime?> GetFirstAapsModeAsync(CancellationToken ct = default);
+
     /// <summary>
     /// The first snapshot that says the pump is suspended dated from <paramref name="from"/> on and, when given, before
     /// <paramref name="before"/>.

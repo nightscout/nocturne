@@ -250,6 +250,42 @@ public class DtoMappingStageTests
         off.Metadata.Should().BeNull("the lane is read without the treatments scope");
     }
 
+    /// <remarks>Minutes from the start of the window; no end is open.</remarks>
+    [Theory]
+    [InlineData("Off", 12, 40, "10-12")]
+    [InlineData("Suspended", 12, 40, "10-12")]
+    [InlineData("Off", 12, 30, "10-12 30-40")]
+    [InlineData("Off", 5, null, "")]
+    [InlineData("Automatic", 12, 30, "10-40")]
+    public async Task ExecuteAsync_DrawsTheTimeAStatusReportsAsOffOrSuspendedOnce(string state, int from, int? to, string expected)
+    {
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
+        StateSpan Span(string id, StateSpanCategory category, string spanState, int spanFrom, int? spanTo) => new()
+        {
+            Id = id, Category = category, State = spanState, StartTimestamp = start.AddMinutes(spanFrom),
+            EndTimestamp = spanTo is { } end ? start.AddMinutes(end) : null,
+        };
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext
+            {
+                StartTime = StartTime,
+                EndTime = EndTime,
+                NowMills = StartTime + 60 * 60_000,
+                StateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>
+                {
+                    [StateSpanCategory.PumpMode] = [Span("status", StateSpanCategory.PumpMode, state, from, to)],
+                    [StateSpanCategory.LoopSuspension] = [Span("treatment", StateSpanCategory.LoopSuspension, "Suspended", 10, 40)],
+                },
+            },
+            CancellationToken.None);
+
+        var pieces = result.PumpModeSpans.Where(s => s.Category == StateSpanCategory.LoopSuspension).OrderBy(s => s.StartMills).ToList();
+        string.Join(" ", pieces.Select(s => $"{(s.StartMills - StartTime) / 60_000}-{(s.EndMills - StartTime) / 60_000}"))
+            .Should().Be(expected);
+        pieces.Select(s => s.Id).Should().OnlyHaveUniqueItems();
+    }
+
     [Fact]
     public async Task ExecuteAsync_DrawsExactlyTheDrawnActivityCategories()
     {
