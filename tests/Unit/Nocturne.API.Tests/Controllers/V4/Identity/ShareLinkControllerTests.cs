@@ -178,12 +178,16 @@ public sealed class ShareLinkControllerTests
             result.Should().BeOfType<OkObjectResult>();
     }
 
-    internal static void ShouldSayTheLinkIsOff(IActionResult? result)
+    internal static void ShouldSayTheLinkIsOff(IActionResult? result) => ShouldSay(result, ShareLinkProblemCodes.LinkOff);
+
+    internal static void ShouldSayTheLinkIsOn(IActionResult? result) => ShouldSay(result, ShareLinkProblemCodes.LinkOn);
+
+    private static void ShouldSay(IActionResult? result, string code)
     {
         var problem = result.Should().BeOfType<ObjectResult>().Subject;
         problem.StatusCode.Should().Be(StatusCodes.Status409Conflict);
         problem.Value.Should().BeOfType<ProblemDetails>()
-            .Which.Extensions[ProblemCodeExtensions.CodeExtension].Should().Be(ShareLinkProblemCodes.LinkOff);
+            .Which.Extensions[ProblemCodeExtensions.CodeExtension].Should().Be(code);
     }
 
     /// <summary>Null changes the categories.</summary>
@@ -226,6 +230,40 @@ public sealed class ShareLinkControllerTests
         ShouldSayTheLinkIsOff(result);
         _service.Verify(s => s.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Once);
         _service.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_caller_who_turns_a_link_on_does_not_replace_one(bool linkOn)
+    {
+        ServiceAnswersEveryWrite();
+        LinkIs(new ShareLinkDto { Enabled = linkOn });
+
+        var result = (await BuildController(Scope.SharingManage, Scope.GlucoseRead).RotateShareLink(replace: false, CancellationToken.None)).Result;
+
+        if (!linkOn)
+        {
+            result.Should().BeOfType<OkObjectResult>();
+            return;
+        }
+
+        ShouldSayTheLinkIsOn(result);
+        _service.Verify(s => s.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Once);
+        _service.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_caller_who_does_not_say_which_they_mean_gets_a_new_link_either_way(bool linkOn)
+    {
+        ServiceAnswersEveryWrite();
+        LinkIs(new ShareLinkDto { Enabled = linkOn });
+
+        var result = await BuildController(Scope.SharingManage, Scope.GlucoseRead).RotateShareLink(ct: CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>();
     }
 
     [Fact]

@@ -178,12 +178,44 @@ public class CareLinkPumpOffsetTests
         CareLinkPumpOffset.Resolve("not a time", 0, Timeline("Australia/Sydney")).Should().BeNull();
     }
 
-    [Fact]
-    public void Resolve_WithServerTimeAndAnUnreadablePumpTime_GivesAZeroOffset()
+    [Theory]
+    [InlineData(null, "2024-01-15T13:30:00Z", 660)]
+    [InlineData("not a time", "2024-07-15T13:30:00Z", 600)]
+    public void Resolve_WithAnUnreadablePumpTime_ReadsTheTenantZoneAtTheServerTime(
+        string? pumpTime, string serverTime, int expectedOffsetMinutes)
     {
-        var offset = CareLinkPumpOffset.Resolve(null, ServerTimeMs, null)!;
+        var serverTimeMs = DateTimeOffset.Parse(serverTime, CultureInfo.InvariantCulture).ToUnixTimeMilliseconds();
+        foreach (var zone in new[] { Timeline("Australia/Sydney"), new TenantZone(new TimezoneTimeline([]), "Australia/Sydney") })
+        {
+            var offset = CareLinkPumpOffset.Resolve(pumpTime, serverTimeMs, zone)!;
 
-        offset.Ms.Should().Be(0);
+            offset.Source.Should().Be(CareLinkPumpOffsetSource.TenantZone);
+            offset.Ms.Should().Be(TimeSpan.FromMinutes(expectedOffsetMinutes).TotalMilliseconds);
+            offset.ResidualMinutes.Should().BeNull();
+        }
+    }
+
+    /// <summary>The server time is an instant: a zone the tenant moved to is in effect from when clocks there showed it.</summary>
+    [Theory]
+    [InlineData("2024-01-15T13:29:00Z", 0)]
+    [InlineData("2024-01-15T13:31:00Z", 660)]
+    public void Resolve_WithAnUnreadablePumpTime_ReadsTheZoneHistoryByInstant(string serverTime, int expectedOffsetMinutes)
+    {
+        var zone = new TenantZone(new TimezoneTimeline([
+            new TimezoneTimelineEntry { EffectiveFrom = DateTime.MinValue, Timezone = "Europe/London" },
+            new TimezoneTimelineEntry { EffectiveFrom = new DateTime(2024, 1, 15, 13, 30, 0), Timezone = "Australia/Sydney" },
+        ]), null);
+        var serverTimeMs = DateTimeOffset.Parse(serverTime, CultureInfo.InvariantCulture).ToUnixTimeMilliseconds();
+
+        CareLinkPumpOffset.Resolve(null, serverTimeMs, zone)!.Ms
+            .Should().Be(TimeSpan.FromMinutes(expectedOffsetMinutes).TotalMilliseconds);
+    }
+
+    [Fact]
+    public void Resolve_WithAnUnreadablePumpTimeAndNoTenantZone_GivesNoOffset()
+    {
+        CareLinkPumpOffset.Resolve("not a time", ServerTimeMs, null).Should().BeNull();
+        CareLinkPumpOffset.Resolve("not a time", ServerTimeMs, new TenantZone(new TimezoneTimeline([]), null)).Should().BeNull();
     }
 
     private static TenantZone Timeline(string zone) =>

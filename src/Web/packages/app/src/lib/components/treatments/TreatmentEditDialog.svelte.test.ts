@@ -21,6 +21,7 @@ vi.mock("#lib/api/generated/insulinCatalogs.generated.remote.js", () => ({
 }));
 
 import TreatmentEditDialog from "./TreatmentEditDialog.svelte";
+import { BolusType } from "#lib/api/index.js";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 import { toUpdateEntryInput } from "#routes/(authenticated)/reports/treatments/entry-request.js";
 
@@ -138,6 +139,30 @@ describe("TreatmentEditDialog", () => {
 
     const saved = onSave.mock.calls[0][0] as EntryRecord;
     expect(toUpdateEntryInput(saved).data).toMatchObject({ patientInsulinId: "ins-humalog" });
+  });
+
+  it("shows the type of a stored bolus, and lets only a new one take another", async () => {
+    const reason = page.getByText("Nocturne cannot save a new type for a stored bolus.");
+    const { rerender } = await renderDialog(TreatmentEditDialog, {
+      props: {
+        open: true,
+        record: { kind: "bolus", data: { id: "b1", mills, insulin: 2, bolusType: BolusType.Dual } },
+        onClose: vi.fn(),
+        onSave: vi.fn(),
+      },
+    });
+
+    const type = page.getByLabelText("Bolus type");
+    await expect.element(type).toHaveTextContent("Dual");
+    await expect.element(type).toBeDisabled();
+    await expect.element(type).toHaveAccessibleDescription(/cannot save a new type/);
+    await expect.element(reason).toBeVisible();
+
+    await rerender({
+      record: { kind: "bolus", data: { mills, insulin: 2, bolusType: BolusType.Dual } },
+    });
+    await expect.element(type).toBeEnabled();
+    await expect.element(reason).not.toBeInTheDocument();
   });
 
   it("says no record is selected when given none", async () => {

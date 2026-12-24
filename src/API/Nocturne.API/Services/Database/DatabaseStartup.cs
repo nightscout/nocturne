@@ -168,7 +168,7 @@ internal static class DatabaseStartup
                 ct),
             ProtectKeyRing: ct => KeyRingProtection.RunAsync(services, ct),
             // RLS, ownership, default privileges, and the context pool's isolation under the app role.
-            ValidateConfiguration: ct => services.ValidateDatabaseConfigurationAsync(ct),
+            ValidateConfiguration: ct => services.ValidateDatabaseConfigurationAsync(migrator, ct),
             // Config-managed OIDC providers, which foreign keys reference.
             SyncConfigProviders: _ => OidcProviderService.SyncConfigProvidersAsync(services),
             CheckProviderSecrets: ct => OidcClientSecrets.CheckStoredAsync(services, ct),

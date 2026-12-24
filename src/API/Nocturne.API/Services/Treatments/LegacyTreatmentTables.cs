@@ -1153,6 +1153,7 @@ internal static class LegacyTreatmentTables
                     Duration = UploadedDuration(metadata)
                         ?? (metadata.TryReadString("durationType") == "indefinite" ? null : DurationMinutes(s)),
                     DurationIsUploaded = UploadedDuration(metadata) is not null,
+                    DurationInMilliseconds = UploadedMilliseconds(metadata),
                     Reason = metadata.TryReadString("reason"),
                     ReasonDisplay = metadata.TryReadString("reasonDisplay"),
                     TargetTop = (double?)metadata.TryReadDecimal("targetTop"),
@@ -1169,6 +1170,7 @@ internal static class LegacyTreatmentTables
                 EventType = TreatmentTypes.Exercise,
                 Duration = UploadedDuration(metadata) ?? DurationMinutes(s),
                 DurationIsUploaded = UploadedDuration(metadata) is not null,
+                DurationInMilliseconds = UploadedMilliseconds(metadata),
             }),
         new(StateSpanCategory.TemporaryTarget,
             s => s.LegacyId != null
@@ -1179,6 +1181,7 @@ internal static class LegacyTreatmentTables
                 Duration = UploadedDuration(metadata)
                     ?? (TemporaryTargetStates.IsCancelled(s.State) ? 0 : DurationMinutes(s)),
                 DurationIsUploaded = UploadedDuration(metadata) is not null,
+                DurationInMilliseconds = UploadedMilliseconds(metadata),
                 TargetTop = (double?)metadata.TryReadDecimal("targetTop"),
                 TargetBottom = (double?)metadata.TryReadDecimal("targetBottom"),
                 Reason = metadata.TryReadString("reason"),
@@ -1191,7 +1194,7 @@ internal static class LegacyTreatmentTables
                 EventType = TreatmentTypes.OpenApsOffline,
                 Duration = UploadedDuration(metadata),
                 DurationIsUploaded = UploadedDuration(metadata) is not null,
-                DurationInMilliseconds = (long?)metadata.TryReadDecimal(ProfileSpanMetadata.DurationInMillisecondsKey),
+                DurationInMilliseconds = UploadedMilliseconds(metadata),
                 OriginalDuration = (long?)metadata.TryReadDecimal(ProfileSpanMetadata.OriginalDurationKey),
                 Reason = metadata.TryReadString("reason"),
                 AdditionalProperties = UploadedFields(metadata, OfflineMarkers.UploadedFields),
@@ -1548,7 +1551,8 @@ internal static class LegacyTreatmentTables
                 EventType = TreatmentTypes.ProfileSwitch,
                 Duration = duration,
                 DurationIsUploaded = UploadedDuration(metadata) is not null,
-                DurationInMilliseconds = span.DurationInMilliseconds
+                // The length the switch runs for, where an edit before SettleEditedLength left other milliseconds
+                DurationInMilliseconds = (activation.RequestedDurationMs is > 0 ? activation.RequestedDurationMs : UploadedMilliseconds(metadata))
                     ?? (duration is { } minutes ? (long)Math.Round(minutes * 60_000) : null),
                 Profile = span.ProfileName,
                 ProfileJson = span.ProfileJson,
@@ -1663,6 +1667,15 @@ internal static class LegacyTreatmentTables
     private static double? UploadedDuration(IDictionary<string, object>? metadata) =>
         (double?)metadata.TryReadDecimal(StateSpanMetadataExtensions.UploadedDurationKey);
 
+    /// <remarks>
+    /// Until <see cref="Treatment.SettleEditedLength"/> an edit of the minutes left the milliseconds it replaced, so
+    /// milliseconds that say another length than the minutes are served as those.
+    /// </remarks>
+    private static long? UploadedMilliseconds(IDictionary<string, object>? metadata) =>
+        (long?)metadata.TryReadDecimal(UploadedLength.ExactKey) is not { } exact ? null
+        : UploadedDuration(metadata) is { } minutes && Math.Abs(exact / 60_000.0 - minutes) >= 1 ? (long)(minutes * 60_000)
+        : exact;
+
     private static double? DurationMinutes(StateSpanEntity span) =>
         span.EndTimestamp is { } end ? (end - span.StartTimestamp).TotalMinutes : null;
 
@@ -1732,12 +1745,7 @@ internal static class LegacyTreatmentTables
             .GroupBy(note => note.LegacyId!, StringComparer.Ordinal)
             .ToDictionary(same => same.Key, same => same.First().Text, StringComparer.Ordinal);
         return Assemble(
-            [
-                .. written.Where(record => record is Bolus or CarbIntake || (apart && record is Note))
-                    .Select(record => new FetchedRecord(
-                        ByServedPrecedence.First(table => table.Model == record.GetType()),
-                        record, record.Id, record.CreatedAt, record.ModifiedAt)),
-            ],
+            Fetched(written.Where(record => record is Bolus or CarbIntake || (apart && record is Note))),
             CarbFoodIndex.Empty,
             notes,
             calculations:
@@ -1805,6 +1813,14 @@ internal static class LegacyTreatmentTables
         UploadedBolusCalc.Restore(treatment, calculation.AdditionalProperties);
         ServeCalculation(treatment, calculation);
     }
+
+    /// <summary>The live <paramref name="records"/> as a read of their tables fetches them.</summary>
+    internal static List<FetchedRecord> Fetched(IEnumerable<IV4Record> records) =>
+    [
+        .. records.Select(record => new FetchedRecord(
+            ByServedPrecedence.First(table => table.Model == record.GetType()),
+            record, record.Id, record.CreatedAt, record.ModifiedAt)),
+    ];
 
     /// <remarks>A deleted treatment is served with the text of its deleted Note when no live Note holds one.</remarks>
     private static Treatment WithNotes(
@@ -1966,6 +1982,7 @@ internal static class LegacyTreatmentTables
             InsulinType = bolus.InsulinType,
             UtcOffset = bolus.UtcOffset,
             Automatic = bolus.Automatic,
+            CarbsSentApart = string.IsNullOrEmpty(bolus.LegacyId) || carb.LegacyId != bolus.LegacyId ? carb : null,
         };
         BolusUploadedFields.Restore(treatment, bolus);
         UploadedRest.RestoreCarbs(treatment, carb);
@@ -2025,6 +2042,7 @@ internal static class LegacyTreatmentTables
         };
         UploadedAppFields.RestoreAll(treatment, carb.AdditionalProperties, carb.App, carb.Device);
         UploadedPumpFields.RestoreWithPumpId(treatment, carb.AdditionalProperties);
+        UploadedLength.RestoreOfCarbs(treatment, carb.AdditionalProperties);
         UploadedRest.Restore(treatment, carb.AdditionalProperties);
         return treatment;
     }
@@ -2120,7 +2138,16 @@ internal static class LegacyTreatmentTables
         return treatment;
     }
 
-    private static Treatment ProjectBolusCalculation(BolusCalculation bc)
+    /// <summary>
+    /// The correction v1 serves of <paramref name="bc"/>. One written before the correction had a field of its own has it
+    /// as its recommendation when it was uploaded, but Tandem stored the amount the person entered there, and MyLife stores
+    /// the suggested meal bolus: neither is a correction, so theirs is unknown.
+    /// </summary>
+    internal static double? RecommendedCorrection(BolusCalculation bc) =>
+        bc.InsulinRecommendationForCorrection
+        ?? (bc.DataSource is DataSources.TConnectSyncConnector or DataSources.MyLifeConnector ? null : bc.InsulinRecommendation);
+
+    internal static Treatment ProjectBolusCalculation(BolusCalculation bc)
     {
         var treatment = new Treatment
         {
@@ -2149,7 +2176,7 @@ internal static class LegacyTreatmentTables
         treatment.BloodGlucoseInput = bc.BloodGlucoseInput;
         treatment.BloodGlucoseInputSource = bc.BloodGlucoseInputSource;
         treatment.InsulinOnBoard = bc.InsulinOnBoard;
-        treatment.InsulinRecommendationForCorrection = bc.InsulinRecommendation;
+        treatment.InsulinRecommendationForCorrection = RecommendedCorrection(bc);
         treatment.CR = bc.CarbRatio;
         treatment.CalculationType = bc.CalculationType.HasValue
             ? (Nocturne.Core.Models.CalculationType)(int)bc.CalculationType.Value

@@ -12,6 +12,7 @@ using Nocturne.API.Middleware;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.API.Tests.RateLimiting;
@@ -150,7 +151,7 @@ public class FixedWindowPolicyTableTests
     private static void NameThePersonAsTheProxyDoes(HttpContext context)
     {
         context.Request.Headers[ServiceNames.Headers.ClientIp] = PersonBehindTheProxy;
-        context.Request.Headers[ServiceNames.Headers.ClientIpSignature] = Convert.ToHexStringLower(
-            HMACSHA256.HashData(Encoding.UTF8.GetBytes(InstanceKey), Encoding.UTF8.GetBytes(PersonBehindTheProxy)));
+        context.Request.Headers[ServiceNames.Headers.ClientIpSignature] =
+            ClientAddressSignature.Of(PersonBehindTheProxy, InstanceKey);
     }
 }

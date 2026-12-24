@@ -75,6 +75,20 @@ public class TreatmentsSaveTests
             It.Is<IEnumerable<Treatment>>(t => t.Single().Id == StoredLoopId), It.IsAny<WriteOrigin>(), false, It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    /// <summary>Loop resends after any other status, and the resend would store a second meal.</summary>
+    [Fact]
+    public async Task Put_OvertakenByAnotherEdit_AnswersThatNothingWasSaved()
+    {
+        _service
+            .Setup(s => s.UpdateV1TreatmentAsync(StoredLoopId, It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(RecreationBlockedException.ForSyncKey("CarbIntake", "source", "key"));
+
+        var result = await _controller.SaveTreatments(Body(Override(duration: 30)));
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeEquivalentTo(Array.Empty<Treatment>());
+        VerifyNothingCreated();
+    }
+
     [Theory]
     [InlineData("[]")]
     [InlineData("[{\"_id\":\"507f1f77bcf86cd799439011\",\"eventType\":\"Note\"}]")]

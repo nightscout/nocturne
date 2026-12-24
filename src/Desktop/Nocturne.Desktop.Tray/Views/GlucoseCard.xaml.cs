@@ -6,6 +6,7 @@ using Nocturne.Desktop.Tray.Extensions;
 using Nocturne.Desktop.Tray.Models;
 using Nocturne.Widget.Contracts;
 using DirectionHelper = Nocturne.Widget.Contracts.Helpers.DirectionHelper;
+using GlucoseFormatHelper = Nocturne.Widget.Contracts.Helpers.GlucoseFormatHelper;
 using GlucoseUnit = Nocturne.Widget.Contracts.GlucoseUnit;
 using TimeAgoHelper = Nocturne.Widget.Contracts.Helpers.TimeAgoHelper;
 using Windows.UI;
@@ -42,12 +43,14 @@ public sealed partial class GlucoseCard : UserControl
 
         var brush = new SolidColorBrush(color);
 
-        BgValueText.Text = GlucoseRangeHelper.FormatValue(reading.Sgv, settings.Unit);
+        BgValueText.Text = GlucoseFormatHelper.FormatReading(reading, settings.Unit);
         BgValueText.Foreground = brush;
 
-        var direction = reading.Direction.ToString();
+        var direction = DirectionHelper.ShownDirection(reading);
         var rotation = DirectionHelper.GetFluentRotation(direction);
-        TrendArrowText.Text = rotation is null
+        TrendArrowText.Text = direction is null
+            ? ""
+            : rotation is null
             ? DirectionHelper.GetFluentGlyph(direction)
             : DirectionHelper.FluentArrowUpGlyph;
         TrendArrowText.Foreground = brush;
@@ -55,7 +58,7 @@ public sealed partial class GlucoseCard : UserControl
 
         var delta = GlucoseRangeHelper.FormatDelta(reading.Delta, settings.Unit);
         DeltaText.Text = delta;
-        UnitText.Text = settings.Unit == GlucoseUnit.MmolL ? "mmol/L" : "mg/dL";
+        UnitText.Text = GlucoseFormatHelper.FormatReadingUnit(reading, settings.Unit);
 
         TimeAgoText.Text = TimeAgoHelper.Format(reading.GetTimestamp());
 

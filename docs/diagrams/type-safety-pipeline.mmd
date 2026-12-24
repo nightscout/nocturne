@@ -11,7 +11,7 @@ flowchart TD
         direction TB
         T1["<b>Target 1: GenerateClient</b><br/>NSwag (ASP.NET Core → OpenAPI 3.0)<br/><code>nswag.json</code>"]
         T2["<b>Target 2: GenerateZodSchemas</b><br/><code>pnpm run generate-zod-schemas</code><br/>OpenAPI JSON Schema → Zod validators"]
-        T3["<b>Target 3: GenerateKnownOAuthClients</b><br/><code>pnpm run generate-known-oauth-clients</code><br/>x-known-oauth-clients → constant"]
+        T3["<b>Target 3: GenerateApiConstants</b><br/><code>pnpm run generate-api-constants</code><br/>x-known-oauth-clients, x-credential-routes → constants"]
         T4["<b>Target 4: GenerateRemoteFunctions</b><br/><code>pnpm run generate-remote-functions</code><br/>Reads [Remote*] annotations from spec<br/>and signatures from the client"]
         T1 --> T2
         T1 --> T3

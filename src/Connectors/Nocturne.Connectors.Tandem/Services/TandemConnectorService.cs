@@ -239,8 +239,8 @@ public partial class TandemConnectorService
         // the far side of it: a bolus's request messages, a basal span's successor, an exercise
         // stop. The fetch reaches a day past each edge so those events are in hand — the pump-logs
         // endpoint is day-granular, so this is one more chunk-day, not a different request shape —
-        // and only the window itself is published. An open-ended run already spans the pump's
-        // whole range and neither pads nor filters.
+        // and only the window itself is published. An open-ended run has no upper edge, and at its lower
+        // one, the day of its resume point, it reads the held days of exercises and boluses instead.
         var window = request.To is null
             ? (PublishWindow?)null
             : new PublishWindow(start.Date, end.Date.AddDays(1).AddTicks(-1));
@@ -261,6 +261,12 @@ public partial class TandemConnectorService
         var fetched = await FetchEventsAsync(
             region, pumperId, device.AssignmentId, windows, eventIdsFilter, config, session, cancellationToken);
         var (allEvents, clockChanges, answered) = (fetched.Events, fetched.ClockChanges, fetched.Answered);
+        var heldBoluses = window is null
+            ? await ReadHeldBolusesAsync(
+                region, pumperId, device, time, allEvents, position, fetchFrom, activeTypes, config, session, cancellationToken)
+            : null;
+        if (heldBoluses is { Answered: false })
+            fetched = fetched.After(heldBoluses);
         if (fetched.Gap is { } gap && window is null)
             _logger.LogWarning(
                 "[{Source}] The pump-logs window starting {Gap:yyyy-MM-dd} of device {Device} was not answered; the position stays before it and the next sync reads it again unless it gives the window up",
@@ -279,14 +285,21 @@ public partial class TandemConnectorService
         if (allEvents.Count == 0)
         {
             await RememberReadAsync(
-                device, position, fetched, allEvents, clock, null, window is null, result.Success, end, now, cancellationToken);
+                device, position, fetched, allEvents, clock, null, window is null, result.Success, fetchFrom, end, now, cancellationToken);
             return null;
         }
 
         // What the payload is complete through: the ceiling only when the fetch reached it.
         var fetchedThrough = fetchTo < ceiling ? null : (DateTime?)ceiling;
 
-        var records = MapEvents(pump, allEvents, clock, fetchedThrough, config);
+        var zone = TandemPumpClock.Of(time, [], []);
+        var records = WithHeldBoluses(
+            MapEvents(pump, allEvents, clock, fetchedThrough, config), pump, allEvents, heldBoluses,
+            heldBoluses is null ? clock : TandemPumpClock.Of(
+                time, [.. heldBoluses.Events, .. heldBoluses.Anchors, .. allEvents], clockChanges), now);
+        // The store never writes over a calculation it holds, so one whose first message may still be read waits for it.
+        if (!fetched.Answered && records.Boluses is { } decomposed)
+            decomposed.BolusCalculations.RemoveAll(decomposed.CalculationsInPart.Contains);
         var (exercise, running) = ExercisesOf(
             pump, records.ExerciseSpans, allEvents, clockChanges, held, position?.Running, time, now,
             readToNewest: fetchedThrough is not null && answered);
@@ -295,13 +308,13 @@ public partial class TandemConnectorService
             .ToDictionary(e => TandemBasalMapper.LegacyIdOf(pump, e), clock.StretchOf);
         var unclosed = await PublishEventsAsync(
             records with { ExerciseSpans = exercise },
-            MapEvents(pump, allEvents, TandemPumpClock.Of(time, [], []), fetchedThrough, config),
+            WithHeldBoluses(MapEvents(pump, allEvents, zone, fetchedThrough, config), pump, allEvents, heldBoluses, zone, now),
             span => stretches.GetValueOrDefault(span.LegacyId!, -1),
             Recorrecting ? DailyStatuses(pump, allEvents, clock, time) : [],
             activeTypes, window, result, config, cancellationToken);
 
         await RememberReadAsync(
-            device, position, fetched, allEvents, clock, running, window is null, result.Success, end, now, cancellationToken);
+            device, position, fetched, allEvents, clock, running, window is null, result.Success, fetchFrom, end, now, cancellationToken);
 
         if (result.Success && follows is not null)
             await ReadOpenExercisesAgainAsync(
@@ -501,6 +514,13 @@ public partial class TandemConnectorService
         /// <summary>Whether <paramref name="ev"/> was read before <see cref="Gap"/> was asked for.</summary>
         internal bool InOrder(TandemPumpEvent ev) => GapsBefore[(ev.SequenceGroup, ev.SeqNum)] <= Passed;
 
+        /// <summary>This read with the windows <paramref name="earlier"/> left unanswered asked for before its own.</summary>
+        internal FetchedEvents After(FetchedEvents earlier) => this with
+        {
+            Gaps = [.. earlier.Gaps, .. Gaps],
+            GapsBefore = GapsBefore.ToDictionary(ev => ev.Key, ev => ev.Value + earlier.Gaps.Count),
+        };
+
         /// <summary>The read as if <see cref="Gap"/> had been answered with no event.</summary>
         internal FetchedEvents PastGap() => this with { Passed = Passed + 1 };
 
@@ -577,7 +597,7 @@ public partial class TandemConnectorService
     private async Task RememberReadAsync(
         TandemBffPump device, TandemPosition? position, FetchedEvents fetched, IEnumerable<TandemPumpEvent> events,
         TandemPumpClock clock, IReadOnlyList<TandemRunningExercise>? running, bool openEnded, bool published,
-        DateTime end, DateTime now, CancellationToken cancellationToken)
+        DateTime fetchFrom, DateTime end, DateTime now, CancellationToken cancellationToken)
     {
         var read = fetched;
         var failed = openEnded ? null : position?.Unanswered;
@@ -598,7 +618,9 @@ public partial class TandemConnectorService
 
         var reached = TandemPosition.Of(events.Where(read.InOrder), clock, running);
         var next = openEnded && read.Gap is { } hold && position is null
-            ? TandemPosition.HeldAt(published ? reached : null, hold.From, running)
+            // The held day of a bolus lies before the run's own first day. Held there, the next run would ask for both in
+            // one window, and a day that is never answered would take the days after it along.
+            ? TandemPosition.HeldAt(published ? reached : null, TimeBounds.Later(hold.From, fetchFrom.Date), running)
             : published && reached is not null && reached.IsAfter(position) && (openEnded || position?.Unanswered is null)
                 ? reached
                 : position;
@@ -693,7 +715,8 @@ public partial class TandemConnectorService
             await RedateAsync(result, activeTypes, SyncDataType.Boluses, Recorrecting ? decomposed.Boluses : [],
                 (treatments, moved) => treatments.RedateBolusesAsync(moved, ConnectorSource, cancellationToken));
             await PublishRecordTypeAsync(result, activeTypes,
-                Inside(decomposed.Boluses, record => record.Timestamp),
+                await SettledWithStoredAsync(
+                    Inside(decomposed.Boluses, record => record.Timestamp), decomposed.InPart, activeTypes, cancellationToken),
                 config, cancellationToken);
             await RedateAsync(result, activeTypes, SyncDataType.CarbIntake, Recorrecting ? decomposed.CarbIntakes : [],
                 (treatments, moved) => treatments.RedateCarbIntakesAsync(moved, ConnectorSource, cancellationToken));

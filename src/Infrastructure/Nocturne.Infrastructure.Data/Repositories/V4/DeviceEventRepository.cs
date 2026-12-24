@@ -49,6 +49,9 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         _reactor = reactor;
     }
 
+    /// <remarks>The span of a suspension is found by the legacy id its event was stored under, so an event keeps that one.</remarks>
+    protected override bool NewestDocumentCounts => false;
+
     /// <inheritdoc />
     /// <remarks>
     /// Device events are the one V4 type carrying a domain reaction: a site or sensor change advances
@@ -294,7 +297,7 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         {
             await ctx.PlanForEachArrayAsync(Math.Max(times.Length, excluded.Length), token);
             return await ctx.DeviceEvents.FromSql(LiveRows.Apply(tenant, $"""
-                SELECT * FROM device_events WHERE id IN (
+                SELECT * FROM device_events WHERE id = ANY(ARRAY(
                     SELECT f.id FROM unnest({times}::timestamptz[]) a(at)
                     CROSS JOIN LATERAL (
                         SELECT e.id FROM device_events e
@@ -303,7 +306,7 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
                           AND NOT (e.id = ANY({excluded}))
                           AND ({storedBy}::timestamptz IS NULL OR e.sys_created_at <= {storedBy}::timestamptz)
                         ORDER BY e."timestamp", e.id
-                        LIMIT 1) f)
+                        LIMIT 1) f))
                 """,
                 // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
                 "e")).AsNoTracking().ToListAsync(token);
@@ -449,29 +452,9 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
         GetLatestOfAnyTypeAsync([eventType], asOf, ct);
 
     /// <inheritdoc />
-    /// <remarks>
-    /// Reads the newest survivor of the matching events (<see cref="DuplicateGroupPrimaries.ReadNewestSurvivorAsync"/>), so
-    /// a change whose survivor is of another kind, an inferred reservoir change a person recorded as an
-    /// insulin change say, is still found. The bound applies to the survivor as well as to the copies it
-    /// was found by, since a survivor may be dated after the copy that matched.
-    /// </remarks>
-    public async Task<DeviceEvent?> GetLatestOfAnyTypeAsync(
-        IReadOnlyCollection<DeviceEventType> eventTypes, DateTime? asOf, CancellationToken ct = default)
-    {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        await ctx.HoldConnectionOpenAsync(ct);
-        var eventTypeStrings = eventTypes.Select(t => t.ToString()).ToList();
-        var query = ctx.DeviceEvents.Where(e => eventTypeStrings.Contains(e.EventType));
-        if (asOf is { } cutoff)
-            query = query.Where(e => e.Timestamp <= cutoff);
-
-        var entity = await DuplicateGroupPrimaries.ReadNewestSurvivorAsync(
-            ctx, RecordType.DeviceEvent, query,
-            survivors => asOf is { } survivorCutoff ? survivors.Where(e => e.Timestamp <= survivorCutoff) : survivors,
-            ct);
-
-        return entity is null ? null : DeviceEventMapper.ToDomainModel(entity);
-    }
+    public Task<DeviceEvent?> GetLatestOfAnyTypeAsync(
+        IReadOnlyCollection<DeviceEventType> eventTypes, DateTime? asOf, CancellationToken ct = default) =>
+        GetLatestByEventTypesAsync([.. eventTypes], patientDeviceId: null, asOf, ct);
 
     /// <summary>
     /// Gets the latest device event from a set of event types.
@@ -480,9 +463,23 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
     /// <param name="patientDeviceId">Optional filter restricting the search to a single registered patient device.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The latest device event, or null if none found.</returns>
-    public async Task<DeviceEvent?> GetLatestByEventTypesAsync(
+    public Task<DeviceEvent?> GetLatestByEventTypesAsync(
         DeviceEventType[] eventTypes,
         Guid? patientDeviceId = null,
+        CancellationToken ct = default) =>
+        GetLatestByEventTypesAsync(eventTypes, patientDeviceId, asOf: null, ct);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Reads the newest survivor of the matching events (<see cref="DuplicateGroupPrimaries.ReadNewestSurvivorAsync"/>), so
+    /// a change whose survivor is of another kind, an inferred reservoir change a person recorded as an
+    /// insulin change say, is still found. The bound applies to the survivor as well as to the copies it
+    /// was found by, since a survivor may be dated after the copy that matched.
+    /// </remarks>
+    public async Task<DeviceEvent?> GetLatestByEventTypesAsync(
+        DeviceEventType[] eventTypes,
+        Guid? patientDeviceId,
+        DateTime? asOf,
         CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
@@ -492,8 +489,13 @@ public class DeviceEventRepository : SyncUpsertRepositoryBase<DeviceEvent, Devic
 
         if (patientDeviceId.HasValue)
             query = query.Where(e => e.PatientDeviceId == patientDeviceId.Value);
+        if (asOf is { } cutoff)
+            query = query.Where(e => e.Timestamp <= cutoff);
 
-        var entity = await DuplicateGroupPrimaries.ReadNewestSurvivorAsync(ctx, RecordType.DeviceEvent, query, survivors => survivors, ct);
+        var entity = await DuplicateGroupPrimaries.ReadNewestSurvivorAsync(
+            ctx, RecordType.DeviceEvent, query,
+            survivors => asOf is { } survivorCutoff ? survivors.Where(e => e.Timestamp <= survivorCutoff) : survivors,
+            ct);
 
         return entity is null ? null : DeviceEventMapper.ToDomainModel(entity);
     }
