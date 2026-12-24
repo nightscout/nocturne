@@ -1040,7 +1040,7 @@ internal class TreatmentService : ITreatmentService
 
         try
         {
-            var now = await AsNoOneAsync(ReadAsync);
+            var now = await ReadAsync();
             if (now is not null)
                 now.DataSource ??= written.DataSource;
             return (true, now);
@@ -1051,40 +1051,24 @@ internal class TreatmentService : ITreatmentService
             return (false, null);
         }
 
-        async Task<Treatment?> ReadAsync(ITreatmentStore store)
+        async Task<Treatment?> ReadAsync()
         {
             var now = written is { Insulin: null, Carbs: not null, RecordId: { } carbs }
-                ? await store.GetByIdAsync(carbs.ToString(), CancellationToken.None)
+                ? await _store.GetByIdAsync(carbs.ToString(), CancellationToken.None)
                 : null;
-            now ??= await store.GetByIdAsync(id, CancellationToken.None);
+            now ??= await _store.GetByIdAsync(id, CancellationToken.None);
             var isAnothers = now is not null && written.RecordId is { } row && now.RecordId != row && now.CarbsRecordId != row
                 && (written.LegacyId is null || now.LegacyId != written.LegacyId);
-            return isAnothers ? await store.ReadOwnRowsAsync(written, CancellationToken.None) : now;
+            return isAnothers ? await _store.ReadOwnRowsAsync(written, CancellationToken.None) : now;
         }
     }
-
-    /// <summary>
-    /// Runs <paramref name="read"/> past the writer's history clamp, which can hide a treatment that is stored or what
-    /// holds its id. What it reads goes upstream and is not answered.
-    /// </summary>
-    private async Task<T> AsNoOneAsync<T>(Func<ITreatmentStore, Task<T>> read)
-    {
-        if (_services?.GetService<ICategoryReadContext>() is not { IsHistoryClamped: true })
-            return await read(_store);
-
-        await using var job = TenantJobScope.Open(_services, _services.GetRequiredService<ITenantAccessor>().Context, UpstreamActor);
-        return await read(job.ServiceProvider.GetRequiredService<ITreatmentStore>());
-    }
-
-    /// <summary>The audit actor of the reads that settle what upstream holds for a history-clamped writer.</summary>
-    private const string UpstreamActor = "treatment-upstream-send";
 
     /// <summary><see cref="ITreatmentStore.GetDeletedSentKeysAsync"/>, or none when the read fails.</summary>
     private async Task<IReadOnlySet<string>> ReadDeletedSentAsync(IReadOnlyCollection<Guid> rows)
     {
         try
         {
-            return await AsNoOneAsync(store => store.GetDeletedSentKeysAsync(rows, CancellationToken.None));
+            return await _store.GetDeletedSentKeysAsync(rows, CancellationToken.None);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {

@@ -125,6 +125,8 @@ public class LegacyModulePortGuardTests
         InTest("tests/Integration/Nocturne.API.Tests/TreatmentWriteBackEditIntegrationTests.cs", "TreatmentService", "builds the service over the Nightscout write-back sink as its event sink"),
         InTest("tests/Integration/Nocturne.API.Tests/WriteBackUpstreamEditIntegrationTests.cs", "TreatmentService", "builds the service over the Nightscout write-back sink as its event sink"),
         InTest("tests/Integration/Nocturne.API.Tests/TreatmentWriteBackDeleteIntegrationTests.cs", "TreatmentService", "builds the service over the Nightscout write-back sink as its event sink and upstream deletion"),
+        InTest("tests/Integration/Nocturne.API.Tests/TreatmentWriteBackDeleteIntegrationTests.cs", "V4TreatmentWrites", "builds the sender of meals over the Nightscout write-back sink as its upstream"),
+        InTest("tests/Integration/Nocturne.API.Tests/TreatmentWriteBackDeleteIntegrationTests.cs", "V4TreatmentChanges", "gives the sender of meals the rows a V4 action wrote"),
         InTest("tests/Integration/Nocturne.API.Tests/StateSpanWriteBackEchoIntegrationTests.cs", "TreatmentService", "builds the service over the Nightscout write-back sink as its event sink, and pulls through a publisher over it"),
         InTest("tests/Unit/Nocturne.API.Tests/Services/V4/TreatmentRequiredColumnsTests.cs", "TreatmentDecomposer", CallsStaticMapper),
         InTest("tests/Unit/Nocturne.API.Tests/Services/Analytics/ChartDataServiceTests.cs", "TreatmentDecomposer", CallsStaticMapper),
