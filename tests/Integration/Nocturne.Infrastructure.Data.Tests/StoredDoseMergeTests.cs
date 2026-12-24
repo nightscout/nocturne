@@ -1,4 +1,6 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.V4;
@@ -70,23 +72,46 @@ public class StoredDoseMergeTests(StoredDoseMergeTests.Database database) : ICla
         (await db.TempBasals.AsNoTracking().CountAsync(t => !t.IsDuplicate)).Should().Be(1);
     }
 
-    /// <summary>A step that another session's lock makes fail stops the walk, or is passed over when asked.</summary>
+    /// <summary>The first page fails. It stops the walk, or is passed over when asked and the next page still merges.</summary>
     [Fact]
-    public async Task AStepThatKeepsFailingIsPassedOver()
+    public async Task AStepThatFailsIsPassedOverOnlyWhenAsked()
     {
         var tenant = await SeedTenantAsync();
-        await SeedAsync(tenant, linked: false, Bolus(tenant, "a", 0, 1.00), Bolus(tenant, "b", 10, 1.05));
-        await using var blocker = new NpgsqlConnection(database.MigratorConnectionString);
-        await blocker.OpenAsync();
-        await using var held = await blocker.BeginTransactionAsync();
-        await blocker.ExecuteAsync("LOCK TABLE linked_records IN ACCESS EXCLUSIVE MODE");
+        await SeedAsync(tenant, linked: false,
+        [
+            Bolus(tenant, "a", -86_400, 1.00), Bolus(tenant, "b", -86_390, 1.05),
+            .. Enumerable.Range(0, LinkedRecordTypes.PageSize).Select(i => Bolus(tenant, "a", i * 3600, 1.00)),
+            Bolus(tenant, "b", (LinkedRecordTypes.PageSize - 1) * 3600 + 10, 1.05),
+        ]);
 
-        await using var db = TestContexts.Context(database.AppConnectionString, tenant);
-        db.Database.SetCommandTimeout(1);
-        var reconciler = DeduplicationModules.Reconciler(db.AsFactory());
+        async Task<JobCursor?> RunAsync(bool skip)
+        {
+            await using var db = TestContexts.Context(
+                database.AppConnectionString, tenant, [new FailsFirstLinkRead()], TestContexts.Retrying);
+            return await DeduplicationModules.Reconciler(db.AsFactory()).MergeStoredDosesAsync(null, skipFailingSteps: skip);
+        }
 
-        await ((Func<Task>)(() => reconciler.MergeStoredDosesAsync(null, skipFailingSteps: false))).Should().ThrowAsync<Exception>();
-        (await reconciler.MergeStoredDosesAsync(null, skipFailingSteps: true)).Should().BeNull();
+        await ((Func<Task>)(() => RunAsync(skip: false))).Should().ThrowAsync<InvalidOperationException>();
+        await using var check = Context(tenant);
+        (await check.Boluses.AsNoTracking().CountAsync(b => b.IsDuplicate)).Should().Be(0);
+
+        (await RunAsync(skip: true)).Should().BeNull();
+        (await check.Boluses.AsNoTracking().Where(b => b.IsDuplicate).Select(b => b.Timestamp).ToListAsync())
+            .Should().ContainSingle().Which.Should().BeAfter(Day, "the pair of the first page was passed over");
+    }
+
+    private sealed class FailsFirstLinkRead : DbCommandInterceptor
+    {
+        private bool _failed;
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (_failed || !command.CommandText.Contains("FROM linked_records"))
+                return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+            _failed = true;
+            throw new InvalidOperationException("The first read of links fails.");
+        }
     }
 
     [Fact]
