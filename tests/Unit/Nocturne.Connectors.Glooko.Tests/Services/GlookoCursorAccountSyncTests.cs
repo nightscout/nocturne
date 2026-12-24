@@ -1,11 +1,14 @@
+using System.Linq.Expressions;
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Moq;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
@@ -61,7 +64,7 @@ public class GlookoCursorAccountSyncTests
                 """{"timestamp":"2026-07-20T02:00:00.000Z","duration":1800}""", """{"timestamp":"2026-07-20T23:00:00.000Z"}"""),
             ["/api/v2/foods"] = Page("foods", """
                 {"guid":"f1","timestamp":"2026-07-20T12:00:00.000Z","pumpTimestamp":"2026-07-20T12:00:00.000Z","name":"Rice","description":"Lunch","externalId":"x1","brand":"Acme",
-                 "carbs":60,"protein":20,"fat":5,"servingQuantity":150,"servingUnit":"g","numberOfServings":2}
+                 "carbs":60,"protein":20,"fat":5,"servingQuantity":150,"servingUnit":"g","numberOfServings":1}
                 """),
             [PenBoluses] = Page("injectionBoluses", """{"guid":"i1","pumpTimestamp":"2026-07-20T12:30:00.000Z","insulinDelivered":5,"name":"Admelog®"}"""),
             [PenBasals] = Page("injectionBasals", """{"guid":"i2","pumpTimestamp":"2026-07-20T22:00:00.000Z","insulinDelivered":18,"name":"Tresiba®U100"}"""),
@@ -147,7 +150,20 @@ public class GlookoCursorAccountSyncTests
             ExternalId = "x1", Name = "Rice", BrandName = "Acme", Carbs = 60m, Protein = 20m, Fat = 5m, Portion = 150m, Unit = "g",
         });
         (food.ExternalFoodId, food.MealName).Should().Be(("x1", "Lunch"));
-        food.ServingDescription.Should().Contain("150 g").And.Contain("2", "there are two servings");
+    }
+
+    [Fact]
+    public async Task The_serving_text_of_a_food_names_the_number_of_servings()
+    {
+        var account = Account("Australia/Brisbane");
+        account.Answers[Foods] = Page("foods", """
+            {"guid":"f1","timestamp":"2026-07-20T12:00:00.000Z","name":"Rice","carbs":60,"servingQuantity":150,"servingUnit":"g","numberOfServings":2}
+            """);
+
+        await account.SyncAsync(SyncDataType.Food);
+
+        account.Of<ConnectorFoodEntryImport>().Should().ContainSingle().Which.ServingDescription.Should()
+            .Contain("150 g").And.Contain("2", "there are two servings");
     }
 
     [Theory]
@@ -246,19 +262,27 @@ public class GlookoCursorAccountSyncTests
 
     /// <summary>The catalog holds the entries by then, and a match that is not made can be made later.</summary>
     [Theory]
-    [InlineData(ConnectorFoodEntryStatus.Matched, false)]
-    [InlineData(ConnectorFoodEntryStatus.Pending, false)]
-    [InlineData(ConnectorFoodEntryStatus.Pending, true)]
-    public async Task Foods_the_catalog_took_are_not_read_again_whatever_their_match_does(ConnectorFoodEntryStatus status, bool lookupFails)
+    [InlineData(ConnectorFoodEntryStatus.Matched, false, false, 0)]
+    [InlineData(ConnectorFoodEntryStatus.Pending, false, false, 1)]
+    [InlineData(ConnectorFoodEntryStatus.Pending, true, false, 0)]
+    [InlineData(ConnectorFoodEntryStatus.Pending, false, true, 1)]
+    public async Task Foods_the_catalog_took_are_not_read_again_whatever_their_match_does(
+        ConnectorFoodEntryStatus status, bool lookupFails, bool linkFails, int links)
     {
         var account = Account("Australia/Brisbane");
         account.FoodStatus = status;
         account.CarbLookupFails = lookupFails;
+        if (linkFails)
+            account.Linker.Setup(LinkOfAnyFood).ThrowsAsync(new TimeoutException());
 
         (await account.SyncAsync()).Success.Should().BeTrue();
 
         account.State.Vendor.Should().ContainKey(Foods);
+        account.Linker.Verify(LinkOfAnyFood, Times.Exactly(links));
     }
+
+    private static readonly Expression<Func<IMealMatchLinker, Task<AcceptMatchOutcome>>> LinkOfAnyFood = linker =>
+        linker.LinkAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<decimal>(), It.IsAny<int>(), It.IsAny<CancellationToken>());
 
     public static TheoryData<string, SyncDataType[]> FeedTypes => new()
     {
@@ -335,7 +359,7 @@ public class GlookoCursorAccountSyncTests
         account.Of<BasalInjection>().Select(b => b.Timestamp).Should().Contain([Utc("22:00", 600), Utc("21:00", 600)]);
     }
 
-    /// <summary>Some feeds name the mark in camel case and some in snake case. The basal feeds have none.</summary>
+    /// <summary>Some feeds name the mark in camel case and some in snake case. The models of the basal feeds do not read it.</summary>
     [Fact]
     public async Task A_record_Glooko_marks_as_deleted_is_not_stored()
     {
@@ -382,6 +406,7 @@ public class GlookoCursorAccountSyncTests
         await account.SyncAsync();
 
         before.Should().HaveCountGreaterThanOrEqualTo(account.Answers.Count);
+        before.Should().NotContain(record => record.Id == null);
         Ids().Should().BeEquivalentTo(before);
 
         List<(string Type, string? Id)> Ids() => [.. account.Published.Select(p => (p.Record.GetType().Name, p.Record switch
@@ -512,6 +537,8 @@ public class GlookoCursorAccountSyncTests
         account.Of<Bolus>().Should().NotContain(b => b.BolusType == BolusType.Dual, "the extended boluses are stored last");
         account.Moved.OfType<BasalInjection>().Should().NotContain(
             b => b.Timestamp == Utc("21:00", 600), "the logged doses come after the feed that failed, or are of it");
+        if (only is SyncDataType.TempBasals)
+            account.Of<TempBasal>().Should().BeEmpty();
     }
 
     /// <summary>A history made from the account profile an hour ago is as new to the stored rows as a new profile zone.</summary>

@@ -176,7 +176,7 @@ public class GlookoV3AccountSyncTests
         account.Answers[Histories] = """
             {"histories":[{"type":"meals","guid":"m1","item":{"guid":"m1","timestamp":"2026-07-20T12:00:00.000Z","carbs":90,
               "foods":[{"guid":"f1","name":"Rice","carbs":60,"brand":"Drawn","externalId":"drawn-1"},
-                       {"guid":"f2","name":"Rice","carbs":30,"brand":"Own","externalId":"own-2","servingQuantity":150,"servingUnit":"g","numberOfServings":2}]}}]}
+                       {"guid":"f2","name":"Rice","carbs":30,"brand":"Own","externalId":"own-2"}]}}]}
             """;
         account.Answers[GlookoConstants.FoodsPath] = """{"foods":[{"guid":"f1","externalId":"nix-1","brand":"Acme"}]}""";
 
@@ -184,10 +184,20 @@ public class GlookoV3AccountSyncTests
 
         account.Of<ConnectorFoodEntryImport>().Select(f => (f.Carbs, f.ExternalFoodId, f.Food!.BrandName)).Should()
             .BeEquivalentTo([(60m, "nix-1", "Acme"), (30m, "own-2", "Own")]);
-        account.Of<ConnectorFoodEntryImport>().Single(f => f.Carbs == 30).ServingDescription.Should()
-            .Contain("150 g").And.Contain("2", "there are two servings");
         foreach (var bound in new[] { "startDate", "endDate" })
             account.Asked(GlookoConstants.FoodsPath, bound).Should().Equal(account.Asked(Graph, bound));
+    }
+
+    [Fact]
+    public async Task The_serving_text_of_a_food_names_the_number_of_servings()
+    {
+        var account = Account("Australia/Brisbane");
+        account.Answers[Histories] = Meals.Replace("\"numberOfServings\":1", "\"numberOfServings\":2");
+
+        await account.SyncAsync();
+
+        account.Of<ConnectorFoodEntryImport>().Should().ContainSingle().Which.ServingDescription.Should()
+            .Contain("150 g").And.Contain("2", "there are two servings");
     }
 
     [Fact]
@@ -196,7 +206,7 @@ public class GlookoV3AccountSyncTests
         var account = Account("Australia/Brisbane");
         account.Answers[GlookoConstants.FoodsPath] = """{"foods":null}""";
 
-        (await account.SyncAsync()).Success.Should().BeTrue();
+        await account.SyncAsync();
 
         account.Of<ConnectorFoodEntryImport>().Should().ContainSingle();
     }

@@ -139,7 +139,7 @@ public class GlookoConnectorServiceReadInFullTests
             complete);
 
     [Fact]
-    public async Task A_windowed_request_asks_for_one_record_per_five_minutes_and_for_the_last_ones_it_starts()
+    public async Task A_windowed_request_asks_for_one_record_per_started_five_minutes()
     {
         var limits = new List<(double Minutes, int Limit)>();
         await SyncAsync(Glooko(Temporary, request =>

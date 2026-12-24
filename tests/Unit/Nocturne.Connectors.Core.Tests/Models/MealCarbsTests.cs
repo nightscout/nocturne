@@ -102,6 +102,15 @@ public class MealCarbsTests
     }
 
     [Fact]
+    public void Of_carbs_stored_twice_the_entry_goes_also_when_only_the_entry_is_read()
+    {
+        Entry("e1", 30, Named);
+        _live["e1"] = new HeldCarbs(30, false);
+        _live["n"] = new HeldCarbs(30, false);
+        Expect("", "e1");
+    }
+
+    [Fact]
     public void Of_carbs_stored_twice_all_entries_stay_when_a_person_changed_one_of_them()
     {
         Entry("e1", 20, Named);
