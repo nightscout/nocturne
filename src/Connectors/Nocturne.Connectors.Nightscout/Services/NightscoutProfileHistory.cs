@@ -61,8 +61,10 @@ public static class NightscoutProfileHistory
         while (true)
         {
             var page = await read(PagePath(bound), cancellationToken);
-            if (page is null)
+            if (page is null && documents.Count == 0)
                 return await UnpagedAsync();
+            if (page is null)
+                break;
 
             documents.AddRange(page.Where(document => UpstreamText.Of(document, "_id") is not { } id || seen.Add(id)));
 

@@ -100,6 +100,22 @@ public class NightscoutProfileHistoryTests
         read!.Documents.Should().HaveCount(130);
     }
 
+    [Fact]
+    public async Task A_page_that_is_not_served_loses_none_of_those_before_it()
+    {
+        var pages = 0;
+        var read = await NightscoutProfileHistory.ReadAllAsync(
+            (path, _) => path == NightscoutProfileHistory.UnpagedPath
+                ? throw new HttpRequestException("no")
+                : Task.FromResult<System.Text.Json.JsonElement[]?>(pages++ == 0
+                    ? [.. Enumerable.Range(0, NightscoutProfileHistory.PageSize).Select(i => Document(i, "2024-01-02T00:00:00.000Z"))]
+                    : null),
+            CancellationToken.None);
+
+        read!.Documents.Should().HaveCount(NightscoutProfileHistory.PageSize);
+        read.Cut.Should().BeOfType<HttpRequestException>();
+    }
+
     /// <summary>A site can limit the read without pages, or not have it, so what the pages brought is kept.</summary>
     [Theory]
     [InlineData(null, 100)]

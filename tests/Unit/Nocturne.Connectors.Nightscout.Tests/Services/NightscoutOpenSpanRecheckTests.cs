@@ -469,6 +469,20 @@ public class NightscoutOpenSpanRecheckTests
     }
 
     [Fact]
+    public async Task A_restart_does_not_count_missing_overrides_sooner()
+    {
+        var harness = FourMissingBesideOne();
+
+        for (var i = 0; i < 4; i++)
+        {
+            await SyncAfterAsync(harness, TimeSpan.FromMinutes(5));
+            harness.Restart();
+        }
+
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Overrides_a_source_that_answered_short_serves_again_start_over()
     {
         var harness = FourMissingBesideOne();
@@ -484,6 +498,22 @@ public class NightscoutOpenSpanRecheckTests
         await SyncAfterAsync(harness, TimeSpan.FromHours(7));
 
         harness.Deleted.Should().BeEmpty();
+    }
+
+    /// <summary>The source is on its way back, so the two it does not serve yet are not few missing ones.</summary>
+    [Fact]
+    public async Task Overrides_that_wait_are_found_gone_three_times_also_when_the_others_are_back()
+    {
+        var harness = FourMissingBesideOne();
+        await harness.SyncAsync();
+        for (var i = 0; i < 2; i++)
+            harness.Upstream.Add(FourGone[i], DaysAgo.AddHours(i + 1), Indefinite);
+
+        await SyncAfterAsync(harness, TimeSpan.FromHours(7));
+        harness.Deleted.Should().BeEmpty();
+
+        await SyncAfterAsync(harness, TimeSpan.FromHours(7));
+        harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo(FourGone[2..]);
     }
 
     /// <summary>The ones that wait count, or the one left over would go at once as the only one missing.</summary>
@@ -555,6 +585,24 @@ public class NightscoutOpenSpanRecheckTests
         for (var i = 0; i < 10; i++)
             await SyncAfterAsync(harness, TimeSpan.FromMinutes(5));
         (harness.Upstream.IdReads.Count() - before).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_missing_override_does_not_vouch_for_itself()
+    {
+        const string uuid = "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f";
+        var harness = new Harness("15.0.8");
+        harness.Upstream.Add("ccccccccccccccccccccccc1", Now.AddHours(-1), Carbs);
+        harness.Upstream.Add(Override1, DaysAgo, Indefinite);
+        harness.Upstream.Add(Override2, DaysAgo.AddHours(1), t => { Indefinite(t); t["id"] = uuid; });
+        harness.Open.Add(new StoredTreatmentKey(Override1, DaysAgo.UtcDateTime));
+        harness.Open.Add(new StoredTreatmentKey(uuid, DaysAgo.AddHours(1).UtcDateTime));
+        await harness.SyncAsync();
+        harness.Deleted.Should().BeEmpty();
+        harness.Upstream.Remove(Override1);
+        harness.Upstream.Remove(Override2);
+        await SyncAfterAsync(harness, TimeSpan.FromHours(7));
+        harness.Deleted.SelectMany(d => d).Should().Equal(Override1);
     }
 
     private static Action<JsonObject> Trio(double minutes) => t =>
@@ -673,7 +721,7 @@ public class NightscoutOpenSpanRecheckTests
         harness.Published.Should().BeEmpty();
         harness.Upstream.IdReads.Where(q => q.Contains("find[id]")).Distinct().Should().HaveCount(3);
 
-        await SyncAfterAsync(harness, TimeSpan.FromMinutes(5));
+        await SyncAfterAsync(harness, TimeSpan.FromMinutes(61));
         harness.Published.SelectMany(b => b).Should().ContainSingle().Which.Id.Should().Be(Override1);
     }
 
@@ -1441,6 +1489,24 @@ public class NightscoutOpenSpanRecheckTests
     }
 
     [Fact]
+    public async Task Many_lookups_that_fail_each_time_do_not_hold_back_the_closed_span_behind_them()
+    {
+        const string clientId = "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f";
+        var harness = new Harness("15.0.8");
+        for (var i = 0; i < 3; i++)
+            harness.Closed.Add(ClosedSpan($"0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e6{i}", TwoDaysAgo.AddMinutes(i)));
+        harness.Closed.Add(ClosedSpan(clientId, TwoDaysAgo.AddHours(1)));
+        harness.Upstream.Add(Override1, TwoDaysAgo.AddHours(1), t => { Finite(t); t["id"] = clientId; });
+        harness.Upstream.FailsWithBadGateway = query =>
+            query.Contains("find[id]", StringComparison.Ordinal) && !query.Contains(clientId, StringComparison.Ordinal);
+
+        await harness.SyncAsync();
+        await SyncAfterAsync(harness, TimeSpan.FromMinutes(61));
+
+        harness.Republished.Should().ContainSingle().Which.Id.Should().Be(Override1);
+    }
+
+    [Fact]
     public async Task A_closed_span_the_store_refuses_fails_the_sync_and_is_read_again()
     {
         var harness = new Harness("15.0.8") { RefuseRecent = true };
@@ -1509,7 +1575,11 @@ public class NightscoutOpenSpanRecheckTests
         public FakeNightscoutTreatments Upstream { get; } = new(version) { Now = Now };
         public FakeTimeProvider Clock { get; } = new(Now);
 
-        private readonly NightscoutLookups _lookups = new();
+        private NightscoutLookups _lookups = new();
+
+        /// <summary>Forgets what is held in memory alone.</summary>
+        public void Restart() => _lookups = new NightscoutLookups();
+
         public InMemoryConnectorStateStore State { get; } = NewState();
 
         /// <summary>The spans the store holds as open, oldest first.</summary>

@@ -126,7 +126,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                 .Where(span => found.Any(t => Names(t, span.LegacyId)))
                 .Select(span => (span.LegacyId, span.At))
                 .Concat(recent?.Served.Select(s => (s.Key, s.Value)) ?? [])
-                .Concat(open.Where(span => LookedUpRecently(FoundOpen(span.LegacyId), now)).Select(span => (span.LegacyId, span.At)));
+                .Concat(open.Where(span => !missing.Contains(span) && LookedUpRecently(FoundOpen(span.LegacyId), now)).Select(span => (span.LegacyId, span.At)));
             var confirmed = await ConfirmGoneByShapeAsync(
                 "treatments",
                 missing.Where(span => !failed.Contains(span.LegacyId)).Select(span => (span.LegacyId, span.At)),
@@ -261,7 +261,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             waiting.Remove(span.LegacyId);
         if (!waited.ToHashSet().SetEquals(waiting.Values))
         {
-            _logger.LogWarning(
+            _logger.LogInformation(
                 "[{ConnectorSource}] {Missing} open overrides and temporary targets are missing from the source and wait to be found gone {Times} times",
                 ConnectorSource, waiting.Count, TimesGone);
             await SetVendorStateAsync(MissingSpansKey, waiting.Count > 0 ? waiting.Values.ToArray() : null, cancellationToken);
