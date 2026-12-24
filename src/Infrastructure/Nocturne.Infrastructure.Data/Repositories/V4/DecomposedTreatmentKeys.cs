@@ -300,6 +300,19 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         if (copies.Count == 0)
             return 0;
 
+        try
+        {
+            return await TryGatherCopiesAsync(copies, ct);
+        }
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+        {
+            // Another writer stored a row under a key since the read, so the second attempt finds that key held.
+            return await TryGatherCopiesAsync(copies, ct);
+        }
+    }
+
+    private async Task<int> TryGatherCopiesAsync(IReadOnlyCollection<SecondCopy> copies, CancellationToken ct)
+    {
         await using var db = await contexts.CreateAsync(ct);
         return await db.ExecuteInTransactionJudgedByCommitAsync(
             async token =>
@@ -325,44 +338,20 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<Type, IReadOnlyList<Guid>>> MergeCopiesAsync(
-        IReadOnlyCollection<SecondCopy> copies, CancellationToken ct = default)
+    public async Task MarkCarbsKeptForSplitAsync(
+        IReadOnlyCollection<string> waiting, IReadOnlyCollection<string> written, CancellationToken ct = default)
     {
-        if (copies.Count == 0)
-            return new Dictionary<Type, IReadOnlyList<Guid>>();
+        if (waiting.Count == 0 && written.Count == 0)
+            return;
 
         await using var db = await contexts.CreateAsync(ct);
-        return await db.ExecuteInTransactionJudgedByCommitAsync<IReadOnlyDictionary<Type, IReadOnlyList<Guid>>>(
-            async token =>
-            {
-                var kept = new Dictionary<Type, IReadOnlyList<Guid>>();
-                foreach (var table in DecomposedTreatmentTables.All)
-                {
-                    var pairs = await table.StageMergeAsync(db, copies, token);
-                    if (pairs.Count == 0)
-                        continue;
-
-                    kept[table.Model] = [.. pairs.Select(p => p.Kept)];
-                    if (table.Model == typeof(Core.Models.V4.CarbIntake))
-                    {
-                        foreach (var (row, copy) in pairs)
-                            await StoredCopies.TakeFoodsAsync(db, row, copy, token);
-                    }
-                    else if (table.Model == typeof(Core.Models.V4.Bolus) || table.Model == typeof(Core.Models.V4.DeviceEvent))
-                    {
-                        await StoredCopies.TakeSitesAsync(db, pairs, token);
-                    }
-                }
-
-                var spans = await StoredCopies.StageMergeAsync(db, TreatmentSpans(db), copies, token);
-                if (spans.Count > 0)
-                    kept[typeof(StateSpan)] = [.. spans.Select(p => p.Kept)];
-                if (db.ChangeTracker.HasChanges())
-                    await db.SaveChangesAsync(token);
-                return kept;
-            },
-            standsWithoutCheck: kept => kept.Count == 0,
-            ct: ct);
+        var ids = LegacyIdCase.LookupForms(waiting);
+        await db.CarbIntakes.Where(c => c.LegacyId != null && ids.Contains(c.LegacyId))
+            .ExecuteUpdateAsync(u => u.SetProperty(c => c.UpstreamFingerprint, StoredFingerprint.KeptForSplit), ct);
+        ids = LegacyIdCase.LookupForms(written);
+        await db.CarbIntakes
+            .Where(c => c.LegacyId != null && ids.Contains(c.LegacyId) && c.UpstreamFingerprint == StoredFingerprint.KeptForSplit)
+            .ExecuteUpdateAsync(u => u.SetProperty(c => c.UpstreamFingerprint, (string?)null), ct);
     }
 
     /// <summary>
@@ -611,7 +600,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     /// The live spans of <see cref="TreatmentSpanCategories"/> that no activity wrote
     /// (<see cref="StateSpanOrigin.NotWrittenFromActivity"/>).
     /// </summary>
-    private static IQueryable<StateSpanEntity> TreatmentSpans(NocturneDbContext db)
+    internal static IQueryable<StateSpanEntity> TreatmentSpans(NocturneDbContext db)
     {
         string[] categories = [.. TreatmentSpanCategories];
         return db.StateSpans.Where(s => categories.Contains(s.Category)).Where(StateSpanOrigin.NotWrittenFromActivity);

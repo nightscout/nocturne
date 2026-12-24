@@ -53,6 +53,26 @@ public class WireHashBackfillJobIntegrationTests(ApiIntegrationTestFixture fixtu
         (await ResolvedAsync(other, Elsewhere)).Should().BeEmpty("a run changes its own tenant's rows only");
     }
 
+    /// <summary>An older version that still served wrote the row behind the first walk.</summary>
+    [Fact]
+    public async Task A_row_written_without_a_hash_after_the_first_walk_gets_one_in_the_second()
+    {
+        var tenant = await TenantAsync();
+        await SeedAsync(tenant);
+        var emptied = false;
+
+        await RunToDoneAsync(tenant, async resumed =>
+        {
+            if (emptied || resumed.NextDueAt < DateTimeOffset.UtcNow.AddHours(1))
+                return;
+            emptied = true;
+            await EmptyAsync(tenant);
+        });
+
+        emptied.Should().BeTrue();
+        (await ResolvedAsync(tenant, Elsewhere)).Should().BeEquivalentTo(Expected);
+    }
+
     private static readonly string[] Expected =
     [
         $"bolus {MongoObjectId.Coerce(Hashed)} {Hashed}",
@@ -126,7 +146,7 @@ public class WireHashBackfillJobIntegrationTests(ApiIntegrationTestFixture fixtu
     }
 
     /// <summary>Runs the job two rows and one window at a time, so it resumes within a table and at the next one.</summary>
-    private async Task RunToDoneAsync(TenantContext tenant)
+    private async Task RunToDoneAsync(TenantContext tenant, Func<JobOutcome.Resumed, Task>? between = null)
     {
         var job = new WireHashBackfillJob(NullLogger<WireHashBackfillJob>.Instance, stepsPerRun: 1);
         JobCursor? cursor = null;
@@ -142,6 +162,8 @@ public class WireHashBackfillJobIntegrationTests(ApiIntegrationTestFixture fixtu
                 return;
             }
 
+            if (between is not null)
+                await between(resumed);
             cursor = resumed.Cursor;
         }
 

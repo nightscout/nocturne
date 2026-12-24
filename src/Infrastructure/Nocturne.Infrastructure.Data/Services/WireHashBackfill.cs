@@ -15,7 +15,8 @@ namespace Nocturne.Infrastructure.Data.Services;
 /// <remarks>
 /// It writes the hash columns alone: no <c>sys_updated_at</c>, audit row or change event, since what a row serves does
 /// not change. The ids are hashed here rather than in SQL, so <see cref="MongoObjectId.HashOf"/> is the one rule of
-/// what is hashed. A row that got another legacy id since it was read is left to the write that gave it.
+/// what is hashed. A row that got another legacy id since it was read is left to the write that gave it. A hash an older
+/// version left behind when it changed the id is corrected too.
 /// </remarks>
 public sealed class WireHashBackfill : IWireHashBackfill
 {
@@ -61,7 +62,7 @@ public sealed class WireHashBackfill : IWireHashBackfill
 
         async Task<int> WriteAsync(string property, Func<string?, string?> hashOf)
         {
-            var hashes = rows.Select(r => (r.Id, r.LegacyId, Hash: hashOf(r.LegacyId))).Where(r => r.Hash is not null).ToList();
+            var hashes = rows.Where(r => r.LegacyId is not null).Select(r => (r.Id, r.LegacyId, Hash: hashOf(r.LegacyId))).ToList();
             if (hashes.Count == 0)
                 return 0;
 
@@ -73,8 +74,8 @@ public sealed class WireHashBackfill : IWireHashBackfill
                     return await db.Database.ExecuteSqlRawAsync(
                         "UPDATE " + name + " t SET " + column + " = v.hash "
                         + "FROM unnest({1}::uuid[], {2}::text[], {3}::text[]) AS v(id, legacy_id, hash) "
-                        + "WHERE t.tenant_id = {0} AND t.id = v.id AND t." + key + " = v.legacy_id AND t." + column + " IS NULL",
-                        [db.TenantId, hashes.Select(h => h.Id).ToArray(), hashes.Select(h => h.LegacyId!).ToArray(), hashes.Select(h => h.Hash!).ToArray()],
+                        + "WHERE t.tenant_id = {0} AND t.id = v.id AND t." + key + " = v.legacy_id AND t." + column + " IS DISTINCT FROM v.hash",
+                        [db.TenantId, hashes.Select(h => h.Id).ToArray(), hashes.Select(h => h.LegacyId!).ToArray(), hashes.Select(h => h.Hash).ToArray()],
                         token);
                 },
                 ct: ct);

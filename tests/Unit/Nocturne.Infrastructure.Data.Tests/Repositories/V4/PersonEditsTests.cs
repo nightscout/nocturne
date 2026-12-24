@@ -762,6 +762,7 @@ public class PersonEditsTests : IDisposable
         "UtcOffset", "PatientDeviceId", "SysCreatedAt", "SysUpdatedAt", "DeletedAt", "AdditionalPropertiesJson", "EditedFields", "IsDuplicate",
         "WrittenLive", "WriteBackSentFingerprint", "UpstreamFingerprint", "DeviceId", "PumpRecordId",
         "BolusCalculationId", "ApsSnapshotId", "ImmediateInsulin", "IsInferred", "InferenceHidden", "LatestPossibleMills",
+        "LegacyIdHash", "SplitCarbsHash",
     ];
 
     [Theory]

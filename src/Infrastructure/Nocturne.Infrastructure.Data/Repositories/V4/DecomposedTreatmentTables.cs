@@ -221,9 +221,9 @@ public abstract class DecomposedTreatmentTable(Type model)
     internal abstract Task<IReadOnlyList<SecondCopy>> StageGatherAsync(
         NocturneDbContext db, IReadOnlyCollection<SecondCopy> copies, CancellationToken ct);
 
-    /// <summary>Stages <see cref="IDecomposedTreatmentKeys.MergeCopiesAsync"/> for this table's rows, and answers the rows of each copy.</summary>
+    /// <summary><see cref="StoredCopies.StageMergeAsync{T}"/> for this table's rows.</summary>
     internal abstract Task<IReadOnlyList<(Guid Kept, Guid Copy)>> StageMergeAsync(
-        NocturneDbContext db, IReadOnlyCollection<SecondCopy> copies, CancellationToken ct);
+        NocturneDbContext db, IReadOnlyCollection<SecondCopy> copies, KeptCorrections corrections, bool written, CancellationToken ct);
 
     /// <summary>Stages a copy of this source's user tombstones under <paramref name="legacyId"/> for each of <paramref name="copyTo"/>.</summary>
     internal abstract Task AddTombstoneCopiesAsync(
@@ -507,8 +507,8 @@ internal sealed class DecomposedTreatmentTable<T>(
         StoredCopies.StageGatherAsync(db, rowsOf(db), copies, ct);
 
     internal override Task<IReadOnlyList<(Guid Kept, Guid Copy)>> StageMergeAsync(
-        NocturneDbContext db, IReadOnlyCollection<SecondCopy> copies, CancellationToken ct) =>
-        StoredCopies.StageMergeAsync(db, rowsOf(db), copies, ct);
+        NocturneDbContext db, IReadOnlyCollection<SecondCopy> copies, KeptCorrections corrections, bool written, CancellationToken ct) =>
+        StoredCopies.StageMergeAsync(db, rowsOf(db), copies, corrections, written, ct);
 
     internal override async Task AddTombstoneCopiesAsync(
         NocturneDbContext db, string source, string legacyId, string[] copyTo, CancellationToken ct)

@@ -9,6 +9,11 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// Stores, for each tenant, the hash of the legacy id of each treatment row written before the hash was kept
 /// (<see cref="IWireHashBackfill"/>). Until a row has one, a pull finds it by the hash only near its own time.
 /// </summary>
+/// <remarks>
+/// An older version can still serve during an update and write rows with no hash behind the walk, so the tenant is walked a
+/// second time after <see cref="OverlapEndsAfter"/>. A cursor of the second walk
+/// holds the complement of its table as the page, which is negative.
+/// </remarks>
 [WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Writes legacy_id_hash and split_carbs_hash alone, which are derived from the legacy id and never sent.")]
 internal sealed class WireHashBackfillJob(ILogger<WireHashBackfillJob> logger, int stepsPerRun = WireHashBackfillJob.StepsPerRun)
     : IScheduledJob
@@ -16,6 +21,8 @@ internal sealed class WireHashBackfillJob(ILogger<WireHashBackfillJob> logger, i
     internal const string JobName = "wire-hash-backfill";
 
     internal const int StepsPerRun = 20;
+
+    internal static readonly TimeSpan OverlapEndsAfter = TimeSpan.FromDays(1);
 
     public string Name => JobName;
 
@@ -25,8 +32,10 @@ internal sealed class WireHashBackfillJob(ILogger<WireHashBackfillJob> logger, i
     {
         var backfill = run.Services.GetRequiredService<IWireHashBackfill>();
         var start = WireHashBackfillPosition.Start;
+        var again = run.Cursor is { Page: < 0 };
         var position = run.Cursor is { } cursor
-            ? new WireHashBackfillPosition(cursor.Page ?? start.Table, cursor.At?.UtcDateTime ?? start.At, cursor.Id ?? start.After)
+            ? new WireHashBackfillPosition(
+                again ? ~cursor.Page!.Value : cursor.Page ?? start.Table, cursor.At?.UtcDateTime ?? start.At, cursor.Id ?? start.After)
             : start;
         var hashed = 0;
         for (var steps = 0; steps < stepsPerRun; steps++)
@@ -36,7 +45,7 @@ internal sealed class WireHashBackfillJob(ILogger<WireHashBackfillJob> logger, i
             if (step.Next is not { } next)
             {
                 Report(run, hashed);
-                return JobOutcome.Done;
+                return again ? JobOutcome.Done : JobOutcome.Resume(CursorOf(start, again: true), run.StartedAt + OverlapEndsAfter);
             }
 
             position = next;
@@ -44,9 +53,11 @@ internal sealed class WireHashBackfillJob(ILogger<WireHashBackfillJob> logger, i
         }
 
         Report(run, hashed);
-        return JobOutcome.Resume(
-            new JobCursor(At: new DateTimeOffset(position.At, TimeSpan.Zero), Id: position.After, Page: position.Table), run.StartedAt);
+        return JobOutcome.Resume(CursorOf(position, again), run.StartedAt);
     }
+
+    private static JobCursor CursorOf(WireHashBackfillPosition position, bool again) =>
+        new(At: new DateTimeOffset(position.At, TimeSpan.Zero), Id: position.After, Page: again ? ~position.Table : position.Table);
 
     private void Report(JobRun run, int hashed)
     {

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Mappers.V4;
@@ -12,7 +13,8 @@ namespace Nocturne.API.Services.V4;
 /// </summary>
 /// <remarks>
 /// The two documents need not come in one read. The meal therefore keeps the carbs it is stored with until the record of
-/// the carbs document is stored, so that they count once at every moment. Nightscout drops the carbs of an edited
+/// the carbs document is stored, so that they count once at every moment, and is marked for it
+/// (<see cref="StoredFingerprint.KeptForSplit"/>): only carbs with the mark are given up for a document that comes later. Nightscout drops the carbs of an edited
 /// meal without a document for them, and those stay as well: the pull cannot tell the two apart.
 /// </remarks>
 /// <param name="Waiting">The legacy ids of the meals whose carbs document is not stored and not in the batch.</param>
@@ -90,22 +92,19 @@ internal sealed record SplitMeals(IReadOnlySet<string> Waiting, IReadOnlyList<Sp
         var latest = halves.Max(h => h.Treatment.Mills).ToUtcDateTime() + PreBolusSplit.LongestOffset;
         var boluses = await (
             from bolus in db.Boluses.AsNoTracking()
-            join carbs in db.CarbIntakes.AsNoTracking()
-                on new { bolus.LegacyId, bolus.DataSource } equals new { carbs.LegacyId, carbs.DataSource }
-            where bolus.Timestamp >= earliest && bolus.Timestamp <= latest && bolus.LegacyId != null && bolus.AdditionalPropertiesJson != null
+            join carbs in db.CarbIntakes.AsNoTracking() on bolus.LegacyId equals carbs.LegacyId
+            where bolus.Timestamp >= earliest && bolus.Timestamp <= latest && bolus.LegacyId != null
+                && carbs.UpstreamFingerprint == StoredFingerprint.KeptForSplit
             select bolus)
             .ToListAsync(ct);
         var meals = boluses.Select(BolusMapper.ToDomainModel)
-            .Select(b => (LegacyId: b.LegacyId!, b.DataSource, At: PreBolusSplit.OffsetOf(
-                TreatmentUploadedPreBolus.Of(b.AdditionalProperties)) is { } offset
-                    ? b.Timestamp + offset
-                    : (DateTime?)null))
-            .Where(b => b.At is not null)
+            .Select(b => (LegacyId: b.LegacyId!, EventType: TreatmentUploadedEventType.Of(b.AdditionalProperties),
+                At: b.Timestamp + PreBolusSplit.OffsetOf(TreatmentUploadedPreBolus.Of(b.AdditionalProperties))))
             .ToList();
         return
         [
             .. halves.SelectMany(h => meals
-                .Where(m => m.At == h.Treatment.Mills.ToUtcDateTime() && m.DataSource == h.Treatment.DataSource)
+                .Where(m => m.At == h.Treatment.Mills.ToUtcDateTime() && (m.EventType is null || SameKind(m.EventType, h.Treatment.EventType)))
                 .Select(m => new Half(LegacyIdCase.Stored(m.LegacyId)!, h.Treatment.Id!, h.Index, MealInBatch: false))),
         ];
     }

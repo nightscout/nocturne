@@ -193,8 +193,8 @@ public abstract class DecomposerBase
         bool TakesUuids = false);
 
     /// <summary>
-    /// The time the pulled documents of a batch span, widened by <see cref="PulledWindowMargin"/>, or no time when
-    /// none has one. It bounds the search of the records whose hash is not stored yet
+    /// The time the pulled documents of a batch span, widened by <see cref="PulledWindowMargin"/>, or a time that no
+    /// record has when none has one. It bounds the search of the records whose hash is not stored yet
     /// (<see cref="ILegacyKeyedRepository{TRecord}.ResolveHashedLegacyIdsAsync"/>).
     /// </summary>
     protected readonly record struct PulledWindow(DateTime From, DateTime To);
@@ -302,6 +302,12 @@ public abstract class DecomposerBase
         /// <c>_id</c> too: an earlier pull did not find the record, and stored the document a second time.
         /// </summary>
         public SecondCopy? StoredTwice { get; init; }
+
+        /// <summary>
+        /// The <see cref="Echo"/> is known to be what the record was sent as, or an older copy of it. Without that, an
+        /// echo is only a document of a record that keeps nothing to compare it with, and may say something newer.
+        /// </summary>
+        public bool KnownEcho { get; init; }
 
         /// <summary>What the document is to the record it names.</summary>
         public PulledCopy Copy => Echo ? PulledCopy.Echo : UpstreamEdit ? PulledCopy.UpstreamEdit : PulledCopy.Unsent;
@@ -490,7 +496,7 @@ public abstract class DecomposerBase
             .ToHashSet(StringComparer.Ordinal);
         var pulledTimes = pulled.Where(d => d.Mills > 0).Select(d => d.Mills).ToList();
         var window = pulledTimes.Count == 0
-            ? default
+            ? new PulledWindow(DateTime.UnixEpoch, DateTime.UnixEpoch)
             : new PulledWindow(
                 DateTimeOffset.FromUnixTimeMilliseconds(pulledTimes.Min()).UtcDateTime - PulledWindowMargin,
                 DateTimeOffset.FromUnixTimeMilliseconds(pulledTimes.Max()).UtcDateTime + PulledWindowMargin);
@@ -596,7 +602,7 @@ public abstract class DecomposerBase
                 DocumentId = document.Id,
                 StoredTwice = fromNightscout ? StoredTwice(key, document.Id) : null,
             };
-            plans[document] = IsSuperseded(name, key) ? planned with { Echo = true } : Sent(planned, name, document);
+            plans[document] = IsSuperseded(name, key) ? planned with { Echo = true, KnownEcho = true } : Sent(planned, name, document);
         }
 
         return plans;
@@ -638,7 +644,7 @@ public abstract class DecomposerBase
             if (!fromNightscout || !maySend.TryGetValue(name.Key, out var state))
                 return planned;
             if (sentCopy is null || !state.Kept || state.Matches(stored => sentCopy(document, stored)))
-                return planned with { Echo = true };
+                return planned with { Echo = true, KnownEcho = sentCopy is not null && state.Kept };
             if (state.SentSplit || IsSplitHalf(name))
                 return planned with { Echo = true, ChangedSplitHalf = true };
             return planned with { UpstreamEdit = true, Owner = state.Owner, RecordAccepted = state.SendAccepted };

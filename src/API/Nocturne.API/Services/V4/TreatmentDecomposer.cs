@@ -557,6 +557,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Logger.LogWarning(
                 "Kept treatment {LegacyId} as it is: upstream changed one half of a meal write-back sent apart, which Nocturne stores as one record",
                 LogText.Sanitize(planned.Id));
+
+        // A write that removes nothing cannot join the two records, and written under the key the document would leave both at
+        // one time.
+        if (RemovesNothing)
+        {
+            foreach (var (treatment, planned) in plans.Where(p => p.Value is { StoredTwice: not null, Echo: false }).ToList())
+                plans[treatment] = new PlannedIdentity(planned.DocumentId, Adopt: false, Echo: false) { DocumentId = planned.DocumentId };
+        }
         return plans;
     }
 
@@ -617,7 +625,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
 
         await GatherCopiesAsync(pending.Keys, ct);
-        await JoinCopiesAsync(pending.Keys.Where(echoes.Contains), WriteOrigin.Live, ct);
+        await JoinCopiesAsync(pending.Keys.Where(IsKnownEcho), WriteOrigin.Live, ct);
+        await PrepareCopiesAsync(pending.Keys.Where(t => !echoes.Contains(t)), ct);
         return echoes;
     }
 
@@ -630,10 +639,25 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     private Task GatherCopiesAsync(IEnumerable<Treatment> treatments, CancellationToken ct) =>
         RemovesNothing ? Task.CompletedTask : _keys.GatherCopiesAsync(CopiesOf(treatments), ct);
 
+    /// <inheritdoc cref="StoredCopies.PrepareAsync"/>
+    private async Task PrepareCopiesAsync(IEnumerable<Treatment> treatments, CancellationToken ct)
+    {
+        var copies = CopiesOf(Joinable(treatments));
+        if (copies.Count == 0)
+            return;
+
+        using var system = SystemAuditScope.Push(_auditContext);
+        await using var db = await _contexts.CreateAsync(ct);
+        await StoredCopies.PrepareAsync(db, copies, _corrections, ct);
+    }
+
+    /// <summary>What <see cref="PrepareCopiesAsync"/> took before the writes of this scope, for <see cref="JoinCopiesAsync"/>.</summary>
+    private readonly KeptCorrections _corrections = new();
+
     /// <summary>
     /// Leaves one record of each of <paramref name="treatments"/> that is stored twice: the row under its key takes what
-    /// a person did to the copy (<see cref="IDecomposedTreatmentKeys.MergeCopiesAsync"/>), and the copy goes. The record
-    /// under the key must hold the treatment by now, so this runs once it is written, or when it needs no write.
+    /// a person did to the copy (<see cref="StoredCopies.MergeAsync"/>), and the copy goes. The record under the key must
+    /// hold the treatment by now: it was just written, carries its fingerprint, or is what it was sent as.
     /// </summary>
     /// <remarks>
     /// A copy with no row beside it under the key goes too: the treatment no longer has that part, or a person deleted
@@ -643,35 +667,46 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// </remarks>
     private async Task JoinCopiesAsync(IEnumerable<Treatment> treatments, WriteOrigin origin, CancellationToken ct)
     {
-        if (RemovesNothing)
-            return;
-
-        var joining = treatments.Where(t => t.UnreadDoses == UnreadDoses.None).ToList();
+        var joining = Joinable(treatments);
         var copies = CopiesOf(joining);
         if (copies.Count == 0)
             return;
 
         using var system = SystemAuditScope.Push(_auditContext);
-        var kept = await _keys.MergeCopiesAsync(copies, ct);
         string[] ids = [.. copies.Select(c => c.CopyId)];
+        IReadOnlyDictionary<Type, IReadOnlyList<Guid>> kept;
+        Removals removed;
         await using (var db = await _contexts.CreateAsync(ct))
         {
-            var removed = await DeleteDecomposedAsync(
-                db,
-                new DecomposedDelete(
-                    ids, Source: null, $"stored_twice;legacy_id={string.Join(",", ids)}", DuplicateDelete.PromoteSurvivor,
-                    Spans: StoredTreatmentSpans(db, ids), CarbIntakes: null, ServedNotes: null),
-                origin, ct);
-            Logger.LogInformation("Deleted {Count} records of {Treatments} treatments that were stored a second time", removed, ids.Length);
+            var delete = new DecomposedDelete(
+                ids, Source: null, $"stored_twice;legacy_id={string.Join(",", ids)}", DuplicateDelete.PromoteSurvivor,
+                Spans: StoredTreatmentSpans(db, ids), CarbIntakes: null, ServedNotes: null);
+            (kept, removed) = await db.ExecuteInTransactionAsync(
+                async token =>
+                {
+                    var merged = await StoredCopies.MergeAsync(db, copies, _corrections, token);
+                    return (merged, (await SweepDecomposedTablesAsync(db, delete, token)).Removed);
+                },
+                detachBeforeEachAttempt: _ => true, ct: ct);
         }
 
+        removed.Activations.UnionWith(kept.GetValueOrDefault(typeof(V4Models.ProfileActivation)) ?? []);
+        await SettleAfterDeleteAsync(removed, AnnounceRemovedAsync, origin, CancellationToken.None);
         await AnnounceMergedAsync(kept, origin);
+        if (removed.Count > 0)
+            Logger.LogInformation("Deleted {Count} records of {Treatments} treatments that were stored a second time", removed.Count, ids.Length);
         foreach (var treatment in joining)
         {
             if (_identities.TryGetValue(treatment, out var identity))
                 identity.StoredTwice = null;
         }
     }
+
+    private static List<Treatment> Joinable(IEnumerable<Treatment> treatments) =>
+        RemovesNothing ? [] : [.. treatments.Where(t => t.UnreadDoses == UnreadDoses.None)];
+
+    private bool IsKnownEcho(Treatment treatment) =>
+        _identities.TryGetValue(treatment, out var identity) && identity.Planned.KnownEcho;
 
     /// <summary>Whether the record <paramref name="treatment"/> names is stored under that key, rather than about to take it.</summary>
     private bool HasItsKey(Treatment treatment) =>
@@ -2597,7 +2632,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             await UpsertTableAsync(_repositories.Notes, models.Notes, result, takenOver, TreatmentOf, origin, ct);
             await WriteFoodLinesAsync(carbs, models.FoodLines, result, TreatmentOf, ct);
             var splitOff = split.Stored(result.Rejected.ContainsKey);
-            await _keys.MergeCopiesAsync([.. splitOff.Select(h => new SecondCopy(LegacyIdCase.Stored(h.Carbs)!, h.Meal))], CancellationToken.None);
+            await TakeOverSplitCarbsAsync(splitOff);
             await DropAcceptedAsync(t => !WritesAfterFirstDrop(t));
             await DropSplitCarbsAsync(
                 [.. splitOff.Where(h => !h.MealInBatch).Select(h => h.Meal)], carbs, stored.Clamped, origin, CancellationToken.None);
@@ -2662,6 +2697,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             await WriteSitePlacementsAsync(deviceEvents, writing, result, TreatmentOf, ct);
         }
 
+        await _keys.MarkCarbsKeptForSplitAsync(
+            split.Keeping(result.Rejected.ContainsKey).ToHashSet(StringComparer.Ordinal),
+            [.. upstreamEdits.Where(e => e.Treatment.Classification.Writes<V4Models.CarbIntake>()).Select(e => e.Treatment.Treatment.Id!)],
+            CancellationToken.None);
         await _keys.RecordAppliedAsync(
             [.. upstreamEdits
                 .Where(e => !result.Rejected.ContainsKey(e.Treatment.Index)
@@ -2671,7 +2710,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             ct);
 
         await JoinCopiesAsync(
-            writing.Concat(invalid.Invalidating).Where(w => !result.Rejected.ContainsKey(w.Index)).Select(w => w.Treatment), origin, ct);
+            writing.Concat(invalid.Invalidating).Where(w => !result.Rejected.ContainsKey(w.Index)).Select(w => w.Treatment), origin, CancellationToken.None);
         LogHeldByAnother(result.HeldByAnother.Skip(heldBefore));
         return result;
     }
@@ -2688,6 +2727,19 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return await SplitMeals.ReadAsync(
             db, [.. writing.Select(w => (w.Index, w.Treatment))],
             id => kinds.TryGetValue(id, out var held) && held.Contains(typeof(V4Models.CarbIntake)), ct);
+    }
+
+    /// <summary>Moves what a person did to the carbs of a split meal onto the record of its carbs document, before they go.</summary>
+    private async Task TakeOverSplitCarbsAsync(IReadOnlyList<SplitMeals.Half> halves)
+    {
+        if (halves.Count == 0)
+            return;
+
+        List<SecondCopy> copies = [.. halves.Select(h => new SecondCopy(LegacyIdCase.Stored(h.Carbs)!, h.Meal))];
+        await using var db = await _contexts.CreateAsync(CancellationToken.None);
+        await db.ExecuteInTransactionAsync(
+            token => StoredCopies.MergeAsync(db, copies, new KeptCorrections(), token), detachBeforeEachAttempt: _ => true,
+            ct: CancellationToken.None);
     }
 
     /// <summary>
@@ -5585,7 +5637,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     {
         var (pulled, echoes) = await PlanForRepublishAsync(treatments, ct);
         // Echoes alone are not published. One whose record is still to take its key is joined with the publish that gives it.
-        await JoinCopiesAsync(echoes.Where(HasItsKey), WriteOrigin.Live, ct);
+        await JoinCopiesAsync(echoes.Where(t => HasItsKey(t) && IsKnownEcho(t)), WriteOrigin.Live, ct);
         var identified = pulled.Where(t => t.Id is { Length: > 0 }).ToList();
         if (identified.Count == 0)
             return new TreatmentRepublish([], []);
@@ -5637,12 +5689,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
             var fingerprint = UpstreamFingerprint(treatment);
             var rows = (stamped.GetValueOrDefault(id) ?? [])
-                .Where(f => !storedAsSpan || f.Model == typeof(StateSpan))
+                .Where(f => (!storedAsSpan || f.Model == typeof(StateSpan)) && f.Fingerprint != StoredFingerprint.KeptForSplit)
                 .ToList();
             if (!stored || UpstreamEditOf(treatment) is not null)
                 republish.Add(treatment);
             else if (!stamped.ContainsKey(id))
                 continue;
+            // Rows without a fingerprint do not say which version of the document they hold, and the copy may hold a newer one.
+            else if (CopiesOf([treatment]).Count > 0 && rows.TrueForAll(f => f.Fingerprint is null))
+                (storedAsSpan ? spans : republish).Add(treatment);
             else if (!byFingerprint.ShouldWrite(id, [.. rows.Select(f => f.Fingerprint)], fingerprint))
             {
                 var lacks = string.IsNullOrEmpty(treatment.SyncIdentifier)
@@ -5675,9 +5730,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         skipped.Log(Logger);
         await byFingerprint.StampAsync(baselines => _keys.StampUnfingerprintedAsync(source, baselines, ct));
 
-        // Written later, or not stored at all: these are joined then, or not.
-        var pending = republish.Concat(spans).ToHashSet<Treatment>(ReferenceEqualityComparer.Instance);
-        await JoinCopiesAsync(identified.Where(t => held.Contains(t.Id!) && !pending.Contains(t)), WriteOrigin.Live, ct);
+        await JoinCopiesAsync(unchanged.Concat(identified.Where(t => deletedByUser.Contains(t.Id!))), WriteOrigin.Live, ct);
 
         var named = republish.Concat(unchanged).ToHashSet<Treatment>(ReferenceEqualityComparer.Instance);
         return new TreatmentRepublish(republish, spans)
@@ -5762,13 +5815,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             }
         }
 
+        await PrepareCopiesAsync(treatments, ct);
         var written = await _stateSpanService.RewriteFromUpstreamAsync(source, spans, origin, ct);
         if (written.Count == 0)
             return [];
 
         var rewritten = written.ToHashSet(StringComparer.Ordinal);
         List<Treatment> stored = [.. treatments.Where(t => t.Id is { } id && rewritten.Contains(id))];
-        await JoinCopiesAsync(stored, origin, ct);
+        await JoinCopiesAsync(stored, origin, CancellationToken.None);
         return stored;
     }
 

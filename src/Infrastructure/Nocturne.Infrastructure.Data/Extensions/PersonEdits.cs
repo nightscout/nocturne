@@ -41,14 +41,20 @@ public static class PersonEdits
             nameof(Bolus.Kind),
             e => (e.Automatic, e.BolusKind),
             (e, v) => (e.Automatic, e.BolusKind) = v,
-            (before, after) => IsAlgorithm(before) != IsAlgorithm(after)),
+            (before, after) => IsAlgorithm(before) != IsAlgorithm(after)) with
+        {
+            Properties = [nameof(BolusEntity.Automatic), nameof(BolusEntity.BolusKind)],
+        },
         Of<BolusEntity, double?>(nameof(Bolus.Duration), e => e.Duration, (e, v) => e.Duration = v),
         Of<BolusEntity, (string? Type, string? Context)>(
             nameof(Bolus.InsulinType),
             e => (e.InsulinType, e.InsulinContextJson),
             (e, v) => (e.InsulinType, e.InsulinContextJson) = v,
             IsAnotherInsulin,
-            IsAnotherInsulin),
+            IsAnotherInsulin) with
+        {
+            Properties = [nameof(BolusEntity.InsulinType), nameof(BolusEntity.InsulinContextJson)],
+        },
         Of<BolusEntity, double?>(nameof(Bolus.Unabsorbed), e => e.Unabsorbed, (e, v) => e.Unabsorbed = v, UnlessLeftOut),
     ];
 
@@ -69,7 +75,10 @@ public static class PersonEdits
             nameof(BGCheck.Glucose),
             e => (e.Glucose, e.Units),
             (e, v) => (e.Glucose, e.Units) = v,
-            (before, after) => before.Glucose != after.Glucose || IsMmol(before.Units) != IsMmol(after.Units)),
+            (before, after) => before.Glucose != after.Glucose || IsMmol(before.Units) != IsMmol(after.Units)) with
+        {
+            Properties = [nameof(BGCheckEntity.Glucose), nameof(BGCheckEntity.Units)],
+        },
         Of<BGCheckEntity, string?>(
             nameof(BGCheck.GlucoseType), e => e.GlucoseType, (e, v) => e.GlucoseType = v,
             (before, after) => UnlessLeftOut(before ?? nameof(GlucoseType.Finger), after)),
@@ -117,9 +126,9 @@ public static class PersonEdits
     /// <summary>
     /// Writes onto <paramref name="kept"/> the fields a person changed on <paramref name="copy"/>, a second row of the
     /// same record, and marks them there. A field a person changed on both keeps the value of <paramref name="kept"/>
-    /// when <paramref name="keptIsLater"/>.
+    /// when <paramref name="keptIsLater"/> says so of the properties it is stored in.
     /// </summary>
-    internal static void Take(object kept, object copy, bool keptIsLater)
+    internal static void Take(object kept, object copy, Func<IReadOnlyList<string>, bool> keptIsLater)
     {
         switch (kept, copy)
         {
@@ -131,17 +140,18 @@ public static class PersonEdits
         }
     }
 
-    private static void Take<T>(T kept, T copy, Field<T>[] fields, bool keptIsLater)
+    private static void Take<T>(T kept, T copy, Field<T>[] fields, Func<IReadOnlyList<string>, bool> keptIsLater)
         where T : IPersonEditedEntity
     {
         var own = kept.EditedFields ?? [];
-        string[] taken = [.. (copy.EditedFields ?? []).Except(keptIsLater ? own : [])];
-        if (taken.Length == 0)
+        var edited = copy.EditedFields ?? [];
+        var taken = fields.Where(f => edited.Contains(f.Name) && !(own.Contains(f.Name) && keptIsLater(f.Properties))).ToList();
+        if (taken.Count == 0)
             return;
 
-        foreach (var field in fields.Where(field => taken.Contains(field.Name)))
+        foreach (var field in taken)
             field.Copy(copy, kept);
-        kept.EditedFields = [.. own.Union(taken).Order(StringComparer.Ordinal)];
+        kept.EditedFields = [.. own.Union(taken.Select(f => f.Name)).Order(StringComparer.Ordinal)];
     }
 
     private static void Write<T>(T row, Field<T>[] fields, IAuditContext? writer, Action write)
@@ -239,7 +249,11 @@ public static class PersonEdits
     /// A field a person can change; <c>Hold</c> takes its value from a row before a write, and <c>Copy</c> writes the
     /// value of its first row onto its second.
     /// </summary>
-    private sealed record Field<T>(string Name, Func<T, HeldValue> Hold, Action<T, T> Copy);
+    private sealed record Field<T>(string Name, Func<T, HeldValue> Hold, Action<T, T> Copy)
+    {
+        /// <summary>The properties of the row the field is stored in, which the audit log names.</summary>
+        public IReadOnlyList<string> Properties { get; init; } = [Name];
+    }
 
     /// <param name="Edited">Whether what the row holds now is an edit of the held value, had a person written it.</param>
     /// <param name="Differs">Whether the row holds anything else than the held value now.</param>

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -15,7 +16,7 @@ namespace Nocturne.Infrastructure.Data.Repositories.V4;
 /// Joins, in one table, the rows of a document that is stored twice (<see cref="SecondCopy"/>): under the key it names
 /// and under its own <c>_id</c>.
 /// </summary>
-internal static class StoredCopies
+public static class StoredCopies
 {
     /// <summary><see cref="IDecomposedTreatmentKeys.GatherCopiesAsync"/> for the rows of one table.</summary>
     /// <param name="db">The context, whose changes are left to the caller to save.</param>
@@ -23,7 +24,7 @@ internal static class StoredCopies
     /// <param name="copies">The documents stored twice.</param>
     /// <param name="ct">Cancels the reads.</param>
     /// <returns>The copies whose rows took their key.</returns>
-    public static async Task<IReadOnlyList<SecondCopy>> StageGatherAsync<T>(
+    internal static async Task<IReadOnlyList<SecondCopy>> StageGatherAsync<T>(
         NocturneDbContext db, IQueryable<T> table, IReadOnlyCollection<SecondCopy> copies, CancellationToken ct)
         where T : class, ILegacyIdentified, ISystemCreated
     {
@@ -39,12 +40,13 @@ internal static class StoredCopies
 
         var erased = await db.ErasedAtAsync<T>(twice.Select(c => c.Key), ct);
         var gathered = new List<SecondCopy>();
+        var taken = new HashSet<string>(StringComparer.Ordinal);
         foreach (var copy in twice)
         {
             var held = stored[copy.Key].ToList();
             var rows = stored[copy.CopyId].ToList();
             var live = rows.Where(e => e.DeletedAt is null).ToList();
-            if (held.Exists(e => e.DeletedAt is null))
+            if (taken.Contains(copy.Key) || held.Exists(e => e.DeletedAt is null))
                 continue;
 
             // A person who deletes the row under the key while the copy is live takes one of two doses away, not both,
@@ -56,20 +58,72 @@ internal static class StoredCopies
 
             foreach (var row in rows)
                 row.LegacyId = copy.Key;
+            taken.Add(copy.Key);
             gathered.Add(copy);
         }
 
         return gathered;
     }
 
-    /// <summary><see cref="IDecomposedTreatmentKeys.MergeCopiesAsync"/> for the rows of one table.</summary>
-    /// <inheritdoc cref="StageGatherAsync{T}" path="/param"/>
+    /// <summary>
+    /// Before the document is written onto the row under the key: gives that row the fields a person changed on the copy
+    /// where the table marks such fields, so the write and all that follows from it leave them alone, and takes into
+    /// <paramref name="corrections"/> what a person changed on the row in the other tables, which the write replaces.
+    /// </summary>
+    public static async Task PrepareAsync(
+        NocturneDbContext db, IReadOnlyCollection<SecondCopy> copies, KeptCorrections corrections, CancellationToken ct)
+    {
+        foreach (var table in DecomposedTreatmentTables.All)
+            await table.StageMergeAsync(db, copies, corrections, written: false, ct);
+        await StageMergeAsync(db, DecomposedTreatmentKeys.TreatmentSpans(db), copies, corrections, written: false, ct);
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Moves what a person did to the copy of a record onto the row under its key, in each table where both are live: the
+    /// values they corrected, the foods and the site. Where both rows were corrected the later correction of each
+    /// value counts. The copies stay, for the caller to delete in the same transaction, which holds the rows locked.
+    /// </summary>
+    /// <returns>The ids of the rows under a key that have a live copy, by model.</returns>
+    public static async Task<IReadOnlyDictionary<Type, IReadOnlyList<Guid>>> MergeAsync(
+        NocturneDbContext db, IReadOnlyCollection<SecondCopy> copies, KeptCorrections corrections, CancellationToken ct)
+    {
+        var kept = new Dictionary<Type, IReadOnlyList<Guid>>();
+        foreach (var table in DecomposedTreatmentTables.All)
+        {
+            var pairs = await table.StageMergeAsync(db, copies, corrections, written: true, ct);
+            if (pairs.Count == 0)
+                continue;
+
+            kept[table.Model] = [.. pairs.Select(p => p.Kept)];
+            if (table.Model == typeof(CarbIntake))
+            {
+                foreach (var (row, copy) in pairs)
+                    await TakeFoodsAsync(db, row, copy, ct);
+            }
+            else if (table.Model == typeof(Bolus) || table.Model == typeof(DeviceEvent))
+            {
+                await TakeSitesAsync(db, pairs, ct);
+            }
+        }
+
+        var spans = await StageMergeAsync(db, DecomposedTreatmentKeys.TreatmentSpans(db), copies, corrections, written: true, ct);
+        if (spans.Count > 0)
+            kept[typeof(StateSpan)] = [.. spans.Select(p => p.Kept)];
+        await db.SaveChangesAsync(ct);
+        return kept;
+    }
+
+    /// <summary>One table of <see cref="PrepareAsync"/>, or of <see cref="MergeAsync"/> once the document is <paramref name="written"/>.</summary>
     /// <returns>The ids of the live row under the key and of the live copy, for each document that has both.</returns>
-    public static async Task<IReadOnlyList<(Guid Kept, Guid Copy)>> StageMergeAsync<T>(
-        NocturneDbContext db, IQueryable<T> table, IReadOnlyCollection<SecondCopy> copies, CancellationToken ct)
+    internal static async Task<IReadOnlyList<(Guid Kept, Guid Copy)>> StageMergeAsync<T>(
+        NocturneDbContext db, IQueryable<T> table, IReadOnlyCollection<SecondCopy> copies, KeptCorrections corrections,
+        bool written, CancellationToken ct)
         where T : class, ILegacyIdentified
     {
         var ids = LegacyIdCase.LookupForms(copies.SelectMany(c => new[] { c.Key, c.CopyId }));
+        if (written)
+            await LockAsync<T>(db, ids, ct);
         var live = (await table.Where(e => e.LegacyId != null && ids.Contains(e.LegacyId)).ToListAsync(ct))
             .ToLookup(e => LegacyIdCase.Stored(e.LegacyId)!, StringComparer.Ordinal);
         var pairs = copies
@@ -80,52 +134,84 @@ internal static class StoredCopies
         if (pairs.Count == 0)
             return [];
 
-        var edits = await PersonEditsOfAsync<T>(db, [.. pairs.SelectMany(p => new[] { p.Kept.Id, p.Copy.Id })], ct);
+        var changes = await PersonChangesAsync<T>(db, [.. pairs.SelectMany(p => new[] { p.Kept.Id, p.Copy.Id })], ct);
         foreach (var (kept, copy) in pairs)
         {
-            var keptEdits = edits.GetValueOrDefault(kept.Id);
-            var copyEdits = edits.GetValueOrDefault(copy.Id);
-            var keptIsLater = keptEdits is not null && (copyEdits is null || keptEdits.LastAt > copyEdits.LastAt);
+            var ofKept = changes.GetValueOrDefault(kept.Id) ?? [];
+            var ofCopy = changes.GetValueOrDefault(copy.Id) ?? [];
+            bool KeptIsLater(IReadOnlyList<string> properties) =>
+                properties.Max(p => LastAt(ofKept, p)) is { } keptAt
+                && (properties.Max(p => LastAt(ofCopy, p)) is not { } copyAt || keptAt > copyAt);
+
             if (kept is IPersonEditedEntity)
             {
-                PersonEdits.Take(kept, copy, keptIsLater);
+                PersonEdits.Take(kept, copy, KeptIsLater);
                 continue;
             }
 
-            if (copyEdits is null)
+            var row = db.Entry(kept);
+            if (!written)
+            {
+                foreach (var name in ofKept.Keys)
+                    corrections.Values.TryAdd((kept.Id, name), row.Property(name).CurrentValue);
                 continue;
+            }
 
-            foreach (var name in copyEdits.Properties.Where(name => !keptIsLater || !keptEdits!.Properties.Contains(name)))
-                db.Entry(kept).Property(name).CurrentValue = db.Entry(copy).Property(name).CurrentValue;
+            foreach (var name in ofKept.Keys.Union(ofCopy.Keys))
+            {
+                if (ofCopy.ContainsKey(name) && !KeptIsLater([name]))
+                    row.Property(name).CurrentValue = db.Entry(copy).Property(name).CurrentValue;
+                else if (corrections.Values.TryGetValue((kept.Id, name), out var corrected))
+                    row.Property(name).CurrentValue = corrected;
+            }
         }
 
         return [.. pairs.Select(p => (p.Kept.Id, p.Copy.Id))];
     }
 
-    /// <summary>What persons changed on one row, and when they last did.</summary>
-    private sealed record PersonChanges(IReadOnlySet<string> Properties, DateTime LastAt);
+    private static DateTime? LastAt(Dictionary<string, DateTime> changes, string property) =>
+        changes.TryGetValue(property, out var at) ? at : null;
+
+    /// <summary>Keeps a person from changing a row between the merge that reads it and the delete that takes it.</summary>
+    private static async Task LockAsync<T>(NocturneDbContext db, string[] legacyIds, CancellationToken ct)
+        where T : class, ILegacyIdentified
+    {
+        if (!db.Database.IsNpgsql())
+            return;
+
+        var entity = db.Model.FindEntityType(typeof(T))!;
+        await db.Database.ExecuteSqlRawAsync(
+            "SELECT 1 FROM " + SqlIdentifier.Require(entity.GetTableName()!, nameof(T)) + " WHERE tenant_id = {0} AND "
+            + SqlIdentifier.Require(entity.FindProperty(nameof(ILegacyIdentified.LegacyId))!.GetColumnName(), nameof(ILegacyIdentified.LegacyId))
+            + " = ANY({1}) AND deleted_at IS NULL ORDER BY id FOR UPDATE",
+            [db.TenantId, legacyIds], ct);
+    }
 
     /// <summary>
-    /// The changes the audit log holds of persons to <paramref name="rows"/>, by row. Only a few tables mark on the row
-    /// what a person changed (<see cref="IPersonEditedEntity"/>), and none says when.
+    /// What persons changed on each of <paramref name="rows"/> by the audit log, and when each property was last. Only a
+    /// few tables mark on the row what a person changed (<see cref="IPersonEditedEntity"/>), and none says when.
     /// </summary>
-    private static async Task<Dictionary<Guid, PersonChanges>> PersonEditsOfAsync<T>(
+    private static async Task<Dictionary<Guid, Dictionary<string, DateTime>>> PersonChangesAsync<T>(
         NocturneDbContext db, Guid[] rows, CancellationToken ct)
+        where T : class =>
+        (await PersonWritesAsync<T>(db, rows, ct))
+            .Where(a => a.ChangesJson is not null)
+            .GroupBy(a => a.EntityId!.Value)
+            .ToDictionary(g => g.Key, g => g
+                .SelectMany(a => PropertiesIn<T>(db, a.ChangesJson!).Select(name => (Name: name, a.CreatedAt)))
+                .GroupBy(c => c.Name, StringComparer.Ordinal)
+                .ToDictionary(c => c.Key, c => c.Max(x => x.CreatedAt), StringComparer.Ordinal));
+
+    /// <summary>The creates and updates of <paramref name="rows"/> the audit log holds of persons.</summary>
+    private static async Task<List<MutationAuditLogEntity>> PersonWritesAsync<T>(NocturneDbContext db, Guid[] rows, CancellationToken ct)
         where T : class
     {
         var type = MutationAuditInterceptor.EntityName(typeof(T));
         var logged = await db.MutationAuditLog.AsNoTracking()
-            .Where(a => a.EntityType == type && a.Action == "update" && a.EntityId != null && rows.Contains(a.EntityId.Value)
-                && a.ActorSubjectId != null && a.ChangesJson != null)
-            .Select(a => new { Id = a.EntityId!.Value, a.CreatedAt, a.ActorSubjectId, a.AuthType, a.ChangesJson })
+            .Where(a => a.EntityType == type && (a.Action == "update" || a.Action == "create")
+                && a.EntityId != null && rows.Contains(a.EntityId.Value) && a.ActorSubjectId != null)
             .ToListAsync(ct);
-        return logged
-            .Where(a => AuditContextExtensions.IsPerson(a.ActorSubjectId, a.AuthType))
-            .Select(a => (a.Id, a.CreatedAt, Names: PropertiesIn<T>(db, a.ChangesJson!)))
-            .Where(a => a.Names.Count > 0)
-            .GroupBy(a => a.Id)
-            .ToDictionary(g => g.Key, g => new PersonChanges(
-                g.SelectMany(a => a.Names).ToHashSet(StringComparer.Ordinal), g.Max(a => a.CreatedAt)));
+        return [.. logged.Where(a => AuditContextExtensions.IsPerson(a.ActorSubjectId, a.AuthType))];
     }
 
     /// <summary>
@@ -157,7 +243,7 @@ internal static class StoredCopies
     /// Hands the foods of the carbs <paramref name="copy"/> to <paramref name="kept"/>. When both have foods, those
     /// written last count, and the others stay with the row that goes.
     /// </summary>
-    public static async Task TakeFoodsAsync(NocturneDbContext db, Guid kept, Guid copy, CancellationToken ct)
+    private static async Task TakeFoodsAsync(NocturneDbContext db, Guid kept, Guid copy, CancellationToken ct)
     {
         var lines = await db.TreatmentFoods.AsNoTracking()
             .Where(line => line.CarbIntakeId == kept || line.CarbIntakeId == copy)
@@ -165,7 +251,7 @@ internal static class StoredCopies
             .ToListAsync(ct);
         Guid[] own = [.. lines.Where(line => line.CarbIntakeId == kept).Select(line => line.Id)];
         var takenAt = lines.Where(line => line.CarbIntakeId == copy).Select(line => (DateTime?)line.SysUpdatedAt).Max();
-        if (takenAt is null || lines.Any(line => line.CarbIntakeId == kept && line.SysUpdatedAt > takenAt))
+        if (lines.Any(line => line.CarbIntakeId == kept && (takenAt is null || line.SysUpdatedAt > takenAt)))
             return;
 
         var matched = await db.ConnectorFoodEntries.Where(entry => entry.MatchedCarbIntakeId == kept).Select(entry => entry.Id).ToListAsync(ct);
@@ -178,8 +264,10 @@ internal static class StoredCopies
                 db.ConnectorFoodEntries.Where(entry => matched.Contains(entry.Id)), copy, ct);
     }
 
-    /// <summary>Hands the site a person placed the copy of each pair at to the row that stays, when that has none.</summary>
-    public static async Task TakeSitesAsync(
+    /// <summary>
+    /// Hands the site of the copy of each pair to the row that stays, when that has none or a person set the copy's later.
+    /// </summary>
+    private static async Task TakeSitesAsync(
         NocturneDbContext db, IReadOnlyCollection<(Guid Kept, Guid Copy)> pairs, CancellationToken ct)
     {
         Guid[] ids = [.. pairs.SelectMany(p => new[] { p.Kept, p.Copy })];
@@ -187,16 +275,40 @@ internal static class StoredCopies
             .Where(p => (p.BolusId != null && ids.Contains(p.BolusId.Value))
                 || (p.DeviceEventId != null && ids.Contains(p.DeviceEventId.Value)))
             .ToListAsync(ct);
+        if (placements.Count == 0)
+            return;
+
+        var setAt = (await PersonWritesAsync<SitePlacementEntity>(db, [.. placements.Select(p => p.Id)], ct))
+            .GroupBy(a => a.EntityId!.Value).ToDictionary(g => g.Key, g => g.Max(a => a.CreatedAt));
         foreach (var (kept, copy) in pairs)
         {
-            if (placements.Exists(p => p.BolusId == kept || p.DeviceEventId == kept)
-                || placements.Find(p => p.BolusId == copy || p.DeviceEventId == copy) is not { } placement)
+            var own = placements.Find(p => p.BolusId == kept || p.DeviceEventId == kept);
+            if (placements.Find(p => p.BolusId == copy || p.DeviceEventId == copy) is not { } taken)
                 continue;
 
-            if (placement.BolusId is not null)
-                placement.BolusId = kept;
-            else
-                placement.DeviceEventId = kept;
+            if (own is null)
+            {
+                if (taken.BolusId is not null)
+                    taken.BolusId = kept;
+                else
+                    taken.DeviceEventId = kept;
+            }
+            else if (setAt.TryGetValue(taken.Id, out var takenAt) && (!setAt.TryGetValue(own.Id, out var ownAt) || takenAt > ownAt))
+            {
+                (own.Timestamp, own.PlacedAtSetByUser) = (taken.Timestamp, taken.PlacedAtSetByUser);
+                (own.RemovedAt, own.RemovedAtSetByUser) = (taken.RemovedAt, taken.RemovedAtSetByUser);
+                (own.BodySite, own.RawBodySite) = (taken.BodySite, taken.RawBodySite);
+                (own.Orientation, own.RawOrientation) = (taken.Orientation, taken.RawOrientation);
+            }
         }
     }
+}
+
+/// <summary>
+/// What a person had changed on the rows under a key before a document stored twice was written onto them, by row and
+/// property (<see cref="StoredCopies.PrepareAsync"/>).
+/// </summary>
+public sealed class KeptCorrections
+{
+    internal Dictionary<(Guid Row, string Property), object?> Values { get; } = [];
 }

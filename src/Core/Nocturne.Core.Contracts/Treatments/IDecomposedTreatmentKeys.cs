@@ -101,13 +101,11 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
     Task<int> GatherCopiesAsync(IReadOnlyCollection<SecondCopy> copies, CancellationToken ct = default);
 
     /// <summary>
-    /// Moves what a person did to the copy of a record onto the row under its key, in each table where both are live:
-    /// the values they corrected, the foods and the site. Where both rows were corrected the later correction counts.
-    /// The copies stay, for the caller to delete.
+    /// Marks the live carbs under each of <paramref name="waiting"/> as <see cref="StoredFingerprint.KeptForSplit"/>,
+    /// whichever source stored them, and takes the mark off those under <paramref name="written"/>.
     /// </summary>
-    /// <returns>The ids of the rows under a key that have a live copy, by model.</returns>
-    Task<IReadOnlyDictionary<Type, IReadOnlyList<Guid>>> MergeCopiesAsync(
-        IReadOnlyCollection<SecondCopy> copies, CancellationToken ct = default);
+    Task MarkCarbsKeptForSplitAsync(
+        IReadOnlyCollection<string> waiting, IReadOnlyCollection<string> written, CancellationToken ct = default);
 
     /// <summary>
     /// The upstream fingerprint of each of <paramref name="source"/>'s rows under
@@ -149,6 +147,12 @@ public readonly record struct StoredFingerprint(string? Fingerprint, Type Model)
     /// The next write from its source stamps the fingerprint again.
     /// </summary>
     public const string KeptForUnread = "kept for an unread dose";
+
+    /// <summary>
+    /// What the carbs of a meal carry in place of a fingerprint when Nightscout split them from its document and the
+    /// document that has them now is not stored yet. The next write of the carbs replaces it.
+    /// </summary>
+    public const string KeptForSplit = "kept for split carbs";
 }
 
 /// <param name="Held">Every id a re-upload would find stored.</param>
