@@ -116,6 +116,17 @@ public class AlertStateWordsTests
             $$$"""{"schema_version":2,"child":{{{Alert("delivered")}}} }""", Not(Alert("firing")), "{}");
 
     [Fact]
+    public void A_new_auto_resolve_on_the_alert_the_rule_waits_for_asks_for_the_delivery_too()
+    {
+        var older = AlertStateWords.OlderBody(AlertConditionType.Composite, Stored.ConditionParams);
+
+        var restored = AlertStateWords.Restore(
+            Stored with { AutoResolveParams = null }, AlertConditionType.Composite, older, Alert("firing"), null);
+
+        ConditionTreeEquality.Same(Alert("delivered"), restored.AutoResolve).Should().BeTrue(restored.AutoResolve);
+    }
+
+    [Fact]
     public void An_edit_that_turns_the_wait_into_an_escalation_asks_for_firing()
     {
         var restored = AlertStateWords.Restore(

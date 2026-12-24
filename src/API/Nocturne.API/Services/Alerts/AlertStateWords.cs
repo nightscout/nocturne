@@ -48,52 +48,79 @@ internal static class AlertStateWords
     /// was read is the stored one. In an edited tree, a leaf that keeps the rule quiet while it is true
     /// (<see cref="AlertStateLeaves"/>) asks for <c>delivered</c> again when the stored tree did so of that alert.
     /// </summary>
+    /// <remarks>
+    /// The auto-resolve tree also counts the alerts the restored body waits on: closing while one of those is only
+    /// <c>firing</c> would close the alert as it opens.
+    /// </remarks>
     public static (string Body, string? AutoResolve, string? ClientConfiguration) Restore(
-        AlertRuleSnapshot stored, AlertConditionType type, string body, string? autoResolve, string? clientConfiguration) =>
-        (
-            stored.ConditionType == type && ConditionTreeEquality.Same(OlderBody(type, stored.ConditionParams), body)
-                ? stored.ConditionParams
-                : PutBack(
-                    stored.ConditionParams, tree => AlertStateLeaves.WaitedOn(AlertConditionTypeNames.ToWireString(stored.ConditionType), tree),
-                    body, tree => AlertStateLeaves.WaitedOn(AlertConditionTypeNames.ToWireString(type), tree))!,
-            RestoreNodes(stored.AutoResolveParams, autoResolve, AlertStateLeaves.ClosedBy),
-            RestoreNodes(stored.ClientConfiguration, clientConfiguration, SnoozeLeaves)
-        );
+        AlertRuleSnapshot stored, AlertConditionType type, string body, string? autoResolve, string? clientConfiguration)
+    {
+        IEnumerable<JsonObject> WaitedOn(AlertConditionType kind, JsonNode? tree) =>
+            AlertStateLeaves.WaitedOn(AlertConditionTypeNames.ToWireString(kind), tree);
 
-    private static string? RestoreNodes(string? stored, string? sent, Func<JsonNode?, IEnumerable<JsonObject>> leaves) =>
-        ConditionTreeEquality.Same(OlderNodes(stored), sent) ? stored : PutBack(stored, leaves, sent, leaves);
+        var restored = stored.ConditionType == type
+                       && ConditionTreeEquality.Same(OlderBody(type, stored.ConditionParams), body)
+            ? stored.ConditionParams
+            : PutBack(
+                body, tree => WaitedOn(type, tree),
+                DeliveredAlerts(stored.ConditionParams, tree => WaitedOn(stored.ConditionType, tree)))!;
+        return (
+            restored,
+            RestoreNodes(
+                stored.AutoResolveParams, autoResolve, AlertStateLeaves.ClosedBy,
+                DeliveredAlerts(restored, tree => WaitedOn(type, tree))),
+            RestoreNodes(stored.ClientConfiguration, clientConfiguration, SnoozeLeaves, []));
+    }
+
+    private static string? RestoreNodes(
+        string? stored, string? sent, Func<JsonNode?, IEnumerable<JsonObject>> leaves, HashSet<string?> alsoDelivered) =>
+        ConditionTreeEquality.Same(OlderNodes(stored), sent)
+            ? stored
+            : PutBack(sent, leaves, [.. DeliveredAlerts(stored, leaves), .. alsoDelivered]);
 
     private static IEnumerable<JsonObject> SnoozeLeaves(JsonNode? configuration) =>
         configuration is JsonObject root && root["snooze"] is JsonObject snooze && snooze["conditions"] is JsonArray conditions
             ? conditions.SelectMany(AlertStateLeaves.ClosedBy)
             : [];
 
-    private static string? PutBack(
-        string? stored, Func<JsonNode?, IEnumerable<JsonObject>> storedLeaves,
-        string? sent, Func<JsonNode?, IEnumerable<JsonObject>> sentLeaves)
+    private static HashSet<string?> DeliveredAlerts(string? json, Func<JsonNode?, IEnumerable<JsonObject>> leaves)
     {
-        if (stored?.Contains(Delivered, StringComparison.Ordinal) != true || sent is null)
+        if (json?.Contains(Delivered, StringComparison.Ordinal) != true)
+            return [];
+        try
+        {
+            return [.. leaves(JsonNode.Parse(json))
+                .Where(p => AlertStateLeaves.StateOf(p) == Delivered)
+                .Select(AlertStateLeaves.AlertOf)];
+        }
+        catch (Exception ex) when (Unreadable(ex))
+        {
+            return [];
+        }
+    }
+
+    private static string? PutBack(string? sent, Func<JsonNode?, IEnumerable<JsonObject>> leavesOf, HashSet<string?> alerts)
+    {
+        if (sent is null || alerts.Count == 0)
             return sent;
         try
         {
-            var alerts = storedLeaves(JsonNode.Parse(stored))
-                .Where(p => AlertStateLeaves.StateOf(p) == Delivered)
-                .Select(AlertStateLeaves.AlertOf)
-                .ToHashSet();
             var tree = JsonNode.Parse(sent);
-            var leaves = sentLeaves(tree)
+            var leaves = leavesOf(tree)
                 .Where(p => AlertStateLeaves.StateOf(p) == Firing && alerts.Contains(AlertStateLeaves.AlertOf(p)))
                 .ToList();
             foreach (var leaf in leaves)
                 leaf["state"] = Delivered;
             return leaves.Count == 0 ? sent : tree!.ToJsonString();
         }
-        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        catch (Exception ex) when (Unreadable(ex))
         {
-            // Not JSON, or a name given twice in one object, which the node model refuses when it is read.
             return sent;
         }
     }
+
+    /// <summary>Not JSON, or a name given twice in one object, which the node model refuses when it is read.</summary>
+    private static bool Unreadable(Exception ex) => ex is JsonException or ArgumentException;
 
     private static string Older(string json, Func<JsonNode?, bool> rewrite)
     {
@@ -104,7 +131,7 @@ internal static class AlertStateWords
             var root = JsonNode.Parse(json);
             return rewrite(root) ? root!.ToJsonString() : json;
         }
-        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        catch (Exception ex) when (Unreadable(ex))
         {
             return json;
         }

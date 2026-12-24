@@ -132,12 +132,28 @@ public class NotificationV2ServiceTests
             Clear = clear,
         });
 
-    private Task AckAsync(int level, string group = "default") =>
-        new NotificationV1Service(
+    /// <summary>An ack whose all-clear takes a while to go out.</summary>
+    private Task AckAsync(int level, string group = "default")
+    {
+        var broadcast = new Mock<ISignalRBroadcastService>();
+        broadcast
+            .Setup(b => b.BroadcastClearAlarmAsync(It.IsAny<NotificationBase>(), It.IsAny<AlarmClearReach>()))
+            .Returns(Task.CompletedTask)
+            .Callback(() => _time.Advance(_clearTakes));
+        return new NotificationV1Service(
                 Mock.Of<ILogger<NotificationV1Service>>(), Mock.Of<Nocturne.Core.Contracts.Identity.IAuthorizationService>(),
-                Mock.Of<ISignalRBroadcastService>(), SettableTenantAccessor.Resolved(Tenant), _snoozes,
+                broadcast.Object, SettableTenantAccessor.Resolved(Tenant), _snoozes,
                 new LegacyNotificationStore(_time), _time)
-            .AckNotificationAsync(new NotificationAckRequest { Level = level, Group = group, Time = 30 * 60 * 1000 });
+            .AckNotificationAsync(new NotificationAckRequest
+            {
+                Level = level,
+                Group = group,
+                Time = 30 * 60 * 1000,
+                Clear = AlarmClearReach.Every,
+            });
+    }
+
+    private TimeSpan _clearTakes = TimeSpan.Zero;
 
     private int Alarms() => _mockSignalRBroadcastService.Invocations.Count(i =>
         i.Method.Name is nameof(ISignalRBroadcastService.BroadcastAlarmAsync) or nameof(ISignalRBroadcastService.BroadcastUrgentAlarmAsync));
@@ -198,12 +214,14 @@ public class NotificationV2ServiceTests
     [Fact]
     public async Task Only_the_urgent_one_of_a_group_is_sent_when_both_levels_are_due()
     {
+        _clearTakes = TimeSpan.FromSeconds(2);
         await AckAsync(2);
         await RaiseAsync(1, title: "warning");
         await RaiseAsync(2, title: "urgent");
-        _time.Advance(TimeSpan.FromMinutes(30));
+        _time.Advance(TimeSpan.FromMinutes(30) - _clearTakes);
 
         await SentWithinAsync(1);
+        _time.Advance(_clearTakes);
         await Task.Delay(50);
 
         (await SentWithinAsync(1)).Select(n => n.Title).Should().Equal("urgent");

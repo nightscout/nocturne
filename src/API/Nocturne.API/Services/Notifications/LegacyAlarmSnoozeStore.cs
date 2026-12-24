@@ -23,9 +23,17 @@ public sealed class LegacyAlarmSnoozeStore(TimeProvider timeProvider)
     /// ended. Returns false in that case, and the earlier snooze stands. A tenant at its cap gives up
     /// the snooze that ends first.
     /// </summary>
-    public bool TrySnooze(Guid tenantId, int level, string group, int silenceTimeMs)
+    /// <param name="tenantId">The tenant of the alarm.</param>
+    /// <param name="level">The level of the alarm.</param>
+    /// <param name="group">The group of the alarm.</param>
+    /// <param name="silenceTimeMs">How long, in milliseconds.</param>
+    /// <param name="from">
+    /// The start, now when null. An ack that silences two levels gives both the same one, so that they end together
+    /// (<see cref="HeldAlarms"/>).
+    /// </param>
+    public bool TrySnooze(Guid tenantId, int level, string group, int silenceTimeMs, DateTimeOffset? from = null)
     {
-        var now = timeProvider.GetUtcNow();
+        var now = from ?? timeProvider.GetUtcNow();
         var key = Key(tenantId, level, group);
         var silence = TimeSpan.FromMilliseconds(Math.Clamp(silenceTimeMs, 0, AlarmAckHandler.MaxSilence.TotalMilliseconds));
 
