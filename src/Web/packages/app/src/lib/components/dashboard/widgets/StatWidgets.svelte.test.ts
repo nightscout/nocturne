@@ -229,6 +229,25 @@ describe("stat widgets", () => {
     }
   });
 
+  it.each([
+    ["very high", { veryHigh: 100 }, "Above 100%"],
+    ["very low", { veryLow: 100 }, "Below 100%"],
+  ])("Time in range shows its figures when every reading was %s", async (_name, part, shown) => {
+    await page.viewport(1440, 900);
+    const out = structuredClone(stats);
+    const percentages = { veryLow: 0, low: 0, target: 0, high: 0, veryHigh: 0, ...part };
+    out.lastDay.analytics.timeInRange.percentages = percentages;
+    out.last90Days.analytics.timeInRange.percentages = percentages;
+    await render(TirChartWidget);
+    statistics.resolve(out);
+
+    await expect.element(page.getByText("0%", { exact: true }).last()).toBeVisible();
+    await expect.element(page.getByText(shown, { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Last 24h" }).click();
+    await expect.element(page.getByText(shown, { exact: true })).toBeVisible();
+    expect(page.getByText(/No (90-day )?data available/).elements()).toHaveLength(0);
+  });
+
   it("Total Daily Dose shows an Auto row only for accounts with automatic boluses", async () => {
     await page.viewport(1440, 900);
     const { unmount } = await render(TddWidget);
