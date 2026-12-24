@@ -461,9 +461,9 @@ describe("stat widgets", () => {
     );
   });
 
-  it("Total daily dose does not say there is no data when insulin was given with few readings", async () => {
+  it("Total daily dose does not say there is no data when there are too few readings to calculate it", async () => {
     await render(TddWidget);
-    statistics.resolve({ lastDay: { hasSufficientData: false, treatmentCount: 4 } });
+    statistics.resolve({ lastDay: { hasSufficientData: false, treatmentCount: 0 } });
 
     await expect.element(page.getByText(/too few glucose readings/)).toBeVisible();
     expect(page.getByText(/No data/).elements()).toHaveLength(0);

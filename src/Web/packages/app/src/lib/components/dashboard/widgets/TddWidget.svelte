@@ -102,7 +102,7 @@
       {:else}
         <div class="flex flex-col items-center justify-center text-muted-foreground py-4">
           <p class="text-center text-xs">
-            {#if !view?.hasSufficientData && (view?.treatmentCount ?? 0) > 0}
+            {#if view?.hasSufficientData === false}
               There are too few glucose readings to calculate the total daily dose
             {:else if showAverage}
               No data for 90-day average
