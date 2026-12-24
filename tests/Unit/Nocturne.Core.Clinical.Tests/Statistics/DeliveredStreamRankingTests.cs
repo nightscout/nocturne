@@ -150,19 +150,61 @@ public class DeliveredStreamRankingTests
     }
 
     [Fact]
-    public void AnEndedTempOfNoKnownRate_KeepsItsPartOfASuspension()
+    public void AnEndedTempOfNoKnownRate_ThatBeganBeforeASuspension_IsZeroDuringIt()
     {
-        var suspension = new StateSpan
-        {
-            Id = Guid.NewGuid().ToString(),
-            Category = StateSpanCategory.PumpMode,
-            State = nameof(PumpModeState.Suspended),
-            StartTimestamp = At(10),
-            EndTimestamp = At(20),
-        };
+        Rates([Unknown("pump-a", 0, 30)], Suspended(10, 20))
+            .Should().Equal(("pump-a", 0, 10, null), (null, 10, 20, 0.0), ("pump-a", 20, 30, null));
+    }
 
-        Rates([Unknown("pump-a", 0, 15)], suspension)
-            .Should().Equal(("pump-a", 0, 15, null), (null, 15, 20, 0.0));
+    [Theory]
+    [InlineData(10)]
+    [InlineData(12)]
+    public void AnEndedTempOfNoKnownRate_ThatBeginsInASuspension_StaysUnknown(int from)
+    {
+        Rates([Unknown("pump-a", from, 25)], Suspended(10, 20))
+            .Where(p => p.Rate is null).Should().Equal(("pump-a", from, 25, null));
+    }
+
+    [Theory]
+    [InlineData(15)]
+    [InlineData(18)]
+    public void AnEndedTempOfNoKnownRate_ThatBeginsInASuspension_StaysUnknownWhereASecondRecordCarriesItOn(int secondFrom)
+    {
+        Rates([Unknown("pump-a", 12, 25)], Suspended(10, 18), Suspended(secondFrom, 30))
+            .Should().Equal((null, 10, 12, 0.0), ("pump-a", 12, 25, null), (null, 25, 30, 0.0));
+    }
+
+    [Fact]
+    public void AnEndedTempOfNoKnownRate_ThatBeginsInASuspension_IsZeroInTheNextOne()
+    {
+        Rates([Unknown("pump-a", 12, 40)], Suspended(10, 20), Suspended(30, 35)).Should().Equal(
+            (null, 10, 12, 0.0), ("pump-a", 12, 30, null), (null, 30, 35, 0.0), ("pump-a", 35, 40, null));
+    }
+
+    [Fact]
+    public void WhereTheResumeWasLost_TheNextTempOfNoKnownRateIsUnknownAgain()
+    {
+        var suspended = Suspended(10, 0);
+        suspended.EndTimestamp = null;
+
+        Rates([Unknown("pump-a", 0, 30), Unknown("pump-a", 30, 50)], suspended).Should().Equal(
+            ("pump-a", 0, 10, null), (null, 10, 30, 0.0), ("pump-a", 30, 50, null), (null, 50, 60, 0.0));
+    }
+
+    [Theory]
+    [InlineData("pump-b")]
+    [InlineData("pump-0")]
+    public void ATempOfNoKnownRateFromBeforeASuspension_DoesNotHideOneThatBeginsInIt(string other)
+    {
+        Rates([Unknown("pump-a", 0, 30), Unknown(other, 15, 25)], Suspended(10, 40)).Should().Equal(
+            ("pump-a", 0, 10, null), (null, 10, 15, 0.0), (other, 15, 25, null), (null, 25, 40, 0.0));
+    }
+
+    [Fact]
+    public void ATempOfAKnownRate_KeepsItsPartOfASuspensionThatOneOfNoKnownRateRunsInto()
+    {
+        Rates([Unknown("pump-a", 0, 30), Temp("pump-b", 5, 10, 1)], Suspended(10, 40)).Should().Equal(
+            ("pump-a", 0, 5, null), ("pump-b", 5, 15, 1.0), (null, 15, 40, 0.0));
     }
 
     [Fact]
@@ -181,6 +223,88 @@ public class DeliveredStreamRankingTests
         open.EndTimestamp = null;
 
         Rates([open, unknown]).Should().Equal(("pump-a", 0, 20, 1.0), ("loop", 20, 60, null));
+    }
+
+    /// <summary>A copy with an end and no rate, within ten minutes, says how long the open temp ran.</summary>
+    [Theory]
+    [InlineData(2)]
+    [InlineData(10)]
+    public void AnOpenTemp_RunsToTheEndOfACopyOfNoKnownRate(int copiedAt)
+    {
+        Rates([Open("pump-a", 0), Copy(copiedAt, 20)]).Should().Equal(("pump-a", 0, 20, 1.0));
+    }
+
+    [Fact]
+    public void AnOpenTemp_EndsAtTheStartOfARecordOfNoKnownRateMoreThanTenMinutesLater()
+    {
+        Rates([Open("pump-a", 0), Copy(11, 20)]).Should().Equal(("pump-a", 0, 11, 1.0), ("loop", 11, 20, null));
+    }
+
+    [Fact]
+    public void AnOpenTemp_EndsAtTheStartOfARecordOfAKnownRateWithinTenMinutes()
+    {
+        var known = Copy(2, 20);
+        known.Rate = 0.5;
+
+        Rates([Open("pump-a", 0), known]).Should().Equal(("pump-a", 0, 2, 1.0), ("loop", 2, 20, 0.5));
+    }
+
+    [Fact]
+    public void AnOpenTemp_RunsOnPastAnOpenCopyOfNoKnownRate_For24HoursAtMost()
+    {
+        var copy = Copy(2, 0);
+        copy.EndTimestamp = null;
+
+        Rates([Open("pump-a", 0), copy]).Should().Equal(("pump-a", 0, 60, 1.0));
+        Clip([Open("pump-a", 0), copy], until: 48 * 60)[0].EndTimestamp.Should().Be(At(24 * 60));
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(null, true)]
+    [InlineData(0.5, false)]
+    public void AnOpenTemp_EndsWhereTheNextRecordOfTheOtherSourceReplacesTheCopy(double? rate, bool openCopy)
+    {
+        var copy = Copy(2, 30);
+        if (openCopy)
+            copy.EndTimestamp = null;
+        var next = Copy(7, 20);
+        next.Rate = rate;
+
+        Rates([Open("pump-a", 0), copy, next]).Should().Equal(("pump-a", 0, 7, 1.0), ("loop", 7, 20, rate));
+    }
+
+    [Fact]
+    public void AnOpenTemp_RunsToTheEndOfACopyWhoseSourceCancelsItsOwnLastTempThen()
+    {
+        var cancel = Copy(2, 2);
+
+        Rates([Open("pump-a", 0), Copy(2, 20), cancel]).Should().Equal(("pump-a", 0, 20, 1.0));
+        Rates([Open("pump-a", 0), cancel]).Should().Equal(("pump-a", 0, 2, 1.0));
+    }
+
+    [Fact]
+    public void AnOpenTemp_RunsToTheEndOfTheFirstRecordOfALowerSource_WhenItHasNoKnownRate()
+    {
+        var open = Open("loop", 0);
+        open.App = "AAPS";
+
+        Rates([open, Unknown("pump-a", 5, 20)]).Should().Equal(("loop", 0, 20, 1.0));
+    }
+
+    private static TempBasal Open(string device, int from)
+    {
+        var temp = Temp(device, from, 0, 1);
+        temp.EndTimestamp = null;
+        return temp;
+    }
+
+    /// <summary>A record of no known rate from a source that outranks every other here.</summary>
+    private static TempBasal Copy(int from, int to)
+    {
+        var temp = Unknown("loop", from, to);
+        temp.App = "AAPS";
+        return temp;
     }
 
     private static StateSpan Suspended(int from, int to) => new()

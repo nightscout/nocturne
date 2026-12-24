@@ -2579,10 +2579,17 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// as a successor, so a reader fetches with lookback before the window.
     /// </para>
     /// <para>
+    /// A record of no known rate that would end it by its start, and starts within the tolerance, is read as a copy of
+    /// the same temp instead: it does not say that the rate changed, but its end, or the next record of its stream,
+    /// says when the temp stopped.
+    /// </para>
+    /// <para>
     /// A record with no known rate (<see cref="TempBasalOriginExtensions.DeliveredRate"/>) does not say how much was
     /// delivered, so it keeps only the time that no record of a known rate covers, whatever their ranks. It still ends
     /// the record before it in its stream, and a record with no end as any other start does. One with no end does not
     /// say how long either, so it also ends where the pump next suspends or resumes, and leaves a suspension its time.
+    /// One with an end leaves its time to a suspension that starts after it. One that starts during a suspension stays
+    /// unknown there, since the pump may have resumed, also where another suspension record carries that one on.
     /// </para>
     /// <para>
     /// A patient wears one pump, so where streams overlap only one of them describes its delivery.
@@ -2603,9 +2610,9 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// are missing.
     /// </para>
     /// <para>
-    /// A suspended pump delivers nothing, so the time of <paramref name="suspensions"/> that no piece
+    /// A suspended pump delivers nothing, so the time of <paramref name="suspensions"/> that no such piece
     /// covers is a zero-rate <see cref="TempBasalOrigin.Suspended"/> piece of the suspension's own.
-    /// A temp basal recorded over part of a suspension keeps that part, and a source that writes a
+    /// A temp basal of a known rate recorded over part of a suspension keeps that part, and a source that writes a
     /// suspended temp as well as the suspension counts it once.
     /// </para>
     /// <para>
@@ -2613,7 +2620,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     /// </para>
     /// </remarks>
     /// <param name="tempBasals">The temp basal records, in any order.</param>
-    /// <param name="suspensions">Read as no delivery wherever no temp basal covers them.</param>
+    /// <param name="suspensions">Read as no delivery wherever no temp basal of a known rate covers them, except as the remarks say.</param>
     /// <param name="untilMills">
     /// Where a record with no end stops: now, or the end of the window read when that ends first. A
     /// suspension with no end stops as <see cref="PumpSuspensions.Until"/> says.
@@ -2665,14 +2672,26 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             endedUnknown.Add(ownUnknown);
         }
 
+        var stops = suspensions.Until(untilMills).ToList();
+        var suspended = IntervalSet.Of(stops.Select(s => new MillsInterval(s.StartMills, s.EndMills!.Value)));
         foreach (var stream in endedUnknown.Where(s => s.Count > 0))
         {
+            var own = new List<MillsInterval>(stream.Count);
             foreach (var (temp, end) in stream)
-                covered.ForEachGap(temp.StartMills, end, (from, to) => result.Add(temp.WithSpan(from, to)));
-            covered = covered.Union(IntervalSet.Of(stream.Select(u => new MillsInterval(u.Temp.StartMills, u.End))));
+            {
+                var taken = suspended.StartsWithin(temp.StartMills, end)
+                    ? covered.Union(IntervalSet.Of(suspended.Intervals.Where(s => s.Start > temp.StartMills)))
+                    : covered;
+                taken.ForEachGap(temp.StartMills, end, (from, to) =>
+                {
+                    result.Add(temp.WithSpan(from, to));
+                    own.Add(new MillsInterval(from, to));
+                });
+            }
+            covered = covered.Union(IntervalSet.Of(own));
         }
 
-        foreach (var suspension in suspensions.Until(untilMills))
+        foreach (var suspension in stops)
         {
             var (start, end) = (suspension.StartMills, suspension.EndMills!.Value);
             covered.ForEachGap(start, end, (from, to) => result.Add(suspension.WithSpan(from, to)));
@@ -2732,9 +2751,27 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             var after = endsAtNextStart ? startMills : startMills + (long)MirrorSkewTolerance.TotalMilliseconds;
             var next = SortedSearch.FirstEndingAfter(temps, after, static tb => tb.StartMills);
             if (next < temps.Count)
-                bound = Math.Min(bound, temps[next].StartMills);
+                bound = Math.Min(bound, endsAtNextStart ? EndGivenBy(temps, next, startMills) : temps[next].StartMills);
         }
         return bound;
+    }
+
+    /// <summary>
+    /// Where the record at <paramref name="next"/> of another stream ends an open temp that started at
+    /// <paramref name="openStartMills"/>: its start, or its end when it is a copy of that temp with no known rate.
+    /// </summary>
+    private static long EndGivenBy(List<TempBasal> temps, int next, long openStartMills)
+    {
+        var start = temps[next].StartMills;
+        // The last record at one start is the one that runs from it.
+        while (next + 1 < temps.Count && temps[next + 1].StartMills == start)
+            next++;
+        if (temps[next].DeliveredRate() is not null
+            || start - openStartMills > (long)MirrorSkewTolerance.TotalMilliseconds)
+            return start;
+        return Math.Min(
+            temps[next].EndMills ?? long.MaxValue,
+            next + 1 < temps.Count ? temps[next + 1].StartMills : long.MaxValue);
     }
 
     private static bool IsLoopTemp(TempBasal tb) =>

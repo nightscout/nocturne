@@ -29,7 +29,8 @@ public readonly record struct RunningTempBasal(TempBasal? Piece, bool IsUnknown)
 /// <remarks>
 /// A share is served the piece of a temp basal record or nothing. The database hides the suspensions and the
 /// schedule from it, so an enacted temp could be one the pump did not run, and a time no record covers is unknown.
-/// A suspension fills only the time no record covers, so the piece of a record is the one its owner is served.
+/// A suspension fills only the time no record of a known rate covers, so the rate of a record is the one its owner is
+/// served, and where the owner is served a suspension over a record of no known rate, the share gets nothing.
 /// A share limited to the last 24 hours does not see a record that began before them. Where two sources overlap,
 /// that can change which one <see cref="StatisticsService.ClipOverlappingTempBasals"/> ranks first, so its rate
 /// can be the other source's, as for a history-clamped member.
@@ -95,8 +96,8 @@ public sealed class CurrentBasalReader(
 
     /// <summary>
     /// The stored temp basal records to end at <paramref name="at"/> so that none delivers then: the one that delivers,
-    /// then the one of another source that would take over from it, and so on. Empty when none delivers, as while only a
-    /// suspension covers it.
+    /// then the one of another source that would take over from it, and so on. While a suspension stands over them, the
+    /// ones that have an end and no known rate count too, because they run on after the resume. Empty when there is none.
     /// </summary>
     public async Task<IReadOnlyList<TempBasal>> ReadRunningRecordsAsync(DateTime at, CancellationToken cancellationToken)
     {
@@ -104,8 +105,7 @@ public sealed class CurrentBasalReader(
         var (tempBasals, suspensions) = await ReadRecordsAsync(ActingWindowStart(now), now, cancellationToken);
         var running = new List<TempBasal>();
         while (running.Count < tempBasals.Count
-            && PieceAt(tempBasals, suspensions, now) is { } piece
-            && RecordOf(piece, tempBasals) is { } record)
+            && (RecordAt(tempBasals, suspensions, now) ?? EndedRecordUnderSuspensionAt(tempBasals, now)) is { } record)
         {
             running.Add(record);
             tempBasals[tempBasals.IndexOf(record)] = record.WithSpan(record.StartMills, now);
@@ -176,6 +176,13 @@ public sealed class CurrentBasalReader(
         StatisticsService
             .ClipOverlappingTempBasals(tempBasals, suspensions, now + 1)
             .FirstOrDefault(p => p.StartMills <= now && p.EndMills > now);
+
+    private static TempBasal? RecordAt(List<TempBasal> tempBasals, PumpSuspensions suspensions, long now) =>
+        PieceAt(tempBasals, suspensions, now) is { } piece ? RecordOf(piece, tempBasals) : null;
+
+    /// <summary>One with no end does not run on after the suspension, so it is none.</summary>
+    private static TempBasal? EndedRecordUnderSuspensionAt(List<TempBasal> tempBasals, long now) =>
+        RecordAt(tempBasals, PumpSuspensions.None, now) is { EndMills: not null } record ? record : null;
 
     private static TempBasal? RecordOf(TempBasal piece, List<TempBasal> records) =>
         records.Find(t => t.Id == piece.Id && t.StartMills == piece.RecordStartMills);
@@ -295,8 +302,20 @@ public sealed class CurrentBasalReader(
                 ? BasalDeliveryOrigin.Manual
                 : piece.Origin.ToDeliveryOrigin(),
             StartMills = piece.RecordStartMills,
-            EndMills = RecordOf(piece, records)?.EndMills,
+            EndMills = RecordOf(piece, records) is { } record ? record.EndMills ?? EndFromACopy(record, records) : null,
         };
+
+    /// <summary>
+    /// The end that another source's copy gives <paramref name="open"/>, a record with no end that runs now; null when
+    /// none does. See <see cref="StatisticsService.ClipOverlappingTempBasals"/>.
+    /// </summary>
+    private static long? EndFromACopy(TempBasal open, List<TempBasal> records)
+    {
+        var longest = open.StartMills + CapMills;
+        var end = StatisticsService.ClipOverlappingTempBasals(records, PumpSuspensions.None, longest)
+            .Last(p => p.Id == open.Id && p.RecordStartMills == open.StartMills).EndMills;
+        return end < longest ? end : null;
+    }
 
     private static string? ProfileAt(ProfileBasalSchedule schedule, long mills) =>
         schedule.Segments.FirstOrDefault(s => s.StartMills <= mills && s.EndMills > mills).ProfileName;

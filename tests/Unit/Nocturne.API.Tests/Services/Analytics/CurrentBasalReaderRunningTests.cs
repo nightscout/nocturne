@@ -157,6 +157,32 @@ public class CurrentBasalReaderRunningTests
         stored.EndTimestamp.Should().BeNull();
     }
 
+    [Fact]
+    public async Task A_temp_basal_with_no_rate_that_a_suspension_stands_over_is_at_0_and_is_still_there_to_end()
+    {
+        var stored = Temp(1, -1, rate: null);
+        PumpDeliveryStores.HoldTempBasals(_temps, stored);
+        SuspendedFrom(0.5);
+
+        var running = await Reader().ReadRunningAsync(Now, CancellationToken.None);
+
+        running.IsUnknown.Should().BeFalse();
+        running.Piece!.DeliveredRate().Should().Be(0);
+        (await Reader().ReadRunningRecordsAsync(Now, CancellationToken.None))
+            .Should().ContainSingle().Which.Should().BeSameAs(stored);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(0.25)]
+    public async Task An_open_temp_basal_with_no_rate_that_a_suspension_stands_over_is_not_there_to_end(double hoursAgo)
+    {
+        PumpDeliveryStores.HoldTempBasals(_temps, Temp(hoursAgo, rate: null));
+        SuspendedFrom(0.5);
+
+        (await Reader().ReadRunningRecordsAsync(Now, CancellationToken.None)).Should().BeEmpty();
+    }
+
     /// <summary>The suspension leaves the records read at an instant between the two.</summary>
     [Theory]
     [InlineData(60, 35, 34, false)]
