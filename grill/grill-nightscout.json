@@ -1,0 +1,318 @@
+{
+  "area": "Nightscout compatibility: v1, v2, v3, the sockets, write-back, uploaders and apps, and the move from Nightscout",
+  "issues": [
+    {
+      "n": 6911,
+      "title": "v3 writes: requests that Nightscout stores or refuses are answered differently",
+      "why_first": "A dose, reading or pump status sent with no time is stored as if it happened now, so an old dose can count as fresh insulin. This choice is all that keeps the issue open.",
+      "today": "A v3 create of a reading, treatment, device status or profile with no time Nocturne can read is stored at the moment it arrives (SetToNow in DocumentProcessingService.cs; device status and profile do the same in their own controllers). Example: a 3 U dose given at 08:00 and sent at 11:00 without a time is stored at 11:00. If the app gets no answer and sends it again without an id, a second 3 U dose is stored. Nightscout 15.0.9 refuses a create when neither date nor created_at gives a time (400). Nocturne also reads other fields, such as eventTime on a treatment, dateString on a reading and startDate on a profile, so a record with only one of those gets its right time today. Nocturne already refuses a create of food or settings without a date, and a PUT of a reading or treatment without date and created_at.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6911, uploads through v3 with no time: a 3 U dose from 08:00, sent at 11:00 without a time, is stored at 11:00 and counts as fresh insulin on board. Nightscout refuses a record when its fields date and created_at give no time (400, \"Bad or missing date field\"). Nocturne also reads the time from other fields, such as eventTime on a treatment, dateString on a reading and startDate on a profile. What should Nocturne do with a new reading, treatment, device status or profile whose date and created_at give no time?",
+          "header": "No time",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Refuse it (Recommended)",
+              "description": "As in Nightscout: answer 400, store nothing. No dose gets an invented time. Cost: a record timed only by eventTime, dateString or startDate, stored at its right time today, is refused too. No app is known to send that to v3."
+            },
+            {
+              "label": "Refuse if no field helps",
+              "description": "Refused only when no other field gives a time either. A dose with only eventTime, or a profile with only startDate, is kept at that time. Cost: differs from Nightscout, and from what a PUT to Nocturne does now."
+            },
+            {
+              "label": "Store at arrival time",
+              "description": "As now. Nothing is lost, but an old dose looks new and raises insulin on board, and a repeat without an id is stored twice."
+            }
+          ]
+        },
+        {
+          "question": "#6911, a refused v3 upload with no time: a 400 goes only to the app, and many apps do not show it. Treatments that Nocturne cannot store are already listed under Reports, Data quality, Rejected uploads, and the owner gets a notice. If you choose to refuse uploads with no time, should the owner see them there too?",
+          "header": "Show owner",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "List and notify (Recommended)",
+              "description": "The owner gets the usual notice and sees the cause. A refused dose is listed with its content, a reading or status only as a cause with a count. Cost: a broken app can add many rows, one per different dose."
+            },
+            {
+              "label": "Answer the app only",
+              "description": "As a PUT with no time is handled now. Less to build and no extra notices, but the owner may never learn that doses or readings are missing."
+            }
+          ]
+        },
+        {
+          "question": "#6911, other checks on a v3 create: Nightscout also refuses a record with no app name, or with an impossible utcOffset (time zone offset in minutes, at most 1440 either way). Nocturne refuses a device status with no app, but stores a reading, treatment or profile without one. It checks no offset: a reading with utcOffset 2000 is kept at its right time and served back with 2000. Should Nocturne refuse more of these records?",
+          "header": "Other checks",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Keep as now (Recommended)",
+              "description": "Recorded as a chosen difference. A dose or reading with a good time is never lost over a side field. Cost: a wrong offset is served back, and can put a record on the wrong day in the sensor report or under the wrong pump or sensor."
+            },
+            {
+              "label": "Refuse bad offset only",
+              "description": "A utcOffset that is out of range, null or text gets 400. A missing one is still filled in, and the app name stays optional where it is now. Cost: a dose or reading with a good time is lost if its offset is wrong."
+            },
+            {
+              "label": "Refuse both",
+              "description": "The same checks as Nightscout. Scripts that send no app name to Nocturne today stop working until they add one."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6899,
+      "title": "v2 authorization: LoopFollow cannot create its read-only token, and subjects and roles differ from Nightscout",
+      "why_first": "LoopFollow setup with the API secret ends without an error but with a token that does not work. The answer also decides whether #7209 is possible.",
+      "today": "With the API secret, LoopFollow asks the server to make a read-only entry and works out the token itself from the secret and the entry's id, as Nightscout does, for example loopfollow-1a2b3c4d5e6f7a8b. Nocturne (DirectGrantService.cs) makes a random token that starts with noc_, stores only a fingerprint of it, and shows it once, on purpose, in the answer to that request. So the token that LoopFollow worked out is refused with 401. On a second try LoopFollow reads the list of entries, where the token is an empty text. Nocturne already accepts tokens of the Nightscout form for entries imported from Nightscout. The rest of the issue (role names, notes, status codes) follows Nightscout and needs no answer.",
+      "blocks": [
+        7209
+      ],
+      "questions": [
+        {
+          "question": "#6899, the read-only token LoopFollow makes for itself: it works the token out from the API secret and the new entry's id, for example loopfollow-1a2b3c4d5e6f7a8b. Nocturne made a different, random token, so LoopFollow gets 401. Nightscout accepts the worked-out token and also shows it in its list of entries. Nocturne accepts such tokens only for entries imported from Nightscout, and on purpose shows every token only once. What should Nocturne do?",
+          "header": "LoopFollow",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Accept it and list it (Recommended)",
+              "description": "LoopFollow works as it is, also on a second try, and AAPS's own QR pairing (#7209) becomes possible. Cost: anybody with full access can read these tokens again later. An entry LoopFollow made before must be deleted first."
+            },
+            {
+              "label": "Accept it, never list it",
+              "description": "LoopFollow works on a first setup. A second try finds the entry without a token, so the old entry may have to be deleted first. AAPS's own QR pairing (#7209) stays impossible."
+            },
+            {
+              "label": "Ask LoopFollow to change",
+              "description": "Nocturne keeps only random tokens that are shown once. LoopFollow stays broken until its makers use the token from our answer and people update the app."
+            },
+            {
+              "label": "People paste a token",
+              "description": "No change in either app. A person makes a token in Nocturne and pastes it into LoopFollow. LoopFollow's own setup with the secret still ends with a token that fails. We record it as an accepted difference."
+            }
+          ]
+        },
+        {
+          "question": "#6899, when an API secret is revoked: if you choose to accept the token LoopFollow works out from the API secret, somebody who once had that secret and saw an entry's id could work out its token. In Nightscout a new API secret stops all such tokens at once. In Nocturne, a token made with a secret does not stop when that secret is revoked; its own entry must be deleted. What should happen to the worked-out tokens when their secret is revoked?",
+          "header": "Old tokens",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Keep them working (Recommended)",
+              "description": "A parent's LoopFollow does not go silent when the secret is replaced. If the secret leaked, the owner must also delete the entries made with it, one by one."
+            },
+            {
+              "label": "Stop them too",
+              "description": "Same as Nightscout, and safest after a leak. Cost: every LoopFollow phone set up with that secret stops getting glucose until it is set up again. We must store which secret made each token."
+            },
+            {
+              "label": "Ask when revoking",
+              "description": "The app names the tokens made with that secret and asks whether to stop them too. Clearest for the owner. Cost: a new screen step, and we must store which secret made each token."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6912,
+      "title": "v3 reads: filters, output formats and the user who wrote a document",
+      "why_first": "The names of access tokens would become visible to people who read the data. This choice is all that keeps the issue open.",
+      "today": "Nightscout puts the name of the token on each record written through v3: subject for who created or replaced it, modifiedBy for who changed or deleted it, and every reader sees both. Nocturne serves neither, so ?subject=AAPS-phone finds nothing. It does store which token or app first wrote a reading, treatment, device status or profile (writer_grant_id, see IWriterStamped.cs), but not for food and settings. That field is empty for connectors, for signed-in people and for older records. The audit log, for owners and administrators, shows the account a change was made under, not the name of the token. The Connections page shows token names, but not per record.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6912, who wrote a record, in v3 reads: Nightscout shows the token's name (subject, for example \"AAPS-phone\") to everyone who may read the data, followers too. Nocturne leaves it out. Its Connections page lists token names, but not per record, for signed-in members who may read device data. Its audit log, for owners and administrators only, shows the account behind a change, not the token. Who should see the token name on v3 records?",
+          "header": "Who sees it",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Owners and administrators (Recommended)",
+              "description": "The people who may read the audit log, and a token with full access. All others get no name, and their ?subject= filter finds nothing, as now. Cost: a script needs a full access token to look names up."
+            },
+            {
+              "label": "Anyone who reads devices",
+              "description": "Also caretakers, clinicians and tokens that may read device data. These members already see token names on the Connections page, but not per record. Share links can hold this right too, so they must be shut out separately."
+            },
+            {
+              "label": "Every reader",
+              "description": "As in Nightscout. Followers and share links see your token names, which can hold a person's name or a phone model."
+            },
+            {
+              "label": "Nobody",
+              "description": "As now, recorded as a chosen difference. Nothing to build. Tools written for Nightscout find no writer."
+            }
+          ]
+        },
+        {
+          "question": "#6912, which writers get a name in v3 reads: Nocturne stores the token or app that wrote a record. It stores none for a connector (such as Dexcom), for a person signed in to the web app, or for older records. If you choose to show the writer's name (subject) at all, which writers should be named?",
+          "header": "Which names",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Tokens and apps only (Recommended)",
+              "description": "Closest to Nightscout, where only tokens write through v3. The name is the token's label or the app's name today, also after it is revoked. For all other records the field is left out."
+            },
+            {
+              "label": "Also connectors",
+              "description": "A record from a connector also shows the connector's name, worked out from its stored source. Cost: subject then holds something Nightscout never puts there."
+            },
+            {
+              "label": "Also people",
+              "description": "Connectors and signed-in people too. Cost: person names reach v3 tools, a new column is needed, and older records stay without a name."
+            }
+          ]
+        },
+        {
+          "question": "#6912, who last changed or deleted a record: Nightscout serves this as modifiedBy, next to subject. Nocturne stores only the first writer on a record. Its audit log holds later changes to treatments, for 90 days unless set otherwise, but shows the account and not the token; changes an uploader makes to readings are mostly not in it. If you choose to show the writer's name (subject), should modifiedBy be built too?",
+          "header": "Last change",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "No, only first writer (Recommended)",
+              "description": "Serve subject, leave modifiedBy out and record that as a chosen difference. Small, no database change. Cost: after a replace, subject still names the first writer, and nothing shows which token made a later change."
+            },
+            {
+              "label": "Yes, store last writer",
+              "description": "Every change and delete also stores its token or app, so v3 tools see both. Cost: a new column on all record tables, and records from before stay empty."
+            },
+            {
+              "label": "Only for deleted records",
+              "description": "The v3 history names the token or app that deleted a record. Cost: also a new column on the record tables, edits stay unnamed, and records deleted before stay empty."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 1938,
+      "title": "v3 reads: profile filters and sort, food list filters, and history with a Last-Modified header",
+      "why_first": "The rest of the issue follows Nightscout and can be built; only the order of a profile list with no sort is marked as a decision.",
+      "today": "A v3 profile list ignores the sort field and all filters and is always ordered by start time, oldest first when nothing is asked (GetProfiles in V3/ProfileController.cs). Example: with profiles of 21 and 22 December, asking for the newest one up to 21 December returns the one of 22 December. The filters and named sort fields will be built as in Nightscout. Without a sort, Nightscout orders by identifier. A profile uploaded through v3 has one, often a code made from device and date, so those come in an order that looks random; profiles uploaded through v1 have none and come first, by created_at. AAPS always names a sort (date, newest first), so it is not affected.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#1938, order of the v3 profile list when a request names no sort: Nocturne lists profiles by start time, oldest first. Nightscout lists them by identifier, for v3 uploads often a code made from device and date, so profiles of 1, 2 and 3 December can come back as 2, 3, 1. Profiles uploaded through v1 have no identifier and come first, by the time they were created. AAPS always asks for a sort and is not affected. Which order should Nocturne use when no sort is named?",
+          "header": "List order",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Keep start time (Recommended)",
+              "description": "As now, recorded as a chosen difference from Nightscout. The list stays in an order a person can read. Cost: a script that names no sort can get another order than from Nightscout."
+            },
+            {
+              "label": "Match Nightscout",
+              "description": "Order by identifier. Scripts written for Nightscout see its order. Cost: a request with only a limit can return any profile instead of the oldest, and Nocturne must keep which profiles were sent without an identifier."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6898,
+      "title": "v1 status answers 200 to a wrong token or secret, so clients report a working connection",
+      "why_first": "A follower app says \"connected\" for a mistyped token, and then shows no glucose. It is a small change that waits only on this answer.",
+      "today": "StatusController.cs lets everybody in and always answers 200. Example: LoopFollow checks an address with GET /api/v1/status.json?token=typo-0123456789abcdef. Nocturne answers 200, LoopFollow says the connection works, and then every read of glucose is refused with 401. A Nightscout site closed to anonymous visitors, which is how a normal Nocturne site address behaves, answers 401 here, also when no token is sent. The merge of #7239 did not change this route.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6898, the v1 status check with a wrong token or secret: LoopFollow asks /api/v1/status.json whether an address and token work. Nocturne answers 200 even to a mistyped token, so the app says \"connected\" and then every glucose read is refused (401). Nightscout, when closed to anonymous visitors, answers 401 to a wrong token and also to no token at all. When should Nocturne answer 401 on this route?",
+          "header": "Status check",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Only for wrong credentials (Recommended)",
+              "description": "A mistyped or revoked token or secret shows as invalid at once. With nothing sent it stays 200, so uptime monitors and the install script keep working. LoopFollow will not say that a token is missing."
+            },
+            {
+              "label": "Also when nothing is sent",
+              "description": "Same as a closed Nightscout, and LoopFollow also says that a token is needed. Cost: uptime monitors with no token report the site as down, and the install script and the docs check must use another address."
+            },
+            {
+              "label": "Never, keep 200",
+              "description": "Nothing changes for monitors. A person with a mistyped token still sees \"connected\" and no data. We record it as an accepted difference from Nightscout."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7209,
+      "title": "v2 authorization: AAPS cannot pair a second phone by QR code",
+      "why_first": "AAPS's own way to add a follower phone by QR code fails with a wrong message. It can work only if the list of entries shows tokens, which is the first question of #6899.",
+      "today": "AAPS can add a second phone itself: it makes a role named aaps-client, makes an entry with that role, and puts the entry's token from the list in a QR code. AuthorizationController.cs refuses the role with 403 on a server with more than one site, because roles are shared by all sites. AAPS then says that the phone's token is not an admin token, which is not true. On a server with one site the role is made, but the list holds an empty token, so the QR code cannot work. RoleService.cs has six built-in roles and aaps-client is not one of them. There is another way today: the Nocturne app makes its own QR code for AAPSClient (AapsClientSetupCode.svelte, #3507), for reading and, with a switch, for commands. That code was not tested on a real phone when it was merged.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7209, adding a second AAPS phone from inside AAPS: AAPS makes a role named aaps-client, then puts the new phone's token from the list of entries in a QR code. Nocturne refuses the role on a server with several sites (403, with a wrong message in AAPS), and its list holds an empty token. The Nocturne app already makes its own QR code for AAPSClient. The AAPS way can work only with \"Accept it and list it\" in #6899; with another answer there, only \"Nocturne's own code only\" fits. Should Nocturne support the AAPS way too?",
+          "header": "AAPS pairing",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Support, role built in (Recommended)",
+              "description": "Every site gets the aaps-client role, so AAPS finds it and makes none. A phone can be added from AAPS, as with Nightscout. Cost: the main AAPS phone needs a key with full access, and we must keep the role the same as in AAPS."
+            },
+            {
+              "label": "Support, roles per site",
+              "description": "Each site can store roles that apps send, so a changed AAPS role works without an update of Nocturne. Cost: a much larger change, because all sites share roles now, and the main AAPS phone needs a key with full access."
+            },
+            {
+              "label": "Nocturne's own code only",
+              "description": "People use the QR code in the Nocturne app, and the AAPS guide says so. We leave the empty token out of the list, so AAPS stops with an error. Cost: adding a phone from inside AAPS never works, and our code needs a test on real phones."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6920,
+      "title": "v1 adminnotifies: failed sign-ins are not reported, and no credential reads the notices",
+      "why_first": "When an uploader stops because its secret was replaced, nothing tells the owner why.",
+      "today": "When a phone sends a wrong secret, ApiKeyHandler.cs refuses it and writes only a debug line in the server log. Example: the owner revokes the old secret at 09:00, the uploader sends it 100 times until 17:00, and no page and no notice says so. Nightscout keeps one notice for each address with a count, and shows it to an admin for 8 hours after the last attempt; a mistyped ?token= in the address gives no notice there. The Nocturne app does not show the v1 notice list at all; only old Nightscout clients read it. Two other points need no answer. Full access tokens get only the number of notices and not the texts, which is a plain fix. A caller who is not signed in gets 401, which follows the rule that a normal site address gives nothing without sign-in; a test names this route.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6920, a device that is refused for a wrong secret or token: for example, the owner replaces the secret and the old phone keeps sending the old one. Uploads stop, and Nocturne tells nobody why. For a wrong secret, Nightscout shows its admin one notice for each address, with a count, for 8 hours after the last try. The Nocturne app does not show that v1 list; only old Nightscout clients read it. Where should Nocturne report refused devices?",
+          "header": "Where shown",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "v1 list and the app (Recommended)",
+              "description": "The owner sees in the app that a device is refused, and from which address. Nightscout clients see their usual notice. Cost: a new kind of notice in the app."
+            },
+            {
+              "label": "v1 list only",
+              "description": "Close to Nightscout, and a small change. An owner who uses only the Nocturne app still sees nothing."
+            },
+            {
+              "label": "Audit log only",
+              "description": "The refused attempts can be found later by somebody who looks for them. Nobody is told. Today nothing is written there for a refused secret or token, and on a public site strangers can add many rows."
+            }
+          ]
+        },
+        {
+          "question": "#6920, which refused devices get a notice in the app: if you choose to show refused secrets and tokens in the app, note that anybody on the internet can send a wrong one to a public site. Nocturne keeps revoked tokens and the last address each token was used from, so it can tell \"your old phone\" from a stranger. The v1 list would hold all of them. Which attempts should the owner see in the app?",
+          "header": "Which ones",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Only known devices (Recommended)",
+              "description": "A notice for a revoked or expired token, or for an address that a token of this site used last. No noise from strangers. A new phone with a mistyped secret on a new network gives no notice."
+            },
+            {
+              "label": "Every refused attempt",
+              "description": "One notice for each address, so nothing is missed. Cost: a stranger can fill the owner's notices, and an owner may worry about attempts that did no harm."
+            },
+            {
+              "label": "Every attempt, one notice",
+              "description": "A single notice for the whole site says how many attempts and addresses there were. No flood, but the owner must open it to see whether it is their own phone."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "left_out": []
+}
