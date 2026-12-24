@@ -230,8 +230,17 @@ describe("the app's and the bot's alert text", () => {
     expect(ruleNoticeText("noLevelZeroChannel", recipient)).toBe(
       app(NotificationLabel.AlertNoLevelZeroChannelSubtitle)
     );
-    expect(ruleNoticeText("openState", recipient)).toBe(
-      app(NotificationLabel.AlertOpenStateSubtitle)
+    expect(ruleNoticeText("openExercise", recipient)).toBe(
+      app(NotificationLabel.AlertOpenExerciseSubtitle)
+    );
+    expect(ruleNoticeText("openExerciseSilent", recipient)).toBe(
+      app(NotificationLabel.AlertOpenExerciseSilentSubtitle)
+    );
+    expect(ruleNoticeText("openPumpConnection", recipient)).toBe(
+      app(NotificationLabel.AlertOpenPumpConnectionSubtitle)
+    );
+    expect(ruleNoticeText("openPumpConnectionSilent", recipient)).toBe(
+      app(NotificationLabel.AlertOpenPumpConnectionSilentSubtitle)
     );
     expect(forecastOffText(undefined, recipient)).toBe(
       app(NotificationLabel.AlertForecastOffSubtitle)

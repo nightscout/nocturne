@@ -265,6 +265,7 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
                     It.IsAny<Guid>(),
                     It.Is<IReadOnlyList<AlertRuleChannelSnapshot>>(c => c.Single().AlertRuleId == RuleId),
                     It.Is<AlertPayload>(p => p.Kind == AlertPayloadKind.OpenState && p.Severity == severity
+                                             && p.OpenState!.RuleCannotAlert == (severity == AlertRuleSeverity.Critical)
                                              && p.GlucoseValue == null),
                     It.IsAny<CancellationToken>()),
                 times);
@@ -1573,7 +1574,7 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
 
         run.VerifySentOpenState(Times.Once());
         (await run.ExcursionsAsync()).Should().ContainSingle()
-            .Which.UnevaluableConditionVersion.Should().Be("open_state:Exercise");
+            .Which.UnevaluableConditionVersion.Should().Be("open_state:Exercise:silent");
     }
 
     [NativeFact]
@@ -1656,7 +1657,7 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
         run.VerifySentOpenState(Times.Exactly(2));
         var standing = (await run.StandingAsync()).Should().ContainSingle().Subject;
         (await run.ExcursionsAsync()).Single(e => e.Id == standing)
-            .UnevaluableConditionVersion.Should().Be("open_state:PumpConnectivity");
+            .UnevaluableConditionVersion.Should().Be("open_state:PumpConnectivity:silent");
     }
 
     [NativeFact]
@@ -1734,5 +1735,63 @@ public sealed class UnevaluableRuleNoticePostgresTests(UnevaluableRuleNoticePost
 
         (await run.StandingAsync()).Should().ContainSingle();
         run.VerifySentOpenState(Times.Once());
+    }
+
+    [NativeFact]
+    public async Task A_rule_that_becomes_silent_while_told_at_info_is_told_at_its_severity()
+    {
+        var run = await SeedAsync();
+        run.Overrun(StateSpanCategory.Exercise);
+        var either = run.Reading(Joined("or", Low, State("Exercise", active: false)));
+        await run.CheckAsync(run.Process(), Enabled(either), CancellationToken.None);
+        run.VerifySentOpenState(Times.Once(), AlertRuleSeverity.Info);
+        var partly = (await run.StandingAsync()).Should().ContainSingle().Subject;
+
+        await run.CheckAsync(run.Process(), Enabled(run.Reading(LowAndNoExercise)), CancellationToken.None);
+
+        run.VerifySentOpenState(Times.Once());
+        run.VerifyResolved(partly, ExcursionCloseReason.Manual);
+        (await run.StandingAsync()).Should().ContainSingle();
+    }
+
+    [NativeFact]
+    public async Task A_notice_that_do_not_disturb_silenced_is_sent_once_when_it_ends()
+    {
+        var run = await SeedAsync();
+        run.Overrun(StateSpanCategory.Exercise);
+        run.Dnd = new HashSet<DndScope> { DndScope.All };
+        var rule = run.Reading(LowAndNoExercise, AlertRuleSeverity.Warning) with { AllowThroughDnd = false };
+        void VerifySent(Times times) => run.Delivery.Verify(d => d.DispatchAsync(
+            It.IsAny<Guid>(), It.IsAny<IReadOnlyList<AlertRuleChannelSnapshot>>(),
+            It.Is<AlertPayload>(p => p.Kind == AlertPayloadKind.OpenState), It.IsAny<CancellationToken>()), times);
+
+        await run.CheckAsync(run.Process(), Enabled(rule), CancellationToken.None);
+        await run.CheckAsync(run.Process(), Enabled(rule), CancellationToken.None);
+        VerifySent(Times.Never());
+
+        run.Dnd = new HashSet<DndScope>();
+        await run.CheckAsync(run.Process(), Enabled(rule), CancellationToken.None);
+        await run.CheckAsync(run.Process(), Enabled(rule), CancellationToken.None);
+
+        VerifySent(Times.Once());
+        (await run.InstancesAsync()).Should().ContainSingle();
+    }
+
+    [NativeFact]
+    public async Task A_rule_that_can_no_longer_be_read_keeps_only_the_notice_that_says_so()
+    {
+        var run = await SeedAsync();
+        run.Overrun(StateSpanCategory.Exercise);
+        await run.CheckAsync(run.Process(), Enabled(run.Reading(LowAndNoExercise)), CancellationToken.None);
+        var notice = (await run.StandingAsync()).Should().ContainSingle().Subject;
+        await using (var db = run.Context())
+            await db.Database.ExecuteSqlAsync($"UPDATE alert_rules SET condition_type = 'legacy_type' WHERE id = {run.RuleId}");
+        var unreadable = new UnreadableAlertRule(
+            run.RuleId, "Legacy", "legacy_type", Valid, "warning", AlertRuleSeverity.Warning,
+            "undirected", RuleScopeClass.Undirected, false);
+
+        await run.CheckAsync(run.Process(), new EnabledAlertRules([], [unreadable]), CancellationToken.None);
+
+        run.VerifyResolved(notice, ExcursionCloseReason.Manual);
     }
 }

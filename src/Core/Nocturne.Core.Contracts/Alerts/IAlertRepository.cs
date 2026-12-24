@@ -381,7 +381,8 @@ public interface IAlertRepository
     /// died) that meets a scope begun since must not record it as silenced, nor drop it from the alarm.
     /// </para>
     /// </remarks>
-    Task MarkInstanceSuppressedAsync(Guid instanceId, string reason, CancellationToken ct);
+    /// <returns>Whether this call marked the instance.</returns>
+    Task<bool> MarkInstanceSuppressedAsync(Guid instanceId, string reason, CancellationToken ct);
 
     /// <summary>
     /// Records a notice that version <paramref name="conditionVersion"/> of

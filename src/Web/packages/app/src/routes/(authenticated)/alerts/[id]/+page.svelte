@@ -26,6 +26,7 @@
   import { partsToChangeMessage } from "#lib/components/alerts/reviewReason.svelte.js";
   import {
     partIsChanged,
+    partIsSetAgain,
     partsToChange,
     partValues,
     reviewAllowsUnchangedSave,
@@ -81,7 +82,7 @@
   import HistoryCheck from "#lib/components/alerts/HistoryCheck.svelte";
   import OpenOnlyWarning from "#lib/components/alerts/OpenOnlyWarning.svelte";
   import OpenStates from "#lib/components/alerts/OpenStates.svelte";
-  import { stateCategories } from "#lib/components/alerts/ruleTree.js";
+  import { statesRead } from "#lib/components/alerts/ruleTree.js";
   import AlertFallbacks from "#lib/components/alerts/AlertFallbacks.svelte";
   import AlertMetBy from "#lib/components/alerts/AlertMetBy.svelte";
   import AlertTimeline from "#lib/components/alerts/AlertTimeline.svelte";
@@ -164,22 +165,17 @@
    */
   let toChange = $state.raw<RulePart[]>([]);
   let loadedValues = $state.raw<ReturnType<typeof partValues> | null>(null);
-  /**
-   * Stays once a part differed, so that a person who wants what the form held can set it again. A
-   * threshold that is not plausible is not in here: setting it again does not correct it.
-   */
-  const settled = new SvelteSet<RulePart>();
-  const changedParts = $derived.by(() => {
-    if (loadedValues === null || toChange.length === 0) return [];
-    const loaded = loadedValues;
-    const now = partValues(editor);
-    return toChange.filter((part) => partIsChanged(part, loaded, now));
+  /** The parts the person set since the form was filled, also when they hold the same again. */
+  const setAgain = new SvelteSet<RulePart>();
+  const values = $derived(toChange.length === 0 ? null : partValues(editor));
+  const unchangedParts = $derived.by(() => {
+    if (loadedValues === null || values === null) return [];
+    const [loaded, now] = [loadedValues, values];
+    return toChange.filter((part) => !setAgain.has(part) && !partIsChanged(part, loaded, now));
   });
-  const unchangedParts = $derived(
-    toChange.filter((part) => !changedParts.includes(part) && !settled.has(part))
-  );
   $effect(() => {
-    for (const part of changedParts) if (part !== "threshold") settled.add(part);
+    if (loadedValues === null || values === null) return;
+    for (const part of toChange) if (partIsSetAgain(part, loadedValues, values)) setAgain.add(part);
   });
   const saveBlocked = $derived(canChange && !loading && unchangedParts.length > 0);
   const canSave = $derived(
@@ -187,8 +183,8 @@
       (isDirty || toChange.length > 0 || reviewAllowsUnchangedSave(storedRule))
   );
 
-  const statesRead = $derived(
-    stateCategories([
+  const readStates = $derived(
+    statesRead([
       editor.condition,
       editor.autoResolveCondition,
       ...editor.clientConfig.snooze.conditions,
@@ -215,7 +211,7 @@
       savedBody = buildBody(editor);
       toChange = partsToChange(rule ?? undefined);
       loadedValues = partValues(editor);
-      settled.clear();
+      setAgain.clear();
       savedEnabled = editor.isEnabled;
       seededId = ruleId;
       refusedInterval = null;
@@ -498,8 +494,8 @@
     </div>
   {/if}
 
-  {#if statesRead.size > 0}
-    <OpenStates categories={statesRead} />
+  {#if readStates.length > 0}
+    <OpenStates reads={readStates} />
   {/if}
 
   <div class="grid grid-cols-1 gap-6 @3xl:grid-cols-[minmax(0,1fr)_320px] @3xl:items-start">

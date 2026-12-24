@@ -52,33 +52,48 @@ export function partsToChange(rule: ReviewedRule | undefined): RulePart[] {
   return [...parts];
 }
 
-function thresholdLimits(node: ConditionNode | null | undefined): string[] {
-  if (!node) return [];
-  if (node.type === "threshold")
-    return [JSON.stringify([node.threshold?.value, node.threshold?.value_from])];
-  return childrenOf(node).flatMap(thresholdLimits);
+/** The lowest glucose limit the server takes as plausible for a rule it converted, in mg/dL. */
+const LOWEST_PLAUSIBLE_LIMIT = 40;
+
+/** Whether a threshold of the tree has no limit, or one that is not plausible. */
+function hasImplausibleLimit(node: ConditionNode | null): boolean {
+  if (!node) return false;
+  if (node.type !== "threshold") return childrenOf(node).some(hasImplausibleLimit);
+  if (node.threshold?.value_from) return false;
+  return !(Number(node.threshold?.value) >= LOWEST_PLAUSIBLE_LIMIT);
 }
 
-type PartValues = Record<Exclude<RulePart, "threshold">, string> & { threshold: string[] };
-
-/** What the editor holds in each part, to compare with {@link partIsChanged}. */
-export function partValues(editor: RuleEditorState): PartValues {
+/** What the editor holds in each part, for {@link partIsChanged} and {@link partIsSetAgain}. */
+export function partValues(editor: RuleEditorState) {
   const body = buildBody(editor);
   const { smartSnooze, conditions } = body.clientConfiguration.snooze;
   return {
     conditions: JSON.stringify([body.conditionType, body.conditionParams]),
-    threshold: thresholdLimits(editor.condition),
-    auto_resolve: JSON.stringify([body.autoResolveEnabled, body.autoResolveParams]),
-    snooze: JSON.stringify([smartSnooze, conditions]),
+    implausible: hasImplausibleLimit(editor.condition),
+    auto_resolve: JSON.stringify(body.autoResolveParams ?? null),
+    autoResolves: body.autoResolveEnabled,
+    snooze: JSON.stringify(conditions),
+    snoozes: smartSnooze,
   };
 }
 
+type PartValues = ReturnType<typeof partValues>;
+
 /**
- * Whether `part` differs between `loaded` and `now`. A threshold is changed once one of the loaded
- * limits is gone: a second condition beside a limit that is not plausible does not correct it.
+ * Whether the person set the conditions of `part`. It stays so when they set them back to what the
+ * form held, which is then their choice.
+ */
+export function partIsSetAgain(part: RulePart, loaded: PartValues, now: PartValues): boolean {
+  return part !== "threshold" && loaded[part] !== now[part];
+}
+
+/**
+ * Whether `part` no longer stops a save while the editor holds `now`. Auto-resolve or smart snooze
+ * that is off does nothing, but switching it on again does not set its conditions.
  */
 export function partIsChanged(part: RulePart, loaded: PartValues, now: PartValues): boolean {
-  if (part !== "threshold") return loaded[part] !== now[part];
-  if (loaded.threshold.length === 0) return loaded.conditions !== now.conditions;
-  return loaded.threshold.some((limit) => !now.threshold.includes(limit));
+  if (part === "threshold") return !now.implausible && loaded.conditions !== now.conditions;
+  if (part === "auto_resolve" && !now.autoResolves) return true;
+  if (part === "snooze" && !now.snoozes) return true;
+  return partIsSetAgain(part, loaded, now);
 }

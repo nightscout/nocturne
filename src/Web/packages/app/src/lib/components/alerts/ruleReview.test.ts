@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AlertRuleResponse } from "@nocturne/api-client";
 import {
   partIsChanged,
+  partIsSetAgain,
   partsToChange,
   partValues,
   reviewAllowsUnchangedSave,
@@ -140,11 +141,26 @@ describe("partIsChanged", () => {
       } as unknown as AlertRuleResponse)
     );
 
-  it("does not count a second threshold beside the one that is not plausible", () => {
+  it("needs every threshold to be plausible", () => {
     const loaded = composite(low(5), low(300));
-    expect(partIsChanged("threshold", loaded, composite(low(5), low(300), low(70)))).toBe(false);
-    expect(partIsChanged("conditions", loaded, composite(low(5), low(300), low(70)))).toBe(true);
-    expect(partIsChanged("threshold", loaded, composite(low(70), low(300)))).toBe(true);
+    const changedTo = (...values: number[]) =>
+      partIsChanged("threshold", loaded, composite(...values.map(low)));
+    expect(changedTo(5, 300, 70)).toBe(false);
+    expect(changedTo(5, 200)).toBe(false);
+    expect(changedTo(6, 300)).toBe(false);
+    expect(changedTo(39, 300)).toBe(false);
+    expect(changedTo(40, 300)).toBe(true);
+    expect(changedTo(300)).toBe(true);
+  });
+
+  it("takes a target as a limit, and a missing limit as not plausible", () => {
+    const target = {
+      type: "threshold",
+      threshold: { operator: "<", value_from: { fact: "target_low" } },
+    };
+    const missing = { type: "threshold", threshold: { operator: "<" } };
+    expect(partIsChanged("threshold", composite(low(5)), composite(target))).toBe(true);
+    expect(partIsChanged("threshold", composite(low(5)), composite(missing))).toBe(false);
   });
 
   it("finds a threshold inside a group, a not and a wait", () => {
@@ -163,18 +179,19 @@ describe("partIsChanged", () => {
     expect(partIsChanged("threshold", cob(1), cob(2))).toBe(true);
   });
 
-  it("reads auto-resolve switched off as a change of that part alone", () => {
-    const rule = (autoResolveEnabled: boolean) =>
+  it("allows a save with auto-resolve off, but not as its conditions set again", () => {
+    const rule = (autoResolveEnabled: boolean, value = 90) =>
       partValues(
         parseRule({
           conditionType: "threshold",
           conditionParams: { operator: "<", value: 70 },
           autoResolveEnabled,
-          autoResolveParams: low(90),
+          autoResolveParams: low(value),
         } as unknown as AlertRuleResponse)
       );
     expect(partIsChanged("auto_resolve", rule(true), rule(false))).toBe(true);
+    expect(partIsSetAgain("auto_resolve", rule(true), rule(false))).toBe(false);
+    expect(partIsSetAgain("auto_resolve", rule(true), rule(true, 95))).toBe(true);
     expect(partIsChanged("conditions", rule(true), rule(false))).toBe(false);
-    expect(partIsChanged("snooze", rule(true), rule(false))).toBe(false);
   });
 });

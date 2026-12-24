@@ -15,20 +15,23 @@
   import { permissionGatedMutationError } from "#lib/forms/index.js";
   import { formatDateForInput, formatMediumDateTime } from "#lib/utils/formatting.js";
   import { stateSpanCategoryLabel } from "./alert-labels.svelte";
+  import type { ReadState } from "./ruleTree";
 
   interface Props {
-    /** The categories of state the rule reads. */
-    categories: ReadonlySet<StateSpanCategory>;
+    /** The states the rule reads. */
+    reads: readonly ReadState[];
   }
 
-  let { categories }: Props = $props();
+  let { reads }: Props = $props();
 
   const uid = $props.id();
   const MINUTE_MS = 60_000;
 
   const query = getOpenStateSpans();
   const states = $derived(
-    (query.current ?? []).filter((s) => s.category !== undefined && categories.has(s.category))
+    (query.current ?? []).filter((open) =>
+      reads.some((r) => r.category === open.category && (!r.state || r.state === open.state))
+    )
   );
 
   /** The state that gets an end, with the browser's local time as the input holds it. */
@@ -71,7 +74,12 @@
   }
 </script>
 
-{#if states.length > 0}
+{#if query.error && query.current === undefined}
+  <div class="mb-4 flex flex-wrap items-center gap-3 rounded-md border p-3 text-sm" role="alert">
+    <p>Nocturne could not load the states with no recorded end that this rule uses.</p>
+    <Button variant="outline" size="sm" onclick={() => query.refresh()}>Try again</Button>
+  </div>
+{:else if states.length > 0}
   <section
     class="mb-4 space-y-3 rounded-lg border p-4"
     aria-labelledby="{uid}-title"
@@ -96,7 +104,7 @@
               <p class={open.endUnknown ? "text-status-warning" : "text-muted-foreground"}>
                 {#if open.endUnknown}
                   Nocturne does not know if this state is still active, so this rule possibly does
-                  not send alerts.
+                  not work as set.
                 {:else}
                   Nocturne takes this state as active.
                 {/if}
@@ -133,7 +141,6 @@
                   type="datetime-local"
                   class="w-full sm:w-auto"
                   min={inputTime((open.startMills ?? 0) + MINUTE_MS)}
-                  max={inputTime(Date.now())}
                   aria-describedby="{uid}-end-help"
                   aria-invalid={ending.value !== "" && reason != null}
                   bind:value={ending.value}

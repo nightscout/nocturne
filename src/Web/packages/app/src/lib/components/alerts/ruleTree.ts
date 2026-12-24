@@ -107,14 +107,19 @@ export function eyebrow(index: number, op: "and" | "or"): string {
   return op === "and" ? "AND" : "OR";
 }
 
-/** The categories of state that the "State active" conditions of `trees` read. */
-export function stateCategories(
-  trees: readonly (ConditionNode | null | undefined)[]
-): Set<StateSpanCategory> {
-  const found = new Set<StateSpanCategory>();
+/** A state a "State active" condition reads; no `state` reads any state of the category. */
+export interface ReadState {
+  category: StateSpanCategory;
+  state?: string;
+}
+
+/** The states that the "State active" conditions of `trees` read. */
+export function statesRead(trees: readonly (ConditionNode | null | undefined)[]): ReadState[] {
+  const found: ReadState[] = [];
   const visit = (node: ConditionNode): void => {
-    const category = node.state_span_active?.category;
-    if (node.type === "state_span_active" && category) found.add(category);
+    const { category, state } = node.state_span_active ?? {};
+    if (node.type === "state_span_active" && category)
+      found.push({ category, state: state ?? undefined });
     childrenOf(node).forEach(visit);
   };
   for (const tree of trees) if (tree) visit(tree);

@@ -1,5 +1,5 @@
 import { Card, CardText, Fields, Field, Actions, Button } from "chat";
-import { AlertConditionType, AlertPayloadKind, AlertRuleSeverity, type ActiveExcursionResponse } from "@nocturne/api-client";
+import { AlertConditionType, AlertPayloadKind, AlertRuleSeverity, StateSpanCategory, type ActiveExcursionResponse } from "@nocturne/api-client";
 import type { AlertPayload, AlertRecipient } from "../types.js";
 import { readingText, timeAgo } from "../lib/format.js";
 import { encodeActionValue } from "../lib/action-value.js";
@@ -17,6 +17,17 @@ const NO_READING_KINDS: ReadonlySet<string> = new Set<AlertConditionType>([
   AlertConditionType.SignalLoss,
   AlertConditionType.Staleness,
 ]);
+
+function openStateNotice(state: AlertPayload["openState"]) {
+  switch (state?.category) {
+    case StateSpanCategory.Exercise:
+      return state.ruleCannotAlert ? "openExerciseSilent" : "openExercise";
+    case StateSpanCategory.PumpConnectivity:
+      return state.ruleCannotAlert ? "openPumpConnectionSilent" : "openPumpConnection";
+    default:
+      return "unevaluable";
+  }
+}
 
 export function AlertCard(props: {
   payload: AlertPayload;
@@ -37,7 +48,7 @@ export function AlertCard(props: {
     return UnevaluableCard({ payload, text: ruleNoticeText("noLevelZeroChannel", recipient) });
   }
   if (payload.kind === AlertPayloadKind.OpenState) {
-    return UnevaluableCard({ payload, text: ruleNoticeText("openState", recipient) });
+    return UnevaluableCard({ payload, text: ruleNoticeText(openStateNotice(payload.openState), recipient) });
   }
   if (payload.kind === AlertPayloadKind.ForecastOff) {
     return UnevaluableCard({ payload, text: forecastOffText(payload.missingSetting, recipient) });

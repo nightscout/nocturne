@@ -1043,26 +1043,27 @@ public class AlertRepository : IAlertRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task MarkInstanceSuppressedAsync(
+    public virtual async Task<bool> MarkInstanceSuppressedAsync(
         Guid instanceId, string reason, CancellationToken ct)
     {
         await using var context = await _contexts.CreateAsync(ct);
 
         var instance = await context.AlertInstances
             .FirstOrDefaultAsync(i => i.Id == instanceId, ct);
-        if (instance is null) return;
+        if (instance is null) return false;
 
         // Idempotency: if a suppression reason is already stamped, leave it alone — a
         // second source (e.g. a future quiet-hours bypass code path) shouldn't clobber
         // the original. First writer wins.
-        if (instance.SuppressionReason is not null) return;
+        if (instance.SuppressionReason is not null) return false;
 
-        if (await context.AlertDeliveries.AnyAsync(d => d.AlertInstanceId == instanceId, ct)) return;
+        if (await context.AlertDeliveries.AnyAsync(d => d.AlertInstanceId == instanceId, ct)) return false;
 
         instance.SuppressionReason = reason;
         // Suppression closes the active dispatch path. Keep the row around with
         // status="triggered" so Acknowledge / Resolve still work normally.
         await context.SaveChangesAsync(ct);
+        return true;
     }
 
     /// <summary>
@@ -1244,7 +1245,7 @@ public class AlertRepository : IAlertRepository
                 InstanceId = i.Id,
                 AlertRuleId = i.AlertExcursion!.AlertRuleId,
                 Dispatched = i.AlertExcursion.OpenedOwedAt == null
-                             && (i.SuppressionReason != null || context.AlertDeliveries.Any(d => d.AlertInstanceId == i.Id)),
+                             && context.AlertDeliveries.Any(d => d.AlertInstanceId == i.Id),
                 OpenedOwedAt = i.AlertExcursion.OpenedOwedAt,
                 StartedAt = i.AlertExcursion.StartedAt,
                 HeldSince = i.AlertExcursion.HeldSince,

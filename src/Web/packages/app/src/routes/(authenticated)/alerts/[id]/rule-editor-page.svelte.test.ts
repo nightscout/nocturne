@@ -575,7 +575,9 @@ describe("alert rule editor", () => {
       await expect.element(save()).toBeDisabled();
       await expect
         .element(blocked())
-        .toMatchTextContent("You cannot save this rule until you change its glucose threshold.");
+        .toMatchTextContent(
+          "You cannot save this rule until each glucose threshold is 40 mg/dL or more."
+        );
 
       await value().fill("70");
       await expect.element(save()).toBeEnabled();
@@ -597,8 +599,13 @@ describe("alert rule editor", () => {
       await expect.element(save()).toBeDisabled();
       await expect.element(blocked()).toMatchTextContent("smart snooze conditions");
 
-      await page.getByRole("switch", { name: "Enable smart snooze" }).click();
+      const enabled = page.getByRole("switch", { name: "Enable smart snooze" });
+      await enabled.click();
       await expect.element(save()).toBeEnabled();
+      await enabled.click();
+      await expect.element(save()).toBeDisabled();
+      await page.getByRole("button", { name: "Set your own conditions" }).click();
+      await expect.element(blocked()).toMatchTextContent("smart snooze conditions");
     });
 
     it("still cannot save a stand-in when another person repairs the rule meanwhile", async () => {
@@ -709,7 +716,7 @@ describe("alert rule editor", () => {
     };
     const region = () => page.getByRole("region", { name: "States with no recorded end" });
 
-    function openRuleReading(category: string) {
+    function openRuleReading(category: string, state?: string) {
       stored.set(RULE_ID, {
         ...original,
         conditionType: "composite",
@@ -723,7 +730,7 @@ describe("alert rule editor", () => {
               not: {
                 child: {
                   type: "state_span_active",
-                  state_span_active: { category, is_active: true },
+                  state_span_active: { category, state, is_active: true },
                 },
               },
             },
@@ -783,9 +790,12 @@ describe("alert rule editor", () => {
       expect(page.getByRole("button", { name: /Set an end/ }).elements()).toHaveLength(0);
     });
 
-    it("is not shown for a rule that reads another category", async () => {
-      openStates.current = [exercise];
-      openRuleReading("PumpConnectivity");
+    it("is not shown for a rule that reads another category or state", async () => {
+      openStates.current = [
+        { ...exercise, state: "Yoga" },
+        { ...exercise, id: "span-2", category: "PumpConnectivity", state: "Lost" },
+      ];
+      openRuleReading("Exercise", "Running");
 
       render(RuleEditorPage, {});
 

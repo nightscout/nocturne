@@ -29,7 +29,7 @@ namespace Nocturne.API.Services.Alerts;
 /// A rule disabled while held is never sent one, since only enabled rules are.
 /// </para>
 /// <para>
-/// A hold that waits only for the forecast is not sent while the rule has a standing
+/// A hold that closed no alert and waits only for the forecast is not sent while the rule has a standing
 /// <see cref="AlertPayloadKind.ForecastOff"/> notice, which already names the cause. The hold and
 /// the engine's close of an open alert at the bound are not changed by it, and once that notice is
 /// taken back a hold that goes on is sent as any other. A hold that waits only for state spans is treated
@@ -102,14 +102,15 @@ internal sealed class HeldRuleNotice(
                 continue;
             await IsolatedAsync(rule.Id, "sending", async () =>
             {
-                if (!await ToldTheCauseAsync(rule.Id, hold, ct))
-                    await NotifyAsync(rule, hold, tenantId, bound, ct);
+                var closedAlert = await repository.HadExcursionOpenAtAsync(rule.Id, hold.HeldSince + bound, ct);
+                if (closedAlert || !await ToldTheCauseAsync(rule.Id, hold, ct))
+                    await NotifyAsync(rule, hold, closedAlert, tenantId, ct);
             });
         }
     }
 
     /// <summary>
-    /// Whether the rule's recipients have a standing notice that names the cause of every fact
+    /// Whether the rule's recipients were sent a standing notice that names the cause of every fact
     /// <paramref name="hold"/> waits for.
     /// </summary>
     private async Task<bool> ToldTheCauseAsync(Guid ruleId, HeldRuleState hold, CancellationToken ct)
@@ -118,7 +119,7 @@ internal sealed class HeldRuleNotice(
             || !facts.All(f => f.Fact is ContextFactWrites.Predictions or ContextFactWrites.StateSpans))
             return false;
 
-        var standing = await repository.GetStandingUnevaluableNoticesAsync(ruleId, ct);
+        var standing = (await repository.GetStandingUnevaluableNoticesAsync(ruleId, ct)).Where(n => n.Dispatched).ToList();
         return facts.All(f => standing.Any(n => f.Fact == ContextFactWrites.Predictions
             ? UnevaluableRuleNotice.IsForecastOffVersion(n.ConditionVersion)
             : UnevaluableRuleNotice.IsOpenStateVersion(n.ConditionVersion)));
@@ -146,13 +147,12 @@ internal sealed class HeldRuleNotice(
             what, ruleId);
 
     private async Task NotifyAsync(
-        AlertRuleSnapshot rule, HeldRuleState hold, Guid tenantId, TimeSpan bound, CancellationToken ct)
+        AlertRuleSnapshot rule, HeldRuleState hold, bool closedAlert, Guid tenantId, CancellationToken ct)
     {
         var now = timeProvider.GetUtcNow().UtcDateTime;
         if (await repository.RecordHeldNoticeAsync(rule.Id, hold.HeldSince, now, ct) is not { Dispatched: false } notice)
             return;
 
-        var closedAlert = await repository.HadExcursionOpenAtAsync(rule.Id, hold.HeldSince + bound, ct);
         await RuleNoticeDispatch.DispatchAsync(
             NoticeRule.Of(rule),
             notice,

@@ -1925,12 +1925,17 @@ share category, so every one reads as not set there.
 **A state past its longest run.** For every enabled rule whose body, auto-resolve tree or smart-snooze
 conditions in use read an `Exercise` or `PumpConnectivity` state, the alert sweep asks whether the key is
 overrun (§3), whatever the rule's root is. A rule that reads one is sent a notice of payload kind
-`open_state` on the notice row of §1.4, versioned by the category, so one is sent for each category. A rule
-whose body cannot be true while the overrun keys are unknown cannot alert, so its notice goes at the rule's
+`open_state` on the notice row of §1.4, versioned by the category and by whether the rule can still alert
+(`OpenState`), so one is sent for each category, and a new one when the rule goes silent. A rule whose body cannot be true while the overrun keys are unknown cannot alert, so its notice goes at the rule's
 severity behind the Do Not Disturb gate, unless `on_unknown` is `met`. Any other goes at `info` and never
 through Do Not Disturb. The sweep resolves the notice once no key of the category that the rule reads is
-overrun: the state got an end, or a later one started. While it stands, a hold whose only held fact is
-`state_spans` is not sent the held notice, as for the forecast above.
+overrun: the state got an end, or a later one started. While it stands and was sent, a hold whose only held
+fact is `state_spans` is not sent the `held` notice, as for the forecast above, nor is one that waits for
+both causes while both notices stand. A hold that closes an open alert is always sent `held_closed`.
+
+**A notice that Do Not Disturb silences.** A notice about a rule that a scope covers is recorded and not
+sent. It counts as owed: each sweep asks the gate again, and sends the notice once no scope covers it, if
+it still stands then.
 
 **A rule the host cannot read.** A stored rule whose condition type, severity or scope class names
 no member is not evaluated at all, so no evaluation, auto-resolve or hysteresis close (§6.1) moves
