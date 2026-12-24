@@ -99,6 +99,17 @@ public partial class SensorContextEnricherTests
         met.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task Insulin_from_before_the_window_that_still_acts_makes_the_total_known()
+    {
+        TheCalculatorsCount(new IobResult { Iob = 0.3, BolusIob = 0.3 }, new CobResult { Cob = 0 });
+
+        var context = await BuildEnricher().EnrichAsync(
+            BaseContext(), [MakeRule(AlertConditionType.Composite, HighWithNoInsulin)], CancellationToken.None);
+
+        context.IobUnits.Should().Be(0.3m);
+    }
+
     [NativeTheory]
     [InlineData(false)]
     [InlineData(true)]

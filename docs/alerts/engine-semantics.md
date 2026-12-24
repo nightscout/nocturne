@@ -933,7 +933,7 @@ in §3 plus:
   its statuses, so an xdripjs report has no source to match and is no state. Neither source gives a
   `since`. A reported ok does not replace `no_value`; a reported state that is not ok does.
 - `IobUnits` is null, not zero, when nothing stands behind the total: no device reported one, and no
-  bolus, temp basal or pump suspension reaches the insulin window. It is the rule of every display
+  bolus, temp basal or pump suspension reaches the last 8 hours or still acts. It is the rule of every display
   (`IobCobReading.HasIob`). `CobGrams` is zero with no carbs on record, where a display shows no
   value: most people log no food overnight, and unknown would hold a low rule that carbs on board
   silence. Either is null when a therapy setting its calculation needs is not set.

@@ -202,8 +202,8 @@ in units.
 - **Use it for:** "a low is coming and there is still a lot of insulin working",
   combined with a glucose or forecast condition.
 - **Good to know:** Nocturne does not know the insulin on board when no device
-  reports it and there is no bolus, temp basal or pump suspension in the last 8
-  hours. The status shows no value, and the condition is not counted as 0 U. The
+  reports it, there is no bolus, temp basal or pump suspension in the last 8
+  hours, and no earlier insulin still acts. The status shows no value, and the condition is not counted as 0 U. The
   rule then does what you set in **When data is missing**.
 
 ### Temp basal

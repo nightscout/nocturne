@@ -658,7 +658,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
                 now, inputs.Boluses.Count, inputs.TempBasals.Count, result.Iob, result.Source ?? "(none)");
             var reading = new IobCobReading(result, Cob: null, inputs)
             {
-                InsulinInWindow = IobCobReader.IsInsulinInWindow(inputs, now.ToMills()),
+                InsulinInWindow = IobCobReader.IsInsulinInWindow(result, inputs, now.ToMills()),
             };
             return reading.HasIob ? result.Iob?.ToDecimal() : null;
         }
