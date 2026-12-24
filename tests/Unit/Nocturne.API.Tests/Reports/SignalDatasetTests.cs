@@ -452,6 +452,19 @@ public class SignalDatasetTests
         spans[0].Color.Should().Be(ChartColor.SystemEventWarning);
     }
 
+    [Theory]
+    [InlineData(StateSpanCategory.Exercise, 24)]
+    [InlineData(StateSpanCategory.Illness, 72)]
+    public void An_activity_the_chart_sends_with_no_end_runs_to_its_longest_run_in_a_range_that_ends_later(
+        StateSpanCategory category, int hours)
+    {
+        var (from, to) = (Ms(To.AddDays(-3)), Ms(To));
+        var data = new DashboardChartData { ActivitySpans = [new() { Category = category, State = "Active", StartMills = from }] };
+
+        StateSpansDataset.Spans(data, [ReportSpanKind.Activity], from, to)
+            .Should().ContainSingle().Which.End.Should().Be(from + hours * 3_600_000L);
+    }
+
     [Fact]
     public void A_stored_pump_connection_problem_with_no_end_is_drawn_for_its_longest_run()
     {

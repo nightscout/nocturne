@@ -220,10 +220,7 @@ public class DtoMappingStageTests
         var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
         StateSpan Span(string id, StateSpanCategory category, string state, int from, int? to) => new()
         {
-            Id = id,
-            Category = category,
-            State = state,
-            StartTimestamp = start.AddMinutes(from),
+            Id = id, Category = category, State = state, StartTimestamp = start.AddMinutes(from),
             EndTimestamp = to is { } end ? start.AddMinutes(end) : null,
             Metadata = new() { ["notes"] = "private" },
         };
@@ -285,11 +282,8 @@ public class DtoMappingStageTests
         var start = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime;
         StateSpan Span(string id, DateTime? end) => new()
         {
-            Id = id,
-            Category = StateSpanCategory.DataExclusion,
-            State = "UserMarked",
-            StartTimestamp = start.AddHours(2),
-            EndTimestamp = end,
+            Id = id, Category = StateSpanCategory.DataExclusion, State = "UserMarked",
+            StartTimestamp = start.AddHours(2), EndTimestamp = end,
         };
         var stateSpans = new Dictionary<StateSpanCategory, IEnumerable<StateSpan>>
         {

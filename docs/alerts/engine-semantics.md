@@ -420,7 +420,7 @@ table. By category:
 A rule with `is_active:false` becomes true at the end of the span, so for a temporary target it becomes
 true at the cancel.
 
-**The longest run of an open span.** The chart, Loop Analysis and the reports use the same limit. Some sources never send the end of an exercise or of a connection
+**The longest run of an open span.** Some sources never send the end of an exercise or of a connection
 problem, so past the longest run nobody knows whether the span still runs. The host then sends no span
 and lists the key in `OverrunStateSpans` (`IStateSpanRepository.IsOverrunAtAsync`):
 
@@ -438,6 +438,8 @@ From the longest run on, `on_unknown` decides for a rule that the span makes unk
 `hold` an open alert is held and closes at the 24-hour hold bound, unless the state is known again
 before. A rule that joins the span with a condition that is often false, such as low glucose, is known
 to be false in between, which ends each hold: under `hold` it opens no alert and never reaches the bound.
+
+The chart, Loop Analysis and the reports end an open span at the same longest run.
 
 **Forecast curves.** The context carries forecast series by name (`ForecastCurve`, §1.1):
 `default` and the oref curves `iob`, `cob`, `uam` and `zt`. `default` is whatever series the host

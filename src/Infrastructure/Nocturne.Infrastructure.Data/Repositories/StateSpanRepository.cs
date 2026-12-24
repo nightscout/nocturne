@@ -183,7 +183,7 @@ public class StateSpanRepository : IStateSpanRepository
     /// <param name="from">Optional start date filter (includes spans ending after this date).</param>
     /// <param name="to">Optional end date filter (includes spans starting before this date).</param>
     /// <param name="source">Optional source filter.</param>
-    /// <param name="active">Optional filter for active (open-ended) vs completed spans.</param>
+    /// <param name="active">Optional filter, as <see cref="IStateSpanRepository.GetStateSpansAsync"/> reads it.</param>
     /// <param name="count">The maximum number of spans to return.</param>
     /// <param name="skip">The number of spans to skip.</param>
     /// <param name="descending">Whether to sort by start timestamp descending.</param>
@@ -286,8 +286,7 @@ public class StateSpanRepository : IStateSpanRepository
     /// The live spans the reader of <paramref name="db"/> may read, as it may know them. A clamped member knows no source
     /// that <see cref="WithheldSpanSources"/> withholds. A share knows a span's bounds
     /// and kind, and a clamped one no start before its window. The rest is left out before a query filters or orders by
-    /// it, so a share cannot learn it by asking for a source, or for the spans that began by a time. A clamped share is
-    /// not served a span past its <see cref="StateSpanLongestRun"/>: without the start it would look as if it still ran.
+    /// it, so a share cannot learn it by asking for a source, or for the spans that began by a time.
     /// </summary>
     private static IQueryable<StateSpanEntity> Readable(NocturneDbContext db)
     {
@@ -295,10 +294,7 @@ public class StateSpanRepository : IStateSpanRepository
         if (!db.IsShareContext)
             return spans.WithSourcesShownTo(db);
 
-        var now = db.Clock.GetUtcNow().UtcDateTime;
-        DateTime? from = db.HistoryClamped ? now - HistoryClamp.Window : null;
-        if (from is not null)
-            spans = spans.WhereCanRunAt(now);
+        DateTime? from = db.HistoryClamped ? db.Clock.GetUtcNow().UtcDateTime - HistoryClamp.Window : null;
         var startFloor = from ?? DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc);
         return spans
             .Where(s => from == null || s.EndTimestamp == null || s.EndTimestamp >= from)

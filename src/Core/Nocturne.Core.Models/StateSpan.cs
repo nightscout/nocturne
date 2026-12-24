@@ -77,11 +77,11 @@ public class StateSpan
 
     /// <summary>
     /// The latest time this state can run to, in Unix milliseconds: its end, or 24 hours after the start of an exercise
-    /// or a pump connection problem with no end. Null when it runs until something ends it. It can be in the future.
+    /// or a pump connection state with no end. Null when there is no such limit: it runs until something ends it, and a
+    /// cancelled temporary target never runs. It can be in the future.
     /// </summary>
     [JsonPropertyName("latestEndMills")]
-    public long? LatestEndMills => EndMills
-        ?? (StateSpanLongestRun.Of(Category) is { } longest ? StartMills + (long)longest.TotalMilliseconds : null);
+    public long? LatestEndMills => StateSpanLongestRun.LatestEndMills(Category, StartMills, EndMills);
 
     /// <summary>When this state ended, as known at <paramref name="nowMills"/>: null while it can still run.</summary>
     public long? EndMillsAt(long nowMills) => EndMills ?? (LatestEndMills <= nowMills ? LatestEndMills : null);

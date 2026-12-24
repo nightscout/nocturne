@@ -24,8 +24,9 @@ public interface IStateSpanRepository
 {
     /// <summary>
     /// The state spans that overlap [<paramref name="from"/>, <paramref name="to"/>] (both bounds inclusive, a
-    /// <c>null</c> bound being none), filtered by each non-null filter. <paramref name="active"/> <c>true</c>
-    /// keeps open spans and <c>false</c> ended ones. Newest start first unless <paramref name="descending"/> is
+    /// <c>null</c> bound being none), filtered by each non-null filter. A span with no end reaches as far as its
+    /// <see cref="StateSpanLongestRun"/>. <paramref name="active"/> <c>true</c> keeps the spans with no end that are not
+    /// past that run now, and <c>false</c> all others, so one of those can have no end. Newest start first unless <paramref name="descending"/> is
     /// <c>false</c>, paged by <paramref name="count"/> and <paramref name="skip"/>.
     /// </summary>
     Task<IEnumerable<StateSpan>> GetStateSpansAsync(

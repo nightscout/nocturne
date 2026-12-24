@@ -243,7 +243,8 @@ internal sealed class StateSpansDataset : ReportDataset<StateSpansParameters>
         };
     }
 
-    /// <summary>The redacted payload's spans of <paramref name="kinds"/>, each cut to the range; one still running ends at the range's end.</summary>
+    /// <summary>The redacted payload's spans of <paramref name="kinds"/>, each cut to the range; one still running ends at the range's end
+    /// or after its <see cref="StateSpanLongestRun"/>, whichever is first.</summary>
     internal static List<Span> Spans(DashboardChartData data, IReadOnlyCollection<ReportSpanKind> kinds, long from, long to)
     {
         var spans = new List<Span>();
@@ -254,7 +255,10 @@ internal sealed class StateSpansDataset : ReportDataset<StateSpansParameters>
             foreach (var s in source)
             {
                 var start = Math.Max(s.StartMills, from);
-                var end = Math.Min(s.EndMills ?? to, to);
+                var ended = s.Category is { } category
+                    ? StateSpanLongestRun.LatestEndMills(category, s.StartMills, s.EndMills)
+                    : s.EndMills;
+                var end = Math.Min(ended ?? to, to);
                 if (end > start)
                     spans.Add(new Span(kind, string.IsNullOrWhiteSpace(s.State) ? Words(kind) : s.State, start, end, s.Color, s.Kind == ChartSpanKind.Sleep));
             }

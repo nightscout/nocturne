@@ -196,22 +196,6 @@ public class StateSpanShareReadTests : IDisposable
         (await RunAsync(Read.List, Now.AddHours(-48), Now)).Should().HaveCount(expected);
     }
 
-    /// <summary>Its start clipped to the window, an exercise past its longest run would look as if it still ran.</summary>
-    [Theory]
-    [InlineData(StateSpanCategory.Exercise, -23, false, 1)]
-    [InlineData(StateSpanCategory.Exercise, -25, false, 0)]
-    [InlineData(StateSpanCategory.Exercise, -25, true, 1)]
-    [InlineData(StateSpanCategory.Illness, -25, false, 1)]
-    public async Task AClampedShare_IsNotServedAnExerciseWithNoEndPastItsLongestRun(
-        StateSpanCategory category, int startedHoursAgo, bool fullHistory, int expected)
-    {
-        await SeedAsync(Now.AddHours(startedHoursAgo), null, category.ToString());
-        ReadAsShare(fullHistory);
-
-        (await _spans.GetByCategories([category], WindowStart, Now))[category].Should().HaveCount(expected);
-        (await _spans.GetStateSpansAsync(category)).Should().HaveCount(expected);
-    }
-
     [Fact]
     public async Task AShare_CannotFindTheSourceByAskingForIt()
     {
