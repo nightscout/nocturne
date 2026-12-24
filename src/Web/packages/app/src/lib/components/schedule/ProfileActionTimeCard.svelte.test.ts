@@ -63,11 +63,15 @@ describe("ProfileActionTimeCard", () => {
 
   it("changes a stored value, and says what the save does before it", async () => {
     await render(ProfileActionTimeCard, { profileName: "Mine", hours: 5, versionId: "v1" });
-    expect(page.getByText(/can dose with these values/).elements()).toHaveLength(0);
+    expect(
+      page.getByText(/An app that imports its settings from Nocturne can dose with/).elements()
+    ).toHaveLength(0);
     await edit().click();
 
     await expect.element(field()).toHaveValue(5);
-    await expect.element(page.getByText(/can dose with these values/)).toBeVisible();
+    await expect
+      .element(page.getByText(/An app that imports its settings from Nocturne can dose with/))
+      .toBeVisible();
     await expect.element(page.getByText(/Earlier dates keep the value they had/)).toBeVisible();
   });
 
