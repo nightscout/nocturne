@@ -59,6 +59,17 @@ public class ClassifyParityTests
             """,
             "composite"
         },
+        // A part that can fire without a level leaves no mute of one side in charge of the rule.
+        {
+            "composite",
+            """
+            { "schema_version": 2, "operator": "or", "conditions": [
+                { "type": "threshold", "threshold": { "operator": "<", "value": 70 } },
+                { "type": "signal_loss", "signal_loss": { "timeout_minutes": 20 } }
+            ] }
+            """,
+            "undirected"
+        },
         // A directional leaf under NOT taints the whole rule to undirected.
         { "not", """{ "schema_version": 2, "child": {"type": "threshold", "threshold": {"operator": ">", "value": 250}} }""", "undirected" },
         // Sustained passes its child's direction through.

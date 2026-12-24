@@ -13,10 +13,11 @@
 //!   `<` `<=` → low, `max` with `>` `>=` → high; every other pairing → none
 //! - `glucose_count` by the `operator` of its `reading`, as a `threshold`'s
 //! - `rate_of_change`, and a `predicted` whose limit names `latest_glucose`, by
-//!   their `operator`, but only where the rule needs a low or a high beside them
+//!   their `operator`: they say how glucose moves
 //!
-//! A leaf that asks how glucose moves and can fire the rule
-//! without such a low or high makes the whole rule `undirected`.
+//! A mute of one side silences only a rule that needs a level of that side. So
+//! a rule that can fire without a low or a high (a fast fall from 250, a signal
+//! loss) is `undirected`, whatever stands beside the part that fires it.
 //!
 //! Containers are unwrapped; everything else is non-directional. A
 //! directional leaf under a `not` makes the whole rule `undirected`, since
@@ -105,7 +106,9 @@ fn sides(condition_type: &str, condition_params: &Value) -> Acc {
     if let Some(kind) = ConditionKind::from_wire(condition_type)
         && let Ok(payload) = parse_payload(kind, condition_params)
     {
-        walk(&Node::from(payload), false, false, &mut acc);
+        let root = Node::from(payload);
+        acc.undirected = !needs_a_level(&root);
+        walk(&root, false, &mut acc);
     }
     acc
 }
@@ -133,17 +136,12 @@ impl Acc {
         self.mark(side, under_not);
     }
 
-    /// Marks a leaf that says how glucose moves, not where it is. A fast fall can start at 250, so
-    /// a mute of lows or highs must not silence a rule that can fire on it alone.
-    fn mark_movement(&mut self, side: Option<Side>, under_not: bool, guarded: bool) {
+    /// Marks a leaf that says how glucose moves.
+    fn mark_movement(&mut self, side: Option<Side>, under_not: bool) {
         if !under_not {
             self.on.movement(side);
         }
-        if guarded {
-            self.mark(side, under_not);
-        } else {
-            self.undirected = true;
-        }
+        self.mark(side, under_not);
     }
 
     fn mark(&mut self, side: Option<Side>, under_not: bool) {
@@ -165,31 +163,23 @@ impl Acc {
     }
 }
 
-/// `guarded`: the rule can hold here only while a condition beside this one
-/// says that glucose is low or high.
-fn walk(node: &Node, under_not: bool, guarded: bool, acc: &mut Acc) {
+fn walk(node: &Node, under_not: bool, acc: &mut Acc) {
     if let Some(container) = node.container() {
         let under_not = under_not || matches!(container, Container::Not(_));
-        let guarded = guarded || needs_a_level(node);
         for child in container.children() {
-            walk(child, under_not, guarded, acc);
+            walk(child, under_not, acc);
         }
         return;
     }
     match node.payload() {
         Payload::Threshold(p) => acc.mark_level(operator_side(p.operator), under_not),
         Payload::RateOfChange(p) => {
-            acc.mark_movement(operator_side(p.operator), under_not, guarded);
+            acc.mark_movement(operator_side(p.operator), under_not);
         }
-        Payload::GlucoseChange(p) => {
-            if !under_not {
-                acc.on.movement(operator_side(p.operator));
-            }
-            acc.undirected |= !guarded;
-        }
+        Payload::GlucoseChange(p) if !under_not => acc.on.movement(operator_side(p.operator)),
         Payload::Trend(p) if !under_not => acc.on.movement(trend_side(p.bucket)),
         Payload::Predicted(p) if is_relative(node) => {
-            acc.mark_movement(operator_side(p.operator), under_not, guarded);
+            acc.mark_movement(operator_side(p.operator), under_not);
         }
         Payload::Predicted(p) => acc.mark_level(operator_side(p.operator), under_not),
         Payload::GlucoseBucket(p) => {
@@ -198,7 +188,9 @@ fn walk(node: &Node, under_not: bool, guarded: bool, acc: &mut Acc) {
             }
         }
         Payload::GlucoseExtreme(p) => acc.mark_level(extreme_side(p.of, p.operator), under_not),
-        Payload::GlucoseCount(p) => acc.mark_level(operator_side(p.reading.operator), under_not),
+        Payload::GlucoseCount(p) if needs_a_level(node) => {
+            acc.mark_level(operator_side(p.reading.operator), under_not);
+        }
         _ => {}
     }
 }
@@ -413,6 +405,42 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_part_that_can_fire_without_a_level_makes_the_rule_undirected() {
+        let part = |kind: &str, body: Value| json!({ "type": kind, kind: body });
+        let parts = [
+            part("signal_loss", json!({ "timeout_minutes": 20 })),
+            part("trend", json!({ "bucket": "falling_fast" })),
+            part("iob", json!({ "operator": ">", "value": 1 })),
+            part("reservoir", json!({ "operator": "<", "value": 10 })),
+            part("eventual_glucose", json!({ "operator": "<", "value": 80 })),
+            part("pump_suspended", json!({ "is_active": true })),
+            part("glucose_bucket", json!({ "buckets": ["in_range"] })),
+            threshold("=="),
+            extreme_leaf("min", ">"),
+        ];
+        for (level, side) in [("<", ScopeClass::Low), (">", ScopeClass::High)] {
+            for part in &parts {
+                let beside = composite("or", vec![threshold(level), part.clone()]);
+                assert_eq!(
+                    class("composite", beside.clone()),
+                    ScopeClass::Undirected,
+                    "{beside}"
+                );
+                let needed = composite("and", vec![threshold(level), part.clone()]);
+                assert_eq!(class("composite", needed.clone()), side, "{needed}");
+                let inner = json!({ "type": "composite", "composite": beside });
+                let needed = composite("and", vec![threshold(level), inner]);
+                assert_eq!(class("composite", needed.clone()), side, "{needed}");
+            }
+            let wide = if level == "<" { "low" } else { "high" };
+            assert_eq!(
+                class("glucose_bucket", json!({ "buckets": ["in_range", wide] })),
+                ScopeClass::Undirected
+            );
         }
     }
 

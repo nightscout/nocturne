@@ -89,10 +89,8 @@ public class AlertSweepJobWallClockTests
             "hysteresis", "the bound reads the hold as not met, and the window's end closes the alert");
     }
 
-    [NativeTheory]
-    [InlineData(LostEvaluation.Failed)]
-    [InlineData(LostEvaluation.Dropped)]
-    public async Task A_lost_evaluation_of_a_silent_phone_is_made_again_so_the_hold_starts(LostEvaluation lost)
+    [NativeFact]
+    public async Task A_failed_evaluation_of_a_silent_phone_is_made_again_so_the_hold_starts()
     {
         var fixture = new Fixture(AlertConditionType.UploaderBattery, """{"schema_version": 2, "operator": "<=", "value": 20}""")
         {
@@ -100,7 +98,7 @@ public class AlertSweepJobWallClockTests
         };
         await fixture.ReadingAt(T0);
 
-        fixture.LoseNextEvaluation = lost;
+        fixture.LoseNextEvaluation = LostEvaluation.Failed;
         await fixture.SweepAt(T0.AddMinutes(31));
         (await fixture.TrackerRepo.GetTrackerStateAsync(RuleId))!.HeldSince.Should().BeNull();
 

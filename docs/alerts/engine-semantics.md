@@ -761,16 +761,18 @@ as `min` with `>` or `max` with `<`, says the window stayed in range and has no 
 none. A `glucose_count` takes the side of its `reading` operator, whether it tallies a `count` or a
 `percent`. A `predicted` against a number or a target takes the side of its operator.
 
-A `glucose_change`, a `rate_of_change` and a `predicted` whose limit names `latest_glucose` ask how
-glucose moves, which can be a fast fall from 250, and a mute that silenced it would fail unsafe. So a
-rule that can hold on one of them alone is `undirected`, whatever else is in it: at the root, or
-under an `or` beside a `threshold`. Under an `and` with a condition that holds only at a low or a
-high (any kind above with a side, except a `glucose_count` whose tally holds at zero: no reading
-below 70 is no low), the `rate_of_change` and the `predicted` take the side of their operator, and
-the `glucose_change` has none.
+A `rate_of_change` and a `predicted` whose limit names `latest_glucose` take the side of their operator
+too, although they say how glucose moves; a `glucose_change`, an `eventual_glucose` and every other
+kind has none.
 
-An `eventual_glucose` has no side, whatever its limit. A leaf with a side under a `not`
-makes the rule `undirected`, as for every other kind.
+A mute of one side silences only a rule that needs a level of that side. So a rule that can hold while
+glucose is at no low and no high is `undirected`, whatever else is in it: a fast fall can start at 250,
+and a signal loss says nothing about glucose, so a mute that silenced them for the "below 70" beside
+them would fail unsafe. A level is needed by a leaf above that says where glucose is and has a side
+(a `glucose_count` only when its tally fails at zero: no reading below 70 is no low; a
+`glucose_bucket` only when every bucket in it has a side), by an `and` with one child that needs one,
+by an `or` whose every child does, and by a `sustained` whose child does. A leaf with a side under a
+`not` makes the rule `undirected`, as for every other kind.
 
 **What a rule alerts on.** An `undirected` rule can still alert on a low: "below 70, or down more than
 30 in 15 minutes". Beside the class the engine lists what the rule has conditions on (`alerts_on`),

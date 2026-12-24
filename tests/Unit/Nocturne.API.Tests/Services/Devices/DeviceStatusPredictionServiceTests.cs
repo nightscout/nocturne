@@ -5,7 +5,6 @@ using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Glucose;
-using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
@@ -30,27 +29,6 @@ public class DeviceStatusPredictionServiceTests
             Mock.Of<IEntryService>(),
             new FakeTimeProvider(new DateTimeOffset(Now)),
             NullLogger<DeviceStatusPredictionService>.Instance);
-    }
-
-    /// <summary>A snapshot a wrong clock dated hours ahead must not hide the ones that arrive meanwhile.</summary>
-    [Theory]
-    [InlineData(false, 5)]
-    [InlineData(true, 0)]
-    public async Task The_newest_snapshot_is_looked_for_up_to_what_a_clock_can_be_ahead(bool replay, int minutesAhead)
-    {
-        var repository = new Mock<IApsSnapshotRepository>();
-        repository
-            .Setup(r => r.GetAsync(
-                Now.AddMilliseconds(-DeviceReportedValues.RecencyThresholdMs), Now.AddMinutes(minutesAhead), null, null,
-                1, 0, true, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Snapshot(AidAlgorithm.Loop, iob: null, cob: null, bg: null, eventualBg: null)]);
-        var service = new DeviceStatusPredictionService(
-            repository.Object, Mock.Of<IEntryService>(), new FakeTimeProvider(new DateTimeOffset(Now)),
-            NullLogger<DeviceStatusPredictionService>.Instance);
-
-        var response = await service.GetPredictionsAsync(asOf: replay ? new DateTimeOffset(Now) : null);
-
-        response.Predictions.Default.Should().HaveCount(3);
     }
 
     private static ApsSnapshot Snapshot(AidAlgorithm algorithm, double? iob, double? cob, double? bg, double? eventualBg) => new()
@@ -201,7 +179,7 @@ public class DeviceStatusPredictionServiceTests
         var asked = replay ? Now.AddDays(-3) : Now;
         var repository = new Mock<IApsSnapshotRepository>(MockBehavior.Strict);
         repository
-            .Setup(r => r.GetAsync(asked.AddMinutes(-30), replay ? asked : null, null, null, 1, 0, true, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetAsync(asked.AddMinutes(-30), replay ? asked : asked.AddMinutes(5), null, null, 1, 0, true, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { Snapshot(AidAlgorithm.Loop, 1, 2, null, null) });
         var service = new DeviceStatusPredictionService(
             repository.Object, Mock.Of<IEntryService>(), new FakeTimeProvider(new DateTimeOffset(Now)), NullLogger<DeviceStatusPredictionService>.Instance);
