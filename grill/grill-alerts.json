@@ -2,6 +2,276 @@
   "area": "alerts",
   "issues": [
     {
+      "n": 6612,
+      "title": "A Critical rule stays quiet because of an alert that nobody heard",
+      "why_first": "A Critical alert can be missing at night, and nothing shows that it was held back.",
+      "today": "An open alert always reads as \"firing\" to other rules, also when Do Not Disturb kept it from being sent (src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/AlertRepository.cs:1346-1378, crates/nocturne-alerts-core/src/eval/spans.rs:27-46). Example: \"Low\" (Warning, below 70) opens at 02:00 with 66 and Do Not Disturb mutes it. \"Low backup\" (Critical, below 70 for 15 minutes, unless \"Low\" is firing) reads \"Low\" as firing at 02:15, so its condition is false and it never opens. The mute is stored on the alert (AlertRepository.cs:1058-1062) and is used only by the setting that lets one rule silence another (AlertRepository.cs:495-512). No send happens until Do Not Disturb ends.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6612, stored rules that wait for another alert. Some use \"Low is firing\" as a backup: \"below 70 for 15 min, unless Low is firing\". Others escalate: \"Low is firing for 15 min\". If Do Not Disturb mutes Low at 02:00, a Critical backup stays silent today, but a Critical escalation alerts at 02:15. A new state \"delivered\" is true only if Low was really sent. With it the backup would alert, but the escalation would go silent. Which stored rules should the update switch from \"firing\" to \"delivered\"?",
+          "header": "Switch which",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Backups that can sound (Recommended)",
+              "description": "Only the \"unless\" part changes, in Critical rules and in rules with \"Also alert during Do Not Disturb\" ticked. Escalations keep \"firing\". No rule gets quieter; some people hear one more alert at night."
+            },
+            {
+              "label": "Critical backups only",
+              "description": "Fewer rules change. A Warning backup with \"Also alert during Do Not Disturb\" ticked still stays silent behind a muted Low until its owner edits it."
+            },
+            {
+              "label": "Every backup",
+              "description": "Also plain Warnings, which helps if the channel of Low is broken. But where Low goes only to the list in the app, such a backup then alerts each time, also in the day."
+            },
+            {
+              "label": "Backups and escalations",
+              "description": "One simple change for all Critical rules, but a stored escalation no longer alerts when Low was muted or its message failed. It gets quieter than it is now."
+            }
+          ]
+        },
+        {
+          "question": "#6612, what counts as \"delivered\". Nocturne marks a send as delivered in different ways. Discord, Slack, Telegram and WhatsApp report back. A webhook must answer OK, and Home Assistant must be connected. The desktop app and the Prelude phone app are marked with no check that the device is on. The list in the app never counts. There is no other phone push, so people often use a webhook for it. Besides chat messages, what should count as delivered, so that a backup rule stays quiet?",
+          "header": "What counts",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Webhook and Home Assistant (Recommended)",
+              "description": "Push services behind a webhook count. Risk: a webhook that only writes a log also counts, and then the backup stays quiet. Someone with alerts only on the desktop app or Prelude also gets the backup."
+            },
+            {
+              "label": "Chat messages only",
+              "description": "The strictest choice. Someone who gets alerts only by webhook always gets the backup alert too, as a second alarm."
+            },
+            {
+              "label": "Those and device apps",
+              "description": "Adds the desktop app and Prelude. Fewest double alarms, but an alert for a device that is off counts as delivered, so the backup can stay quiet with nobody told."
+            }
+          ]
+        },
+        {
+          "question": "#6612, a send with no answer yet. A chat message is \"pending\" until the bot reports back. That is normally fast, but Nocturne waits up to 5 minutes before it marks the message as failed. Example with a sensor that reads every minute: Low opens at 02:00 with 68 and goes to Telegram, and no report comes. At 02:01 glucose is 59, and Nocturne checks the Critical rule \"below 60, unless Low is delivered\". What should the pending send count as?",
+          "header": "Pending send",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Not delivered yet (Recommended)",
+              "description": "The Critical alert goes out at once. A slow chat service can cause two alarms for one low, but never a silent one."
+            },
+            {
+              "label": "Delivered for 60 seconds",
+              "description": "The backup waits about a minute for the report, then alerts. Fewer double alarms, but a Critical alert can be that much late."
+            },
+            {
+              "label": "Delivered until it fails",
+              "description": "The fewest double alarms. With a bot that hangs, the Critical alert can come about 5 minutes late."
+            }
+          ]
+        },
+        {
+          "question": "#6612, the Prelude phone app. Prelude has its own copy of the alert engine and runs your rules on the phone. A copy that does not know the word \"delivered\" skips the whole rule. Example: the update changes \"Low backup\". A phone with an older Prelude then does not run it at all, while today it does. A phone with no connection also cannot know what the server delivered. What should the server send to Prelude?",
+          "header": "Prelude app",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "\"Firing\" until it can (Recommended)",
+              "description": "Prelude gets the old word until the app says that it knows the new one. The phone works as today, so a backup there can still wait for a muted Low. Needs a translation step on the server."
+            },
+            {
+              "label": "The new word at once",
+              "description": "Simplest on the server. An older phone stops running the changed rules until the app is updated. A backup that alerts only on that phone is then silent."
+            },
+            {
+              "label": "Leave those rules alone",
+              "description": "The update skips rules that alert on a Prelude phone, so their backups can stay silent as today. A new rule with \"delivered\" still does not run on an older phone."
+            }
+          ]
+        },
+        {
+          "question": "#6612, an alert that somebody already answered. Do Not Disturb mutes Low at 02:00, so it is never delivered. At 02:05 you see it in the app and press Acknowledge. The Critical backup says \"below 70 for 15 min, unless Low is delivered\". Today an acknowledged alert still counts as firing, so the backup stays quiet. At 02:15 glucose is 64. Should your acknowledgement hold back the backup, although no message went out?",
+          "header": "Acknowledged",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, it holds back (Recommended)",
+              "description": "Somebody knows about the low, so there is no second alarm. This is as quiet as today, not quieter. If a long data gap ends the acknowledgement, the backup can alert."
+            },
+            {
+              "label": "No, still alert",
+              "description": "The backup alerts at 02:15 although you answered at 02:05. Safest if you fall asleep again, but you must answer twice."
+            }
+          ]
+        },
+        {
+          "question": "#6612, seeing that a rule is held back. Today a rule that waits for missing data shows that, with the reason, on the Alerts page. A rule that is quiet because of its part \"unless Low is firing\" shows nothing, there or in the history. Example: \"Low backup\" would alert at 02:15, but \"Low\" holds it back until 02:40. Where should Nocturne show \"Held back by Low\"?",
+          "header": "Show where",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Alerts page and history (Recommended)",
+              "description": "The rule shows it while it lasts, and the history keeps \"02:15 to 02:40, held back by Low\". Needs a new kind of stored record and more work."
+            },
+            {
+              "label": "Alerts page only",
+              "description": "You see it only while it happens. The next morning nothing tells you why the backup was quiet. Least work."
+            },
+            {
+              "label": "Both, and a message",
+              "description": "Also sends a low-priority message through the rule's channels. During Do Not Disturb that message waits too, so it helps least when it matters."
+            }
+          ]
+        },
+        {
+          "question": "#6612, new rules in the editor. When you add the condition \"Other rule state\", the editor starts with \"Firing\". For a backup (\"unless Low is ...\") that is the choice that can go silent during Do Not Disturb. For an escalation (\"Low is ... for 15 min\") it is the right one. When \"Delivered\" exists, how should the editor help people choose?",
+          "header": "Editor help",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Suggest by use (Recommended)",
+              "description": "Under \"unless\" the editor starts with \"Delivered\", elsewhere with \"Firing\". It warns if you pick \"Firing\" under \"unless\" in a rule that alerts during Do Not Disturb."
+            },
+            {
+              "label": "Warning only",
+              "description": "The editor always starts with \"Firing\" and warns in that same risky case. Less work, but people must read the warning and act."
+            },
+            {
+              "label": "Only the new choice",
+              "description": "\"Delivered\" is in the list with a line of help. A new backup rule can have today's problem again without any hint."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7035,
+      "title": "A mute of lows also silences rules about a fast change",
+      "why_first": "A mute of lows can hide a fall from 250, and the obvious fix changes three other things that read the same label.",
+      "today": "Each rule gets a side: low, high, both or none (crates/nocturne-alerts-core/src/classify.rs:99-138). A mute of lows silences only \"low\" rules (src/Core/Nocturne.Core.Models/Alerts/DndSuppressionGate.cs:25-31). A glucose change adds no side, so \"below 70 or down more than 30 in 15 minutes\" is \"low\", and a mute of lows hides a fall from 250 to 215. A rate of change takes the side of its operator, so the ready-made \"Falling fast\" rule is \"low\". The same label decides which rules count as a low alert (LowCoverage.cs:21-27), which Critical rules need a channel off Nocturne Relay (RelayChannelRequirements.cs:36-39), and which alerts get the 60 second relay fallback (RelayDeliveryWatch.cs:31-32; all others 5 minutes, ChatBotProvider.cs:70 and AlertSweepJob.cs:878-893). A Warning with only a glucose change has 5 minutes today. If \"Falling fast\" or \"below 70, or a fast fall\" stops being \"low\", it gets 5 minutes too. Critical rules always have 60 seconds.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7035, what a mute of lows silences. \"Below 70, or down more than 30 in 15 min\" counts as a low rule, so a mute of lows also hides a fall from 250. The same happens with parts that are not about glucose: \"below 70, or no readings for 20 min\" and \"below 70, or pump battery under 20%\" also count as low rules. With lows muted, you are not told that the sensor stopped. Which \"or\" parts should make a rule escape a mute of lows or highs?",
+          "header": "Escape mute",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Any part that alerts alone (Recommended)",
+              "description": "A mute of lows silences only rules that need a low. One clear rule. People with mixed rules hear more: such a rule then also sounds for a plain low."
+            },
+            {
+              "label": "Only fast changes",
+              "description": "Only glucose change and rate of change escape, and such a rule then also sounds for a plain low. \"Below 70, or no readings\" stays silent during a mute of lows, as today."
+            }
+          ]
+        },
+        {
+          "question": "#7035, when a message through Nocturne Relay gets no answer. Nocturne then uses your fallback channels: after 60 seconds for Critical and low alerts, after 5 minutes for all others. The ready-made \"Falling fast\" Warning counts as low today, so it has 60 seconds. Once a mute of lows no longer silences it, it stops being a \"low\" rule and would get 5 minutes. \"Down more than 30 in 15 min\" already has 5 minutes. Which alerts should get the 60 seconds?",
+          "header": "Relay wait",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Lows and falls (Recommended)",
+              "description": "Any rule with a low or falling part gets 60 seconds, whatever a mute does with it. \"Falling fast\" stays as today, and glucose-change falls get faster."
+            },
+            {
+              "label": "Every alert",
+              "description": "One rule for all, also highs and lost signal. If the relay is slow and not down, more people get the same alert twice."
+            },
+            {
+              "label": "Critical and pure lows",
+              "description": "No extra work. \"Falling fast\" and \"below 70, or a fast fall\" would wait 5 minutes instead of 60 seconds."
+            }
+          ]
+        },
+        {
+          "question": "#7035, which rules count as your low alert. The Alerts page warns \"No alert is on for low glucose\" when no rule counts as low. A Critical low rule also must have one channel that does not use Nocturne Relay. Both use the same label as the mute. If \"below 70, or down more than 30 in 15 min\" is your only rule, it would lose that label: the page would say that you have no low alert, although 65 still alerts. What should count as a low alert?",
+          "header": "Low alert",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Any rule a low triggers (Recommended)",
+              "description": "\"Below 70, or a fast fall\" still counts. \"Falling fast\" alone stops counting, so the page then warns if it is your only rule. Needs a second check beside the mute label."
+            },
+            {
+              "label": "Also fall rules",
+              "description": "As the first choice, but \"Falling fast\" alone keeps counting, as today. The page then shows no warning, although a slow drift to 60 gives no alert."
+            },
+            {
+              "label": "Only rules a mute covers",
+              "description": "No extra work. The page wrongly says \"no alert for low glucose\", and the Critical rule may use only Nocturne Relay."
+            }
+          ]
+        },
+        {
+          "question": "#7035, telling people who mute lows or highs. After the update, stored rules such as \"Falling fast\" and \"Rising fast\" are no longer silenced by such a mute. A person who muted lows at 22:00 can then hear \"Falling fast\" at 23:00, which was silent the week before. The web app cannot set a mute of lows or highs (other apps do that through the server), and no page there shows which rules it covers. How should people find out?",
+          "header": "Tell people",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "A line on the rule (Recommended)",
+              "description": "For people who have used such a mute, the rule page says, for example, \"A mute of lows does not silence this rule\". Others see nothing new. A small addition to the page."
+            },
+            {
+              "label": "Mark changed rules once",
+              "description": "The Alerts page marks each changed rule until its owner saves it. More visible, but every owner of \"Falling fast\" must act, also those who never mute."
+            },
+            {
+              "label": "Release notes only",
+              "description": "Nothing on screen. Least work, and some people will think that the mute is broken."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6893,
+      "title": "Forecast alerts read each point 5 minutes late",
+      "why_first": "A \"low soon\" alert comes about 5 minutes later than the rule says.",
+      "today": "src/API/Nocturne.API/Services/Alerts/SensorContextEnricher.cs:777 gives value number i of a forecast the time (i + 1) x 5 minutes. A Loop forecast of 12:00 with 130, 120, 110, 100, 90, 80, 68 means 68 at 12:30, and the chart draws it there, but the alert sees it at 35 minutes. So \"below 70 within 30 minutes\" is false until the next loop cycle. The minutes count from the start of the forecast, not from the clock, and an uploaded forecast is used until it is 30 minutes old (src/API/Nocturne.API/Services/Devices/DeviceStatusPredictionService.cs:60).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6893, forecast alerts and an older forecast. A rule \"below 70 within 30 minutes\" counts its minutes from the start of the forecast, not from the clock. An uploaded forecast is used until it is 30 minutes old. Example: the loop forecast of 12:00 starts at 66 and rises. The loop then stops, but readings go on. At 12:20 glucose is 95. With the correct point times, the rule still sees 66 as \"now\" and looks ahead only to 12:30, 10 minutes away. The clock face already counts from the current time. From where must an alert count?",
+          "header": "Count from",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Current time (Recommended)",
+              "description": "At 12:20 the rule reads 12:20 to 12:50 and ignores the 66 of 12:00. Alerts then agree with the clock face. A slightly larger change, and an old short forecast can end before the limit of the rule."
+            },
+            {
+              "label": "Forecast start",
+              "description": "As today, and the smallest change. While the loop is late or stopped, the rule looks less far ahead and can call an old value \"now\"."
+            },
+            {
+              "label": "Start, 12 minutes maximum",
+              "description": "Counts from the start, but alerts ignore a forecast older than 12 minutes. The error stays small. After two missed loop cycles the rule waits for a new forecast."
+            }
+          ]
+        },
+        {
+          "question": "#6893, text of a forecast alert. An alert says what met its limit, for example \"Default forecast: 64 mg/dL in 20 minutes\". With correct point times, a point can be at 0 minutes, and the text would be \"in 0 minutes\". In a new forecast that point is the glucose it starts from. If alerts count from the current time, it can also be a value that an older forecast expected for now: the forecast of 12:00 says 64 for 12:20, but the sensor shows 95 at 12:20. What must the alert say for a point at 0 minutes?",
+          "header": "Alert text",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Default forecast: 64 mg/dL now (Recommended)",
+              "description": "Always true, also when the newest reading in the same message says 95. Shows which curve met the rule. \"Forecast\" can make a person think for a moment that the low is yet to come."
+            },
+            {
+              "label": "Glucose: 64 mg/dL now",
+              "description": "Reads as a fact, so it is clear that it is low already. With a late loop it can be wrong: the same message can show 95 as the newest reading. The curve name is not shown."
+            },
+            {
+              "label": "Use the newest reading",
+              "description": "At 0 minutes the rule reads the sensor and not the forecast, so \"Glucose: 64 mg/dL now\" is always a real reading. A larger change: the rule then mixes readings and forecast."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "n": 7063,
       "title": "A snooze that runs out during Do Not Disturb",
       "why_first": "A person asked to be told again and nobody ever is, although the alert is still open.",
@@ -49,6 +319,141 @@
       ]
     },
     {
+      "n": 6960,
+      "title": "Phone battery alert reads the lowest level ever stored",
+      "why_first": "After one empty phone the alert opens and never closes, so the next low battery is not reported.",
+      "today": "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/UploaderSnapshotRepository.cs:54-58 sorts all stored phone statuses by battery level first and by time only after that. A phone that sent 4 % in March and 90 % today still gives 4 %. src/API/Nocturne.API/Services/Alerts/SensorContextEnricher.cs:523 passes that level on with no look at its time. So the ready-made \"Phone battery low\" alert (20 % or less) stays true, and its auto-resolve at more than 20 % is never met.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6960, a phone that goes silent. Today the phone battery alert reads the lowest level ever stored. After the fix it reads only levels of the last 30 minutes. Example: a phone sends 4 % at 22:00, the alert opens, and the phone switches off. From 22:30 there is no recent level, so the level is unknown. By default an open alert then stays open until data comes back, for 24 hours at most. It then closes, with a message that it had no usable data. What must an open phone battery alert do?",
+          "header": "Silent phone",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Stay open, 24 hours maximum (Recommended)",
+              "description": "As other alerts do by default. The phone is probably empty, so the alert is still correct. It closes sooner when a phone sends a level above 20 %. If no phone uploads again, it stays open for a day."
+            },
+            {
+              "label": "Close after 30 minutes",
+              "description": "The ready-made alert counts \"unknown\" as \"not low\". An unused phone leaves no alert behind, but the alert also goes away while the phone is empty and off. Existing rules must be changed too."
+            }
+          ]
+        },
+        {
+          "question": "#6960, a rule with no phone. A rule that has no data for 24 hours sends one message: \"This rule has waited 24 hours for usable data, so it cannot send alerts until usable data comes back.\" Today an old battery level hides this, because any stored level counts as data. After the fix, a person who has a phone battery rule, but whose phone no longer uploads, gets this message about a day after the update, and again after each later silence of 24 hours. Is this message wanted for the phone battery?",
+          "header": "24h message",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, as for other rules (Recommended)",
+              "description": "The person learns that the rule watches nothing and can turn it off. Some people get one unexpected message after the update."
+            },
+            {
+              "label": "No message for phone battery",
+              "description": "No surprise after the update. A person can believe that the phone battery is watched when it is not. Needs an exception for this one condition."
+            },
+            {
+              "label": "Only in the app",
+              "description": "The rule list already shows that a rule waits for data. No phone or chat message is sent. Also an exception for this one condition."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7037,
+      "title": "Server forecast from an old or error-code reading",
+      "why_first": "A forecast from a bad reading can raise a false \"low soon\" alert or hide a real one.",
+      "today": "This is only for servers set to make the forecast themselves (Predictions:Source OrefWasm). src/API/Nocturne.API/Services/Glucose/PredictionService.cs:111-122 takes the newest reading above 0, with no age limit, and the curve starts at the current time. Only carbs on board already have a limit: they count as unknown when the newest reading is more than 30 minutes old (PredictionService.cs:41). A reading of 10:00 with the value 150 still gives a forecast that starts at 150 at 12:00. src/API/Nocturne.API/Services/Glucose/OrefGlucose.cs:49 and :80 leave values below 39 out of the older readings, but not out of the newest one: 150 and then 10 gives a change of -140, and the forecast sits at its floor of 39. A reading that is already marked invalid is not read at all, so the forecast then goes on from the last good one.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7037, old readings and the forecast that the server makes. The server uses the newest reading, whatever its age. If the last reading is 150 from 10:00, a person who opens the app at 12:00 sees a forecast that starts at 150 \"now\", and forecast alerts can use it. Some sources deliver every reading about 20 minutes late, so a limit of 12 minutes on the time of the reading would switch their forecast off. A limit on arrival alone lets an import of old data through. When must the server stop making a forecast?",
+          "header": "Age limit",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Both limits (Recommended)",
+              "description": "No forecast if the reading arrived more than 12 minutes ago or was measured more than 30 minutes ago. Sources that are 20 minutes late keep a forecast, and imported old data gives none."
+            },
+            {
+              "label": "Measured within 30 minutes",
+              "description": "One simple limit, as for the forecast that a loop uploads. Late and slow sensors keep a forecast. After a normal sensor stops, the forecast goes on from its last value for up to 30 minutes."
+            },
+            {
+              "label": "Measured within 12 minutes",
+              "description": "The rule of the original oref program. People whose source delivers 20 minutes late never have a forecast or a forecast alert."
+            },
+            {
+              "label": "No limit",
+              "description": "As today. After a sensor stops, the chart and the alerts can use a forecast from the last reading for hours."
+            }
+          ]
+        },
+        {
+          "question": "#7037, readings that arrive late. A source delivers the 12:00 reading, 120 and falling, at 12:20. The server puts 120 at 12:20 and draws the forecast on from there, so the whole curve is about 20 minutes late: a low that is due at 12:40 shows at 13:00. The forecast can start at 12:00 instead, but then insulin and carbs entered between 12:00 and 12:20 are not in it until a reading taken after them arrives. Where must a forecast from a late reading start?",
+          "header": "Late reading",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "At the current time (Recommended)",
+              "description": "As today. New insulin and carbs count at once. For a source that is always late, the forecast and its alerts stay about that much too late."
+            },
+            {
+              "label": "At the reading's time",
+              "description": "A low shows at its correct time. On a source that is 20 minutes late, the insulin and carbs of the last 20 minutes are always missing, so a low from a new bolus shows late. Alerts must then count from the current time."
+            }
+          ]
+        },
+        {
+          "question": "#7037, rules with their own age limit. Glucose alerts ignore a reading that arrived more than 12 minutes ago, but a rule can set its own limit, for example 30 minutes for a sensor that sends every 15 minutes. The server makes one forecast for the chart and all rules. If its limit is also 12 minutes from arrival, this sensor has no forecast for the last 3 minutes of each 15. By default a forecast rule waits in that time: it opens and closes nothing. Must a forecast alert follow the limit of its own rule?",
+          "header": "Rule limit",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "One limit for all (Recommended)",
+              "description": "Simple, and the chart and the alerts always agree. On a slow sensor a forecast rule can wait a few minutes before each new reading."
+            },
+            {
+              "label": "The rule's own limit",
+              "description": "A rule set to 30 minutes keeps its forecast for 30 minutes, also when the chart shows none. Needs a change in the alert engine and more tests."
+            }
+          ]
+        },
+        {
+          "question": "#7037, error codes. Some sensors send a number below 39 to say \"no reading\". With 150 at 12:00 and the code 10 at 12:05, the server sees a fall of 140, the whole forecast drops to 39, and a \"low soon\" alert starts. When uploaded codes from 1 to 38 are marked as invalid (#3917), the forecast no longer reads them, as with other invalid readings, and goes on from the 150 of 12:00. The original oref program makes no forecast for the common codes. What must the server do while the newest reading is an error code?",
+          "header": "Error code",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Use the last good reading (Recommended)",
+              "description": "One bad reading makes no gap, and it is the same for each reading marked as invalid. The forecast stops when the good reading is past the age limit. The forecast code also skips a number below 39 that has no mark."
+            },
+            {
+              "label": "Make no forecast",
+              "description": "Nothing is forecast from a sensor that reports a fault. Each single error code makes a gap in the chart, and forecast alerts wait. The forecast must then also look for readings marked as invalid."
+            }
+          ]
+        },
+        {
+          "question": "#7037, what the chart says. If a therapy setting is missing, the glucose chart has a line that says why there is no forecast. For other reasons, such as a loop that has uploaded nothing for 30 minutes, the chart has no curve and gives no reason. After this change, the server also makes no forecast when the newest reading is too old. What must a person see then?",
+          "header": "Chart text",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Nothing, as for loops (Recommended)",
+              "description": "The curve is not drawn. The age of the last reading already shows that data stopped. No new text to write or translate."
+            },
+            {
+              "label": "A short reason",
+              "description": "One line, for example \"No forecast: the last reading is too old.\" People do not have to guess. Needs a reason from the server and new translations."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "n": 7219,
       "title": "Alert rules read 0 when insulin or carbs on board is not known",
       "why_first": "The open pull request #7291 changes insulin and leaves carbs as they are; a wrong choice can keep a night low silent.",
@@ -90,6 +495,68 @@
             {
               "label": "Keep 0 U",
               "description": "The forgotten injection still alerts. So does a person whose pump data is only late, with a false \"no insulin\". The insulin part of the pull request is taken out."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6810,
+      "title": "Auto-resolve that reads a rule that is turned off",
+      "why_first": "A low alert can end the moment it starts because somebody turned another rule off.",
+      "today": "A rule can end by itself while another rule is not firing. When that other rule is deleted, the auto-resolve is not used (src/API/Nocturne.API/Services/Alerts/Engines/RustEnvelopeMapper.cs:64-69). When it is only turned off, it still exists and reads as not firing (docs/alerts/engine-semantics.md:199-200). Example: Low (below 80) resolves while Urgent low is not firing, and Urgent low is off. Glucose goes to 72: Low opens, sends once and closes in the same check (src/API/Nocturne.API/Services/Alerts/AlertOrchestrator.cs:156-194). It then stays quiet while glucose is low (engine-semantics.md:2478-2480). A snooze condition that reads the rule is evaluated in the same way (src/API/Nocturne.API/Services/Alerts/Engines/RustBackedAlertEngine.cs:249-258). A rule whose own condition reads a rule that is off is skipped, and nobody is told (src/API/Nocturne.API/Services/Alerts/RuleReferenceResolver.cs:24-25).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6810 An alert that waits on a rule you turned off. Example: \"Low\" (below 80 mg/dL) ends by itself while \"Urgent low\" is not firing. You turn Urgent low off, so it can never fire. At 72 Low sends one message, ends at once and stays quiet for as long as you are low. In the same way, a snooze of Low that may go on \"while Urgent low is not firing\" gets 10 more minutes, twice by default. If Urgent low is deleted, Nocturne uses neither condition. What should happen while it is only off?",
+          "header": "Rule is off",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "As if deleted (Recommended)",
+              "description": "Low stays active until glucose is back at 80, and its snooze ends on time. It can last longer than you planned. If you are low when you turn the other rule off, you can get one new Low alert."
+            },
+            {
+              "label": "Only the auto-resolve",
+              "description": "Low no longer ends too early, but a snooze can still get up to 20 extra quiet minutes from a rule that cannot fire."
+            },
+            {
+              "label": "Leave as it is",
+              "description": "Off means not firing, so Low ends at once. One switch can make another alert almost useless."
+            }
+          ]
+        },
+        {
+          "question": "#6810 Turning off a rule that others need. Example: \"Nobody answered\" alerts a second person when \"Urgent low\" is not acknowledged for 10 minutes. You turn Urgent low off. Nocturne then skips Nobody answered too, but the list still shows it as on and nothing says that it cannot fire. An auto-resolve or snooze that reads Urgent low also works in another way, and nothing says so. A delete is refused while other rules need the rule. How should people learn about a rule that is only off?",
+          "header": "Who is told",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "In the app (Recommended)",
+              "description": "A question before you turn it off, with the names of the rules that need it, and a warning on those rules in the list and the editor. No message is sent."
+            },
+            {
+              "label": "App and a message",
+              "description": "The same, and the recipients of those rules get a notice through their channels. Turning a rule off for one night then sends messages."
+            },
+            {
+              "label": "Do not tell",
+              "description": "Nothing new on screen. Least work. A person can believe that a second alert is on while it cannot fire."
+            }
+          ]
+        },
+        {
+          "question": "#6810 A rule that is on but cannot run. Example: \"Low\" ends by itself while \"Rising fast\" is not firing. Rising fast is on, but its own condition uses a rule that you turned off, so Nocturne skips it and it can never start. For Low this looks the same as a rule that is off: \"not firing\". So Low sends one message, ends at once and stays quiet while you are low. The same happens when the condition of Rising fast is broken. Should such a rule be treated like one that is off?",
+          "header": "Cannot run",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, the same (Recommended)",
+              "description": "Every rule that Nocturne skips counts as unable to answer, so it cannot end Low or make its snooze longer. One more check for each rule that is used this way."
+            },
+            {
+              "label": "Only when switched off",
+              "description": "Simpler: only the switch counts. Low can still end too early while the other rule is on and skipped."
             }
           ]
         }
@@ -220,6 +687,160 @@
       ]
     },
     {
+      "n": 6711,
+      "title": "Setup page keeps Alerts as done after the channel stopped",
+      "why_first": "The page a person trusts to know they are covered can say Done while no alert is sent.",
+      "today": "The setup page checks an item only until it is done once, then never again (src/API/Nocturne.API/Services/SetupHub/SetupHubService.cs:119). Example: you send all four starter alerts to a webhook, get the test and confirm it on 1 February. The access of the member who typed in the webhook ends on 1 March, so the channel stops (src/API/Nocturne.API/Services/Alerts/AlertChannelStates.cs:229-234) and nothing is sent there. The owners get an in-app notice (src/API/Nocturne.API/Services/Alerts/AlertChannelNotice.cs:81-112), but the setup page still shows the green Done badge. The server refuses to set a done item aside (SetupHubService.cs:60-61), so an item that goes back to not done must not offer the \"Not for me\" button.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6711 How a person sees that alerts stopped. Example: your alerts go to a webhook, you confirmed the test, and later the webhook stops. The owners get an in-app notice, but the setup page keeps its green Done badge. The plan turns the item back to not done. Such an item has no badge and only says \"Choose when Nocturne alerts you about your glucose\", as if it was never set up. The small strip on the dashboard only counts, for example \"5 of 6 set up\", and older sites do not show it for this. What should a person see?",
+          "header": "How it looks",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Warning in both places (Recommended)",
+              "description": "The setup page gets a badge such as \"Not sending\" and names the cause. The dashboard strip says that alerts are not sent, on older sites too. Hardest to miss. Needs new text and one more field from the server."
+            },
+            {
+              "label": "Warning on setup page",
+              "description": "Badge and cause only there. The strip keeps its plain count, and does not come back if you dismissed it at this same state before."
+            },
+            {
+              "label": "Plain open item",
+              "description": "Only the Done badge goes. Least work, but it looks as if alerts were never set up, and you must open the page to learn why."
+            }
+          ]
+        },
+        {
+          "question": "#6711 A new channel that nobody tested. Example: you confirmed a test on a webhook. The webhook stops and the Alerts item goes back to not done. You replace it with an email address and make a typing mistake. The planned check asks only whether a channel can send, not whether a test went there. A typed email address counts as able to send, right or wrong. So the item says Done again, although no test ever arrived there. When should Alerts be done after you change channels?",
+          "header": "New channel",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "One tested channel (Recommended)",
+              "description": "Each starter alert needs a working channel that got a confirmed test. An untested one beside it does no harm. Sites that replaced their channel since the test go back to not done until they send one test."
+            },
+            {
+              "label": "Any working channel",
+              "description": "Done as soon as a channel can send. No extra test. A wrong address shows as Done until an alert does not arrive."
+            },
+            {
+              "label": "Every channel tested",
+              "description": "Each added channel asks for a new test. Strictest, and the item goes back to not done often."
+            }
+          ]
+        },
+        {
+          "question": "#6711 A test that goes to two channels. Example: alerts go to a Telegram group and to an email address with a typing mistake. The test shows up in Telegram. The setup page asks once \"Did it arrive?\", you press Yes, and Nocturne counts the test for both channels. Later the Telegram channel stops. The planned rule keeps Alerts done while one channel can still send, and the email counts as one. So the page says Done and no alert reaches you. What should the test ask?",
+          "header": "Arrived",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Ask for each channel (Recommended)",
+              "description": "You tick where the test arrived, and only those channels count as tested. One more step with two or more channels, and a new stored value. Tests confirmed before still count for all their channels."
+            },
+            {
+              "label": "One question, as today",
+              "description": "No extra step. A wrong address beside a working channel stays hidden, and it can be the only one left later."
+            }
+          ]
+        },
+        {
+          "question": "#6711 Your own alert rules on the setup page. The Alerts item looks only at the four starter alerts: urgent low, low, high and no readings. Example: you finished setup, then turned all four off and made your own rule \"Low at night\", which sends to a webhook. The webhook stops. With the planned rule the item stays Done, because no starter alert is on and so none lacks a channel. Which alerts should the item check?",
+          "header": "Which rules",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Every alert that is on (Recommended)",
+              "description": "Starter or your own: each one that has channels needs a working one. With no such alert on, the item is not done. A stopped channel of a less important rule of yours also brings the item back."
+            },
+            {
+              "label": "Own rules as stand-in",
+              "description": "Your own rules count only when all starter alerts are off. With one starter alert on, a stopped channel of your own rule does not show here."
+            },
+            {
+              "label": "Only starter alerts",
+              "description": "Simple. The item stays Done when all four are off. A stopped channel of your own rule shows as an in-app notice and in the list of alerts."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7286,
+      "title": "Messages about a rule problem are lost during Do Not Disturb",
+      "why_first": "A rule can stop working at night and its owner never gets a message, also not after Do Not Disturb ends.",
+      "today": "A message about a rule (it cannot run, it waited 24 hours for data, a forecast setting is missing) passes the same Do Not Disturb check as an alert and is then marked as done, sent or not (src/API/Nocturne.API/Services/Alerts/RuleNoticeDispatch.cs:49-56). A silenced one counts as sent afterwards (src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/AlertRepository.cs:1246-1247). Example: Do Not Disturb runs from 22:00 to 07:00. At 23:10 your Warning \"Low soon\" cannot run because the insulin action time is not set. The message is recorded and silenced, and at 07:00 nothing is sent. A muted glucose alert is sent at 07:00 if it is still true (MutedAlertCheck.cs). Critical rules and rules allowed through get the main messages at once; the minor ones never pass Do Not Disturb (UnevaluableRuleNotice.cs:247-248). An open pull request (#7346) adds one new kind of message that waits for the end.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7286, messages about a rule that has a problem. Do Not Disturb runs from 22:00 to 07:00. At 23:10 your Warning rule \"Low soon\" stops working, because a setting for its forecast is missing. The message about it is silenced, and it is not sent at 07:00 either. Minor messages are lost in the same way, for example \"the rule works, but its auto-resolve does not\". Which messages should be sent when Do Not Disturb ends, if the problem is still there?",
+          "header": "Send later",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "All of them (Recommended)",
+              "description": "At 07:00 you get one message for each problem that is still there. Several can come together. No problem stays untold, and there is one simple rule."
+            },
+            {
+              "label": "Only if it cannot alert",
+              "description": "You are told about rules that cannot run or wait for data. Minor problems are never sent, but the Alerts page still shows most of them."
+            },
+            {
+              "label": "None, as today",
+              "description": "Nothing comes at 07:00. You learn of a dead rule only when you open the Alerts page."
+            }
+          ]
+        },
+        {
+          "question": "#7286, the notification list in the app. During Do Not Disturb a silenced message about a broken rule goes nowhere, also not to the list in the app. A silenced glucose alert is kept out of that list too. Example: at 23:10 a rule stops working. At 23:30 you open Nocturne, and the list is empty, although the Alerts page shows the problem on the rule. If the message waits until 07:00, should the list in the app wait too?",
+          "header": "In-app list",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, everything waits (Recommended)",
+              "description": "One message at 07:00 on all channels, the app list among them. Simple, and nothing new appears during Do Not Disturb."
+            },
+            {
+              "label": "No, show it at once",
+              "description": "If the rule has an in-app channel, the list shows it at 23:10. Chat and other channels follow at 07:00. More work, because one message is then sent in two parts."
+            }
+          ]
+        },
+        {
+          "question": "#7286, a problem that ends before Do Not Disturb does. When data is missing for 24 hours, Nocturne closes the open alert and sends \"closed, no data\". Example: \"High\" has been open since yesterday. At 01:00 it is closed for missing data, and the message is silenced. At 05:00 readings return. At 07:00 nothing is wrong any more, so a waiting message would be dropped. Should you still hear that the alert was closed in the night?",
+          "header": "Ended early",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "No, drop it (Recommended)",
+              "description": "You get only messages about problems that still exist. The history shows that the alert closed. If glucose is still high, a new alert opens at 05:00 and is sent at 07:00 if it is still true."
+            },
+            {
+              "label": "Yes, for closed alerts",
+              "description": "At 07:00 you read that \"High\" was closed at 01:00, although all is well again. Other ended problems stay untold. Needs an extra case and its own text."
+            }
+          ]
+        },
+        {
+          "question": "#7286, messages that were lost before the update. Nocturne keeps a record of each silenced message while the problem lasts. Example: a rule broke in October during Do Not Disturb and is still broken. Nobody was told, and today the record counts as done. When the update is installed, should these old messages be sent too?",
+          "header": "Old messages",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, send once (Recommended)",
+              "description": "After the update, outside Do Not Disturb, you get one message for each old problem that still exists. A few people get several at once."
+            },
+            {
+              "label": "No, only new ones",
+              "description": "No surprise after the update, but a rule that broke in October stays broken with no message until somebody opens the Alerts page."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "n": 7031,
       "title": "An answer given offline silences an alert that was sent again",
       "why_first": "An old answer can stop an alert that came back after a time when nobody could see the readings.",
@@ -253,6 +874,95 @@
             {
               "label": "Yes, it still applies",
               "description": "The person named this alert, so they are not woken for it a second time at 03:25. No change to the API. But a tap that arrives hours late still silences a named low that was sent again."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 5251,
+      "title": "Try a failed chat alert again; carb ratio without insulin",
+      "why_first": "An urgent low that fails once in chat is lost: nothing sends it again, and no page says so.",
+      "today": "A chat alert is handed to the web app once. A refusal, an error or no answer in 10 seconds sets it to failed (src/API/Nocturne.API/Services/Alerts/Providers/ChatBotProvider.cs:161-178; AlertDeliveryService.cs:333-357), and so does no report within 5 minutes (ChatBotProvider.cs:70; AlertSweepJob.cs:900-906). Only a send through Nocturne Relay then goes to other channels (AlertDeliveryService.cs:614-620). Starter rules have no repeat (Services/SetupHub/StarterAlertRules.cs:43-54). Example: the web app restarts at 03:00:00, an urgent low at 03:00:02 goes to Telegram on the server's own bot, the send is refused, and nothing more happens for that alert. For carbs on board, somebody without insulin who logs 45 g sees \"--\" and is asked for a carb ratio (CobCalculator.cs:237-246).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#5251 Trying a failed chat alert again. An urgent low goes to Telegram while the web app restarts, and the send is refused. Nothing sends it again unless the rule repeats, and the starter rules do not. Some failures are certain, such as a refusal. Others are not: when no report comes back for 5 minutes, the message may have arrived. Which failures should be sent again?",
+          "header": "Send again",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "All of them for critical (Recommended)",
+              "description": "A critical alert is sent again after any failure that can pass, so it can arrive more than once. Other alerts are sent again only when it is certain that they did not arrive."
+            },
+            {
+              "label": "Only certain failures",
+              "description": "Nobody gets a message twice. An alert whose report was lost is not sent again, even an urgent low."
+            },
+            {
+              "label": "All of them, every rule",
+              "description": "One simple rule, and the fewest lost alerts. High and other warnings can also arrive more than once."
+            },
+            {
+              "label": "None",
+              "description": "As today. Then a rule must have a repeat, or the site other channels, to survive one failed send."
+            }
+          ]
+        },
+        {
+          "question": "#5251 How long to keep trying. Say an urgent low at 03:00 cannot reach Telegram, because the server has no internet for 20 minutes. A new try would stop anyway when somebody answers or snoozes the alert, or when the alert ends. How long should Nocturne go on trying to send it?",
+          "header": "How long",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Until answered or ended (Recommended)",
+              "description": "More time between tries, up to 5 minutes. The low arrives when the connection is back. A later try carries the newest reading, so nobody acts on an old number. A refusal that cannot pass, such as a blocked bot, ends the tries."
+            },
+            {
+              "label": "For 15 minutes",
+              "description": "About 5 tries. Covers a restart, an update or a lost report, which shows only after 5 minutes. In the example the low never arrives in Telegram."
+            },
+            {
+              "label": "One more try",
+              "description": "After about 30 seconds, or when a report is missing for 5 minutes. The least to build. A web app that needs longer to start still loses the alert."
+            }
+          ]
+        },
+        {
+          "question": "#5251 When chat fails. If Nocturne Relay cannot send an alert, it goes at once to the site's fallback channels and to the owners in the app. With the server's own bot there is no such step: if a person has blocked the bot, every alert to them fails, and no page shows that. What should happen when an alert through the server's own bot cannot be sent?",
+          "header": "Fallback",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Same fallback as the relay (Recommended)",
+              "description": "At the first failure it goes to the fallback channels and to the owners in the app, once per alert, while chat is tried again. The fallback settings, shown only with the relay today, must then show for every chat channel."
+            },
+            {
+              "label": "Tell owners in the app",
+              "description": "One notice that names the channel and the reason, for example \"blocked the bot\". The alert itself goes nowhere else."
+            },
+            {
+              "label": "Show in history only",
+              "description": "The alert's history says \"Not sent by Telegram\". No new messages, but somebody has to look."
+            }
+          ]
+        },
+        {
+          "question": "#5251 Carbs on board without insulin. Setup lets a site say that no insulin is taken. If that person logs 45 g of carbs, carbs on board show \"--\" and setup asks for a carb ratio, which is grams per unit of insulin. They have no such number. Carbs on board use the ratio only to slow the carbs while insulin acts, so without insulin it changes nothing there. What should Nocturne do for them?",
+          "header": "No insulin",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Show carbs, ask no ratio (Recommended)",
+              "description": "Carbs on board work with only the carbs absorbed per hour. At 30 g per hour, 45 g show 25 g after one hour. Setup no longer asks for a ratio. Changes the calculation in this one case."
+            },
+            {
+              "label": "Hide carbs on board",
+              "description": "Carbs on board disappear for them, and setup asks for nothing. Simple, but it takes away a number that some would use."
+            },
+            {
+              "label": "Hide only the setup question",
+              "description": "\"--\" stays, and its detail says that carbs on board need a carb ratio. The smallest change, and a number that can never come."
             }
           ]
         }
@@ -315,6 +1025,164 @@
       ]
     },
     {
+      "n": 5903,
+      "title": "Tell the fallback channels when Nocturne Relay stops",
+      "why_first": "When the relay stops, a person who does not have Nocturne open does not learn it.",
+      "today": "Alerts start to use the fallback channels after 60 seconds without the relay (src/API/Nocturne.API/Services/Relay/RelayHealth.cs:46). After 2 minutes people get one in-app message, and another when the relay sends again (src/API/Nocturne.API/Services/Relay/RelayOutageNoticeJob.cs:58,92-101). Example: the relay stops at 02:00 and your fallback is a webhook. Around 02:02 the owners get \"Nocturne Relay stopped at 02:00\" in the app. The webhook gets nothing until the next alert falls back to it, since the message is only made for people in the app (RelayOutageNoticeJob.cs:171-206).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#5903 The form of the \"relay stopped\" message for a webhook. Today a webhook only gets messages about an alert rule, with fields such as `RuleName`, `GlucoseValue` and `Severity`. A message about the relay has no rule, no glucose value and nothing to acknowledge. Example: your fallback webhook starts a siren on any message, because until now only alerts came there. It would sound for \"relay stopped\" and again for \"relay sends again\", although nobody is low. What should the message look like, and who gets it?",
+          "header": "Form",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Own message, to all (Recommended)",
+              "description": "A small message with its own type, the start time and the cause, and no glucose fields. Every fallback webhook gets it with no setting to find. The siren receiver must learn the new type."
+            },
+            {
+              "label": "Own message, with switch",
+              "description": "The same, with a switch for each fallback webhook, off for those you have now. No surprise siren, but who does not find the switch is not told that the relay stopped."
+            },
+            {
+              "label": "Alert form, new kind",
+              "description": "The known fields, most of them empty, and a new value in `Kind`. Our docs tell receivers not to show an unknown `Kind` as a glucose alert, but one that ignores `Kind` can still raise an alarm."
+            }
+          ]
+        },
+        {
+          "question": "#5903 Signing messages to a fallback webhook. A webhook on an alert rule can have a secret, so the receiver can check that a message is really from your server. A fallback webhook has no field for a secret. Example: your receiver accepts only signed messages. The relay stops, and an urgent low goes to this webhook unsigned. Your receiver refuses it, and only the owners get the alert, in the app. The new relay message would have the same problem. What should come first?",
+          "header": "Signing",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Add the secret first (Recommended)",
+              "description": "An optional secret for each fallback webhook, in its own pull request. It then signs alerts and relay messages. Existing fallbacks stay unsigned until you type one in."
+            },
+            {
+              "label": "Send unsigned now",
+              "description": "The relay message comes sooner, unsigned like the fallback alerts of today. A strict receiver refuses both until the secret follows as its own issue."
+            }
+          ]
+        },
+        {
+          "question": "#5903 The relay stops at night. Do not disturb is on from 22:00 to 07:00, and the relay stops at 03:00. Critical alerts still go through at night, and they now use your fallback channels. The in-app message about the relay comes about 2 minutes later and does not look at Do not disturb. The same message in a chat group, an email or a webhook can wake people. When should it go to the fallback channels?",
+          "header": "At night",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Send it at once (Recommended)",
+              "description": "People learn just after 03:00 that alerts take another way, in time to check it. At most two messages for one outage: stopped, and sends again. It can wake somebody."
+            },
+            {
+              "label": "Wait until it ends",
+              "description": "The message goes out at 07:00 if the relay is still down, and not at all if it works again. Quiet nights, but nobody knows during the night."
+            }
+          ]
+        },
+        {
+          "question": "#5903 The words of the relay message in a chat group or an email. In the app people read for example: \"The Nocturne Relay plan of this server has ended. Alerts go to these channels: Webhook.\" The new message can go to a Telegram group with family or a school nurse. Only the person who runs the server can fix an ended plan or a refused key, and some people do not want a group to read about it. What should the message say outside the app?",
+          "header": "Words",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "What changed, no cause (Recommended)",
+              "description": "Which site, since when, and that alerts now come by the fallback channels. For the cause it points to the app. The same text can go to any group."
+            },
+            {
+              "label": "The full reason",
+              "description": "The same text as in the app. The group knows at once whom to ask. Everybody in it also reads that a plan was not paid or a key was refused."
+            }
+          ]
+        },
+        {
+          "question": "#5903 A relay message that does not arrive. Example: the relay stops, and Nocturne sends the message to your fallback webhook, but the server behind it is off. This is also a warning: the next low alert will go to the same webhook, fail too, and reach only the owners in the app. A failed alert is kept in the alert history, but a relay message belongs to no alert, so it has no place there. What should Nocturne do when a fallback channel does not take the message?",
+          "header": "It fails",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Try again, then say so (Recommended)",
+              "description": "A few more tries, then an in-app message to the owners that names the fallback channel that does not work. This finds a broken fallback before a low does. More work, mostly for chat."
+            },
+            {
+              "label": "One try only",
+              "description": "The failure is only in the server log. Less work. You learn that the fallback is broken when an alert does not arrive there."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 5432,
+      "title": "Which sound a rule alert plays",
+      "why_first": "Somebody who picks a sound or volume for urgent alarms does not hear it when their own urgent low rule fires.",
+      "today": "A critical rule alert opens a full screen in the web app that always asks for the default urgent sound at volume 80 for about 60 seconds (src/Web/packages/app/src/lib/components/alerts/CriticalAlertTakeover.svelte:47-50). It never reads the alarm profiles of the In-app alarm page; only the other overlay does (src/Web/packages/app/src/lib/stores/alarm-state.svelte.ts:211, 248-249), and rule alerts are not sent to that one (src/Core/Nocturne.Core.Models/HubEvent.cs:76-80). Example: the Urgent profile is set to Siren at 40 %, glucose reads 52 mg/dL, and the browser plays Urgent Alarm at 80 %. A warning rule shows a banner, plus a system notification of the browser when that is allowed, and no Nocturne sound. Each rule also stores sound fields that no control sets and nothing plays (src/Web/packages/app/src/lib/components/alerts/types.ts:1294-1303, 1557-1566).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#5432 Sound of a rule alert. The In-app alarm page lets a site pick a sound per urgency, for example Siren for Urgent. When an urgent low rule fires at 52 mg/dL, the full red screen ignores that and plays the built-in Urgent Alarm. Each rule also stores a sound that no screen shows and nothing plays. Where should the sound of a rule alert come from?",
+          "header": "Sound source",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Alarm profile (Recommended)",
+              "description": "The Urgent profile sets the sound for every critical rule, so all of them sound the same. One place to choose, and the unused sound fields leave the rules. A viewer on a link without an account keeps the default sound."
+            },
+            {
+              "label": "Each rule, else profile",
+              "description": "A rule can have its own sound, and uses the profile when it has none. You can hear a low from a high. Costs a new control in the rule editor, and sending the choice with the alert."
+            },
+            {
+              "label": "Keep the default sound",
+              "description": "Nothing to hear changes. The page should then say that its sounds are not for rule alerts, and the unused fields still go."
+            }
+          ]
+        },
+        {
+          "question": "#5432 Warning rules. The starter rules Low and High are warnings. When Low fires at 68 mg/dL with Nocturne open, a banner appears, and a system notification if the browser allows it. Nocturne itself plays nothing. The In-app alarm page also has a Warning profile with its own sound, which only alarms from other apps play. Should a warning rule play that sound in the open web app?",
+          "header": "Warnings",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, once per alert (Recommended)",
+              "description": "Low and High become audible in an open tab, with the Warning profile's sound. People who hear nothing today will hear a short sound after the update. The Sound switch turns it off."
+            },
+            {
+              "label": "No, only critical rules",
+              "description": "Warnings stay a silent banner. The page then says that the Warning profile is only for alarms that other apps send."
+            },
+            {
+              "label": "Only with a saved profile",
+              "description": "A warning sounds only on a site that saved its own Warning profile. No surprise for others, but the rule is harder to explain."
+            }
+          ]
+        },
+        {
+          "question": "#5432 Turning sound off. The In-app alarm page has switches for the whole alarm and for its sound, a global volume, and sound during Do Not Disturb. A critical rule alert obeys none of them: with Sound off, it still plays at volume 80. These switches count for everybody on the site, not for one browser. Should they also count for a critical rule alert?",
+          "header": "Sound off",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, but always show it (Recommended)",
+              "description": "Off means silent, and the red screen still opens. Risk: one switch makes critical alerts silent in every open browser of the site, and does so after the update where it is off today. The page must say so."
+            },
+            {
+              "label": "No, critical always sounds",
+              "description": "Only the sound and volume come from the profile. Safest at night, but it still plays when a person has turned the sound off, and the page must explain that."
+            },
+            {
+              "label": "A switch per browser",
+              "description": "The site's switches do not silence critical alerts. A new switch does, in one browser only, so a quiet laptop silences nobody else. Costs a new setting, and two places to look."
+            },
+            {
+              "label": "Only Do Not Disturb",
+              "description": "Critical alerts ignore the switches and a volume of 0, but follow the profile's choice for Do Not Disturb. By default the Urgent profile sounds through it."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "n": 7317,
       "title": "The alert replay works out the truth of rules again in the browser",
       "why_first": "A person can trust a rule in the replay that would not have alerted.",
@@ -362,6 +1230,34 @@
       ]
     },
     {
+      "n": 7287,
+      "title": "Chat cards show server time and mg/dL",
+      "why_first": "A low from now can look hours old in chat, because the time is the server's.",
+      "today": "The alert card prints the reading's time with the server's zone and locale (src/Web/packages/bot/src/cards/alert.tsx:81), and /alerts prints the end of a snooze the same way (line 148). The unit is mg/dL unless one is passed, and none is (alert.tsx:31; alerts/deliver.ts:60); the WhatsApp template and /bg do the same (whatsapp/alert-template.ts:59; commands/glucose.ts:23). Example: 3.4 mmol/L at 22:05 in New York arrives as \"61 mg/dL\" and \"Time 3:05:00 AM\". The API knows the site's zone and each member's units, and the in-app notice already uses the reader's units (Services/Alerts/Providers/InAppProvider.cs:153). No zone is stored per person.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7287 Time in chat alerts. A reading at 22:05 in New York shows as \"Time 3:05:00 AM\" in Discord, because the card prints the server's clock. The end of a snooze in the answer to /alerts has the same fault. Nocturne knows the time zone of the site, but not of each reader. A parent on a trip in Paris gets the same alert. Which time should the chat show?",
+          "header": "Time zone",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Site time, zone named (Recommended)",
+              "description": "\"10:05 PM, New York time\" for every reader and on every platform. A traveller has to convert, but cannot misread it. A site with no zone set shows UTC and says so."
+            },
+            {
+              "label": "Site time only",
+              "description": "\"10:05 PM\". Shortest, and right for most people. A reader in another zone can take it for their own time."
+            },
+            {
+              "label": "Reader's time on Discord",
+              "description": "Discord can show a time in each reader's own zone. The other channels show the site's, with its name. Two forms to build and test, and two people can read out different times for one alert."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "n": 7038,
       "title": "LOW and HIGH readings: what Alexa says (this part only)",
       "why_first": "Alexa says an exact number when the sensor only knows LOW or HIGH.",
@@ -384,6 +1280,72 @@
             {
               "label": "Keep Nightscout's words",
               "description": "No work, and the same answers as Nightscout. The listener hears an exact number that the sensor never measured, and it differs from the screen."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 2327,
+      "title": "Keep custom alarm sounds on the server",
+      "why_first": "A sound uploaded on one device is missing on every other one, and the default plays there instead.",
+      "today": "The Sounds page stores a file in that browser only, up to 5 MB (src/Web/packages/app/src/lib/audio/alarm-sounds.ts, MAX_CUSTOM_SOUND_SIZE_MB and openDatabase). The alarm profiles that name the sound are the site's, so every other browser plays the default and says the sound is not there. The server can already store sounds, up to 512,000 bytes, but no page uses it (src/API/Nocturne.API/Controllers/V4/Monitoring/AlertCustomSoundsController.cs:53-62). Example: a 1.8 MB recording works in the browser that holds it, and the server would refuse it.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#2327 Large custom sounds. Today a custom alarm sound stays in the browser that added it and may be 5 MB. The server takes 500 KB, about 30 seconds of normal MP3. When sounds move to the server and the browser store goes, a 1.8 MB sound that an Urgent profile uses today cannot move, and the default would play. What should happen to a sound that is too large?",
+          "header": "Large sounds",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Say so, play the default (Recommended)",
+              "description": "The page names the sound and the limit, and asks for a shorter file. The alarm still sounds, but not with the sound the person chose, until they replace it."
+            },
+            {
+              "label": "Shorten it automatically",
+              "description": "The browser cuts the sound to its first 15 seconds or so and uploads that. The alarm keeps the person's own sound, and repeats it if needed. The most to build and test, and the sound can lose some quality."
+            },
+            {
+              "label": "Raise limit to 5 MB",
+              "description": "Every stored sound can move. Costs database and backup size, and a slower first load of the sound on a phone."
+            },
+            {
+              "label": "Keep it in that browser",
+              "description": "The old sound keeps playing where it is now. Two stores stay in the code, and other devices still play the default."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7213,
+      "title": "How long an unanswered alarm keeps sounding",
+      "why_first": "The open pull request lets a rising alarm get loud, but it then sounds for only about 3 seconds.",
+      "today": "On main an in-app alarm plays its usual few loops and stops: Urgent Alarm, rising from 20 % to 100 % over 30 seconds, ends after 2.85 seconds (src/Web/packages/app/src/lib/audio/alarm-sounds.ts, ALARM_DEFINITIONS and the loop count in playBuiltIn; src/Web/packages/app/src/lib/stores/alarm-state.svelte.ts:264-273 passes no minimum time). Pull request #7291 adds as many loops as the rise needs, so the same alarm lasts about 33 seconds, of which about 3 are at the maximum. No page has a control for a rising volume today: it comes from a profile saved through the API or by an earlier version, or from the demo data. The red screen of a critical rule alert sounds for about 60 seconds instead (CriticalAlertTakeover.svelte:47-50). It stays open after that, and a phone that can vibrate goes on vibrating, but the sound does not start again when the rule repeats the alert.",
+      "blocks": [
+        7291
+      ],
+      "questions": [
+        {
+          "question": "#7213 How long an unanswered alarm sounds. At 03:00 an urgent low opens a full screen in the web app. For a Nocturne rule, the sound stops after about 60 seconds. For an alarm from another app, it stops after about 3 seconds. If the volume of that alarm rises, open pull request #7291 lets it reach its maximum, and it then stops about 3 seconds later. The screen stays open in each case. How long should an urgent alarm sound when nobody answers?",
+          "header": "Duration",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Until answered (Recommended)",
+              "description": "Hardest to sleep through, and one rule for both screens. A tab left open in an empty room keeps sounding until somebody answers or the alarm ends. Warnings still play once. Changes #7291 a little."
+            },
+            {
+              "label": "A minute, then every 5",
+              "description": "A minute at full volume, then silence, and again every 5 minutes until answered. Less noise, with gaps in which nobody hears it. Needs a new timer."
+            },
+            {
+              "label": "One minute at full volume",
+              "description": "Both screens sound for 60 seconds after any rise, then stay silent. A small change. After that only a phone's vibration still calls for attention."
+            },
+            {
+              "label": "As #7291 has it",
+              "description": "60 seconds for a rule, about 3 seconds at full volume for an alarm from another app. Ready to merge, but the loud part is short enough to sleep through."
             }
           ]
         }
@@ -548,10 +1510,6 @@
     },
     {
       "n": 7212,
-      "why": "Fixed by the open pull request #7291."
-    },
-    {
-      "n": 7213,
       "why": "Fixed by the open pull request #7291."
     },
     {
