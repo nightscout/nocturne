@@ -13,16 +13,18 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     private const int ValuesPerList = 20;
 
     /// <summary>The most lists of ids one sync asks one collection for (<see cref="FindMovedAsync"/>).</summary>
-    private const int ListFindsPerSync = 5;
+    private const int ListsPerSync = 5;
 
     /// <summary>The most ids one sync asks one collection for one by one (<see cref="FindMovedAsync"/>).</summary>
     private const int SingleFindsPerSync = 10;
 
     /// <summary>
     ///     Looks for the documents of <paramref name="missing"/>, too many to be taken as deleted, at whatever time: a
-    ///     corrected clock moves hours of records at once. It asks by <c>_id</c> alone, which is indexed: first in lists,
-    ///     then one by one for the ObjectIds no list served, since a list matches an ObjectId only from 15.0.7 on. The
-    ///     oldest go first, as they leave the window first.
+    ///     corrected clock moves hours of records at once. It asks by <c>_id</c> alone, which is indexed: in lists for
+    ///     the ObjectIds, by a pattern for those a list did not serve and for every other id
+    ///     (<see cref="FindStringIds"/>), then one by one for the ObjectIds still not found, since a list matches an
+    ///     ObjectId only from 15.0.7 on. An id never asked for goes before one that was, so records the source lost do
+    ///     not keep moved ones waiting until they leave the window. Of each, the oldest go first, as they leave it first.
     /// </summary>
     /// <remarks>
     ///     An id not found proves nothing here. It is not asked for again before <see cref="LookUpAgainAfter"/>, so the
@@ -36,23 +38,27 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     /// <param name="held">Takes the ids a document found names.</param>
     /// <param name="cancellationToken">Cancels the finds.</param>
     private async Task FindMovedAsync(
-        GoneUpstream gone, IEnumerable<(string Id, DateTime At)> missing, ISet<string> held, CancellationToken cancellationToken)
+        GoneUpstream gone, IReadOnlyCollection<(string Id, DateTime At)> missing, ISet<string> held, CancellationToken cancellationToken)
     {
         var now = Clock.GetUtcNow().UtcDateTime;
         if (_movedFinds.Left <= TimeSpan.Zero || LookedUpRecently(MovesCutOff(gone.Collection), now))
             return;
 
-        string[] due = [.. missing.OrderBy(m => m.At).ThenBy(m => m.Id, StringComparer.Ordinal).Select(m => m.Id)];
         try
         {
             await FindWithinAsync(_movedFinds, async limited =>
             {
-                var lists = InLists(due.Where(id => !LookedUpRecently(AskedInList(id), now)));
-                foreach (var asked in lists.Take(ListFindsPerSync))
+                foreach (var asked in Due(AskedInList).Chunk(ValuesPerList).Take(ListsPerSync))
                 {
-                    string[] values = [.. asked.SelectMany(LegacyIdCase.UpstreamForms)];
-                    // 15.0.9 matches an ObjectId and its string form, so one value can serve two documents.
-                    await FindAsync(asked, $"?count={values.Length * 2}" + FindIn("_id", values), AskedInList, limited);
+                    string[] objectIds = [.. asked.Where(MongoObjectId.IsObjectIdAnyCase)];
+                    if (objectIds.Length > 0)
+                        await FindAsync(objectIds, FindIn("_id", objectIds), limited);
+
+                    string[] left = [.. asked.Where(id => !held.Contains(id))];
+                    if (left.Length > 0)
+                        await FindAsync(left, FindStringIds(left.SelectMany(LegacyIdCase.UpstreamForms)), limited);
+
+                    NotFound(asked, AskedInList);
                 }
 
                 return true;
@@ -60,8 +66,8 @@ public partial class NightscoutConnectorServiceBase<TConfig>
 
             string[] alone =
             [
-                .. due.Where(id => MongoObjectId.IsObjectIdAnyCase(id) && !held.Contains(id)
-                        && LookedUpRecently(AskedInList(id), now) && !LookedUpRecently(AskedAlone(id), now))
+                .. Due(AskedAlone)
+                    .Where(id => MongoObjectId.IsObjectIdAnyCase(id) && !held.Contains(id) && LookedUpRecently(AskedInList(id), now))
                     .Take(SingleFindsPerSync),
             ];
             if (alone.Length > 0 && _movedFinds.Left > TimeSpan.Zero)
@@ -69,7 +75,11 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                 await FindWithinAsync(_movedFinds, async limited =>
                 {
                     foreach (var id in alone)
-                        await FindAsync([id], "?count=1" + FindAny("_id", [id]), AskedAlone, limited);
+                    {
+                        await FindAsync([id], FindAny("_id", [id]), limited);
+                        NotFound([id], AskedAlone);
+                    }
+
                     return true;
                 }, cancellationToken);
             }
@@ -85,11 +95,21 @@ public partial class NightscoutConnectorServiceBase<TConfig>
 
         _logger.LogInformation(
             "[{ConnectorSource}] Found {Found} of {Missing} missing {Collection} at the source by id",
-            ConnectorSource, held.Count, due.Length, gone.Collection);
+            ConnectorSource, held.Count, missing.Count, gone.Collection);
 
-        async Task FindAsync(string[] asked, string query, Func<string, string> askedAs, CancellationToken limited)
+        string[] Due(Func<string, string> askedAs) =>
+        [
+            .. missing.Where(m => !LookedUpRecently(askedAs(m.Id), now))
+                .OrderBy(m => LookedUpRecently(Before(askedAs(m.Id)), now))
+                .ThenBy(m => m.At).ThenBy(m => m.Id, StringComparer.Ordinal)
+                .Select(m => m.Id),
+        ];
+
+        async Task FindAsync(string[] asked, string find, CancellationToken limited)
         {
-            foreach (var document in await gone.FindOnceAsync($"/api/v1/{gone.Collection}.json" + query, limited))
+            // A release that matches an ObjectId and its string form alike can serve two documents for one id.
+            var path = $"/api/v1/{gone.Collection}.json?count={asked.Length * 2}{find}";
+            foreach (var document in await gone.FindOnceAsync(path, limited))
             {
                 string[] named = [.. asked.Where(id => Names(document, id))];
                 if (named.Length == 0)
@@ -98,38 +118,24 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                 gone.Found.Add(document);
                 held.UnionWith(named);
             }
-
-            foreach (var id in asked.Where(id => !held.Contains(id)))
-                _lookups.Remember(LookupSource, askedAs(id), now + LookUpAgainAfter);
         }
-    }
 
-    /// <summary><paramref name="ids"/> in order, in groups whose spellings fit one list (<see cref="ValuesPerList"/>).</summary>
-    private static IEnumerable<string[]> InLists(IEnumerable<string> ids)
-    {
-        var list = new List<string>();
-        var values = 0;
-        foreach (var id in ids)
+        void NotFound(string[] asked, Func<string, string> askedAs)
         {
-            var forms = LegacyIdCase.UpstreamForms(id).Count;
-            if (values + forms > ValuesPerList)
+            foreach (var id in asked.Where(id => !held.Contains(id)))
             {
-                yield return [.. list];
-                list.Clear();
-                values = 0;
+                _lookups.Remember(LookupSource, askedAs(id), now + LookUpAgainAfter);
+                _lookups.Remember(LookupSource, Before(askedAs(id)), now + WideningLimit);
             }
-
-            list.Add(id);
-            values += forms;
         }
-
-        if (list.Count > 0)
-            yield return [.. list];
     }
 
     private static string AskedInList(string id) => "asked in a list:" + id;
 
     private static string AskedAlone(string id) => "asked alone:" + id;
+
+    /// <summary>As <paramref name="asked"/>, for as long as a row can stay in a window.</summary>
+    private static string Before(string asked) => "before:" + asked;
 
     private static string MovesCutOff(string collection) => "moves cut off:" + collection;
 }

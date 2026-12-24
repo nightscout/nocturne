@@ -237,14 +237,16 @@ public class NightscoutMovedEntryTests
     }
 
     /// <summary>
-    /// A corrected clock. A list finds an ObjectId from 15.0.7 on. Before, each record costs a request, so a sync takes
-    /// ten and the next goes on. No list is longer than the source's query parser keeps.
+    /// A corrected clock. A list finds an ObjectId from 15.0.7 on. Before, a list and a pattern find none and each record
+    /// costs a request, so a sync takes ten and the next goes on. No list is longer than the source's query parser keeps.
     /// </summary>
     [Theory]
     [InlineData("sgv", "15.0.8", new[] { 2, 0 })]
-    [InlineData("sgv", "15.0.6", new[] { 12, 10, 10, 10, 0 })]
+    [InlineData("sgv", "15.0.6", new[] { 14, 10, 10, 10, 0 })]
     [InlineData("exercise", "15.0.8", new[] { 2, 0 })]
-    [InlineData("exercise", "15.0.6", new[] { 12, 10, 10, 10, 0 })]
+    [InlineData("exercise", "15.0.6", new[] { 14, 10, 10, 10, 0 })]
+    [InlineData("devicestatus", "15.0.8", new[] { 2, 0 })]
+    [InlineData("devicestatus", "15.0.6", new[] { 14, 10, 10, 10, 0 })]
     public async Task Forty_moved_records_take_their_new_time_for_a_limited_number_of_requests(
         string kind, string version, int[] requests)
     {
@@ -265,9 +267,59 @@ public class NightscoutMovedEntryTests
         harness.Upstream.IdReads.Should().OnlyContain(q => q.Split("[$in]", StringSplitOptions.None).Length - 1 <= 20);
     }
 
+    /// <summary>15.0.8 takes an id of 24 hex characters for an ObjectId, so the text ones are found by a pattern alone.</summary>
+    [Theory]
+    [InlineData("sgv", "15.0.8", 5)]
+    [InlineData("sgv", "15.0.6", 14)]
+    [InlineData("exercise", "15.0.8", 5)]
+    [InlineData("devicestatus", "15.0.8", 5)]
+    public async Task Moved_records_under_a_text_id_and_an_ObjectId_move_in_one_sync(string kind, string version, int requests)
+    {
+        var harness = new Harness(kind, version);
+        string[] moved = [.. Ids('d', 40), .. Ids('e', 10)];
+        for (var i = 0; i < moved.Length; i++)
+        {
+            harness.AddBoth(moved[i], asObjectId: i >= 40);
+            harness.Move(moved[i], MovedAt(i));
+        }
+
+        await harness.SyncAsync();
+
+        moved.Select(id => harness.Store[id]).Should().Equal(moved.Select((_, i) => MovedAt(i).UtcDateTime));
+        harness.Deleted.Should().BeEmpty();
+        harness.Upstream.IdReads.Should().HaveCount(requests);
+    }
+
     /// <summary>
-    /// The source holds only the newest record. Each missing one is asked for in a list and alone, then not again for
-    /// six hours, and still counts as missing, so the search never brings the rows under the limit of the deletes.
+    /// The older rows are really gone, and an hour passes between two syncs, so the first ones may be asked for again
+    /// before the moved ones had their turn.
+    /// </summary>
+    [Fact]
+    public async Task Seventy_lost_records_do_not_keep_ten_moved_ones_behind_them_waiting()
+    {
+        var harness = new Harness("sgv", "15.0.6");
+        foreach (var id in Ids('c', 70))
+            harness.Store[id] = StoredAt.UtcDateTime.AddMinutes(-1);
+        var moved = Ids('d', 10);
+        foreach (var id in moved)
+        {
+            harness.AddBoth(id);
+            harness.Move(id, StoredAt.AddDays(-10));
+        }
+
+        for (var sync = 0; sync < 8; sync++)
+        {
+            await harness.SyncAsync();
+            harness.Clock.Advance(TimeSpan.FromMinutes(61));
+        }
+
+        harness.Republished.Should().BeEquivalentTo(moved);
+        harness.Deleted.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// The source holds only the newest record. Each missing one is asked for in a list, by a pattern and alone, then not
+    /// again for six hours, and still counts as missing, so the search never brings the rows under the limit of the deletes.
     /// </summary>
     [Theory]
     [InlineData("sgv", "15.0.6")]
@@ -286,7 +338,7 @@ public class NightscoutMovedEntryTests
 
         harness.Deleted.Should().BeEmpty();
         lost.Should().OnlyContain(id => harness.Store[id] == StoredAt.UtcDateTime);
-        harness.Upstream.IdReads.Should().HaveCount(42, "two lists and each record alone");
+        harness.Upstream.IdReads.Should().HaveCount(44, "two lists, two patterns and each record alone");
     }
 
     /// <summary>
@@ -571,12 +623,12 @@ public class NightscoutMovedEntryTests
             ApiSecret = "secret",
         };
 
-        /// <param name="kind">The type of the entries, or <c>exercise</c> for activities.</param>
+        /// <param name="kind">The type of the entries, <c>exercise</c> for activities, or <c>devicestatus</c>.</param>
         /// <param name="version">The release the source runs.</param>
         public Harness(string kind, string version = "15.0.8")
         {
             _kind = kind;
-            Upstream = new FakeNightscoutTreatments(version, IsActivity ? "activity" : "entries") { Now = Now };
+            Upstream = new FakeNightscoutTreatments(version, IsEntry ? "entries" : kind) { Now = Now };
             foreach (var key in new[] { "EntriesFullReconcile", "ActivityFullReconcile" })
                 State.Resume[key] = Now.UtcDateTime.AddMinutes(-20);
             Upstream.Add(Canary, Now.AddMinutes(-10), Fill);
@@ -584,6 +636,8 @@ public class NightscoutMovedEntryTests
         }
 
         private bool IsActivity => _kind == "exercise";
+
+        private bool IsEntry => !IsActivity && _kind != "devicestatus";
 
         public FakeNightscoutTreatments Upstream { get; }
 
@@ -617,6 +671,9 @@ public class NightscoutMovedEntryTests
                 case "exercise":
                     document["duration"] = 30;
                     break;
+                case "devicestatus":
+                    document["device"] = "pump";
+                    break;
                 case "cal":
                     document["slope"] = 850;
                     document["intercept"] = 32000;
@@ -644,7 +701,7 @@ public class NightscoutMovedEntryTests
                     From = Now.UtcDateTime.AddMinutes(-5),
                     DataTypes =
                     [
-                        IsActivity ? SyncDataType.Activity : SyncDataType.Glucose,
+                        IsActivity ? SyncDataType.Activity : IsEntry ? SyncDataType.Glucose : SyncDataType.DeviceStatus,
                         .. alsoTreatments ? new[] { SyncDataType.CarbIntake } : [],
                     ],
                 },
@@ -676,6 +733,9 @@ public class NightscoutMovedEntryTests
 
         private bool TryWrite(IEnumerable<Activity> batch) =>
             TryWrite(batch, a => DateTimeOffset.Parse(a.CreatedAt!, CultureInfo.InvariantCulture).UtcDateTime, a => a.DataSource);
+
+        private bool TryWrite(IEnumerable<DeviceStatus> batch) =>
+            TryWrite(batch, d => DateTimeOffset.Parse(d.CreatedAt!, CultureInfo.InvariantCulture).UtcDateTime, _ => null);
 
         private IReadOnlyDictionary<string, DateTime> StoredIn(DateTime from, DateTime to) =>
             Store.Where(s => s.Value >= from && s.Value <= to).ToDictionary(s => s.Key, s => s.Value);
@@ -732,6 +792,27 @@ public class NightscoutMovedEntryTests
                 .Setup(p => p.DeleteActivityAsync(It.IsAny<string>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((string _, IReadOnlySet<string> ids, CancellationToken _) => Delete(ids));
 
+            var device = new Mock<IDevicePublisher>();
+            device
+                .Setup(p => p.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(Now.UtcDateTime.AddMinutes(-10));
+            device
+                .Setup(p => p.PublishDeviceStatusAsync(
+                    It.IsAny<IEnumerable<DeviceStatus>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IEnumerable<DeviceStatus> batch, string _, WriteOrigin _, CancellationToken _) => TryWrite(batch));
+            device
+                .Setup(p => p.PublishRecentDeviceStatusAsync(
+                    It.IsAny<IEnumerable<DeviceStatus>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IEnumerable<DeviceStatus> batch, string _, WriteOrigin _, CancellationToken _) =>
+                    TryWrite(batch) ? batch.Count() : (int?)null);
+            device
+                .Setup(p => p.GetStoredDeviceStatusIdsAsync(
+                    It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((string _, DateTime from, DateTime to, CancellationToken _) => StoredIn(from, to));
+            device
+                .Setup(p => p.DeleteDeviceStatusesAsync(It.IsAny<string>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((string _, IReadOnlySet<string> ids, CancellationToken _) => Delete(ids));
+
             var treatments = new Mock<ITreatmentPublisher>();
             treatments
                 .Setup(p => p.GetOpenSpanTreatmentsAsync(
@@ -746,7 +827,7 @@ public class NightscoutMovedEntryTests
             publisher.Setup(p => p.IsAvailable).Returns(true);
             publisher.Setup(p => p.Glucose).Returns(glucose.Object);
             publisher.Setup(p => p.Treatments).Returns(treatments.Object);
-            publisher.Setup(p => p.Device).Returns(Mock.Of<IDevicePublisher>());
+            publisher.Setup(p => p.Device).Returns(device.Object);
             publisher.Setup(p => p.Metadata).Returns(metadata.Object);
             publisher.Setup(p => p.State).Returns(State);
 

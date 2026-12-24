@@ -1305,7 +1305,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 return found.Any(d => NamesInAnyCase(d, id)) || unreadable.MayHold(id);
             },
             (ids, held, ct) => FindAtAnyDateAsync<DeviceStatus>(ids, found, held, CutOff, ct,
-                (asked, limited) => FindByStringIdAsync<DeviceStatus>(collection, asked, limited, maxAttempts: 1)))
+                (asked, limited) => FindByStringIdAsync<DeviceStatus>(collection, asked, limited, maxAttempts: 1)),
+            FindOnceAsync<DeviceStatus>)
         {
             Found = found,
         };

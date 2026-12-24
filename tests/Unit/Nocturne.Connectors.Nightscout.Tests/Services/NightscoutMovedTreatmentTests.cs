@@ -236,19 +236,19 @@ public class NightscoutMovedTreatmentTests
     /// <summary>As for entries: a list finds an ObjectId from 15.0.7 on, and before, ten move in each sync.</summary>
     [Theory]
     [InlineData("15.0.8", new[] { 2, 0 })]
-    [InlineData("15.0.6", new[] { 12, 10, 10, 10, 0 })]
+    [InlineData("15.0.6", new[] { 14, 10, 10, 10, 0 })]
     public async Task Forty_moved_treatments_take_their_new_time_for_a_limited_number_of_requests(string version, int[] requests)
     {
         await MovesAllAsync(
             new Harness(version), [.. Enumerable.Range(0, 40).Select(i => $"dddddddddddddddddddd{i:x4}")], asObjectId: true, requests);
     }
 
-    /// <summary>A uuid is asked for in two spellings, so a list holds ten. No find names one alone, which 15.0.6 refuses.</summary>
+    /// <summary>A uuid is stored as text, so a pattern finds it. No find names one alone, which 15.0.6 refuses.</summary>
     [Fact]
-    public async Task Forty_moved_treatments_under_a_uuid_are_asked_for_in_lists_alone()
+    public async Task Forty_moved_treatments_under_a_uuid_are_asked_for_by_a_pattern_alone()
     {
         await MovesAllAsync(
-            new Harness("15.0.6"), [.. Enumerable.Range(0, 40).Select(i => $"aaaaaaaa-bbbb-4ccc-8ddd-{i:x12}")], asObjectId: false, [4, 0]);
+            new Harness("15.0.6"), [.. Enumerable.Range(0, 40).Select(i => $"aaaaaaaa-bbbb-4ccc-8ddd-{i:x12}")], asObjectId: false, [2, 0]);
     }
 
     private static async Task MovesAllAsync(Harness harness, string[] moved, bool asObjectId, int[] requests)
