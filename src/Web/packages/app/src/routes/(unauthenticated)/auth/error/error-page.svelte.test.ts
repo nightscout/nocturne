@@ -88,18 +88,22 @@ describe("Authentication error page", () => {
   );
 
   it.each([
-    ["expired_state", "The time to finish the sign-in ended."],
-    ["invalid_provider", "You cannot sign in with this provider now."],
-    ["invalid_issuer", "The answer did not come from the sign-in provider that you selected."],
-    ["token_exchange_failed", "Nocturne could not complete the sign-in with the provider."],
-    ["invalid_id_token", "Nocturne could not verify the answer from the sign-in provider."],
-    ["invalid_nonce", "The answer from the sign-in provider does not belong to this sign-in."],
-    ["subject_not_found", "The account for this sign-in does not exist."],
-    ["link_failed", "Nocturne could not link the provider account."],
-  ])("says what went wrong for %s", async (code, sentence) => {
+    ["invalid_state", "The sign-in request is not valid or has expired."],
+    ["expired_state", "The sign-in request is not valid or has expired."],
+    ["invalid_intent", "The sign-in request is not valid or has expired."],
+    ["invalid_provider", "This sign-in provider is not available here."],
+    ["token_exchange_failed", "The setup of this sign-in provider is not correct."],
+    ["invalid_issuer", "The setup of this sign-in provider is not correct."],
+    ["invalid_id_token", "The setup of this sign-in provider is not correct."],
+    ["invalid_nonce", "The setup of this sign-in provider is not correct."],
+    ["callback_failed", "The sign-in did not finish."],
+    ["link_failed", "The sign-in did not finish."],
+    ["subject_not_found", "The sign-in did not finish."],
+  ])("gives %s the text of its group and shows the exact code", async (code, sentence) => {
     await visit(code);
 
-    await expect.element(page.getByText(sentence)).toBeInTheDocument();
+    await expect.element(page.getByText(sentence, { exact: true })).toBeInTheDocument();
+    await expect.element(page.getByText(code, { exact: true })).toBeInTheDocument();
   });
 
   it("words a Nocturne Relay error itself", async () => {

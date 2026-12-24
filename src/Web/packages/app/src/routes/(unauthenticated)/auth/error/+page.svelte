@@ -19,17 +19,39 @@
   // Get error details from URL params
   const rawError = $derived(page.url.searchParams.get("error") || AuthErrorCode.ServerError);
   const error = $derived(enumValue(AuthErrorCode, rawError));
+  const worded = $derived(error && wordedAs(error));
   const sessionRequired = $derived(error === AuthErrorCode.RecoverySessionRequired);
   const offerEnrolScreen = $derived(page.url.searchParams.get("flow") === RECOVERY_FLOW);
   const authStatusQuery = getAuthStatus();
   const emailRecoveryOffered = $derived(authStatusQuery.current?.emailRecoveryOffered ?? false);
 
+  /**
+   * The code whose words the page shows for `code`. Codes that leave the person the same next step
+   * share one text; the exact code stands at the foot of the page for the administrator.
+   */
+  function wordedAs(code: AuthErrorCode) {
+    switch (code) {
+      case AuthErrorCode.ExpiredState:
+      case AuthErrorCode.InvalidIntent:
+        return AuthErrorCode.InvalidState;
+      case AuthErrorCode.InvalidIssuer:
+      case AuthErrorCode.InvalidIdToken:
+      case AuthErrorCode.InvalidNonce:
+        return AuthErrorCode.TokenExchangeFailed;
+      case AuthErrorCode.LinkFailed:
+      case AuthErrorCode.SubjectNotFound:
+        return AuthErrorCode.CallbackFailed;
+      default:
+        return code;
+    }
+  }
+
+  type WordedCode = ReturnType<typeof wordedAs>;
+
   /** Get a user-friendly error title based on error code */
-  function getErrorTitle(code: AuthErrorCode | undefined): string {
-    const titles: Record<AuthErrorCode, string> = {
+  function getErrorTitle(code: WordedCode | undefined): string {
+    const titles: Record<WordedCode, string> = {
       [AuthErrorCode.InvalidState]: "Session expired",
-      [AuthErrorCode.ExpiredState]: "Session expired",
-      [AuthErrorCode.InvalidIntent]: "Session expired",
       [AuthErrorCode.IdentityAlreadyLinked]: "Account already linked",
       [AuthErrorCode.AccessDenied]: "Access denied",
       [AuthErrorCode.InvalidRequest]: "Invalid request",
@@ -41,12 +63,7 @@
       [AuthErrorCode.CallbackFailed]: "Authentication failed",
       [AuthErrorCode.ProviderError]: "Provider error",
       [AuthErrorCode.InvalidProvider]: "Provider not available",
-      [AuthErrorCode.InvalidIssuer]: "Sign-in not verified",
-      [AuthErrorCode.TokenExchangeFailed]: "Provider error",
-      [AuthErrorCode.InvalidIdToken]: "Sign-in not verified",
-      [AuthErrorCode.InvalidNonce]: "Sign-in not verified",
-      [AuthErrorCode.SubjectNotFound]: "Account not found",
-      [AuthErrorCode.LinkFailed]: "Account not linked",
+      [AuthErrorCode.TokenExchangeFailed]: "Provider setup error",
       [AuthErrorCode.RecoverySessionRequired]: "Recovery ended",
       [AuthErrorCode.RelayConsentDeclined]: "Sign-in stopped",
       [AuthErrorCode.RelayNotLinked]: "New sign-ins paused",
@@ -60,11 +77,9 @@
   }
 
   /** The sentence under the title. The page words it, so a link cannot carry its own text here. */
-  function getDescription(code: AuthErrorCode | undefined): string {
-    const descriptions: Record<AuthErrorCode, string> = {
+  function getDescription(code: WordedCode | undefined): string {
+    const descriptions: Record<WordedCode, string> = {
       [AuthErrorCode.InvalidState]: "The sign-in request is not valid or has expired.",
-      [AuthErrorCode.ExpiredState]: "The time to finish the sign-in ended.",
-      [AuthErrorCode.InvalidIntent]: "The sign-in request is not valid or has expired.",
       [AuthErrorCode.IdentityAlreadyLinked]:
         "This provider account is linked to another Nocturne user.",
       [AuthErrorCode.AccessDenied]: "The sign-in was not allowed.",
@@ -76,17 +91,8 @@
       [AuthErrorCode.TemporarilyUnavailable]: "The sign-in service is not available now.",
       [AuthErrorCode.CallbackFailed]: "The sign-in did not finish.",
       [AuthErrorCode.ProviderError]: "The sign-in provider returned an error.",
-      [AuthErrorCode.InvalidProvider]: "You cannot sign in with this provider now.",
-      [AuthErrorCode.InvalidIssuer]:
-        "The answer did not come from the sign-in provider that you selected.",
-      [AuthErrorCode.TokenExchangeFailed]:
-        "Nocturne could not complete the sign-in with the provider.",
-      [AuthErrorCode.InvalidIdToken]:
-        "Nocturne could not verify the answer from the sign-in provider.",
-      [AuthErrorCode.InvalidNonce]:
-        "The answer from the sign-in provider does not belong to this sign-in.",
-      [AuthErrorCode.SubjectNotFound]: "The account for this sign-in does not exist.",
-      [AuthErrorCode.LinkFailed]: "Nocturne could not link the provider account.",
+      [AuthErrorCode.InvalidProvider]: "This sign-in provider is not available here.",
+      [AuthErrorCode.TokenExchangeFailed]: "The setup of this sign-in provider is not correct.",
       [AuthErrorCode.RecoverySessionRequired]: "The recovery session has ended.",
       [AuthErrorCode.RelayConsentDeclined]:
         "The sign-in through Nocturne Relay was stopped on the consent page.",
@@ -103,13 +109,9 @@
   }
 
   /** Get a user-friendly suggestion based on error code */
-  function getSuggestion(code: AuthErrorCode | undefined): string {
-    const suggestions: Partial<Record<AuthErrorCode, string>> = {
-      [AuthErrorCode.InvalidState]:
-        "The sign-in state did not match. Your session possibly expired. Try again.",
-      [AuthErrorCode.ExpiredState]: "You did not finish at the provider in time. Try again.",
-      [AuthErrorCode.InvalidIntent]:
-        "This request was started for a different action. Start again.",
+  function getSuggestion(code: WordedCode | undefined): string {
+    const suggestions: Partial<Record<WordedCode, string>> = {
+      [AuthErrorCode.InvalidState]: "Start again, and finish at the provider without a long wait.",
       [AuthErrorCode.IdentityAlreadyLinked]:
         "This provider account is already linked to another Nocturne user. If this is your account, sign in with that provider directly.",
       [AuthErrorCode.AccessDenied]:
@@ -117,21 +119,13 @@
       [AuthErrorCode.InvalidRequest]:
         "There was a problem with the authentication request. Try again.",
       [AuthErrorCode.CallbackFailed]:
-        "The authentication process was interrupted. Try signing in again.",
+        "Try again. If the problem continues, contact your administrator.",
       [AuthErrorCode.ProviderError]:
         "There was an issue with the authentication provider. Try again later.",
       [AuthErrorCode.InvalidProvider]:
-        "This provider is not available now. Use a different sign-in method, or contact your administrator.",
-      [AuthErrorCode.InvalidIssuer]:
-        "Start again. If the problem continues, contact your administrator.",
+        "Use a different sign-in method, or contact your administrator.",
       [AuthErrorCode.TokenExchangeFailed]:
-        "Try again. If the problem continues, ask your administrator to check the settings of this provider.",
-      [AuthErrorCode.InvalidIdToken]:
-        "Try again. If the problem continues, ask your administrator to check the settings of this provider.",
-      [AuthErrorCode.InvalidNonce]:
-        "Start again. If the problem continues, contact your administrator.",
-      [AuthErrorCode.LinkFailed]:
-        "Try linking again. If the problem continues, contact your administrator.",
+        "Tell your administrator, and give them the error code below.",
       [AuthErrorCode.RelayConsentDeclined]:
         "You stopped the sign-in on the Nocturne Relay consent page. To sign in through Nocturne Relay, try again and accept. You can also sign in with a passkey.",
       [AuthErrorCode.RelayNotLinked]:
@@ -167,10 +161,10 @@
         <AlertTriangle class="h-6 w-6 text-destructive" />
       </div>
       <Card.Title class="text-2xl font-bold">
-        {getErrorTitle(error)}
+        {getErrorTitle(worded)}
       </Card.Title>
       <Card.Description>
-        {getDescription(error)}
+        {getDescription(worded)}
       </Card.Description>
     </Card.Header>
 
@@ -183,7 +177,7 @@
           <RecoveryNextStep {emailRecoveryOffered} />
         {:else}
           <p class="text-sm text-muted-foreground">
-            {getSuggestion(error)}
+            {getSuggestion(worded)}
           </p>
         {/if}
       </div>
