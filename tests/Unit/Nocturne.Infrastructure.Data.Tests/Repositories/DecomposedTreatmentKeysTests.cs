@@ -171,7 +171,12 @@ public class DecomposedTreatmentKeysTests : IDisposable
         var bolus = Bolus("bolus", Uploader);
         var tempBasal = new TempBasalEntity
         {
-            Id = Guid.CreateVersion7(), Timestamp = At(1), Rate = 1, DataSource = Uploader, LegacyId = "temp-basal", Origin = "Manual",
+            Id = Guid.CreateVersion7(),
+            Timestamp = At(1),
+            Rate = 1,
+            DataSource = Uploader,
+            LegacyId = "temp-basal",
+            Origin = "Manual",
         };
         var span = Override("span", Uploader);
         span.StartTimestamp = At(2);
