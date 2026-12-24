@@ -1984,6 +1984,29 @@ describe('SocketIOServer v3 /storage namespace', () => {
     };
   }
 
+  it.each([
+    ['entries', '/api/v3/entries'],
+    ['treatments', '/api/v3/treatments'],
+    ['devicestatus', '/api/v3/devicestatus'],
+    ['profile', '/api/v3/profile'],
+    ['food', '/api/v3/food'],
+    ['foods', '/api/v3/food'],
+    ['settings', '/api/v3/settings'],
+  ])('joins the %s room only on a token that reads %s', async (collection, endpoint) => {
+    const reading = (allowed: (path: string) => boolean) =>
+      vi.stubGlobal('fetch', vi.fn(async (url: URL) => (allowed(url.pathname) ? { ok: true, status: 200 } : { ok: false, status: 403 })));
+    const subscribe = async () => {
+      const socket = storageSocket('rhys');
+      await makeStorageServer().handleStorageSubscribe(socket as never, { accessToken: 'tok', collections: [collection] });
+      return socket.join.mock.calls;
+    };
+
+    reading((path) => path === endpoint);
+    expect(await subscribe()).toEqual([[`storage:rhys:${collection}`]]);
+    reading((path) => path !== endpoint);
+    expect(await subscribe()).toEqual([]);
+  });
+
   it('subscribes for the requested collections when the token is valid', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200 }));
     const server = makeStorageServer();
@@ -3202,7 +3225,7 @@ describe('a v3 subscribe whose last argument is not a function', () => {
 });
 
 describe.each([
-  ['share host', 'abc123.share.nocturne.run', SHARE_REALTIME_UNSUPPORTED],
+  ['share host', 'abc123.share.nocturne.run', 'share_realtime_unsupported'],
   ['wrapped host', 'wrapped.nocturne.run', WRAPPED_REALTIME_UNSUPPORTED],
 ])('a %s handshake', (_kind, host, refusalCode) => {
   const clients: ClientSocket[] = [];
