@@ -220,6 +220,18 @@ public class SyncUpsertDeviceLinkTests : IDisposable
         writer.StoredLink().Should().BeNull();
     }
 
+    /// <summary>An update by id is the whole record, so unlike a resend it does not keep what it leaves out.</summary>
+    [Theory]
+    [MemberData(nameof(Types))]
+    public async Task AnUpdateWithoutADevice_ClearsTheStoredLink(string type)
+    {
+        var writer = Writers[type](this);
+        await writer.CreateAsync(Worn);
+
+        (await writer.UpdateAsync(null)).Should().BeNull();
+        writer.StoredLink().Should().BeNull();
+    }
+
     /// <summary>A key repeated in one batch reads as its records would one request at a time.</summary>
     [Theory]
     [MemberData(nameof(Types))]

@@ -261,6 +261,24 @@ public class MealCarbsOwnerIntegrationTests(ApiIntegrationTestFixture fixture, I
         (await ShownCarbsAsync()).Should().ContainSingle();
     }
 
+    [Fact]
+    public async Task A_meal_taken_back_twice_takes_the_carbs_that_stayed_with_it_last()
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient);
+        await StoreCarbsAsync(bolus, AnotherGrant);
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, isValid: false));
+        var later = _at.AddMinutes(60);
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, at: later));
+        await StoreCarbsAsync(bolus, AnotherGrant);
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, isValid: false, at: later));
+        var stayed = await ShownCarbsAsync();
+        stayed.Should().HaveCount(2);
+
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, carbs: 30, at: later));
+
+        (await ShownCarbsAsync()).Should().BeEquivalentTo(stayed);
+    }
+
     /// <summary>Reads serve a meal at the time of its bolus, so a bolus that moved is not served with the carbs that stayed.</summary>
     [Fact]
     public async Task A_bolus_sent_again_at_another_time_leaves_the_carbs_that_stayed_at_theirs()
@@ -293,6 +311,25 @@ public class MealCarbsOwnerIntegrationTests(ApiIntegrationTestFixture fixture, I
         };
 
         await PostAsync(AuthenticatedClient, "/api/v1/treatments", besideTheMeal ? [Bolus(bolus, carbs: 30), invalid] : [invalid]);
+
+        (await LiveBolusesAsync(bolus)).Should().Be(1);
+        (await ShownCarbsAsync()).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("own")]
+    public async Task Carbs_sent_and_taken_back_in_one_batch_by_the_id_of_their_record_leave_the_bolus(string key)
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient);
+        await StoreCarbsAsync(bolus, AnotherGrant, key.Length == 0 ? null : NewLegacyId());
+        var carbsId = (await ShownCarbsAsync()).Should().ContainSingle().Subject.Id.ToString("N")[..24];
+        JsonObject Carbs(bool isValid) => new()
+        {
+            ["_id"] = carbsId, ["eventType"] = "Carb Correction", ["carbs"] = 25, ["created_at"] = Iso(_at), ["isValid"] = isValid,
+        };
+
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Carbs(isValid: true), Carbs(isValid: false));
 
         (await LiveBolusesAsync(bolus)).Should().Be(1);
         (await ShownCarbsAsync()).Should().BeEmpty();
@@ -455,6 +492,27 @@ public class MealCarbsOwnerIntegrationTests(ApiIntegrationTestFixture fixture, I
         (await ShownCarbsAsync()).Should().HaveCount(left);
     }
 
+    /// <summary>Deleted as the user's, the old carbs would refuse the new ones their sync key, at each re-send too.</summary>
+    [Fact]
+    public async Task Carbs_sent_with_the_sync_key_of_those_their_sender_takes_out_of_a_meal_are_stored()
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient, source: "loop");
+        var (replaced, added, syncIdentifier) = (NewLegacyId(), NewLegacyId(), Guid.NewGuid().ToString());
+        await StoreCarbsAsync(bolus, Sender, replaced, source: "loop");
+        await ExecuteAsync(
+            "UPDATE carb_intakes SET sync_identifier = @sync WHERE legacy_id = @key", replaced, ("sync", syncIdentifier));
+
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, source: "loop"), new JsonObject
+        {
+            ["_id"] = added, ["eventType"] = "Carb Correction", ["carbs"] = 45, ["created_at"] = Iso(_at),
+            ["syncIdentifier"] = syncIdentifier, ["data_source"] = "loop",
+        });
+
+        (await ShownCarbsAsync()).Select(c => (c.LegacyId, c.Carbs)).Should().Equal((added, 45.0));
+        (await ColumnAsync<bool>("SELECT deleted_by_user FROM carb_intakes WHERE legacy_id = @key AND deleted_at IS NOT NULL", replaced))
+            .Should().Equal(false);
+    }
+
     private JsonObject Bolus(string id, double? carbs = null, bool? isValid = null, string? source = null, DateTime? at = null)
     {
         var treatment = new JsonObject
@@ -496,7 +554,7 @@ public class MealCarbsOwnerIntegrationTests(ApiIntegrationTestFixture fixture, I
             bolus, ("id", Guid.CreateVersion7()), ("carbsKey", (object?)key ?? DBNull.Value),
             ("writer", (object?)grant ?? DBNull.Value));
         (await GroupCarbsAsync(bolus)).Should().NotBeEmpty();
-        (await ColumnAsync<string>("SELECT coalesce(data_source, '') FROM boluses WHERE legacy_id = @key", bolus))
+        (await ColumnAsync<string>("SELECT coalesce(data_source, '') FROM boluses WHERE legacy_id = @key AND deleted_at IS NULL", bolus))
             .Should().Equal([source ?? ""], "the source of the bolus is the one the test names");
     }
 

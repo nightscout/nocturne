@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Controllers.V3;
 using Nocturne.API.Services.Legacy;
@@ -184,6 +185,39 @@ public class V3ImmutableFieldTests
         var result = await Treatments(stored).PatchTreatment(Id, Json("""{"device":"pump"}"""));
 
         ShouldRefuse(result, "device");
+    }
+
+    [Fact]
+    public async Task A_treatment_patch_restating_the_identifier_reads_serve_is_applied_under_another_id_of_the_treatment()
+    {
+        var row = Guid.CreateVersion7();
+        var stored = TheStoredTreatment();
+        stored.Id = row.ToString();
+
+        var result = await Treatments(stored)
+            .PatchTreatment(Id, Json($$"""{"identifier":"{{MongoObjectId.FromGuid(row)}}","notes":"x"}"""));
+
+        result.Should().BeOfType<OkObjectResult>();
+        TreatmentPatched(Times.Once());
+    }
+
+    /// <summary>A <c>Last-Modified</c> header has whole seconds, and <c>srvModified</c> has milliseconds.</summary>
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(-1, false)]
+    public async Task A_treatment_patch_conditioned_on_the_second_the_treatment_was_last_written_in_is_applied(
+        int secondsAfterTheWrite, bool applied)
+    {
+        var stored = TheStoredTreatment();
+        stored.SrvModified = At + 500;
+        var controller = Treatments(stored);
+        controller.Request.Headers.IfUnmodifiedSince =
+            DateTimeOffset.FromUnixTimeMilliseconds(At).AddSeconds(secondsAfterTheWrite).ToString("R");
+
+        var result = await controller.PatchTreatment(Id, Json("""{"notes":"x"}"""));
+
+        result.Should().BeAssignableTo<IStatusCodeActionResult>().Which.StatusCode.Should().Be(applied ? 200 : 412);
+        TreatmentPatched(applied ? Times.Once() : Times.Never());
     }
 
     [Theory]
@@ -533,6 +567,17 @@ public class V3ImmutableFieldTests
     }
 
     [Fact]
+    public async Task A_device_status_put_whose_id_names_another_document_is_refused()
+    {
+        var result = await DeviceStatuses().UpdateDeviceStatus(
+            Id, Json($$"""{"_id":"5f0c00000000000000000002","app":"AAPS","date":{{At}},"utcOffset":600}"""));
+
+        result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
+        _deviceStatuses.Verify(
+            s => s.ReplaceDeviceStatusAsync(Id, It.IsAny<DeviceStatus>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task A_device_status_put_of_another_date_is_refused()
     {
         var result = await DeviceStatuses().UpdateDeviceStatus(
@@ -879,6 +924,19 @@ public class V3ImmutableFieldTests
 
         ShouldDeduplicate(result);
         TreatmentCreated(Times.Never());
+    }
+
+    [Fact]
+    public async Task A_treatment_post_resending_the_stored_document_is_a_deduplication_whatever_time_it_is_conditioned_on()
+    {
+        var stored = TheStoredTreatment(app: "AAPS");
+        stored.SrvModified = At;
+        var controller = Treatments(stored, TreatmentPost());
+        controller.Request.Headers.IfUnmodifiedSince = DateTimeOffset.UnixEpoch.ToString("R");
+
+        var result = await controller.CreateTreatment(new Treatment { Id = Id, EventType = "Correction Bolus", Insulin = 1 });
+
+        ShouldDeduplicate(result);
     }
 
     [Theory]

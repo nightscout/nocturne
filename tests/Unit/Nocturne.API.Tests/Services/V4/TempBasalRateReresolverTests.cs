@@ -236,6 +236,24 @@ public class TempBasalRateReresolverTests
         _tempBasals.Verify(r => r.SetScheduleDerivedRateAsync(tempAfter.Id, -50, 0.4, 0.75, 1.5, It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    /// <summary>An edit that shortens a switch changes the profile until the switch ended before the edit.</summary>
+    [Fact]
+    public async Task ASwitchShortenedToATimeInsideItsOldOne_CoversTheTimeUntilTheOldEnd()
+    {
+        var oldStart = VersionStart.AddDays(1);
+        var temp = Derived(oldStart.AddHours(5), 0.5);
+        _tempBasals
+            .Setup(r => r.GetScheduleDerivedAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime? from, DateTime? to, (DateTime, Guid)? _, int _, CancellationToken _) =>
+                temp.StartTimestamp >= from && temp.StartTimestamp < to ? [temp] : []);
+        _basalRates.AnswersBasalRates(_ => 2.0);
+
+        await Reresolver().AfterActivationsChangedAsync(
+            [(oldStart, oldStart.AddHours(10)), (oldStart.AddHours(1), oldStart.AddHours(2))], CancellationToken.None);
+
+        _tempBasals.Verify(r => r.SetScheduleDerivedRateAsync(temp.Id, -50, 0.5, 1.0, 2.0, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task ATenantWithNoScheduleDerivedRates_ReadsNoVersionsOrWindows()
     {

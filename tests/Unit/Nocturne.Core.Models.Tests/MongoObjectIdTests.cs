@@ -264,6 +264,10 @@ public class MongoObjectIdTests
         MongoObjectId.IsOlder(second.ToUpperInvariant(), third, Now).Should().BeTrue();
         MongoObjectId.IsOlder(third, second.ToUpperInvariant(), Now).Should().BeFalse();
         MongoObjectId.IsOlder(second, second.ToUpperInvariant(), Now).Should().BeFalse();
+
+        var last = MadeAt(Now.AddSeconds(-1), "ffffffffffffffff").ToUpperInvariant();
+        MongoObjectId.IsOlder(last, third, Now).Should().BeFalse();
+        MongoObjectId.IsOlder(third, last, Now).Should().BeTrue();
     }
 
     public static TheoryData<string?> NotMadeByMongoDb() =>

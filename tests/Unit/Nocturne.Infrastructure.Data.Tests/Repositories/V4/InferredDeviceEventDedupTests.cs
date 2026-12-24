@@ -401,6 +401,26 @@ public class InferredDeviceEventDedupTests : IDisposable
     }
 
     [Fact]
+    public async Task ARecordThatTakesThePlaceOfAnEntryAndASiteChange_LeavesOnlyTheInferredCopyOfTheEntry()
+    {
+        var inferred = await WriteAsync(Inferred());
+        var entry = Recorded(20, source: null);
+        entry.LegacyId = "entry-1";
+        await WriteAsync(entry);
+        var site = Recorded(0, DataSources.AndroidAps, DeviceEventType.SiteChange);
+        site.LegacyId = "site-1";
+        await WriteAsync(site);
+        await WriteAsync(Recorded(0, DataSources.GlookoConnector, DeviceEventType.SiteChange));
+
+        await _events.BulkUpsertReplacingAsync(
+            [new DeviceEvent { Timestamp = InferredAt.AddDays(3), EventType = DeviceEventType.SensorStart, LegacyId = "other" }],
+            [new ReplacedRecords(["entry-1", "site-1"], "treatment_reclassified", WithCopies: true, AsWriter: false, Kept: [])],
+            WriteOrigin.Live);
+
+        (await LiveAsync([.. InsulinEventTypes, DeviceEventType.SiteChange])).Select(e => e.Id).Should().Equal(inferred.Id);
+    }
+
+    [Fact]
     public async Task RestoringAPersonsDeletedEntry_TakesTheChangeBackFromTheInferredCopy()
     {
         var inferred = await WriteAsync(Inferred());

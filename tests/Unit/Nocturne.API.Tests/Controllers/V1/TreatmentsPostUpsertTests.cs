@@ -245,6 +245,23 @@ public class TreatmentsPostUpsertTests : IDisposable
         (await StoredAsync()).Should().ContainSingle().Which.Notes.Should().Be("second");
     }
 
+    [Fact]
+    public async Task A_put_by_the_sync_identifier_of_a_dose_stored_under_another_id_replaces_that_dose()
+    {
+        const string syncIdentifier = "sync-1";
+        await PostAsync(new
+        {
+            _id = "aaaaaaaaaaaaaaaaaaaaaaaa", syncIdentifier, eventType = "Correction Bolus", created_at = At, insulin = 2,
+        });
+
+        await SendAsync(Route.Put, new Dictionary<string, object?>
+        {
+            ["syncIdentifier"] = syncIdentifier, ["eventType"] = "Correction Bolus", ["created_at"] = At, ["insulin"] = 3,
+        });
+
+        (await StoredAsync()).Should().ContainSingle().Which.Insulin.Should().Be(3);
+    }
+
     [Theory]
     [InlineData(Route.Post, "id")]
     [InlineData(Route.Post, "NSCLIENT_ID")]

@@ -264,10 +264,12 @@ public class TreatmentDecomposerRecentInvalidTests : IDisposable
     /// The document stores nothing as it now is, so only its mark says that the bolus goes. An import removes nothing,
     /// and an upload of a type Nocturne does not store writes nothing.
     /// </summary>
-    [Fact]
-    public async Task An_invalid_document_of_a_type_that_stores_nothing_deletes_only_as_a_pull()
+    [Theory]
+    [InlineData("Correction Bolus")]
+    [InlineData("Temporary Override")]
+    public async Task An_invalid_document_of_a_type_that_stores_nothing_deletes_only_as_a_pull(string storedType)
     {
-        await PullAsync(Document("Correction Bolus"));
+        await PullAsync(Document(storedType));
 
         using (NightscoutImport.Begin())
             await Decomposer().DecomposeBatchAsync([Document("Mystery Event", isValid: false)], WriteOrigin.Backfill);

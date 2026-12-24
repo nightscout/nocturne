@@ -3269,6 +3269,19 @@ public class StateSpanRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task RemovingASuspensionThatEndedWhereTheNextBegins_EndsTheOneItCutThereForGood()
+    {
+        await _repository.UpsertStateSpanAsync(Suspension(8, "pump"), WriteOrigin.Live);
+        await _repository.UpsertStateSpanAsync(Suspension(9, "cutter", endHour: 10), WriteOrigin.Live);
+        await _repository.UpsertStateSpanAsync(Suspension(10, "next"), WriteOrigin.Live);
+
+        await _repository.DeleteStateSpanAsync("cutter", WriteOrigin.Live);
+        await _repository.DeleteStateSpanAsync("next", WriteOrigin.Live);
+
+        (await LiveRowsAsync())["pump"].EndTimestamp.Should().Be(BatchDay.AddHours(10));
+    }
+
+    [Fact]
     public async Task DeleteStateSpanAsync_AnOverrideThatEndedOfItsOwnAccord_ReopensTheOverrideItCut()
     {
         await _repository.UpsertStateSpanAsync(Span(StateSpanCategory.Override, "Custom", 8, "first"), WriteOrigin.Live);

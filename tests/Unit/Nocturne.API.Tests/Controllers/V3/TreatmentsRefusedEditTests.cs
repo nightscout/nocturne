@@ -55,6 +55,29 @@ public class TreatmentsRefusedEditTests
     }
 
     [Fact]
+    public async Task A_bulk_create_answers_a_refused_treatment_at_its_place_with_the_reason()
+    {
+        _treatments
+            .Setup(s => s.CreateTreatmentsAsync(It.IsAny<IEnumerable<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<Treatment> sent, WriteOrigin _, CancellationToken _) =>
+                new BulkWrite<Treatment>([.. sent.Skip(1)], 0)
+                {
+                    Rejected = [new BulkWriteRejection<Treatment>(0, sent.First(), Reason)],
+                });
+
+        var result = await CreateController().CreateTreatments(
+        [
+            new Treatment { EventType = "Note", Notes = "long" },
+            new Treatment { EventType = "Correction Bolus", Insulin = 1 },
+        ]);
+
+        var answered = result.Result.Should().BeOfType<ObjectResult>().Which.Value.Should().BeAssignableTo<Treatment[]>().Subject;
+        answered.Select(t => t.EventType).Should().Equal("Note", "Correction Bolus");
+        answered[0].AdditionalProperties.Should().Contain(Nocturne.API.Helpers.TreatmentEcho.RefusalMember, Reason);
+        answered[1].AdditionalProperties.Should().BeNullOrEmpty();
+    }
+
+    [Fact]
     public async Task A_create_the_store_refuses_answers_400_with_the_reason()
     {
         _treatments

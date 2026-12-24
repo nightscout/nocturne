@@ -696,6 +696,25 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     }
 
     [Fact]
+    public async Task A_note_retyped_to_a_dose_that_takes_a_held_one_over_updates_the_document_held()
+    {
+        var held = await UploadAsync(Dose("Correction Bolus", Relay));
+        var note = Dose("Note", Pump);
+        (note.Insulin, note.Carbs, note.Notes) = (null, null, "before lunch");
+        var key = note.Id!;
+        await UploadAsync(note);
+        Forget();
+
+        var retyped = Dose("Correction Bolus", Pump);
+        retyped.Id = key;
+        await _service.UpdateTreatmentAsync(key, retyped);
+
+        _sent.Should().Contain(("update", held)).And.NotContain(s => s.Action == "create");
+        HoldsOnce(insulin: 2.35, carbs: 0);
+        await HoldsWhatReadsServeAsync();
+    }
+
+    [Fact]
     public async Task A_backfill_that_deletes_a_part_sends_nothing()
     {
         var meal = Meal(Pump);

@@ -281,6 +281,36 @@ public class BolusWizardIntegrationTests(ApiIntegrationTestFixture fixture, ITes
         (await ReadAsync("/api/v1/treatments")).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task A_delete_of_one_of_two_doses_of_a_group_leaves_the_other_with_its_calculation()
+    {
+        var correlation = Guid.CreateVersion7();
+        var at = At.UtcDateTime;
+        await WithTenantScopeAsync(async services =>
+        {
+            var boluses = services.GetRequiredService<IBolusRepository>();
+            var calculations = services.GetRequiredService<IBolusCalculationRepository>();
+            foreach (var (key, insulin, ratio) in new[] { ("pump_1", 5.0, 10.0), ("pump_2", 2.0, 12.0) })
+            {
+                await boluses.CreateAsync(
+                    new Bolus { Timestamp = at, Insulin = insulin, CorrelationId = correlation, LegacyId = key, DataSource = "tandem" }, WriteOrigin.Backfill);
+                await calculations.CreateAsync(
+                    new BolusCalculation { Timestamp = at, CarbRatio = ratio, CorrelationId = correlation, LegacyId = key, DataSource = "tandem" }, WriteOrigin.Backfill);
+            }
+
+            return true;
+        });
+        var served = await ReadAsync("/api/v1/treatments");
+        served.Select(t => t["insulin"]!.GetValue<double>()).Should().BeEquivalentTo([5.0, 2.0]);
+        var first = served.Single(t => t["insulin"]!.GetValue<double>() == 5);
+
+        (await AuthenticatedClient.DeleteAsync($"/api/v1/treatments/{first["_id"]}")).IsSuccessStatusCode.Should().BeTrue();
+
+        var left = (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Subject;
+        left["insulin"]!.GetValue<double>().Should().Be(2);
+        left["CR"]!.GetValue<double>().Should().Be(12);
+    }
+
     /// <summary>A wizard uploaded before its type was kept holds only the link from its bolus.</summary>
     [Fact]
     public async Task A_wizard_stored_without_its_type_is_a_wizard_and_an_edit_keeps_its_calculation()

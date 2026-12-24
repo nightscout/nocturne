@@ -75,6 +75,7 @@ public class TreatmentDecomposerUnreadableTempBasalTests
     [InlineData("\"absolute\":0.8,\"duration\":\"30 min\"", null, null)]
     [InlineData("\"percent\":-50,\"duration\":\"30 min\"", null, null)]
     [InlineData("\"absolute\":0.8,\"duration\":\"30 min\",\"durationInMilliseconds\":1800000", 0.8, 30d)]
+    [InlineData("\"absolute\":0.8,\"duration\":20,\"durationInMilliseconds\":1230000", 0.8, 20.5)]
     public void A_new_temp_stores_what_it_was_sent_with_and_no_zero_for_what_is_unknown(
         string fields, double? rate, double? minutes)
     {
@@ -296,6 +297,16 @@ public class TreatmentDecomposerUnreadableTempBasalTests
         (written.Rate, Minutes(written)).Should().Be((0.8, 30d));
     }
 
+    [Fact]
+    public void An_unreadable_duration_over_a_cancel_leaves_it_a_cancel()
+    {
+        var cancel = Written(Sent("\"duration\":0"));
+
+        var written = Written(Sent("\"duration\":\"abc\""), cancel);
+
+        (written.Rate, Minutes(written)).Should().Be((0d, 0d));
+    }
+
     /// <summary>A socket update and a PATCH send the stored document whole, with the fields they set changed.</summary>
     [Theory]
     [InlineData("\"absolute\":0.8,\"rate\":\"1,2\",\"duration\":30", 0.8, 30d)]
@@ -348,6 +359,7 @@ public class TreatmentDecomposerUnreadableTempBasalTests
     [InlineData("\"duration\":30", null, 30d)]
     [InlineData("\"absolute\":0,\"duration\":0", 0d, 0d)]
     [InlineData("\"absolute\":0.8,\"duration\":0", 0.8, 0d)]
+    [InlineData("\"absolute\":0.8,\"durationInMilliseconds\":0", 0.8, 0d)]
     public void An_edit_that_states_a_length_or_a_rate_beside_one_closes_an_unknown_temp(string fields, double? rate, double minutes)
     {
         var written = Written(Sent(fields), Row(null, null));

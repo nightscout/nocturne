@@ -138,6 +138,7 @@ public class TreatmentsSaveTests
 
     [Theory]
     [InlineData(1.5, 20.0, "Meal Bolus")]
+    [InlineData(0.0, 20.0, "Meal Bolus")]
     [InlineData(1.5, null, "Correction Bolus")]
     [InlineData(null, 20.0, "Carb Correction")]
     [InlineData(null, null, "Note")]

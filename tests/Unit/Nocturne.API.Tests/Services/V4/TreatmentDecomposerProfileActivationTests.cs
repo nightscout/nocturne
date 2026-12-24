@@ -145,6 +145,22 @@ public class TreatmentDecomposerProfileActivationTests : IDisposable
         served.Duration.Should().Be(60);
     }
 
+    /// <summary>A connector copies the minutes of another server's record, which AAPS had cut to a whole number.</summary>
+    [Fact]
+    public async Task AProfileSwitchAConnectorCopied_LastsItsExactMilliseconds()
+    {
+        var copied = TemporarySwitch();
+        copied.DurationOnWire = 30;
+        copied.DurationInMilliseconds = 1_830_000;
+        copied.DisownDuration();
+
+        await _decomposer.DecomposeOneAsync(copied, WriteOrigin.Live);
+
+        var stored = ProfileActivationMapper.ToDomainModel(await StoredAsync("ps-1"));
+        stored.RequestedDurationMs.Should().Be(1_830_000);
+        stored.EndTimestamp.Should().Be(At(SwitchMills + 1_830_000));
+    }
+
     [Fact]
     public async Task AProfileSwitchWhoseDurationWasUploadedKeepsThatDurationOverItsMilliseconds()
     {

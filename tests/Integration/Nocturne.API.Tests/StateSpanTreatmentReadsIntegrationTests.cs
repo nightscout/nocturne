@@ -797,6 +797,23 @@ public class StateSpanTreatmentReadsIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task A_temp_target_is_served_under_its_event_type_as_it_was_spelt()
+    {
+        var client = CreateAuthenticatedClient();
+        await PostAsync(client, new
+        {
+            eventType = "temporary target",
+            created_at = MinutesAgo(10),
+            duration = 30,
+            targetTop = 100,
+            targetBottom = 100,
+        });
+
+        (await GetArrayAsync(client, "/api/v1/treatments")).Should().ContainSingle()
+            .Which!["eventType"]!.GetValue<string>().Should().Be("temporary target");
+    }
+
+    [Fact]
     public async Task Deleting_by_the_cancel_event_type_removes_only_the_cancel()
     {
         var client = CreateAuthenticatedClient();

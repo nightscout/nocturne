@@ -87,6 +87,15 @@ public class StateSpanRepositoryBlockTests : IDisposable
     }
 
     [Fact]
+    public async Task ThePumpSuspensionOfAStatusThatWasErased_IsReadAsDeleted()
+    {
+        var (erased, free) = (PumpSuspensionSpanKeys.OfStatus(Guid.CreateVersion7()), PumpSuspensionSpanKeys.OfStatus(Guid.CreateVersion7()));
+        await BlockAsync(_context.Model.FindEntityType(typeof(StateSpanEntity))!.GetTableName()!, erased);
+
+        (await _spans.GetDeletedPumpSuspensionsAsync([erased, free])).Should().Equal(erased);
+    }
+
+    [Fact]
     public async Task BulkUpsertAsync_ABlockOfAnotherTable_WritesTheSpan()
     {
         await BlockAsync("notes", "override-free");

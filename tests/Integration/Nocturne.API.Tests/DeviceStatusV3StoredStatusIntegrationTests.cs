@@ -149,6 +149,28 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
         (await ListV4Async(client, "uploader", device)).Should().ContainSingle();
     }
 
+    [Fact]
+    public async Task A_status_uploaded_under_an_id_of_another_form_is_gone_under_its_served_id_once_deleted()
+    {
+        var client = CreateAuthenticatedClient();
+        var created = await client.PostAsJsonAsync("/api/v3/devicestatus", new
+        {
+            _id = $"status-{Guid.NewGuid():N}",
+            app = "it",
+            device = "it://own-id",
+            created_at = Now(12),
+            pump = new { reservoir = 50 },
+        });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var identifier = (await ReadJsonAsync(created))!["identifier"]!.GetValue<string>();
+        MongoObjectId.IsObjectId(identifier).Should().BeTrue();
+
+        await DeleteAsync(client, identifier);
+
+        (await client.GetAsync($"/api/v3/devicestatus/{identifier}")).StatusCode.Should().Be(HttpStatusCode.Gone);
+        await DeleteAsync(client, identifier);
+    }
+
     /// <summary>
     /// A user's DELETE removes every snapshot of a status stored without a legacy id, leaving
     /// tombstones that refuse the connector's re-upload and an audit entry per row.

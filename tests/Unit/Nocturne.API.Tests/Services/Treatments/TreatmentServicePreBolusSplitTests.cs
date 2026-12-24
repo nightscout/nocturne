@@ -228,6 +228,7 @@ public class TreatmentServicePreBolusSplitTests : IDisposable
     }
 
     [Theory]
+    [InlineData("""{"eventType":"Meal Bolus ","created_at":"2026-09-30T10:00:00Z","carbs":30,"insulin":2,"preBolus":15}""")]
     [InlineData("""{"_id":"6a1f000000000000000000aa","eventType":"Meal Bolus","created_at":"2026-09-30T10:00:00Z","carbs":30,"insulin":2,"preBolus":15}""")]
     [InlineData(Repro)]
     public async Task Re_sending_the_same_meal_upserts_both_halves(string document)
@@ -581,6 +582,19 @@ public class TreatmentServicePreBolusSplitTests : IDisposable
 
     [Theory]
     [MemberData(nameof(V1Writes))]
+    public async Task A_no_insulin_meal_stored_whole_under_an_id_and_re_sent_without_one_holds_one_carb_intake(string how)
+    {
+        await _service.CreateTreatmentsAsync(
+            [Parse(NoInsulinMeal.Replace("{", """{"_id":"6a1f000000000000000000ab",""", StringComparison.Ordinal))]);
+
+        await WriteToV1Async(how, NoInsulinMeal);
+
+        var (_, carbs) = await LiveRowsAsync();
+        carbs.Select(c => (c.Timestamp, c.Carbs)).Should().Equal((At.AddMinutes(15), 30.0));
+    }
+
+    [Theory]
+    [MemberData(nameof(V1Writes))]
     public async Task A_no_insulin_meal_posted_where_another_meals_carbs_lie_leaves_them_there(string how)
     {
         await PostToV1Async(
@@ -606,6 +620,18 @@ public class TreatmentServicePreBolusSplitTests : IDisposable
         await _controller.SaveTreatments(JsonDocument.Parse(document).RootElement);
 
         (await ReadAsync()).Should().BeEmpty();
+        var (boluses, carbs) = await LiveRowsAsync();
+        (boluses.Count, carbs.Count).Should().Be((0, 0));
+    }
+
+    [Fact]
+    public async Task A_v1_put_with_isValid_false_of_a_meal_stored_whole_deletes_its_bolus_and_its_carbs()
+    {
+        await _service.CreateTreatmentsAsync([Parse(MealWithId)]);
+
+        await _controller.SaveTreatments(
+            JsonDocument.Parse(MealWithId.Replace("}", ""","isValid":false}""")).RootElement);
+
         var (boluses, carbs) = await LiveRowsAsync();
         (boluses.Count, carbs.Count).Should().Be((0, 0));
     }

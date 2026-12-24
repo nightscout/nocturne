@@ -217,6 +217,42 @@ public class SyncUpsertTombstoneTests : IDisposable
         row.LegacyId.Should().Be(LegacyId);
     }
 
+    /// <summary>The group holds the carbs a person added to a connector's bolus, which the connector does not know.</summary>
+    [Fact]
+    public async Task BulkUpsert_ByLegacyIdWithNoGroup_LeavesTheRowInItsGroup()
+    {
+        var group = Guid.CreateVersion7();
+        SeedLegacyIdRow(
+            new BolusEntity { Insulin = 5, DataSource = DataSource, CorrelationId = group }, deletedAt: null, deletedByUser: false);
+        var resent = new Bolus { Timestamp = T0, DataSource = DataSource, LegacyId = LegacyId, Insulin = 6 };
+
+        await NewBolusRepository(new RecordingV4RecordBroadcaster<Bolus>()).BulkUpsertAsync([resent], WriteOrigin.Live);
+
+        await using var verify = NewContext();
+        var row = (await verify.Boluses.AsNoTracking().ToListAsync()).Should().ContainSingle().Subject;
+        (row.Insulin, row.CorrelationId).Should().Be((6, group));
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task BulkCreate_ThatNamesAnotherGroup_TakesTheCarbsOfTheOldGroupAlong_ButNotThoseOfTheEmptyId(
+        bool emptyId, bool taken)
+    {
+        var stored = emptyId ? Guid.Empty : Guid.CreateVersion7();
+        var sent = Guid.CreateVersion7();
+        SeedLiveRow(new BolusEntity { Insulin = 5, CorrelationId = stored });
+        SeedRow(new CarbIntakeEntity { Carbs = 40, CorrelationId = stored }, deletedAt: null, deletedByUser: false);
+        var resent = ReuploadedBolus(5);
+        resent.CorrelationId = sent;
+
+        await NewBolusRepository(new RecordingV4RecordBroadcaster<Bolus>()).BulkCreateAsync([resent], WriteOrigin.Live);
+
+        await using var verify = NewContext();
+        (await verify.Boluses.AsNoTracking().SingleAsync()).CorrelationId.Should().Be(sent);
+        (await verify.CarbIntakes.AsNoTracking().SingleAsync()).CorrelationId.Should().Be(taken ? sent : stored);
+    }
+
     [Fact]
     public async Task BulkCreate_WhenAUserDeletedTombstoneHoldsTheKey_DropsTheReupload()
     {

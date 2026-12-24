@@ -299,6 +299,28 @@ public class ConnectorPumpSuspensionIntegrationTests(ApiIntegrationTestFixture f
         (await SuspensionsAsync(tenant)).Should().Equal((60, 120));
     }
 
+    [Fact]
+    public async Task A_suspension_the_next_one_ended_still_ends_where_that_one_starts_when_that_one_moves_further()
+    {
+        var tenant = await NewTenantAsync();
+        await PublishAsync(tenant, Event("s0", Suspend, 0), Event("s30", Suspend, 30));
+
+        await RedateAsync(tenant, Event("s0", Suspend, 120), Event("s30", Suspend, 165));
+
+        (await SuspensionsAsync(tenant)).Should().Equal((120, 165), (165, null));
+    }
+
+    [Fact]
+    public async Task A_suspend_that_moves_alone_to_its_resume_suspends_nothing()
+    {
+        var tenant = await NewTenantAsync();
+        await PublishAsync(tenant, Event("s", Suspend, 0), Event("r", Resume, 30));
+
+        await RedateAsync(tenant, Event("s", Suspend, 30));
+
+        (await SuspensionsAsync(tenant)).Should().Equal((30, 30));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
