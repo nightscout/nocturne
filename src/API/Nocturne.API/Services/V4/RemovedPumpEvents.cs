@@ -147,7 +147,7 @@ internal sealed class RemovedPumpEvents(
                 && (span.SupersededById is null ? resumes.Any(r => r.From.Ended(span)) : starts.Values.Any(s => s.From == end));
             if (span.OriginalId is { } key && starts.TryGetValue(key, out var own) && own.From == start)
                 span.StartTimestamp = own.To;
-            if (endedByAMoved || (span.StartTimestamp != start && end <= span.StartTimestamp))
+            if (endedByAMoved || (span.StartTimestamp != start && (end <= span.StartTimestamp || end == start)))
                 toEnd.Add(span);
             else if (span.StartTimestamp < start)
                 startedEarlier.Add((span, start, end, span.SupersededById));
@@ -161,26 +161,32 @@ internal sealed class RemovedPumpEvents(
 
         Guid[] moving = [.. moved.Select(m => m.Stored.Id)];
         PumpModeSpanClock.Transition[] resumesAt = [.. resumes.Select(r => r.To)];
-        await EndAtTheNextRecordAsync(around, toEnd, moving, resumesAt, ct);
+        // The store ends some of them at the suspension after, so the span does not say when.
+        var endsNow = new Dictionary<StateSpan, DateTime?>(ReferenceEqualityComparer.Instance);
+        foreach (var (span, end) in toEnd.Zip(await EndAtTheNextRecordAsync(around, toEnd, moving, resumesAt, ct)))
+            endsNow[span] = end;
         var ends = await EndAtTheNextRecordAsync(around, [.. startedEarlier.Select(e => e.Span)], moving, resumesAt, ct);
         foreach (var ((span, start, end, by), next) in startedEarlier.Zip(ends))
         {
             // Past its old start the suspension ends as it did: nothing there changed, and a person may have set that end.
-            if (!(next < start))
+            var endsSooner = next <= start;
+            if (!endsSooner)
                 (span.EndTimestamp, span.SupersededById) = (end, by);
+            endsNow[span] = endsSooner ? next : end;
         }
 
         await spans.UpdateStateSpansAsync([.. changed.Select(c => c.Span)], origin, ct);
-        return [.. changed.SelectMany(c => UncoveredBy(c.Span, c.Start, c.End))];
+        return [.. changed.SelectMany(c => UncoveredBy(c, endsNow.GetValueOrDefault(c.Span, c.End)))];
     }
 
-    /// <summary>What <paramref name="span"/> covered from <paramref name="start"/> to <paramref name="end"/> and no longer does.</summary>
-    private static IEnumerable<Uncovered> UncoveredBy(StateSpan span, DateTime start, DateTime? end)
+    /// <summary>What <paramref name="was"/> covered and its span, which now ends at <paramref name="endsNow"/>, no longer does.</summary>
+    private static IEnumerable<Uncovered> UncoveredBy((StateSpan Span, DateTime Start, DateTime? End) was, DateTime? endsNow)
     {
+        var (span, start, end) = was;
         if (span.StartTimestamp > start)
-            yield return new(start, end is null ? span.StartTimestamp : TimeBounds.Earlier(span.StartTimestamp, end.Value));
-        if (span.EndTimestamp is { } endsNow && (end is null || endsNow < end))
-            yield return new(TimeBounds.Later(endsNow, start), end);
+            yield return new(start, TimeBounds.Earlier(span.StartTimestamp, end));
+        if (endsNow is { } ends && (end is null || ends < end))
+            yield return new(TimeBounds.Later(ends, start), end);
     }
 
     /// <summary>Folds again what the suspensions gave up in <see cref="MoveAsync"/>, once the events are written.</summary>

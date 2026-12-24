@@ -46,7 +46,7 @@ internal sealed class MissedLinks(
     /// </summary>
     private static readonly long MaxSpanMillis = (long)TimeSpan.FromDays(1).TotalMilliseconds;
 
-    /// <summary>The failures after which a run leaves a record type to the next one.</summary>
+    /// <summary>The failures in a row after which a run leaves a record type to the next one.</summary>
     internal const int MaxFailures = 3;
 
     /// <param name="checkedThrough">Where the last run ended, null for the first.</param>
@@ -68,6 +68,7 @@ internal sealed class MissedLinks(
         {
             (DateTime, Guid)? after = null;
             var failures = 0;
+            var failed = false;
             var full = true;
             for (var batch = 0; full && failures < MaxFailures && batch < maxBatches; batch++)
             {
@@ -94,18 +95,20 @@ internal sealed class MissedLinks(
                 }
             }
 
-            complete &= !full && failures == 0;
+            complete &= !full && !failed;
 
             async Task<bool> TryAsync(RecordType recordType, int count, Func<Task> work)
             {
                 try
                 {
                     await work();
+                    failures = 0;
                     return true;
                 }
                 catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
                 {
                     failures++;
+                    failed = true;
                     logger.LogError(ex, "Linking up to {Count} {RecordType} records that their write left without a link failed",
                         count, recordType);
                     return false;

@@ -1,4 +1,6 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Core.Constants;
@@ -32,11 +34,18 @@ public sealed class MissedLinksTests : IDisposable
     private static readonly Guid TenantId = Guid.Parse("00000000-0000-0000-0000-000000000001");
     private static readonly DateTime At = new(2026, 6, 15, 12, 0, 0, DateTimeKind.Utc);
 
-    private readonly SqliteTestDatabase _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId);
+    // Shared because EF builds an internal service provider per distinct interceptor set. Tests within a class run one at a time.
+    private static readonly FailingReads Failing = new();
+
+    private readonly SqliteTestDatabase _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId, "test", Failing);
     private readonly RecordingRecordChanges _changes = new();
     private readonly Mock<IDeviceEventReactor> _reactor = new();
 
-    public void Dispose() => _db.Dispose();
+    public void Dispose()
+    {
+        Failing.FailWhen = null;
+        _db.Dispose();
+    }
 
     private INocturneDbContextFactory Contexts() => _db.CreateContext(TenantId).AsFactory();
 
@@ -185,6 +194,37 @@ public sealed class MissedLinksTests : IDisposable
         result.Should().Be(new MissedLinksResult(3, from));
         await using var db = _db.CreateContext(TenantId);
         (await db.LinkedRecords.Select(l => l.RecordId).ToListAsync()).Should().HaveCount(3).And.NotContain(failing);
+        (await RunAsync(from)).Linked.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Records_that_always_fail_apart_from_each_other_keep_no_other_from_its_link()
+    {
+        var failing = new List<Guid>();
+        for (var i = 0; i < 9; i++)
+        {
+            var id = await AddBolusAsync(At.AddHours(i), Pump);
+            if (i % 2 == 0)
+                failing.Add(id);
+        }
+        await AgeAsync(TimeSpan.FromMinutes(10));
+
+        (await RunAsync(linker: new Watching(DeduplicationModules.Linker(Contexts()), [.. failing]))).Linked.Should().Be(4);
+    }
+
+    [Fact]
+    public async Task A_search_that_fails_leaves_its_type_to_the_next_run_and_the_other_types_go_on()
+    {
+        await AddBolusAsync(At, Pump);
+        await AddNoteAsync(At);
+        await AgeAsync(TimeSpan.FromMinutes(10));
+        DateTimeOffset from = DateTimeOffset.UtcNow.AddMinutes(-30);
+        Failing.FailWhen = sql => sql.Contains("FROM \"boluses\"") && sql.Contains("NOT EXISTS");
+
+        var result = await RunAsync(from);
+
+        Failing.FailWhen = null;
+        result.Should().Be(new MissedLinksResult(1, from));
         (await RunAsync(from)).Linked.Should().Be(1);
     }
 
@@ -378,5 +418,17 @@ public sealed class MissedLinksTests : IDisposable
                 ? throw new InvalidOperationException("Simulated link failure")
                 : inner.DeduplicateBatchAsync(recordType, records, ct);
         }
+    }
+
+    private sealed class FailingReads : DbCommandInterceptor
+    {
+        public Func<string, bool>? FailWhen { get; set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default) =>
+            FailWhen?.Invoke(command.CommandText) == true
+                ? throw new InvalidOperationException("Simulated read failure")
+                : ValueTask.FromResult(result);
     }
 }

@@ -1452,6 +1452,23 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         suspended.Should().Contain((40, 50)).And.OnlyContain(s => s.To <= 50);
     }
 
+    [Fact]
+    public async Task A_suspend_moved_back_from_the_time_of_a_resume_ends_at_that_resume()
+    {
+        AddPumpEvent(Resume, 100);
+        AddRecentCarbs();
+        await ImportAsync();
+        var suspend = AddPumpEvent(Suspend, 100);
+        AddPumpEvent(Resume, 130);
+        await CatchUpAsync();
+        (await SuspendedMinutesAsync()).Should().Equal((100, 130));
+
+        MovePumpEvent(suspend, 40);
+        await CatchUpAsync();
+
+        (await SuspendedMinutesAsync()).Should().Equal((40, 100));
+    }
+
     /// <summary>The suspension before it, which the suspend had ended, runs to the resume and not to where the suspend now is.</summary>
     [Fact]
     public async Task A_suspend_moved_away_leaves_the_suspension_it_ended_to_the_resume_after_it()
