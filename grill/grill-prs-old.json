@@ -2,6 +2,89 @@
   "area": "Older pull requests that nobody finishes",
   "issues": [
     {
+      "n": 5230,
+      "title": "fix(profiles): a profile switch's time shift starts each entry that many hours later",
+      "why_first": "Today a shifted profile switch moves basal, sensitivity and carb ratio the wrong way in every screen that reads them.",
+      "today": "A profile switch can carry a time shift and a percentage. ActiveSchedule.ShiftedMills (src/API/Nocturne.API/Services/Profiles/Resolvers/ActiveSchedule.cs:290) reads the schedule at the time plus the shift. So with a +2 h switch, a basal that goes from 0.8 to 1.0 U/h at 06:00 changes at 04:00, while Nightscout 15.0.9 and AndroidAPS change it at 08:00. The percentage is applied in every API version, although Nightscout ignores it on an uploaded switch with neither the circadian flag nor an attached profile. The pull request turns the shift around. v1 and v2 then use or ignore the shift and the percentage of an uploaded switch as Nightscout does; v4 always uses both, as AndroidAPS does.",
+      "blocks": [
+        5115
+      ],
+      "questions": [
+        {
+          "question": "#5230 profile switch time shift. Today a +2 h switch makes your 06:00 basal start at 04:00; Nightscout and AndroidAPS start it at 08:00. The pull request turns this around. v4 then always uses the shift and the percentage; v1 and v2 ignore them on the uploaded switches where Nightscout does. It has no conflicts with main, but one newer test on main needs a one-line change to build with it. It is still a draft. What should happen to it?",
+          "header": "Next step",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Finish it as one (Recommended)",
+              "description": "Direction and percentage change in one update, so numbers move once. The open points below are settled in this pull request first."
+            },
+            {
+              "label": "Direction first, percentage later",
+              "description": "The wrong direction is gone sooner. v1 and v2 numbers then change a second time in a later update, and the shared code is split and reviewed twice."
+            },
+            {
+              "label": "Close it",
+              "description": "Nothing changes on screen. Shifted switches keep reading the wrong way, and #5115 stays open."
+            }
+          ]
+        },
+        {
+          "question": "#5230 percent temp basals. One sent as -50% without a rate gets its rate from the schedule when it is saved. Example: basal 1.0 U/h under an uploaded 150% switch that Nightscout ignores. Today 0.75 U/h is stored. With the pull request, an upload through v1 stores 0.5, the same one through v3 stores 0.75, and a later profile change for that time turns the 0.5 into 0.75. Which rule should the stored rate follow?",
+          "header": "Stored rates",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Always the v4 rule (Recommended)",
+              "description": "0.75 whichever way it arrives, as today and as v4 reads the basal. The v2 basal answer still says 0.5, as Nightscout does, because it works that out itself. Needs a small change to saving, and a test for v1 and v3."
+            },
+            {
+              "label": "Always the Nightscout rule",
+              "description": "0.5 everywhere. v4 charts and insulin totals then count 0.5 for the temp, while v4 reads the scheduled basal as 1.5. The later recalculation must change too."
+            },
+            {
+              "label": "Leave it as built",
+              "description": "No more work. The same temp basal can count as 0.5 or 0.75 U/h, depending on the upload route and on whether a profile was saved afterwards."
+            }
+          ]
+        },
+        {
+          "question": "#5230 temp basals already stored. Rates worked out from the schedule were saved with the shift the wrong way round. Example: +2 h switch, basal 0.8 before 06:00 and 1.0 after, a -50% temp at 07:00. Stored today: 0.5 U/h. Right: 0.4. The pull request leaves stored rates alone until a later profile change happens to cover that time. Rates sent by a pump or app are not affected. What should happen to the old ones?",
+          "header": "Old rates",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Recalculate once on update (Recommended)",
+              "description": "Past insulin totals and charts match the new rule soon after the update. A job that does this for one site exists already; a small migration asks for it on sites that have shifted switches."
+            },
+            {
+              "label": "Leave them",
+              "description": "No extra work. Past days under a shifted switch can keep a wrong rate, such as 0.5 in place of 0.4, and some change later when a profile is saved."
+            }
+          ]
+        },
+        {
+          "question": "#5230 what people see on the day of the update. A switch that runs with a shift changes its basal, sensitivity and carb ratio at once, and past charts change too. Someone who entered -2 because +2 looked wrong now gets the opposite of what they want. The pull request explains the shift in the switch dialog only; the card of the running switch shows just \"+2h\". How should people learn of it?",
+          "header": "Tell people",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Card and release note (Recommended)",
+              "description": "The card of the running switch also says when the 06:00 settings start, and the release note names the change. Costs one line of text on the card and a test."
+            },
+            {
+              "label": "Release note only",
+              "description": "No more screen work. People who do not read release notes can be surprised by a different basal."
+            },
+            {
+              "label": "One-time notice as well",
+              "description": "The card, the release note, and a notice on sites where a shifted switch runs at the update. Hardest to miss, but it is code that is used once."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "n": 5976,
       "title": "fix(api): allow scoped replacement of one Trio reading or override",
       "why_first": "It is up to date with main and its checks pass, but it changes a rule that #1899 records as your decision, so only you can release it.",
@@ -102,6 +185,350 @@
             {
               "label": "Tests are enough",
               "description": "It can merge as soon as the review is done. If Trio sends something slightly different, we learn it from users."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6773,
+      "title": "feat(alerts): one answer for a phone that follows, and a Follower role",
+      "why_first": "It decides what a parent's or partner's phone may read, and adds a role to every site.",
+      "today": "A site starts with six roles besides any the owner makes (src/Core/Nocturne.Core.Models/Authorization/RoleSeeds.cs). A Viewer reads glucose and reports but no alerts, so a parent's phone that needs the alert rules is given Clinician or Caretaker, or permissions you pick by hand. That phone also has to ask several addresses: readings, open alerts (AlertsController.cs:91), alert rules (AlertRulesController.cs:127), Do Not Disturb and device status. Example: a phone that checks every 5 minutes sends about five requests each time, and has to work out itself which answers failed. The pull request adds a read-only Follower role and one address, /api/v4/follow, that gives all of it and says for each part whether it was read.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6773 a Follower role and one address for a phone that follows. Today a parent's phone that reads alert rules needs the Clinician or Caretaker role, or permissions you pick by hand, and asks several addresses for readings, open alerts and rules. The pull request adds a read-only Follower role to every site, and one address that answers all of it. It merges with main without conflicts. No app or screen in this repository uses the new address yet. What should happen to it?",
+          "header": "Next step",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Finish both together (Recommended)",
+              "description": "Role and address arrive in one update, so an app can be built on both. The points below are settled first."
+            },
+            {
+              "label": "Role now, address later",
+              "description": "People can pick Follower soon. The address waits until an app needs it, so its shape can still change. Costs a split into two pull requests."
+            },
+            {
+              "label": "Close it",
+              "description": "Parents keep using Clinician, Caretaker or hand-picked permissions, and phones keep asking several addresses."
+            }
+          ]
+        },
+        {
+          "question": "#6773 what a Follower can see about the person. An alert rule can depend on therapy settings, so the role may read them. That one permission also opens the patient record. Example: a grandparent invited as Follower sees basal rates, but also date of birth, diabetes type, weight and time zone history. The role's description names date of birth and weight. Should a Follower see the patient record?",
+          "header": "Record",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, as described (Recommended)",
+              "description": "No more work. The invite says it before you send it. Clinician and Caretaker already see the same."
+            },
+            {
+              "label": "Therapy settings only",
+              "description": "A Follower sees basal rates and targets but no birth date or weight. Needs a new permission, checks on the patient record pages, and a decision for the existing roles."
+            },
+            {
+              "label": "Neither",
+              "description": "The most private. A phone then cannot work out rules that need the person's targets or a forecast, so those alerts must come from the server."
+            }
+          ]
+        },
+        {
+          "question": "#6773 technical keys a Follower can read, if the role keeps therapy settings. That permission also serves the push token of the wearer's phone and the commands it accepts. It serves one Nightscout settings document too, to somebody who knows its identifier; AndroidAPS keeps pairing secrets there. Clinician and Caretaker can read these today. The pull request text says so, but the role's description on screen does not. What should happen for a Follower?",
+          "header": "Phone keys",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Say it on screen (Recommended)",
+              "description": "The role's description also names the push token and the settings document, in plain words. One sentence and its test. A Follower can still read them."
+            },
+            {
+              "label": "Hide them from Followers",
+              "description": "A Follower's app no longer gets the token or the document. Needs a separate permission that Clinician and Caretaker keep, so that caregiver apps still work for them."
+            },
+            {
+              "label": "Leave it unsaid",
+              "description": "No more work. Only a reader of the pull request knows it."
+            }
+          ]
+        },
+        {
+          "question": "#6773 reports for a Follower. A Viewer can open the whole Reports section but sees no alerts. The new Follower sees glucose, insulin, carbs, therapy settings and alerts, but most reports stay closed. Example: a parent moved from Viewer to Follower gets the alert rules and loses the weekly report, unless you tick both roles. Should Follower include reports?",
+          "header": "Reports",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "No, tick both roles (Recommended)",
+              "description": "The role stays small and made for a phone. The help page gets one line that says to add Viewer for reports."
+            },
+            {
+              "label": "Yes, include reports",
+              "description": "One tick is enough for a parent, and nobody loses reports by changing role. One more permission in the role, the update of existing sites, the wording and the tests."
+            }
+          ]
+        },
+        {
+          "question": "#6773 where the role is offered. In first-time setup, the family step would list \"Can follow glucose and alerts\" first, above \"Can see everything\". The help page says that the role does not make a phone sound; the setup page does not. Example: a new user invites a parent there, and the parent expects an alarm at night although no app of theirs reads the rules. How should setup offer it?",
+          "header": "Setup page",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Not in setup yet (Recommended)",
+              "description": "The role is offered under Sharing & privacy only, until an app uses it. Setup stays as it is today."
+            },
+            {
+              "label": "In setup, with a warning",
+              "description": "Offered in setup with a sentence that the role alone does not make a phone sound. Placed after \"Can see everything\"."
+            },
+            {
+              "label": "As built",
+              "description": "First in the list and without that sentence. Quickest to find, but a parent can expect an alarm that does not come."
+            }
+          ]
+        },
+        {
+          "question": "#6773 when it counts as done. Its tests passed on an earlier state of the branch; they do not run by themselves on a draft. No phone has used the new address, and nobody has looked at the new screens in a browser. After a release, apps depend on the shape of the answer, for example 24 hours and 1000 readings at most. What must happen before it merges?",
+          "header": "Done when",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Tests and a browser look (Recommended)",
+              "description": "All tests pass on the current branch, and somebody looks at the invite, members and request screens. The answer may still grow new fields later."
+            },
+            {
+              "label": "A phone build uses it",
+              "description": "A test build of an app reads it for some days first. This finds missing fields before release, but the role waits too."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 1366,
+      "title": "feat(connectors): add Glooko XT connector",
+      "why_first": "Open for three months. It gives Glooko XT users their data, but main moved under it and several product choices were never settled.",
+      "today": "Main has no Glooko XT support. The Glooko connector (GlookoConnectorConfiguration.cs) signs in with an email and a password on a US, CA, EU or DE-FR server. Glooko XT, the former Diabnext service, has its own accounts and emails a code at sign-in, so somebody with an XT account cannot connect at all. The pull request adds XT as a fifth server of the Glooko connector: the person types the emailed code once, and Nocturne keeps a sign-in token of about a year. It imports sensor glucose, meter glucose, boluses, bolus calculations, long-acting insulin, carbs, basal rates, pump modes, device events, alarms, notes and pump settings.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#1366 lets people import from Glooko XT, a separate service with its own accounts. Today they cannot connect it: XT emails a code at sign-in, and the Glooko connector only knows email and password. The pull request is a draft with 92 files and 13 conflicts. Its author last pushed in September; you merged main into it until 20 December. The code says that it was tried with a real account. We know of no other tester. What should happen to it?",
+          "header": "Next step",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "We finish, author tests (Recommended)",
+              "description": "We solve the conflicts and follow main's newer sign-in and notice rules. The author then checks a preview build with a real account before the merge. If the author does not answer, we look for another XT user."
+            },
+            {
+              "label": "We finish and merge untested",
+              "description": "People get it sooner. An open issue asks for a tester, as for other connectors. Wrong doses or times could go unseen until somebody reports them."
+            },
+            {
+              "label": "Hand back to the author",
+              "description": "The author gets the list of conflicts and your answers. No work for us now, but it can stay a draft for a long time and drift further from main."
+            },
+            {
+              "label": "Close it",
+              "description": "People with an XT account stay without a connector. The branch stays as a base for later. No more merges of main into it."
+            }
+          ]
+        },
+        {
+          "question": "#1366 adds Glooko XT as a fifth server of the Glooko connector. The author first built it as its own connector, then moved it in on purpose: \"One connector, one data source, one tile\". The two share little: XT has another sign-in, other data calls and times in UTC. As one connector, both write under one source name. If a person changes the server to XT and both accounts hold the same 5 U bolus, it counts twice, because Nocturne never joins two doses of one source. No release stores XT data yet, so a change is free now. Where should XT live?",
+          "header": "Placement",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Its own connector (Recommended)",
+              "description": "Glooko XT gets its own tile, settings and source name. Both can run together, and the same dose from both is joined. It goes against the author's choice, so we tell them why. Costs undoing a move that touched 60 files."
+            },
+            {
+              "label": "A server of Glooko",
+              "description": "As the author chose: one tile, and the person selects XT as the server. No work now. Each later Glooko change must also check XT, a person can have only one of the two, and doses can count twice after a change of server."
+            }
+          ]
+        },
+        {
+          "question": "#1366 adds a notice in the bell when a connector needs a new sign-in. Today no connector does this. Example: a CareLink sign-in ends on Monday, the syncs fail, and only the connector pages say \"Sign in again in the connector settings\". The pull request sends the notice only for Glooko XT: 14 days before its token ends, and again when it no longer works. Which connectors should send it?",
+          "header": "Bell notice",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "All that need the person (Recommended)",
+              "description": "Also CareLink, MyFitnessPal and any connector that stopped after a refused password. Made first, as its own small pull request on main's notice code. XT then adds only the 14-day warning."
+            },
+            {
+              "label": "Only Glooko XT",
+              "description": "As in the pull request, rebuilt on main's new notice code. Others can follow later. A person with CareLink still learns of it only from the connector pages or from missing data."
+            },
+            {
+              "label": "No notice for now",
+              "description": "XT shows the reason on the connector pages like the others. Least work. After about a year the XT data stops, and the person must find out why."
+            }
+          ]
+        },
+        {
+          "question": "#1366 also changes how every connector stores pump modes. Today each piece that a connector reports is its own row: a pump that reports Automatic for 08:00-08:02 and again for 08:02-08:04 gives two rows. The pull request joins pieces with the same mode that are at most a minute apart when they are saved, and adds a \"Fold spans\" button for old rows. Main has since rewritten this code, for example to keep a person's own changes, and 4 of the 13 conflicts are here. What should happen to this part?",
+          "header": "Join modes",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Take it out (Recommended)",
+              "description": "The connector comes without it, so long times in one mode can show as many short pieces. Joining gets its own issue and is built on main's new rules for all connectors."
+            },
+            {
+              "label": "Join only XT's pieces",
+              "description": "The XT code joins the pieces it reads before it saves them. XT users get a clean timeline and other connectors do not change. No button. Needs care when a sync starts in the middle of a mode."
+            },
+            {
+              "label": "Keep it for all",
+              "description": "All connectors get joined modes and the button. It must be written again on main's code, with tests for changed and deleted rows, so the connector waits for it."
+            }
+          ]
+        },
+        {
+          "question": "#1366 reads Boost and Ease-off of the CamAPS app from Glooko XT. Today the Glooko connector stores them as pump modes: Boost from 18:00 to 20:00 shows as the mode Boost, and an alert rule can ask for it. The pull request stores them as overrides instead, beside the mode Automatic. Then such a rule never matches for XT data, and Loop Analysis leaves the two hours out when a person hides overrides. How should XT store Boost and Ease-off?",
+          "header": "Boost",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "As pump modes (Recommended)",
+              "description": "The same as Glooko today: same color, icon and alert rules for everybody with CamAPS. During Boost the mode Automatic from XT must be cut, so that two modes do not overlap."
+            },
+            {
+              "label": "As overrides, only XT",
+              "description": "As in the pull request. It shows that the loop goes on during Boost. The same app then looks different by the service its data comes from."
+            },
+            {
+              "label": "As overrides for both",
+              "description": "One new rule for Glooko and XT. Stored Boost rows must be converted, and alert rules that use the Boost or Ease-off mode stop working and must be changed."
+            }
+          ]
+        },
+        {
+          "question": "#1366 fills gaps between pump modes. Glooko XT reports when the loop runs, but not when it is off. If it reports Automatic until 14:00 and again from 16:00, the pull request stores Manual from 14:00 to 16:00. That can also be missing data. Loop Analysis counts Manual as time with the loop off. If the missing part arrives a day later, the guessed Manual row stays, because nothing removes it. Today the Glooko connector stores only modes that Glooko reports. What should XT do with a gap?",
+          "header": "Mode gaps",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Leave the gap empty (Recommended)",
+              "description": "The timeline shows no mode for those two hours, and reports count nothing that was not reported. Real manual time is not shown as manual. Less code."
+            },
+            {
+              "label": "Manual if basal shows it",
+              "description": "Stores Manual only when XT also has basal data in the gap, and removes it when a real mode arrives. More complete, but the most work, and a real account is needed to check the rule."
+            },
+            {
+              "label": "Always store Manual",
+              "description": "As in the pull request, plus a cleanup when the missing part arrives late. Every hour shows a mode, but some hours can wrongly show the loop as off."
+            }
+          ]
+        },
+        {
+          "question": "#1366 imports sensor glucose from Glooko XT as soon as it is connected. Today the other connectors that can read sensor glucose do the same, and \"Sync glucose\" turns it off. Only Glooko differs: with its normal settings it brings doses and carbs, and sensor glucose only after a person turns on \"Include CGM backfill\". Many people already get glucose from Dexcom, Libre or xDrip. With XT on as well, they get a second copy of the same readings, which Nocturne then has to join. What should a new XT connection do with sensor glucose?",
+          "header": "XT glucose",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "On from the start (Recommended)",
+              "description": "As in the pull request and as Tandem, mylife or CareLink do. XT works at once as the only source. People with another sensor source get both copies, which Nocturne joins, or turn off \"Sync glucose\" for XT."
+            },
+            {
+              "label": "Off until turned on",
+              "description": "The same as Glooko today. The setup form must say that glucose is off and how to turn it on. A person whose only source is XT sees no glucose until they do."
+            },
+            {
+              "label": "Ask during setup",
+              "description": "The setup asks once: \"Do you get glucose from another source?\" Nobody is surprised, but it is a new step that no other connector has."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6768,
+      "title": "fix(pebble): sign in from the phone, and PebbleKit JS runs on Android",
+      "why_first": "Without it the Pebble watchface on main cannot read from a Nocturne server on Android, and #5543 waits for it.",
+      "today": "Main has the watchface since 11 December (src/Pebble), and nothing about it in the user docs or the Pebble store. On Android the phone part stops at once: src/Pebble/src/pkjs/feeder.js keeps the browser's timer functions as its own and calls them, which a web view refuses. So with you.nocturne.run saved, the watch gets no reading from it. Prelude's readings do arrive, because Prelude sends them another way. On main the sign-in code shows only on the watch, and a fresh Prelude reading hides it. The pull request fixes the timers, adds a Sign in button on the phone, and adds the store text, pictures and two docs pages.",
+      "blocks": [
+        5543
+      ],
+      "questions": [
+        {
+          "question": "#6768 fixes why the Pebble watchface gets no readings from a Nocturne server on Android: on main the phone part stops before its first request. It also adds a Sign in button, the store text and two docs pages. It has 4 conflicts, all in files that list the docs pages, because main changed the quote marks there. Its last test run failed on C# files that it does not touch. What should happen to it?",
+          "header": "Next step",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Fix conflicts, merge all (Recommended)",
+              "description": "Add the Pebble entries to the four files again, run the tests, merge. The Android fix and the two docs pages, which the store release needs, go in together."
+            },
+            {
+              "label": "Merge code first, docs later",
+              "description": "The Android fix and the Sign in button go in without touching the conflicts. The docs pages become a second pull request, and the store release waits for it."
+            },
+            {
+              "label": "Wait for an iPhone test",
+              "description": "Nothing is merged until somebody has tried the sign-in on iOS. Android stays without readings from a server until then."
+            }
+          ]
+        },
+        {
+          "question": "#6768 adds the steps for the first Pebble store release, as \"unlisted\": only people with the link find it. So far one real watch was tried, a Pebble Time 2 with Android: install, settings, sign-in in the browser, and Prelude's readings. Not tried: a server's readings over time, iPhone, the vibration for Prelude's alerts, other watches, battery use (#5543). The store has no review, so a release is live at once. When should the unlisted release go out?",
+          "header": "Release",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Soon, to find testers (Recommended)",
+              "description": "After the merge, the Prelude link and one server reading seen on a watch, which the release steps ask for. Testers with other watches and iPhones install it from a link. Public only when the #5543 list is done."
+            },
+            {
+              "label": "After Android and iPhone work",
+              "description": "First a day of server readings on Android and one sign-in on iPhone. Fewer early complaints, but you must find an iPhone owner with a Pebble."
+            },
+            {
+              "label": "After the whole #5543 list",
+              "description": "Nobody outside gets a half-tested watchface. It can take long: somebody with an iPhone, and if possible owners of an old and a round watch, must be found first."
+            }
+          ]
+        },
+        {
+          "question": "#6768 says the first store release must wait until one link works. The watchface tells the Pebble app that Prelude is its Android partner app and links to Prelude's GitHub page. Issue #6818 says that page gives \"not found\" to people outside the project. The watchface settings also say: \"If you use Prelude on Android, it sends glucose and alerts to the watch.\" What should the first release do about Prelude?",
+          "header": "Prelude link",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Remove link, keep the text (Recommended)",
+              "description": "No dead link, and people who have Prelude still learn that it feeds the watch. Needs a check on a watch that Prelude's readings still arrive. The link returns when Prelude is public."
+            },
+            {
+              "label": "Make Prelude public first",
+              "description": "The link works and nothing in the watchface changes. The release waits until Prelude's code is ready to be seen."
+            },
+            {
+              "label": "Remove link and text",
+              "description": "The watchface speaks only of Nocturne servers. Nobody asks for an app they cannot get, but Prelude's testers lose the hint."
+            }
+          ]
+        },
+        {
+          "question": "#6768 fixes a fault that the tests on main did not see: they ran in Node, where the timers work, while the phone runs the code in a web view. The pull request adds a test that copies the web view's rule. But no check on GitHub runs any test of src/Pebble; somebody must start them by hand. #5543 lists this as open. When should GitHub start to run them?",
+          "header": "Tests",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "JavaScript tests, in this one (Recommended)",
+              "description": "A short job runs them on each change to src/Pebble, so this fault cannot come back unseen. The watch's own Rust code and the full build stay in #5543."
+            },
+            {
+              "label": "Everything, in this one",
+              "description": "Also tests the Rust code and builds the watch package on each change. Safest before a release, but a slow job, and it delays the Android fix."
+            },
+            {
+              "label": "Later, with #5543",
+              "description": "The Android fix goes in sooner. Until then a change can break the watchface and all checks stay green."
             }
           ]
         }
@@ -349,235 +776,6 @@
       ]
     },
     {
-      "n": 1366,
-      "title": "feat(connectors): add Glooko XT connector",
-      "why_first": "Open for three months. It gives Glooko XT users their data, but main moved under it and several product choices were never settled.",
-      "today": "Main has no Glooko XT support. The Glooko connector (GlookoConnectorConfiguration.cs) signs in with an email and a password on a US, CA, EU or DE-FR server. Glooko XT, the former Diabnext service, has its own accounts and emails a code at sign-in, so somebody with an XT account cannot connect at all. The pull request adds XT as a fifth server of the Glooko connector: the person types the emailed code once, and Nocturne keeps a sign-in token of about a year. It imports sensor glucose, meter glucose, boluses, bolus calculations, long-acting insulin, carbs, basal rates, pump modes, device events, alarms, notes and pump settings.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#1366 lets people import from Glooko XT, a separate service with its own accounts. Today they cannot connect it: XT emails a code at sign-in, and the Glooko connector only knows email and password. The pull request is a draft with 92 files and 13 conflicts. Its author last pushed in September; you merged main into it until 20 December. The code says that it was tried with a real account. We know of no other tester. What should happen to it?",
-          "header": "Next step",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "We finish, author tests (Recommended)",
-              "description": "We solve the conflicts and follow main's newer sign-in and notice rules. The author then checks a preview build with a real account before the merge. If the author does not answer, we look for another XT user."
-            },
-            {
-              "label": "We finish and merge untested",
-              "description": "People get it sooner. An open issue asks for a tester, as for other connectors. Wrong doses or times could go unseen until somebody reports them."
-            },
-            {
-              "label": "Hand back to the author",
-              "description": "The author gets the list of conflicts and your answers. No work for us now, but it can stay a draft for a long time and drift further from main."
-            },
-            {
-              "label": "Close it",
-              "description": "People with an XT account stay without a connector. The branch stays as a base for later. No more merges of main into it."
-            }
-          ]
-        },
-        {
-          "question": "#1366 adds Glooko XT as a fifth server of the Glooko connector. The author first built it as its own connector, then moved it in on purpose: \"One connector, one data source, one tile\". The two share little: XT has another sign-in, other data calls and times in UTC. As one connector, both write under one source name. If a person changes the server to XT and both accounts hold the same 5 U bolus, it counts twice, because Nocturne never joins two doses of one source. No release stores XT data yet, so a change is free now. Where should XT live?",
-          "header": "Placement",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Its own connector (Recommended)",
-              "description": "Glooko XT gets its own tile, settings and source name. Both can run together, and the same dose from both is joined. It goes against the author's choice, so we tell them why. Costs undoing a move that touched 60 files."
-            },
-            {
-              "label": "A server of Glooko",
-              "description": "As the author chose: one tile, and the person selects XT as the server. No work now. Each later Glooko change must also check XT, a person can have only one of the two, and doses can count twice after a change of server."
-            }
-          ]
-        },
-        {
-          "question": "#1366 adds a notice in the bell when a connector needs a new sign-in. Today no connector does this. Example: a CareLink sign-in ends on Monday, the syncs fail, and only the connector pages say \"Sign in again in the connector settings\". The pull request sends the notice only for Glooko XT: 14 days before its token ends, and again when it no longer works. Which connectors should send it?",
-          "header": "Bell notice",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "All that need the person (Recommended)",
-              "description": "Also CareLink, MyFitnessPal and any connector that stopped after a refused password. Made first, as its own small pull request on main's notice code. XT then adds only the 14-day warning."
-            },
-            {
-              "label": "Only Glooko XT",
-              "description": "As in the pull request, rebuilt on main's new notice code. Others can follow later. A person with CareLink still learns of it only from the connector pages or from missing data."
-            },
-            {
-              "label": "No notice for now",
-              "description": "XT shows the reason on the connector pages like the others. Least work. After about a year the XT data stops, and the person must find out why."
-            }
-          ]
-        },
-        {
-          "question": "#1366 also changes how every connector stores pump modes. Today each piece that a connector reports is its own row: a pump that reports Automatic for 08:00-08:02 and again for 08:02-08:04 gives two rows. The pull request joins pieces with the same mode that are at most a minute apart when they are saved, and adds a \"Fold spans\" button for old rows. Main has since rewritten this code, for example to keep a person's own changes, and 4 of the 13 conflicts are here. What should happen to this part?",
-          "header": "Join modes",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Take it out (Recommended)",
-              "description": "The connector comes without it, so long times in one mode can show as many short pieces. Joining gets its own issue and is built on main's new rules for all connectors."
-            },
-            {
-              "label": "Join only XT's pieces",
-              "description": "The XT code joins the pieces it reads before it saves them. XT users get a clean timeline and other connectors do not change. No button. Needs care when a sync starts in the middle of a mode."
-            },
-            {
-              "label": "Keep it for all",
-              "description": "All connectors get joined modes and the button. It must be written again on main's code, with tests for changed and deleted rows, so the connector waits for it."
-            }
-          ]
-        },
-        {
-          "question": "#1366 reads Boost and Ease-off of the CamAPS app from Glooko XT. Today the Glooko connector stores them as pump modes: Boost from 18:00 to 20:00 shows as the mode Boost, and an alert rule can ask for it. The pull request stores them as overrides instead, beside the mode Automatic. Then such a rule never matches for XT data, and Loop Analysis leaves the two hours out when a person hides overrides. How should XT store Boost and Ease-off?",
-          "header": "Boost",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "As pump modes (Recommended)",
-              "description": "The same as Glooko today: same color, icon and alert rules for everybody with CamAPS. During Boost the mode Automatic from XT must be cut, so that two modes do not overlap."
-            },
-            {
-              "label": "As overrides, only XT",
-              "description": "As in the pull request. It shows that the loop goes on during Boost. The same app then looks different by the service its data comes from."
-            },
-            {
-              "label": "As overrides for both",
-              "description": "One new rule for Glooko and XT. Stored Boost rows must be converted, and alert rules that use the Boost or Ease-off mode stop working and must be changed."
-            }
-          ]
-        },
-        {
-          "question": "#1366 fills gaps between pump modes. Glooko XT reports when the loop runs, but not when it is off. If it reports Automatic until 14:00 and again from 16:00, the pull request stores Manual from 14:00 to 16:00. That can also be missing data. Loop Analysis counts Manual as time with the loop off. If the missing part arrives a day later, the guessed Manual row stays, because nothing removes it. Today the Glooko connector stores only modes that Glooko reports. What should XT do with a gap?",
-          "header": "Mode gaps",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Leave the gap empty (Recommended)",
-              "description": "The timeline shows no mode for those two hours, and reports count nothing that was not reported. Real manual time is not shown as manual. Less code."
-            },
-            {
-              "label": "Manual if basal shows it",
-              "description": "Stores Manual only when XT also has basal data in the gap, and removes it when a real mode arrives. More complete, but the most work, and a real account is needed to check the rule."
-            },
-            {
-              "label": "Always store Manual",
-              "description": "As in the pull request, plus a cleanup when the missing part arrives late. Every hour shows a mode, but some hours can wrongly show the loop as off."
-            }
-          ]
-        },
-        {
-          "question": "#1366 imports sensor glucose from Glooko XT as soon as it is connected. Today the other connectors that can read sensor glucose do the same, and \"Sync glucose\" turns it off. Only Glooko differs: with its normal settings it brings doses and carbs, and sensor glucose only after a person turns on \"Include CGM backfill\". Many people already get glucose from Dexcom, Libre or xDrip. With XT on as well, they get a second copy of the same readings, which Nocturne then has to join. What should a new XT connection do with sensor glucose?",
-          "header": "XT glucose",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "On from the start (Recommended)",
-              "description": "As in the pull request and as Tandem, mylife or CareLink do. XT works at once as the only source. People with another sensor source get both copies, which Nocturne joins, or turn off \"Sync glucose\" for XT."
-            },
-            {
-              "label": "Off until turned on",
-              "description": "The same as Glooko today. The setup form must say that glucose is off and how to turn it on. A person whose only source is XT sees no glucose until they do."
-            },
-            {
-              "label": "Ask during setup",
-              "description": "The setup asks once: \"Do you get glucose from another source?\" Nobody is surprised, but it is a new step that no other connector has."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 6768,
-      "title": "fix(pebble): sign in from the phone, and PebbleKit JS runs on Android",
-      "why_first": "Without it the Pebble watchface on main cannot read from a Nocturne server on Android, and #5543 waits for it.",
-      "today": "Main has the watchface since 11 December (src/Pebble), and nothing about it in the user docs or the Pebble store. On Android the phone part stops at once: src/Pebble/src/pkjs/feeder.js keeps the browser's timer functions as its own and calls them, which a web view refuses. So with you.nocturne.run saved, the watch gets no reading from it. Prelude's readings do arrive, because Prelude sends them another way. On main the sign-in code shows only on the watch, and a fresh Prelude reading hides it. The pull request fixes the timers, adds a Sign in button on the phone, and adds the store text, pictures and two docs pages.",
-      "blocks": [
-        5543
-      ],
-      "questions": [
-        {
-          "question": "#6768 fixes why the Pebble watchface gets no readings from a Nocturne server on Android: on main the phone part stops before its first request. It also adds a Sign in button, the store text and two docs pages. It has 4 conflicts, all in files that list the docs pages, because main changed the quote marks there. Its last test run failed on C# files that it does not touch. What should happen to it?",
-          "header": "Next step",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Fix conflicts, merge all (Recommended)",
-              "description": "Add the Pebble entries to the four files again, run the tests, merge. The Android fix and the two docs pages, which the store release needs, go in together."
-            },
-            {
-              "label": "Merge code first, docs later",
-              "description": "The Android fix and the Sign in button go in without touching the conflicts. The docs pages become a second pull request, and the store release waits for it."
-            },
-            {
-              "label": "Wait for an iPhone test",
-              "description": "Nothing is merged until somebody has tried the sign-in on iOS. Android stays without readings from a server until then."
-            }
-          ]
-        },
-        {
-          "question": "#6768 adds the steps for the first Pebble store release, as \"unlisted\": only people with the link find it. So far one real watch was tried, a Pebble Time 2 with Android: install, settings, sign-in in the browser, and Prelude's readings. Not tried: a server's readings over time, iPhone, the vibration for Prelude's alerts, other watches, battery use (#5543). The store has no review, so a release is live at once. When should the unlisted release go out?",
-          "header": "Release",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Soon, to find testers (Recommended)",
-              "description": "After the merge, the Prelude link and one server reading seen on a watch, which the release steps ask for. Testers with other watches and iPhones install it from a link. Public only when the #5543 list is done."
-            },
-            {
-              "label": "After Android and iPhone work",
-              "description": "First a day of server readings on Android and one sign-in on iPhone. Fewer early complaints, but you must find an iPhone owner with a Pebble."
-            },
-            {
-              "label": "After the whole #5543 list",
-              "description": "Nobody outside gets a half-tested watchface. It can take long: somebody with an iPhone, and if possible owners of an old and a round watch, must be found first."
-            }
-          ]
-        },
-        {
-          "question": "#6768 says the first store release must wait until one link works. The watchface tells the Pebble app that Prelude is its Android partner app and links to Prelude's GitHub page. Issue #6818 says that page gives \"not found\" to people outside the project. The watchface settings also say: \"If you use Prelude on Android, it sends glucose and alerts to the watch.\" What should the first release do about Prelude?",
-          "header": "Prelude link",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Remove link, keep the text (Recommended)",
-              "description": "No dead link, and people who have Prelude still learn that it feeds the watch. Needs a check on a watch that Prelude's readings still arrive. The link returns when Prelude is public."
-            },
-            {
-              "label": "Make Prelude public first",
-              "description": "The link works and nothing in the watchface changes. The release waits until Prelude's code is ready to be seen."
-            },
-            {
-              "label": "Remove link and text",
-              "description": "The watchface speaks only of Nocturne servers. Nobody asks for an app they cannot get, but Prelude's testers lose the hint."
-            }
-          ]
-        },
-        {
-          "question": "#6768 fixes a fault that the tests on main did not see: they ran in Node, where the timers work, while the phone runs the code in a web view. The pull request adds a test that copies the web view's rule. But no check on GitHub runs any test of src/Pebble; somebody must start them by hand. #5543 lists this as open. When should GitHub start to run them?",
-          "header": "Tests",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "JavaScript tests, in this one (Recommended)",
-              "description": "A short job runs them on each change to src/Pebble, so this fault cannot come back unseen. The watch's own Rust code and the full build stay in #5543."
-            },
-            {
-              "label": "Everything, in this one",
-              "description": "Also tests the Rust code and builds the watch package on each change. Safest before a release, but a slow job, and it delays the Android fix."
-            },
-            {
-              "label": "Later, with #5543",
-              "description": "The Android fix goes in sooner. Until then a change can break the watchface and all checks stay green."
-            }
-          ]
-        }
-      ]
-    },
-    {
       "n": 3273,
       "title": "fix(data-sources): a device that went quiet no longer holds the shared non-glucose bucket",
       "why_first": "The faulty code is still on main, but the screen the author describes was replaced after they opened this.",
@@ -668,6 +866,93 @@
             {
               "label": "Both tests, new style",
               "description": "A new copy and a file that leaves the shared rule both fail the checks. The most work, and two more tests to keep up to date."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 3080,
+      "title": "feat(year-overview): color range apart from the focus window, one color row",
+      "why_first": "It merges cleanly and its bot findings are fixed; it waits for your review and for three choices about saved colors, faded days and one button.",
+      "today": "On the Year overview, two handles set a focus window and days outside it fade (ColorFocusRange.svelte, metric-color-focus.ts). For doses, carbs and time in range the same two handles also stretch the colors. Example: total daily dose, biggest day 60 U, window 20 to 50 U: 20 U gets the palest color and 50 U the full one, where 60 U had it before. Average glucose always spreads its colors over 40 to 350 mg/dL. All colors are worked out in the browser; issue #1404 is about the default glucose limits and leaves the colors people pick themselves to #3079.",
+      "blocks": [
+        3079
+      ],
+      "questions": [
+        {
+          "question": "#3080 gives the Year overview a color range apart from the focus window. Today, moving the window for total daily dose to 20 to 50 U both fades the other days and recolors the rest. In the pull request the window only fades, and separate dots set the colors. Average glucose, today spread over 40 to 350 mg/dL, can then also be narrowed, for example to 70 to 180, as issue #3079 asks. It merges cleanly; only a bot reviewed it. What should happen to it?",
+          "header": "Outcome",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Finish it (Recommended)",
+              "description": "People get the separate color range and the single row of controls that #3079 describes. Cost: your own review and building the answers below."
+            },
+            {
+              "label": "Without the glucose range",
+              "description": "Only doses, carbs and time in range get a color range; the default glucose colors keep the same span for everybody. Cost: remove that part and its tests; #3079 is solved only in part."
+            },
+            {
+              "label": "Hand back to author",
+              "description": "You post your answers below and the author builds them. No work for you now; the report stays as it is until then."
+            },
+            {
+              "label": "Close it and #3079",
+              "description": "One pair of handles keeps doing both jobs. Nothing to maintain, and glucose colors stay fixed at 40 to 350 mg/dL."
+            }
+          ]
+        },
+        {
+          "question": "#3080 changes how a colored point blends for average glucose. Say somebody saved one black point at 166 mg/dL. Today only days near it, about 154 to 196, turn dark; 120 stays green and 200 orange. In the pull request black blends straight to both ends: 200 turns almost black, and in the light theme, where the low end is black too, 120 turns black. This also hits points saved before the update, although #3079 asks that saved settings look the same. What should happen to them?",
+          "header": "Saved colors",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "New blend for everyone (Recommended)",
+              "description": "One rule for all, and the straight blend that #3079 asks for. People with a colored glucose point see their year change once; new colors or Reset fix it. Cost: correct the pull request text and add a release note."
+            },
+            {
+              "label": "Old blend until edited",
+              "description": "Saved reports look the same until the person changes a color. Cost: a stored mark, two ways of blending to keep and test, and a sudden change at the first edit."
+            },
+            {
+              "label": "Keep today's blend",
+              "description": "Nobody's colors change. The original colors still show between the picked ones, which #3079 complains about; the rest of the pull request still goes in."
+            }
+          ]
+        },
+        {
+          "question": "#3080 keeps one habit of the focus window for doses and carbs. Say 2026 is loaded and its biggest day is 60 U. Somebody moves only the lower handle to 20 U, to fade small days. Today and in the pull request, the page saves 20 to 60 U, although the upper handle was never touched. Scroll down to 2025 with a day of 90 U: it lies above 60, so it fades almost completely, like the small days. What should an upper handle left at the far end mean?",
+          "header": "Bigger days",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "No upper limit (Recommended)",
+              "description": "The 90 U day stays visible, in the same full color as 60 U. Cost: the saved window needs an open end, in the page and on the server, plus a test. Windows saved earlier keep their number."
+            },
+            {
+              "label": "The number at that moment",
+              "description": "As today. The 90 U day fades until the person moves the upper handle or selects Reset. Nothing to build."
+            },
+            {
+              "label": "No limit, colors follow too",
+              "description": "The 90 U day stays visible and gets the full color, and 60 U becomes paler once 2025 loads. Cost: as the first choice, and the color range needs an open end too."
+            }
+          ]
+        },
+        {
+          "question": "#3080 removes the \"Swap colors\" button from the Year overview. Today it exists for every measure except average glucose: one click makes the low end strong and the high end pale, for example so that days with little time in range stand out. The pull request removes it to fit all controls in one row; people would pick both end colors by hand and match the shades by eye. What should happen to the button?",
+          "header": "Swap colors",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Keep the button (Recommended)",
+              "description": "One click still turns the scale around. Cost: one more control in the row, which can wrap on a phone, and the guide step and its test come back."
+            },
+            {
+              "label": "Remove it",
+              "description": "As the pull request does. A calmer row. Scales that people already swapped stay swapped, but turning one around takes two color picks."
             }
           ]
         }
@@ -793,87 +1078,28 @@
       ]
     },
     {
-      "n": 3080,
-      "title": "feat(year-overview): color range apart from the focus window, one color row",
-      "why_first": "It merges cleanly and its bot findings are fixed; it waits for your review and for three choices about saved colors, faded days and one button.",
-      "today": "On the Year overview, two handles set a focus window and days outside it fade (ColorFocusRange.svelte, metric-color-focus.ts). For doses, carbs and time in range the same two handles also stretch the colors. Example: total daily dose, biggest day 60 U, window 20 to 50 U: 20 U gets the palest color and 50 U the full one, where 60 U had it before. Average glucose always spreads its colors over 40 to 350 mg/dL. All colors are worked out in the browser; issue #1404 is about the default glucose limits and leaves the colors people pick themselves to #3079.",
-      "blocks": [
-        3079
-      ],
+      "n": 1818,
+      "title": "fix(realtime): one wire identifier for treatments, no create for refused re-uploads",
+      "why_first": "The two faults it was made for are already fixed on main; it only needs a decision to close.",
+      "today": "When a treatment is saved, main reads it back and tells live screens about it under the id that reads serve (TreatmentService.AnnounceCreatedAsync and PatchTreatmentAsync, src/API/Nocturne.API/Services/Treatments/TreatmentService.cs). When an app sends a treatment again that you deleted, nothing is stored and nothing is announced, because only treatments that wrote a record are reported (TreatmentReadService.cs:295). Example: you delete a 0.65 U bolus and Loop sends it again: the bolus stays gone and no live screen shows it, which an end-to-end test checks. Issue #1809, which this pull request would fix, was closed on 2026-10-30 by #3068. The base of this pull request, #1826, was closed unmerged on 2026-11-15 because #3426 brought its change to main.",
+      "blocks": [],
       "questions": [
         {
-          "question": "#3080 gives the Year overview a color range apart from the focus window. Today, moving the window for total daily dose to 20 to 50 U both fades the other days and recolors the rest. In the pull request the window only fades, and separate dots set the colors. Average glucose, today spread over 40 to 350 mg/dL, can then also be narrowed, for example to 70 to 180, as issue #3079 asks. It merges cleanly; only a bot reviewed it. What should happen to it?",
-          "header": "Outcome",
+          "question": "#1818 treatment ids on live screens. It was made for two faults: a new treatment reached live screens under another id than the API gives, and a treatment you had deleted flashed up again when Loop re-sent it. Main has fixed both since October (#3068), and its issue #1809 is closed. The branch it builds on was closed too, replaced by #3426. The branch is over 4000 commits behind and conflicts in about 75 files. What should happen to it?",
+          "header": "Next step",
           "multiSelect": false,
           "options": [
             {
-              "label": "Finish it (Recommended)",
-              "description": "People get the separate color range and the single row of controls that #3079 describes. Cost: your own review and building the answers below."
+              "label": "Close it with thanks (Recommended)",
+              "description": "Nothing changes for people. A comment names #3068 and #3426 as the fixes and thanks the author. One small part is not on main: which id Loop gets back when it re-sends a deleted dose. The dose stays deleted either way."
             },
             {
-              "label": "Without the glucose range",
-              "description": "Only doses, carbs and time in range get a color range; the default glucose colors keep the same span for everybody. Cost: remove that part and its tests; #3079 is solved only in part."
+              "label": "Close it, keep one check",
+              "description": "Also adds its end-to-end check that an edit reaches live screens under the same id. For treatments, main's end-to-end tests check a create and a delete only. A small new pull request."
             },
             {
-              "label": "Hand back to author",
-              "description": "You post your answers below and the author builds them. No work for you now; the report stays as it is until then."
-            },
-            {
-              "label": "Close it and #3079",
-              "description": "One pair of handles keeps doing both jobs. Nothing to maintain, and glucose colors stay fixed at 40 to 350 mg/dL."
-            }
-          ]
-        },
-        {
-          "question": "#3080 changes how a colored point blends for average glucose. Say somebody saved one black point at 166 mg/dL. Today only days near it, about 154 to 196, turn dark; 120 stays green and 200 orange. In the pull request black blends straight to both ends: 200 turns almost black, and in the light theme, where the low end is black too, 120 turns black. This also hits points saved before the update, although #3079 asks that saved settings look the same. What should happen to them?",
-          "header": "Saved colors",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "New blend for everyone (Recommended)",
-              "description": "One rule for all, and the straight blend that #3079 asks for. People with a colored glucose point see their year change once; new colors or Reset fix it. Cost: correct the pull request text and add a release note."
-            },
-            {
-              "label": "Old blend until edited",
-              "description": "Saved reports look the same until the person changes a color. Cost: a stored mark, two ways of blending to keep and test, and a sudden change at the first edit."
-            },
-            {
-              "label": "Keep today's blend",
-              "description": "Nobody's colors change. The original colors still show between the picked ones, which #3079 complains about; the rest of the pull request still goes in."
-            }
-          ]
-        },
-        {
-          "question": "#3080 keeps one habit of the focus window for doses and carbs. Say 2026 is loaded and its biggest day is 60 U. Somebody moves only the lower handle to 20 U, to fade small days. Today and in the pull request, the page saves 20 to 60 U, although the upper handle was never touched. Scroll down to 2025 with a day of 90 U: it lies above 60, so it fades almost completely, like the small days. What should an upper handle left at the far end mean?",
-          "header": "Bigger days",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "No upper limit (Recommended)",
-              "description": "The 90 U day stays visible, in the same full color as 60 U. Cost: the saved window needs an open end, in the page and on the server, plus a test. Windows saved earlier keep their number."
-            },
-            {
-              "label": "The number at that moment",
-              "description": "As today. The 90 U day fades until the person moves the upper handle or selects Reset. Nothing to build."
-            },
-            {
-              "label": "No limit, colors follow too",
-              "description": "The 90 U day stays visible and gets the full color, and 60 U becomes paler once 2025 loads. Cost: as the first choice, and the color range needs an open end too."
-            }
-          ]
-        },
-        {
-          "question": "#3080 removes the \"Swap colors\" button from the Year overview. Today it exists for every measure except average glucose: one click makes the low end strong and the high end pale, for example so that days with little time in range stand out. The pull request removes it to fit all controls in one row; people would pick both end colors by hand and match the shades by eye. What should happen to the button?",
-          "header": "Swap colors",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Keep the button (Recommended)",
-              "description": "One click still turns the scale around. Cost: one more control in the row, which can wrap on a phone, and the guide step and its test come back."
-            },
-            {
-              "label": "Remove it",
-              "description": "As the pull request does. A calmer row. Scales that people already swapped stay swapped, but turning one around takes two color picks."
+              "label": "Bring it up to date",
+              "description": "Most of the code was rewritten on main since, so this is close to writing it again for little gain."
             }
           ]
         }
