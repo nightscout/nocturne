@@ -457,7 +457,7 @@ describe("chart data engine — predictions", () => {
   });
 });
 
-describe("chart data engine — the forecast of the newest reading", () => {
+describe("chart data engine: the forecast of the newest reading", () => {
   const start = Date.UTC(2026, 2, 4, 10, 1);
   const answer = (eventualBg: number) => remoteQuery(() => ({ eventualBg }));
 
@@ -468,6 +468,7 @@ describe("chart data engine — the forecast of the newest reading", () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
     vi.mocked(getPredictionStatus).mockImplementation((() =>
       remoteQuery(() => ({ available: false }))) as never);
     vi.mocked(getChartData).mockImplementation((() => remoteQuery(() => served)) as never);
@@ -510,18 +511,14 @@ describe("chart data engine — the forecast of the newest reading", () => {
 
     expect(before).toBe(150);
     expect(engine.predictionData).toBeNull();
-    expect(engine.predictionError).not.toBeNull();
+    expect(engine.predictionError).toBe("Predictions are unavailable right now.");
   });
 
   it("is not replaced by the answer for an older reading that comes later", async () => {
-    let answerFirst!: (value: unknown) => void;
-    const late = new Promise((resolve) => (answerFirst = resolve));
-    const { engine } = await readTwice(
-      Object.assign(late, { refresh: () => Promise.resolve() }),
-      answer(90)
-    );
+    const late = deferredQuery<{ eventualBg: number }>();
+    const { engine } = await readTwice(late.query, answer(90));
 
-    answerFirst({ eventualBg: 150 });
+    late.settle({ eventualBg: 150 });
     await vi.advanceTimersByTimeAsync(0);
 
     expect(engine.predictionData?.eventualBg).toBe(90);

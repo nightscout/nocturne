@@ -442,6 +442,9 @@ describe("GlucoseChartCard details of the clicked point", () => {
     return page.getByRole("dialog");
   }
 
+  /** One amount at each reading's time, so the pointer is on a current one. */
+  const everyFiveMinutes = (value: number) =>
+    Array.from({ length: 12 }, (_, i) => ({ timestamp: ago(60 - i * 5), value }));
   const looping = {
     basalSeries: [
       {
@@ -451,8 +454,8 @@ describe("GlucoseChartCard details of the clicked point", () => {
         origin: BasalDeliveryOrigin.Algorithm,
       },
     ],
-    iobSeries: [{ timestamp: ago(60), value: 2 }],
-    cobSeries: [{ timestamp: ago(60), value: 30 }],
+    iobSeries: everyFiveMinutes(2),
+    cobSeries: everyFiveMinutes(30),
   };
 
   it.each([

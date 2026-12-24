@@ -137,8 +137,8 @@ describe("the chart tooltip's amounts", () => {
     return (await tooltipAtMiddle()).textContent!;
   };
   const onBoard = (iob: number | null, cob: number) => ({
-    iobSeries: [{ timestamp: start, value: iob }],
-    cobSeries: [{ timestamp: start, value: cob }],
+    iobSeries: [{ timestamp: middle, value: iob }],
+    cobSeries: [{ timestamp: middle, value: cob }],
   });
 
   it("gives the insulin and the carbs on board, and a meal, each its own amount and unit", async () => {

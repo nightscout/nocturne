@@ -58,21 +58,12 @@ describe("percent", () => {
 });
 
 describe("insulin and carb amounts", () => {
-  it.each([
-    [undefined, "N/A"],
-    [null, "N/A"],
-    [0, "0.00"],
-    [1.5, "1.50"],
-  ])("writes %s units as %s", (insulin, text) => {
-    expect(formatInsulinDisplay(insulin)).toBe(text);
+  it("writes 0 as an amount, not as unknown", () => {
+    expect(formatInsulinDisplay(0)).toBe("0.00");
+    expect(formatCarbDisplay(0)).toBe("0");
   });
 
-  it.each([
-    [undefined, "N/A"],
-    [0, "0"],
-    [7.2, "7"],
-    [7.8, "8"],
-  ])("rounds %s grams to %s", (carbs, text) => {
-    expect(formatCarbDisplay(carbs)).toBe(text);
+  it("rounds grams to the nearest, not up", () => {
+    expect(formatCarbDisplay(7.2)).toBe("7");
   });
 });

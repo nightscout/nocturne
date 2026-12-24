@@ -11,7 +11,7 @@ const { now, store, settings, pillsAt } = vi.hoisted(() => {
     store: {
       currentBG: 123,
       currentEntry: { mills: now, sgv: 123 },
-      lastUpdated: now,
+      lastUpdated: now - 60_000,
       now,
       isConnected: true,
       isReady: true,
@@ -215,21 +215,20 @@ describe("StatusRail", () => {
     expect(railItems(DESKTOP)).not.toContain(Reservoir);
   });
 
-  it("shows a nearly empty reservoir", async () => {
-    store.currentReservoir = 3;
-    await render(CurrentBGDisplay);
-
-    await expect.element(page.getByTestId(DESKTOP).getByText("3.0 U")).toBeVisible();
-  });
-
-  it("shows an IOB only while it holds by the store's clock", async () => {
-    pillsAt.iob = (at) => (at < now ? { display: "1.50U" } : null);
+  it("shows an empty reservoir as 0", async () => {
+    store.currentReservoir = 0;
     await render(CurrentBGDisplay);
 
     await expect
-      .element(page.getByTestId(DESKTOP).getByText("---U", { exact: true }))
+      .element(page.getByTestId(DESKTOP).getByText("0.0 U", { exact: true }))
       .toBeVisible();
-    expect(page.getByText("1.50U").elements()).toHaveLength(0);
+  });
+
+  it("shows the IOB that holds at the time of the store's clock", async () => {
+    pillsAt.iob = (at) => (at === now ? { display: "1.50U" } : null);
+    await render(CurrentBGDisplay);
+
+    await expect.element(page.getByTestId(DESKTOP).getByText("1.50U")).toBeVisible();
   });
 
   it("shows the link battery after the reservoir once a voltage is reported", async () => {

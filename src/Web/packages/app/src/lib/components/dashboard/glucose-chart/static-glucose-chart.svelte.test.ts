@@ -377,11 +377,18 @@ describe("@nocturne/charts GlucoseChart", () => {
       [...container.querySelectorAll<SVGGraphicsElement>(selector)]
         .map((mark) => {
           const box = mark.getBoundingClientRect();
-          return Math.round(box.top + box.height / 2 - top);
+          return box.top + box.height / 2 - top;
         })
         .sort((a, b) => b - a);
-    const heightAt = (mgdl: number) => Math.round(toPixel!(new Date(start), mgdl).y);
-    return { container, heightsOf, heightAt };
+    /** Checks that the marks lie at these glucose values, given from the lowest, and nowhere else. */
+    const expectAt = async (selector: string, ...values: number[]) => {
+      await expect.poll(() => heightsOf(selector)).toHaveLength(values.length);
+      for (const [i, mgdl] of values.entries())
+        await expect
+          .poll(() => heightsOf(selector)[i])
+          .toBeCloseTo(toPixel!(new Date(start), mgdl).y, 0);
+    };
+    return { container, expectAt };
   }
 
   // The basal lane hangs from the top of the plot, so a higher rate reaches further down.
@@ -459,7 +466,7 @@ describe("@nocturne/charts GlucoseChart", () => {
   });
 
   it("draws the low and high limits and both ends of the personal target at their values", async () => {
-    const { heightsOf, heightAt } = await plotted({
+    const { expectAt } = await plotted({
       thresholds: {
         veryLow: 54,
         low: 70,
@@ -470,9 +477,9 @@ describe("@nocturne/charts GlucoseChart", () => {
       },
     });
 
-    await expect.poll(() => heightsOf(".stroke-glucose-low\\/50")).toEqual([heightAt(70)]);
-    expect(heightsOf(".stroke-glucose-high\\/50")).toEqual([heightAt(180)]);
-    expect(heightsOf(".stroke-glucose-in-range\\/70")).toEqual([heightAt(100), heightAt(120)]);
+    await expectAt(".stroke-glucose-low\\/50", 70);
+    await expectAt(".stroke-glucose-high\\/50", 180);
+    await expectAt(".stroke-glucose-in-range\\/70", 100, 120);
   });
 
   it.each([
@@ -484,7 +491,7 @@ describe("@nocturne/charts GlucoseChart", () => {
   ])("draws only the forecast curve chosen: %s", async (displayMode, value) => {
     const flat = (at: number) =>
       [0.5, 0.7, 0.9].map((share) => ({ timestamp: start + share * HOUR, value: at }));
-    const { heightsOf, heightAt } = await plotted(
+    const { expectAt } = await plotted(
       {},
       {
         predictionData: {
@@ -508,6 +515,6 @@ describe("@nocturne/charts GlucoseChart", () => {
       }
     );
 
-    await expect.poll(() => heightsOf("path[class*='stroke-pred-']")).toEqual([heightAt(value)]);
+    await expectAt("path[class*='stroke-pred-']", value);
   });
 });
