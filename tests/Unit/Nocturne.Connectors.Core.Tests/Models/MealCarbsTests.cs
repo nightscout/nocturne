@@ -46,7 +46,7 @@ public class MealCarbsTests
 
     [Theory]
     [InlineData(10, "e1 e2", "")]
-    [InlineData(15, "n", "e1")]
+    [InlineData(11, "n", "e1")]
     public void A_stored_entry_stays_when_the_entries_have_the_sum_the_bolus_names(double second, string write, string delete)
     {
         Entry("e1", 20, Named);
@@ -95,9 +95,39 @@ public class MealCarbsTests
     public void Of_carbs_stored_twice_the_entry_goes_unless_a_person_changed_one(bool ownEdited, bool bolusEdited, string delete)
     {
         Entry("e1", 30, Named);
+        NamedCarbs(40);
         _live["e1"] = new HeldCarbs(30, ownEdited);
-        _live["n"] = new HeldCarbs(30, bolusEdited);
-        Expect(delete.Length > 0 ? "" : "e1", delete);
+        _live["n"] = new HeldCarbs(40, bolusEdited);
+        Expect(delete.Length > 0 ? "n" : "e1 n", delete);
+    }
+
+    [Fact]
+    public void Of_carbs_stored_twice_all_entries_stay_when_a_person_changed_one_of_them()
+    {
+        Entry("e1", 20, Named);
+        Entry("e2", 10, Named);
+        _live["e1"] = new HeldCarbs(25, true);
+        _live["e2"] = new HeldCarbs(10, false);
+        _live["n"] = new HeldCarbs(30, false);
+        Expect("e1 e2", "");
+    }
+
+    [Fact]
+    public void Carbs_a_person_changed_on_the_bolus_stand_for_an_entry_that_is_not_stored()
+    {
+        Entry("e1", 30, Named);
+        _live["n"] = new HeldCarbs(45, true);
+        Expect("", "");
+    }
+
+    [Fact]
+    public void The_carbs_of_one_meal_do_not_stand_for_an_entry_of_another()
+    {
+        Entry("e1", 20, Named, Plain);
+        Entry("e2", 30, Plain with { LegacyId = "b2" });
+        NamedCarbs(20);
+        _live["b"] = new HeldCarbs(30, false);
+        Expect("e2 n", "");
     }
 
     [Theory]
@@ -110,6 +140,17 @@ public class MealCarbsTests
         Entry("e2", 10, named);
         _deletedByPerson["n"] = new HeldCarbs(30, false);
         Expect("", "");
+    }
+
+    [Fact]
+    public void A_stored_entry_stays_when_a_person_deleted_the_carbs_of_the_bolus()
+    {
+        Entry("e1", 5, Named);
+        NamedCarbs(30);
+        _live["e1"] = new HeldCarbs(5, false);
+        _deletedByPerson["n"] = new HeldCarbs(30, false);
+        // The store refuses what a person deleted, so writing "n" brings nothing back.
+        Expect("e1 n", "");
     }
 
     [Fact]
@@ -143,6 +184,36 @@ public class MealCarbsTests
         Entry("e2", 30, Plain);
         _deletedByPerson["b"] = new HeldCarbs(held, false);
         Expect(write, "");
+    }
+
+    [Fact]
+    public void Carbs_a_person_changed_there_stand_for_the_entry_most_likely_beside_that_bolus()
+    {
+        Entry("e1", 30, Plain with { LegacyId = "b2" }, Plain);
+        Entry("e2", 20, Plain, Plain with { LegacyId = "b3" });
+        _live["b"] = new HeldCarbs(45, true);
+        Expect("e1", "");
+    }
+
+    [Theory]
+    [InlineData(false, "", "")]
+    [InlineData(true, "e1", "b")]
+    public void An_entry_accounts_for_the_carbs_of_one_bolus_only(bool stored, string write, string delete)
+    {
+        Entry("e1", 30, Plain, Plain with { LegacyId = "b2" });
+        _live["b"] = _live["b2"] = new HeldCarbs(30, false);
+        if (stored)
+            _live["e1"] = new HeldCarbs(30, false);
+        Expect(write, delete);
+    }
+
+    [Fact]
+    public void A_copy_a_person_deleted_from_one_bolus_does_not_keep_the_copy_under_another()
+    {
+        Entry("e1", 30, Plain, Plain with { LegacyId = "b2" });
+        _live["e1"] = _live["b2"] = new HeldCarbs(30, false);
+        _deletedByPerson["b"] = new HeldCarbs(30, false);
+        Expect("e1", "b2");
     }
 
     [Fact]
@@ -188,13 +259,16 @@ public class MealCarbsTests
         Expect(write, delete);
     }
 
-    [Fact]
-    public void Carbs_a_person_deleted_there_cover_the_bolus_that_names_them()
+    [Theory]
+    [InlineData(30, false, "")]
+    [InlineData(40, true, "n")]
+    public void Carbs_a_person_deleted_there_cover_the_bolus_that_names_them_and_no_other_amount(
+        double named, bool edited, string write)
     {
         Entry("e1", 30, Named, Plain);
-        NamedCarbs(30);
-        _deletedByPerson["b"] = new HeldCarbs(30, false);
-        Expect("", "");
+        NamedCarbs(named);
+        _deletedByPerson["b"] = new HeldCarbs(30, edited);
+        Expect(write, "");
     }
 
     [Fact]
@@ -214,23 +288,31 @@ public class MealCarbsTests
         Expect("n", "");
     }
 
-    [Fact]
-    public void Carbs_added_to_a_bolus_after_its_entry_went_stay()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Carbs_added_to_a_bolus_after_its_entry_went_stay_also_when_the_entry_came_back_and_goes_again(bool cameBack)
     {
         GoneEntry("e1", 30, Plain);
         _deletedBefore.Add("e1");
+        if (cameBack)
+            _live["e1"] = new HeldCarbs(30, false);
         _live["b"] = new HeldCarbs(30, false);
         Expect("", "");
     }
 
-    [Fact]
-    public void An_entry_that_is_not_written_does_not_count_towards_the_sum()
+    [Theory]
+    [InlineData(false, "n", "e1")]
+    [InlineData(true, "e1", "")]
+    public void An_entry_that_is_not_written_counts_towards_the_sum_only_when_it_is_stored(bool stored, string write, string delete)
     {
         Entry("e1", 20, Named);
         _entries.Add(new MealEntry("e2", 10, Deleted: false, [Named]));
         NamedCarbs(30);
         _live["e1"] = new HeldCarbs(20, false);
-        Expect("n", "e1");
+        if (stored)
+            _live["e2"] = new HeldCarbs(10, false);
+        Expect(write, delete);
     }
 
     [Fact]
@@ -243,13 +325,18 @@ public class MealCarbsTests
         Expect("e1 e2", "");
     }
 
-    [Fact]
-    public void One_of_two_entries_that_a_person_deleted_covers_the_bolus_that_names_their_sum()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void One_of_two_entries_that_a_person_deleted_covers_the_bolus_that_names_their_sum(bool gone)
     {
-        Entry("e1", 20, Named);
+        if (gone)
+            GoneEntry("e1", 20, Named);
+        else
+            Entry("e1", 20, Named);
         Entry("e2", 10, Named);
         NamedCarbs(30);
         _deletedByPerson["e1"] = new HeldCarbs(20, false);
-        Expect("e1 e2", "");
+        Expect(gone ? "e2" : "e1 e2", "");
     }
 }

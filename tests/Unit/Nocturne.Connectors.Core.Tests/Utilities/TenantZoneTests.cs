@@ -131,4 +131,10 @@ public class TenantZoneTests
         zone.Timeline.Should().BeNull();
         zone.ZoneId.Should().BeNull();
     }
+
+    [Theory]
+    [InlineData(-3.5, -210)]
+    [InlineData(5.51, 331)]
+    public void FixedOffset_IsTheHoursInWholeMinutes(double hours, int minutes) =>
+        TenantZone.FixedOffset(hours).Should().Be(TimeSpan.FromMinutes(minutes));
 }
