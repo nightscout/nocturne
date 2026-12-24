@@ -330,6 +330,16 @@ public static class TandemProcessorPortTests
         }
 
         [Fact]
+        public void An_extended_part_that_started_with_no_request_read_is_not_a_complete_bolus()
+        {
+            var bolus = Map(Completed(20, 7, ", \"insulinDelivered\": 1, \"insulinRequested\": 1"), Activated(size: 3))
+                .Boluses.Should().ContainSingle().Subject;
+
+            (bolus.Insulin, bolus.Programmed, bolus.ImmediateInsulin, bolus.Duration).Should().Be((1, null, null, null));
+            bolus.BolusType.Should().Be(Nocturne.Core.Models.V4.BolusType.Dual);
+        }
+
+        [Fact]
         public void The_end_of_an_extended_bolus_replaces_what_was_programmed()
         {
             // Stopped before the extended part gave anything.

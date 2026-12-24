@@ -1892,7 +1892,12 @@ public class DataOverviewServiceTests : IDisposable
         _dbContext.Boluses.Add(new BolusEntity { Id = Guid.NewGuid(), Timestamp = noon, Insulin = 4 });
         _dbContext.TempBasals.Add(new TempBasalEntity
         {
-            Id = Guid.NewGuid(), Timestamp = noon, EndTimestamp = noon.AddHours(1), Rate = 3, ScheduledRate = 1, Origin = "ExtendedBolus",
+            Id = Guid.NewGuid(),
+            Timestamp = noon,
+            EndTimestamp = noon.AddHours(1),
+            Rate = 3,
+            ScheduledRate = 1,
+            Origin = "ExtendedBolus",
         });
         await _dbContext.SaveChangesAsync();
 
@@ -1930,13 +1935,19 @@ public class DataOverviewServiceTests : IDisposable
         _dbContext.TempBasals.AddRange(
             new TempBasalEntity
             {
-                Id = Guid.NewGuid(), Timestamp = new DateTime(2024, 5, 31, 12, 0, 0, DateTimeKind.Utc),
-                EndTimestamp = new DateTime(2024, 5, 31, 13, 0, 0, DateTimeKind.Utc), Rate = 1, Origin = "Manual",
+                Id = Guid.NewGuid(),
+                Timestamp = new DateTime(2024, 5, 31, 12, 0, 0, DateTimeKind.Utc),
+                EndTimestamp = new DateTime(2024, 5, 31, 13, 0, 0, DateTimeKind.Utc),
+                Rate = 1,
+                Origin = "Manual",
             },
             new TempBasalEntity
             {
-                Id = Guid.NewGuid(), Timestamp = new DateTime(2024, 6, 20, 8, 0, 0, DateTimeKind.Utc),
-                EndTimestamp = new DateTime(2024, 6, 20, 9, 0, 0, DateTimeKind.Utc), Rate = null, Origin = "Manual",
+                Id = Guid.NewGuid(),
+                Timestamp = new DateTime(2024, 6, 20, 8, 0, 0, DateTimeKind.Utc),
+                EndTimestamp = new DateTime(2024, 6, 20, 9, 0, 0, DateTimeKind.Utc),
+                Rate = null,
+                Origin = "Manual",
             });
         await _dbContext.SaveChangesAsync();
 

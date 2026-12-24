@@ -53,7 +53,8 @@ public sealed record TreatmentRangeReads(
 
 /// <summary>
 /// <see cref="IStatisticsService.CalculateInsulinDeliveryStatistics"/> and its inputs, with the
-/// manual boluses behind <see cref="InsulinDeliveryStatistics.ManualBolus"/>.
+/// manual boluses behind <see cref="InsulinDeliveryStatistics.ManualBolus"/> as they are stored: a person can open
+/// one of them and save it, so none is cut to what it has given (<see cref="InsulinDeliveryReader.GivenSoFar"/>).
 /// </summary>
 public sealed record InsulinDeliveryRead(InsulinDeliveryStatistics Statistics, List<Bolus> ManualBoluses);
 
@@ -307,7 +308,7 @@ public sealed class InsulinDeliveryReader(
         await FillMissingScheduledRatesAsync(records.Insulin.TempBasals, schedule, ct);
         var basal = await DeliverAsync(records.Insulin.Basal, startDt, endDt, schedule, ct);
 
-        return new InsulinDeliveryRead(Calculate(records, basal, startDate, endDate), records.Insulin.ManualBoluses);
+        return new InsulinDeliveryRead(Calculate(records, basal, startDate, endDate), [.. await treatments.ManualBoluses]);
     }
 
     /// <summary>

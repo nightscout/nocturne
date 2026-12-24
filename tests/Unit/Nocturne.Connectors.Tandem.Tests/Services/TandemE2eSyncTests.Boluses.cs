@@ -128,6 +128,27 @@ public partial class TandemE2eSyncTests
         }
     }
 
+    /// <summary>An older version did not note the start of the extended part, so each of the read and the row holds an event the other lacks.</summary>
+    [Fact]
+    public async Task A_stopped_square_bolus_keeps_the_length_it_ran_when_it_is_read_again_without_its_end()
+    {
+        var store = new StoringConnectorPublisher();
+        string[] log =
+        [
+            .. Request(1100, "2026-05-15T22:00:00", 0, 0, options: 1, percentNow: 0, minutes: 180),
+            Completed(20, 1110, "2026-05-15T22:01:00", 0), ExtendedPart,
+            Logs.Event(21, 1300, "2026-05-15T23:01:00",
+                """{"completionStatus": 0, "bolusId": 7, "iob": 2, "insulinDelivered": 1, "insulinRequested": 3}"""),
+        ];
+        await RunAtAsync(store, "2026-05-15T23:05:00", log);
+        StoredAs<Bolus>(store, BolusId)!.PumpRecordId = "1110,1100,1101,1102,1300";
+
+        await RunAtAsync(store, "2026-05-15T23:10:00", log[..^1]);
+
+        var bolus = StoredAs<Bolus>(store, BolusId)!;
+        (bolus.Insulin, bolus.Duration, bolus.BolusType, bolus.ImmediateInsulin).Should().Be((1, 60, BolusType.Square, null));
+    }
+
     /// <summary>The end is read alone, so the length it ran comes from the stored plan.</summary>
     [Fact]
     public async Task The_early_end_of_a_running_bolus_is_put_together_with_its_stored_plan_when_its_request_is_not_answered()

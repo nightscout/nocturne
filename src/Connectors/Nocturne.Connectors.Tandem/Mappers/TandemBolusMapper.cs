@@ -110,7 +110,7 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
             var options = msg2?.EnumName("Options");
             var duration = msg2?.Num("Duration") ?? 0;
             var standardPercent = msg2?.Num("StandardPercent") ?? 100;
-            var isExtended = bolex != null || duration > 0;
+            var isExtended = bolexStart != null || bolex != null || duration > 0;
 
             // The extended (BOLEX) completion carries the extended portion's own delivered and
             // requested amounts; both totals must include it so a combo bolus whose extended
@@ -229,7 +229,7 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
     internal static Bolus Together(Bolus read, Bolus stored, BolusPart lacks)
     {
         var (request, amounts) = lacks is BolusPart.Request ? (stored, read) : (read, stored);
-        var immediate = amounts.ImmediateInsulin;
+        var immediate = amounts.BolusType is BolusType.Square ? 0 : amounts.ImmediateInsulin;
         read.Duration = Bolus.RanFor(request.Duration, amounts.Insulin - immediate, amounts.Programmed - immediate);
         (read.Insulin, read.Delivered, read.Programmed) = (amounts.Insulin, amounts.Delivered, amounts.Programmed);
         (read.Automatic, read.Kind, read.BolusType) = (request.Automatic, request.Kind, request.BolusType);

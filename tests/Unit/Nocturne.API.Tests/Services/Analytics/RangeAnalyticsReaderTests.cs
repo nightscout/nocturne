@@ -84,7 +84,12 @@ public class RangeAnalyticsReaderTests
     {
         Bolus Running(BolusKind kind) => new()
         {
-            Timestamp = DateTime.UtcNow.AddHours(-1), Insulin = 6, ImmediateInsulin = 2, BolusType = BolusType.Dual, Duration = 240, Kind = kind,
+            Timestamp = DateTime.UtcNow.AddHours(-1),
+            Insulin = 6,
+            ImmediateInsulin = 2,
+            BolusType = BolusType.Dual,
+            Duration = 240,
+            Kind = kind,
         };
         foreach (var kind in new[] { BolusKind.Manual, BolusKind.Algorithm })
             _boluses.Setup(r => r.GetAsync(
@@ -97,6 +102,9 @@ public class RangeAnalyticsReaderTests
 
         read.InsulinDelivery.TotalBolus.Should().BeApproximately(6, 0.02, "3 U of each");
         read.Analytics.Analysis.TreatmentSummary!.Totals.Insulin.Bolus.Should().BeApproximately(3, 0.02);
+        (await _insulinDelivery.ReadAsync(DateTime.UtcNow.AddHours(-12), DateTime.UtcNow.AddHours(12), CancellationToken.None))
+            .ManualBoluses.Should().ContainSingle()
+            .Which.Should().Match<Bolus>(b => b.Insulin == 6 && b.Duration == 240, "a person can save the one the report opens");
     }
 
     [Fact]

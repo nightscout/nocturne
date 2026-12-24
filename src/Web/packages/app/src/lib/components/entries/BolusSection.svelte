@@ -38,7 +38,7 @@
     if (atOnce == null || !bolus.insulin || !bolus.duration || bolus.duration <= 0) {
       return 0;
     }
-    return (bolus.insulin - atOnce) / (bolus.duration / 60);
+    return Math.max(0, bolus.insulin - atOnce) / (bolus.duration / 60);
   });
 
   const bolusTypeLabels: Record<BolusType, string> = {
