@@ -110,7 +110,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             foreach (var span in unresolved.Take(FewMissing))
                 await TryLookUpSpanAsync(
                     span.LegacyId, failed,
-                    async () => Take(await FindTreatmentByClientKeysAsync(span.LegacyId, span.At, cancellationToken)),
+                    async limited => Take(await FindTreatmentByClientKeysAsync(span.LegacyId, span.At, limited)),
                     cancellationToken);
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))

@@ -22,11 +22,9 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     /// <summary>
     ///     As <see cref="SingleFindsPerSync"/>, for a full reconcile. The oldest rows of its window are in no other, so
     ///     what it does not ask for waits an hour. Past the first <see cref="SingleFindsPerSync"/> it ends early rather
-    ///     than be cut off (<see cref="SingleFindsTime"/>).
+    ///     than be cut off, at half the time it has.
     /// </summary>
     private const int SingleFindsPerFullReconcile = 60;
-
-    private static readonly TimeSpan SingleFindsTime = FindTimeLimit / 2;
 
     /// <summary>The most groups of <see cref="IdsPerFind"/> ids one sync asks for by <see cref="GoneUpstream.ClientKeyFinds"/>.</summary>
     private const int ClientKeyGroupsPerSync = 2;
@@ -114,13 +112,14 @@ public partial class NightscoutConnectorServiceBase<TConfig>
 
             string[] asking = [];
             var started = Clock.GetTimestamp();
+            var time = _movedFinds.Left < FindTimeLimit ? _movedFinds.Left : FindTimeLimit;
             try
             {
                 await FindMovedWithinAsync(async limited =>
                 {
                     foreach (var (i, group) in groups.Index())
                     {
-                        if (i >= whateverTheTime && Clock.GetElapsedTime(started) > SingleFindsTime)
+                        if (i >= whateverTheTime && Clock.GetElapsedTime(started) > time / 2)
                             break;
 
                         asking = group;
@@ -133,8 +132,10 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             }
             catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
             {
-                NotFound(asking, askedAs, FullReconcileEvery);
-                if (ex is FindsCutOffException)
+                // With less than the full time, it is the searches before this one that were slow.
+                if (ex is not FindsCutOffException || time == FindTimeLimit)
+                    NotFound(asking, askedAs, FullReconcileEvery);
+                if (ex is FindsCutOffException && time == FindTimeLimit)
                     _lookups.Remember(LookupSource, cutOff, now + cutOffFor);
                 _logger.LogWarning(ex,
                     "[{ConnectorSource}] Looking for moved {Collection} by id failed; looking for the rest in a later sync",

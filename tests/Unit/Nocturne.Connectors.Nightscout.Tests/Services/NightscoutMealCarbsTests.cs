@@ -49,6 +49,24 @@ public class NightscoutMealCarbsTests
         document["carbs"] = 30;
     }
 
+    [Fact]
+    public async Task A_find_of_every_document_of_a_meal_that_fails_does_not_make_the_carbs_gone()
+    {
+        const string sentAs = "0198c2a4-9999-7c2d-9e55-6a1b2c3d4e5f";
+        var harness = new Harness { OtherIds = [sentAs] };
+        harness.Upstream.Add("65f1a2b3c4d5e6f7a8b9c0ee", MealAt.AddDays(-5), d => { Carbs(d); d["identifier"] = sentAs; });
+        for (var i = 0; i < 14; i++)
+            harness.Upstream.Add($"65f1a2b3c4d5e6f7a8b9{i:x4}", MealAt.AddDays(-5).AddSeconds(i + 1), d =>
+            {
+                d["eventType"] = "Correction Bolus";
+                d["insulin"] = 1;
+                d["identifier"] = sentAs;
+            });
+        harness.Upstream.FailsWithBadGateway = q => q.Contains("find[identifier]") && !q.Contains("count=10&");
+        await harness.SyncAsync();
+        harness.Answers.Should().Equal(true);
+    }
+
     [Theory]
     [InlineData(ObjectIdKey, "_id")]
     [InlineData(UuidKey, "_id")]

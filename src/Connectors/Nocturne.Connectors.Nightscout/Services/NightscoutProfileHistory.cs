@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Nightscout.Services;
 
@@ -37,15 +38,19 @@ public static class NightscoutProfileHistory
 
     public static string UnpagedPath => $"api/v1/profile.json?count={UnpagedCount}";
 
+    /// <summary>What a read of the whole history brought.</summary>
+    /// <param name="Documents">The profile documents, newest first.</param>
+    /// <param name="Cut">Why older ones can be missing: the read without pages, sent since the pages did not reach the end, failed.</param>
+    public sealed record History(IReadOnlyList<JsonElement> Documents, Exception? Cut = null);
+
     /// <summary>
-    ///     Every profile document the site holds, newest first, or <c>null</c> when it serves profiles
-    ///     on neither route.
+    ///     The profile documents the site holds, or <c>null</c> when it serves profiles on neither route.
     /// </summary>
     /// <param name="read">
     ///     Reads one path relative to the site. Answers <c>null</c> when the site has no such route;
     ///     any other failure is the caller's to throw or to answer as no route.
     /// </param>
-    public static async Task<IReadOnlyList<JsonElement>?> ReadAllAsync(
+    public static async Task<History?> ReadAllAsync(
         Func<string, CancellationToken, Task<JsonElement[]?>> read,
         CancellationToken cancellationToken)
     {
@@ -57,12 +62,12 @@ public static class NightscoutProfileHistory
         {
             var page = await read(PagePath(bound), cancellationToken);
             if (page is null)
-                return await read(UnpagedPath, cancellationToken);
+                return await UnpagedAsync();
 
             documents.AddRange(page.Where(document => UpstreamText.Of(document, "_id") is not { } id || seen.Add(id)));
 
             if (page.Length < PageSize)
-                return documents.Count > 0 ? documents : await read(UnpagedPath, cancellationToken);
+                return documents.Count > 0 ? new History(documents) : await UnpagedAsync();
 
             // From the same bound the site serves the same page again.
             if (UpstreamText.Of(page[^1], "startDate") is not { } oldest || oldest == bound)
@@ -71,10 +76,22 @@ public static class NightscoutProfileHistory
             bound = oldest;
         }
 
-        if (await read(UnpagedPath, cancellationToken) is not { } whole)
-            return documents;
+        IReadOnlyList<JsonElement> whole;
+        try
+        {
+            whole = await read(UnpagedPath, cancellationToken) ?? [];
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
+        {
+            return new History(documents, ex);
+        }
 
         var served = whole.Select(document => UpstreamText.Of(document, "_id")).ToHashSet(StringComparer.Ordinal);
-        return [.. whole, .. documents.Where(document => UpstreamText.Of(document, "_id") is { } id && !served.Contains(id))];
+        return new History(whole.Count == 0
+            ? documents
+            : [.. whole, .. documents.Where(document => UpstreamText.Of(document, "_id") is { } id && !served.Contains(id))]);
+
+        async Task<History?> UnpagedAsync() =>
+            await read(UnpagedPath, cancellationToken) is { } all ? new History(all) : null;
     }
 }

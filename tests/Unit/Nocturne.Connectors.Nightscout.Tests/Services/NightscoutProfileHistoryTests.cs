@@ -97,7 +97,7 @@ public class NightscoutProfileHistoryTests
                 path == NightscoutProfileHistory.UnpagedPath ? all : all[..NightscoutProfileHistory.PageSize]),
             CancellationToken.None);
 
-        read.Should().HaveCount(130);
+        read!.Documents.Should().HaveCount(130);
     }
 
     /// <summary>A site can limit the read without pages, or not have it, so what the pages brought is kept.</summary>
@@ -112,7 +112,7 @@ public class NightscoutProfileHistoryTests
         var read = await NightscoutProfileHistory.ReadAllAsync(
             (path, _) => Task.FromResult(path == NightscoutProfileHistory.UnpagedPath ? whole : page), CancellationToken.None);
 
-        read!.Select(d => d.GetProperty("_id").GetString()).Should().OnlyHaveUniqueItems().And.HaveCount(expected);
+        read!.Documents.Select(d => d.GetProperty("_id").GetString()).Should().OnlyHaveUniqueItems().And.HaveCount(expected);
     }
 
     [Fact]
@@ -260,11 +260,46 @@ public class NightscoutProfileHistoryTests
         profile.Store.Values.Should().AllSatisfy(store => store.Basal.Should().ContainSingle());
     }
 
+    /// <summary>The site fails to serve its whole history at once. Asking for it at every sync would not help it.</summary>
+    [Fact]
+    public async Task A_read_without_pages_that_fails_keeps_what_the_pages_brought_and_is_made_again_later()
+    {
+        var history = LegacyNightscoutProfiles.History(150, HistoryStart).ToList();
+        var site = new LegacyNightscoutProfiles([.. history.Select(d => (d.Id, history[0].StartDate))]);
+        var publisher = new StoringConnectorPublisher();
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
+        var lookups = new NightscoutLookups();
+        var fails = true;
+        async Task<int> OfferedAsync()
+        {
+            var before = publisher.Offered.GetValueOrDefault("Profile");
+            var handler = new RecordingHttpMessageHandler
+            {
+                Respond = uri => fails && uri.PathAndQuery == "/" + NightscoutProfileHistory.UnpagedPath
+                    ? new HttpResponseMessage(System.Net.HttpStatusCode.GatewayTimeout)
+                    : site.Answer(uri),
+            };
+            (await NewService(handler, publisher, lookups, clock).SyncDataAsync(CatchUp, Config, CancellationToken.None))
+                .Success.Should().BeTrue();
+            return publisher.Offered["Profile"] - before;
+        }
+
+        (await OfferedAsync()).Should().Be(100);
+        clock.Advance(TimeSpan.FromHours(1));
+        (await OfferedAsync()).Should().Be(10, "the newest are still read");
+        fails = false;
+        clock.Advance(TimeSpan.FromHours(6));
+        (await OfferedAsync()).Should().Be(150);
+        clock.Advance(TimeSpan.FromHours(7));
+        (await OfferedAsync()).Should().Be(10);
+    }
+
     private static Task<SyncResult> SyncAsync(LegacyNightscoutProfiles site, IConnectorPublisher publisher, SyncRequest request) =>
         NewService(new RecordingHttpMessageHandler { Respond = site.Answer }, publisher)
             .SyncDataAsync(request, Config, CancellationToken.None);
 
-    private static NightscoutConnectorService NewService(HttpMessageHandler handler, IConnectorPublisher publisher)
+    private static NightscoutConnectorService NewService(
+        HttpMessageHandler handler, IConnectorPublisher publisher, NightscoutLookups? lookups = null, TimeProvider? clock = null)
     {
         var registration = new Mock<IConnectorRegistration<NightscoutConnectorConfiguration>>();
         registration.Setup(r => r.Defaults).Returns(new NightscoutConnectorConfiguration());
@@ -275,9 +310,9 @@ public class NightscoutProfileHistoryTests
             NullLogger<NightscoutConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             registration.Object,
-            new NightscoutLookups(),
+            lookups ?? new NightscoutLookups(),
             SettableTenantAccessor.Resolved(),
-            TimeProvider.System,
+            clock ?? TimeProvider.System,
             publisher);
     }
 }

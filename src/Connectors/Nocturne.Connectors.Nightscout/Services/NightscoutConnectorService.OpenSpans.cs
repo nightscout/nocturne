@@ -28,9 +28,10 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     ///     <see cref="LookUpAgainAfter"/> or more after the last.
     /// </summary>
     /// <param name="Id">The legacy id of the span.</param>
+    /// <param name="Start">When the span starts.</param>
     /// <param name="At">When it was last found gone.</param>
     /// <param name="Times">How often it was.</param>
-    private sealed record MissingSpan(string Id, DateTime At, int Times);
+    private sealed record MissingSpan(string Id, DateTime Start, DateTime At, int Times);
 
     private const int TimesGone = 3;
 
@@ -69,20 +70,28 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         var after = await VendorStateAsync<StoredTreatmentKey>(OpenSpanRecheckKey, cancellationToken);
         var open = await publisher.Treatments.GetOpenSpanTreatmentsAsync(ConnectorSource, after, OpenSpansPerSync, cancellationToken);
         if (open.Count == 0 && after is not null)
+        {
+            after = null;
             open = await publisher.Treatments.GetOpenSpanTreatmentsAsync(ConnectorSource, null, OpenSpansPerSync, cancellationToken);
+        }
+
         var pending = await VendorStateAsync<PendingStart[]>(PendingTrioStartsKey, cancellationToken) ?? [];
-        if (open.Count == 0 && pending.Length == 0)
+        var waited = await VendorStateAsync<MissingSpan[]>(MissingSpansKey, cancellationToken) ?? [];
+        if (open.Count == 0 && pending.Length == 0 && waited.Length == 0)
             return new PagedCrawlOutcome(0, true);
 
         var now = Clock.GetUtcNow().UtcDateTime;
         bool RecheckTrio(StoredTreatmentKey span) => span.Trio && span.End > now - FullReconcileEvery;
-        var waiting = (await VendorStateAsync<MissingSpan[]>(MissingSpansKey, cancellationToken) ?? [])
-            .Where(m => m.At > now - WideningLimit)
+        var last = open.Count < OpenSpansPerSync ? null : open[^1];
+        // One the page reaches past and does not hold is open no longer: a person ended or deleted it here.
+        bool Closed(MissingSpan span) => !(span.Start <= after?.At) && !(span.Start >= last?.At) && open.All(o => o.LegacyId != span.Id);
+        var waiting = waited
+            .Where(m => m.At > now - WideningLimit && !Closed(m))
             .ToDictionary(m => m.Id, StringComparer.Ordinal);
         var due = open
             .Where(span => !span.Trio || span.End is null || recent is null || span.At < recent.WindowStart)
             .Where(span => waiting.TryGetValue(span.LegacyId, out var missing)
-                ? now > missing.At + LookUpAgainAfter
+                ? now > missing.At + LookUpAgainAfter && !LookedUpRecently(span.LegacyId, now)
                 : RecheckTrio(span) || !LookedUpRecently(span.LegacyId, now))
             .OrderBy(span => LookedUpRecently(LookupFailed(span.LegacyId), now))
             .ToList();
@@ -109,14 +118,15 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             foreach (var span in due.Where(span => !Found(span)).ToList())
                 await TryLookUpSpanAsync(
                     span.LegacyId, failed,
-                    async () => Take(await FindTreatmentByClientKeysAsync(span.LegacyId, span.At, cancellationToken)),
+                    async limited => Take(await FindTreatmentByClientKeysAsync(span.LegacyId, span.At, limited)),
                     cancellationToken);
 
             var missing = due.Where(span => !Found(span)).ToList();
             var present = due
                 .Where(span => found.Any(t => Names(t, span.LegacyId)))
                 .Select(span => (span.LegacyId, span.At))
-                .Concat(recent?.Served.Select(s => (s.Key, s.Value)) ?? []);
+                .Concat(recent?.Served.Select(s => (s.Key, s.Value)) ?? [])
+                .Concat(open.Where(span => LookedUpRecently(FoundOpen(span.LegacyId), now)).Select(span => (span.LegacyId, span.At)));
             var confirmed = await ConfirmGoneByShapeAsync(
                 "treatments",
                 missing.Where(span => !failed.Contains(span.LegacyId)).Select(span => (span.LegacyId, span.At)),
@@ -125,9 +135,9 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                 async (id, at, ct) =>
                 {
                     List<Treatment>? trio = missing.Any(s => s.LegacyId == id && s.Trio) ? [] : null;
-                    await TryLookUpSpanAsync(id, failed, async () =>
+                    await TryLookUpSpanAsync(id, failed, async limited =>
                     {
-                        var (copies, mayHold) = await ReadAroundAsync(id, at, ct, trio);
+                        var (copies, mayHold) = await ReadAroundAsync(id, at, limited, trio);
                         if (trio is not null)
                             replacements[at] = trio;
                         found.AddRange(copies);
@@ -140,7 +150,8 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                 async (ids, ct) =>
                 {
                     string[] asked = [.. ids.Where(id => !LookedUpRecently(RecheckCutOff(id), now))];
-                    held.UnionWith(ids.Except(asked));
+                    foreach (var id in ids.Except(asked))
+                        LookupFailed(id, failed);
                     try
                     {
                         var moved = new List<ProcessableDocumentBase>();
@@ -155,10 +166,11 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                         _logger.LogWarning(ex,
                             "[{ConnectorSource}] Looking open overrides and temporary targets up at any date failed; keeping those not found",
                             ConnectorSource);
-                        held.UnionWith(ids);
+                        foreach (var id in ids.Where(id => !held.Contains(id)))
+                            LookupFailed(id, failed);
                     }
 
-                    return held;
+                    return held.Union(failed);
                 });
             if (confirmed is null)
                 missing.ForEach(span => LookupFailed(span.LegacyId, failed));
@@ -172,7 +184,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                 if (replaced || times >= TimesGone || (times == 1 && !many))
                     gone.Add(span.LegacyId);
                 else
-                    waiting[span.LegacyId] = new MissingSpan(span.LegacyId, now, times);
+                    waiting[span.LegacyId] = new MissingSpan(span.LegacyId, span.At, now, times);
             }
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
@@ -247,24 +259,26 @@ public partial class NightscoutConnectorServiceBase<TConfig>
 
         foreach (var span in due.Where(span => gone.Contains(span.LegacyId) || Found(span)))
             waiting.Remove(span.LegacyId);
-        if (waiting.Count > 0)
-            _logger.LogWarning(
-                "[{ConnectorSource}] {Missing} open overrides and temporary targets are missing from the source; each is deleted once it is found gone {Times} times",
-                ConnectorSource, waiting.Count, TimesGone);
-        await SetVendorStateAsync(MissingSpansKey, waiting.Count > 0 ? waiting.Values.ToArray() : null, cancellationToken);
-
-        // One whose lookup failed is asked for until it comes due together with the others, as one of them may have to
-        // vouch for the lookup.
-        foreach (var span in due.Where(span => !RecheckTrio(span) && !gone.Contains(span.LegacyId)
-                     && (Found(span) || !(failed.Contains(span.LegacyId) || LookedUpRecently(LookupFailed(span.LegacyId), now)))))
+        if (!waited.ToHashSet().SetEquals(waiting.Values))
         {
-            var runningNow = span.Running && now - span.At < RecentlyStarted
-                && live.Any(t => Names(t, span.LegacyId) && !SentDuration.Ends(t));
-            _lookups.Remember(LookupSource, span.LegacyId, now + (runningNow ? RunningLookUpAgainAfter : LookUpAgainAfter));
+            _logger.LogWarning(
+                "[{ConnectorSource}] {Missing} open overrides and temporary targets are missing from the source and wait to be found gone {Times} times",
+                ConnectorSource, waiting.Count, TimesGone);
+            await SetVendorStateAsync(MissingSpansKey, waiting.Count > 0 ? waiting.Values.ToArray() : null, cancellationToken);
+        }
+
+        foreach (var span in due.Where(span => !gone.Contains(span.LegacyId) && (Found(span) || !failed.Contains(span.LegacyId))))
+        {
+            var running = live.Any(t => Names(t, span.LegacyId) && !SentDuration.Ends(t));
+            if (Found(span))
+                _lookups.Remember(LookupSource, FoundOpen(span.LegacyId), now + 2 * LookUpAgainAfter);
+            if (!RecheckTrio(span) || waiting.ContainsKey(span.LegacyId))
+                _lookups.Remember(LookupSource, span.LegacyId,
+                    now + (running && span.Running && now - span.At < RecentlyStarted ? RunningLookUpAgainAfter : LookUpAgainAfter));
         }
 
         await SetVendorStateAsync<StoredTreatmentKey>(
-            OpenSpanRecheckKey, open.Count < OpenSpansPerSync ? null : open[^1], cancellationToken);
+            OpenSpanRecheckKey, last, cancellationToken);
         return published;
     }
 
@@ -280,38 +294,52 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     }
 
     /// <summary>
-    ///     Runs a lookup of one span. One that fails adds <paramref name="id"/> to <paramref name="failed"/>, and the
-    ///     span is asked for after the others in the next syncs, so that a lookup that fails each time holds back no
-    ///     other. After <see cref="FewMissing"/> failures none is sent: the source is not answering.
+    ///     Runs a lookup of one span. One that fails, or runs out of time (<see cref="FindTimeLimit"/>), adds
+    ///     <paramref name="id"/> to <paramref name="failed"/> and holds back no other: the span is asked for again after
+    ///     <see cref="FullReconcileEvery"/>, behind the others. After <see cref="FewMissing"/> failures, or with
+    ///     <see cref="_spanFinds"/> used up, none is sent, and the span has its turn in the next sync.
     /// </summary>
-    private async Task TryLookUpSpanAsync(string id, HashSet<string> failed, Func<Task> lookUpAsync, CancellationToken cancellationToken)
+    private async Task TryLookUpSpanAsync(
+        string id, HashSet<string> failed, Func<CancellationToken, Task> lookUpAsync, CancellationToken cancellationToken)
     {
         if (failed.Contains(id))
             return;
 
-        if (failed.Count < FewMissing)
+        if (failed.Count >= FewMissing || _spanFinds.Left <= TimeSpan.Zero)
         {
-            try
-            {
-                await lookUpAsync();
-                return;
-            }
-            catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
-            {
-                _logger.LogWarning(ex,
-                    "[{ConnectorSource}] Looking an override or temporary target up failed; asking again in a later sync", ConnectorSource);
-                LookupFailed(id, failed);
-            }
+            failed.Add(id);
+            return;
         }
 
-        failed.Add(id);
+        try
+        {
+            await FindWithinAsync(_spanFinds, async limited =>
+            {
+                await lookUpAsync(limited);
+                return true;
+            }, cancellationToken);
+        }
+        catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
+        {
+            _logger.LogWarning(ex,
+                "[{ConnectorSource}] Looking an override or temporary target up failed; asking again in a later sync", ConnectorSource);
+            LookupFailed(id, failed);
+        }
     }
+
+    /// <summary>The time the lookups of single spans have in one sync, open and closed ones together.</summary>
+    private FindAllowance _spanFinds = new();
 
     private void LookupFailed(string id, HashSet<string> failed)
     {
         failed.Add(id);
-        _lookups.Remember(LookupSource, LookupFailed(id), Clock.GetUtcNow().UtcDateTime + LookUpAgainAfter);
+        var now = Clock.GetUtcNow().UtcDateTime;
+        _lookups.Remember(LookupSource, id, now + FullReconcileEvery);
+        _lookups.Remember(LookupSource, LookupFailed(id), now + LookUpAgainAfter);
     }
+
+    /// <summary>What a span found at its last lookup is remembered as, so that it can vouch for the lookup of one that comes due alone.</summary>
+    private static string FoundOpen(string id) => "found open:" + id;
 
     private static string LookupFailed(string id) => "lookup failed:" + id;
 
@@ -385,7 +413,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         foreach (var span in open.Where(span => MongoObjectId.IsObjectIdAnyCase(span.LegacyId) && !found(span)))
             await TryLookUpSpanAsync(
                 span.LegacyId, failed,
-                async () => take(await FindTreatmentByObjectIdAsync(span.LegacyId, cancellationToken)), cancellationToken);
+                async limited => take(await FindTreatmentByObjectIdAsync(span.LegacyId, limited)), cancellationToken);
     }
 
     /// <summary>

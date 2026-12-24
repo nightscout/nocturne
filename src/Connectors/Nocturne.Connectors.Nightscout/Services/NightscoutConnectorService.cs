@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -172,6 +173,12 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     /// </summary>
     private const string ProfileHistoryStamp = "ProfileHistory";
 
+    /// <summary>
+    ///     What a read of the profile history that did not reach its end is remembered as. Until
+    ///     <see cref="LookUpAgainAfter"/> after it the syncs read the newest few.
+    /// </summary>
+    private const string ProfileHistoryCut = "profile history cut";
+
     private static readonly SyncDataType[] TreatmentTypes =
     [
         SyncDataType.Boluses, SyncDataType.CarbIntake, SyncDataType.ManualBG,
@@ -207,6 +214,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         _unreadable.Clear();
         _unreadDoses.Clear();
         _movedFinds = new FindAllowance();
+        _spanFinds = new FindAllowance();
         _lookups.Prune(LookupSource, Clock.GetUtcNow().UtcDateTime);
 
         var activeTypes = ResolveActiveTypes(request, config);
@@ -284,16 +292,18 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         {
             try
             {
-                var wholeHistory = !openEnded || await ReadStateBestEffortAsync(
-                    "read when the profile history was last read", (DateTime?)null,
-                    () => ResumeStampAsync(ProfileHistoryStamp, cancellationToken), cancellationToken) is null;
                 var readAt = Clock.GetUtcNow().UtcDateTime;
+                var wholeHistory = !openEnded || (!LookedUpRecently(ProfileHistoryCut, readAt) && await ReadStateBestEffortAsync(
+                    "read when the profile history was last read", (DateTime?)null,
+                    () => ResumeStampAsync(ProfileHistoryStamp, cancellationToken), cancellationToken) is null);
 
-                var profiles = await FetchProfilesAsync(wholeHistory, cancellationToken);
+                var (profiles, cut) = await FetchProfilesAsync(wholeHistory, cancellationToken);
+                if (cut)
+                    _lookups.Remember(LookupSource, ProfileHistoryCut, readAt + LookUpAgainAfter);
                 var published = await PublishRecordTypeAsync(result, activeTypes,
                     profiles?.ToList() ?? [], config, cancellationToken);
 
-                if (wholeHistory && profiles is not null && (published || profiles.Count == 0))
+                if (wholeHistory && !cut && profiles is not null && (published || profiles.Count == 0))
                     await WriteStateBestEffortAsync(
                         "record that the profile history was read",
                         () => SetResumeStampAsync(ProfileHistoryStamp, readAt, cancellationToken),
@@ -1676,19 +1686,30 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
 
     /// <summary>
     ///     The site's profile documents: every one when <paramref name="wholeHistory"/>, else the
-    ///     newest few. <c>null</c> when the site has no profile route.
+    ///     newest few. <c>null</c> when the site has no profile route. <c>Cut</c> says that older ones could not be read.
     /// </summary>
-    private async Task<IReadOnlyList<Profile>?> FetchProfilesAsync(bool wholeHistory, CancellationToken cancellationToken)
+    private async Task<(IReadOnlyList<Profile>? Profiles, bool Cut)> FetchProfilesAsync(bool wholeHistory, CancellationToken cancellationToken)
     {
         const string operation = "FetchProfiles";
-        var documents = wholeHistory
+        var history = wholeHistory
             ? await NightscoutProfileHistory.ReadAllAsync(
                 (path, ct) => path == NightscoutProfileHistory.UnpagedPath
                     ? FetchCollectionAsync(path, operation, ct)
                     : FetchProfilePageAsync(path, ct),
                 cancellationToken)
-            : await FetchCollectionAsync(NightscoutProfileHistory.LatestPath, operation, cancellationToken);
-        var profiles = documents is null ? null : ReadPublished(documents, operation, new NightscoutDocumentReader<Profile>());
+            : await FetchCollectionAsync(NightscoutProfileHistory.LatestPath, operation, cancellationToken) is { } latest
+                ? new NightscoutProfileHistory.History(latest)
+                : null;
+        if (history?.Cut is { } cut)
+        {
+            if (!ConnectorFaults.IsSourceFailure(cut, cancellationToken))
+                ExceptionDispatchInfo.Throw(cut);
+            _logger.LogWarning(cut,
+                "[{ConnectorSource}] The profile history could not be read to its end; storing what was read and reading it again later",
+                ConnectorSource);
+        }
+
+        var profiles = history is null ? null : ReadPublished(history.Documents, operation, new NightscoutDocumentReader<Profile>());
 
         _logger.LogInformation(
             "[{ConnectorSource}] Retrieved {Count} profiles from Nightscout ({Read})",
@@ -1696,7 +1717,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             profiles?.Length ?? 0,
             wholeHistory ? "whole history" : "newest");
 
-        return profiles;
+        return (profiles, history?.Cut is not null);
     }
 
     /// <summary>

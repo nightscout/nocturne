@@ -498,7 +498,7 @@ public class NightscoutOpenSpanRecheckTests
         harness.State.Vendor[MissingKey]!.AsArray().Should().HaveCount(3, "the lookup of the last one fails");
         harness.Upstream.FailsWithBadGateway = null;
 
-        await SyncAfterAsync(harness, TimeSpan.FromMinutes(5));
+        await SyncAfterAsync(harness, TimeSpan.FromMinutes(61));
 
         harness.State.Vendor[MissingKey]!.AsArray().Should().HaveCount(4);
         harness.Deleted.Should().BeEmpty();
@@ -515,6 +515,46 @@ public class NightscoutOpenSpanRecheckTests
 
         harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([FourGone[0]]);
         harness.Published.SelectMany(b => b).Should().ContainSingle().Which.Id.Should().Be(Override2);
+    }
+
+    [Fact]
+    public async Task Overrides_closed_here_while_they_waited_do_not_hold_back_another()
+    {
+        var harness = FourMissingBesideOne();
+        await harness.SyncAsync();
+        harness.Open.RemoveAll(o => FourGone.Contains(o.LegacyId));
+        await SyncAfterAsync(harness, TimeSpan.FromHours(24));
+        harness.Open.Add(new StoredTreatmentKey("ccccccccccccccccccccccc9", DaysAgo.AddHours(30).UtcDateTime));
+        await SyncAfterAsync(harness, TimeSpan.FromHours(7));
+        harness.Deleted.SelectMany(d => d).Should().Equal("ccccccccccccccccccccccc9");
+    }
+
+    [Fact]
+    public async Task A_last_search_that_fails_once_does_not_start_the_count_over()
+    {
+        var harness = FourMissingBesideOne();
+        await harness.SyncAsync();
+        await SyncAfterAsync(harness, TimeSpan.FromHours(7));
+        harness.Upstream.FailsWithBadGateway = q => q.Contains("find[_id][$regex]", StringComparison.Ordinal);
+        await SyncAfterAsync(harness, TimeSpan.FromHours(7));
+        harness.Upstream.FailsWithBadGateway = null;
+        harness.State.Vendor.Should().ContainKey(MissingKey);
+        await SyncAfterAsync(harness, TimeSpan.FromHours(7));
+        harness.Deleted.SelectMany(d => d).Should().BeEquivalentTo(FourGone);
+    }
+
+    [Fact]
+    public async Task Overrides_that_wait_with_nothing_to_vouch_for_the_lookup_are_not_asked_for_at_every_sync()
+    {
+        var harness = FourMissingBesideOne();
+        await harness.SyncAsync();
+        harness.Upstream.Remove(Override1);
+        harness.Open.RemoveAt(0);
+        await SyncAfterAsync(harness, TimeSpan.FromHours(7));
+        var before = harness.Upstream.IdReads.Count();
+        for (var i = 0; i < 10; i++)
+            await SyncAfterAsync(harness, TimeSpan.FromMinutes(5));
+        (harness.Upstream.IdReads.Count() - before).Should().Be(0);
     }
 
     private static Action<JsonObject> Trio(double minutes) => t =>
@@ -562,12 +602,36 @@ public class NightscoutOpenSpanRecheckTests
 
         harness.Upstream.FailsWithBadGateway = null;
         harness.Open.RemoveAll(span => span.LegacyId == Override2 || span.LegacyId == gone);
+        await SyncAfterAsync(harness, TimeSpan.FromMinutes(61));
+        await harness.SyncAsync();
+        harness.Deleted.SelectMany(ids => ids).Should().Equal([gone, Override1], "an override found before vouches for the lookup");
+    }
+
+    /// <summary>
+    /// Each lookup has ten seconds and all of a sync thirty, retries included, so the types read after the treatments
+    /// keep their time. What was not sent has its turn in the next sync, and what failed an hour later.
+    /// </summary>
+    [Fact]
+    public async Task Lookups_of_single_overrides_that_do_not_end_are_cut_off()
+    {
+        var harness = new Harness("15.0.8");
+        string[] ids = [.. Enumerable.Range(0, 5).Select(i => $"0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e6{i}")];
+        for (var i = 0; i < ids.Length; i++)
+            harness.Open.Add(new StoredTreatmentKey(ids[i], DaysAgo.AddMinutes(i).UtcDateTime));
+        var asked = new List<string>();
+        harness.Upstream.BeforeAnswer = async (query, ct) =>
+        {
+            if (!query.Contains("find[id]", StringComparison.Ordinal))
+                return;
+            asked.Add(ids.Single(query.Contains));
+            harness.Clock.Advance(TimeSpan.FromSeconds(10));
+            await Task.Delay(TimeSpan.FromSeconds(30), ct);
+        };
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+        asked.Should().Equal(ids[..3]);
         await SyncAfterAsync(harness, TimeSpan.FromMinutes(5));
-        var idReads = harness.Upstream.IdReads.Count();
-        await SyncAfterAsync(harness, TimeSpan.FromMinutes(5));
-        harness.Upstream.IdReads.Skip(idReads).Should().Contain(q => q.Contains(Override1), "it is asked for until something vouches for the lookup");
-        await SyncAfterAsync(harness, TimeSpan.FromHours(6));
-        harness.Deleted.SelectMany(ids => ids).Should().Equal(gone, Override1);
+        asked.Should().Equal(ids);
     }
 
     /// <summary>The canary that vouches for the lookup cannot be asked for, which says nothing of the override read already.</summary>
@@ -584,10 +648,8 @@ public class NightscoutOpenSpanRecheckTests
         harness.Deleted.Should().BeEmpty();
 
         harness.Upstream.FailsWithBadGateway = null;
-        await SyncAfterAsync(harness, TimeSpan.FromMinutes(5));
-        harness.Deleted.Should().BeEmpty("the other was read, so nothing vouches for the lookup now");
-        await SyncAfterAsync(harness, TimeSpan.FromHours(6));
-        harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([Override1], "both are read together again");
+        await SyncAfterAsync(harness, TimeSpan.FromMinutes(61));
+        harness.Deleted.Should().ContainSingle().Which.Should().BeEquivalentTo([Override1]);
     }
 
     /// <summary>
@@ -1091,7 +1153,7 @@ public class NightscoutOpenSpanRecheckTests
 
     /// <summary>
     /// The canary is found, but the read of the missing override's <c>created_at</c> range fails, so
-    /// nothing confirms it gone. That span alone is read again next sync.
+    /// nothing confirms it gone. That span alone is read again an hour later.
     /// </summary>
     [Fact]
     public async Task A_failed_range_read_deletes_nothing_marks_only_the_other_and_does_not_fail_the_sync()
@@ -1112,7 +1174,7 @@ public class NightscoutOpenSpanRecheckTests
 
         harness.Upstream.FailsWithBadGateway = null;
         var firstSync = harness.Upstream.IdReads.Count();
-        harness.Clock.Advance(TimeSpan.FromMinutes(30));
+        harness.Clock.Advance(TimeSpan.FromMinutes(61));
         await harness.SyncAsync();
 
         harness.Upstream.IdReads.Skip(firstSync).First().Should()
@@ -1373,7 +1435,7 @@ public class NightscoutOpenSpanRecheckTests
 
         harness.Upstream.FailsWithBadGateway = null;
         harness.Upstream.Add(Override1, TwoDaysAgo.AddHours(-1), t => { Finite(t); t["id"] = failing; });
-        await harness.SyncAsync();
+        await SyncAfterAsync(harness, TimeSpan.FromMinutes(61));
         await harness.SyncAsync();
         harness.Republished.Select(t => t.Id).Should().Contain(Override1, "a failed lookup is not remembered as one");
     }
