@@ -973,7 +973,7 @@
     },
     {
       "n": 6537,
-      "title": "v3 reads cannot honor If-Modified-Since: no stamp covers every change",
+      "title": "v3 reads of entries, treatments, device status and profile cannot honor If-Modified-Since: no stamp covers every change",
       "why_first": "A script can be told \"nothing changed\" while a dose was edited; the full repair is large and may not be needed.",
       "today": "A v3 list of entries or treatments can be asked with if-modified-since in the address, and then answers 304 (\"nothing changed\") when no record on that page is dated later (GetLastModified in the v3 EntriesController.cs and TreatmentsController.cs). Example: a 5 U dose at 12:00 is corrected to 3 U at 12:20. A script that asks at 12:30 \"changed since 12:10?\" is told no, because the dose is still dated 12:00. Nightscout 15.0.9 has no such answer for v3 lists. It does have one for a read of one document by its id; Nocturne has that for food and settings only. It always sends the other four kinds (entries, treatments, device status, profiles) in full, which is safe.",
       "blocks": [],
