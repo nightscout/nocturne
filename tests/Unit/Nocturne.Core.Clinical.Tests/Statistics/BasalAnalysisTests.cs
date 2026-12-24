@@ -67,6 +67,49 @@ public class BasalAnalysisTests
     }
 
     [Fact]
+    public void ATempThatEndsWhereTheWindowStarts_IsNotInIt()
+    {
+        Analyse([Temp(-0.5, 0, 2.0), Temp(1, 2, 2.0)]).TempBasalInfo.Total.Should().Be(1);
+    }
+
+    [Fact]
+    public void ATempOfUnknownRate_LowersNoRate()
+    {
+        var unknown = Temp(1, 2, 0);
+        unknown.Rate = null;
+
+        var stats = Analyse([Temp(0, 1, 1.0), unknown]).Stats;
+
+        (stats.AvgRate, stats.MinRate, stats.TotalDelivered).Should().Be((1.0, 1.0, 1.0));
+    }
+
+    [Fact]
+    public void WithNothingDelivered_TheAverageRateIsZero()
+    {
+        Analyse([]).Stats.AvgRate.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Doses of 24 U that act for 24 hours, 1 U/h, from 10:00 one day before to 10:00 and again from 12:00, beside temps
+    /// that start in, at the end of and between them.
+    /// </summary>
+    [Fact]
+    public void InjectionsBesideAPump_AddTheirRateOnlyWhileTheyAct()
+    {
+        var analysis = Analyse(
+            [Temp(2, 4, 0.5), Temp(9, 10, 0.5), Temp(10, 11, 2.0), Temp(11.5, 13, 0.5), Temp(20, 21, 3.0)],
+            doses: [new BasalInjection { Timestamp = Start.AddHours(-14), Units = 24 }, new BasalInjection { Timestamp = Start.AddHours(12), Units = 24 }]);
+
+        analysis.Stats.TotalDelivered.Should().Be(10 + 12 + 1 + 0.5 + 2 + 0.75 + 3);
+        analysis.HourlyPercentiles.Where(h => h.Count > 0).Select(h => (h.Hour, h.P10, h.P90)).Should().Equal(
+            [
+                (0, 1, 1), (1, 1, 1), (2, 1.5, 1.5), (3, 1.5, 1.5), (4, 1, 1), (5, 1, 1), (6, 1, 1), (7, 1, 1), (8, 1, 1),
+                (9, 1.5, 1.5), (10, 2, 2), (11, 0.5, 0.5), (12, 1.5, 1.5),
+                .. Enumerable.Range(13, 7).Select(h => (h, 1.0, 1.0)), (20, 4, 4), (21, 1, 1), (22, 1, 1), (23, 1, 1),
+            ]);
+    }
+
+    [Fact]
     public void ADoseStillActing_IsOneDelivery_AndRunsOnlyUpToNow()
     {
         // 24 U over 24 hours, 6 hours of it past.

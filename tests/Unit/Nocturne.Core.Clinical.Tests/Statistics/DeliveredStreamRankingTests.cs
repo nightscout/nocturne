@@ -75,6 +75,50 @@ public class DeliveredStreamRankingTests
         Delivered([running, Temp("mirror", 0, 5, 2), Temp("mirror", 5, 30, 2)]).Should().Equal(("loop", 0, 60));
     }
 
+    [Fact]
+    public void ARunningTempOfAnOldPump_EndsAtTheFirstRecordOfANewOne()
+    {
+        var running = Temp("old", 20, 0, 2);
+        running.EndTimestamp = null;
+
+        Delivered([Temp("old", 0, 10, 1), Temp("old", 10, 10, 1), running, Temp("new", 25, 30, 1), Temp("new", 40, 10, 1)])
+            .Should().Equal(("old", 0, 10), ("old", 10, 20), ("old", 20, 25), ("new", 25, 40), ("new", 40, 50));
+    }
+
+    [Theory]
+    [InlineData(30, 40, 30)]
+    [InlineData(0, 5, 60)]
+    public void ARunningTempOfUnknownRate_EndsAtTheFirstSuspensionChangeAfterIt(int suspendedFrom, int suspendedTo, int endsAt)
+    {
+        var unknown = Temp("pump", 10, 0, 0);
+        (unknown.EndTimestamp, unknown.Rate) = (null, null);
+
+        Unknown([unknown], Suspended(suspendedFrom, suspendedTo), Suspended(50, 50)).Should().Equal((10, endsAt));
+    }
+
+    [Fact]
+    public void ATempOfUnknownRateWithAnEnd_KeepsItsTimeInASuspension()
+    {
+        var unknown = Temp("pump", 10, 40, 0);
+        unknown.Rate = null;
+
+        Unknown([unknown], Suspended(20, 30)).Should().Equal((10, 50));
+    }
+
+    private static StateSpan Suspended(int from, int to) => new()
+    {
+        Id = Guid.NewGuid().ToString(),
+        Category = StateSpanCategory.PumpMode,
+        State = nameof(PumpModeState.Suspended),
+        StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(Start + from * Minute).UtcDateTime,
+        EndTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(Start + to * Minute).UtcDateTime,
+    };
+
+    private static IEnumerable<(int From, int To)> Unknown(TempBasal[] temps, params StateSpan[] suspensions) =>
+        StatisticsService.ClipOverlappingTempBasals(temps, PumpSuspensions.Of(suspensions), Start + 60 * Minute)
+            .Where(p => p.Rate is null)
+            .Select(p => ((int)((p.StartMills - Start) / Minute), (int)((p.EndMills!.Value - Start) / Minute)));
+
     /// <summary>Three temps over the half hour, which would win by count.</summary>
     private static TempBasal[] Mirror() => [Temp("pump-b", 0, 10, 1), Temp("pump-b", 10, 10, 1), Temp("pump-b", 20, 10, 1)];
 

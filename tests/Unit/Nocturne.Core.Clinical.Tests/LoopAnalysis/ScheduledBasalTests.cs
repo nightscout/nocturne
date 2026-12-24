@@ -95,6 +95,21 @@ public class ScheduledBasalTests
         ScheduledBasal.ReadStart([temp], TempEnd - Minute).Should().Be(TempEnd - Minute);
     }
 
+    /// <summary>A schedule that steps down, under an override that starts at, before or after the step.</summary>
+    [Theory]
+    [InlineData(2, 3, "0-1:1 1-2:0.5 2-3:1 3-4:0.5")]
+    [InlineData(1, 4, "0-1:1 1-4:1")]
+    [InlineData(0, 4, "0-1:2 1-4:1")]
+    public void Segments_FollowTheScheduleAndTheOverride_WithNoOverlap(int from, int to, string expected)
+    {
+        var steps = new ScheduledBasal(
+            [new BasalSegment(From, From + Hour, 1.0, 1.0, "Default"), new BasalSegment(From + Hour, From + 4 * Hour, 0.5, 0.5, "Default")],
+            [new ScaleFactorInterval(From + from * Hour, From + to * Hour, 2.0)]).Segments([]);
+
+        string.Join(' ', steps.Select(s => System.FormattableString.Invariant($"{(s.Start - From) / Hour}-{(s.End - From) / Hour}:{s.Rate}")))
+            .Should().Be(expected);
+    }
+
     public static TheoryData<string, double, double, double?> Cases => new()
     {
         // The temp runs 1 U/h above the baseline that acted, 0.5 U/h, for two hours.

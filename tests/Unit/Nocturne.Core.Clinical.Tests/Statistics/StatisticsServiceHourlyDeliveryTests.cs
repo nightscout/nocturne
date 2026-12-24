@@ -248,6 +248,41 @@ public class StatisticsServiceHourlyDeliveryTests
     }
 
     [Fact]
+    public void ATempOfUnknownRate_MakesNoDayOfKnownBasal()
+    {
+        var unknown = MakeTempBasal(rate: 0, startUtc: Utc(2024, 1, 2, 10, 0), endUtc: Utc(2024, 1, 2, 11, 0));
+        unknown.Rate = null;
+        var tempBasals = new[] { MakeTempBasal(rate: 1.0, startUtc: Utc(2024, 1, 1, 10, 0), endUtc: Utc(2024, 1, 1, 11, 0)), unknown };
+
+        _sut.CalculateHourlyInsulinDelivery(
+            tempBasals, PumpSuspensions.None, [], [], StartDate, EndDate, Mills(EndDate), TimeZoneInfo.Utc).Hours[10].Basal.Should().Be(1.0);
+    }
+
+    /// <summary>
+    /// Two days at 1 U/h from 10:00 to 11:00, a temp adjustment, with 0.4 U of automatic boluses on each and 3 U by hand on
+    /// the first. A third day has only a bolus of 0 U.
+    /// </summary>
+    [Fact]
+    public void AnHour_IsAveragedOverTheDaysThatHaveInsulin()
+    {
+        TempBasal On(int day)
+        {
+            var temp = MakeTempBasal(rate: 1.0, startUtc: Utc(2024, 1, day, 10, 0), endUtc: Utc(2024, 1, day, 11, 0));
+            temp.Origin = TempBasalOrigin.Algorithm;
+            return temp;
+        }
+        Bolus Bolus(int day, double units) => new() { Timestamp = Utc(2024, 1, day, 10, 30), Insulin = units };
+
+        var result = _sut.CalculateHourlyInsulinDelivery(
+            [On(1), On(2)], PumpSuspensions.None, [Bolus(1, 3), Bolus(3, 0)], [Bolus(1, 0.4), Bolus(2, 0.4), Bolus(3, 0)],
+            StartDate, EndDate, Mills(EndDate), TimeZoneInfo.Utc);
+
+        var hour = result.Hours[10];
+        (hour.TempBasal, hour.ManualBolus, hour.AutomaticBolus, hour.Total, hour.Count).Should().Be((1.0, 1.5, 0.4, 2.9, 5));
+        (result.TotalDeliveryPeriods.DailyTotal, result.DaysWithData).Should().Be((2.9, 2));
+    }
+
+    [Fact]
     public void PeriodBlocks_SumTheUnroundedHourlyAverages()
     {
         var tempBasals = new[]
