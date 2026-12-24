@@ -1621,8 +1621,8 @@ class SocketIOServer {
    * no category reaches no default-namespace socket: the tenant room holds members whose scopes do
    * not cover every category. An event flagged {@link BEYOND_CLOCK_SKEW_FIELD} skips those sockets
    * alone: classic deltas and v3 `/storage` clients get it without the flag. Classic sockets, in
-   * the category's room or not, and `/storage` clients get {@link compatibleEvent}. An event flagged
-   * {@link WITHHELD_FROM_V3_FIELD} skips the `/storage` clients.
+   * the category's room or not, and `/storage` clients get {@link compatibleEvent}. An event
+   * flagged {@link WITHHELD_FROM_V3_FIELD} skips the `/storage` clients.
    */
   broadcastStorageEvent(eventType: StorageEventType, payload: Payload, tenantSlug?: string): void {
     if (!this.io) return;

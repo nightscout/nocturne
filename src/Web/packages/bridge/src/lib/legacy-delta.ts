@@ -35,8 +35,8 @@ export const BEYOND_CLOCK_SKEW_FIELD = "beyondClockSkew";
 
 /**
  * The field the API sets on a treatment event that no v3 `/storage` client receives
- * (`StorageDocumentEvent.WithheldFromV3`): AAPS recorded the dose itself and keeps its own record. Every other
- * client receives the event without the field.
+ * (`StorageDocumentEvent.WithheldFromV3`): AAPS recorded the dose itself and keeps its own record.
+ * Every other client receives the event without the field.
  */
 export const WITHHELD_FROM_V3_FIELD = "withheldFromV3";
 

@@ -13,6 +13,8 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
+using Nocturne.Core.Models.Connectors;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -38,6 +40,7 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
     private readonly List<(string Action, string Id)> _sent = [];
     private readonly List<(string Id, string Json)> _v1 = [];
     private readonly Dictionary<string, string> _v3 = [];
+    private readonly List<long> _counts = [];
     private readonly Mock<IDataEventSink<Treatment>> _writeBack = new(MockBehavior.Strict);
     private readonly IDataEventSink<Treatment> _events;
     private bool _readsFail;
@@ -51,7 +54,8 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
                 var document = (Treatment)((StorageDocumentEvent)payload).Doc;
                 _sent.Add(("create", document.Id!));
                 _v1.Add((document.Id!, Wire(document)));
-                _v3[document.Id!] = Wire(document);
+                if (!((StorageDocumentEvent)payload).WithheldFromV3)
+                    _v3[document.Id!] = Wire(document);
             }).Returns(Task.CompletedTask);
         broadcast.Setup(b => b.BroadcastStorageUpdateAsync("treatments", It.IsAny<object>()))
             .Callback<string, object>((_, payload) =>
@@ -60,20 +64,30 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
                 _sent.Add(("update", document.Id!));
                 if (_v1.FindIndex(d => d.Id == document.Id) is >= 0 and var at)
                     _v1[at] = (document.Id!, Wire(document));
-                _v3[document.Id!] = Wire(document);
+                if (!((StorageDocumentEvent)payload).WithheldFromV3)
+                    _v3[document.Id!] = Wire(document);
             }).Returns(Task.CompletedTask);
         broadcast.Setup(b => b.BroadcastStorageDeleteAsync("treatments", It.IsAny<object>()))
             .Callback<string, object>((_, payload) =>
             {
-                var id = ((StorageDeleteEvent)payload).Identifier!;
+                if (payload is StorageBulkDeleteEvent bulk)
+                {
+                    _counts.Add(bulk.DeletedCount);
+                    return;
+                }
+
+                var delete = (StorageDeleteEvent)payload;
+                var id = delete.Identifier!;
                 _sent.Add(("delete", id));
                 _v1.RemoveAll(d => d.Id == id);
-                _v3.Remove(id);
+                if (!delete.WithheldFromV3)
+                    _v3.Remove(id);
             }).Returns(Task.CompletedTask);
         _writeBack.Setup(s => s.OnServedChangedAsync(
                 It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<IReadOnlyList<Treatment>>(),
                 It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
+        _writeBack.Setup(s => s.OnBulkDeletedAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
         _events = new CompositeDataEventSink<Treatment>([new SignalRTreatmentEventSink(broadcast.Object), _writeBack.Object]);
         _recent = new RecentWrites(_clock);
         _contexts = _db.CreateContext(TenantId).AsFactory();
@@ -389,6 +403,121 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
         _sent.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task A_purged_source_leaves_clients_what_reads_serve_of_the_treatments_in_force()
+    {
+        var other = new Scope(this);
+        await other.Boluses.CreateAsync(Legacy(Bolus(Now.AddHours(-2), source: DataSources.TidepoolConnector), "stays"), WriteOrigin.Live);
+        var scope = new Scope(this);
+        await scope.Boluses.BulkCreateAsync(
+            [
+                Legacy(Bolus(Now.AddHours(-1), source: Source, insulin: 3), "recent"),
+                Legacy(Bolus(Now.AddDays(-20), source: Source, insulin: 4), "old"),
+            ], WriteOrigin.Live);
+        await scope.DeviceEvents.BulkCreateAsync([SiteChange(Now.AddDays(-9), "site"), SiteChange(Now.AddDays(-12), "older site")], WriteOrigin.Live);
+        var gone = _v1.Where(d => Mills(d.Json) == Now.AddHours(-1).ToMills() || Mills(d.Json) == Now.AddDays(-9).ToMills()).Select(d => d.Id).ToList();
+        _sent.Clear();
+
+        (await PurgeAsync(Source)).Should().Be(4);
+
+        _sent.Should().BeEquivalentTo(gone.Select(id => ("delete", id)));
+        _counts.Should().Equal(4);
+    }
+
+    [Fact]
+    public async Task A_purge_that_deletes_nothing_sends_nothing()
+    {
+        (await PurgeAsync(Source)).Should().Be(0);
+
+        _sent.Should().BeEmpty();
+        _counts.Should().BeEmpty();
+    }
+
+    /// <summary>AAPS that dropped the insulin it delivered would deliver it again, and with the copy would count it twice.</summary>
+    [Fact]
+    public async Task A_purge_of_a_loops_own_doses_is_told_to_v1_clients_alone()
+    {
+        await new Scope(this).Boluses.CreateAsync(Own(Bolus(Now.AddHours(-1)), "loop dose"), WriteOrigin.Live);
+        await new Scope(this).Boluses.CreateAsync(
+            Legacy(Bolus(Now.AddHours(-1), source: DataSources.TidepoolConnector), "copy"), WriteOrigin.Live);
+        var held = _v3.ToDictionary();
+        var since = await AfterNowAsync();
+
+        await PurgeAsync(DataSources.AndroidAps);
+
+        var served = (await new Scope(this).Service.GetTreatmentsAsync(find: null, count: 100)).Select(Wire).ToList();
+        served.Should().ContainSingle();
+        _v1.Select(d => d.Json).Should().BeEquivalentTo(served);
+        _v3.Should().BeEquivalentTo(held, "the loop keeps the dose it recorded and hears of no other");
+        (await new Scope(this).Service.GetTreatmentsModifiedSinceAsync(since)).Should().BeEmpty("its change list tells it of neither");
+    }
+
+    [Fact]
+    public async Task A_copy_held_back_from_a_loop_stays_so_when_it_is_edited()
+    {
+        await new Scope(this).Boluses.CreateAsync(Own(Bolus(Now.AddHours(-1)), "loop dose"), WriteOrigin.Live);
+        var copy = await new Scope(this).Boluses.CreateAsync(
+            Legacy(Bolus(Now.AddHours(-1), source: DataSources.TidepoolConnector), "copy"), WriteOrigin.Live);
+        await PurgeAsync(DataSources.AndroidAps);
+        var held = _v3.ToDictionary();
+
+        copy.Insulin = 2.5;
+        await new Scope(this).Boluses.UpdateAsync(copy.Id, copy, WriteOrigin.Live);
+
+        JsonSerializer.Deserialize<Treatment>(_v1.Single().Json)!.Insulin.Should().Be(2.5);
+        _v3.Should().BeEquivalentTo(held);
+    }
+
+    [Fact]
+    public async Task A_dose_of_a_loop_deleted_alone_is_told_to_it()
+    {
+        var dose = await new Scope(this).Boluses.CreateAsync(Own(Bolus(Now.AddHours(-1)), "loop dose"), WriteOrigin.Live);
+        var since = await AfterNowAsync();
+
+        await new Scope(this).Boluses.DeleteAsync(dose.Id, WriteOrigin.Live);
+
+        _v3.Should().BeEmpty();
+        (await new Scope(this).Service.GetTreatmentsModifiedSinceAsync(since)).Should().ContainSingle().Which.IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_dose_of_a_loop_restored_after_a_purge_is_told_to_it_when_it_is_deleted_alone()
+    {
+        var dose = await new Scope(this).Boluses.CreateAsync(Own(Bolus(Now.AddHours(-1)), "loop dose"), WriteOrigin.Live);
+        await PurgeAsync(DataSources.AndroidAps);
+        await new Scope(this).Boluses.RestoreAsync(dose.Id, WriteOrigin.Live);
+
+        await new Scope(this).Boluses.DeleteAsync(dose.Id, WriteOrigin.Live);
+
+        _v3.Should().BeEmpty();
+    }
+
+    private static Bolus Own(Bolus bolus, string id)
+    {
+        bolus.DataSource = DataSources.AndroidAps;
+        bolus.App = "AAPS";
+        return Legacy(bolus, id);
+    }
+
+    private static async Task<long> AfterNowAsync()
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        await Task.Delay(5);
+        return now;
+    }
+
+    private async Task<long> PurgeAsync(string source)
+    {
+        var purge = new SourceOwnedDataRepository(
+            _contexts, new AuditContext { AuthType = "bearer", SubjectId = Guid.NewGuid() }, Mock.Of<IStatusOverrideKeeper>());
+        var selector = RecordSelector.ForSource(source);
+        var result = await new Scope(this).Service.AnnouncingPurgeAsync(
+            (since, now) => purge.CurrentTreatmentRowsAsync(selector, since, now, CancellationToken.None),
+            () => purge.SoftDeleteAsync(selector, CancellationToken.None),
+            purged => purged.DeletedCounts.Values.Sum());
+        return result.DeletedCounts.Values.Sum();
+    }
+
     private static Bolus Bolus(DateTime at, Guid? meal = null, string? source = null, string? key = null, double insulin = 2) =>
         new() { Timestamp = at, CorrelationId = meal, Insulin = insulin, DataSource = source, SyncIdentifier = key };
 
@@ -456,7 +585,7 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
                 deviceEvent: DeviceEvents, bolusCalculation: Calculations, foods: foods.Object, audit: audit, changes: changes);
             Service = WritingTreatmentService.Over(
                 decomposer, TempBasals, Boluses, Carbs, Checks, Notes, DeviceEvents, Calculations, contexts, foods.Object,
-                test._events, hiddenCopies, overlapping, telling: Telling);
+                test._events, hiddenCopies, overlapping, telling: Telling, clock: test._clock);
         }
 
         public TreatmentTelling Telling { get; }
