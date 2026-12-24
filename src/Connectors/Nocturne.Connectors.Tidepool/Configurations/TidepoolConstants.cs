@@ -43,6 +43,9 @@ public static class TidepoolConstants
         public const string Smbg = "smbg";
         public const string Bolus = "bolus";
         public const string Food = "food";
+
+        /// <summary>A use of the bolus calculator of a pump, which holds the carbs an uploaded pump was given.</summary>
+        public const string Wizard = "wizard";
         public const string PhysicalActivity = "physicalActivity";
         public const string PumpSettings = "pumpSettings";
     }

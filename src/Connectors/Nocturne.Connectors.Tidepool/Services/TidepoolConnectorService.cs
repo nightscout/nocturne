@@ -10,6 +10,7 @@ using Nocturne.Connectors.Tidepool.Mappers;
 using Nocturne.Connectors.Tidepool.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.Tidepool.Services;
 
@@ -222,13 +223,23 @@ public class TidepoolConnectorService
     {
         var (result, activeTypes, config, session) = sync;
         var bolusTask = FetchDataAsync<TidepoolBolus[]>(config, session, TidepoolConstants.DataTypes.Bolus, bolusFrom, to, cancellationToken);
-        var foodTask = FetchDataAsync<TidepoolFood[]>(config, session, TidepoolConstants.DataTypes.Food, foodFrom, to, cancellationToken);
+        var foodTask = FetchDataAsync<TidepoolFood[]>(config, session, $"{TidepoolConstants.DataTypes.Food},{TidepoolConstants.DataTypes.Wizard}", foodFrom, to, cancellationToken);
         await Task.WhenAll(bolusTask, foodTask);
 
         var (boluses, bolusRefusal, bolusFailure) = await bolusTask;
         var (foods, foodRefusal, foodFailure) = await foodTask;
 
-        var (mappedBoluses, mappedCarbs, _) = _v4TreatmentMapper.MapTreatments(boluses, foods);
+        var treatments = _v4TreatmentMapper.MapTreatments(boluses, foods);
+        var mappedBoluses = activeTypes.Contains(SyncDataType.Boluses)
+            ? await WithoutUnstoredZerosAsync(
+                treatments.Boluses, bolus => bolus.Insulin,
+                (publisher, ids) => publisher.GetStoredBolusesAsync(ConnectorSource, ids, cancellationToken))
+            : [];
+        var mappedCarbs = activeTypes.Contains(SyncDataType.CarbIntake)
+            ? await WithoutUnstoredZerosAsync(
+                treatments.CarbIntakes, carbs => carbs.Carbs,
+                (publisher, ids) => publisher.GetStoredCarbIntakesAsync(ids, cancellationToken))
+            : [];
 
         // Both fetches are issued whenever either type is active, because the correlation
         // that pairs a carb intake with a bolus needs the boluses even when boluses
@@ -246,11 +257,35 @@ public class TidepoolConnectorService
                 || mappedBoluses.Count == 0))
             landed.Add(SyncDataType.Boluses);
         if (foods is not null
-            && (await PublishRecordTypeAsync(result, activeTypes, mappedCarbs, config, cancellationToken)
+            && (await PublishRecordTypeAsync(
+                    result, activeTypes, mappedCarbs, config, cancellationToken,
+                    publish: treatments.MealEntries.Count == 0
+                        ? null
+                        : (publisher, carbs, source, origin, token) =>
+                            publisher.Treatments.PublishMealCarbsAsync(carbs, treatments.MealEntries, source, origin, token))
                 || mappedCarbs.Count == 0))
             landed.Add(SyncDataType.CarbIntake);
 
         return landed;
+    }
+
+    /// <summary>
+    ///     <paramref name="records"/> without those of an amount of 0 that are not stored. One that is stored was corrected
+    ///     to 0, for example a bolus canceled before any of it was given.
+    /// </summary>
+    private async Task<List<T>> WithoutUnstoredZerosAsync<T>(
+        List<T> records, Func<T, double> amountOf,
+        Func<ITreatmentPublisher, List<string>, Task<IReadOnlyDictionary<string, T>>> readStored)
+        where T : class, IV4Record
+    {
+        var zeros = records.Where(record => amountOf(record) == 0).Select(record => record.LegacyId!).ToList();
+        if (zeros.Count == 0)
+            return records;
+
+        var stored = Publisher is { IsAvailable: true } publisher
+            ? await readStored(publisher.Treatments, zeros)
+            : new Dictionary<string, T>();
+        return [.. records.Where(record => amountOf(record) != 0 || stored.ContainsKey(record.LegacyId!))];
     }
 
     protected override async Task<SyncResult> SyncWithTokenAsync(

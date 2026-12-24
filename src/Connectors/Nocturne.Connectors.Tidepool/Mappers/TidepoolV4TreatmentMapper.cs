@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Tidepool.Configurations;
 using Nocturne.Connectors.Tidepool.Models;
 using Nocturne.Core.Models.V4;
@@ -16,100 +18,171 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
     private readonly string _connectorSource = connectorSource ?? throw new ArgumentNullException(nameof(connectorSource));
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
-    public (List<Bolus> Boluses, List<CarbIntake> CarbIntakes, List<DecompositionBatch> Batches) MapTreatments(
-        TidepoolBolus[]? boluses,
-        TidepoolFood[]? foods)
+    /// <summary>How far a food can be from a wizard and still repeat its carbs. Further away, or with another amount, it is another one.</summary>
+    private static readonly TimeSpan SameMealWindow = TimeSpan.FromMinutes(2);
+
+    /// <remarks>
+    /// An amount of 0 is mapped too. It says that a record stored with more was corrected, and is nothing to store otherwise.
+    /// </remarks>
+    public TidepoolTreatments MapTreatments(TidepoolBolus[]? boluses, TidepoolFood[]? foods)
     {
-        var mappedBoluses = new List<(TidepoolBolus Source, Bolus Mapped)>();
-        var mappedCarbs = new List<CarbIntake>();
+        var mappedBoluses = Mapped(boluses, "bolus", bolus => bolus.Time, bolus => bolus.Id, MapBolus);
+        var mappedCarbs = Mapped(foods, "food", food => food.Time, food => food.Id, MapCarbs);
         var batches = new List<DecompositionBatch>();
 
-        if (boluses != null)
-        {
-            foreach (var bolus in ConnectorFaults.NonNullRecords(boluses, _logger, _connectorSource, "Tidepool bolus").Where(b => b.Time.HasValue))
-            {
-                try
-                {
-                    var mapped = MapBolus(bolus);
-                    if (mapped != null)
-                        mappedBoluses.Add((bolus, mapped));
-                }
-                catch (Exception ex) when (ConnectorFaults.IsMalformedRecord(ex))
-                {
-                    _logger.LogWarning(ex, "Skipped malformed Tidepool bolus {Id}", bolus.Id);
-                }
-            }
-        }
-
-        var correlationBolusByTime = mappedBoluses
+        var bolusByTime = mappedBoluses
+            .Where(b => b.Mapped.Insulin > 0)
             .GroupBy(b => b.Source.Time!.Value)
             .ToDictionary(
                 g => g.Key,
                 g => g.OrderByDescending(b => b.Mapped.Insulin)
                     .ThenBy(b => b.Source.Id, StringComparer.Ordinal)
                     .First().Mapped);
+        var bolusById = mappedBoluses
+            .Where(b => b.Mapped.Insulin > 0 && !string.IsNullOrEmpty(b.Source.Id))
+            .DistinctBy(b => b.Source.Id)
+            .ToDictionary(b => b.Source.Id!, b => b.Mapped, StringComparer.Ordinal);
 
-        // Process foods: correlate with bolus at same timestamp if present
-        if (foods != null)
+        var given = mappedCarbs.Where(c => c.Mapped.Carbs > 0).ToList();
+        foreach (var (food, carbs) in given.Where(c => !IsWizard(c.Source)))
         {
-            foreach (var food in ConnectorFaults.NonNullRecords(foods, _logger, _connectorSource, "Tidepool food").Where(f => f.Time.HasValue))
+            if (bolusByTime.TryGetValue(food.Time!.Value, out var bolus))
+                bolus.CorrelationId = carbs.CorrelationId = Batch(food.Id);
+        }
+
+        var wizards = given.Where(c => IsWizard(c.Source)).ToList();
+        foreach (var (wizard, carbs) in wizards)
+        {
+            var bolus = BolusIdOf(wizard) is { } id && bolusById.TryGetValue(id, out var named)
+                ? named
+                : bolusByTime.GetValueOrDefault(wizard.Time!.Value);
+            if (bolus is not null)
+                carbs.CorrelationId = bolus.CorrelationId ??= Batch(wizard.Id);
+        }
+
+        return new TidepoolTreatments(
+            [.. mappedBoluses.Select(b => b.Mapped)], [.. mappedCarbs.Select(c => c.Mapped)], batches)
+        {
+            MealEntries = MealEntriesOf(wizards, [.. given.Where(c => !IsWizard(c.Source))]),
+        };
+
+        Guid Batch(string? sourceId)
+        {
+            var batch = new DecompositionBatch
             {
-                try
-                {
-                    var carbs = food.Nutrition?.Carbohydrate?.Net;
-                    if (!carbs.HasValue || carbs.Value <= 0) continue;
+                Id = LegacyIds.GroupOf(sourceId),
+                Source = LegacyIds.Prefix,
+                SourceRecordId = sourceId,
+            };
+            batches.Add(batch);
+            return batch.Id;
+        }
+    }
 
-                    var timestamp = food.Time!.Value.ToUniversalTime();
+    /// <summary>
+    /// The foods that repeat the carbs of a wizard: each at its time, or else the nearest within
+    /// <see cref="SameMealWindow"/> of its amount. Such a food joins the group of the wizard.
+    /// </summary>
+    private static List<MealEntry> MealEntriesOf(
+        List<(TidepoolFood Source, CarbIntake Mapped)> wizards, List<(TidepoolFood Source, CarbIntake Mapped)> foods)
+    {
+        var free = foods.Select(food => food.Mapped).DistinctBy(food => food.LegacyId).ToList();
+        var entries = new List<MealEntry>();
+        var alone = new List<CarbIntake>();
+        foreach (var wizard in wizards.Select(wizard => wizard.Mapped).DistinctBy(wizard => wizard.LegacyId))
+        {
+            var atItsTime = free.Where(food => food.Timestamp == wizard.Timestamp).ToList();
+            if (atItsTime.Count == 0)
+                alone.Add(wizard);
+            atItsTime.ForEach(food => Join(food, wizard));
+        }
 
-                    if (correlationBolusByTime.TryGetValue(food.Time!.Value, out var existingBolus))
-                    {
-                        // Correlate bolus and carb at the same timestamp
-                        var batch = new DecompositionBatch
-                        {
-                            Id = LegacyIds.GroupOf(food.Id),
-                            Source = LegacyIds.Prefix,
-                            SourceRecordId = food.Id,
-                        };
-                        batches.Add(batch);
-                        existingBolus.CorrelationId = batch.Id;
+        foreach (var wizard in alone)
+        {
+            var nearest = free
+                .Where(food => food.Carbs == wizard.Carbs && (food.Timestamp - wizard.Timestamp).Duration() <= SameMealWindow)
+                .MinBy(food => (food.Timestamp - wizard.Timestamp).Duration());
+            if (nearest is not null)
+                Join(nearest, wizard);
+        }
 
-                        mappedCarbs.Add(new CarbIntake
-                        {
-                            Timestamp = timestamp,
-                            LegacyId = LegacyIds.Of(food.Id),
-                            Device = _connectorSource,
-                            Carbs = carbs.Value,
-                            CorrelationId = batch.Id,
-                        });
-                    }
-                    else
-                    {
-                        // Standalone carb entry
-                        mappedCarbs.Add(new CarbIntake
-                        {
-                            Timestamp = timestamp,
-                            LegacyId = LegacyIds.Of(food.Id),
-                            Device = _connectorSource,
-                            Carbs = carbs.Value,
-                        });
-                    }
-                }
-                catch (Exception ex) when (ConnectorFaults.IsMalformedRecord(ex))
-                {
-                    _logger.LogWarning(ex, "Skipped malformed Tidepool food {Id}", food.Id);
-                }
+        return entries;
+
+        void Join(CarbIntake food, CarbIntake wizard)
+        {
+            free.Remove(food);
+            food.CorrelationId = wizard.CorrelationId ?? food.CorrelationId;
+            entries.Add(new MealEntry(
+                food.LegacyId!, food.Carbs, Deleted: false, [new MealBolus(wizard.LegacyId!, NamesCarbs: true, Deleted: false)]));
+        }
+    }
+
+    private List<(TSource Source, TRecord Mapped)> Mapped<TSource, TRecord>(
+        TSource[]? records, string kind, Func<TSource, DateTime?> timeOf, Func<TSource, string?> idOf, Func<TSource, TRecord?> map)
+        where TSource : class
+        where TRecord : class
+    {
+        var mapped = new List<(TSource, TRecord)>();
+        foreach (var record in ConnectorFaults.NonNullRecords(records, _logger, _connectorSource, $"Tidepool {kind}")
+                     .Where(record => timeOf(record).HasValue))
+        {
+            try
+            {
+                if (map(record) is { } result)
+                    mapped.Add((record, result));
+            }
+            catch (Exception ex) when (ConnectorFaults.IsMalformedRecord(ex))
+            {
+                _logger.LogWarning(ex, "Skipped malformed Tidepool {Kind} {Id}", kind, idOf(record));
             }
         }
 
-        return (mappedBoluses.Select(b => b.Mapped).ToList(), mappedCarbs, batches);
+        return mapped;
+    }
+
+    private static bool IsWizard(TidepoolFood food) => food.Type == TidepoolConstants.DataTypes.Wizard;
+
+    private static string? BolusIdOf(TidepoolFood wizard) =>
+        wizard.Bolus is { ValueKind: JsonValueKind.String } id ? id.GetString() : null;
+
+    /// <summary>
+    /// The key a later read of the record is written over this one by, for a record that has an id. Tidepool keeps the id
+    /// of a record that is modified.
+    /// </summary>
+    private static string? SyncIdentifierOf(string? id) => string.IsNullOrEmpty(id) ? null : LegacyIds.Of(id);
+
+    private CarbIntake? MapCarbs(TidepoolFood food)
+    {
+        var isWizard = IsWizard(food);
+        if ((isWizard ? food.CarbInput : food.Nutrition?.Carbohydrate?.Net) is not { } carbs || carbs < 0)
+            return null;
+
+        // Other units have no fixed number of grams.
+        if (isWizard && carbs > 0 && food.CarbUnits is { Length: > 0 } units
+            && !units.Equals("grams", StringComparison.OrdinalIgnoreCase))
+        {
+            _logger.LogWarning(
+                "[{ConnectorSource}] Left out the carbs of the bolus calculator record {Id}, which are in {Units}",
+                _connectorSource, food.Id, units);
+            return null;
+        }
+
+        return new CarbIntake
+        {
+            Timestamp = food.Time!.Value.ToUniversalTime(),
+            LegacyId = LegacyIds.Of(food.Id),
+            SyncIdentifier = SyncIdentifierOf(food.Id),
+            Device = _connectorSource,
+            Carbs = carbs,
+        };
     }
 
     private Bolus? MapBolus(TidepoolBolus bolus)
     {
-        if (!bolus.Time.HasValue) return null;
+        if (bolus.Normal is null && bolus.Extended is null) return null;
 
         var totalInsulin = (bolus.Normal ?? 0) + (bolus.Extended ?? 0);
-        if (totalInsulin <= 0) return null;
+        if (totalInsulin < 0) return null;
 
         var timestamp = bolus.Time!.Value.ToUniversalTime();
 
@@ -137,6 +210,7 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
         {
             Timestamp = timestamp,
             LegacyId = LegacyIds.Of(bolus.Id),
+            SyncIdentifier = SyncIdentifierOf(bolus.Id),
             Device = _connectorSource,
             Insulin = totalInsulin,
             BolusType = bolusType,
@@ -145,4 +219,12 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
             ImmediateInsulin = bolusType is BolusType.Dual ? bolus.Normal : null,
         };
     }
+}
+
+/// <summary>The treatments of one read of Tidepool.</summary>
+public sealed record TidepoolTreatments(
+    List<Bolus> Boluses, List<CarbIntake> CarbIntakes, List<DecompositionBatch> Batches)
+{
+    /// <summary>The foods that repeat the carbs of a wizard, for <see cref="MealCarbs"/>.</summary>
+    public IReadOnlyList<MealEntry> MealEntries { get; init; } = [];
 }

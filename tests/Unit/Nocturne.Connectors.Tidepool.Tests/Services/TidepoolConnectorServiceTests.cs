@@ -1025,6 +1025,13 @@ public class TidepoolConnectorServiceTests
                         (batch, _, _, _) => PublishedCarbIntakes.AddRange(batch))
                     .ReturnsAsync(() => CarbsLand);
                 Treatments
+                    .Setup(p => p.GetStoredBolusesAsync(
+                        It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(new Dictionary<string, Bolus>());
+                Treatments
+                    .Setup(p => p.GetStoredCarbIntakesAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(new Dictionary<string, CarbIntake>());
+                Treatments
                     .Setup(p => p.GetLatestTreatmentTimestampAsync(
                         It.IsAny<SyncDataType>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                     .ReturnsAsync((SyncDataType type, string _, DateTime _, CancellationToken _) =>
