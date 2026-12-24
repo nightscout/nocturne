@@ -147,6 +147,185 @@
       ]
     },
     {
+      "n": 6972,
+      "title": "COB leaves out the carbs of a Bolus Wizard that gave no insulin",
+      "why_first": "A person without a loop sees 0 g on board after carbs they entered, while Nightscout and follower apps show them.",
+      "today": "A 'Bolus Wizard' upload always writes a calculation, and a bolus only if it has insulin (src/API/Nocturne.API/Services/V4/TreatmentDecomposer.cs:458-463). A carb entry is written only when insulin and carbs are both there (:467-470). Carbs on board and the carb totals read carb entries only (src/API/Nocturne.API/Services/Analytics/IobCobReader.cs:56-58), so 25 g with no insulin gives 0 g on board. v1 and v3 still serve carbs: 25 (src/API/Nocturne.API/Services/Treatments/LegacyTreatmentTables.cs:2193). Nocturne's own oref forecast is handed them too (src/API/Nocturne.API/Services/Glucose/PredictionService.cs:128, 178), but it is off by default (PredictionConfiguration.cs:24) and needs a library that this repository does not ship (#7032). TreatmentDecomposerTests.cs:2636 and the table in TreatmentClassificationTests.cs pin this.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6972, Bolus Wizard with carbs and no insulin: an app uploads a wizard with 25 g and no insulin. Nocturne stores only the calculation. Carbs on board shows 0 g and the day's carb total misses the 25 g. The old Nightscout API still sends 25 g to follower apps. The issue says Nightscout counts any treatment with carbs. The same wizard with 1 U of insulin does count its carbs here. The upload does not say if the person ate or cancelled. Should the carbs count?",
+          "header": "Count carbs",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Count them (Recommended)",
+              "description": "Stored as a carb entry beside the calculation, as with insulin. Figures match Nightscout. Too high if the person did not eat and does not delete it, or if the same carbs were also entered separately."
+            },
+            {
+              "label": "Do not count them",
+              "description": "Nothing changes. Carbs that were eaten stay missing from carbs on board, reports and carb alerts, and follower apps still show carbs that Nocturne does not count."
+            }
+          ]
+        },
+        {
+          "question": "#6972, wizards that are already stored: today a Bolus Wizard with 25 g and no insulin is saved as a calculation only, so old reports miss those carbs. If new ones start to count, the old ones stay as they are: a later Nightscout sync skips an upload that did not change. Example: ten such wizards of 25 g last month mean that month's report is 250 g too low. Carbs on board looks back hours only, so old ones do not matter there. What should happen to the stored ones, if new ones count?",
+          "header": "Old wizards",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Leave them (Recommended)",
+              "description": "Old reports keep their numbers. Only new uploads, and old ones that are edited later, count. No repair step to build. Reports before and after the update are not fully comparable."
+            },
+            {
+              "label": "Add the missing carbs",
+              "description": "A one-time repair adds a carb entry to each. Old totals go up to what Nightscout has. It needs a data migration. It also adds carbs of cancelled wizards, and doubles carbs the person entered again by hand because they were missing."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6930,
+      "title": "Carbs on board: an entry's own absorption time sets when it ends, but not how much is left",
+      "why_first": "Carbs on board is wrong now for each entry with its own absorption time: too high for slow food, too low for fast food.",
+      "today": "The end of an entry uses its own rate (src/Core/Nocturne.Core.Clinical/Treatments/CobCalculator.cs:280-283, 376-382), but the grams left are the hours left times the profile's rate (:330). The insulin delay is also turned into minutes at the profile's rate (:309-310). With 30 g/h in the profile and no insulin, 60 g over 180 minutes shows 60 g after 80 minutes (40 g is right), and 60 g over 60 minutes shows 15 g after 50 minutes (30 g is right). The live figure and the chart use the same code. The first question's example uses an action time of 5 h, sensitivity 50, carb ratio 10 and 30 g/h. Loop, AAPS, twiist and the edit form can set an absorption time (src/Connectors/Nocturne.Connectors.Twiist/Mappers/TwiistMealMapper.cs:86-97).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6930, own absorption time and insulin: active insulin holds carbs back. Nocturne works out the grams held back and turns them into minutes with the profile's rate, say 30 g/h. The fix makes the grams left follow each entry's own rate; open is which rate the delay uses. Example: 6 U with a 2 g snack set to 180 minutes (0.7 g/h), then 60 g over 120 minutes an hour later. Four hours after the 60 g, the profile's rate gives 12 g on board. The entry's rate delays the snack by 82 minutes instead of 2, the meal waits for it, and 51 g show. Which rate?",
+          "header": "Delay rate",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "The profile's rate (Recommended)",
+              "description": "As now, and as Nightscout does according to the issue. The delay does not depend on how small or slow an entry is. For slow or fast food, the grams the delay adds are not exactly the grams held back."
+            },
+            {
+              "label": "The entry's own rate",
+              "description": "The held grams match exactly for one meal. A tiny slow entry gets a very long delay and pushes all later meals back, so carbs on board can stay far too high."
+            }
+          ]
+        },
+        {
+          "question": "#6930, own absorption time in the old Nightscout API: the issue says Nightscout ignores an entry's absorption time. Nocturne uses it, and the web app, the v2 API and the watch endpoint (pebble) share one figure. Example: profile 30 g/h, 60 g set to 180 minutes, eaten 80 minutes ago, no insulin. Nightscout's formula gives 30 g, Nocturne shows 60 g today and will show 40 g after the fix. Should the old endpoints give Nocturne's figure or Nightscout's?",
+          "header": "Old API",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Same figure everywhere (Recommended)",
+              "description": "Watch, follower app and web all show 40 g. For entries with an absorption time the old API then differs from a real Nightscout, as it does today."
+            },
+            {
+              "label": "Nightscout's in old API",
+              "description": "v2 and pebble show 30 g while the web app shows 40 g for the same meal. True to Nightscout, but two figures to calculate, test and explain."
+            }
+          ]
+        },
+        {
+          "question": "#6930, an absorption time of 0 minutes: the edit form and the API accept 0. Nocturne then takes the carbs as absorbed at once, after the fixed 20 minute start delay. Example: 60 g with 0 minutes and 30 g/h in the profile shows 0 g from minute 20, where an entry with no time would still show carbs for two more hours. With only the main fix it would show the full 60 g until minute 20 and then drop to 0. Apps can also send a negative time. What should 0 or less mean?",
+          "header": "Zero minutes",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Same as not set (Recommended)",
+              "description": "The profile's rate applies, as a zero absorption rate or action time in a profile already counts as not set. Stored entries with 0 show more carbs on board than before."
+            },
+            {
+              "label": "Absorbed at once",
+              "description": "As now: all carbs are gone 20 minutes after the meal. A 0 typed by mistake or sent as a filler hides a whole meal. Negative values still need a rule."
+            },
+            {
+              "label": "Refuse it on entry",
+              "description": "The form and our own API ask for 1 minute or more. Old uploads and stored entries with 0 still come in, and count as not set."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7201,
+      "title": "Carbs on board drops to 0 when a meal is six hours old, while Nightscout still counts it",
+      "why_first": "A person without a loop sees 0 g on a watch, in a follower app and in alerts while a large or slow meal still acts.",
+      "today": "The figure at one time reads carbs from 6 hours back (src/Core/Nocturne.Core.Contracts/Treatments/IIobCobReader.cs:13, src/API/Nocturne.API/Services/Analytics/IobCobReader.cs:57). The chart reads 8 hours before its first tick (src/Core/Nocturne.Core.Clinical/Treatments/IobCobSeriesWindow.cs:25) but also drops carbs over 6 hours old at each tick (IobCobSeries.cs:55, 140). At 20 g/h, 140 g shows 28.3 g after 355 minutes and 0 g after 365 minutes, where 25 g is right. Insulin is read 24 hours back since #7183 (IIobCobReader.cs:19). Nocturne's own oref forecast has a 6 hour limit of its own, taken from oref (PredictionService.cs:29, 233); it does not use this look-back, is off by default, and stays as it is. Older meals also need the older boluses on the chart, so the second cause in #6931 (the chart about 1 g off live in our example) then lasts longer; fix it first or together. That carbs must count until they are absorbed is stated in the issue; how far back to read is only proposed.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7201, how far back carbs are read: Nocturne forgets a meal at 6 hours. Example at 20 g/h: 140 g shows 28 g after 5 h 55 min, then 0 g after 6 h 05 min, though 25 g are left. The issue asks to count carbs until absorbed and proposes 24 hours, as insulin has now. Nightscout holds over two days. 24 and 48 hours differ only at very low rates: with three meals of 60 g a day, no insulin and 5 g/h, 24 hours gives 112 g on day four at 22:00, 48 hours 172 g. At 8 g/h or more both give the same. How far back?",
+          "header": "Look-back",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "24 hours (Recommended)",
+              "description": "Same as insulin, and the chart already loads settings that far back. Covers normal rates. Each figure and chart point reads up to four times more hours of carbs; the cost is not measured yet."
+            },
+            {
+              "label": "48 hours",
+              "description": "Closer to Nightscout for very low rates. More to read for each figure and alert check, and the chart must load settings and insulin from further back too."
+            },
+            {
+              "label": "12 hours",
+              "description": "Less to read. Covers one large meal, 200 g at 20 g/h. Meals that wait for each other still drop out in one step: the three meals a day at 10 g/h show 33 g at 22:00, where 43 g is right."
+            }
+          ]
+        },
+        {
+          "question": "#7201, old meals that are absorbed: without a loop, the web app shows 0g for 6 hours after a meal is eaten, then ---g (no value). Clocks and reports do the same. If the profile lacks a setting the figure needs, such as the absorption rate, it is unknown for those 6 hours. If carbs are read 24 hours back, both would last a day by themselves: lunch at 12:00, absorbed by 15:00, would show 0g until noon the next day, not until 18:00. Insulin already has a shorter limit for this. How long should an old meal have this effect?",
+          "header": "Old meals",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Keep 6 hours (Recommended)",
+              "description": "As today: 0g, or unknown if a setting is missing, until 6 hours after the last meal, then no value. A meal that still acts always shows its grams. Needs a small extra rule, as insulin has."
+            },
+            {
+              "label": "Follow the look-back",
+              "description": "0g for a day after the last meal; no extra rule. With a setting missing, carbs are unknown for a day, and the check for false sensor lows cannot judge any night after a logged dinner."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6931,
+      "title": "Live and chart carbs on board can differ: a device's IOB, or a bolus as old as the action time",
+      "why_first": "The live carbs on board can fall by 10 g in one step while the chart beside it does not.",
+      "today": "The live figure asks for the insulin total at the start and end of each meal and counts its activity as 0 when a device reported that total (src/Core/Nocturne.Core.Clinical/Treatments/CobCalculator.cs:89-99, 256-261). A device value holds for 30 minutes (DeviceReportedValues.cs:48), so this starts once the meal's end, before any delay, is less than 30 minutes after a pump status. Loop sends no activity either (ApsStoredColumns.cs:294), so the first question covers it as well as pumps. The chart always calculates activity from boluses and basal (CobCalculator.cs:170-172). With 30 g and 12 U 90 minutes ago, sensitivity 50, carb ratio 20, 30 g/h, action time 3 h and a pump status 12 minutes ago, live shows 0 g and the chart 5 g. The second cause (the chart drops a bolus at IobCobSeries.cs:138 that still held carbs back: 78.5 g live, 77 g chart) needs no decision.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6931, pump that reports insulin on board: active insulin holds carbs back. The chart works that out from boluses and basal. The live figure drops it when the meal is due to end within 30 minutes after a pump report, because the pump sends units but not how strongly they act. Example: 30 g and 12 U, a pump status every 5 minutes, no loop. After 45 minutes live and chart show 27.5 g. After 50 minutes live falls to 15 g, the chart shows 25 g. Which rule should both follow?",
+          "header": "Pump insulin",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Calculate from insulin records (Recommended)",
+              "description": "Live shows 25 g too and falls smoothly. The chart stays as it is. If the pump's boluses and basal do not reach Nocturne, there is nothing to calculate from, so no carbs are held back."
+            },
+            {
+              "label": "No delay with pump insulin",
+              "description": "The chart falls to 15 g too. Both agree, but carbs drop in one step, and food that insulin still holds back is missing from the figure."
+            }
+          ]
+        },
+        {
+          "question": "#6931, loop that also reports insulin activity: AAPS, Trio and OpenAPS can send how strongly the insulin acts, together with insulin on board. Nocturne stores it but does not use it to hold carbs back: the live figure takes 0 near a report, the chart calculates from boluses and basal. It matters only when Nocturne calculates carbs itself, for example when the loop's own carbs value is over 10 minutes old. The loop reports activity for now, but the calculation also needs it at the end of the meal, often hours ahead. What should be used?",
+          "header": "Loop insulin",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Always calculate it (Recommended)",
+              "description": "One rule for pumps and loops, live and chart. The figure can differ a little from the loop's own model of the insulin."
+            },
+            {
+              "label": "Loop's value where known",
+              "description": "Closer to the loop at moments it reported, calculated for the rest. One meal then mixes two models, so the figure can jump when a report arrives. More code and tests on both paths."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "n": 7058,
       "title": "A recorded profile switch keeps the old carb absorption rate and timezone after the profile is edited, and nothing says so",
       "why_first": "Carbs on board and the clock of the basal rate, carb ratio and sensitivity stay on old settings with no message, for as long as a switch without an end runs.",
@@ -612,6 +791,168 @@
       ]
     },
     {
+      "n": 7088,
+      "title": "Deleting the data of MyFitnessPal or Glooko leaves the food entries it stored",
+      "why_first": "A person cannot delete MyFitnessPal data at all, and a Glooko delete that says it takes everything leaves the food log.",
+      "today": "The delete clears the record tables and then runs the extra delete steps a connector has (DataSourceService.cs:895-900). Only Google Health, Oura and the sleep data of the two Nightscout-type connectors have such a step (Program.cs:179-188), so food entries of MyFitnessPal and Glooko stay. The delete button needs a count above 0, so MyFitnessPal gets no button. Example: after a Glooko delete with 300 readings and 40 foods, the readings go, the 40 foods stay linked to deleted carb records, and meals that are imported again have no food lines, because only pending entries are linked (GlookoConnectorService.cs:1282). The function that deletes and blocks food entries exists already (ConnectorFoodEntryRepository.cs:710).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7088, delete the data of MyFitnessPal or Glooko: a person typed 45 g for lunch and accepted the link to the MyFitnessPal food \"Pasta\". Lunch now has the person's own 45 g and a food line \"Pasta, 45 g\". The delete will take the MyFitnessPal log entry. (Carb records that Glooko itself sent are deleted today already.) What should happen to the person's 45 g and to the food line?",
+          "header": "Own carbs",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Keep both (Recommended)",
+              "description": "Lunch still shows 45 g and \"Pasta\", and carbs on board do not change. Only the connector's log entry goes, with its extra nutrient details. The Google Health delete works this way today."
+            },
+            {
+              "label": "Keep carbs, remove line",
+              "description": "Lunch still shows 45 g, but no longer says what it was. Nothing from MyFitnessPal is left on the meal. Needs extra work, as the line does not record which entry made it."
+            },
+            {
+              "label": "Delete both",
+              "description": "Lunch disappears. Carbs that the person typed are lost, and carbs on board and reports change. For a recent meal, an app that reads carbs from Nocturne stops counting it."
+            }
+          ]
+        },
+        {
+          "question": "#7088, delete the data of MyFitnessPal or Glooko: with \"allow re-import\" the food entries come back as new. Say your lunch of 45 g kept its line \"Pasta, 45 g\" after the delete. The returned pasta entry is then suggested for that same lunch in a notification. If you accept, lunch has the pasta twice: 90 g of foods on 45 g of carbs, so \"Unspecified: -45g\". What should happen to an entry that comes back when the meal still has its line?",
+          "header": "Re-import",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Link it again silently (Recommended)",
+              "description": "If a meal near that time has a line with the same food and carbs, the entry joins that line. No notification, no double line, and the 45 g stay 45 g. Some matching work."
+            },
+            {
+              "label": "Do not suggest it",
+              "description": "No double line. The entry stays unlinked, so its extra nutrient details do not come back on the meal. Less work."
+            },
+            {
+              "label": "Suggest it as new",
+              "description": "No extra work. After a re-import a person can get many notifications for meals already done, and each accept adds a second line."
+            }
+          ]
+        },
+        {
+          "question": "#7088, delete the data of MyFitnessPal or Glooko: the sync also puts each food in the food library, for example 300 MyFitnessPal foods. The delete does not touch the library, and neither does the Google Health delete. Food lines on meals take their name from it: without the library food, \"Pasta, 45 g\" becomes \"Other, 45 g\". But the page promises to delete \"all data synced by this connector\". What should happen to these library foods?",
+          "header": "Food library",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Keep them and say so (Recommended)",
+              "description": "The library and the names on meals stay. The delete dialog says that foods in the library stay. The same for Google Health. Least work."
+            },
+            {
+              "label": "Delete the unused ones",
+              "description": "Foods on no remaining meal and not marked as favorite go, the others stay. The dialog names the count. A food you planned to use later can be lost."
+            },
+            {
+              "label": "Delete them all",
+              "description": "Nothing of the connector is left in the library. Lines on the meals you keep lose their name and show \"Other\"."
+            }
+          ]
+        },
+        {
+          "question": "#7088, delete the data of MyFitnessPal or Glooko: people who already deleted their Glooko data still have the old food entries, tied to carb records that are gone. If they imported again, those meals came back without food lines, and no later sync repairs that. After this fix, a new delete and import cleans it up. Should Nocturne also repair it without a new delete?",
+          "header": "Old deletes",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "No, delete again (Recommended)",
+              "description": "No extra code. People with such meals must delete the Glooko data once more and import it again. That also deletes corrections they made to Glooko records since. The release note says so."
+            },
+            {
+              "label": "Repair at next sync",
+              "description": "Entries whose carb record is gone become free, and the sync links them to the meals it reads again. Entries of carbs that a person deleted on purpose can then be suggested again."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6788,
+      "title": "write-back: a person's delete of a sent device status, food or profile is not sent upstream",
+      "why_first": "A food or profile that a person deletes in Nocturne stays in Nightscout, where apps and followers can still use it.",
+      "today": "Write-back sends foods, profiles and device statuses to Nightscout, but a delete of one sends nothing (NightscoutWriteBackSink.OnDeletedAsync; FoodService.cs:392, ProfileWriteService.cs:191, DeviceStatusService.cs:194). Example: \"Pizza, 80 g\" made in Nocturne is sent; after a delete here, Nightscout still offers it. Nothing stored says that a food, profile or device status was accepted by Nightscout. But since #7130 a food or profile made here with a long id of Nocturne goes out with a pair of ids that other apps do not write (UpstreamObjectId.RecordOf). The pair shows that a Nocturne wrote the copy, not that this one did: a second Nocturne that imports the same Nightscout takes over the same ids. The Delete button on the profile page uses a different path (ProfileDeletionService.cs:77) that the issue does not name.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6788, deletes sent to Nightscout: when a person deletes one treatment or reading that Nocturne sent, its copy in Nightscout goes too. For foods and profiles the copy stays: delete \"Pizza, 80 g\" here and Nightscout still offers it. For a profile it matters more. An app can delete the newest profile document through the API, and if the copy goes too, Nightscout falls back to the one before. Should a delete of one sent food or profile also remove the copy?",
+          "header": "Which types",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, both (Recommended)",
+              "description": "Same rule as treatments and readings. Nightscout falls back to the profile before, which can differ from the one here if edits were not sent. Its only profile is never removed. Bulk deletes stay local."
+            },
+            {
+              "label": "Both, except current profile",
+              "description": "Nightscout keeps the newest profile even when it is deleted here, so the two can calculate with different values until a new one is sent."
+            },
+            {
+              "label": "Foods only",
+              "description": "No delete here can change the profile in Nightscout. Deleted profiles stay there, and a person must remove them by hand."
+            }
+          ]
+        },
+        {
+          "question": "#6788, deletes sent to Nightscout: one profile document can hold several profiles, for example \"Default\" and \"Weekend\". The Delete button on the profile page removes \"Weekend\" from every stored document, which can be hundreds. The default profile cannot be deleted, so the documents stay with \"Default\" only. Nothing is sent, so Nightscout still lists \"Weekend\". Edits on that page are not sent today either. What should this button do in Nightscout?",
+          "header": "Page delete",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Update the current document (Recommended)",
+              "description": "The newest document goes out as it is here, without \"Weekend\". Other edits in it that were never sent go too, such as a changed basal rate. Older documents in Nightscout keep \"Weekend\"."
+            },
+            {
+              "label": "Update every sent document",
+              "description": "\"Weekend\" goes from all of them. This can mean hundreds of requests for one click, and some can fail part way."
+            },
+            {
+              "label": "Send nothing",
+              "description": "Only deletes of a whole document through the API are sent. The dialog should say that Nightscout keeps the profile."
+            }
+          ]
+        },
+        {
+          "question": "#6788, deletes sent to Nightscout: Nocturne may remove only a copy that it made itself. What it sends under its own long id carries two matching ids that other apps do not write. But a second Nocturne on the same Nightscout writes them too, and this one can have imported its foods and profiles. A food or profile with a 24-digit Nightscout id has no such sign. How should Nocturne know its own copy?",
+          "header": "Proof",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Two ids plus a mark (Recommended)",
+              "description": "Foods and profiles also store that Nightscout accepted them. Device statuses already store enough. Safest: when in doubt the copy stays, such as one sent before this change or one with a 24-digit id."
+            },
+            {
+              "label": "The two ids only",
+              "description": "No new columns, and copies sent earlier count too. But with a second Nocturne on the same Nightscout, a delete here can remove a food or profile which that one made, even the profile in use."
+            },
+            {
+              "label": "A stored mark only",
+              "description": "Covers 24-digit ids too. But an edit here of a food made in Nightscout also sets the mark, so a later delete can remove the original. Adds a write per device status, about 288 a day with a loop."
+            }
+          ]
+        },
+        {
+          "question": "#6788, deletes sent to Nightscout: an app can delete a food or profile by uploading it again marked as not valid (isValid: false). Nocturne then deletes its own copy, but counts this as a delete by the system, and system deletes are not sent. So \"Pizza\" is gone here and stays in Nightscout. For a bolus that an app takes back this way, issue #7011 already asks to take it back there too. Should such an upload also remove the copy of a food or profile?",
+          "header": "isValid",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, remove the copy (Recommended)",
+              "description": "The app said the record is gone, so it goes in both places. The same as #7011 asks for a bolus. Only copies that Nocturne made, and never when the mark came from Nightscout."
+            },
+            {
+              "label": "No, keep it local",
+              "description": "Smaller change. The food or profile stays in Nightscout until someone deletes it there, unless the app also writes to Nightscout itself."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "n": 5138,
       "title": "Override presets of a v1/v3 profile upload are not readable on v4, and uploader fields are copied onto every store row",
       "why_first": "Presets that Trio and Loop send through the old API cannot be read on v4, and the presets part of #3415 waits for this.",
@@ -670,6 +1011,98 @@
             {
               "label": "Not at all",
               "description": "The copies stay. No data move and no risk for the old API. The item is removed from the issue."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6661,
+      "title": "Keep a connector food that has no carbs value, with its carbs shown as unknown",
+      "why_first": "A person who logs a food without a carbs value cannot see it in Nocturne, and the day's carbs look complete when they are not.",
+      "today": "MyFitnessPal entries and Glooko foods with no carbs value are left out and only counted in the sync result (MyFitnessPalFoodEntryMapper.cs:58, GlookoV4TreatmentMapper.cs:127-129 and 835). The food log and the food library both need a number for carbs (ConnectorFoodEntryEntity.cs:77, FoodEntity.cs:87), and a log entry takes the food's name from the library. Example: pasta 45 g and tomato sauce with no value from older Glooko data become one carb record of 45 g, the day total says 45g, and the sauce is only \"1 could not be read\". Google Health reads the same missing value as 0 g (GoogleHealthNutritionWriter.cs:509).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6661, foods with no carbs value: when MyFitnessPal or Glooko sends \"Tomato sauce\" without carbs, the sync leaves it out and only counts it as not readable. To keep it, its name needs a place. Today the log takes the name from the food library. There, carbs must be a number, and Nightscout apps read that library too. Stored there as 0 g, the sauce would add 0 g to each later meal that uses it. Where should such a food be kept?",
+          "header": "Where kept",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Only in the food log (Recommended)",
+              "description": "The log entry gets its own name and shows unknown carbs. The food is not offered when you build a meal. Nightscout apps see no change."
+            },
+            {
+              "label": "Also in the food library",
+              "description": "The library shows it with unknown carbs, so you can fill in the value there. It must be hidden from Nightscout apps, which expect a number. More screens change."
+            }
+          ]
+        },
+        {
+          "question": "#6661, foods with no carbs value: fat, protein and energy have the same fault as carbs. When MyFitnessPal, Glooko or Google Health sends a food with 45 g carbs and no fat value, Nocturne stores and shows \"Fat 0 g\", as if the food had no fat. The issue changes carbs so that they can be unknown. Should fat, protein and energy change at the same time?",
+          "header": "Nutrients",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, all together (Recommended)",
+              "description": "The food log shows unknown fat, protein and energy as unknown. One database change in place of two. Foods stored before stay at 0, as they look the same as a real 0."
+            },
+            {
+              "label": "Carbs only",
+              "description": "Smaller change. The food log still shows 0 g fat for a food whose fat is not known, until a second change is made."
+            }
+          ]
+        },
+        {
+          "question": "#6661, foods with no carbs value: the Meals page lists carb records. A logged food shows there only when it is linked to one. A MyFitnessPal food never makes a carb record by itself, and an older-style Glooko food makes one only above 0 g. So \"Tomato sauce, 12:30\" with unknown carbs, or a tea with 0 g, would be stored but shown nowhere. Where should a person see such a food?",
+          "header": "Where shown",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Own row on the day (Recommended)",
+              "description": "The Meals page shows \"Tomato sauce, 12:30, carbs unknown\", and 0 g foods as 0 g. This is a new kind of row. An unlinked food with known carbs, such as an apple of 30 g, still has no row."
+            },
+            {
+              "label": "Row for every unlinked food",
+              "description": "An unlinked apple of 30 g, which has no row of its own today, gets one too. The day then shows carbs that its total does not include, which needs a clear label."
+            },
+            {
+              "label": "Only inside linked meals",
+              "description": "Least work. A food with unknown carbs is visible only when it belongs to a meal. Most such MyFitnessPal and older-style Glooko foods stay out of sight."
+            }
+          ]
+        },
+        {
+          "question": "#6661, foods with no carbs value: the day total on the Meals page adds up carb records. With pasta 45 g and a sauce with unknown carbs from older-style Glooko data it says \"45g\". The issue asks for \"at least 45 g\". But some totals are not a sum of foods: the carbs a person typed, or the meal total that Glooko itself sends. Those may already include the sauce. Which totals should say \"at least\"?",
+          "header": "Totals",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Only sums of foods (Recommended)",
+              "description": "A day with such a food on no meal says \"at least 45 g\". A meal total that you or Glooko gave stays as it is, and the food in it is marked as unknown."
+            },
+            {
+              "label": "Every total with one",
+              "description": "Also a meal where you typed 60 g becomes \"at least 60 g\", even if you counted the sauce. One simple rule, but sometimes wrong."
+            },
+            {
+              "label": "Sums, also in reports",
+              "description": "As the first option, and daily carbs in reports say it too. Every report that adds carbs must then know about such foods. Much more work."
+            }
+          ]
+        },
+        {
+          "question": "#6661, foods with no carbs value: Nocturne suggests a link between a MyFitnessPal food and a carb record when they are at most 30 minutes apart and their carbs are close (within 10 g or 20 percent, by default). A food with unknown carbs has nothing to compare. The same check runs for an older-style Glooko food with unknown carbs, as it has no carb record of its own. Should Nocturne suggest a link for a food with unknown carbs?",
+          "header": "Matching",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "No suggestion (Recommended)",
+              "description": "The food is kept and shown, but not linked to a carb record. No wrong guesses, and the least work."
+            },
+            {
+              "label": "Suggest by time only",
+              "description": "The sauce is offered for any carb record within 30 minutes, and you decide. The link adds the name and leaves the carbs of the meal as they are. Expect more wrong suggestions, and more work."
             }
           ]
         }
