@@ -455,6 +455,215 @@ public class MealCarbsOwnerIntegrationTests(ApiIntegrationTestFixture fixture, I
         (await ShownCarbsAsync()).Should().HaveCount(left);
     }
 
+    /// <summary>
+    /// The carbs are a document of their own to the app that sent them, whoever added a bolus to them since, so a write
+    /// that names them by an id of theirs never reaches the bolus.
+    /// </summary>
+    [Theory]
+    [InlineData("own", "v1 put")]
+    [InlineData("own", "v3 put")]
+    [InlineData("own", "v3 patch")]
+    [InlineData("own", "v1 post")]
+    [InlineData("record", "v1 put")]
+    [InlineData("record", "v3 put")]
+    [InlineData("record", "v3 patch")]
+    [InlineData("record", "v1 post")]
+    [InlineData("unkeyed", "v1 put")]
+    [InlineData("unkeyed", "v3 put")]
+    [InlineData("unkeyed", "v3 patch")]
+    [InlineData("unkeyed", "v1 post")]
+    public async Task An_edit_by_an_id_of_the_carbs_leaves_the_bolus(string named, string write)
+    {
+        var (bolus, id) = await MealNamedByItsCarbsAsync(named);
+        var served = await ServedIdAsync();
+
+        await WriteCarbsAsync(write, id, 40);
+
+        (await InsulinAsync()).Should().Equal(2);
+        (await ShownCarbsAsync()).Select(c => c.Carbs).Should().Equal(40);
+        var meal = (await ServedAsync()).Should().ContainSingle().Subject!;
+        meal["_id"]!.GetValue<string>().Should().Be(served);
+        (meal["insulin"]!.GetValue<double>(), meal["carbs"]!.GetValue<double>()).Should().Be((2, 40));
+        (await LiveBolusesAsync(bolus)).Should().Be(1);
+
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, isValid: false));
+        (await ShownCarbsAsync()).Should().ContainSingle("the edit did not make the carbs the bolus's");
+    }
+
+    [Theory]
+    [InlineData("own", "delete")]
+    [InlineData("own", "invalid put")]
+    [InlineData("record", "delete")]
+    [InlineData("record", "invalid put")]
+    [InlineData("unkeyed", "delete")]
+    [InlineData("unkeyed", "invalid put")]
+    public async Task A_delete_by_an_id_of_the_carbs_leaves_the_bolus(string named, string delete)
+    {
+        var (_, id) = await MealNamedByItsCarbsAsync(named);
+
+        if (delete == "delete")
+            (await AuthenticatedClient.DeleteAsync($"/api/v1/treatments/{id}")).IsSuccessStatusCode.Should().BeTrue();
+        else
+            await SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/treatments", Carbs(id, 30, isValid: false));
+
+        (await ShownCarbsAsync()).Should().BeEmpty();
+        (await InsulinAsync()).Should().Equal(2);
+        (await ServedAsync()).Should().ContainSingle().Subject!["insulin"]!.GetValue<double>().Should().Be(2);
+    }
+
+    /// <summary>In Nightscout the carbs' document takes the insulin and the other document keeps its own, so both count.</summary>
+    [Theory]
+    [InlineData("own", "put", 3)]
+    [InlineData("own", "put", 1)]
+    [InlineData("own", "post", 3)]
+    [InlineData("record", "put", 3)]
+    [InlineData("record", "post", 1)]
+    [InlineData("unkeyed", "put", 3)]
+    [InlineData("unkeyed", "post", 3)]
+    public async Task Insulin_sent_with_the_carbs_is_a_dose_beside_the_one_stored(string named, string write, double insulin)
+    {
+        var (_, id) = await MealNamedByItsCarbsAsync(named);
+        var sent = Bolus(id, carbs: 40);
+        sent["insulin"] = insulin;
+
+        for (var time = 0; time < 2; time++)
+        {
+            await SendAsync(
+                AuthenticatedClient, write == "put" ? HttpMethod.Put : HttpMethod.Post, "/api/v1/treatments",
+                write == "put" ? sent.DeepClone() : new JsonArray(sent.DeepClone()));
+
+            (await InsulinAsync()).Should().BeEquivalentTo([2, insulin]);
+            (await ShownCarbsAsync()).Select(c => c.Carbs).Should().Equal(40);
+        }
+    }
+
+    /// <summary>A dose the carbs' document took is served apart from its carbs while the other bolus is larger.</summary>
+    [Fact]
+    public async Task A_patch_of_carbs_that_took_a_smaller_dose_keeps_the_carbs()
+    {
+        var (_, id) = await MealNamedByItsCarbsAsync("own");
+        var sent = Bolus(id, carbs: 40);
+        sent["insulin"] = 1;
+        await SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/treatments", sent);
+
+        await SendAsync(AuthenticatedClient, HttpMethod.Patch, $"/api/v3/treatments/{id}", new JsonObject { ["notes"] = "synthetic text" });
+
+        (await ShownCarbsAsync()).Select(c => c.Carbs).Should().Equal(40);
+        (await InsulinAsync()).Should().BeEquivalentTo([2.0, 1.0]);
+    }
+
+    /// <summary>A read by the id of the carbs answers the meal, and a client that sends that back sends the meal.</summary>
+    [Fact]
+    public async Task A_meal_read_by_the_id_of_its_carbs_and_put_back_there_adds_no_dose()
+    {
+        var (_, id) = await MealNamedByItsCarbsAsync("own");
+        var read = JsonNode.Parse(await AuthenticatedClient.GetStringAsync($"/api/v3/treatments/{id}"))!["result"]!.AsObject();
+        read["carbs"] = 45;
+
+        await SendAsync(AuthenticatedClient, HttpMethod.Put, $"/api/v3/treatments/{id}", read.DeepClone());
+
+        (await InsulinAsync()).Should().Equal(2);
+        (await ShownCarbsAsync()).Select(c => c.Carbs).Should().Equal(45);
+    }
+
+    [Fact]
+    public async Task A_meal_put_back_to_v1_under_the_id_of_its_carbs_adds_no_dose()
+    {
+        var (_, id) = await MealNamedByItsCarbsAsync("own");
+        var read = Bolus(await ServedIdAsync(), carbs: 45);
+
+        await SendAsync(AuthenticatedClient, HttpMethod.Put, $"/api/v1/treatments/{id}", read);
+
+        (await InsulinAsync()).Should().Equal(2);
+        (await ShownCarbsAsync()).Select(c => c.Carbs).Should().Equal(45);
+    }
+
+    /// <summary>The bolus and the carbs have no legacy id here, so the batch gives each document's records one.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_batch_with_the_meal_and_its_carbs_each_by_its_own_id_stores_the_carbs_once(bool mealFirst)
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient);
+        await StoreCarbsAsync(bolus, Sender);
+        await ExecuteAsync("UPDATE boluses SET legacy_id = NULL WHERE legacy_id = @key", bolus);
+        var meal = Bolus(await ServedIdAsync(), carbs: 30);
+        var carbs = Carbs((await ShownCarbsAsync()).Should().ContainSingle().Subject.Id.ToString("N")[..24], 30);
+
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", mealFirst ? [meal, carbs] : [carbs, meal]);
+
+        (await InsulinAsync()).Should().Equal(2);
+        (await ColumnAsync<double>("SELECT carbs FROM carb_intakes WHERE tenant_id = @key AND deleted_at IS NULL", Fixture.TenantId))
+            .Should().Equal([30], "no copy of them is stored either");
+    }
+
+    /// <summary>Its app sends the meal again at its next sync. Reads serve the other writer's larger carbs with the bolus.</summary>
+    [Fact]
+    public async Task A_meal_sent_again_after_its_own_carbs_were_deleted_is_not_written_onto_the_others()
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient, carbs: 24);
+        var own = (await ShownCarbsAsync()).Should().ContainSingle().Subject.Id.ToString("N")[..24];
+        await StoreCarbsAsync(bolus, AnotherGrant, NewLegacyId());
+        (await AuthenticatedClient.DeleteAsync($"/api/v1/treatments/{own}")).IsSuccessStatusCode.Should().BeTrue();
+        (await InsulinAsync()).Should().Equal(2);
+
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, carbs: 24));
+
+        (await ShownCarbsAsync()).Select(c => c.Carbs).Should().Equal(30);
+        (await InsulinAsync()).Should().Equal(2);
+    }
+
+    /// <summary>A meal sent as one document is one document under every id it has.</summary>
+    [Fact]
+    public async Task Carbs_under_the_id_of_their_bolus_name_the_meal()
+    {
+        await UploadBolusAsync(AuthenticatedClient, carbs: 30);
+        var record = (await ShownCarbsAsync()).Should().ContainSingle().Subject.Id.ToString("N")[..24];
+
+        (await AuthenticatedClient.DeleteAsync($"/api/v1/treatments/{record}")).IsSuccessStatusCode.Should().BeTrue();
+
+        (await ShownCarbsAsync()).Should().BeEmpty();
+        (await InsulinAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>A bolus of 2 U and another writer's 30 g beside it, and the id of the carbs that <paramref name="named"/> says.</summary>
+    private async Task<(string Bolus, string CarbsId)> MealNamedByItsCarbsAsync(string named)
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient);
+        var key = named == "unkeyed" ? null : NewLegacyId();
+        await StoreCarbsAsync(bolus, AnotherGrant, key);
+        var row = (await ShownCarbsAsync()).Should().ContainSingle().Subject.Id;
+        return (bolus, named == "own" ? key! : row.ToString("N")[..24]);
+    }
+
+    private JsonObject Carbs(string id, double carbs, bool? isValid = null)
+    {
+        var treatment = new JsonObject
+        {
+            ["_id"] = id, ["eventType"] = "Carb Correction", ["carbs"] = carbs, ["created_at"] = Iso(_at),
+        };
+        if (isValid is not null)
+            treatment["isValid"] = isValid;
+        return treatment;
+    }
+
+    private Task WriteCarbsAsync(string write, string id, double carbs)
+    {
+        var sent = Carbs(id, carbs);
+        if (write == "v3 put")
+            sent.Remove("_id");
+        return write switch
+        {
+            "v1 put" => SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/treatments", sent),
+            "v1 post" => PostAsync(AuthenticatedClient, "/api/v1/treatments", sent),
+            "v3 put" => SendAsync(AuthenticatedClient, HttpMethod.Put, $"/api/v3/treatments/{id}", sent),
+            _ => SendAsync(AuthenticatedClient, HttpMethod.Patch, $"/api/v3/treatments/{id}", new JsonObject { ["carbs"] = carbs }),
+        };
+    }
+
+    private Task<List<double>> InsulinAsync() => ColumnAsync<double>(
+        "SELECT insulin FROM boluses WHERE tenant_id = @key AND deleted_at IS NULL AND NOT is_duplicate", Fixture.TenantId);
+
     private JsonObject Bolus(string id, double? carbs = null, bool? isValid = null, string? source = null, DateTime? at = null)
     {
         var treatment = new JsonObject
