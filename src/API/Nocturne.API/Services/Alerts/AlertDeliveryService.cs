@@ -617,8 +617,18 @@ internal sealed class AlertDeliveryService(
 
         if (relayFault && failed.ViaRelay)
             await relay.RecordSendAsync(false, ct);
-        if (owed is { } reason)
+        if (owed is not { } reason)
+            return;
+
+        // The send that failed can have channels after it, which must not wait on this one's fallback.
+        try
+        {
             await FallBackAsync(failed.Id, RelayFallbackReasons.Wire(reason), onlyWhilePending: false, ct);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        {
+            logger.LogError(ex, "Delivery {DeliveryId} could not fall back; the alert sweep does it", failed.Id);
+        }
     }
 
     private async Task<AlertRuleSeverity> SeverityOfAsync(Guid deliveryId, CancellationToken ct)

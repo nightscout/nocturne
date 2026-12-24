@@ -52,7 +52,7 @@ describe("AlertFallbacks", () => {
       endedAt: null,
     });
 
-    await expect.element(page.getByText(/because Telegram group did not send it/)).toBeVisible();
+    await expect.element(page.getByText("because Telegram group did not send it")).toBeVisible();
     expect(container.textContent).not.toContain("Relay");
   });
 });

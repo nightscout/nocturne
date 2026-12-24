@@ -60,7 +60,7 @@ public class AlertDeliveryServiceRetryTests
         }
     }
 
-    private AlertDeliveryService Service()
+    private AlertDeliveryService Service(IRelayFallbackChannels? fallback = null)
     {
         var tenant = SettableTenantAccessor.Resolved(Tenant, "acme", "Acme");
         var clients = new Mock<IHttpClientFactory>();
@@ -82,7 +82,7 @@ public class AlertDeliveryServiceRetryTests
 
         return DeliveryServices.Build(
             contexts, tenant, providers, clock: _time, relay: _relay,
-            fallback: new RelayFallbackChannels(new TenantAlertSettingsRepository(contexts, _time), owners.Object));
+            fallback: fallback ?? new RelayFallbackChannels(new TenantAlertSettingsRepository(contexts, _time), owners.Object));
     }
 
     private readonly TestRelayGate _relay = TestRelayGate.Carrying(ChannelType.DiscordChannel);
@@ -292,6 +292,21 @@ public class AlertDeliveryServiceRetryTests
 
         (await OwnRowAsync()).RetryAt.HasValue.Should().Be(again);
         VerifyOwnerTold(Times.Once());
+    }
+
+    [Fact]
+    public async Task A_fallback_that_cannot_be_read_stops_no_send_and_stays_owed_for_the_sweep()
+    {
+        var sent = await SentAsync();
+        var broken = new Mock<IRelayFallbackChannels>();
+        broken.Setup(f => f.ChannelsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ThrowsAsync(new TimeoutException());
+
+        await Service(broken.Object).MarkFailedAsync(sent.Id, "refused", ChatSendFailure.Refused, CancellationToken.None);
+
+        var row = await OwnRowAsync();
+        row.Status.Should().Be("failed");
+        row.FallbackReason.Should().NotBeNull();
+        VerifyOwnerTold(Times.Never());
     }
 
     [Fact]
