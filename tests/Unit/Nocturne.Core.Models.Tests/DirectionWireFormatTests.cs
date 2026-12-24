@@ -105,18 +105,19 @@ public class DirectionWireFormatTests
     [InlineData(GlucoseDirection.DoubleDown, Direction.DoubleDown)]
     [InlineData(GlucoseDirection.NotComputable, Direction.NotComputable)]
     [InlineData(GlucoseDirection.RateOutOfRange, Direction.RateOutOfRange)]
+    [InlineData(GlucoseDirection.TripleUp, Direction.TripleUp)]
+    [InlineData(GlucoseDirection.TripleDown, Direction.TripleDown)]
+    [InlineData(GlucoseDirection.CgmError, Direction.CgmError)]
     public void ToDirection_MapsEveryV4Value(GlucoseDirection direction, Direction expected)
     {
         direction.ToDirection().Should().Be(expected);
     }
 
-    [Theory]
-    [InlineData(Direction.TripleUp)]
-    [InlineData(Direction.TripleDown)]
-    [InlineData(Direction.CgmError)]
-    public void ToGlucoseDirection_IsNullForValuesV4DoesNotModel(Direction direction)
+    [Fact]
+    public void EveryLegacyDirection_HasAV4ValueThatMapsBackToIt()
     {
-        direction.ToGlucoseDirection().Should().BeNull();
+        foreach (var direction in Enum.GetValues<Direction>())
+            direction.ToGlucoseDirection()!.Value.ToDirection().Should().Be(direction);
     }
 
     [Fact]

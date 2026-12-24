@@ -47,14 +47,17 @@ public class PebbleIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutp
             (await GetAsync("/api/v2/summary"))["state"]!["iob"]!.GetValue<double>(),
             (await GetAsync("/api/v1/iob"))["iob"]!.GetValue<double>(),
         ];
-        (await IobAsync()).Should().Equal(0, 0, 0, 0);
-
-        await PostAsync("/api/v1/treatments", new[]
+        Task DoseAsync(double units, double minutesAgo) => PostAsync("/api/v1/treatments", new[]
         {
-            new { eventType = "Correction Bolus", insulin = 3.0, created_at = Iso(0), enteredBy = "integration" },
+            new { eventType = "Correction Bolus", insulin = units, created_at = Iso(minutesAgo), enteredBy = "integration" },
         });
+        await DoseAsync(1, 30);
+        var before = await IobAsync();
+        before.Should().AllSatisfy(iob => iob.Should().BeInRange(0.5, 1));
 
-        (await IobAsync()).Should().AllSatisfy(iob => iob.Should().BeInRange(2.9, 3));
+        await DoseAsync(3, 0);
+
+        (await IobAsync()).Zip(before, (after, held) => after - held).Should().AllSatisfy(added => added.Should().BeInRange(2.9, 3.01));
     }
 
     [Fact]

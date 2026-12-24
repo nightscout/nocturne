@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Models.V4;
@@ -15,24 +16,15 @@ internal sealed class DexcomTrendConverter : JsonConverter<GlucoseDirection>
         JsonSerializerOptions options
     )
     {
-        switch (reader.TokenType)
-        {
-            case JsonTokenType.Number
-                when reader.TryGetInt32(out var ordinal)
-                    && Enum.IsDefined(typeof(GlucoseDirection), ordinal):
-                return (GlucoseDirection)ordinal;
+        var text = reader.TokenType == JsonTokenType.String ? reader.GetString() : null;
+        int? number = reader.TokenType == JsonTokenType.Number
+            ? reader.TryGetInt32(out var sent) ? sent : null
+            : int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var spelled) ? spelled : null;
 
-            case JsonTokenType.String
-                when Enum.TryParse<GlucoseDirection>(
-                    reader.GetString(),
-                    ignoreCase: true,
-                    out var named
-                ):
-                return named;
+        if (number is { } trend)
+            return Enum.IsDefined((GlucoseTrend)trend) ? (GlucoseDirection)trend : GlucoseDirection.NotComputable;
 
-            default:
-                return GlucoseDirection.NotComputable;
-        }
+        return SensorGlucoseWireFields.ParseDirection(text) ?? GlucoseDirection.NotComputable;
     }
 
     public override void Write(
