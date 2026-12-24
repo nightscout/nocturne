@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   senders: [] as ExternalNoticeSenderSetting[],
   setExternalSender: vi.fn(),
   askedForSenders: 0,
+  sendersError: null as Error | null,
 }));
 
 vi.mock("#lib/api/generated/notifications.generated.remote.js", () => ({
@@ -29,7 +30,10 @@ vi.mock("#lib/api/generated/notifications.generated.remote.js", () => ({
   setBellSetting: (arg: unknown) => remoteCommand(mocks.setBellSetting)(arg),
   getExternalSenders: () => {
     mocks.askedForSenders += 1;
-    return remoteQuery(() => mocks.senders);
+    return remoteQuery(() => {
+      if (mocks.sendersError) throw mocks.sendersError;
+      return mocks.senders;
+    });
   },
   setExternalSender: (arg: unknown) => remoteCommand(mocks.setExternalSender)(arg),
 }));
@@ -92,6 +96,7 @@ describe("notification settings page", () => {
     mocks.settings = [mealMatches, ruleHeld, alerts, approved];
     mocks.senders = [];
     mocks.askedForSenders = 0;
+    mocks.sendersError = null;
     mocks.setExternalSender.mockReset();
     mocks.setExternalSender.mockResolvedValue({ success: true });
     mocks.setBellSetting.mockReset();
@@ -140,6 +145,19 @@ describe("notification settings page", () => {
     expect(
       page.getByRole("heading", { name: "Notices from the operator and apps" }).elements()
     ).toHaveLength(0);
+  });
+
+  it.each([
+    { status: 403, shown: 0 },
+    { status: 500, shown: 1 },
+  ])("shows an error for the senders unless the server refuses them: $status", async (failure) => {
+    mocks.sendersError = Object.assign(new Error("no"), { status: failure.status });
+    await show();
+
+    await expect.element(page.getByRole("heading", { name: "Information" })).toBeVisible();
+    await expect
+      .poll(() => page.getByText("Could not load the senders of notices").elements())
+      .toHaveLength(failure.shown);
   });
 
   it.each([{ refusedAsDemoSubject: true }, { isHandedOffSession: true }])(

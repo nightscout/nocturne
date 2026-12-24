@@ -128,8 +128,10 @@ public class DemoSubjectGatedEndpointsTests
         // follows every later one. The read stays open, as with the session list above.
         { typeof(UserPreferencesController), nameof(UserPreferencesController.UpdatePreferences) },
         { typeof(V4NotificationsController), nameof(V4NotificationsController.SetBellSetting) },
-        { typeof(V4NotificationsController), nameof(V4NotificationsController.GetExternalSenders) },
         { typeof(V4NotificationsController), nameof(V4NotificationsController.SetExternalSender) },
+
+        // Closed for the read as well: it names the apps the demo's owner connected.
+        { typeof(V4NotificationsController), nameof(V4NotificationsController.GetExternalSenders) },
 
         // Sign-in factors on the shared subject. Enrolling binds a visitor's own authenticator to
         // the account every other visitor uses; listing shows them each other's credential labels;

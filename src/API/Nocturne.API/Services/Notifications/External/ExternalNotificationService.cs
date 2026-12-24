@@ -205,13 +205,6 @@ public sealed class ExternalNotificationService(
         return (recipients.Select(p => p.SubjectId).Distinct().ToList(), null);
     }
 
-    /// <summary>Whether an app <paramref name="granter"/> connected may send to other members than them.</summary>
-    internal static bool MayNameAnAudience(TenantMemberRecord granter) =>
-        TenantOwnership.HoldsAnyOf(granter.SubjectKind, granter.Roles.Select(r => r.Slug), RoleSeeds.Owner, RoleSeeds.Admin);
-
-    private static ExternalNotificationRecipient Muted(ExternalNotificationEntry entry) =>
-        new(entry.SubjectId, ExternalNotificationDelivery.Muted, null);
-
     private async Task<ExternalNotificationRecipient> CreateAsync(
         IInAppNotificationService notifications,
         ExternalNotificationSender sender,
@@ -315,6 +308,13 @@ public sealed class ExternalNotificationService(
 
         return metadata;
     }
+
+    /// <summary>Whether an app <paramref name="granter"/> connected may send to other members than them.</summary>
+    internal static bool MayNameAnAudience(TenantMemberRecord granter) =>
+        TenantOwnership.HoldsAnyOf(granter.SubjectKind, granter.Roles.Select(r => r.Slug), RoleSeeds.Owner, RoleSeeds.Admin);
+
+    private static ExternalNotificationRecipient Muted(ExternalNotificationEntry entry) =>
+        new(entry.SubjectId, ExternalNotificationDelivery.Muted, null);
 
     private static ExternalNotificationOutcome<T> Refused<T>(ExternalNotificationRefusal refusal) where T : class =>
         ExternalNotificationOutcome<T>.Refused(refusal);

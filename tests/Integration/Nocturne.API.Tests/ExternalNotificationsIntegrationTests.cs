@@ -336,6 +336,13 @@ public class ExternalNotificationsIntegrationTests : ApiIntegrationTestBase
         (await AppsAsync()).Should().Be(before + 1);
         using var ownersReader = await AppClientAsync(Fixture.OwnerSubjectId, Scope.GlucoseRead);
         (await AppsAsync()).Should().Be(before + 1);
+
+        await using var conn = await OpenPostgresAsync();
+        await using var revoke = conn.CreateCommand();
+        revoke.CommandText = "UPDATE oauth_grants SET revoked_at = now() WHERE subject_id = @owner";
+        revoke.Parameters.AddWithValue("owner", Fixture.OwnerSubjectId);
+        await revoke.ExecuteNonQueryAsync();
+        (await AppsAsync()).Should().Be(before);
     }
 
     [Fact]

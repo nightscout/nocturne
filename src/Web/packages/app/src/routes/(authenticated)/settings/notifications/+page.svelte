@@ -13,7 +13,7 @@
     setExternalSender,
   } from "#lib/api/generated/notifications.generated.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
-  import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
@@ -44,7 +44,8 @@
   const isDemo = $derived(page.data.refusedAsDemoSubject === true);
   const handedOff = $derived(page.data.isHandedOffSession === true);
   const canChange = $derived(!isDemo && !handedOff);
-  // The server names the senders only to the person's own sign-in.
+  // The server names the senders only to the person's own sign-in on this server, so a member from
+  // another server gets a 403, which shows no section.
   const sendersQuery = $derived(canChange ? getExternalSenders() : null);
   const senders = $derived(sendersQuery?.current ?? []);
 
@@ -179,7 +180,7 @@
     {/each}
   {/if}
 
-  {#if sendersQuery?.error}
+  {#if sendersQuery?.error && errorStatus(sendersQuery.error) !== 403}
     <Alert.Root variant="destructive">
       <AlertTriangle class="h-4 w-4" />
       <Alert.Title>Could not load the senders of notices</Alert.Title>
@@ -194,8 +195,8 @@
       </h2>
       <p class="text-sm text-muted-foreground">
         Turn off Get notices to stop the notices of a sender on this site. If you turn it on again,
-        you get only new notices. Show in the bell is different: it only hides a notice in your
-        bell.
+        you get only new notices. If you turn off Show in the bell, you still get the notices, but
+        your bell does not show them.
       </p>
       <Card.Root size="flush">
         <ul class="divide-y">
