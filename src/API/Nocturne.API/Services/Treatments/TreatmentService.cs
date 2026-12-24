@@ -33,9 +33,6 @@ namespace Nocturne.API.Services.Treatments;
 /// <seealso cref="CobCalculator"/>
 internal class TreatmentService : ITreatmentService
 {
-    private const int DefaultCount = 100;
-    private const int DefaultFindCount = 1000;
-
     private readonly ITreatmentStore _store;
     private readonly ITreatmentDecomposer _decomposer;
     private readonly ITreatmentCache _cache;
@@ -100,7 +97,7 @@ internal class TreatmentService : ITreatmentService
         var query = new TreatmentQuery
         {
             Find = find,
-            Count = count ?? (string.IsNullOrEmpty(find) ? DefaultCount : DefaultFindCount),
+            Count = count ?? LegacyReadLimits.DefaultTreatmentCount(find),
             Skip = skip ?? 0
         };
 
@@ -125,6 +122,10 @@ internal class TreatmentService : ITreatmentService
     {
         return await _store.GetByIdAsync(id, cancellationToken);
     }
+
+    /// <inheritdoc />
+    public Task<Treatment?> GetTreatmentToEditAsync(string id, CancellationToken cancellationToken = default) =>
+        _store.GetToEditAsync(id, cancellationToken);
 
     /// <inheritdoc />
     public Task<Treatment?> GetLatestTreatmentOfTypeAsync(
@@ -443,48 +444,61 @@ internal class TreatmentService : ITreatmentService
         var distinct = served.DistinctBy(t => t.Id).ToList();
         List<Treatment> inserted = [.. distinct.Where(t => !updated.Contains(t))];
         List<Treatment> reuploads = [.. distinct.Where(updated.Contains)];
+        ServedReshape reshaped;
         if (linked is null || (linked.Hidden.Count == 0 && linked.Joined.Count == 0 && unshown.Count == 0))
         {
-            await AnnounceServedAsync([.. distinct.Select(t => new ServedChange(t, !updated.Contains(t)))], deleted, linked, besideStored);
+            reshaped = await AnnounceServedAsync([.. distinct.Select(t => new ServedChange(t, !updated.Contains(t)))], deleted, linked, besideStored);
         }
         else
         {
             var changes = await ServedChangesAsync(
                 stored, [.. served.Select(t => new ServedChange(t, !updated.Contains(t)))], linked, unshown);
-            await AnnounceServedAsync(changes, deleted, linked, besideStored);
+            reshaped = await AnnounceServedAsync(changes, deleted, linked, besideStored);
         }
 
         foreach (var treatment in deleted)
             await _events.OnDeletedAsync(treatment, CancellationToken.None);
 
-        var apart = await SendMealsApartAsync(distinct, linked);
+        var doseTookCarbs = stored.Any(s => s.Records.Any(r => r is Core.Models.V4.Bolus && s.InsertedRows.Contains(r.Id))
+            && s.Records.Any(r => r is Core.Models.V4.CarbIntake && !s.InsertedRows.Contains(r.Id)));
+        var apart = await SendMealsApartAsync(distinct, linked, byRow: t => doseTookCarbs && LacksItsCarbs(t));
         inserted.RemoveAll(apart.Contains);
         if (inserted.Count > 0)
             await _events.OnCreatedAsync(inserted, CancellationToken.None);
         foreach (var reupload in reuploads.Where(t => !apart.Contains(t)))
-            await _events.OnUpdatedAsync(reupload, CancellationToken.None);
+            await SendUpdatedUpstreamAsync(reupload, linked, [], CancellationToken.None);
+        if (doseTookCarbs)
+            await SendMealsLeftUpstreamAsync(reshaped, linked, distinct.Select(t => t.Id).ToHashSet());
     }
 
     /// <summary>
     /// Sends upstream the meals of <paramref name="written"/> that are not one document there
-    /// (<see cref="Treatment.JoinsRecords"/>), and what an edit left of one when it took out a half. What a connector
-    /// stores is sent as it is announced.
+    /// (<see cref="Treatment.JoinsRecords"/>), what an edit or a delete left of one when it took out a half, and those
+    /// <paramref name="byRow"/> picks, of whose document the treatment alone does not tell. What a connector stores is
+    /// sent as it is announced.
     /// </summary>
     /// <returns>Those meals, which no sink is to send again.</returns>
     private async Task<HashSet<Treatment>> SendMealsApartAsync(
-        IReadOnlyList<Treatment> written, LinkedCopies? copies, IReadOnlyList<V4TreatmentChanges.Row>? gone = null)
+        IReadOnlyList<Treatment> written, LinkedCopies? copies, IReadOnlyList<V4TreatmentChanges.Row>? gone = null,
+        Func<Treatment, bool>? byRow = null)
     {
         var apart = new HashSet<Treatment>(ReferenceEqualityComparer.Instance);
         if (_meals is null || copies is null || NightscoutPull.IsUnderWay || UpstreamFingerprintScope.IsConnectorPublish)
             return apart;
 
-        apart.UnionWith(written.Where(t => t.RecordId is not null && (t.JoinsRecords || gone is { Count: > 0 })));
+        apart.UnionWith(written.Where(t => t.RecordId is not null && (t.JoinsRecords || gone is { Count: > 0 } || byRow?.Invoke(t) == true)));
         if (apart.Count > 0)
             await _meals.SendMealsAsync(apart, copies, gone ?? []);
         return apart;
     }
 
-    /// <summary>The halves an edit took out of the meal it left as <paramref name="written"/>, where they had, or may have had, a document of their own.</summary>
+    /// <summary>
+    /// Whether <paramref name="dose"/>, a bolus stored with carbs that were there, is served without them: they stay in
+    /// another meal, and may be in the document of their id, which is the bolus's too.
+    /// </summary>
+    private static bool LacksItsCarbs(Treatment dose) => dose is { Insulin: not null, Carbs: null };
+
+    /// <summary>The halves an edit or a delete took out of the meal it left as <paramref name="written"/>, where they had, or may have had, a document of their own.</summary>
     private static List<V4TreatmentChanges.Row> TakenOutOf(Treatment written, LinkedCopies? copies) =>
     [
         .. (copies?.DeletedHalves ?? []).Where(half => !copies!.DeletedCopies.Contains(half.Id)
@@ -500,17 +514,18 @@ internal class TreatmentService : ITreatmentService
 
     /// <summary>
     /// Tells clients what a write changed of the treatments reads serve, each once: <paramref name="written"/>, what
-    /// it changed by storing records, and what the records it deleted, and those of <paramref name="besideStored"/> it
-    /// inserted for a treatment that keeps a stored record, changed of the others. A treatment of
+    /// it changed by storing records, and what the records it deleted or resized, and those of
+    /// <paramref name="besideStored"/> it inserted for a treatment that keeps a stored record, changed of the others. A treatment of
     /// <paramref name="deleted"/> that is still served, because only a part of it went or a copy took its place, is
     /// not deleted for them.
     /// </summary>
-    private async Task AnnounceServedAsync(
+    /// <returns>What the write changed of the treatments beside those it wrote.</returns>
+    private async Task<ServedReshape> AnnounceServedAsync(
         IReadOnlyList<ServedChange> written, IReadOnlyList<Treatment> deleted, LinkedCopies? copies,
         IReadOnlySet<Guid>? besideStored = null)
     {
         var reshaped = ServedReshape.None;
-        if (copies is not null && copies.Deleted.Count + (besideStored?.Count ?? 0) > 0)
+        if (copies is not null && copies.Deleted.Count + copies.Resized.Count + (besideStored?.Count ?? 0) > 0)
         {
             try
             {
@@ -532,13 +547,14 @@ internal class TreatmentService : ITreatmentService
         List<Treatment> removed =
             [.. deleted.Concat(reshaped.Removed).Where(treatment => !served.Contains(treatment.Id)).DistinctBy(treatment => treatment.Id)];
         if (changes.Count + removed.Count == 0)
-            return;
+            return reshaped;
 
         await _events.OnServedChangedAsync(
             [.. changes.Where(change => change.Created).Select(change => change.Served)],
             [.. changes.Where(change => !change.Created).Select(change => change.Served)],
             removed,
             CancellationToken.None);
+        return reshaped;
     }
 
     /// <summary>
@@ -800,10 +816,56 @@ internal class TreatmentService : ITreatmentService
             return;
         }
 
-        await AnnounceServedAsync(
-            await ServedAfterEditAsync(written, copies), [], copies, copies?.Inserted.SelectMany(ids => ids).ToHashSet());
-        if ((await SendMealsApartAsync([written], copies, TakenOutOf(written, copies))).Count == 0)
-            await _events.OnUpdatedAsync(written, ct);
+        var inserted = copies?.Inserted.SelectMany(ids => ids).ToHashSet();
+        var reshaped = await AnnounceServedAsync(await ServedAfterEditAsync(written, copies), [], copies, inserted);
+        var leadInserted = written.RecordId is { } lead && inserted?.Contains(lead) == true;
+        await SendUpdatedUpstreamAsync(
+            written, copies, TakenOutOf(written, copies), ct,
+            byRow: leadInserted && written.EventType != TreatmentTypes.TempBasal && LacksItsCarbs(written));
+        if (leadInserted)
+            await SendMealsLeftUpstreamAsync(reshaped, copies, new HashSet<string?> { written.Id });
+    }
+
+    /// <summary>
+    /// Sends upstream a treatment that <paramref name="copies"/> changed: half by half when it is a meal upstream does not
+    /// hold as one document (<see cref="SendMealsApartAsync"/>), else as the document that holds it. <paramref name="gone"/>
+    /// holds the halves the write took out of it (<see cref="TakenOutOf"/>). A connector's that the write only left, and
+    /// one to go <paramref name="byRow"/>, are sent as their rows say, which for a connector's own is not at all.
+    /// </summary>
+    /// <remarks>The write has committed, so a failed read sends the treatment as it was written.</remarks>
+    private async Task SendUpdatedUpstreamAsync(
+        Treatment written, LinkedCopies? copies, IReadOnlyList<V4TreatmentChanges.Row> gone, CancellationToken ct, bool byRow = false)
+    {
+        if (await IsSentApartAsync(written, gone))
+            return;
+
+        var document = written;
+        try
+        {
+            if (await _store.GetUpstreamDocumentAsync(written, CancellationToken.None) is { } upstream)
+                document = upstream.Treatment;
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            _logger.LogWarning(ex, "The document upstream holds of treatment {Id} could not be read", written.Id);
+        }
+
+        if (document is not null && (ReferenceEquals(document, written) || !await IsSentApartAsync(document, [])))
+            await _events.OnUpdatedAsync(document, ct);
+
+        async Task<bool> IsSentApartAsync(Treatment treatment, IReadOnlyList<V4TreatmentChanges.Row> taken) =>
+            (await SendMealsApartAsync([treatment], copies, taken, _ => byRow)).Count > 0;
+    }
+
+    /// <summary>
+    /// Sends upstream the meals a dose that carbs of theirs were sent with changed. Upstream holds such a meal as one
+    /// document, and the carbs, which are in the document of the dose now, would count twice.
+    /// </summary>
+    private async Task SendMealsLeftUpstreamAsync(ServedReshape reshaped, LinkedCopies? copies, IReadOnlySet<string?> written)
+    {
+        foreach (var left in reshaped.Changes.Where(change => !change.Created && !written.Contains(change.Served.Id)))
+            await SendUpdatedUpstreamAsync(
+                left.Served, copies, [], CancellationToken.None, byRow: V4TreatmentChanges.IsOfAConnector(left.Served.DataSource));
     }
 
     /// <summary>
@@ -870,13 +932,18 @@ internal class TreatmentService : ITreatmentService
         if (await _store.DeleteAsync(id, findUpstreamCopies: true, cancellationToken) is not { } deletion)
             return false;
 
-        await AnnounceServedAsync([], deletion.Served is { } gone ? [gone] : [], WrittenCopies());
+        var copies = WrittenCopies();
+        await AnnounceServedAsync([], deletion.Served is { } gone ? [gone] : [], copies);
         if (deletion.Served is null)
             return true;
 
         await _events.OnDeletedAsync(deletion.Served, cancellationToken);
         if (deletion.UpstreamLegacyIds.Count > 0 && _upstreamDeletion is not null)
             await _upstreamDeletion.DeleteUpstreamAsync(deletion.Served, deletion.UpstreamLegacyIds, cancellationToken);
+        // Upstream holds a meal as one document, which has the deleted carbs until it is sent again.
+        if (deletion.LeftId is { } leftId && await _store.GetByIdAsync(leftId, cancellationToken) is { } left)
+            await SendUpdatedUpstreamAsync(
+                left, copies, TakenOutOf(left, copies), cancellationToken, byRow: V4TreatmentChanges.IsOfAConnector(left.DataSource));
 
         return true;
     }

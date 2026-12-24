@@ -94,10 +94,15 @@ internal sealed class V4TreatmentWrites(
             // later send of its dose take the place of that document.
             document.Treatment.CarriedRows =
                 [.. document.Rows.Where(r => r.Model != typeof(BolusCalculation) || r.Key == document.Key).Select(r => r.Id)];
+            document.Treatment.IsHalfOfItsId =
+                rows.Any(r => connectors.Contains(r.Id) && r.Key == document.Key && document.Rows.All(carried => carried.Id != r.Id));
         }
         var absorbedByNone = await AbsorbDeletedAsync(outgoing, unsure, changes, ct);
 
-        var created = outgoing.Where(o => o.Absorbs.Count == 0 && o.Rows.All(r => changes.Created.ContainsKey(r.Id))).ToList();
+        // A v1 or v3 write can store new rows for a treatment upstream holds as another kind, so it looks for the document.
+        var created = changes.Touched is not null
+            ? []
+            : outgoing.Where(o => o.Absorbs.Count == 0 && o.Rows.All(r => changes.Created.ContainsKey(r.Id))).ToList();
         if (created.Count > 0)
             await to.OnCreatedAsync([.. created.Select(o => o.Treatment)], ct);
         foreach (var update in outgoing.Except(created))
@@ -178,12 +183,10 @@ internal sealed class V4TreatmentWrites(
         {
             var halves = part.Rows.Where(row => row.Model == typeof(Bolus) || row.Model == typeof(CarbIntake)).ToList();
             if (halves.Select(row => row.Model).Distinct().Count() < 2
-                || halves.Where(row => !connectors.Contains(row.Id)).ToList() is not [var half]
-                || halves.FirstOrDefault(row => row.Model != half.Model) is not { } left)
+                || halves.Where(row => !connectors.Contains(row.Id)).ToList() is not [var half])
                 return part;
 
             var alone = HalfOf(part, half, parts.SelectMany(p => p.Rows).Where(row => !connectors.Contains(row.Id)));
-            alone.IsHalfOfItsId = left.Key == half.Key;
             return new Part(alone, [.. part.Rows.Where(row => !connectors.Contains(row.Id))]);
         }
     }

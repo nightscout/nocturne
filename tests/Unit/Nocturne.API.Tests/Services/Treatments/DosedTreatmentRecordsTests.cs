@@ -25,7 +25,7 @@ public class DosedTreatmentRecordsTests
     {
         var copies = new HiddenTreatmentCopies();
         await copies.OnChangedAsync(
-            new RecordsChanged([new RecordTypeChange(typeof(T), origin, created ? [now] : [], created ? [] : [now], []) { Before = before is null ? [] : [before] }]),
+            new RecordsChanged([new RecordTypeChange(typeof(T), origin, created ? [now] : [], created ? [] : [now], []) { Vacated = before is null ? [] : [before] }]),
             CancellationToken.None);
         return copies.Take().Dosed.Contains(Id);
     }

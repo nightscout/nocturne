@@ -154,7 +154,12 @@ public class V4TreatmentWritesTests
     {
         var calculation = new BolusCalculation
         {
-            Id = Guid.CreateVersion7(), Timestamp = At, CarbRatio = 9, LegacyId = legacyId, CorrelationId = _bolus.CorrelationId, DataSource = source,
+            Id = Guid.CreateVersion7(),
+            Timestamp = At,
+            CarbRatio = 9,
+            LegacyId = legacyId,
+            CorrelationId = _bolus.CorrelationId,
+            DataSource = source,
         };
         _calculations.Add(calculation);
         return calculation;

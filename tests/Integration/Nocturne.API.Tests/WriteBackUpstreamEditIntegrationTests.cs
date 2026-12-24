@@ -832,6 +832,64 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     }
 
     /// <summary>
+    /// Write-back sends a meal as one document, whoever wrote its carbs. An edit of it there changes the carbs a person
+    /// added in Nocturne and leaves them theirs, so the app of the bolus cannot take them back with it.
+    /// </summary>
+    [Theory]
+    [InlineData("insulin")]
+    [InlineData("carbs")]
+    public async Task AnUpstreamEditOfAMeal_LeavesTheCarbsAPersonAddedTheirs(string field)
+    {
+        var legacyId = MongoObjectId.NewObjectId();
+        var upstream = new FakeNightscoutTreatments("15.0.8");
+        var bolus = Meal(legacyId, UniqueSlot());
+        (bolus.EventType, bolus.Carbs) = ("Correction Bolus", null);
+        await CreateAsync(upstream, bolus);
+        Guid carbsId;
+        await using (var scope = OpenTenantScope())
+        {
+            var stored = (await scope.ServiceProvider.GetRequiredService<IBolusRepository>().GetByLegacyIdAsync(legacyId))!;
+            carbsId = (await scope.ServiceProvider.GetRequiredService<ICarbIntakeRepository>().CreateAsync(
+                new CarbIntake { Timestamp = stored.Timestamp, Carbs = 30, CorrelationId = stored.CorrelationId }, WriteOrigin.Live)).Id;
+        }
+
+        Treatment served;
+        await using (var scope = OpenTenantScope())
+            served = (await scope.ServiceProvider.GetRequiredService<ITreatmentService>().GetTreatmentByIdAsync(legacyId))!;
+        served.Carbs.Should().Be(30);
+        await UpdateAsync(upstream, legacyId, served);
+        var copy = Held(upstream).Should().ContainSingle().Subject;
+        copy[field] = field == "insulin" ? 3.5 : 55;
+        var writes = upstream.Writes.Count;
+
+        await PullAsync(upstream, [copy]);
+
+        var expected = (LegacyId: (string?)null, Carbs: field == "carbs" ? 55.0 : 30.0);
+        (await CarbsAsync()).Should().Be(expected);
+        (await BolusesAsync(legacyId)).Should().ContainSingle().Which.Amount.Should().Be(field == "insulin" ? 3.5 : 2);
+        var again = await PullAsync(upstream, [copy]);
+        again.Created.Concat(again.Updated).Should().BeEmpty();
+        upstream.Writes.Count.Should().Be(writes);
+
+        await using (var scope = OpenTenantScope())
+        {
+            bolus.Id = legacyId;
+            bolus.IsValid = false;
+            await scope.ServiceProvider.GetRequiredService<ITreatmentService>().CreateTreatmentsAsync([bolus]);
+        }
+
+        (await BolusesAsync(legacyId)).Should().BeEmpty();
+        (await CarbsAsync()).Should().Be(expected);
+
+        async Task<(string? LegacyId, double Carbs)> CarbsAsync()
+        {
+            await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+            var row = await db.CarbIntakes.AsNoTracking().SingleAsync(c => c.Id == carbsId);
+            return (row.LegacyId, row.Carbs);
+        }
+    }
+
+    /// <summary>
     /// <c>isValid: false</c> ends as it does on a record write-back never sent: the upload names the
     /// record by its id, so the record is deleted. Write-back sends no delete, and the next pull stores
     /// nothing.

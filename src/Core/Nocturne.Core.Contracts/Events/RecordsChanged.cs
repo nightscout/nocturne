@@ -39,12 +39,6 @@ public sealed record RecordTypeChange(
     IReadOnlyList<object> Updated,
     IReadOnlyList<object> Deleted)
 {
-    /// <summary>
-    /// The records of <see cref="Updated"/> as they were stored before the write, where the store read them. One may be of
-    /// a row the writer's history clamp hides, so none reaches a client.
-    /// </summary>
-    public IReadOnlyList<object> Before { get; init; } = [];
-
     public bool HasRecords => Created.Count + Updated.Count + Deleted.Count > 0;
 
     /// <summary>
@@ -67,6 +61,12 @@ public sealed record RecordTypeChange(
     /// deleted ones are in <see cref="Updated"/>.
     /// </summary>
     public IReadOnlyCollection<Guid> DeletedCopies { get; init; } = [];
+
+    /// <summary>
+    /// The records of <see cref="Updated"/> as they were stored before the write, where the store kept them. One may be
+    /// a row the writer's history clamp hides, so a subscriber sends none of them to a client.
+    /// </summary>
+    public IReadOnlyList<object> Vacated { get; init; } = [];
 
     /// <summary>
     /// The records of <see cref="Hidden"/> the write only replaced, for a type whose clients hold a record

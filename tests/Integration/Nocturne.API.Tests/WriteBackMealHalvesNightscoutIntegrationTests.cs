@@ -172,6 +172,116 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         (await TreatmentsUpstreamAsync()).Should().BeEmpty();
     }
 
+    /// <summary>An app knows the carbs it added by their own id, which names them without the pump's bolus.</summary>
+    [Theory]
+    [InlineData("v1")]
+    [InlineData("v3")]
+    public async Task CarbsAddedToAPumpsBolus_AreEditedAndDeletedByTheirOwnId_WithoutThePumpsInsulin(string api)
+    {
+        await CreateV4Async(Carbs, CarbsOf(20, await StoreFromPumpAsync(bolus: true)));
+        var carbs = (string)(await OneV4Async(Carbs))["id"]!;
+
+        if (api == "v3")
+            await SendAsync(AuthenticatedClient, HttpMethod.Patch, $"/api/v3/treatments/{carbs}", new JsonObject { ["carbs"] = 25 });
+        else
+            await SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/treatments", And(Dated(_at), d =>
+            {
+                d["_id"] = carbs;
+                d["eventType"] = "Carb Correction";
+                d["carbs"] = 25;
+            }));
+        DoseOf(await TreatmentUpstreamAsync()).Should().Be((0, 25));
+        await AssertServedWholeAsync(6, 25);
+
+        await DeleteAsync($"/api/{api}/treatments/{carbs}");
+        (await TreatmentsUpstreamAsync()).Should().BeEmpty();
+        DoseOf(await OneServedAsync()).Should().Be((6, 0));
+    }
+
+    /// <summary>The larger carbs are the meal's, so the first are served apart, under the id they share with the pump's bolus.</summary>
+    [Fact]
+    public async Task ACorrectionInNightscout_OfCarbsUnderThePumpsId_LeavesThePumpsBolus()
+    {
+        var group = await StoreFromPumpAsync(bolus: true);
+        await EditServedAsync("v1", "carbs", 20);
+        await CreateV4Async(Carbs, And(CarbsOf(40, group), d => d["timestamp"] = Iso(_at.AddMinutes(1))));
+        var held = await TreatmentsUpstreamAsync();
+        held.Select(DoseOf).Should().BeEquivalentTo([(0d, 20d), (0d, 40d)]);
+        var corrected = held.Single(d => DoseOf(d).Carbs == 20);
+        corrected["carbs"] = 25;
+        if (IsOldest)
+            await WriteUpstreamAsync(Treatments, Without(corrected, "_id"));
+        else
+            await SendAsync(Nightscout.Client, HttpMethod.Put, "/api/v1/treatments", corrected);
+
+        await SyncAsync();
+
+        Number(await OneV4Async(Boluses), "insulin").Should().Be(6);
+        (await TreatmentsUpstreamAsync()).Sum(d => DoseOf(d).Insulin).Should().Be(0);
+    }
+
+    /// <summary>An app sends its carbs of a pump's meal again with insulin, less than the pump gave or more.</summary>
+    [Theory]
+    [InlineData(3)]
+    [InlineData(8)]
+    public async Task ADoseSentWithCarbsOfAPumpsMeal_GoesUpWithThem_WithoutThePumpsBolus(double insulin)
+    {
+        var group = await StoreFromPumpAsync(bolus: true);
+        var id = MongoObjectId.NewObjectId();
+        await WithTenantScopeAsync(services => services.GetRequiredService<ICarbIntakeRepository>().CreateAsync(
+            new CarbIntake { Timestamp = _at.UtcDateTime, Carbs = 15, CorrelationId = group, LegacyId = id, DataSource = "phone" }, WriteOrigin.Backfill));
+        await V4Async(HttpMethod.Put, $"{Carbs}/{(await OneV4Async(Carbs))["id"]}", CarbsOf(20, group));
+        DoseOf(await TreatmentUpstreamAsync()).Should().Be((0, 20));
+
+        await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(And(Dated(_at), d =>
+        {
+            d["_id"] = id;
+            d["eventType"] = "Meal Bolus";
+            d["insulin"] = insulin;
+            d["carbs"] = 20;
+        })));
+
+        var sent = (await TreatmentsUpstreamAsync()).Select(DoseOf).ToList();
+        (sent.Sum(d => d.Insulin), sent.Sum(d => d.Carbs)).Should().Be((insulin, 20));
+    }
+
+    /// <summary>Up to 15.0.6 Nightscout refuses an edit of another app's document that changes its event type.</summary>
+    [Fact]
+    public async Task AnotherAppsCarbs_EditedIntoABolus_LeaveOneDocument()
+    {
+        var document = And(Dated(_at), d =>
+        {
+            d["_id"] = MongoObjectId.NewObjectId();
+            d["eventType"] = "Carb Correction";
+            d["carbs"] = 20;
+        });
+        await WriteUpstreamAsync(Treatments, document);
+        await SyncAsync();
+
+        await SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/treatments", And(Dated(_at), d =>
+        {
+            d["_id"] = (string)document["_id"]!;
+            d["eventType"] = "Correction Bolus";
+            d["insulin"] = 2;
+        }));
+
+        DoseOf(await TreatmentUpstreamAsync()).Should().Be(IsOldest ? (0, 20) : (2, 0));
+    }
+
+    [Fact]
+    public async Task ADeleteOfAPumpsCalculation_SendsNothingOfThePumps()
+    {
+        var group = await StoreFromPumpAsync(bolus: true);
+        var calculation = await WithTenantScopeAsync(services => services.GetRequiredService<IBolusCalculationRepository>().CreateAsync(
+            new BolusCalculation { Timestamp = _at.UtcDateTime, CarbInput = 40, CorrelationId = group, LegacyId = "calculation-1", DataSource = Pump },
+            WriteOrigin.Backfill));
+
+        await DeleteAsync($"/api/v1/treatments/{calculation.Id}");
+
+        (await TreatmentsUpstreamAsync()).Should().BeEmpty();
+        Number(await OneServedAsync(), "insulin").Should().Be(6);
+    }
+
     [Fact]
     public async Task CarbsAddedToAPumpsBolus_ReplaceTheDocumentItsCalculationHadApart()
     {
