@@ -83,6 +83,36 @@ public static class ConfigurationExtensions
         }
     }
 
+    /// <summary>The prefix of the <c>CONNECT_{prefix}_*</c> variables that are bound, read off the connector's name.</summary>
+    private static string VariablePrefix(string connectorName) =>
+        connectorName.ToUpperInvariant()
+            .Replace("LINKUP", "")  // LibreLinkUp -> LIBRE
+            .Replace(" ", "_");
+
+    private static readonly PropertyInfo EnabledProperty =
+        typeof(BaseConnectorConfiguration).GetProperty(nameof(BaseConnectorConfiguration.Enabled))!;
+
+    /// <summary>
+    ///     The variables that turn a connector on or off, the one that wins first: under the
+    ///     <see cref="ConnectorRegistrationAttribute.EnvironmentPrefix"/> its settings schema names, then
+    ///     under <see cref="VariablePrefix"/>. The two differ for a name of two words
+    ///     (<c>NOCTURNE_REMOTE</c> and <c>NOCTURNEREMOTE</c>).
+    /// </summary>
+    private static IEnumerable<string> EnabledVariables(string connectorName)
+    {
+        var property = EnabledProperty.GetCustomAttribute<ConnectorPropertyAttribute>()!;
+        string?[] prefixes =
+        [
+            ConnectorMetadataService.GetRegistrationByConnectorId(connectorName)?.EnvironmentPrefix,
+            VariablePrefix(connectorName),
+        ];
+        return prefixes.OfType<string>().Distinct().Select(property.GetFullEnvVarName);
+    }
+
+    /// <summary>A variable's flag, or <c>null</c> when it is absent, empty or no flag, which leaves the sections in charge.</summary>
+    private static bool? VariableFlag(string? text) =>
+        !string.IsNullOrEmpty(text) && ConnectorSettingText.TryRead(typeof(bool), text, out var value) ? value is true : null;
+
     /// <summary>
     ///     Binds environment variables to properties using [ConnectorProperty] attribute.
     /// </summary>
@@ -209,12 +239,16 @@ public static class ConfigurationExtensions
         public IConfigurationSection GlobalConnectorSettings => configuration.ConnectorSection("Settings");
 
         /// <summary>
-        ///     Whether configuration enables the named connector, or <c>null</c> when neither its own
-        ///     section nor the shared defaults say so. Callers own the default: installation and polling
-        ///     treat silence as enabled, the health surface reports it as unconfigured.
+        ///     Whether configuration enables the named connector, or <c>null</c> when neither its
+        ///     variable, its own section nor the shared defaults say so: the value
+        ///     <see cref="BindConnectorConfiguration"/> binds. Callers own the default: installation and
+        ///     polling treat silence as enabled, the health surface reports it as unconfigured.
         /// </summary>
         public bool? ConnectorEnabled(string name) =>
-            SectionFlag(configuration.ConnectorSection(name)["Enabled"])
+            EnabledVariables(name)
+                .Select(variable => VariableFlag(configuration[variable]))
+                .FirstOrDefault(flag => flag is not null)
+            ?? SectionFlag(configuration.ConnectorSection(name)["Enabled"])
             ?? SectionFlag(configuration.GlobalConnectorSettings["Enabled"]);
 
         /// <summary>
@@ -231,6 +265,7 @@ public static class ConfigurationExtensions
         /// </returns>
         public IReadOnlyCollection<string> BindConnectorConfiguration(BaseConnectorConfiguration config, string connectorName)
         {
+            var enabled = configuration.ConnectorEnabled(connectorName) ?? config.Enabled;
             var settings = new SettingWriter(config);
             settings.BindSection(configuration.GlobalConnectorSettings);
 
@@ -249,16 +284,16 @@ public static class ConfigurationExtensions
                 "TimezoneOffset",
                 configuration["TimezoneOffset"]);
 
-            // Derive connector prefix for environment variables (e.g., "DEXCOM", "LIBRE")
-            var connectorPrefix = connectorName.ToUpperInvariant()
-                .Replace("LINKUP", "")  // LibreLinkUp -> LIBRE
-                .Replace(" ", "_");
-
             // Bind connector-specific environment variables using [ConnectorProperty] attribute
-            BindFromConnectorProperties(configuration, settings, connectorPrefix);
+            BindFromConnectorProperties(configuration, settings, VariablePrefix(connectorName));
+            foreach (var variable in EnabledVariables(connectorName))
+                settings.Set(EnabledProperty, variable, configuration[variable]);
 
             // Also support legacy [EnvironmentVariable] attribute
             BindEnvironmentVariables(configuration, settings);
+
+            // The binder reads a null in a section as false, and a null says nothing.
+            config.Enabled = enabled;
 
             return settings.Refused;
         }
