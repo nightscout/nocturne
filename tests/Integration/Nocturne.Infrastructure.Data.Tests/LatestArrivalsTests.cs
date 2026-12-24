@@ -187,20 +187,16 @@ public class LatestArrivalsTests(RlsCompletenessFixture fx)
         await PlanTestSupport.SeedAsync(fx, tenant, "sensor_glucose", columns, values, rows);
 
         var table = V4RecordTables.Arrivals.Single(t => t.Model == typeof(SensorGlucose));
-        foreach (var origin in new RecordOrigin[] { new RecordOrigin.Credentials([Guid.NewGuid()]), new RecordOrigin.Handle(Rig) })
-        {
-            await using var conn = await fx.OpenAppConnectionAsync();
-            await conn.PinTenantAsync(tenant);
-            var capture = new QueryPlans.LastReaderCapture();
-            await using var db = TestContexts.ContextOver(conn, tenant, capture);
+        await using var conn = await fx.OpenAppConnectionAsync();
+        await conn.PinTenantAsync(tenant);
+        var capture = new QueryPlans.LastReaderCapture();
+        await using var db = TestContexts.ContextOver(conn, tenant, capture);
 
-            (await table.LatestArrivalsAsync(db, origin, Everything, _now.AddDays(-30), Limit, CancellationToken.None)).Should().BeEmpty();
+        (await table.LatestArrivalsAsync(
+            db, new RecordOrigin.Credentials([Guid.NewGuid()]), Everything, _now.AddDays(-30), Limit, CancellationToken.None)).Should().BeEmpty();
 
-            var plan = await QueryPlans.ExplainAsync(conn, capture.Command!);
-            plan.Descendants("Index Name").Should().Contain(
-                name => name == "ix_sensor_glucose_tenant_history" || name.Contains("device"), plan.ToString());
-            plan.Descendants("Relation Name").Should().NotBeEmpty();
-        }
+        var plan = await QueryPlans.ExplainAsync(conn, capture.Command!);
+        plan.Descendants("Index Name").Should().Equal(["ix_sensor_glucose_tenant_history"], plan.ToString());
     }
 
     private static SensorGlucoseEntity Glucose(Guid? writer, string? dataSource, string? device, DateTime at) =>

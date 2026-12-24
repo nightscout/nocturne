@@ -1,17 +1,17 @@
 import { render } from "vitest-browser-svelte";
 import { page as browserPage } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { error } from "@sveltejs/kit";
 import { LatestRecordType, RecordHiddenReason, type LatestRecords } from "@nocturne/api-client";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
 let answer: () => LatestRecords;
+let failure: unknown;
 const asked = vi.hoisted(() => vi.fn());
 
 vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
   getLatestRecords: (args: unknown) => {
     asked(args);
-    return remoteQuery(() => answer());
+    return failure ? remoteQueryError(failure) : remoteQuery(() => answer());
   },
 }));
 
@@ -59,6 +59,7 @@ describe("latest records page", () => {
   beforeEach(() => {
     asked.mockClear();
     answer = () => full;
+    failure = undefined;
     page.url = new URL("http://localhost/settings/connectors/latest-records?source=token%3Aabc");
   });
 
@@ -124,7 +125,7 @@ describe("latest records page", () => {
   });
 
   it("tells when the connection does not exist", async () => {
-    answer = () => error(404, "Not found");
+    failure = Object.assign(new Error("Not found"), { status: 404 });
     await render(LatestRecordsPage);
 
     await expect

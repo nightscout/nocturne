@@ -14,7 +14,7 @@ import {
   type LatestRecord,
   type MeterGlucose,
   type Note,
-  type ProfileActivation,
+  type ProfileActivationDto,
   type PumpSnapshot,
   type SensorGlucose,
   type StateSpan,
@@ -158,7 +158,7 @@ export function latestRecordSummary(type: LatestRecordType, record: LatestRecord
       break;
     }
     case LatestRecordType.ProfileActivation: {
-      const { baseProfileName }: ProfileActivation = record.record;
+      const { baseProfileName }: ProfileActivationDto = record.record;
       parts.push(baseProfileName);
       break;
     }

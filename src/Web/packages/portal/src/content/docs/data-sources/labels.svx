@@ -53,6 +53,25 @@ Nocturne fetches the records of a connector. For a connector, the statuses have 
 - **Stopped**: the last sync worked, but a glucose sensor sent no new readings for some hours.
 - **Error**: the last sync did not work.
 
+## See the last records
+
+Use this view to find where missing data stopped. It shows whether the records arrived in Nocturne.
+
+1. Open a connection, or a source under **Other sources**.
+2. Select **Latest records**.
+
+The page lists the last 20 records of each type that arrived in the last 30 days. The record that
+arrived last is first. **Arrived** is the time when Nocturne stored the record. **Time of the
+record** is the time that the app gave it. If the two times are far apart, the app sent the record
+late, or the clock of the device is not correct.
+
+- If no new record arrived, look for the problem in the app or in its connection to Nocturne.
+- If a record has the note **Not shown in the app**, the record arrived. Nocturne uses the record of
+  another source in its place.
+
+**Stored values** shows what Nocturne stored, and the extra fields that came with the record. It is
+not the original upload. You see only the types of records that your access includes.
+
 ## Delete the data of a stream
 
 You can delete the records of one label. Nocturne deletes all the records with that label, not

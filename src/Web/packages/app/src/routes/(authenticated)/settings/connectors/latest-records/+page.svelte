@@ -156,6 +156,7 @@
               <Table.Body>
                 {#each list.records ?? [] as record (record.id)}
                   {@const summary = latestRecordSummary(type, record)}
+                  {@const stored = storedValues(record.record)}
                   <Table.Row class="align-top">
                     <Table.Cell class="whitespace-nowrap tabular-nums">
                       {formatMediumDateTime(record.receivedMills)}
@@ -175,7 +176,6 @@
                       {/if}
                       <details>
                         <DisclosureSummary>Stored values</DisclosureSummary>
-                        {@const stored = storedValues(record.record)}
                         <pre class="mt-2 max-w-md overflow-x-auto rounded bg-muted p-2 text-xs">{
                           stored.values
                         }</pre>
