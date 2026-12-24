@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Configuration;
+using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.BolusWizard;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Glucose;
@@ -30,6 +31,7 @@ namespace Nocturne.API.Tests.Services.Profiles;
 public class PropertiesServiceTests
 {
     private readonly Mock<IDeviceStatusExtrasRepository> _statusExtras = new();
+    private readonly Mock<ITenantGlucoseUnits> _glucoseUnits = new();
     private readonly Mock<IDDataService> _mockDDataService;
     private readonly Mock<ILogger<PropertiesService>> _mockLogger;
     private readonly Mock<IDeviceAgeService> _mockDeviceAgeService;
@@ -85,6 +87,7 @@ public class PropertiesServiceTests
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
             _statusExtras.Object,
+            _glucoseUnits.Object,
             TimeProvider.System,
             Options.Create(new DbSizeOptions())
         );
@@ -235,6 +238,7 @@ public class PropertiesServiceTests
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
             _statusExtras.Object,
+            _glucoseUnits.Object,
             TimeProvider.System,
             Options.Create(budget)
         );
@@ -495,6 +499,7 @@ public class PropertiesServiceTests
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
             _statusExtras.Object,
+            _glucoseUnits.Object,
             TimeProvider.System,
             Options.Create(new DbSizeOptions())
         );
@@ -1020,6 +1025,7 @@ public class PropertiesServiceTests
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
             _statusExtras.Object,
+            _glucoseUnits.Object,
             TimeProvider.System,
             Options.Create(new DbSizeOptions())
         );
@@ -1342,6 +1348,69 @@ public class PropertiesServiceTests
         adjustment.GetProperty("onehour").GetInt32().Should().Be(-270);
     }
 
+    private void SiteInMmol() =>
+        _glucoseUnits.Setup(u => u.UsesMmolAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+    [Fact]
+    public async Task OnAMmolSite_EveryGlucoseWithoutAUnitInItsNameIsInMmol()
+    {
+        SiteInMmol();
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        var root = await GetAllAsJsonAsync(new DData
+        {
+            Sgvs =
+            [
+                new() { Type = "sgv", Mills = now, Mgdl = 150, Noise = 1, Scaled = 150 },
+                new() { Type = "sgv", Mills = now - 5 * 60 * 1000, Mgdl = 147 },
+            ],
+        });
+
+        var bgnow = root.GetProperty("bgnow");
+        bgnow.GetProperty("sgvs")[0].GetProperty("scaled").GetString().Should().Be("8.3");
+        bgnow.GetProperty("scaled").GetDouble().Should().Be(8.3);
+        bgnow.GetProperty("displayLine").GetString().Should().Be("BG Now: 8.3 mmol/L");
+        bgnow.GetProperty("mean").GetDouble().Should().Be(150);
+        root.GetProperty("buckets")[1].GetProperty("sgvs")[0].GetProperty("scaled").GetString().Should().Be("8.2");
+        var delta = root.GetProperty("delta");
+        delta.GetProperty("display").GetString().Should().Be("+0.1");
+        delta.GetProperty("scaled").GetDouble().Should().Be(0.1);
+        delta.GetProperty("mgdl").GetDouble().Should().Be(3);
+        delta.GetProperty("mean5MinsAgo").GetDouble().Should().Be(147);
+        delta.GetProperty("previous").GetProperty("sgvs")[0].GetProperty("scaled").GetString().Should().Be("8.2");
+        root.GetProperty("rawbg").GetProperty("displayLine").GetString().Should().Be("Raw BG: 8.3 mmol/L");
+        root.GetProperty("rawbg").GetProperty("mgdl").GetDouble().Should().Be(150);
+    }
+
+    /// <summary>120 is 6.7 mmol/L, a sensitivity of 100 is 5.5 and a low target of 100 is 5.5. The insulin is that of a mg/dL site.</summary>
+    [Fact]
+    public async Task Bwp_OnAMmolSite_HasItsGlucoseInMmolAndTheSameInsulin()
+    {
+        SiteInMmol();
+
+        var bwp = await BwpAsync(readingAgeMinutes: 0, iob: 3.9, hasProfile: true);
+
+        bwp.GetProperty("scaledSGV").GetDouble().Should().Be(6.7);
+        bwp.GetProperty("effect").GetDouble().Should().BeApproximately(3.9 * 5.5, 1e-9);
+        bwp.GetProperty("outcome").GetDouble().Should().BeApproximately(6.7 - 3.9 * 5.5, 1e-9);
+        bwp.GetProperty("effectDisplay").GetDouble().Should().Be(21.5);
+        bwp.GetProperty("outcomeDisplay").GetDouble().Should().Be(-14.7);
+        bwp.GetProperty("aimTarget").GetDouble().Should().Be(5.5);
+        bwp.GetProperty("bolusEstimateDisplay").GetString().Should().Be("-3.70");
+    }
+
+    [Fact]
+    public async Task Bwp_OnAMmolSiteWithAnError_KeepsTheZeroOutcome()
+    {
+        SiteInMmol();
+
+        var bwp = await BwpAsync(readingAgeMinutes: 16, iob: 0, hasProfile: true);
+
+        bwp.GetProperty("scaledSGV").GetDouble().Should().Be(6.7);
+        bwp.GetProperty("effect").GetDouble().Should().Be(0);
+        bwp.GetProperty("outcome").GetDouble().Should().Be(0);
+    }
+
     [Fact]
     public async Task Bwp_WithATempBasalRunning_AdjustsAPercentageOfTheScheduledBasalNotTheTempRate()
     {
@@ -1406,6 +1475,7 @@ public class PropertiesServiceTests
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             openAps.Object,
             _statusExtras.Object,
+            _glucoseUnits.Object,
             TimeProvider.System,
             Options.Create(new DbSizeOptions())
         );
@@ -1508,6 +1578,7 @@ public class PropertiesServiceTests
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
             _statusExtras.Object,
+            _glucoseUnits.Object,
             new FakeTimeProvider(now),
             Options.Create(new DbSizeOptions())
         );
@@ -2157,6 +2228,7 @@ public class PropertiesServiceTests
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
             _statusExtras.Object,
+            _glucoseUnits.Object,
             new FakeTimeProvider(now),
             Options.Create(new DbSizeOptions()));
         _mockDDataService

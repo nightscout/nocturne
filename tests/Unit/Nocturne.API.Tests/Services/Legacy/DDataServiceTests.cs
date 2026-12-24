@@ -253,6 +253,17 @@ public class DDataServiceTests
     }
 
     [Fact]
+    public async Task GetDDataFrameAsync_ReadsTheWholeWindowOfAOneMinuteSensor()
+    {
+        var at = DateTimeOffset.UtcNow.AddHours(-5).ToUnixTimeMilliseconds();
+        SeedStores("sgv", [.. Enumerable.Range(0, 2 * 24 * 60).Select(i => at - i * Minute)]);
+
+        var frame = await _ddataService.GetDDataFrameAsync(at, CancellationToken.None);
+
+        Assert.Equal(2 * 24 * 60, frame.Sgvs.Count);
+    }
+
+    [Fact]
     public async Task GetDDataFrameAsync_WithNoReadings_PlacesATreatmentAt180()
     {
         var at = DateTimeOffset.UtcNow.AddHours(-5).ToUnixTimeMilliseconds();

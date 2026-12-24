@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
 using Nocturne.API.Configuration;
+using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.BolusWizard;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Glucose;
@@ -81,6 +82,21 @@ public class Ar2Tests
 
         Assert.Equal([122, 123, 124, 125, 126, 126], result.Forecast!.Predicted.Select(p => p.Mgdl));
         Assert.Equal(0.0003163210880908826, result.Forecast.AvgLoss, 1e-12);
+    }
+
+    [Theory]
+    [InlineData("mg/dl", 172, 168, "BG 15m: 177 mg/dl")]
+    [InlineData("mmol", 172, 168, "BG 15m: 9.8 mmol/L")]
+    public async Task TheDisplayLine_IsInTheUnitsOfTheSite(string units, double mean, double before, string line)
+    {
+        var result = await _ar2Service.CalculateForecastAsync(
+            new DData(),
+            new Dictionary<string, object> { ["mean"] = mean, ["mills"] = 1_795_013_482_087L },
+            new Dictionary<string, object> { ["mean5MinsAgo"] = before },
+            new Dictionary<string, object> { ["units"] = units },
+            CancellationToken.None);
+
+        Assert.Equal(line, result.DisplayLine);
     }
 
     [Fact]
@@ -168,7 +184,7 @@ public class Ar2Tests
             Mock.Of<IBasalRateResolver>(),
             new BolusWizardPreviewReader(Mock.Of<ITherapySettingsResolver>(), Mock.Of<ISensitivityResolver>(), Mock.Of<ITargetRangeResolver>(), new BolusWizardService()),
             new OpenApsService(),
-            Mock.Of<IDeviceStatusExtrasRepository>(),
+            Mock.Of<IDeviceStatusExtrasRepository>(), Mock.Of<ITenantGlucoseUnits>(),
             TimeProvider.System,
             Options.Create(new DbSizeOptions())
         );

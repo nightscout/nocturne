@@ -28,6 +28,12 @@ public class DDataService : IDDataService
     private const long DayMills = 24L * 60 * 60 * 1000;
     private const long DeviceStatusWindowMills = DayMills;
     private const long FrameEntriesWindowMills = 2 * DayMills;
+
+    /// <summary>
+    /// Two readings a minute over <see cref="FrameEntriesWindowMills"/>. A shorter read would leave the start of the
+    /// window empty, and place the treatments there at a later glucose (<see cref="GlucoseCurve"/>).
+    /// </summary>
+    private const int FrameEntriesLimit = 2 * 2 * 24 * 60;
     private const long FrameTreatmentsWindowMills = 5 * DayMills / 2;
     private const long LiveFrameWindowMills = 5L * 60 * 1000;
 
@@ -697,7 +703,7 @@ public class DDataService : IDDataService
     private EntryQuery EntriesQuery(DData ddata, long timestamp) =>
         new()
         {
-            Count = 1000,
+            Count = ddata is DDataFrame ? FrameEntriesLimit : 1000,
             FromMills = ddata is DDataFrame ? timestamp - FrameEntriesWindowMills : null,
             ToMills = ddata is DDataFrame
                 ? timestamp

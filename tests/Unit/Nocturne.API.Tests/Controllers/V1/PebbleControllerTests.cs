@@ -127,7 +127,8 @@ public class PebbleControllerTests
     [Theory]
     [InlineData(150.4, "150.4")]
     [InlineData(150, "150")]
-    public async Task Glucose_InMgdl_IsNotRounded(double mgdl, string sent) =>
+    [InlineData(100.90191999999999, "100.9")]
+    public async Task Glucose_InMgdl_KeepsATenth(double mgdl, string sent) =>
         FirstBg(await Get(NewController("mg/dl", Sgv(mgdl, 0)))).GetProperty("sgv").GetString().Should().Be(sent);
 
     [Fact]

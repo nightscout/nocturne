@@ -729,17 +729,31 @@ public class IobCobReaderTests
         tick.Cob.Should().BeApproximately(reading.Cob.Cob, 1e-9);
     }
 
-    /// <summary>The bolus of the first meal no longer acts at the reading, but it acted while that meal was absorbed.</summary>
-    [Fact]
-    public async Task InsulinThatDelayedAnOlderMeal_CountsInTheSeriesAsInTheReading()
+    /// <summary>The insulin of the first meal no longer acts at the reading, but it acted while that meal was absorbed.</summary>
+    [Theory]
+    [InlineData("bolus")]
+    [InlineData("extended")]
+    [InlineData("temp")]
+    public async Task InsulinThatDelayedAnOlderMeal_CountsInTheSeriesAsInTheReading(string given)
     {
         _carbsPerHour = 20;
         Eat(100, 10 * 60);
         Eat(100, 6 * 60 + 30);
-        _storedBoluses.Add(new Bolus { Timestamp = Utc(SeriesFirstTick - 6 * Hour), Insulin = 15 });
+        var from = Utc(SeriesFirstTick - 6 * Hour);
+        if (given == "temp")
+            _storedTempBasals.Add(new TempBasal { StartTimestamp = from, EndTimestamp = from.AddHours(1), Rate = 16 });
+        else
+            _storedBoluses.Add(new Bolus
+            {
+                Timestamp = from,
+                Insulin = 15,
+                BolusType = given == "extended" ? Nocturne.Core.Models.V4.BolusType.Square : null,
+                Duration = given == "extended" ? 60 : null,
+            });
 
         var (reading, tick) = await ReadBothAsync(SeriesFirstTick);
         _storedBoluses.Clear();
+        _storedTempBasals.Clear();
         var (withoutInsulin, _) = await ReadBothAsync(SeriesFirstTick);
 
         reading.Cob!.Cob.Should().BeGreaterThan(withoutInsulin.Cob!.Cob + 1);

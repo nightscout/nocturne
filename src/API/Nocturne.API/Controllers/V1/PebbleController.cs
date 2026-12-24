@@ -307,7 +307,9 @@ public class PebbleController : ControllerBase
         {
             return LegacyMmol.FormatMgdl(mgdl);
         }
-        return mgdl.ToString(CultureInfo.InvariantCulture);
+        // NIGHTSCOUT-COMPAT: Nightscout writes the reading as it was sent. One a connector converted from mmol/L is
+        // stored with every decimal of the product, which no watch face has room for.
+        return ScaledRounding.Round(mgdl, 1, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture);
     }
 }
 

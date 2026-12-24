@@ -3,6 +3,10 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Configuration;
+using Nocturne.Core.Models.Configuration;
+using Nocturne.API.Services.V4;
+using Nocturne.API.Services.Identity;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Legacy;
@@ -43,6 +47,7 @@ public class PropertiesService : IPropertiesService
     private readonly IBolusWizardPreviewReader _bolusWizardPreview;
     private readonly IOpenApsService _openAps;
     private readonly IDeviceStatusExtrasRepository _statusExtras;
+    private readonly ITenantGlucoseUnits _glucoseUnits;
     private readonly TimeProvider _time;
     private readonly DbSizeOptions _dbSize;
 
@@ -76,6 +81,7 @@ public class PropertiesService : IPropertiesService
         IBolusWizardPreviewReader bolusWizardPreview,
         IOpenApsService openAps,
         IDeviceStatusExtrasRepository statusExtras,
+        ITenantGlucoseUnits glucoseUnits,
         TimeProvider time,
         IOptions<DbSizeOptions> dbSize
     )
@@ -93,6 +99,7 @@ public class PropertiesService : IPropertiesService
         _bolusWizardPreview = bolusWizardPreview;
         _openAps = openAps;
         _statusExtras = statusExtras;
+        _glucoseUnits = glucoseUnits;
         _time = time;
         _dbSize = dbSize.Value;
     }
@@ -226,15 +233,16 @@ public class PropertiesService : IPropertiesService
         try
         {
             // Build properties that would be set by plugins
+            var scale = new GlucoseScale(await _glucoseUnits.UsesMmolAsync(cancellationToken));
 
             // BGNow properties (most recent glucose entry)
             var buckets = DirectionService.BuildBuckets(ddata.Sgvs ?? []);
-            SetBgNowPropertiesAsync(properties, ddata, buckets);
+            SetBgNowPropertiesAsync(properties, ddata, buckets, scale);
 
-            SetBucketsProperties(properties, buckets);
+            SetBucketsProperties(properties, buckets, scale);
 
             // Delta properties (change in glucose)
-            SetDeltaProperties(properties, ddata, buckets);
+            SetDeltaProperties(properties, ddata, buckets, scale);
 
             // Direction properties
             SetDirectionProperties(properties, ddata);
@@ -263,10 +271,10 @@ public class PropertiesService : IPropertiesService
             SetDeviceStatusProperties(properties, ddata);
 
             // AR2 properties (prediction algorithm)
-            await SetAr2PropertiesAsync(properties, ddata);
+            await SetAr2PropertiesAsync(properties, ddata, scale);
 
             // Raw BG properties
-            SetRawBgProperties(properties, ddata);
+            SetRawBgProperties(properties, ddata, scale);
 
             // Battery properties
             SetBatteryProperties(properties, ddata);
@@ -292,7 +300,7 @@ public class PropertiesService : IPropertiesService
                 SetBasalProperties(properties, tempBasal);
 
             if (wantsBwp)
-                await SetBwpPropertiesAsync(properties, ddata, iobCob, tempBasal, now, cancellationToken);
+                await SetBwpPropertiesAsync(properties, ddata, iobCob, tempBasal, now, scale, cancellationToken);
 
             SetDeviceStatusPluginProperties(properties, ddata, now, requested);
 
@@ -318,7 +326,7 @@ public class PropertiesService : IPropertiesService
     /// <c>mean</c>, <c>last</c> or <c>mills</c>, and so no delta or forecast follows it.
     /// </summary>
     private void SetBgNowPropertiesAsync(
-        Dictionary<string, object> properties, DData ddata, IReadOnlyList<BgNowBucket> buckets)
+        Dictionary<string, object> properties, DData ddata, IReadOnlyList<BgNowBucket> buckets, GlucoseScale scale)
     {
         var currentSgv = ddata.Sgvs?.OrderByDescending(s => s.Mills).FirstOrDefault();
         if (currentSgv == null)
@@ -328,10 +336,10 @@ public class PropertiesService : IPropertiesService
         }
 
         var mgdlValue = currentSgv.GlucoseMgdl();
-        var bgnow = BucketProperties(buckets[0]);
+        var bgnow = BucketProperties(buckets[0], scale);
         bgnow["mgdl"] = mgdlValue;
-        bgnow["scaled"] = currentSgv.Scaled ?? mgdlValue;
-        bgnow["displayLine"] = $"BG Now: {currentSgv.Scaled ?? mgdlValue} mg/dl";
+        bgnow["scaled"] = scale.Number(mgdlValue);
+        bgnow["displayLine"] = $"BG Now: {scale.OnReading(mgdlValue)} {scale.Label}";
 
         properties["bgnow"] = bgnow;
     }
@@ -341,12 +349,12 @@ public class PropertiesService : IPropertiesService
     /// place and window as <c>bgnow.js</c> keeps them.
     /// </summary>
     private static void SetBucketsProperties(
-        Dictionary<string, object> properties, IReadOnlyList<BgNowBucket> buckets)
+        Dictionary<string, object> properties, IReadOnlyList<BgNowBucket> buckets, GlucoseScale scale)
     {
         properties["buckets"] = buckets
             .Select((bucket, index) =>
             {
-                var result = new Dictionary<string, object?>(BucketProperties(bucket))
+                var result = new Dictionary<string, object?>(BucketProperties(bucket, scale))
                 {
                     ["index"] = index,
                     ["fromMills"] = bucket.FromMills,
@@ -359,15 +367,31 @@ public class PropertiesService : IPropertiesService
             .ToList();
     }
 
-    /// <remarks>
-    /// NIGHTSCOUT-COMPAT: <c>scaled</c> on a reading is always mg/dl, where Nightscout gives it in the
-    /// display units; so are the <c>scaled</c> of <c>bgnow</c> and of each AR2 point
-    /// (<see cref="SetAr2PropertiesAsync"/>).
-    /// </remarks>
-    private static Dictionary<string, object?> BucketProperties(BgNowBucket bucket)
+    /// <summary>
+    /// The units of the site, which every glucose without a unit in its name follows, as in Nightscout's sandbox:
+    /// <c>scaled</c>, <c>delta</c>, the display lines and <c>bwp</c>. A <c>mgdl</c>, <c>mean</c>, <c>last</c>,
+    /// <c>absolute</c> or <c>mean5MinsAgo</c> is mg/dL on every site.
+    /// </summary>
+    private readonly record struct GlucoseScale(bool Mmol)
+    {
+        public string Label => Mmol ? "mmol/L" : "mg/dl";
+
+        public string Units => Mmol ? GlucoseUnitDefaults.Mmol : GlucoseUnitDefaults.MgDl;
+
+        /// <summary><c>scaleMgdl</c>.</summary>
+        public double Number(double mgdl) => Mmol ? LegacyMmol.FromMgdl(mgdl) : mgdl;
+
+        /// <summary>What <c>scaleEntry</c> leaves on a reading: text with one decimal in mmol/L, and a number in mg/dL.</summary>
+        public object OnReading(double mgdl) => Mmol ? LegacyMmol.FormatMgdl(mgdl) : mgdl;
+
+        /// <summary><c>roundBGToDisplayFormat</c>.</summary>
+        public double Rounded(double scaled) => Mmol ? LegacyMmol.RoundToTenth(scaled) : Math.Floor(scaled + 0.5);
+    }
+
+    private static Dictionary<string, object?> BucketProperties(BgNowBucket bucket, GlucoseScale scale)
     {
         foreach (var entry in bucket.Entries)
-            entry.Scaled ??= entry.GlucoseMgdl();
+            entry.Scaled = scale.OnReading(entry.GlucoseMgdl());
 
         var result = new Dictionary<string, object?> { ["sgvs"] = bucket.Entries };
 
@@ -388,14 +412,14 @@ public class PropertiesService : IPropertiesService
     /// Set delta properties showing glucose change between the two most recent 5 minute buckets
     /// </summary>
     private void SetDeltaProperties(
-        Dictionary<string, object> properties, DData ddata, IReadOnlyList<BgNowBucket> buckets)
+        Dictionary<string, object> properties, DData ddata, IReadOnlyList<BgNowBucket> buckets, GlucoseScale scale)
     {
         if (ddata.Sgvs == null)
             return;
 
         var bucketDelta = DirectionService.CalculateBucketDelta(
             buckets,
-            "mg/dl"
+            scale.Units
         );
         if (bucketDelta == null)
             return;
@@ -410,7 +434,7 @@ public class PropertiesService : IPropertiesService
             ["absolute"] = deltaInfo.Absolute,
             ["elapsedMins"] = deltaInfo.ElapsedMins ?? 0,
             ["mean5MinsAgo"] = deltaInfo.Mean5MinsAgo ?? 0,
-            ["previous"] = BucketProperties(bucketDelta.Previous),
+            ["previous"] = BucketProperties(bucketDelta.Previous, scale),
             ["times"] = deltaInfo.Times,
         };
     }
@@ -678,7 +702,8 @@ public class PropertiesService : IPropertiesService
     /// <summary>
     /// Set AR2 prediction properties with full 1:1 legacy compatibility
     /// </summary>
-    private async Task SetAr2PropertiesAsync(Dictionary<string, object> properties, DData ddata)
+    private async Task SetAr2PropertiesAsync(
+        Dictionary<string, object> properties, DData ddata, GlucoseScale scale)
     {
         try
         {
@@ -692,6 +717,7 @@ public class PropertiesService : IPropertiesService
                 ["bgTargetBottom"] = ApplicationConstants.Web.Thresholds.BgTargetBottom,
                 ["alarmHigh"] = true,
                 ["alarmLow"] = true,
+                ["units"] = scale.Units,
             };
 
             // Calculate AR2 forecast using the full algorithm
@@ -715,7 +741,7 @@ public class PropertiesService : IPropertiesService
                             mills = p.Mills,
                             mgdl = p.Mgdl,
                             color = p.Color,
-                            scaled = p.Mgdl,
+                            scaled = scale.OnReading(p.Mgdl),
                         })
                         .ToArray(),
                     ["avgLoss"] = ar2Properties.Forecast.AvgLoss,
@@ -743,7 +769,7 @@ public class PropertiesService : IPropertiesService
     /// <summary>
     /// Set raw BG properties
     /// </summary>
-    private void SetRawBgProperties(Dictionary<string, object> properties, DData ddata)
+    private void SetRawBgProperties(Dictionary<string, object> properties, DData ddata, GlucoseScale scale)
     {
         // Look for raw glucose data in entries
         var rawEntry = ddata
@@ -758,7 +784,7 @@ public class PropertiesService : IPropertiesService
         {
             ["mgdl"] = mgdlValue,
             ["noise"] = rawEntry.Noise,
-            ["displayLine"] = $"Raw BG: {mgdlValue} mg/dl",
+            ["displayLine"] = $"Raw BG: {scale.Number(mgdlValue)} {scale.Label}",
         };
     }
 
@@ -956,9 +982,9 @@ public class PropertiesService : IPropertiesService
     /// display fields before it returns; Nocturne sends only the totals, the reading and the errors.
     /// </summary>
     /// <remarks>
-    /// NIGHTSCOUT-COMPAT: the glucose fields (<c>scaledSGV</c>, <c>effect</c>, <c>outcome</c>, their
-    /// displays and <c>aimTarget</c>) are always mg/dl, where Nightscout gives them in the display
-    /// units. The insulin fields do not depend on units.
+    /// NIGHTSCOUT-COMPAT: the glucose fields (<c>scaledSGV</c>, <c>effect</c>, <c>outcome</c>, their displays and
+    /// <c>aimTarget</c>) are in the units of the site. The estimate is calculated in mg/dL first, where Nightscout
+    /// calculates it from the reading rounded to those units, so on a mmol/L site it can differ in the last digit.
     /// <para>
     /// NIGHTSCOUT-COMPAT: on a bolus wizard error Nightscout sends the display fields (<c>bolusEstimateDisplay</c>,
     /// <c>outcomeDisplay</c>, <c>displayIOB</c>, <c>effectDisplay</c>) as "0" and <c>displayLine</c> as "BWP: 0U". Nocturne
@@ -971,6 +997,7 @@ public class PropertiesService : IPropertiesService
         IobCobReading? iobCob,
         TempBasalResult? tempBasal,
         long now,
+        GlucoseScale scale,
         CancellationToken cancellationToken)
     {
         try
@@ -981,14 +1008,18 @@ public class PropertiesService : IPropertiesService
                 tempBasal?.Basal ?? 0,
                 now,
                 cancellationToken);
+            var effect = scale.Mmol ? result.Iob * ProfileDecomposer.FromMgdl(result.Sensitivity, scale.Units) : result.Effect;
+            var outcome = scale.Mmol && result.Errors is not { Count: > 0 } && result.ScaledSGV is { } reading
+                ? scale.Number(reading) - effect
+                : result.Outcome;
             var bwp = new Dictionary<string, object>
             {
-                ["effect"] = result.Effect,
-                ["outcome"] = result.Outcome,
+                ["effect"] = effect,
+                ["outcome"] = outcome,
                 ["bolusEstimate"] = result.BolusEstimate,
             };
             if (result.ScaledSGV is { } scaled)
-                bwp["scaledSGV"] = scaled;
+                bwp["scaledSGV"] = scale.Number(scaled);
 
             if (result.Errors is { Count: > 0 } errors)
             {
@@ -1001,13 +1032,13 @@ public class PropertiesService : IPropertiesService
             bwp["iob"] = result.Iob;
             bwp["belowLowTarget"] = result.BelowLowTarget;
             bwp["bolusEstimateDisplay"] = result.BolusEstimateDisplay;
-            bwp["outcomeDisplay"] = result.OutcomeDisplay;
+            bwp["outcomeDisplay"] = scale.Rounded(outcome);
             bwp["displayIOB"] = result.DisplayIOB;
-            bwp["effectDisplay"] = result.EffectDisplay;
+            bwp["effectDisplay"] = scale.Rounded(effect);
             bwp["displayLine"] = result.DisplayLine;
             if (result.AimTarget is { } aimTarget)
             {
-                bwp["aimTarget"] = aimTarget;
+                bwp["aimTarget"] = ProfileDecomposer.FromMgdl(aimTarget, scale.Units);
                 bwp["aimTargetString"] = result.AimTargetString!;
             }
             if (result.RecentCarbs is { } carbs

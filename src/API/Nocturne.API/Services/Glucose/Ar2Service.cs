@@ -1,7 +1,10 @@
+using System.Globalization;
 using Microsoft.Extensions.Logging;
+using Nocturne.API.Helpers;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Glucose;
 
@@ -42,7 +45,7 @@ public class Ar2Service : IAr2Service
     /// <param name="ddata">Domain data context (currently unused; retained for interface compatibility).</param>
     /// <param name="bgNowProperties">Properties map containing <c>mean</c> (current BG) and <c>mills</c>.</param>
     /// <param name="deltaProperties">Properties map containing <c>mean5MinsAgo</c>.</param>
-    /// <param name="settings">Settings map with <c>bgTargetTop</c>, <c>bgTargetBottom</c>, <c>alarmHigh</c>, and <c>alarmLow</c>.</param>
+    /// <param name="settings">Settings map with <c>bgTargetTop</c>, <c>bgTargetBottom</c>, <c>alarmHigh</c>, <c>alarmLow</c>, and <c>units</c>, mg/dL when absent.</param>
     /// <param name="cancellationToken">Cancellation token (not used; retained for interface compatibility).</param>
     /// <returns>An <see cref="Ar2Properties"/> with the predicted forecast and optional alarm level.</returns>
     public async Task<Ar2Properties> CalculateForecastAsync(
@@ -77,7 +80,9 @@ public class Ar2Service : IAr2Service
         if (result.Forecast.Predicted.Count >= 3)
         {
             var predicted15Min = result.Forecast.Predicted[2];
-            result.DisplayLine = $"BG 15m: {predicted15Min.Mgdl} mg/dl";
+            result.DisplayLine = UsesMmol(settings)
+                ? $"BG 15m: {LegacyMmol.FromMgdl(predicted15Min.Mgdl).ToString(CultureInfo.InvariantCulture)} mmol/L"
+                : $"BG 15m: {predicted15Min.Mgdl} mg/dl";
         }
 
         return result;
@@ -205,6 +210,8 @@ public class Ar2Service : IAr2Service
         // Determine event type based on 20-minute prediction (4th point)
         if (properties.Level is not null && properties.Forecast.Predicted.Count >= 4)
         {
+            // NIGHTSCOUT-COMPAT: compared in mg/dL on every site. Nightscout rounds both to a tenth on a mmol/L site,
+            // so there a point just past a limit has no event name.
             var in20mins = properties.Forecast.Predicted[3].Mgdl;
 
             // Get thresholds from settings
@@ -223,6 +230,9 @@ public class Ar2Service : IAr2Service
             }
         }
     }
+
+    private static bool UsesMmol(Dictionary<string, object> settings) =>
+        GlucoseUnits.Parse(settings.GetValueOrDefault("units") as string) == GlucoseUnit.Mmol;
 
     /// <summary>
     /// Log base 10 calculation - exact legacy implementation

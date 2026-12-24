@@ -17,7 +17,8 @@ namespace Nocturne.API.Tests.Integration.Infrastructure;
 /// Follows the same lifecycle pattern as SharedContainerState in TestDatabaseFixture.
 /// </summary>
 /// <param name="image">The Nightscout image to run, the pinned release unless a test names another.</param>
-public class NightscoutContainer(string image = NightscoutContainer.PinnedImage) : IAsyncDisposable
+/// <param name="units">Its <c>DISPLAY_UNITS</c>.</param>
+public class NightscoutContainer(string image = NightscoutContainer.PinnedImage, string units = "mg/dl") : IAsyncDisposable
 {
     public const string PinnedImage = "nightscout/cgm-remote-monitor:15.0.9";
     public const string ApiSecret = "test-api-secret-12chars";
@@ -104,7 +105,7 @@ public class NightscoutContainer(string image = NightscoutContainer.PinnedImage)
             .WithEnvironment("MONGODB_URI", internalMongoUri)
             .WithEnvironment("MONGO_CONNECTION", internalMongoUri)
             .WithEnvironment("API_SECRET", ApiSecret)
-            .WithEnvironment("DISPLAY_UNITS", "mg/dl")
+            .WithEnvironment("DISPLAY_UNITS", units)
             .WithEnvironment("ENABLE", Enable)
             .WithEnvironment("AUTH_DEFAULT_ROLES", "readable")
             .WithEnvironment("INSECURE_USE_HTTP", "true")

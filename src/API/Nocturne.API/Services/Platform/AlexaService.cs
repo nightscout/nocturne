@@ -898,9 +898,7 @@ public class AlexaService : IAlexaService
             return null;
         }
 
-        var display = await _glucoseUnits.UsesMmolAsync(request.CancellationToken)
-            ? LegacyMmol.DeltaDisplay(LegacyMmol.Delta(RecentMean(delta), SourceNumber.Of(delta["mean5MinsAgo"]) ?? 0))
-            : (string)delta["display"];
+        var display = (string)delta["display"];
 
         return Translate(
             delta["interpolated"] is true ? "virtAsstDeltaEstimated" : "virtAsstDelta",
@@ -910,10 +908,6 @@ public class AlexaService : IAlexaService
             MomentRelativeTime.From(DateTimeOffset.FromUnixTimeMilliseconds(times["previous"]), request.Now)
         );
     }
-
-    private static double RecentMean(Dictionary<string, object> delta) =>
-        (SourceNumber.Of(((Dictionary<string, object>)delta["previous"])["mean"]) ?? 0)
-        + (SourceNumber.Of(delta["absolute"]) ?? 0);
 
     private async Task<IEnumerable<DeviceStatus>> RecentPumpStatusesAsync(SpeechRequest request)
     {

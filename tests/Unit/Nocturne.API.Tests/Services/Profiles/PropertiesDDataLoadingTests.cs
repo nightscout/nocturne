@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Configuration;
+using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.BolusWizard;
 using Nocturne.API.Services.Devices;
@@ -313,7 +314,7 @@ public class PropertiesDDataLoadingTests
             ScheduledBasal(),
             new BolusWizardPreviewReader(_therapySettings.Object, _sensitivity.Object, _targetRange.Object, new BolusWizardService()),
             new OpenApsService(),
-            Mock.Of<IDeviceStatusExtrasRepository>(),
+            Mock.Of<IDeviceStatusExtrasRepository>(), Mock.Of<ITenantGlucoseUnits>(),
             _time,
             Options.Create(new DbSizeOptions()));
 

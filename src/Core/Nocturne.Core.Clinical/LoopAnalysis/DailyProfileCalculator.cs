@@ -32,7 +32,7 @@ public sealed record DailyProfileInputs
 
     /// <summary>
     /// <see cref="LoopAnalysisFilter.HistoryVisibleFrom"/>. A calculated IOB or COB is a value only
-    /// <see cref="DailyProfileCalculator.ActingMs"/> after it, once no hidden dose with a DIA up to that can still act.
+    /// <see cref="DailyProfileCalculator.ActingMs"/> after it, once no hidden dose with a DIA, or meal with an absorption, up to that can still act.
     /// </summary>
     public long? HistoryVisibleFrom { get; init; }
 
@@ -86,8 +86,9 @@ public static class DailyProfileCalculator
     /// <summary>
     /// How long after a dose or carb entry it is taken to still act. Eight hours covers the
     /// longest DIA an AID profile commonly runs (Loop's and the oref systems' curves end by 6 to 8
-    /// hours) and the six hours <see cref="IobCobSeries"/> lets a carb entry absorb over. It decides where
-    /// Loop analysis takes a calculated insulin on board as a value (<see cref="DailyProfileInputs.Stands"/>), not how
+    /// hours) and the absorption of a common meal. Carbs that take longer still count in <see cref="IobCobSeries"/>, but
+    /// a clamped reader can take a zero where a hidden one is on board, as for insulin with a longer DIA. It decides where
+    /// Loop analysis takes a calculated insulin or carbs on board as a value (<see cref="DailyProfileInputs.Stands"/>), not how
     /// long insulin counts in it: that is the DIA, over <see cref="IobCobSeriesWindow.InsulinReadStart"/>.
     /// </summary>
     public const long ActingMs = 8 * LocalSlotBinning.HourMs;
