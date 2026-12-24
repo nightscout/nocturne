@@ -21,7 +21,7 @@ namespace Nocturne.Connectors.Tandem.Services;
 public partial class TandemConnectorService
 {
     /// <summary>How long after an exercise started a sync goes on reading its start again.</summary>
-    internal static readonly TimeSpan ExerciseHoldLimit = TimeSpan.FromHours(24);
+    internal static readonly TimeSpan ExerciseHoldLimit = StateSpanLongestRun.Of(StateSpanCategory.Exercise)!.Value;
 
     /// <summary>The most pump-log windows the one read of the exercises stored open asks for in one sync.</summary>
     internal const int ReadAgainWindowsPerSync = 4;
