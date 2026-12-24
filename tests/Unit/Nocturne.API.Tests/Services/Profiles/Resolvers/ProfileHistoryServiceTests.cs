@@ -390,6 +390,24 @@ public sealed class ProfileHistoryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Lanes_GiveNoLoopPointToACycleOutsideEverySensitivityStep()
+    {
+        var basalOnly = new ProfileActivationSnapshot { Basal = Entries((0, 0.8)) };
+        Spans(
+            new ProfileSpan("Default", From, From + 3 * Hour, null, basalOnly),
+            new ProfileSpan("Default", From + 3 * Hour, From + 6 * Hour, null),
+            new ProfileSpan("Default", From + 6 * Hour, From + 9 * Hour, null, basalOnly),
+            new ProfileSpan("Default", From + 9 * Hour, From + 12 * Hour, null),
+            new ProfileSpan("Default", From + 12 * Hour, To, null, basalOnly));
+        Sensitivity((0, 40));
+        Cycles([.. new[] { 1, 4, 7, 10, 12, 18 }.Select(h => Cycle(From + h * Hour, 0.8))]);
+
+        var lanes = await Service().GetLanesAsync(From, To, loop: true, temporaryTargets: false);
+
+        lanes.Loop!.Select(p => ((p.Mills - From) / Hour, p.Sensitivity)).Should().Equal((4, 50), (10, 50));
+    }
+
+    [Fact]
     public async Task Lanes_StartANewRunOfLoopPoints_OnlyWhereTwoAreFurtherApartThanTheLoopGap()
     {
         Spans(new ProfileSpan("Default", From, To, null));
