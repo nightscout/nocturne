@@ -2137,6 +2137,7 @@ internal static class LegacyTreatmentTables
             IsAnnouncement = note.IsAnnouncement,
             Duration = duration,
             DurationIsUploaded = duration is not null,
+            DurationIsNotKept = duration is null,
             DataSource = note.DataSource,
             SyncIdentifier = note.SyncIdentifier,
             UtcOffset = note.UtcOffset,

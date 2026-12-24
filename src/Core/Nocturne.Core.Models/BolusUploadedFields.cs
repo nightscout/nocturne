@@ -35,11 +35,34 @@ public static class BolusUploadedFields
     public static void DisownDuration(Bolus bolus) =>
         bolus.AdditionalProperties?.Remove(StateSpanMetadataExtensions.UploadedDurationKey);
 
+    /// <summary>
+    /// What <paramref name="stored"/> keeps, for an edit that gives it <paramref name="duration"/>. One that takes the
+    /// duration away leaves the length it had, by which <see cref="Restore"/> tells it from a bolus that never had one.
+    /// </summary>
+    public static Dictionary<string, object?>? AfterEdit(Bolus stored, double? duration) =>
+        duration is null && stored.Duration is > 0
+            ? KeptField.Add(stored.AdditionalProperties is { } kept ? new(kept) : null, StateSpanMetadataExtensions.UploadedDurationKey, stored.Duration)
+            : stored.AdditionalProperties;
+
+    /// <summary>
+    /// Marks <paramref name="model"/>, the write of a bolus over <paramref name="stored"/>, as one that keeps all it was
+    /// sent with when the write leaves out a Combo Bolus field the stored one has: it took the field away.
+    /// </summary>
+    public static void MarkTakenAway(Bolus model, Bolus? stored)
+    {
+        string[] fields = [EnteredInsulin, SplitNow, SplitExt, Relative];
+        if (fields.Any(field => KeptField.Value(stored?.AdditionalProperties, field) is not null
+                && KeptField.Value(model.AdditionalProperties, field) is null))
+            model.AdditionalProperties = UploadedRest.KeepNoMore(model.AdditionalProperties);
+    }
+
     public static void Restore(Treatment treatment, Bolus bolus)
     {
         UploadedPumpFields.Restore(treatment, bolus.AdditionalProperties, bolus.PumpRecordId);
         UploadedAppFields.RestoreAll(treatment, bolus.AdditionalProperties, bolus.App, bolus.Device);
         treatment.Duration = bolus.Duration;
+        treatment.DurationIsNotKept = bolus.Duration is null
+            && KeptField.Double(bolus.AdditionalProperties, StateSpanMetadataExtensions.UploadedDurationKey) is not > 0;
         treatment.DurationIsUploaded = bolus.Duration is not null
             && KeptField.Double(bolus.AdditionalProperties, StateSpanMetadataExtensions.UploadedDurationKey) == bolus.Duration;
         treatment.EnteredInsulin = KeptField.Double(bolus.AdditionalProperties, EnteredInsulin);

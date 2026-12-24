@@ -94,13 +94,10 @@ public class NightscoutTreatmentWriteBackSink(
     /// </summary>
     protected override async Task<Treatment> AsHeldUpstreamAsync(Treatment item, CancellationToken ct)
     {
-        if (item.RecordId is not { } recordId
-            || await sentRecords.GetPulledCopyLegacyIdAsync(recordId, ct) is not { } pulled
-            || pulled == item.LegacyId)
-            return item;
-
+        // A copy, since the send gives it what its record lacks (UploadedRest.TakeLost) and the caller goes on with the treatment.
         var held = item.ShallowCopy();
-        held.LegacyId = pulled;
+        if (item.RecordId is { } recordId && await sentRecords.GetPulledCopyLegacyIdAsync(recordId, ct) is { } pulled)
+            held.LegacyId = pulled;
         return held;
     }
 
@@ -437,7 +434,7 @@ public class NightscoutTreatmentWriteBackSink(
         if (Preferred(copies, forms) is { } copy)
         {
             var identifier = copy.Identifier!;
-            await ReplacesAsync(edited, WriteBackFingerprint.Of(copy.Read<Treatment>()), ct);
+            await ReplacesAsync(edited, item, copy, ct);
             // A read serves an ObjectId as lowercase hex, so any other _id is a string.
             if (!MongoObjectId.IsObjectId(copy.Id))
                 return await PostAsync(config, item, copy, copy.Id, identifier, ct);
@@ -457,7 +454,7 @@ public class NightscoutTreatmentWriteBackSink(
             return false;
         if (byId.FirstOrDefault() is { } original)
         {
-            await ReplacesAsync(edited, WriteBackFingerprint.Of(original.Read<Treatment>()), ct);
+            await ReplacesAsync(edited, item, original, ct);
             return await PutAsync(config, item, original, key, original.Identifier, ct);
         }
 
@@ -467,12 +464,26 @@ public class NightscoutTreatmentWriteBackSink(
                 return false;
             if (byStringId.FirstOrDefault(c => LegacyIdCase.NamesUpstream(c.Id, legacyId)) is { } imported)
             {
-                await ReplacesAsync(edited, WriteBackFingerprint.Of(imported.Read<Treatment>()), ct);
+                await ReplacesAsync(edited, item, imported, ct);
                 return await PostAsync(config, item, imported, imported.Id, imported.Identifier ?? imported.Id, ct);
             }
         }
 
         return await SendCreateAsync(config, new[] { UpstreamIdentityJson.Payload(item, key, key) }, [item], null, ct);
+    }
+
+    /// <summary>
+    /// Notes that <paramref name="edited"/>, or its half <paramref name="item"/>, takes the place of
+    /// <paramref name="copy"/>, with the values of it that both would lose (<see cref="UploadedRest.TakeLost"/>): what is
+    /// kept of the send is what is sent.
+    /// </summary>
+    private Task ReplacesAsync(Treatment edited, Treatment item, UpstreamCopy copy, CancellationToken ct)
+    {
+        var replaced = copy.Read<Treatment>();
+        UploadedRest.TakeLost(item, replaced);
+        if (!ReferenceEquals(edited, item))
+            UploadedRest.TakeLost(edited, replaced);
+        return ReplacesAsync(edited, WriteBackFingerprint.Of(replaced), ct);
     }
 
     /// <summary>

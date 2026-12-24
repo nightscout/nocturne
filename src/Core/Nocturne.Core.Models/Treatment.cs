@@ -1023,6 +1023,13 @@ public class Treatment : ProcessableDocumentBase
     public bool KeepsUploadedRest { get; set; }
 
     /// <summary>
+    /// Whether the record this is read from does not know its <see cref="Duration"/>: it was stored before Nocturne kept
+    /// one of its kind, and no edit gave it one or took one away. It is served 0, which may not be true.
+    /// </summary>
+    [JsonIgnore]
+    public bool DurationIsNotKept { get; set; }
+
+    /// <summary>
     /// True when <see cref="Carbs"/> is left out because a person deleted the carbs, while the calculation this is read
     /// from still holds the amount it was given, so an edit that states none does not erase it there.
     /// </summary>
