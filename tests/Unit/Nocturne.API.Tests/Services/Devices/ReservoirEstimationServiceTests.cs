@@ -295,7 +295,7 @@ public class ReservoirEstimationServiceTests
     public async Task AidPump_TempsSeparatedByScheduledTime_CountsTheScheduleBetweenThem()
     {
         SetupSnapshots(new PumpSnapshot { Reservoir = 100, Timestamp = Now.AddHours(-4) });
-        SetupBoluses(new Bolus { Insulin = 0.5, Kind = BolusKind.Algorithm, Timestamp = Now.AddHours(-4) });
+        SetupBoluses(new Bolus { Insulin = 0.5, Kind = BolusKind.Algorithm, Timestamp = Now.AddHours(-4).AddSeconds(1) });
         // 2 U over the first temp, nothing over the zero temp, and 1 U/hr for the two hours between and after them
         SetupTempBasals(
             MakeTempBasal(rate: 2.0, start: Now.AddHours(-4), end: Now.AddHours(-3)),
