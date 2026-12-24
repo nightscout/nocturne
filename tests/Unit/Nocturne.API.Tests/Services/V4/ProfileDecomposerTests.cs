@@ -1327,7 +1327,7 @@ public class ProfileDecomposerTests
     [Fact]
     public void AStoreWithNoUnitsOfItsOwn_KeepsTheUnitsOfItsDocument()
     {
-        var (profile, store) = DocumentIn("mmol", storeUnits: null);
+        var (profile, store) = MmolDocument(storeUnits: null);
 
         ProfileDecomposer.MapToTherapySettings(profile, store, "Weekday", "id", true, null).Units.Should().Be("mmol");
     }
@@ -1335,7 +1335,7 @@ public class ProfileDecomposerTests
     [Fact]
     public void EachSetting_IsStoredFromItsOwnField_AndATimezoneThatIsNotSentStaysUnset()
     {
-        var (profile, store) = DocumentIn("mmol", storeUnits: "mmol");
+        var (profile, store) = MmolDocument(storeUnits: "mmol");
         (store.CarbsHr, store.CarbsHrHigh) = (25, 40);
 
         ProfileDecomposer.MapToBasalSchedule(profile, store, "Weekday", "id", null).Entries.Single().Value.Should().Be(0.8);
@@ -1346,14 +1346,14 @@ public class ProfileDecomposerTests
         settings.DocumentDefaultProfile.Should().Be("Weekend");
     }
 
-    private static (Profile Document, ProfileData Store) DocumentIn(string units, string? storeUnits)
+    private static (Profile Document, ProfileData Store) MmolDocument(string? storeUnits)
     {
         static List<TimeValue> AllDay(double value) => [new() { Time = "00:00", Value = value }];
         var store = new ProfileData
         {
-            Units = storeUnits, Basal = AllDay(0.8), CarbRatio = AllDay(9), Sens = AllDay(3), TargetLow = AllDay(5), TargetHigh = AllDay(8),
+            Units = storeUnits, Basal = AllDay(0.8), CarbRatio = AllDay(9),
         };
-        return (new Profile { Units = units, DefaultProfile = "Weekend", StartDate = "2026-03-01T00:00:00Z" }, store);
+        return (new Profile { Units = "mmol", DefaultProfile = "Weekend", StartDate = "2026-03-01T00:00:00Z" }, store);
     }
 
     [Fact]
