@@ -37,7 +37,9 @@ public class TempBasalOriginCorroboratorTests
     [Theory]
     [InlineData(0.04, true)]
     [InlineData(-0.025, true)]
-    [InlineData(0.05, false)]
+    [InlineData(0.05, true)]
+    [InlineData(-0.05, true)]
+    [InlineData(0.06, false)]
     [InlineData(0.1, false)]
     public void A_rate_within_a_pump_step_of_the_proposal_is_the_proposal(double off, bool matches)
     {

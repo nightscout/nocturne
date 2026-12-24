@@ -1,4 +1,5 @@
 using Nocturne.Core.Clinical.LoopAnalysis;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.LoopAnalysis;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -169,8 +170,8 @@ public class LoopHealthCalculatorTests
 
     [Theory]
     [InlineData(2.43, true)]
-    [InlineData(2.4498, false)]
-    [InlineData(2.45, false)]
+    [InlineData(2.45, true)]
+    [InlineData(2.46, false)]
     public void AnEnactedRateIsTheDeliveredOne_OnlyWithinTheTolerance_TheOriginCorroboratorUses(double enacted, bool setter)
     {
         var from = Day0;
@@ -179,7 +180,7 @@ public class LoopHealthCalculatorTests
             [Cycle(from, rate: enacted, limitReason: Capped)],
             [new(from, to, 2.40, BasalDeliveryOrigin.Algorithm)]);
 
-        TempBasalOriginProvenance.SameRate(enacted, 2.40).Should().Be(setter);
+        PumpStep.Same(enacted, 2.40).Should().Be(setter);
         result.MaxBasal!.CapKnown.Percent.Should().Be(setter ? 100 : 0);
     }
 

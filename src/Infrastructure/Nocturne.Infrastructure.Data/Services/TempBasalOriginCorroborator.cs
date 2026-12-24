@@ -186,7 +186,7 @@ public static class TempBasalOriginCorroborator
             return new Verdict(uploaderDefault, TempBasalOriginEvidence.Uncorroborated, null);
 
         var match = rated
-            .Where(p => p.Rates.Any(proposed => TempBasalOriginProvenance.SameRate(proposed, r)))
+            .Where(p => p.Rates.Any(proposed => PumpStep.Same(proposed, r)))
             .OrderBy(p => p.Distance)
             .Select(p => p.Proposal)
             .FirstOrDefault();

@@ -362,7 +362,7 @@ public static class LoopHealthCalculator
     /// longest an algorithm's temp runs; with none, no cycle bears on it. An oref temp is judged by the cycle that set it:
     /// <paramref name="recordedSetter"/>, the snapshot the temp names, where it was read and kept, else, of
     /// the enacted cycles within <see cref="SetterWindowMs"/> of its start whose rate is the delivered
-    /// one (<see cref="TempBasalOriginProvenance.SameRate"/>), the nearest. The rate decides before the
+    /// one (<see cref="PumpStep.Same"/>), the nearest. The rate decides before the
     /// time does: the record is often stamped after the next cycle has run and enacted another
     /// rate. With no such cycle the cap is unknown: an older cycle that set the same rate set a
     /// different temp, and its reason says nothing of this one.
@@ -408,7 +408,7 @@ public static class LoopHealthCalculator
              i < enacted.Count && enacted[i].Mills <= tempStart + SetterWindowMs;
              i++)
         {
-            if (TempBasalOriginProvenance.SameRate(enacted[i].EnactedRate!.Value, rate)
+            if (PumpStep.Same(enacted[i].EnactedRate!.Value, rate)
                 && (setter is null || Math.Abs(enacted[i].Mills - tempStart) < Math.Abs(setter.Mills - tempStart)))
                 setter = enacted[i];
         }

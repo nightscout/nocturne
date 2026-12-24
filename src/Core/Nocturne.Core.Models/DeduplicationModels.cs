@@ -55,7 +55,7 @@ public record MatchCriteria
     /// <summary>
     /// Tolerance for insulin matching (default ±0.05 units)
     /// </summary>
-    public double InsulinTolerance { get; init; } = 0.05;
+    public double InsulinTolerance { get; init; } = PumpStep.Size;
 
     /// <summary>
     /// Tolerance for carbs matching (default ±1g)
@@ -94,7 +94,7 @@ public record MatchCriteria
     /// <summary>
     /// Tolerance for rate matching (default ±0.05 u/hr)
     /// </summary>
-    public double RateTolerance { get; init; } = 0.05;
+    public double RateTolerance { get; init; } = PumpStep.Size;
 
     /// <summary>
     /// Note text, whitespace-normalised, for note matching
