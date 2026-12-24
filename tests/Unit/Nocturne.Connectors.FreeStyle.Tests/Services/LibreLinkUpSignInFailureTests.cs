@@ -76,6 +76,33 @@ public class LibreLinkUpSignInFailureTests
     }
 
     [Fact]
+    public async Task Sync_WhenTheAccountIsInAnotherRegion_SaysSoAfterOneSignIn()
+    {
+        var signIns = 0;
+
+        var result = await SyncAgainst(_ =>
+        {
+            signIns++;
+            return Answer(HttpStatusCode.OK, """{"status":0,"data":{"redirect":true,"region":"us"}}""");
+        });
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.SignInWrongServer);
+        signIns.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("""{"status":0,"data":{"redirect":false,"region":"us"}}""")]
+    [InlineData("""{"status":0,"data":{}}""")]
+    [InlineData("""{"status":0}""")]
+    public async Task Sync_WhenTheAnswerHoldsNoTokenAndNoRedirect_DoesNotBlameTheRegion(string body)
+    {
+        var result = await SyncAgainst(_ => Answer(HttpStatusCode.OK, body));
+
+        result.Reason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+    }
+
+    [Fact]
     public async Task Sync_WhenLibreLinkUpRefusesTheSignIn_SendsTheTenantToTheirCredentialsWithAStatus()
     {
         var result = await SyncAgainst(_ => Answer(HttpStatusCode.Unauthorized, "{}"));

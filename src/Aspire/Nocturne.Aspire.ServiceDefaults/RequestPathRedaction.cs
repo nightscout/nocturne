@@ -14,7 +14,7 @@ namespace Microsoft.Extensions.Hosting;
 /// <remarks>
 /// It recognises only a path starting with <c>/</c>, optionally followed by a query string, or a
 /// bare query string starting with <c>?</c>, such as the hosting request line's. The
-/// telemetry appliers in this file also redact the path of an absolute URL (see
+/// telemetry appliers in this file also redact a host and the path of an absolute URL (see
 /// <see cref="RequestPathRedactionExtensions.TryRedactValue"/>). Code that composes anything else
 /// around a path, such as <c>"GET /api/..."</c>, redacts the path with
 /// <see cref="RequestPathRedactionExtensions.Redact"/> before composing it.
@@ -26,6 +26,12 @@ public interface IRequestPathRedactor
     /// no credential.
     /// </summary>
     bool TryRedact(string path, [NotNullWhen(true)] out string? redacted);
+
+    /// <summary>
+    /// Replaces a credential that is part of a host, wherever a host stands in <paramref name="text"/>.
+    /// Returns false, leaving <paramref name="redacted"/> null, when there is none.
+    /// </summary>
+    bool TryRedactHost(string text, [NotNullWhen(true)] out string? redacted);
 }
 
 public static class RequestPathRedactionExtensions
@@ -50,8 +56,8 @@ public static class RequestPathRedactionExtensions
         redactor.TryRedact(path, out var redacted) ? redacted : path;
 
     /// <summary>
-    /// Redacts a telemetry value that is a path, a query string or an absolute URL, whose path and
-    /// query are redacted in place.
+    /// Redacts a telemetry value that is a path, a query string, a host or an absolute URL, whose
+    /// host, path and query are redacted in place.
     /// </summary>
     internal static bool TryRedactValue(
         this IRequestPathRedactor redactor,
@@ -64,6 +70,22 @@ public static class RequestPathRedactionExtensions
             return redactor.TryRedact(value, out redacted);
         }
 
+        var pathRedacted = redactor.TryRedactAbsolute(value, out redacted);
+        if (!redactor.TryRedactHost(redacted ?? value, out var hostRedacted))
+        {
+            return pathRedacted;
+        }
+
+        redacted = hostRedacted;
+        return true;
+    }
+
+    private static bool TryRedactAbsolute(
+        this IRequestPathRedactor redactor,
+        string value,
+        [NotNullWhen(true)] out string? redacted
+    )
+    {
         redacted = null;
         var scheme = value.IndexOf("://", StringComparison.Ordinal);
         var pathStart = scheme < 0 ? -1 : value.IndexOf('/', scheme + 3);

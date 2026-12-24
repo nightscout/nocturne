@@ -73,10 +73,16 @@ public abstract class DecomposerBase
             return;
         }
 
-        if (model is IPatientDeviceLinked { PatientDeviceId: null } linked && stored is IPatientDeviceLinked storedLink)
-            linked.PatientDeviceId = storedLink.PatientDeviceId;
+        KeepStoredDevice(model, stored);
         model.Id = stored.Id;
         result.UpdatedRecords.Add(await repository.UpdateAsync(stored.Id, model, origin, ct));
+    }
+
+    /// <summary>Gives <paramref name="model"/> the device of <paramref name="stored"/>, the row it is written onto, when it resolved none.</summary>
+    protected static void KeepStoredDevice(IV4Record model, IV4Record stored)
+    {
+        if (model is IPatientDeviceLinked { PatientDeviceId: null } linked && stored is IPatientDeviceLinked storedLink)
+            linked.PatientDeviceId = storedLink.PatientDeviceId;
     }
 
     /// <summary>
@@ -324,11 +330,8 @@ public abstract class DecomposerBase
         public bool SendAccepted => Governing.Any(WriteBackFingerprint.SendAccepted);
     }
 
-    /// <summary>
-    /// Whether the documents under way were read from a Nightscout site, by the connector's pull or by an
-    /// import, rather than uploaded: any of them may be the copy of a record write-back sent there.
-    /// </summary>
-    protected static bool ReadFromNightscout => NightscoutPull.IsUnderWay || NightscoutImport.IsUnderWay;
+    /// <inheritdoc cref="NightscoutDocuments"/>
+    protected static bool ReadFromNightscout => NightscoutDocuments.AreUnderWay;
 
     /// <summary>
     /// Whether the write under way removes no stored row, as an import does not, whatever its documents leave
@@ -692,6 +695,31 @@ public abstract class DecomposerBase
 
         Fold(written, result);
         return written;
+    }
+
+    /// <summary><see cref="IMovableRecordRepository{T}.MoveHereAsync"/>, folded into <paramref name="result"/> as a bulk upsert is.</summary>
+    protected static async Task MoveHereAsync<TRecord>(
+        IMovableRecordRepository<TRecord> repository,
+        TRecord record,
+        Guid? onto,
+        IReadOnlyList<IRecordRetirement> from,
+        DecompositionResult result,
+        WriteOrigin origin,
+        CancellationToken ct)
+        where TRecord : class, IV4Record
+    {
+        BulkWrite<TRecord> written;
+        try
+        {
+            written = await repository.MoveHereAsync(record, onto, from, origin, ct);
+        }
+        catch (Exception ex) when (CommittedWrite.TryGet<BulkWrite<TRecord>>(ex, out var committed))
+        {
+            Fold(committed, result);
+            throw;
+        }
+
+        Fold(written, result);
     }
 
     protected static async Task BulkCreateAsync<TRecord>(

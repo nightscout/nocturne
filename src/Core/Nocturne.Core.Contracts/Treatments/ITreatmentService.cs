@@ -51,6 +51,13 @@ public interface ITreatmentService
     );
 
     /// <summary>
+    /// The treatment a write by <paramref name="id"/> changes, or null. It is what <see cref="GetTreatmentByIdAsync"/>
+    /// serves, but for an id only the carbs of a meal have: their app knows them by it alone, so it names the carbs
+    /// without the bolus that was given with them.
+    /// </summary>
+    Task<Treatment?> GetTreatmentToEditAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Whether <paramref name="id"/> names a treatment the user deleted, so a save under it must not
     /// bring the treatment back
     /// </summary>
@@ -187,7 +194,8 @@ public interface ITreatmentService
     /// <summary>
     /// The legacy ids of <paramref name="source"/>'s live records, including the state spans its
     /// Profile Switches, overrides and temporary targets were stored as, whose event time falls in
-    /// [<paramref name="from"/>, <paramref name="to"/>], each with that event time.
+    /// [<paramref name="from"/>, <paramref name="to"/>], each with that event time. A record whose time a person
+    /// changed goes by the time the source gave it.
     /// </summary>
     Task<IReadOnlyDictionary<string, DateTime>> GetStoredIdsFromSourceAsync(
         string source, DateTime from, DateTime to, CancellationToken cancellationToken = default);
@@ -292,6 +300,16 @@ public interface ITreatmentService
     );
 
     /// <summary>
+    /// <see cref="UpdateTreatmentAsync"/> for a v3 POST that replaces a stored treatment: an upload, so it claims as
+    /// <see cref="ReplaceV1TreatmentAsync"/> does.
+    /// </summary>
+    Task<Treatment?> ReplaceTreatmentAsync(
+        string id,
+        Treatment treatment,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
     /// <see cref="UpdateV1TreatmentAsync"/> for a POST that replaces the stored treatment its document matches
     /// by its time and event type. A POST is an upload, so the replace claims a stored treatment that names no
     /// source or an import label, as any upload does; a PUT is an edit and never claims.
@@ -386,6 +404,16 @@ public interface ITreatmentService
         string? find = null,
         CancellationToken cancellationToken = default
     );
+
+    /// <summary>
+    /// Runs <paramref name="write"/>, which deletes or restores the stored rows <paramref name="ids"/> of
+    /// <paramref name="recordType"/> around this service, and tells v1 and v3 clients what it changed of the treatments
+    /// they hold. A type no treatment is served from is only written. A delete of a whole data source does not go
+    /// through here.
+    /// </summary>
+    Task<T> AnnouncingRowsAsync<T>(
+        Type recordType, Func<Task<IReadOnlyCollection<Guid>>> ids, Func<Task<T>> write,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>The treatments a source delivered again that are written again.</summary>

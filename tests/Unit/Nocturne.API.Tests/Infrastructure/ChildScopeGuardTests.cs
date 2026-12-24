@@ -130,6 +130,10 @@ public class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/V4/TreatmentDecomposer.cs: TreatmentDecomposer.DropAbsentAsync",
         "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReplaceHiddenSameEventAsync",
 
+        // Reads what every client of the tenant holds around rows a history-clamped caller deletes or restores, to
+        // send them the difference; the caller is answered nothing of it.
+        "src/API/Nocturne.API/Services/Treatments/ServedRowChanges.cs: ServedRowChanges.ReadAsync",
+
         // Notices a sender outside the tenant puts in members' trays. The operator's request has no
         // tenant of its own to read as; each returns only the ids of the notices the sender wrote.
         "src/API/Nocturne.API/Services/Notifications/External/ExternalNotificationService.cs: ExternalNotificationService.SendAsync",

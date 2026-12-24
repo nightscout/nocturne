@@ -101,7 +101,7 @@ public class GlookoSensorGlucoseMapper
     /// <summary>
     /// Maps the V3 CGM series to SensorGlucose. Y is in the account's units. Without a readable unit, the
     /// readings name it for the whole answer (<see cref="UnitOfAnswer"/>), and one that proves the other unit is
-    /// left out; when they name none, no reading is mapped.
+    /// left out; when they name none, no reading is mapped. The graph sends no trend, so none has a direction.
     /// </summary>
     public GlookoV3Cgm TransformV3ToSensorGlucose(GlookoV3GraphResponse graphData, string? meterUnits)
     {
@@ -137,7 +137,6 @@ public class GlookoSensorGlucoseMapper
             SyncIdentifier = LegacyIds.Of("v3", reading.X),
             Device = _connectorSource,
             Mgdl = GlucoseUnits.ToMgdl(reading.Y, unit),
-            Direction = GlucoseDirection.Flat,
         }).ToList();
 
         _logger.LogInformation(

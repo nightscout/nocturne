@@ -16,7 +16,7 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="IBolusRepository"/>
 /// <seealso cref="IV4Repository{T}"/>
 public interface ICarbIntakeRepository
-    : ILegacyKeyedRepository<CarbIntake>, ISyncKeyedRepository<CarbIntake>, IRepeatableCreateRepository<CarbIntake>
+    : ILegacyKeyedRepository<CarbIntake>, ISyncKeyedRepository<CarbIntake>, IRepeatableCreateRepository<CarbIntake>, IPersonEditedRepository
 {
     /// <summary>
     /// Retrieve a page of <see cref="CarbIntake"/> records filtered by time range, device, source, and origin.
@@ -57,9 +57,13 @@ public interface ICarbIntakeRepository
     Task<int> WithdrawBySyncIdentifierAsync(string dataSource, string syncIdentifier, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
-    /// Retrieve the timestamp of the most recently stored <see cref="CarbIntake"/>, optionally scoped to a data source.
+    /// Retrieve the timestamp of the most recently stored <see cref="CarbIntake"/> whose time no person changed, optionally
+    /// scoped to a data source.
     /// </summary>
-    /// <remarks>Used by connectors to resume per-source sync without re-fetching already-stored data.</remarks>
+    /// <remarks>
+    /// Used by connectors to resume per-source sync without re-fetching already-stored data. When a person moved
+    /// every record of the source, <see cref="IPersonEditedRepository.GetMovedResumePointAsync"/> stands in.
+    /// </remarks>
     /// <param name="source">Optional data source filter. Pass <c>null</c> to search across all sources.</param>
     /// <param name="notAfter">Records dated later are not read (<see cref="DeviceClockSkew.LatestCredible"/>).</param>
     /// <param name="ct">Cancels the read.</param>
@@ -162,6 +166,16 @@ public interface ICarbIntakeRepository
     /// intakes under <paramref name="scope"/>, when <see cref="DeleteWrittenAsync"/> ran system-attributed.
     /// </summary>
     Task RecordRemovalAsync(int count, string scope, CancellationToken ct = default);
+
+    /// <summary>
+    /// Stores <paramref name="held"/>, a food log's intake under its held key
+    /// (<see cref="Nocturne.Core.Constants.FoodLogCarbs.Held"/>), in place of the served one
+    /// <paramref name="servedId"/>, in one transaction: the served row is deleted as the system, and its food lines
+    /// and the food entries matched to it go to the held one. A held intake a person deleted before does not refuse
+    /// it, since the log is live.
+    /// </summary>
+    /// <returns>The held intake, or null with nothing written when the served one is not live any more: deleted, or held by another edit.</returns>
+    Task<CarbIntake?> HoldFoodLogAsync(Guid servedId, CarbIntake held, WriteOrigin origin, CancellationToken ct = default);
 }
 
 /// <summary>

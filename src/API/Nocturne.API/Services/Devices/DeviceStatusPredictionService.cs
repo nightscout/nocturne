@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -17,15 +18,18 @@ namespace Nocturne.API.Services.Devices;
 public class DeviceStatusPredictionService : IPredictionService
 {
     private readonly IApsSnapshotRepository _apsSnapshots;
+    private readonly IEntryService _entries;
     private readonly TimeProvider _time;
     private readonly ILogger<DeviceStatusPredictionService> _logger;
 
     public DeviceStatusPredictionService(
         IApsSnapshotRepository apsSnapshots,
+        IEntryService entries,
         TimeProvider timeProvider,
         ILogger<DeviceStatusPredictionService> logger)
     {
         _apsSnapshots = apsSnapshots;
+        _entries = entries;
         _time = timeProvider;
         _logger = logger;
     }
@@ -34,6 +38,11 @@ public class DeviceStatusPredictionService : IPredictionService
     /// <remarks>The forecast is the AID system's own, so no setting here refuses it.</remarks>
     public Task<MissingTherapySetting?> MissingSettingAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult<MissingTherapySetting?>(null);
+
+    /// <inheritdoc />
+    public async Task MarkEstimateAsync(GlucosePredictionResponse forecast, CancellationToken cancellationToken = default) =>
+        forecast.IsEstimate = await ForecastEstimate.OfLoopAsync(
+            _entries, forecast.Timestamp.ToUnixTimeMilliseconds(), _logger, cancellationToken);
 
     public async Task<GlucosePredictionResponse> GetPredictionsAsync(
         string? profileId = null,
@@ -63,11 +72,10 @@ public class DeviceStatusPredictionService : IPredictionService
             throw new NoForecastToGiveException("No device status data available for predictions");
         }
 
-        if (latest.AidAlgorithm == AidAlgorithm.Loop)
-            return ExtractFromLoopSnapshot(latest);
-
         // OpenAPS / AAPS / Trio all use the same prediction column layout
-        return ExtractFromOpenApsSnapshot(latest);
+        return latest.AidAlgorithm == AidAlgorithm.Loop
+            ? ExtractFromLoopSnapshot(latest)
+            : ExtractFromOpenApsSnapshot(latest);
     }
 
     private GlucosePredictionResponse ExtractFromOpenApsSnapshot(ApsSnapshot snapshot)
@@ -101,7 +109,7 @@ public class DeviceStatusPredictionService : IPredictionService
             Timestamp = timestamp,
             CurrentBg = snapshot.CurrentBg,
             Delta = null,
-            EventualBg = snapshot.EventualBg ?? snapshot.CurrentBg,
+            EventualBg = snapshot.EventualBg,
             Iob = snapshot.Iob,
             Cob = snapshot.Cob,
             SensitivityRatio = snapshot.SensitivityRatio,

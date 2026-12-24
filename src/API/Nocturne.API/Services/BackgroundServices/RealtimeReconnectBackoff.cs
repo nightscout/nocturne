@@ -119,16 +119,19 @@ internal sealed class RealtimeReconnectBackoff(TimeProvider clock, Func<double> 
 
 /// <summary>
 /// What a listener connects with: the site's address, the query its handshake carries (which can hold
-/// the access token), and a digest of the API secret it authorizes with, so the secret itself is not
-/// kept beside the hold.
+/// the access token), and a digest of the API secret or token it authorizes with, so the secret itself
+/// is not kept beside the hold or the listener.
 /// </summary>
 internal sealed record ListenerTarget(Uri BaseUri, string? Query, string? SecretDigest)
 {
     public static ListenerTarget Of(NightscoutAddress address, string? apiSecret) =>
-        new(
-            address.BaseUri,
-            address.Query,
-            string.IsNullOrEmpty(apiSecret)
-                ? null
-                : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(apiSecret))));
+        new(address.BaseUri, address.Query, Digest(apiSecret));
+
+    public static ListenerTarget Of(Uri baseUri, string accessToken) =>
+        new(baseUri, Query: null, Digest(accessToken));
+
+    private static string? Digest(string? secret) =>
+        string.IsNullOrEmpty(secret)
+            ? null
+            : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(secret)));
 }

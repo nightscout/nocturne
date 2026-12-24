@@ -62,6 +62,10 @@ public interface IShareLinkService : ITenantAppearanceReader
     /// Mints a new token, replacing any existing one, and returns the resulting
     /// <see cref="ShareLinkDto.Url"/>. The previous link stops resolving immediately.
     /// </summary>
+    /// <remarks>
+    /// A commit that landed but reported failure is run again, and <c>allows</c> then reads the link this call made. It
+    /// is the only link <c>allows</c> is given with a URL.
+    /// </remarks>
     /// <inheritdoc cref="SetScopesAsync"/>
     Task<ShareLinkDto?> RotateAsync(
         Guid tenantId, Func<ShareLinkDto, bool>? allows, CallerStanding? caller, CancellationToken ct = default);
@@ -166,7 +170,7 @@ public sealed class ShareLinkService : IShareLinkService
         {
             var publicMemberId = share.PublicMemberId;
             var minted = await GenerateUniqueTokenAsync(share.TenantRows, token);
-            var now = DateTime.UtcNow;
+            var now = NocturneDbContext.AtStoredPrecision(DateTime.UtcNow);
             await share.TenantRows.SetShareTokenAsync(
                 tenantId, new ShareTokenState(CredentialHash.ShareToken(minted), EncryptToken(minted), now), token);
 
@@ -257,6 +261,7 @@ public sealed class ShareLinkService : IShareLinkService
         // Kept across attempts: a commit that landed but reported failure is run again, and the second attempt
         // reads the hash the first one stored, not the one it replaced.
         var replacedHashes = new HashSet<string>();
+        var mintedByHash = new Dictionary<string, string>();
         await using var unit = await DbUnitOfWork.OpenForTenantAsync(_contexts, tenantId, ct);
         var tenants = new TenantRepository(unit);
         var members = new TenantMembershipRepository(unit, _linkRoute);
@@ -280,10 +285,13 @@ public sealed class ShareLinkService : IShareLinkService
             await TenantMembershipRepository.RequireCallerAsync(unit, tenantId, caller, token);
 
             var (tenant, member) = await ReadAsync(tenants, members, tenantId, token);
-            if (allows?.Invoke(ToDto(tenant, member)) == false)
+            var mintedBefore = tenant.ShareTokenHash is { } found ? mintedByHash.GetValueOrDefault(found) : null;
+            if (allows?.Invoke(ToDto(tenant, member, mintedBefore)) == false)
                 return null;
 
             var minted = await change(new ShareUnderLocks(tenants, members, tenant, member), token);
+            if (minted is not null)
+                mintedByHash[CredentialHash.ShareToken(minted)] = minted;
             await unit.Context.SaveChangesAsync(token);
 
             var (writtenTenant, writtenMember) = await ReadAsync(tenants, members, tenantId, token);
@@ -353,6 +361,7 @@ public sealed class ShareLinkService : IShareLinkService
                 : enabled && tenant.ShareTokenEncrypted != null && _secrets.IsConfigured,
             FullHistory = member?.WithLimitOfLink(enabled) is { LimitTo24Hours: false },
             Scopes = ComputeScopes(member),
+            LinkCreatedAt = tenant.ShareTokenSetAt,
             LastAccessedAt = tenant.ShareLastAccessedAt,
         };
     }

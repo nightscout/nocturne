@@ -246,4 +246,39 @@ public class MongoObjectIdTests
         MongoObjectId.IsGuidPrefixShaped(id).Should().BeFalse();
         MongoObjectId.Derive(key).Should().Be(id);
     }
+
+    private static readonly DateTimeOffset Now = new(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
+
+    private static string MadeAt(DateTimeOffset at, string rest = "aabbccddee000001") => $"{at.ToUnixTimeSeconds():x8}{rest}";
+
+    [Fact]
+    public void IsOlder_OrdersByTheSecondThenByTheRest_InEitherCase()
+    {
+        var first = MadeAt(Now.AddSeconds(-2), "ffffffffffffffff");
+        var second = MadeAt(Now.AddSeconds(-1));
+        var third = MadeAt(Now.AddSeconds(-1), "aabbccddee000002");
+
+        MongoObjectId.IsOlder(first, second, Now).Should().BeTrue();
+        MongoObjectId.IsOlder(second, first, Now).Should().BeFalse();
+        MongoObjectId.IsOlder(second, third, Now).Should().BeTrue();
+        MongoObjectId.IsOlder(second.ToUpperInvariant(), third, Now).Should().BeTrue();
+        MongoObjectId.IsOlder(third, second.ToUpperInvariant(), Now).Should().BeFalse();
+        MongoObjectId.IsOlder(second, second.ToUpperInvariant(), Now).Should().BeFalse();
+    }
+
+    public static TheoryData<string?> NotMadeByMongoDb() =>
+    [
+        null, "", "sync-1", "0190a5c2-7b1e-7c3d-8e4f-5a6b7c8d9e0f", MongoObjectId.NewObjectId(),
+        MongoObjectId.FromGuid(Guid.CreateVersion7()), MadeAt(new(2008, 12, 31, 0, 0, 0, TimeSpan.Zero)), MadeAt(Now.AddDays(2)),
+    ];
+
+    [Theory]
+    [MemberData(nameof(NotMadeByMongoDb))]
+    public void IsOlder_IsFalseBothWays_ForAnIdThatDoesNotSayWhenItWasMade(string? id)
+    {
+        var made = MadeAt(Now);
+
+        MongoObjectId.IsOlder(id, made, Now).Should().BeFalse();
+        MongoObjectId.IsOlder(made, id, Now).Should().BeFalse();
+    }
 }

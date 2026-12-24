@@ -67,7 +67,8 @@ public class CarbIntakeController(
             return null;
 
         if (await foodLogHolds.HoldAsync(existing, model, WriteOrigin.Live, ct) is not { } held)
-            return Problem(statusCode: StatusCodes.Status404NotFound, title: "Carb entry not found");
+            return Problem(
+                statusCode: StatusCodes.Status409Conflict, title: "Conflict", detail: "The carb entry was changed or deleted meanwhile.");
 
         TenantCacheWriteFootprint.Of(HttpContext)?.AddRange([existing.Timestamp, held.Timestamp]);
         await EnrichCommittedAsync([held], ct);
@@ -120,7 +121,11 @@ public class CarbIntakeController(
         if (SyncIdentifierRefusal(dataSource, syncIdentifier) is { } refusal)
             return refusal;
 
-        var deleted = await Repository.DeleteBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct);
+        var repository = Repository;
+        var deleted = await this.AnnouncingRowsAsync(
+            typeof(CarbIntake),
+            async () => await repository.FindBySyncIdentifierAsync(dataSource, syncIdentifier, ct) is { } stored ? [stored.Id] : [],
+            () => repository.DeleteBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct), ct);
         return deleted > 0 ? NoContent() : NotFound();
     }
 
@@ -148,7 +153,10 @@ public class CarbIntakeController(
         if (SyncIdentifierRefusal(dataSource, syncIdentifier) is { } refusal)
             return refusal;
 
-        var withdrawn = await Repository.WithdrawBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct);
+        var withdrawn = await this.AnnouncingRowsAsync(
+            typeof(CarbIntake),
+            async () => await Repository.FindBySyncIdentifierAsync(dataSource, syncIdentifier, ct) is { } stored ? [stored.Id] : [],
+            () => Repository.WithdrawBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct), ct);
         return withdrawn > 0 ? NoContent() : NotFound();
     }
 }

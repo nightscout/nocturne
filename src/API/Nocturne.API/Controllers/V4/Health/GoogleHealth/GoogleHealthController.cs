@@ -83,15 +83,15 @@ public class GoogleHealthController(
         try { return Ok(await action()); }
         catch (GoogleHealthException ex)
         {
-            if (ex.Message == "rate_limited" && ex.RetryAfter is { TotalSeconds: > 0 } retryAfter)
+            if (ex.Code == "rate_limited" && ex.RetryAfter is { TotalSeconds: > 0 } retryAfter)
                 Response.SetRetryAfter(retryAfter);
             return Problem(
-                statusCode: ex.Message switch
+                statusCode: ex.Code switch
                 {
                     "rate_limited" => StatusCodes.Status429TooManyRequests,
                     "google_unavailable" => StatusCodes.Status502BadGateway,
                     _ => StatusCodes.Status400BadRequest
-                }, detail: ex.Message);
+                }, detail: ex.Code);
         }
         catch (HttpRequestException) { return Problem(statusCode: 502, detail: "google_unavailable"); }
     }

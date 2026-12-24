@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Translations;
 
 namespace Nocturne.Core.Contracts.Translations;
@@ -12,7 +13,7 @@ public record TranslationDraftSubmitResult
     public int RemainingDrafts { get; init; }
 }
 
-public class TranslationDraftLimitExceededException(string message) : Exception(message);
+public class TranslationDraftLimitExceededException(string message) : InputRefusedException(message);
 
 /// <summary>
 /// Server-side storage for the current user's in-progress translations.

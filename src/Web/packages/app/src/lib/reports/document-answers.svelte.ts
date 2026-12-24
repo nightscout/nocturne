@@ -7,31 +7,63 @@ import { openingKey, type PageOpening } from "#lib/reports/opening.js";
 import { arrivesWithDocument, isNewDocument } from "#lib/utils/served-with-document.js";
 import { takeOnce } from "#lib/utils/take-once.js";
 
-/** One answer on its way, handed to the page's own query, which then holds it as its own. */
+/** The answers a query waits for, by {@link openingKey}: a page that opens meanwhile waits too. */
+// eslint-disable-next-line svelte/prefer-svelte-reactivity -- a registry; what renders reads the answer's own state
+const awaited = new Map<string, SentAnswer>();
+
+/**
+ * One answer on its way, handed to the page's own query, which then holds it as its own.
+ *
+ * Kit asks as soon as a query's state is read, unless the query has a value. So the query holds
+ * `undefined` as its value while the answer is on its way: that asks nothing, and shows when
+ * something else, such as `refreshAll`, has read the query again or given it a value. That is newer
+ * than the answer, which is then dropped. Until then, read the query through {@link into} only.
+ */
 class SentAnswer {
+  #key: string;
   #waiting = $state(true);
+  #held = $state(false);
   #answer: Promise<unknown>;
   #handed = false;
 
-  constructor(answer: Promise<unknown>) {
+  constructor(key: string, answer: Promise<unknown>) {
+    this.#key = key;
     this.#answer = answer;
+  }
+
+  #end() {
+    this.#waiting = false;
+    awaited.delete(this.#key);
+  }
+
+  async #hand<T>(query: RemoteQuery<T>) {
+    // A query cannot be written while a derived reads it.
+    await Promise.resolve();
+    if (!this.#waiting) return;
+    if (query.ready) return this.#end();
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- `into` never shows it
+    query.set(undefined as T);
+    this.#held = true;
+
+    const value = await arrivesWithDocument(this.#answer);
+    if (!this.#waiting) return;
+    if (!isNewer(query)) {
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the server asked the same query
+      if (value != null) query.set(value as T);
+      else void query.refresh();
+    }
+    this.#end();
   }
 
   into<T>(query: RemoteQuery<T>): Read<T> {
     if (!this.#waiting) return query;
     if (!this.#handed) {
       this.#handed = true;
-      void arrivesWithDocument(this.#answer).then((value) => {
-        if (!this.#waiting) return;
-        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the server asked the same query
-        if (value != null) query.set(value as T);
-        // The document can bring the failure of the server's read as the query's own.
-        else if (query.error) void query.refresh();
-        this.#waiting = false;
-      });
+      awaited.set(this.#key, this);
+      void this.#hand(query);
     }
     // Getters, so a component may hold the read for its whole life as it may hold a query.
-    const waiting = () => this.#waiting;
+    const waiting = () => this.#waiting && !(this.#held && isNewer(query));
     return {
       get loading() {
         return waiting() || query.loading;
@@ -43,11 +75,16 @@ class SentAnswer {
         return waiting() ? undefined : query.current;
       },
       refresh: () => {
-        this.#waiting = false;
+        this.#end();
         return query.refresh();
       },
     };
   }
+}
+
+/** Whether a query that held no value was read again or given one. */
+function isNewer(query: RemoteQuery<unknown>): boolean {
+  return query.loading || query.error !== undefined || query.current !== undefined;
 }
 
 export interface DocumentAnswers {
@@ -77,7 +114,7 @@ export function documentAnswers(): DocumentAnswers {
   /** By the query's name, the key it was first asked with, or none when that was long after. */
   const firstAsked: Record<string, string | undefined> = {};
   for (const [key, answer] of Object.entries(opening?.answers ?? {})) {
-    sent[key] = new SentAnswer(answer);
+    sent[key] = new SentAnswer(key, answer);
   }
 
   return {
@@ -86,7 +123,7 @@ export function documentAnswers(): DocumentAnswers {
       if (!(name in firstAsked)) {
         firstAsked[name] = isNewDocument(opening?.servedAt) ? key : undefined;
       }
-      const answer = firstAsked[name] === key ? sent[key] : undefined;
+      const answer = firstAsked[name] === key ? (sent[key] ?? awaited.get(key)) : awaited.get(key);
       return answer?.into(query(arg)) ?? query(arg);
     },
     take: async <T>(name: string, arg?: object) => {

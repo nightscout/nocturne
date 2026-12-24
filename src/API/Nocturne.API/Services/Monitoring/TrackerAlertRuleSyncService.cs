@@ -100,7 +100,7 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
             ct: ct);
         _rearm.Committed();
         if (disabled.Count > 0)
-            await _retirement.CloseAsync(disabled, unit.Context.TenantId, CancellationToken.None);
+            await _retirement.CloseDisabledAsync(disabled, unit.Context.TenantId, CancellationToken.None);
     }
 
     /// <inheritdoc />
@@ -295,7 +295,7 @@ public sealed class TrackerAlertRuleSyncService : ITrackerAlertRuleSyncService
 
         _rearm.Committed();
         if (outcome.Disabled.Count > 0)
-            await _retirement.CloseAsync(outcome.Disabled, tenantId, CancellationToken.None);
+            await _retirement.CloseDisabledAsync(outcome.Disabled, tenantId, CancellationToken.None);
 
         _logger.LogInformation(
             "Deleted {Count} managed alert rule(s) for removed tracker definition {DefinitionId}",

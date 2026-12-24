@@ -398,30 +398,98 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         if (isAlive(existing))
             return false;
 
-        clients.TryRemove(tenantId, out _);
-
         Logger.LogWarning(
             "{ConnectorName} real-time listener for tenant {TenantSlug} is no longer connected; polling only until it is re-established",
             ConnectorName, tenantSlug);
+        await RemoveListenerAsync(clients, tenantId, existing, disposeAsync);
+        return true;
+    }
 
+    /// <summary>What each tenant's tracked listener connected with.</summary>
+    private readonly ConcurrentDictionary<Guid, ListenerTarget> _listenerTargets = new();
+
+    /// <summary>Tracks a connected listener, unless the tenant has one.</summary>
+    private protected bool TrackListener<TClient>(
+        ConcurrentDictionary<Guid, TClient> clients, Guid tenantId, TClient client, ListenerTarget target)
+    {
+        if (!clients.TryAdd(tenantId, client))
+            return false;
+
+        _listenerTargets[tenantId] = target;
+        return true;
+    }
+
+    /// <summary>
+    /// Whether the tenant's tracked listener is connected with <paramref name="wanted"/>, what its stored
+    /// settings say now, or null when they want no listener. One connected with anything else is stopped.
+    /// Each instance reads the settings on each supervision pass, so a save reaches the listeners of every
+    /// instance and not only of the one that took it.
+    /// </summary>
+    private protected async Task<bool> ListenerIsCurrentAsync<TClient>(
+        ConcurrentDictionary<Guid, TClient> clients,
+        Guid tenantId,
+        string tenantSlug,
+        ListenerTarget? wanted,
+        Func<TClient, Task> disposeAsync)
+    {
+        if (!clients.TryGetValue(tenantId, out var existing))
+            return false;
+
+        if (wanted is not null && _listenerTargets.GetValueOrDefault(tenantId) == wanted)
+            return true;
+
+        Logger.LogInformation(
+            "Stopping the {ConnectorName} real-time listener for tenant {TenantSlug}, as its settings changed or the source refused them",
+            ConnectorName, tenantSlug);
+        await RemoveListenerAsync(clients, tenantId, existing, disposeAsync);
+        return false;
+    }
+
+    /// <summary>Stops the listeners of the tenants that are not in <paramref name="active"/>.</summary>
+    protected async Task StopInactiveListenersAsync<TClient>(
+        ConcurrentDictionary<Guid, TClient> clients,
+        IReadOnlyList<ActiveTenant> active,
+        Func<TClient, Task> disposeAsync)
+    {
+        var activeIds = active.Select(tenant => tenant.Id).ToHashSet();
+        foreach (var (tenantId, client) in clients)
+        {
+            if (activeIds.Contains(tenantId))
+                continue;
+
+            Logger.LogInformation(
+                "Stopping the {ConnectorName} real-time listener for tenant {TenantId}, which is not active",
+                ConnectorName, tenantId);
+            await RemoveListenerAsync(clients, tenantId, client, disposeAsync);
+        }
+    }
+
+    private async Task RemoveListenerAsync<TClient>(
+        ConcurrentDictionary<Guid, TClient> clients,
+        Guid tenantId,
+        TClient client,
+        Func<TClient, Task> disposeAsync)
+    {
+        if (!clients.TryRemove(new KeyValuePair<Guid, TClient>(tenantId, client)))
+            return;
+
+        _listenerTargets.TryRemove(tenantId, out _);
         try
         {
-            await disposeAsync(existing);
+            await disposeAsync(client);
         }
         catch (Exception ex)
         {
             Logger.LogWarning(
                 ex,
-                "Error disposing dead {ConnectorName} real-time listener for tenant {TenantSlug}",
-                ConnectorName, tenantSlug);
+                "Error disposing a {ConnectorName} real-time listener for tenant {TenantId}",
+                ConnectorName, tenantId);
         }
-
-        return true;
     }
 
     /// <summary>
-    /// Whether the source refused the credentials a listener would connect with, so it must not
-    /// (<see cref="ConnectorSignInHold"/>).
+    /// Whether the source refused the credentials in <paramref name="config"/>, so its settings want no
+    /// listener (<see cref="ConnectorSignInHold"/>). One that lost its connection would go on sending them.
     /// </summary>
     protected static async Task<bool> IsHeldAsync(
         IServiceProvider scopeProvider, TConfig config, CancellationToken ct) =>
