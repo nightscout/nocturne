@@ -241,6 +241,7 @@ public class GrantCeilingSumReaderGuardTests
         global using Nocturne.API.Middleware;
         global using Nocturne.Core.Contracts.Multitenancy;
         global using Nocturne.Core.Models.Authorization;
+        global using Aliased = Nocturne.API.Middleware.RequestMembership;
         """;
 
     [Theory]
@@ -268,7 +269,18 @@ public class GrantCeilingSumReaderGuardTests
     [InlineData("using R = Nocturne.API.Middleware.RequestMembership;\nclass C { object? M(HttpContext c) => R.Of(c); }", true)]
     [InlineData("class Row { public string[]? Scopes; public static object Of(object o) => o; } class C { object? M(Row r) => Row.Of(r.Scopes!); }", false)]
     [InlineData("class Row { public bool HasScope(string s) => true; } class C { bool M(Row r) => r.HasScope(\"x\"); }", false)]
+    [InlineData("class C { object? M(HttpContext c) => Request\\u004dembership.Of(c); }", true)]
+    [InlineData("class C { object? M(HttpContext c) => Aliased.Of(c); }", true)]
     public void SeesAReadOfTheSumThroughAnAlias(string source, bool expected) => Finds(AliasReads, source, expected);
+
+    [Fact]
+    public void SeesAReadOfTheSumThroughAGlobalStaticImport()
+    {
+        var file = new SourceFile("src/API/X.cs", "class C { object? M(HttpContext c) => Of(c); }");
+
+        AliasReads(RepoCompilation.BesideTheApi(file, "global using static Nocturne.API.Middleware.RequestMembership;"), file)
+            .Members.Should().Equal("src/API/X.cs: C.M");
+    }
 
     [Fact]
     public void ANameTheScanCannotBindIsReported() =>
@@ -307,8 +319,7 @@ public class GrantCeilingSumReaderGuardTests
             [.. SumAliases, nameof(AuthContext.Scopes)],
             symbol => SumAliases.Any(alias => symbol.IsMember(typeof(HttpContextExtensions), alias) || symbol.IsMember(typeof(AuthContext), alias))
                 || symbol.IsMember(typeof(AuthContext), nameof(AuthContext.Scopes))),
-        // Every type has an Of, so only the files that can reach this one are bound.
-        !source.Text.Contains(nameof(RequestMembership), StringComparison.Ordinal) ? MemberUses.None : compilation.MembersUsing(
+        compilation.MembersUsing(
             source,
             [nameof(RequestMembership.Of)],
             symbol => symbol.IsMember(typeof(RequestMembership), nameof(RequestMembership.Of))),

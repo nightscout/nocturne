@@ -487,5 +487,5 @@ public class LegacyModulePortGuardTests
     }
 
     private static IEnumerable<SourceFile> Sources(string tree) =>
-        RepoSources.Under(tree).Where(s => ModuleOfName.Keys.Any(name => s.Text.Contains(name, StringComparison.Ordinal)));
+        RepoSources.Under(tree).Where(s => s.MayName(ModuleOfName.Keys));
 }

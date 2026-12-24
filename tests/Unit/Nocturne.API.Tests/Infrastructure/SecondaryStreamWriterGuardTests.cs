@@ -39,7 +39,7 @@ public partial class SecondaryStreamWriterGuardTests
 
         foreach (var file in RepoSources.Src
                      .Where(s => !s.Path.StartsWith("src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/", StringComparison.Ordinal))
-                     .Where(s => s.Text.Contains(Flag, StringComparison.Ordinal) || s.Text.Contains("is_secondary_stream", StringComparison.Ordinal)))
+                     .Where(s => s.MayName([Flag, "is_secondary_stream"])))
         {
             var scan = Writes(compilation, file.Tree);
             found.AddRange(scan.Writes.Select(node => $"{file.Path}: {EnclosingMember.Of(node)}"));

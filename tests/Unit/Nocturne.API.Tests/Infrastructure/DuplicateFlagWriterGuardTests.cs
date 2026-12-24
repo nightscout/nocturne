@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.API.Tests.Infrastructure;
 
@@ -18,7 +19,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// property of an entity or of <c>LinkedRecordEntity.IsPrimary</c>, an <c>ExecuteUpdate</c> setter
 /// selecting either, a construction of <c>LinkedRecordEntity</c> (with <c>new()</c> too), an EF add,
 /// attach, update or remove of a link or a collection of them, an <c>ExecuteDelete</c> or
-/// <c>ExecuteUpdate</c> over a query of links, an <c>Entry(link).State</c> assignment, and SQL
+/// <c>ExecuteUpdate</c> over a query of links, an assignment of <c>Entry(link).State</c>, and SQL
 /// inserting into, updating or deleting from <c>linked_records</c> or setting the flag.
 /// <c>patient_insulins</c> has an <c>IsPrimary</c> of its own, which is not one. Migrations are
 /// exempt: the backfill sets the flags once, as a migration.
@@ -104,40 +105,7 @@ public partial class DuplicateFlagWriterGuardTests
 
     private const string Members = "NocturneDbContext db = null!; ";
 
-    /// <summary>The write each EF method name makes to a link, read by both the bound and the unbound check.</summary>
-    private static readonly Dictionary<string, string> WriteKinds = new()
-    {
-        ["ExecuteDelete"] = Delete,
-        ["ExecuteDeleteAsync"] = Delete,
-        ["ExecuteUpdate"] = Primary,
-        ["ExecuteUpdateAsync"] = Primary,
-        ["Add"] = Add,
-        ["AddRange"] = Add,
-        ["AddAsync"] = Add,
-        ["AddRangeAsync"] = Add,
-        ["Attach"] = Add,
-        ["AttachRange"] = Add,
-        ["Remove"] = Delete,
-        ["RemoveRange"] = Delete,
-        ["Update"] = Primary,
-        ["UpdateRange"] = Primary,
-    };
-
-    private const string Tray = "src/Desktop/Nocturne.Desktop.Tray";
-
-    private const string UnbindableReason = "calls a write method name on a WinUI or XAML-generated type, which does not bind in the shared src compilation";
-
-    /// <summary>Members whose write-method call cannot bind in the shared compilation, and cannot reach the links.</summary>
-    private static readonly Dictionary<string, string> Unbindable = new()
-    {
-        ["src/Aspire/Nocturne.Aspire.Host/Program.cs: Program.Main"] =
-            "calls a write method name on an AppHost type generated at build, which does not bind in the shared src compilation",
-        [$"{Tray}/TrayIcon/TrayIconManager.cs: TrayIconManager.TrayIconManager"] = UnbindableReason,
-        [$"{Tray}/Views/FlyoutWindow.xaml.cs: FlyoutWindow.RefreshContent"] = UnbindableReason,
-        [$"{Tray}/Views/MiniChart.xaml.cs: MiniChart.DrawRangeBands"] = UnbindableReason,
-        [$"{Tray}/Views/MiniChart.xaml.cs: MiniChart.DrawXAxis"] = UnbindableReason,
-        [$"{Tray}/Views/MiniChart.xaml.cs: MiniChart.DrawReadings"] = UnbindableReason,
-    };
+    private static readonly EntityWrites Links = new(typeof(LinkedRecordEntity));
 
     private static readonly IReadOnlyList<SourceFile> Sources = RepoSources.Src
         .Where(s => !s.Path.StartsWith("src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/", StringComparison.Ordinal))
@@ -154,7 +122,8 @@ public partial class DuplicateFlagWriterGuardTests
         {
             var writes = Writes(compilation, source.Tree);
             found.AddRange(writes.Writes.Select(w => $"{source.Path}: {EnclosingMember.Of(w.Node)} ({w.Kind})"));
-            unbound.AddRange(writes.Unbound.Select(node => $"{source.Path}: {EnclosingMember.Of(node)}"));
+            if (!SymbolMatching.IsUnreferenced(source.Tree))
+                unbound.AddRange(writes.Unbound.Select(node => $"{source.Path}: {EnclosingMember.Of(node)}"));
 
             if (Module.Contains(source.Path))
                 continue;
@@ -174,26 +143,8 @@ public partial class DuplicateFlagWriterGuardTests
     [Fact]
     public void NoLinkOrFlagNameIsLeftUnbound()
     {
-        Unreported(Scan.Value.Unbound).Should().BeEmpty("a name the scan cannot bind proves nothing about what it writes or reads");
+        Scan.Value.Unbound.Should().BeEmpty("a name the scan cannot bind proves nothing about what it writes or reads");
     }
-
-    [Fact]
-    public void EveryUnbindableMemberStillHasAnUnboundCall()
-    {
-        Unbindable.Keys.Except(Scan.Value.Unbound).Should().BeEmpty("a stale entry would silently cover a future unbound call in that member");
-    }
-
-    [Fact]
-    public void AnUnboundCallOfAWriteMethodInAnUnlistedMemberIsStillReported()
-    {
-        var compilation = RepoCompilation.OfSnippet(Usings + "class C { void M(Missing db, object l) => db.Add(l); }", Support);
-        var unbound = Writes(compilation, RepoCompilation.SnippetTree(compilation)).Unbound
-            .Select(node => $"C.cs: {EnclosingMember.Of(node)}");
-
-        Unreported(unbound).Should().Equal("C.cs: C.M");
-    }
-
-    private static IReadOnlyList<string> Unreported(IEnumerable<string> unbound) => unbound.Except(Unbindable.Keys).ToList();
 
     [Fact]
     public void OnlyTheListedMembersWriteLinksOrDuplicateFlags()
@@ -309,7 +260,7 @@ public partial class DuplicateFlagWriterGuardTests
                         reads.Add(node);
                     break;
                 case InvocationExpressionSyntax invocation when model.BoundLoosely(invocation) is null
-                    && InvokedName(invocation) is "Set" or "ReadSurvivorsAsync" or "ReadNewestSurvivorAsync":
+                    && invocation.CalledName() is "Set" or "ReadSurvivorsAsync" or "ReadNewestSurvivorAsync":
                     unbound.Add(node);
                     break;
             }
@@ -323,14 +274,6 @@ public partial class DuplicateFlagWriterGuardTests
 
         return (reads, unbound);
     }
-
-    private static string? InvokedName(InvocationExpressionSyntax invocation) => invocation.Expression switch
-    {
-        MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
-        MemberBindingExpressionSyntax binding => binding.Name.Identifier.ValueText,
-        SimpleNameSyntax name => name.Identifier.ValueText,
-        _ => null,
-    };
 
     [Theory]
     [InlineData("void M(LinkedRecordEntity l) => l.IsPrimary = true;", Primary)]
@@ -354,6 +297,8 @@ public partial class DuplicateFlagWriterGuardTests
     [InlineData("void M() { foreach (var link in db.LinkedRecords.ToList()) { db.Attach(link); db.Entry(link).State = EntityState.Deleted; } }", Add, Delete)]
     [InlineData("void M(LinkedRecordEntity link) => db.Entry(link).State = EntityState.Modified;", Primary)]
     [InlineData("void M(LinkedRecordEntity link) => db.Entry(link).State = EntityState.Added;", Add)]
+    [InlineData("void M(LinkedRecordEntity link, EntityState state) => db.Entry(link).State = state;", Primary)]
+    [InlineData("void M(LinkedRecordEntity link) => db.Update(link);", Primary)]
     [InlineData("using static Microsoft.EntityFrameworkCore.EntityState;\nclass C { NocturneDbContext db = null!; void M(LinkedRecordEntity link) => db.Entry(link).State = Deleted; }", Delete)]
     [InlineData("void M(LinkedRecordEntity link) => db.Set<LinkedRecordEntity>().Add(link);", Add)]
     [InlineData("using Row = Nocturne.Infrastructure.Data.Entities.LinkedRecordEntity;\nclass C { NocturneDbContext db = null!; void M(Row link) => db.Set<Row>().Add(link); }", Add)]
@@ -391,11 +336,6 @@ public partial class DuplicateFlagWriterGuardTests
         scan.Writes.Select(w => w.Kind).Distinct().Should().BeEquivalentTo((kinds ?? []).OfType<string>());
     }
 
-    /// <summary>A link created with its primary flag set is an add, not a separate write of the flag.</summary>
-    private static bool InLinkInitializer(SemanticModel model, SimpleNameSyntax name) =>
-        name.Parent is AssignmentExpressionSyntax { Parent: InitializerExpressionSyntax { Parent: BaseObjectCreationExpressionSyntax creation } }
-        && model.GetTypeInfo(creation).Type?.ToDisplayString() == LinkEntity;
-
     private static (List<(SyntaxNode Node, string Kind)> Writes, List<SyntaxNode> Unbound) Writes(CSharpCompilation compilation, SyntaxTree tree)
     {
         var model = compilation.GetSemanticModel(tree);
@@ -420,28 +360,16 @@ public partial class DuplicateFlagWriterGuardTests
                         : property.IsMember(LinkEntity, "IsPrimary") ? Primary
                         : null;
 
-                    if (kind is not null && !(kind == Primary && InLinkInitializer(model, name)) && (name.Operand().IsWritten() || name.Operand().IsSetPropertySelector(model)))
+                    if (kind is not null && !(kind == Primary && name.IsCreationInitializer()) && (name.Operand().IsWritten() || name.Operand().IsSetPropertySelector(model)))
                         writes.Add((name, kind));
                     break;
-                case InvocationExpressionSyntax invocation:
-                    if (model.BoundLoosely(invocation) is IMethodSymbol method)
-                    {
-                        if (LinkSetWrite(model, method, invocation.ArgumentList) is { } write)
-                            writes.Add((node, write));
-                    }
-                    else if ((InvokedName(invocation) is { } called && WriteKinds.ContainsKey(called))
-                        || invocation.ToString().Contains("LinkedRecord", StringComparison.Ordinal))
-                    {
-                        unbound.Add(invocation);
-                    }
-
-                    break;
-                case AssignmentExpressionSyntax { Left: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "State" } access, Right: var state }
-                    when model.BoundLoosely(access) is { } stateProperty
-                        && stateProperty.IsMember("Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry", "State")
-                        && IsLinkType(model.GetTypeInfo(access.Expression).Type)
-                        && EntryStateWrite(model.BoundLoosely(state)) is { } entry:
-                    writes.Add((node, entry));
+                case InvocationExpressionSyntax or AssignmentExpressionSyntax:
+                    if (LinkWrite(model, node) is { } write)
+                        writes.Add((node, write));
+                    else if (EntityWrites.IsUnbound(model, node)
+                        || node is InvocationExpressionSyntax call && model.BoundLoosely(call) is null
+                            && call.ToString().Contains("LinkedRecord", StringComparison.Ordinal))
+                        unbound.Add(node);
                     break;
             }
         }
@@ -461,37 +389,23 @@ public partial class DuplicateFlagWriterGuardTests
         return (writes, unbound);
     }
 
-    /// <summary>
-    /// A bulk delete or update counts on any query of links, whether it starts at the link set or at a
-    /// helper returning one. A tracked add, attach, update or remove counts on the link set of a
-    /// context, or on a context or set whose argument is a link or a collection of them.
-    /// </summary>
-    private static string? LinkSetWrite(SemanticModel model, IMethodSymbol method, ArgumentListSyntax arguments)
+    private static string? LinkWrite(SemanticModel model, SyntaxNode node)
     {
-        if (!WriteKinds.TryGetValue(method.Name, out var kind))
-            return null;
+        var write = node switch
+        {
+            InvocationExpressionSyntax call => Links.RowWriteOf(model, call),
+            AssignmentExpressionSyntax assignment => Links.TrackedWriteOf(model, assignment),
+            _ => null,
+        };
 
-        if (method.Name.StartsWith("Execute", StringComparison.Ordinal))
-            return method.TypeArguments is [var queried] && IsLinkType(queried) ? kind : null;
-
-        var owner = method.ContainingType.OriginalDefinition.ToDisplayString();
-        if (owner is not ("Microsoft.EntityFrameworkCore.DbSet<TEntity>" or "Microsoft.EntityFrameworkCore.DbContext"))
-            return null;
-
-        return IsLinkType(method.ContainingType) || arguments.Arguments.Any(a => IsLinkType(model.GetTypeInfo(a.Expression).Type)) ? kind : null;
+        return write switch
+        {
+            RowWrite.Add => Add,
+            RowWrite.Remove => Delete,
+            RowWrite.Change or RowWrite.BulkChange => Primary,
+            _ => null,
+        };
     }
-
-    /// <summary>A link, or an array, collection, query or set of them.</summary>
-    private static bool IsLinkType(ITypeSymbol? type) => type switch
-    {
-        IArrayTypeSymbol array => IsLinkType(array.ElementType),
-        INamedTypeSymbol named => named.ToDisplayString() == LinkEntity || named.TypeArguments.Any(IsLinkType),
-        _ => false,
-    };
-
-    private static string? EntryStateWrite(ISymbol? state) => state is IFieldSymbol { ContainingType.Name: "EntityState" } field
-        ? field.Name switch { "Deleted" => Delete, "Added" => Add, "Modified" => Primary, _ => null }
-        : null;
 
     [GeneratedRegex(@"\binsert\s+into\s+(""?public""?\.)?""?linked_records\b", RegexOptions.IgnoreCase)]
     private static partial Regex LinkInsert();

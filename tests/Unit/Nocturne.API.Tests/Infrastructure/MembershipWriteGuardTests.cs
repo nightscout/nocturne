@@ -164,6 +164,9 @@ public partial class MembershipWriteGuardTests
     [InlineData("class C { async Task M(Db db) { var m = await db.TenantMembers.FirstAsync(); m.AccessEndsAt = null; } }")]
     [InlineData("class C { void M(TenantMemberEntity? m) { m?.LimitTo24Hours = false; } }")]
     [InlineData("class C { void M(TenantMemberEntity m) { m.DirectPermissions = null; } }")]
+    [InlineData("class C { object M(Db db) => db.Tenant\\u004dembers.Where(m => true).ExecuteDeleteAsync(); }")]
+    [InlineData("class C { async Task M(Db db) { var m = await db.Tenant\\u004dembers.FirstAsync(); m.AccessEndsAt = null; } }")]
+    [InlineData("class C { object M() => new TenantMemberRoleEntity { TenantMember = { AccessEndsAt = null } }; }")]
     public void FlagsAMembershipWrite(string source) => Detects(Writes, source, expected: true);
 
     [Theory]
@@ -193,6 +196,7 @@ public partial class MembershipWriteGuardTests
     [InlineData("class C { void M(Missing m, TenantMemberEntity n) => m.AccessEndsAt = null; }")]
     [InlineData("class C { void M(Db db) => db.TenantMembers.AddRange(Missing.Rows()); }")]
     [InlineData("class C { void M(Missing db, TenantMemberEntity n) => db.Entry(n).State = EntityState.Deleted; }")]
+    [InlineData("class C { object M(Db db) => db.TenantMembers.ExecuteUpdateAsync(s => s.SetProperty(m => m.Missing.AccessEndsAt, null)); }")]
     public void AWriteTheScanCannotBindIsReported(string source) =>
         Writes.FoundIn(new SourceFile("src/X.cs", source), Usings).Unbound.Should().ContainSingle();
 
@@ -206,8 +210,13 @@ public partial class MembershipWriteGuardTests
 
     private static MemberUses WritingMembers(CSharpCompilation compilation, SourceFile source)
     {
+        var sql = SqlNaming(source.Tree).Select(node => $"{source.Path}: {EnclosingMember.Of(node)}");
+        if (!MayNameARow(source))
+            return new([.. sql], []);
+
         var model = compilation.GetSemanticModel(source.Tree);
-        var rowWrites = !Mentions().IsMatch(source.Text) ? [] : source.Tree.GetRoot().DescendantNodes().Where(node => node switch
+        var root = source.Tree.GetRoot();
+        var rowWrites = root.DescendantNodes().Where(node => node switch
         {
             InvocationExpressionSyntax call => Memberships.IsRowWrite(model, call),
             AssignmentExpressionSyntax assignment => Memberships.IsTrackedWrite(model, assignment),
@@ -216,46 +225,21 @@ public partial class MembershipWriteGuardTests
 
         return MemberUses.Of(
         [
-            new(
-                [.. rowWrites.Concat(SqlNaming(source.Tree)).Select(node => $"{source.Path}: {EnclosingMember.Of(node)}")],
-                Mentions().IsMatch(source.Text) ? [.. EntityWrites.Unbound(model, source.Tree.GetRoot())] : []),
+            new([.. rowWrites.Select(node => $"{source.Path}: {EnclosingMember.Of(node)}"), .. sql], [.. EntityWrites.Unbound(model, root)]),
             ColumnWrites(compilation, source, Columns),
         ]);
     }
 
     /// <summary>
-    /// The files read: those that name a set, a type or a navigation of the rows. One that takes a row from
+    /// Whether a file is read: one that names a set, a type or a navigation of the rows. One that takes a row from
     /// another type's method into a <c>var</c> and names none of them is not seen.
     /// </summary>
-    [GeneratedRegex("Member|ReasonRole|Memberships")]
-    private static partial Regex Mentions();
+    private static bool MayNameARow(SourceFile source) => source.MayName(["Member", "ReasonRole"]);
 
-    /// <summary>
-    /// The writes of a column of one of the rows. The initializer of a row being created is not one: a new row
-    /// is a write where it is added.
-    /// </summary>
-    private static MemberUses ColumnWrites(CSharpCompilation compilation, SourceFile source, string[] columns)
-    {
-        if (!Mentions().IsMatch(source.Text))
-            return MemberUses.None;
-
-        var model = compilation.GetSemanticModel(source.Tree);
-        var uses = new MemberUses([], []);
-        foreach (var name in source.Tree.GetRoot().DescendantNodes().OfType<SimpleNameSyntax>().Where(name => columns.Contains(name.Identifier.ValueText)))
-        {
-            var target = name.Operand();
-            if (!target.IsWritten() && !target.IsSetPropertySelector(model)
-                || target.Parent is AssignmentExpressionSyntax { Parent: InitializerExpressionSyntax })
-                continue;
-
-            if (model.BoundLoosely(name) is not { } symbol)
-                uses.Unbound.Add($"{source.Path}: {EnclosingMember.Of(name)}");
-            else if (symbol is IPropertySymbol property && Memberships.Is(property.ContainingType))
-                uses.Members.Add($"{source.Path}: {EnclosingMember.Of(name)}");
-        }
-
-        return uses.Distinct();
-    }
+    private static MemberUses ColumnWrites(CSharpCompilation compilation, SourceFile source, string[] columns) =>
+        MayNameARow(source)
+            ? compilation.MembersWriting(source, columns, symbol => symbol is IPropertySymbol property && Memberships.Is(property.ContainingType), creations: false)
+            : MemberUses.None;
 
     private static IEnumerable<SyntaxNode> SqlNaming(SyntaxTree tree) =>
         tree.GetRoot().DescendantTokens()

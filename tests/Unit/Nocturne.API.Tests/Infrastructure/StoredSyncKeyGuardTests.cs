@@ -38,7 +38,7 @@ public class StoredSyncKeyGuardTests
     {
         var compilation = RepoCompilation.Under("src");
         return MemberUses.Of(RepoSources.Under(Repositories)
-            .Where(source => Writers.Any(name => source.Text.Contains(name, StringComparison.Ordinal)))
+            .Where(source => source.MayName(Writers))
             .Select(source => OutsideTheRule(compilation, source.Tree)));
     });
 

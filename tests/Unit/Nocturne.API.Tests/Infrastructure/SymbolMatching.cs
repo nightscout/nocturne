@@ -83,6 +83,15 @@ internal static class SymbolMatching
         _ => name,
     };
 
+    /// <summary>The name <paramref name="call"/> calls, however its receiver is written, or null when it calls no name.</summary>
+    public static string? CalledName(this InvocationExpressionSyntax call) => call.Expression switch
+    {
+        MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
+        MemberBindingExpressionSyntax binding => binding.Name.Identifier.ValueText,
+        SimpleNameSyntax name => name.Identifier.ValueText,
+        _ => null,
+    };
+
     /// <summary>
     /// The members of <paramref name="source"/> that call, read or pass on as a method group a symbol
     /// <paramref name="matches"/> accepts, each written <c>path: Type.Member</c> (<see cref="EnclosingMember"/>),
@@ -174,9 +183,12 @@ internal static class SymbolMatching
     /// <summary>
     /// The members of <paramref name="source"/> that write a property <paramref name="matches"/> accepts, spelt as
     /// one of <paramref name="names"/> (<see cref="IsWritten"/>, or an <c>ExecuteUpdate</c> setter that selects it), and
-    /// the names the model cannot bind.
+    /// the written names the model cannot bind.
     /// </summary>
-    public static MemberUses MembersWriting(this CSharpCompilation compilation, SourceFile source, IReadOnlyCollection<string> names, Func<ISymbol, bool> matches)
+    /// <param name="creations">
+    /// Whether the initializer of a row being created counts. A guard that leaves it out counts the row where it is added.
+    /// </param>
+    public static MemberUses MembersWriting(this CSharpCompilation compilation, SourceFile source, IReadOnlyCollection<string> names, Func<ISymbol, bool> matches, bool creations = true)
     {
         if (!source.MayName(names))
             return MemberUses.None;
@@ -185,9 +197,13 @@ internal static class SymbolMatching
         var uses = new MemberUses([], []);
         foreach (var name in source.Tree.GetRoot().DescendantNodes().OfType<SimpleNameSyntax>().Where(name => names.Contains(name.Identifier.ValueText)))
         {
+            var target = name.Operand();
+            if (!target.IsWritten() && !target.IsSetPropertySelector(model) || !creations && target.IsCreationInitializer())
+                continue;
+
             if (model.BoundLoosely(name) is not { } symbol)
                 uses.Unbound.Add(Line(source.Tree, name));
-            else if (matches(symbol) && (name.Operand().IsWritten() || name.Operand().IsSetPropertySelector(model)))
+            else if (matches(symbol))
                 uses.Members.Add($"{source.Path}: {EnclosingMember.Of(name)}");
         }
 
@@ -267,8 +283,17 @@ internal static class SymbolMatching
     }
 
     /// <summary>
+    /// Whether <paramref name="target"/> is assigned in the initializer of an object being created. A nested
+    /// initializer (<c>new A { B = { C = 1 } }</c>) writes to an object that exists, so <c>C</c> is not.
+    /// </summary>
+    public static bool IsCreationInitializer(this ExpressionSyntax target) =>
+        target.Parent is AssignmentExpressionSyntax { Parent: InitializerExpressionSyntax { Parent: BaseObjectCreationExpressionSyntax } } assignment
+        && assignment.Left == target;
+
+    /// <summary>
     /// Whether <paramref name="target"/> is the property a <c>SetProperty</c> setter of
-    /// <c>ExecuteUpdate</c> selects: the body of its first lambda argument.
+    /// <c>ExecuteUpdate</c> selects: the body of its first lambda argument. A <c>SetProperty</c> the model
+    /// cannot bind counts, since it may be that one.
     /// </summary>
     public static bool IsSetPropertySelector(this ExpressionSyntax target, SemanticModel model)
     {
@@ -280,8 +305,9 @@ internal static class SymbolMatching
             && lambda.Body == node
             && lambda.Parent is ArgumentSyntax { Parent: ArgumentListSyntax { Arguments: var arguments, Parent: InvocationExpressionSyntax invocation } }
             && arguments[0].Expression == lambda
-            && model.BoundLoosely(invocation) is IMethodSymbol { Name: "SetProperty" } method
-            && method.ContainingNamespace.ToDisplayString().StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal);
+            && invocation.CalledName() == "SetProperty"
+            && (model.BoundLoosely(invocation) is not { } method
+                || method.ContainingNamespace.ToDisplayString().StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal));
     }
 
     /// <summary>Whether <paramref name="symbol"/> is a member called <paramref name="name"/> of a type in a namespace under <paramref name="namespacePrefix"/>.</summary>

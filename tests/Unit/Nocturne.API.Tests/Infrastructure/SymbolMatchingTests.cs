@@ -30,6 +30,42 @@ public class SymbolMatchingTests
     public void A_construction_the_model_cannot_bind_is_reported() =>
         Constructing("class C { object M() => new Missing(); }").Unbound.Should().ContainSingle();
 
+    [Theory]
+    [InlineData("class C { object M() => Built(); }", true)]
+    [InlineData("class C { object M() => \\u0042uilt(); }", true)]
+    [InlineData("class C { object M() => \\U00000042uilt(); }", true)]
+    [InlineData("class C { object M() => Other(); }", false)]
+    public void A_name_written_with_an_escape_may_be_any_name(string source, bool expected) =>
+        new SourceFile("src/X.cs", source).MayName(["Built"]).Should().Be(expected);
+
+    private const string Row = "class Row { public int Value; public Row Next = null!; } ";
+
+    [Theory]
+    [InlineData("class C { void M(Row r) => r.Value = 1; }", true, true)]
+    [InlineData("class C { object M() => new Row { Value = 1 }; }", true, false)]
+    [InlineData("class C { Row M() => new() { Value = 1 }; }", true, false)]
+    [InlineData("class C { object M() => new Row { Next = { Value = 1 } }; }", true, true)]
+    [InlineData("class C { int M(Row r) => r.Value; }", false, false)]
+    public void A_write_counts_and_a_creation_only_where_it_is_asked_for(string source, bool counted, bool countedWithoutCreations)
+    {
+        Writing(source, creations: true).Members.Should().Equal(counted ? ["src/X.cs: C.M"] : []);
+        Writing(source, creations: false).Members.Should().Equal(countedWithoutCreations ? ["src/X.cs: C.M"] : []);
+    }
+
+    [Theory]
+    [InlineData("class C { void M(Missing r) => r.Value = 1; }", true)]
+    [InlineData("class C { void M(Missing q) => q.SetProperty(r => r.Value, 1); }", true)]
+    [InlineData("class C { object M(Missing r) => r.Value; }", false)]
+    [InlineData("class C { void M(Missing q) => q.OrderBy(r => r.Value); }", false)]
+    public void A_name_the_model_cannot_bind_is_reported_where_it_is_written(string source, bool expected) =>
+        Writing(source, creations: true).Unbound.Should().HaveCount(expected ? 1 : 0);
+
+    private static MemberUses Writing(string source, bool creations)
+    {
+        var file = new SourceFile("src/X.cs", Row + source);
+        return RepoCompilation.BesideTheApi(file).MembersWriting(file, ["Value"], symbol => symbol.ContainingType.Name == "Row", creations);
+    }
+
     private static MemberUses Constructing(string source)
     {
         var compilation = RepoCompilation.OfSnippet(source, Support);

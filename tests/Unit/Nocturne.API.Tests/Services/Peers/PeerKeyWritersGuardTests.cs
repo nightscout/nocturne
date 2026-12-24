@@ -86,6 +86,7 @@ public partial class PeerKeyWritersGuardTests
     [InlineData("class C { void M(PeerKeyEntity key) { key.RetiredAt = DateTime.UtcNow; } }", true)]
     [InlineData("class C { async Task M(NocturneDbContext db) { var key = await db.PeerKeys.FirstAsync(); key.AnnouncedUnderKeyId = null; } }", true)]
     [InlineData("class Other { public DateTime? RetiredAt; } class C { void M(PeerKeyEntity key, Other o) { o.RetiredAt = key.RetiredAt; } }", false)]
+    [InlineData("class C { object M(NocturneDbContext db) => db.\\u0050eerKeys.ExecuteDeleteAsync(); }", true)]
     public void DetectsAWriteToAPeersKeys(string source, bool expected)
     {
         var found = KeyWriters.FoundIn(new SourceFile("src/X.cs", source), Usings);
@@ -124,11 +125,12 @@ public partial class PeerKeyWritersGuardTests
     {
         var model = compilation.GetSemanticModel(source.Tree);
         var root = source.Tree.GetRoot();
+        var mayNameARow = MayNameAKeyRow(source);
         var constructing = compilation.MembersConstructing(source, typeof(PeerKeyEntity));
         var columns = compilation.MembersWriting(source, KeyRowProperties, symbol => symbol is IPropertySymbol { ContainingType: var type } && KeyRows.Is(type));
 
         var writers = SqlLiterals.In(source.Tree).Where(literal => SqlWrite().IsMatch(literal.Text)).Select(literal => literal.Node)
-            .Concat(!MentionsKeyRows().IsMatch(source.Text) ? [] : root.DescendantNodes().Where(node => node switch
+            .Concat(!mayNameARow ? [] : root.DescendantNodes().Where(node => node switch
             {
                 InvocationExpressionSyntax call => KeyRows.IsRowWrite(model, call),
                 AssignmentExpressionSyntax assignment => KeyRows.IsTrackedWrite(model, assignment),
@@ -156,13 +158,12 @@ public partial class PeerKeyWritersGuardTests
 
         return new(
             [.. writers],
-            [.. constructing.Unbound, .. columns.Unbound, .. MentionsKeyRows().IsMatch(source.Text) ? EntityWrites.Unbound(model, root) : []]);
+            [.. constructing.Unbound, .. columns.Unbound, .. mayNameARow ? EntityWrites.Unbound(model, root) : []]);
     }
 
     [GeneratedRegex(@"\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+peer_keys\b", RegexOptions.IgnoreCase)]
     private static partial Regex SqlWrite();
 
     /// <summary>A file that reaches a key row names its set or its type, or the navigation of a peer it names.</summary>
-    [GeneratedRegex("Peer")]
-    private static partial Regex MentionsKeyRows();
+    private static bool MayNameAKeyRow(SourceFile source) => source.MayName(["Peer"]);
 }

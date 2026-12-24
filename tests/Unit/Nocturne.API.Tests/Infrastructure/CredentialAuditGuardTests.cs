@@ -50,7 +50,7 @@ public class CredentialAuditGuardTests
     {
         var compilation = RepoCompilation.Under("src");
         return RepoSources.Src
-            .Where(source => Sets.Concat(Rows).Any(name => source.Text.Contains(name, StringComparison.Ordinal)))
+            .Where(source => source.MayName(Sets.Concat(Rows)))
             .SelectMany(source => WritersIn(compilation, source.Tree))
             .ToList();
     });

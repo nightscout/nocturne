@@ -154,20 +154,31 @@ public class SignInCompletionAllowlistTests
             return MemberUses.None;
 
         var model = compilation.GetSemanticModel(source.Tree);
-        var named = source.Tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
-            .Where(call => call.ArgumentList.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => IsSessionCookieName(model.BoundLoosely(name))))
-            .ToLookup(call => model.GetSymbolInfo(call) switch
-            {
-                { Symbol: { } called } => called.IsMemberOrImplementation(typeof(IResponseCookies), nameof(IResponseCookies.Append)),
-                { CandidateSymbols: { IsEmpty: false } overloads } =>
-                    overloads.Any(called => called.IsMemberOrImplementation(typeof(IResponseCookies), nameof(IResponseCookies.Append))),
-                _ => (bool?)null,
-            });
+        var uses = new MemberUses([], []);
+        foreach (var call in source.Tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            var names = call.ArgumentList.DescendantNodes().OfType<SimpleNameSyntax>()
+                .Select(name => (Name: name.Identifier.ValueText, Symbol: model.BoundLoosely(name)))
+                .Where(name => name.Symbol is null ? SessionCookieNames.Contains(name.Name) : IsSessionCookieName(name.Symbol))
+                .ToList();
+            if (names.Count == 0 || IsCookieAppend(model, call) is false)
+                continue;
 
-        return new(
-            [.. named[true].Select(call => $"{source.Path}: {EnclosingMember.Of(call)}").Distinct()],
-            [.. named[null].Select(call => $"{source.Path}: {EnclosingMember.Of(call)}")]);
+            var isBound = IsCookieAppend(model, call) is true && names.Any(name => name.Symbol is not null);
+            (isBound ? uses.Members : uses.Unbound).Add($"{source.Path}: {EnclosingMember.Of(call)}");
+        }
+
+        return uses.Distinct();
     }
+
+    /// <summary>Whether <paramref name="call"/> appends a response cookie, or null when the model cannot bind it.</summary>
+    private static bool? IsCookieAppend(SemanticModel model, InvocationExpressionSyntax call) => model.GetSymbolInfo(call) switch
+    {
+        { Symbol: { } called } => called.IsMemberOrImplementation(typeof(IResponseCookies), nameof(IResponseCookies.Append)),
+        { CandidateSymbols: { IsEmpty: false } overloads } =>
+            overloads.Any(called => called.IsMemberOrImplementation(typeof(IResponseCookies), nameof(IResponseCookies.Append))),
+        _ => null,
+    };
 
     private static bool IsSessionCookieName(ISymbol? symbol) =>
         symbol.IsMember(typeof(CookieSettings), nameof(CookieSettings.AccessTokenName))
@@ -383,4 +394,19 @@ public class SignInCompletionAllowlistTests
     public void ANameTheScanCannotBindIsReported() =>
         Fences[nameof(StepUpMinters)].FoundIn(new SourceFile("src/X.cs", "class C { object M(Missing m) => m.CreateStepUpTokenAsync(); }"))
             .Unbound.Should().ContainSingle();
+
+    [Theory]
+    [InlineData("class C { void M(HttpResponse r, Missing o) => r.Cookies.Append(o.AccessTokenName, \"t\"); }", true)]
+    [InlineData("class C { void M(HttpResponse r) => r.Cookies.Append(IsAuthenticatedCookieName, \"true\"); }", true)]
+    [InlineData("class C { void M(Missing r, OidcOptions o) => r.Append(o.Cookie.RefreshTokenName, \"t\"); }", true)]
+    [InlineData("class C { void M(Missing r) => r.Append(r.RefreshTokenName, \"t\"); }", true)]
+    [InlineData("class C { void M(HttpResponse r, Missing o) => r.Cookies.Delete(o.AccessTokenName); }", false)]
+    [InlineData("class C { void M(HttpResponse r, Missing o) => r.Cookies.Append(o.StateCookieName, \"s\"); }", false)]
+    public void ACookieAppendTheScanCannotBindIsReported(string source, bool expected)
+    {
+        var found = Fences[nameof(SessionCookieAppenders)].FoundIn(new SourceFile("src/X.cs", source), Usings);
+
+        found.Members.Should().BeEmpty();
+        found.Unbound.Should().Equal(expected ? ["src/X.cs: C.M"] : []);
+    }
 }
