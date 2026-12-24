@@ -91,6 +91,9 @@ internal abstract record LegacyResolvedTreatment
     /// <summary>The treatment served for it, or none.</summary>
     internal abstract Task<Treatment?> ReadAsync(CancellationToken ct);
 
+    /// <summary>The treatment a write by it changes, as <see cref="EditAsync"/> hands it over, under the id it is served by.</summary>
+    internal abstract Task<Treatment?> ReadNamedAsync(CancellationToken ct);
+
     /// <summary>
     /// Runs <paramref name="write"/> on the treatment served for it under the id the decomposer upserts
     /// it on, or answers none when it serves nothing.
@@ -179,7 +182,8 @@ internal sealed class LegacyTreatmentStore(
     /// <paramref name="write"/> (<see cref="KeyedAsync{T}"/>). Only ids shaped like a served one
     /// are looked up, and never by <see cref="LegacyRecordKey.LegacyIdHash"/>, which scans every legacy
     /// id. Each table is read once for all of them, the records served with what they name once
-    /// more, and the state spans once for those no record holds.
+    /// more, and the state spans once for those no record holds. Only carbs that may share a bolus's legacy id are looked
+    /// up one by one (<see cref="ApartAsync"/>).
     /// </summary>
     /// <param name="treatments">The treatments of the create, in the order they were sent.</param>
     /// <param name="write">Writes the treatments, once they are keyed.</param>
@@ -218,20 +222,22 @@ internal sealed class LegacyTreatmentStore(
         var reached = await ReachedAsync([.. hits.Values], ct);
         var named = hits.ToDictionary(
             hit => hit.Key,
-            hit => new StoredRecord(this, hit.Value.Table, reached[hit.Value.Record], hit.Key),
+            hit =>
+            {
+                var stored = new StoredRecord(this, hit.Value.Table, reached[hit.Value.Record], hit.Key) { Named = hit.Value.Record };
+                return treatments.Last(t => t.Id == hit.Key).IsValid == false ? stored.AsInvalidated() : stored;
+            },
             StringComparer.Ordinal);
 
         var rekeyed = named.Values.Where(s => s.Record.LegacyId != s.Id).ToList();
         var together = await ServedTogetherAsync(rekeyed, ct);
-        // Reads serve a meal under its bolus's id, so an id that names its carbs takes back only those.
-        var carbsTakenBack = named.Values.Where(s => s.Record is CarbIntake).Select(s => s.Id)
-            .Where(id => treatments.Last(t => t.Id == id).IsValid == false)
-            .ToHashSet(StringComparer.Ordinal);
         var keys = new Dictionary<string, KeyedRecords>(StringComparer.Ordinal);
-        foreach (var stored in rekeyed)
+        foreach (var stored in named.Values)
         {
-            var records = carbsTakenBack.Contains(stored.Id) ? [stored] : together[stored];
-            keys[stored.Id] = new KeyedRecords(KeyFor(records), records);
+            var key = await KeyedOfAsync(
+                stored, together.GetValueOrDefault(stored) ?? [stored], treatments.Last(t => t.Id == stored.Id).Insulin > 0, ct);
+            if (key.Apart is not null || stored.Record.LegacyId != stored.Id)
+                keys[stored.Id] = key;
         }
 
         var spanKeys = await _projection.GetStateSpanTreatmentIdsAsync([.. ids.Where(id => !named.ContainsKey(id))], ct);
@@ -292,7 +298,9 @@ internal sealed class LegacyTreatmentStore(
             var (tempBasal, storedSpan, record) = named[i];
             if (tempBasal is not null)
             {
-                results.Add(new StoredTreatment.Served(TempBasalToTreatmentMapper.ToTreatment(tempBasal), tempBasal.Id));
+                var servedTempBasal = TempBasalToTreatmentMapper.ToTreatment(tempBasal);
+                servedTempBasal.Notes = treatment.Notes;
+                results.Add(new StoredTreatment.Served(servedTempBasal, tempBasal.Id));
             }
             else if (storedSpan is { OriginalId: { } spanKey })
             {
@@ -315,7 +323,10 @@ internal sealed class LegacyTreatmentStore(
                 treatment.Id = servedRecord.Id.ToString();
                 if (record is Bolus or Note)
                     treatment.DurationIsUploaded = treatment.DurationIsSent;
-                results.Add(new StoredTreatment.Named(treatment, servedRecord.Mills));
+                results.Add(new StoredTreatment.Named(treatment, servedRecord.Mills)
+                {
+                    ServedId = servedRecord.Mills == record.Mills ? servedRecord.Id.ToString() : null,
+                });
             }
         }
 
@@ -380,6 +391,8 @@ internal sealed class LegacyTreatmentStore(
             ? []
             : (await _repositories.TempBasals.GetByIdsBesideCopiesAsync(tempBasalIds, ct)).ToDictionary(t => t.Record.Id);
 
+        var notes = await NotesBesideAsync(tempBasals.Values.Select(t => t.Record), ct);
+
         var named = stored.OfType<StoredTreatment.Named>().ToList();
         var atInstants = named.Count == 0
             ? []
@@ -394,10 +407,8 @@ internal sealed class LegacyTreatmentStore(
         {
             served.Add(treatment switch
             {
-                StoredTreatment.Served s => tempBasals.TryGetValue(s.RecordId, out var tempBasal)
-                    ? TempBasalToTreatmentMapper.ToTreatment(tempBasal.Record)
-                    : null,
-                StoredTreatment.Named { Created.Id: { } id } when projected.TryGetValue(id, out var found) => found,
+                StoredTreatment.Served s => tempBasals.TryGetValue(s.RecordId, out var tempBasal) ? Served(tempBasal.Record, notes) : null,
+                StoredTreatment.Named { ServedId: { } id } when projected.TryGetValue(id, out var found) => found,
                 { Created.Id: { } id } => await ReadAsync(id, ct),
                 _ => null,
             });
@@ -433,7 +444,7 @@ internal sealed class LegacyTreatmentStore(
         foreach (var table in tables)
         {
             if (await table.Records.FindAsync(_repositories, key, ct) is { } record)
-                return new StoredRecord(this, table, (await ReachedAsync([(table, record)], ct))[record], id);
+                return new StoredRecord(this, table, (await ReachedAsync([(table, record)], ct))[record], id) { Named = record };
         }
 
         return null;
@@ -498,6 +509,144 @@ internal sealed class LegacyTreatmentStore(
     private async Task<IReadOnlyList<StoredRecord>> ServedTogetherAsync(StoredRecord stored, CancellationToken ct) =>
         (await ServedTogetherAsync([stored], ct))[stored];
 
+    /// <summary>
+    /// The records of <paramref name="together"/>, those served as one treatment with <paramref name="stored"/>
+    /// (<see cref="ServedTogetherAsync"/>), that a write by its id reaches. Reads serve a meal under its bolus's id, so an
+    /// id of its carbs is one the client knows them by alone, and a write by it never reaches the bolus. Carbs the id
+    /// names that are under the bolus's legacy id were sent with it as one document, which any id of theirs names. It is
+    /// the record the id names that tells, not the copy of another source reads show in its place. The same holds for a
+    /// calculation, which a client may have read before its dose was stored.
+    /// </summary>
+    private static IReadOnlyList<StoredRecord> NamedOf(StoredRecord stored, IReadOnlyList<StoredRecord> together) =>
+        ((stored.Record is CarbIntake && together[0].Record is Bolus)
+            || (stored.Record is BolusCalculation && together[0].Record is not BolusCalculation))
+        && (string.IsNullOrEmpty(stored.Named.LegacyId) || stored.Named.LegacyId != together[0].Record.LegacyId)
+            ? [stored]
+            : together;
+
+    /// <summary>
+    /// The carbs the id of <paramref name="stored"/> names by their record while they hold the legacy id of a bolus it
+    /// does not name, with that bolus, or none (<see cref="MealCarbsApartScope"/>). They were sent with it as one
+    /// document, and are served apart from it since, or are the copy shown for the carbs the client sent. A dose the
+    /// client sent with them is stored under the id of their record, which then finds that dose first.
+    /// </summary>
+    /// <param name="stored">What the id names.</param>
+    /// <param name="together">The records served as one treatment with it.</param>
+    /// <param name="withInsulin">
+    /// Whether the document written holds insulin. One for carbs that another bolus was given with is their own document
+    /// again, whose dose it replaces.
+    /// </param>
+    /// <param name="ct">Cancels the operation.</param>
+    private async Task<(CarbIntake Carbs, Guid Bolus)?> ApartAsync(
+        StoredRecord stored, IReadOnlyList<StoredRecord> together, bool withInsulin, CancellationToken ct)
+    {
+        var id = LegacyIdCase.Stored(stored.Id);
+        var carbs = stored.Record switch
+        {
+            CarbIntake record when NamedOf(stored, together).All(r => r.Record is not Bolus)
+                && !(withInsulin && together.Any(r => r.Record is Bolus) && stored.Named.Id == record.Id) => record,
+            Bolus bolus when bolus.LegacyId == id && MongoObjectId.TryGetGuidPrefixRange(stored.Id, out var low, out var high)
+                && MongoObjectId.IsGuidPrefixShaped(stored.Id) =>
+                await _repositories.CarbIntakes.GetByGuidRangeAsync(low, high, ct),
+            _ => null,
+        };
+        if (carbs?.LegacyId is not { Length: > 0 } key || key == id)
+            return null;
+
+        // The group's boluses are read past the caller's history clamp, which may hide the one they were sent with.
+        Guid? holder = carbs.CorrelationId is { } group
+            ? (await _repositories.Boluses.GetGroupBolusesAsync([group], ct)).FirstOrDefault(b => b.LegacyId == key)?.Id
+            : null;
+        holder ??= (await _repositories.Boluses.GetByLegacyIdAsync(key, ct))?.Id;
+        return holder is { } found ? (carbs, found) : null;
+    }
+
+    /// <summary>The key a write by the id of <paramref name="stored"/> is made under, with the records it reaches.</summary>
+    private async Task<KeyedRecords> KeyedOfAsync(
+        StoredRecord stored, IReadOnlyList<StoredRecord> together, bool withInsulin, CancellationToken ct)
+    {
+        var named = NamedOf(stored, together);
+        return await ApartAsync(stored, together, withInsulin, ct) is var (carbs, _)
+            ? new KeyedRecords(MongoObjectId.FromGuid(carbs.Id), named) { Apart = carbs }
+            : new KeyedRecords(KeyFor(named), named);
+    }
+
+    /// <summary>
+    /// The treatment a write by the id of <paramref name="stored"/> changes: the one it is served as, unless reads split
+    /// its document. Carbs named by an id of their own (<see cref="NamedOf"/>) are without the bolus they are served
+    /// with, and a bolus has the carbs under its legacy id also while another bolus of the group is served with them: a
+    /// partial edit writes the whole document, and would drop the half it was not handed.
+    /// </summary>
+    private async Task<Treatment?> ProjectNamedAsync(StoredRecord stored, CancellationToken ct)
+    {
+        var together = await ServedTogetherAsync(stored, ct);
+        var named = NamedOf(stored, together);
+        if (await ApartAsync(stored, together, withInsulin: false, ct) is var (apart, _))
+        {
+            IV4Record[] document = stored.Record is Bolus ? [stored.Record, apart] : [apart];
+            return (await _projection.GetProjectedTogetherAsync(document, ct)).FirstOrDefault();
+        }
+
+        if (named.All(r => r.Record is not CarbIntake)
+            && named[0] is { Record: Bolus { CorrelationId: { } group, LegacyId: { Length: > 0 } legacyId } } half)
+        {
+            if (await FindInAsync(
+                    [LegacyTreatmentTables.KeyedTableOf<CarbIntake>()], new LegacyRecordKey.LegacyId(legacyId), stored.Id, ct) is { } other
+                && other.Record.CorrelationId == group && other.Record.LegacyId == legacyId)
+                named = [half, other, .. named.Skip(1)];
+        }
+
+        if (ReferenceEquals(named, together))
+            return await ProjectAsync(stored.Record, ct);
+
+        return (await _projection.GetProjectedTogetherAsync([.. named.Select(r => r.Record)], ct)).FirstOrDefault();
+    }
+
+    /// <inheritdoc cref="ITreatmentStore.GetUpstreamDocumentAsync"/>
+    internal async Task<UpstreamDocument> GetUpstreamDocumentAsync(Treatment written, CancellationToken ct)
+    {
+        if (written is not { Insulin: null, Carbs: not null, RecordId: { } row, LegacyId: { Length: > 0 } key })
+            return new UpstreamDocument(written);
+        if (await _repositories.Boluses.GetByLegacyIdAsync(key, ct) is not { } bolus)
+        {
+            var hidden = (await _repositories.Boluses.GetCorrelationIdsByLegacyIdAsync([key], ct)).Any();
+            return new UpstreamDocument(hidden ? null : written);
+        }
+
+        var meal = await ProjectAsync(bolus, ct);
+        if (meal is { Carbs: not null } || await _repositories.CarbIntakes.GetByIdAsync(row, ct) is not { } carbs)
+            return new UpstreamDocument(meal ?? written);
+        var parts = PartsOf(bolus, await CorrelatedAsync([bolus.CorrelationId], ct));
+        carbs.CorrelationId = bolus.CorrelationId ??= Guid.CreateVersion7();
+        return new UpstreamDocument((await _projection.GetProjectedTogetherAsync([.. parts, carbs], ct)).FirstOrDefault() ?? meal ?? written);
+    }
+
+    /// <summary>
+    /// The id of the meal that carbs under the legacy id of <paramref name="named"/>, a bolus alone, are served with, or none.
+    /// </summary>
+    private async Task<string?> MealOfItsCarbsAsync(IReadOnlyList<StoredRecord> named, CancellationToken ct)
+    {
+        if (named[0].Record is not Bolus { LegacyId: { Length: > 0 } key } bolus || named.Any(r => r.Record is CarbIntake)
+            || await LegacyTreatmentTables.KeyedTableOf<CarbIntake>().Records.FindAsync(
+                _repositories, new LegacyRecordKey.LegacyId(key), ct) is not { } carbs)
+            return null;
+
+        var served = await ServedAsAsync(carbs, ct);
+        return served.Id == carbs.Id || served.Id == bolus.Id ? null : served.Id.ToString();
+    }
+
+    /// <summary>
+    /// <see cref="ProjectNamedAsync"/> under the id <paramref name="stored"/> is served by, for a write that deletes it:
+    /// clients hold a meal's carbs under the id of the meal, and no other.
+    /// </summary>
+    private async Task<Treatment?> ProjectDeletedAsync(StoredRecord stored, CancellationToken ct)
+    {
+        var named = await ProjectNamedAsync(stored, ct);
+        if (named is not null && stored.Record is CarbIntake or BolusCalculation)
+            named.Id = (await ServedAsAsync(stored.Record, ct)).Id is var id && id != stored.Record.Id ? id.ToString() : named.Id;
+        return named;
+    }
+
     /// <summary>The boluses, carb intakes and calculations of each correlation.</summary>
     private async Task<ILookup<Guid?, IV4Record>> CorrelatedAsync(IEnumerable<Guid?> correlationIds, CancellationToken ct)
     {
@@ -548,26 +697,25 @@ internal sealed class LegacyTreatmentStore(
         records[0].Record.LegacyId is { Length: > 0 } held ? held : MongoObjectId.FromGuid(records[0].Record.Id);
 
     /// <summary>
-    /// Gives <paramref name="key"/> to each of <paramref name="records"/> without a legacy id. A native
+    /// Gives the key of <paramref name="keyed"/> to each of its records without a legacy id. A native
     /// V4 row has none, so the decomposer could not match it and would insert a duplicate. A record
     /// that holds another keeps it: its source re-syncs it by that id, and the decomposer finds a
     /// meal's carbs through their bolus, which is also how it finds the carbs of <paramref name="ofAnotherWriter"/>, left
     /// without a key (<see cref="MealCarbsOwnership"/>).
     /// </summary>
-    /// <param name="key">The legacy id <see cref="KeyFor"/> chose.</param>
-    /// <param name="records">A stored record and those served beside it.</param>
+    /// <param name="keyed">The key, and the records to give it.</param>
     /// <param name="ofAnotherWriter">The carbs <see cref="CarbsOfAnotherWriterAsync"/> found.</param>
-    /// <param name="given">Receives each record once its key is written, so a failure part-way through leaves it holding those that were.</param>
     /// <param name="ct">Cancels the operation.</param>
     private async Task UpsertKeyAsync(
-        string key, IReadOnlyList<StoredRecord> records, IReadOnlySet<Guid> ofAnotherWriter,
-        ICollection<StoredRecord>? given, CancellationToken ct)
+        KeyedRecords keyed, IReadOnlySet<Guid> ofAnotherWriter, CancellationToken ct)
     {
-        foreach (var record in records.Where(r => string.IsNullOrEmpty(r.Record.LegacyId) && !ofAnotherWriter.Contains(r.Record.Id)))
+        // A write of the dose may not hold the calculation beside it, and would drop one under its key.
+        foreach (var record in keyed.Records.Where((r, at) => string.IsNullOrEmpty(r.Record.LegacyId)
+                     && !ofAnotherWriter.Contains(r.Record.Id) && (at == 0 || r.Record is not BolusCalculation)))
         {
-            record.Record.LegacyId = key;
+            record.Record.LegacyId = keyed.Key;
             await record.Table.Records.UpdateAsync(_repositories, record.Record, ct);
-            given?.Add(record);
+            keyed.Given.Add(record);
         }
     }
 
@@ -610,31 +758,33 @@ internal sealed class LegacyTreatmentStore(
         {
             var ofAnotherWriter = await CarbsOfAnotherWriterAsync(keyed, ct);
             foreach (var records in keyed)
-                await UpsertKeyAsync(records.Key, records.Records, ofAnotherWriter, records.Given, ct);
+                await UpsertKeyAsync(records, ofAnotherWriter, ct);
             using var named = NamedRecordScope.Open(keyed
                 .SelectMany(k => k.Records.Select(r => r.Record.LegacyId).Append(k.Key))
                 .OfType<string>()
                 .Concat(spanKeys)
                 .ToHashSet(StringComparer.Ordinal));
+            using var apart = MealCarbsApartScope.Open(
+                keyed.Where(k => k.Apart is not null).DistinctBy(k => k.Key).ToDictionary(k => k.Key, k => k.Apart!, StringComparer.Ordinal));
             return await write(applied);
         }
         finally
         {
             foreach (var records in keyed.Where(k => !applied.Contains(k.Key)))
-                await UnkeyAsync(records.Key, records.Given, records.Records);
+                await UnkeyAsync(records);
         }
     }
 
     /// <summary>
-    /// <see cref="KeyedAsync{T}"/> for an edit of <paramref name="stored"/> and the records served beside
-    /// it, whose key applies when <paramref name="write"/> answers <see langword="true"/>.
+    /// <see cref="KeyedAsync{T}"/> for an edit of <paramref name="stored"/> and the records its id reaches with
+    /// it (<see cref="NamedOf"/>), whose key applies when <paramref name="write"/> answers <see langword="true"/>.
     /// </summary>
     /// <returns>The key, then the other legacy ids of those records, which hold what a write that dropped the first left.</returns>
-    private async Task<IReadOnlyList<string>> KeyedAsync(StoredRecord stored, Func<string, Task<bool>> write, CancellationToken ct)
+    private async Task<IReadOnlyList<string>> KeyedAsync(StoredRecord stored, bool withInsulin, Func<string, Task<bool>> write, CancellationToken ct)
     {
-        var records = await ServedTogetherAsync(stored, ct);
-        var key = KeyFor(records);
-        return await KeyedAsync([new KeyedRecords(key, records)], async applied =>
+        var keyed = await KeyedOfAsync(stored, await ServedTogetherAsync(stored, ct), withInsulin, ct);
+        var (key, records) = keyed;
+        return await KeyedAsync([keyed], async applied =>
         {
             if (await write(key))
                 applied.Add(key);
@@ -644,18 +794,19 @@ internal sealed class LegacyTreatmentStore(
     }
 
     /// <summary>
-    /// Takes <paramref name="key"/> back from the records of <paramref name="given"/> that still hold
-    /// it, each read afresh so the write does not revert what the failed edit changed. A record outside
-    /// <paramref name="servedTogether"/> holding the key is left it: the failed write, or a concurrent edit, stored
-    /// it beside them, and it would be served as a treatment of its own without them. It runs after a
+    /// Takes the key of <paramref name="keyed"/> back from the records that were given it and still hold
+    /// it, each read afresh so the write does not revert what the failed edit changed. While a record outside them
+    /// holds the key they keep it: the failed write, or a concurrent edit, stored it beside them, and it would be served
+    /// as a treatment of its own without them. It runs after a
     /// cancellation and never throws, so the failure that ended the edit is the one that reaches the caller.
     /// </summary>
-    private async Task UnkeyAsync(string key, IReadOnlyList<StoredRecord> given, IReadOnlyList<StoredRecord> servedTogether)
+    private async Task UnkeyAsync(KeyedRecords keyed)
     {
-        if (given.Count == 0 || await HeldBesideAsync(key, servedTogether))
+        var key = keyed.Key;
+        if (keyed.Given.Count == 0 || await HeldBesideAsync(key, keyed.Records))
             return;
 
-        foreach (var stored in given)
+        foreach (var stored in keyed.Given)
         {
             try
             {
@@ -699,12 +850,40 @@ internal sealed class LegacyTreatmentStore(
         }
     }
 
+    /// <summary>
+    /// The Note each of <paramref name="tempBasals"/>' treatments wrote beside it, by treatment id
+    /// (<see cref="LegacyTreatmentTables.NotesServedWithAnotherRecord"/>).
+    /// </summary>
+    private async Task<ILookup<string?, Note>> NotesBesideAsync(IEnumerable<TempBasal> tempBasals, CancellationToken ct)
+    {
+        List<string> keys = [.. tempBasals.Select(t => t.LegacyId).OfType<string>().Where(id => id.Length > 0).Distinct(StringComparer.Ordinal)];
+        IEnumerable<Note> notes = keys.Count == 0 ? [] : await _repositories.Notes.GetByLegacyIdsAsync(keys, ct);
+        return notes.OrderBy(note => note.Id).ToLookup(note => note.LegacyId);
+    }
+
+    /// <summary>The treatment <paramref name="tempBasal"/> is served as by its own row, with its text of <paramref name="notes"/>.</summary>
+    private static Treatment Served(TempBasal tempBasal, ILookup<string?, Note> notes)
+    {
+        var treatment = TempBasalToTreatmentMapper.ToTreatment(tempBasal);
+        if (tempBasal.LegacyId is { Length: > 0 } key && notes[key].FirstOrDefault() is { } note)
+        {
+            treatment.Notes = note.Text;
+            treatment.SrvModified = Math.Max(treatment.SrvModified ?? 0, note.ModifiedAt.ToMills());
+        }
+
+        return treatment;
+    }
+
     private async Task<Treatment?> ProjectAsync(IV4Record record, CancellationToken ct)
     {
         if (record is TempBasal tempBasal)
-            return TempBasalToTreatmentMapper.ToTreatment(tempBasal);
+            return Served(tempBasal, await NotesBesideAsync([tempBasal], ct));
 
-        var served = await ServedAsAsync(record, ct);
+        var parts = PartsOf(record, await CorrelatedAsync([record is Bolus ? record.CorrelationId : PartKey(record)], ct));
+        if (parts is [Bolus bolus, CarbIntake carbs, ..] && bolus.Mills != carbs.Mills)
+            return (await _projection.GetProjectedTogetherAsync(parts, ct)).FirstOrDefault();
+
+        var served = parts[0];
         return await FindProjectedAsync(served.Mills, served.Id, ct);
     }
 
@@ -834,24 +1013,42 @@ internal sealed class LegacyTreatmentStore(
     private sealed record KeyedRecords(string Key, IReadOnlyList<StoredRecord> Records)
     {
         internal List<StoredRecord> Given { get; } = [];
+
+        /// <summary>
+        /// The carbs the write reaches by row, which keep their legacy id (<see cref="ApartAsync"/>), or none.
+        /// </summary>
+        internal CarbIntake? Apart { get; init; }
     }
 
     /// <summary>A record of a keyed table, resolved from the client-sent id <paramref name="Id"/>.</summary>
     private sealed record StoredRecord(LegacyTreatmentStore Store, ILegacyKeyedTreatmentTable Table, IV4Record Record, string Id)
         : LegacyResolvedTreatment
     {
+        /// <summary>The record the id names, which <see cref="Record"/> is, or is the copy shown for.</summary>
+        internal IV4Record Named { get; init; } = Record;
+
+        /// <summary>
+        /// Itself for a document sent with <c>isValid: false</c>: its source takes back the carbs it sent, and not the
+        /// copy another source still reports.
+        /// </summary>
+        internal StoredRecord AsInvalidated() => Named is CarbIntake ? this with { Record = Named } : this;
+
         internal override async Task<Treatment?> ReadAsync(CancellationToken ct) =>
             await Store.ProjectAsync(Record, ct)
+                ?? await Store._projection.GetProjectedStateSpanTreatmentAsync(Id, ct);
+
+        internal override async Task<Treatment?> ReadNamedAsync(CancellationToken ct) =>
+            await Store.ProjectNamedAsync(this, ct)
                 ?? await Store._projection.GetProjectedStateSpanTreatmentAsync(Id, ct);
 
         internal override async Task<Treatment?> EditAsync(
             Func<Treatment, CancellationToken, Task<TreatmentEdit>> write, CancellationToken ct)
         {
-            if (await Store.ProjectAsync(Record, ct) is not { } existing)
+            if (await Store.ProjectNamedAsync(this, ct) is not { } existing)
                 return null;
 
             TreatmentEdit? edit = null;
-            await Store.KeyedAsync(this, async key =>
+            await Store.KeyedAsync(this, withInsulin: false, async key =>
             {
                 existing.Id = key;
                 edit = await write(existing, ct);
@@ -862,11 +1059,13 @@ internal sealed class LegacyTreatmentStore(
 
         internal override async Task<Treatment?> UpdateAsync(Treatment treatment, TreatmentWriteMode mode, CancellationToken ct)
         {
-            if (await Store.ProjectAsync(Record, ct) is not { } existing)
+            if (treatment.IsValid == false && !ReferenceEquals(Named, Record) && Named is CarbIntake)
+                return await AsInvalidated().UpdateAsync(treatment, mode, ct);
+            if (await (treatment.IsValid == false ? Store.ProjectDeletedAsync(this, ct) : Store.ProjectNamedAsync(this, ct)) is not { } existing)
                 return null;
 
             Treatment? invalidated = null;
-            var upsertKeys = await Store.KeyedAsync(this, async key =>
+            var upsertKeys = await Store.KeyedAsync(this, treatment.Insulin > 0, async key =>
             {
                 invalidated = await Store.WriteUnderKeyAsync(treatment, key, existing, mode, ct);
                 return true;
@@ -886,15 +1085,25 @@ internal sealed class LegacyTreatmentStore(
 
         internal override async Task<TreatmentDeletion?> DeleteAsync(bool findUpstreamCopies, CancellationToken ct)
         {
-            var served = await Store.ProjectAsync(Record, ct);
+            var served = await Store.ProjectDeletedAsync(this, ct);
             var together = await Store.ServedTogetherAsync(this, ct);
+            var named = NamedOf(this, together);
+            if (await Store.ApartAsync(this, together, withInsulin: false, ct) is var (apart, bolus))
+            {
+                if (Record is Bolus)
+                    await DeleteOneAsync(served, new HashSet<string>(), findUpstreamCopies: false, ct);
+                await LegacyTreatmentTables.KeyedTableOf<CarbIntake>().Records.DeleteAsync(Store._repositories, apart, ct);
+                return new TreatmentDeletion(served) { LeftId = bolus.ToString() };
+            }
+
+            var leftId = named.Count < together.Count ? together[0].Record.Id.ToString() : await Store.MealOfItsCarbsAsync(named, ct);
             var upstream = findUpstreamCopies
-                ? await Store.UpstreamCopiesMayBeDeletedAsync(together, ct)
+                ? await Store.UpstreamCopiesMayBeDeletedAsync(named, ct)
                 : new HashSet<string>();
 
             TreatmentDeletion? deletion = null;
             var upstreamLegacyIds = new List<string>();
-            foreach (var record in together)
+            foreach (var record in named)
             {
                 if (await record.DeleteOneAsync(served, upstream, findUpstreamCopies, ct) is not { } one)
                     continue;
@@ -902,7 +1111,13 @@ internal sealed class LegacyTreatmentStore(
                 upstreamLegacyIds.AddRange(one.UpstreamLegacyIds);
             }
 
-            return deletion is null ? null : deletion with { UpstreamLegacyIds = upstreamLegacyIds };
+            return deletion is null
+                ? null
+                : deletion with
+                {
+                    UpstreamLegacyIds = upstreamLegacyIds,
+                    LeftId = leftId,
+                };
         }
 
         /// <param name="served">The treatment the deleted record was served as, which the deletion carries.</param>
@@ -939,6 +1154,8 @@ internal sealed class LegacyTreatmentStore(
         : LegacyResolvedTreatment
     {
         internal override Task<Treatment?> ReadAsync(CancellationToken ct) => Task.FromResult<Treatment?>(Served);
+
+        internal override Task<Treatment?> ReadNamedAsync(CancellationToken ct) => ReadAsync(ct);
 
         internal override async Task<Treatment?> EditAsync(
             Func<Treatment, CancellationToken, Task<TreatmentEdit>> write, CancellationToken ct)

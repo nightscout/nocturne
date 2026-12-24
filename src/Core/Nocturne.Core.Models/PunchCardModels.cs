@@ -61,6 +61,9 @@ public class PunchCardDay
     /// <summary>Mean of every reading that day, mg/dL.</summary>
     public double AverageGlucose { get; set; }
 
+    /// <inheritdoc cref="TimeInRangeMetrics.OutsideSensorRange"/>
+    public SensorRangeShare? OutsideSensorRange { get; set; }
+
     public double TotalCarbs { get; set; }
     public double TotalInsulin { get; set; }
     public double TotalBolus { get; set; }
@@ -100,6 +103,9 @@ public class PunchCardMonthSummary
     public double HighPercent { get; set; }
     public double VeryHighPercent { get; set; }
     public double AvgGlucose { get; set; }
+
+    /// <inheritdoc cref="TimeInRangeMetrics.OutsideSensorRange"/>
+    public SensorRangeShare? OutsideSensorRange { get; set; }
 
     /// <summary>
     /// Total daily dose in units: the insulin of the calendar days the requested range covers in the month and that
