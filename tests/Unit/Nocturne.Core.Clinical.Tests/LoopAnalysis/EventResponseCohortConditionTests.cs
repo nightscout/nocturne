@@ -171,24 +171,27 @@ public class EventResponseCohortConditionTests
 
     /// <summary>1 U two hours before a meal and 5 U with it, read off a calculated series with a tick every 5 minutes from 00:00.</summary>
     [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(4)]
-    public void TheIobAtAnEvent_LeavesOutItsOwnBolus_OnATickAndBetweenTicks(int minutesPastATick)
+    [InlineData(0, 0, 0.4, 1)]
+    [InlineData(1, 0, 0.4, 1)]
+    [InlineData(4, 0, 0.4, 1)]
+    [InlineData(1, 15, 5.35, 0)]
+    public void TheIobAtAnEvent_LeavesOutABolusGivenAtIt_ButNotOneGivenBefore(
+        int minutesPastATick, int bolusMinutesBefore, double iob, int events)
     {
         var meal = Local(11, 12, minutesPastATick);
+        var bolus = meal - bolusMinutesBefore * Minute;
         Bolus BolusAt(long mills, double units) => new() { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime, Insulin = units };
         var timeline = new TherapyTimeline([new TherapySegment(From, To, new TherapySnapshot(4, null, null, null, 0, null, null))]);
         var ticks = IobCobSeries.Build(
-            new IobCalculator(null!, null!, null!, null!, null!, null!), null!, [BolusAt(meal - 2 * Hour, 1), BolusAt(meal, 5)], [], [],
+            new IobCalculator(null!, null!, null!, null!, null!, null!), null!, [BolusAt(meal - 2 * Hour, 1), BolusAt(bolus, 5)], [], [],
             PumpSuspensions.None, timeline, new ScheduledBasal([], []), null, From, Local(12, 0), To, 5 * Minute);
 
         var range = Calculate(
-            [new EventCohortDefinition { Cohort = 1, Anchor = EventAnchorKind.Meal, MaxIob = 1 }],
+            [new EventCohortDefinition { Cohort = 1, Anchor = EventAnchorKind.Meal, MaxIob = 1 }, Meal(2)],
             carbs: [new(meal, 50)], iobCob: ticks);
 
-        range.Cohorts.Single().Events.Should().Be(1);
-        range.Events.Single().Metrics.IobAtAnchor.Should().BeApproximately(0.4, 0.05);
+        range.Cohorts[0].Events.Should().Be(events);
+        range.Events.Single().Metrics.IobAtAnchor.Should().BeApproximately(iob, 0.05);
         ticks.Single(t => t.Mills == Local(11, 12, 5)).Iob.Should().BeGreaterThan(5, "the series counts the bolus from the next tick");
     }
 

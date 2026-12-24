@@ -119,8 +119,9 @@ public sealed class EventSeries
     public double? IobAt(long mills) => TickAt(mills)?.Iob;
 
     /// <summary>
-    /// The IOB an event at <paramref name="mills"/> starts from. A calculated tick counts a bolus given at its own
-    /// instant, so the tick before is read: an event's own dose is never in it, wherever the event falls between ticks.
+    /// The IOB just before <paramref name="mills"/>. A calculated tick counts a bolus given at its own instant, so an
+    /// event on a tick reads the tick before, and a bolus given at the event counts at neither place. One given before
+    /// the event, such as a meal's pre-bolus, is on board at it.
     /// </summary>
     public double? IobBefore(long mills) => IobAt(mills - 1);
 

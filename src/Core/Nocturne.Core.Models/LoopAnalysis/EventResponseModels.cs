@@ -498,7 +498,7 @@ public class EventMetrics
     /// <summary>Net insulin above schedule over the whole window.</summary>
     public double? NetInsulin { get; set; }
 
-    /// <summary>Just before the anchor, so without the event's own dose.</summary>
+    /// <summary>Just before the anchor, so without a dose given at it.</summary>
     public double? IobAtAnchor { get; set; }
 
     public double? IobAtEnd { get; set; }
