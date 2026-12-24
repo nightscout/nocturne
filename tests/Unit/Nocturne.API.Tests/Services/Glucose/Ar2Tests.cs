@@ -238,14 +238,15 @@ public class Ar2Tests
 
     /// <summary>An average loss over 0.05 warns and over 0.1 is urgent.</summary>
     [Theory]
-    [InlineData(230, 210, "urgent", "high")]
-    [InlineData(75, 85, "warn", "low")]
-    [InlineData(65, 72, "urgent", "low")]
-    public async Task AForecastFarFromTarget_NamesItsLevelAndItsDirection(double now, double fiveMinutesAgo, string level, string eventName)
+    [InlineData(230, 210, 2, "high")]
+    [InlineData(75, 85, 1, "low")]
+    [InlineData(65, 72, 2, "low")]
+    public async Task AForecastFarFromTarget_NamesItsLevelAndItsDirection(double now, double fiveMinutesAgo, int level, string eventName)
     {
         var forecast = await ForecastAsync(now, fiveMinutesAgo, new Dictionary<string, object>());
 
-        Assert.Equal((level, eventName), (forecast.Level, forecast.EventName));
+        Assert.Equal(level, forecast.Level);
+        Assert.Equal(eventName, forecast.EventName);
     }
 
     [Theory]
