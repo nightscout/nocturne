@@ -38,11 +38,13 @@ public class IobCobReaderTests
     private readonly Mock<IPumpSnapshotRepository> _seriesPump = new();
 
     private double? _dia = 4.0;
+    private double? _carbsPerHour = 30.0;
+    private double? _carbRatio = 10.0;
 
     private TherapySnapshot FlatTherapy() => new(
-        dia: _dia, carbsPerHour: 30.0, timezone: null, ccpPercentage: null, ccpTimeshiftMs: 0,
+        dia: _dia, carbsPerHour: _carbsPerHour, timezone: null, ccpPercentage: null, ccpTimeshiftMs: 0,
         sensitivityEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 50.0 }],
-        carbRatioEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = 10.0 }]);
+        carbRatioEntries: _carbRatio is { } ratio ? [new ScheduleEntry { TimeAsSeconds = 0, Value = ratio }] : []);
 
     public IobCobReaderTests()
     {
@@ -72,7 +74,8 @@ public class IobCobReaderTests
                 .AsEnumerable());
         _carbs
             .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => _storedCarbs.ToList());
+            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int _, int _, bool _, DateTime? _, Guid? _, CancellationToken _) =>
+                _storedCarbs.Where(c => c.Timestamp >= from && c.Timestamp <= to).ToList());
         _timelines
             .Setup(r => r.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((long from, long to, string? _, CancellationToken _) =>
@@ -105,11 +108,11 @@ public class IobCobReaderTests
 
         var therapy = new Mock<ITherapySettingsResolver>();
         therapy.Setup(t => t.GetDIAAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => _dia);
-        therapy.Setup(t => t.GetCarbAbsorptionRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(30.0);
+        therapy.Setup(t => t.GetCarbAbsorptionRateAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => _carbsPerHour);
         var sensitivity = new Mock<ISensitivityResolver>();
         sensitivity.Setup(s => s.FindSensitivityAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(50.0);
         var carbRatio = new Mock<ICarbRatioResolver>();
-        carbRatio.Setup(c => c.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(10.0);
+        carbRatio.Setup(c => c.GetCarbRatioAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => _carbRatio);
 
         iob = new IobCalculator(
             therapy.Object, sensitivity.Object, MockBasalSegments.Flat(1.0).Object, aps.Object, pump.Object, _stateSpans.Object);
@@ -351,7 +354,7 @@ public class IobCobReaderTests
         _tempBasals.Verify(r => r.GetAsync(
             tempFrom, atUtc, null, null, It.IsAny<int>(), 0, false, It.IsAny<CancellationToken>()), Times.Once);
         _carbs.Verify(r => r.GetAsync(
-            atUtc.AddHours(-IIobCobReader.CarbLookbackHours), atUtc, null, null, It.IsAny<int>(), 0, false,
+            atUtc.AddHours(-24), atUtc, null, null, It.IsAny<int>(), 0, false,
             It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -687,6 +690,107 @@ public class IobCobReaderTests
         tick.Cob.Should().Be(reading.Cob?.Cob);
     }
 
+    private void Eat(double grams, long minutesAgo, double units = 0)
+    {
+        var at = Utc(SeriesFirstTick - minutesAgo * Minute);
+        _storedCarbs.Add(new CarbIntake { Timestamp = at, Carbs = grams });
+        if (units > 0)
+            _storedBoluses.Add(new Bolus { Timestamp = at, Insulin = units });
+    }
+
+    /// <summary>The values Nightscout 15.0.9 gives for the same meals at 20 g an hour, a carb ratio of 10 and a DIA of 4 hours.</summary>
+    [Theory]
+    [InlineData(355, 28.3)]
+    [InlineData(365, 25.0)]
+    public async Task ALargeMeal_CountsUntilItIsAbsorbed(long minutesAgo, double expected)
+    {
+        _carbsPerHour = 20;
+        Eat(140, minutesAgo);
+
+        var (reading, tick) = await ReadBothAsync(SeriesFirstTick);
+
+        reading.Cob!.Cob.Should().BeApproximately(expected, 0.05);
+        reading.Cob.LastCarbs.Should().BeSameAs(_storedCarbs[0]);
+        reading.HasCob.Should().BeTrue();
+        tick.Cob.Should().BeApproximately(reading.Cob.Cob, 1e-9);
+    }
+
+    /// <inheritdoc cref="ALargeMeal_CountsUntilItIsAbsorbed" path="/summary"/>
+    [Fact]
+    public async Task AMealThatWaitsForAnOlderOne_CountsWhileItIsAbsorbedAfterIt()
+    {
+        _carbsPerHour = 20;
+        Eat(90, 365, units: 8);
+        Eat(50, 170, units: 5);
+
+        var (reading, tick) = await ReadBothAsync(SeriesFirstTick);
+
+        reading.Cob!.Cob.Should().BeApproximately(28.3, 0.05);
+        tick.Cob.Should().BeApproximately(reading.Cob.Cob, 1e-9);
+    }
+
+    /// <summary>The bolus of the first meal no longer acts at the reading, but it acted while that meal was absorbed.</summary>
+    [Fact]
+    public async Task InsulinThatDelayedAnOlderMeal_CountsInTheSeriesAsInTheReading()
+    {
+        _carbsPerHour = 20;
+        Eat(100, 10 * 60);
+        Eat(100, 6 * 60 + 30);
+        _storedBoluses.Add(new Bolus { Timestamp = Utc(SeriesFirstTick - 6 * Hour), Insulin = 15 });
+
+        var (reading, tick) = await ReadBothAsync(SeriesFirstTick);
+        _storedBoluses.Clear();
+        var (withoutInsulin, _) = await ReadBothAsync(SeriesFirstTick);
+
+        reading.Cob!.Cob.Should().BeGreaterThan(withoutInsulin.Cob!.Cob + 1);
+        tick.Cob.Should().BeApproximately(reading.Cob.Cob, 1e-9);
+    }
+
+    [Theory]
+    [InlineData(5, true)]
+    [InlineData(7, false)]
+    public async Task AnAbsorbedMeal_StandsBehindAZeroOnlyWhileItIsRecent(int hoursAgo, bool stands)
+    {
+        Eat(20, hoursAgo * 60);
+
+        var (reading, tick) = await ReadBothAsync(SeriesFirstTick);
+
+        reading.Cob!.Cob.Should().Be(0);
+        reading.HasCob.Should().Be(stands);
+        tick.Cob.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(20, 5, false)]
+    [InlineData(20, 7, true)]
+    [InlineData(230, 7, false)]
+    public async Task WithNoCarbRatio_AMealLeavesTheCobUnknownWhileItIsRecentOrOnBoard(double grams, int hoursAgo, bool known)
+    {
+        _carbRatio = null;
+        Eat(grams, hoursAgo * 60);
+
+        var (reading, tick) = await ReadBothAsync(SeriesFirstTick);
+
+        (reading.Cob?.Cob).Should().Be(known ? 0 : null);
+        tick.Cob.Should().Be(reading.Cob?.Cob);
+        tick.CobMissingSettings.Should().BeEquivalentTo(reading.CobMissingSettings);
+        reading.CobMissingSettings.Should().BeEquivalentTo(known ? null : new[] { MissingTherapySetting.CarbRatio });
+    }
+
+    [Theory]
+    [InlineData(5, false)]
+    [InlineData(7, true)]
+    public async Task WithNoAbsorptionRate_AMealLeavesTheCobUnknownWhileItIsRecent(int hoursAgo, bool known)
+    {
+        _carbsPerHour = null;
+        Eat(200, hoursAgo * 60);
+
+        var (reading, tick) = await ReadBothAsync(SeriesFirstTick);
+
+        (reading.Cob is not null).Should().Be(known);
+        tick.Cob.Should().Be(reading.Cob?.Cob);
+    }
+
     [Theory]
     [InlineData(7, true)]
     [InlineData(9, false)]
@@ -738,7 +842,7 @@ public class IobCobReaderTests
         _tempBasals.Verify(r => r.GetAsync(
             Utc(SeriesFirstTick - 48 * Hour), to, null, null, ChartDataService.TempBasalQueryLimit, 0, false, cts.Token), Times.Once);
         _carbs.Verify(r => r.GetAsync(
-            Utc(SeriesFirstTick - 8 * Hour), to, null, null, 12_000, 0, false,
+            Utc(SeriesFirstTick - 24 * Hour), to, null, null, 12_000, 0, false,
             It.IsAny<DateTime?>(), It.IsAny<Guid?>(), cts.Token), Times.Once);
         _timelines.Verify(r => r.BuildAsync(
             SeriesFirstTick - 24 * Hour, Series.LastTick + 1, It.IsAny<string?>(), cts.Token), Times.Once);

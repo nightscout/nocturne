@@ -104,9 +104,12 @@ public class CobCalculator(
         {
             if (!IsOnBoard(carbIntake, time))
                 continue;
+            var recent = IsRecent(carbIntake, time);
             var rate = await therapySettingsResolver.GetCarbAbsorptionRateAsync(carbIntake.Mills, null, ct);
             if (rate is not { } profileRate || missing.Count > 0)
             {
+                if (!recent)
+                    continue;
                 if (rate is null)
                     missing.Add(MissingTherapySetting.AbsorptionRate);
                 if (await carbRatioResolver.GetCarbRatioAsync(carbIntake.Mills, null, ct) is null)
@@ -126,7 +129,7 @@ public class CobCalculator(
                 var sens = await sensitivityResolver.FindSensitivityAsync(carbIntake.Mills, null, ct);
                 InsulinActivity? actStart = sens is null ? null : await ActivityAt(acc.LastDecayedBy);
                 InsulinActivity? actEnd = sens is null ? null : await ActivityAt(cCalc.DecayedBy.ToUnixTimeMilliseconds());
-                if (!Known(missing, carbRatio, actStart, actEnd))
+                if (!Known(recent || decaysInHr > 0 ? missing : [], carbRatio, actStart, actEnd))
                     continue;
                 if (sens is { } sensitivity && actStart?.Value is { } startActivity && actEnd?.Value is { } endActivity)
                     decaysInHr = ApplyDelay(
@@ -177,8 +180,11 @@ public class CobCalculator(
         {
             if (!IsOnBoard(carbIntake, time))
                 continue;
+            var recent = IsRecent(carbIntake, time);
             if (snapshot.CarbsPerHour is not { } profileRate || missing.Count > 0)
             {
+                if (!recent)
+                    continue;
                 if (snapshot.CarbsPerHour is null)
                     missing.Add(MissingTherapySetting.AbsorptionRate);
                 if (snapshot.CarbRatioAt(carbIntake.Mills) is null)
@@ -197,7 +203,7 @@ public class CobCalculator(
                 var sens = snapshot.FindSensitivityAt(carbIntake.Mills);
                 InsulinActivity? actStart = sens is null ? null : ActivityAt(acc.LastDecayedBy);
                 InsulinActivity? actEnd = sens is null ? null : ActivityAt(cCalc.DecayedBy.ToUnixTimeMilliseconds());
-                if (!Known(missing, carbRatio, actStart, actEnd))
+                if (!Known(recent || decaysInHr > 0 ? missing : [], carbRatio, actStart, actEnd))
                     continue;
                 if (sens is { } sensitivity && actStart?.Value is { } startActivity && actEnd?.Value is { } endActivity)
                     decaysInHr = ApplyDelay(
@@ -273,6 +279,13 @@ public class CobCalculator(
 
     private static bool IsOnBoard(CarbIntake carbIntake, long time) =>
         carbIntake.Carbs > 0 && carbIntake.Mills < time;
+
+    /// <summary>
+    /// Whether a setting <paramref name="carbIntake"/> lacks makes the COB unknown even where the carbs may be absorbed.
+    /// For an older one that needs an absorption rate that leaves them on board even without the carb delay.
+    /// </summary>
+    private static bool IsRecent(CarbIntake carbIntake, long time) =>
+        HoursUntil(carbIntake.Mills, time) >= -IIobCobReader.RecentCarbHours;
 
     private static double HoursUntil(long mills, long time) =>
         (mills - time) / 1000.0 / 60.0 / 60.0;

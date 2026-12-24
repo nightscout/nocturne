@@ -19,10 +19,9 @@ public sealed record IobCobSeriesWindow(long FirstTick, long LastTick, long Inte
     public long InsulinReadStart => FirstTick - IIobCobReader.InsulinLookbackHours * LocalSlotBinning.HourMs;
 
     /// <summary>
-    /// Where carb intakes are read from: <see cref="DailyProfileCalculator.ActingMs"/> before the first tick, which
-    /// covers the time a carb entry is on board.
+    /// Where carb intakes are read from: <see cref="IIobCobReader.CarbLookbackHours"/> before the first tick.
     /// </summary>
-    public long CarbReadStart => FirstTick - DailyProfileCalculator.ActingMs;
+    public long CarbReadStart => FirstTick - IIobCobReader.CarbLookbackHours * LocalSlotBinning.HourMs;
 
     /// <summary>
     /// Where temp basals are read from: <see cref="StatisticsService.TempBasalReadStart"/> of
