@@ -22,6 +22,8 @@ namespace Nocturne.API.Controllers.V4.Platform;
 [ErrorEnvelope]
 public class DebugController : ControllerBase
 {
+    private const string InvalidEntryDetail = "An entry must be an object, and each of its fields must have a value of the right type.";
+
     private readonly IWebHostEnvironment _environment;
     private readonly ILogger<DebugController> _logger;
 
@@ -213,7 +215,7 @@ public class DebugController : ControllerBase
                 catch (JsonException)
                 {
                     return Task.FromResult<ActionResult<object>>(
-                        this.BadRequestProblem("A field of one of the entries has a value of the wrong type.")
+                        this.BadRequestProblem(InvalidEntryDetail)
                     );
                 }
             }
@@ -232,7 +234,7 @@ public class DebugController : ControllerBase
                 catch (JsonException)
                 {
                     return Task.FromResult<ActionResult<object>>(
-                        this.BadRequestProblem("The entry must be an object, and each of its fields a value of the right type.")
+                        this.BadRequestProblem(InvalidEntryDetail)
                     );
                 }
             }

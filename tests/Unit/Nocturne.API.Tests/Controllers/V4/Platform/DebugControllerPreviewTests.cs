@@ -10,10 +10,11 @@ namespace Nocturne.API.Tests.Controllers.V4.Platform;
 public class DebugControllerPreviewTests
 {
     [Theory]
-    [InlineData("""[{"sgv":"s3cret-fragment"}]""", "A field of one of the entries has a value of the wrong type.")]
-    [InlineData("""{"sgv":"s3cret-fragment"}""", "The entry must be an object, and each of its fields a value of the right type.")]
-    [InlineData("\"s3cret-fragment\"", "The entry must be an object, and each of its fields a value of the right type.")]
-    public async Task AnEntryThatDoesNotRead_IsA400WithAFixedDetail(string body, string detail)
+    [InlineData("""[{"mgdl":"s3cret-fragment"}]""")]
+    [InlineData("""{"mgdl":"s3cret-fragment"}""")]
+    [InlineData("\"s3cret-fragment\"")]
+    [InlineData("""["s3cret-fragment"]""")]
+    public async Task AnEntryThatDoesNotRead_IsA400WithAFixedDetail(string body)
     {
         var controller = new DebugController(
             Mock.Of<IWebHostEnvironment>(), NullLogger<DebugController>.Instance);
@@ -22,6 +23,6 @@ public class DebugControllerPreviewTests
 
         var problem = result.Result.Should().BeOfType<ObjectResult>().Subject;
         problem.StatusCode.Should().Be(400);
-        problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Be(detail);
+        problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Be("An entry must be an object, and each of its fields must have a value of the right type.");
     }
 }

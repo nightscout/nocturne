@@ -204,7 +204,7 @@ public class NotificationsControllerServedActionsTests
         var controller = CreateController(new HashSet<string> { Scope.AlertsReadWrite });
 
         var act = () => controller.CreateNotification(
-            new CreateNotificationRequest { Type = "alerts.firing", Title = "t" }, CancellationToken.None);
+            new CreateNotificationRequest { Type = "alert.firing", Title = "t" }, CancellationToken.None);
 
         await act.Should().ThrowAsync<ArgumentException>();
     }
