@@ -25,19 +25,21 @@ describe("clockTime on a server in another time zone than the site", () => {
   });
 
   it.each([
-    ["America/New_York", "10:05 PM EST"],
-    ["Europe/London", "3:05 AM GMT"],
-    ["Europe/Berlin", "4:05 AM GMT+1"],
-    ["Australia/Adelaide", "1:35 PM GMT+10:30"],
-    [undefined, "3:05 AM UTC"],
-    ["Not/AZone", "3:05 AM UTC"],
+    ["America/New_York", "10:05 PM, New York time"],
+    ["Europe/London", "3:05 AM, London time"],
+    ["America/Argentina/Buenos_Aires", "12:05 AM, Buenos Aires time"],
+    ["Etc/GMT-2", "5:05 AM, GMT+2"],
+    ["Etc/UTC", "3:05 AM, UTC"],
+    ["UTC", "3:05 AM, UTC"],
+    [undefined, "3:05 AM, UTC"],
+    ["Not/AZone", "3:05 AM, UTC"],
   ])("writes the time in %s with the zone named", (timeZone, expected) => {
     expect(plain(clockTime(READ_AT, timeZone, "en-US"))).toBe(expected);
   });
 
   it("follows the zone's summer time", () => {
     expect(plain(clockTime("2026-07-15T03:05:00Z", "America/New_York", "en-US"))).toBe(
-      "11:05 PM EDT"
+      "11:05 PM, New York time"
     );
   });
 

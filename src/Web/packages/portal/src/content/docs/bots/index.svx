@@ -138,8 +138,8 @@ A direct message shows glucose in the units that the recipient selected in Noctu
 channel or a group shows the units of the site. So does an email, and a message to a phone number
 that no member linked. The units of the site are the units that its owner selected.
 
-Times are in the time zone of the site. The message shows the short name of that time zone, or its
-difference from UTC, for example "GMT+2". If the site has no time zone set, times are in UTC.
+Times are in the time zone of the site. The message names that time zone, for example
+"10:05 PM, New York time". If the site has no time zone set, times are in UTC.
 
 ## See also
 
