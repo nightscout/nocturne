@@ -137,7 +137,7 @@ describe("SkippedRecordsNote", () => {
     });
 
     await expect
-      .element(page.getByText(/did not send the data for Mar 29\s–\sApr 25, 2026\. Records can/))
+      .element(page.getByText(/did not send the data for\s+Mar 29\s–\sApr 25, 2026\. Records can/))
       .toBeVisible();
   });
 

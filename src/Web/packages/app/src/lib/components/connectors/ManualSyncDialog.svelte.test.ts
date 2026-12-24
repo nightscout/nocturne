@@ -201,9 +201,23 @@ describe("ManualSyncDialog", () => {
 
     await expect
       .element(
-        page.getByText(/1 dose was not added or updated because Nocturne could not read the amount/)
+        page.getByText(
+          /1 dose was not added or updated because Nocturne could not read the amount or the time/
+        )
       )
       .toBeVisible();
+  });
+
+  it("names the days the source did not answer for", async () => {
+    await renderDialog({
+      tandem: {
+        success: true,
+        itemsSynced: { Boluses: 12 },
+        unansweredDays: [{ from: "2026-03-29", through: "2026-04-25" }],
+      },
+    });
+
+    await expect.element(page.getByText(/The source did not send the data for/)).toBeVisible();
   });
 
   it("says how many records another source holds", async () => {
