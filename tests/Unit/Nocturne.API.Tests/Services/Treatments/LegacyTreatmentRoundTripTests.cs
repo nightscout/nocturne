@@ -258,7 +258,7 @@ public class LegacyTreatmentRoundTripTests : IDisposable
 
         _context.BolusCalculations.AsNoTracking().Where(c => c.DeletedAt == null).ToList()
             .Should().ContainSingle().Which.Should().Match<Nocturne.Infrastructure.Data.Entities.V4.BolusCalculationEntity>(c =>
-                c.InsulinRecommendation == 5 && c.InsulinRecommendationForCorrection == null);
+                c.InsulinRecommendation == 5 && c.InsulinRecommendationForCorrection == null && c.LegacyId == null);
     }
 
     /// <summary>A bolus and its calculation are one treatment in v1.</summary>

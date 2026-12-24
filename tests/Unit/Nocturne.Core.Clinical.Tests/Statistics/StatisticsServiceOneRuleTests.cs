@@ -172,7 +172,7 @@ public class StatisticsServiceOneRuleTests
         var start = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         var bolus = new Bolus
         {
-            Insulin = 4, Timestamp = start.AddHours(17).AddMinutes(15), BolusType = BolusType.Square, Duration = 240,
+            Insulin = 4, Timestamp = start.AddHours(17).AddMinutes(15), BolusType = Nocturne.Core.Models.V4.BolusType.Square, Duration = 240,
         };
         Bolus[] boluses = [bolus];
 
