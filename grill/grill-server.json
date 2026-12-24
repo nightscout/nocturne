@@ -2,6 +2,218 @@
  "area": "server",
  "issues": [
   {
+   "n": 6603,
+   "title": "A client cannot tell that the server was restored from a backup, or send a record back without overwriting one",
+   "why_first": "After a restore from a backup, an app can delete the only copy left of a dose, and nothing warns it.",
+   "today": "A list answer holds the records and page numbers, and nothing about the server's history (src/Core/Nocturne.Core.Models/V4/PaginatedResponse.cs:10). Example: the server is restored to Thursday's backup, a phone reads the list on Friday, does not find Thursday evening's 4.0 U, and takes it as deleted. Sending the dose back is not safe either: a create with the same data source and sync identifier writes over the live record (src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/SyncUpsertRepositoryBase.cs:103, batches at :460). If another phone put it back first and corrected it to 3.5 U, it becomes 4.0 U again. Merged pull request #7102 added a refusing create by record id, for six kinds that people enter in the app, one record at a time and only for records without a sync identifier (same file, :165-178). This was read in the code, not tried out. The issue splits the work in two separate changes: the create that refuses to overwrite, and the mark that shows that the history went back.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#6603, sending a lost record back: a phone sends back a 4.0 U dose. If another phone already put it back and corrected it to 3.5 U, today's create writes 4.0 U over it. The app needs a way to say \"only if it is not there\". A server that is not updated ignores a field or a header it does not know, answers success, and overwrites. An address it does not know gets an error (404 or 405), and nothing is written. How should an app ask for the create that never overwrites?",
+     "header": "How to ask",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Own address (Recommended)",
+       "description": "For example POST .../boluses/if-absent, with 1 to 1000 records. An old server answers with an error, so nothing is overwritten by accident. Costs one more endpoint for each kind of record."
+      },
+      {
+       "label": "Field on each record",
+       "description": "For example onlyIfAbsent: true, next to today's recordId. One batch can mix both ways. On an old server the app must check the version first, or it overwrites without a warning."
+      },
+      {
+       "label": "Standard header",
+       "description": "If-None-Match: * covers the whole request, and the request bodies stay as they are. It has the same risk on old servers. The standard answer to it is an error (412), not the stored record."
+      }
+     ]
+    },
+    {
+     "question": "#6603, which records can be sent back safely: 12 kinds match on the app's own key, for example boluses, carbs, glucose, temp basals and pump status. Heart rate, steps and fluids have such a key too. Tracker runs and alert rules have none (nor do meter readings): the server picks a new id at each create, so a low alert rule sent back twice becomes two rules. What should the first change cover?",
+     "header": "Which kinds",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keyed records first (Recommended)",
+       "description": "Every kind with an app key, also records known only by their id where recordId works today. Trackers and alert rules get their own issue. Until then a person enters them again by hand."
+      },
+      {
+       "label": "Trackers and rules too",
+       "description": "A lost low alert can come back by itself. It is much larger: a rule can point to other rules and trackers that are lost too, and a tracker start ends the run before it."
+      },
+      {
+       "label": "Only app-entered kinds",
+       "description": "The six kinds with recordId: bolus, carbs, long-acting injection, BG check, note, device event. Smallest change, but glucose, temp basals and pump status cannot be sent back safely."
+      }
+     ]
+    },
+    {
+     "question": "#6603, the answer for each record sent back: today a batch of 50 with 2 records that a person deleted answers 201 with 48 records. The 2 are missing without a word. A single create of a deleted record is refused with 409. An app that sends its copies back must know which ones were new, which were already there, and which a person deleted. What should the new create answer?",
+     "header": "The answer",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "A result per record (Recommended)",
+       "description": "Answers 200 with one line per record: stored, already there (with the server's version), or deleted by a person. The app then knows which copies to keep or drop. A new answer shape to document."
+      },
+      {
+       "label": "Like today's creates",
+       "description": "One record: the stored one, or 409 if deleted. A batch: the list of records, with deleted ones missing. Nothing new to learn, but the app must compare to find what was left out."
+      },
+      {
+       "label": "Refuse the whole batch",
+       "description": "One record that is already there or deleted stops all 50 with 409. Nothing is half done, but after a restore most batches need several tries."
+      }
+     ]
+    },
+    {
+     "question": "#6603, how the server notices that its history went back: today nothing does. The issue proposes a new id at each start plus a count of all writes. About 96 files (text search) change rows with direct database commands, and the count must catch those too. Simpler: count minutes, not writes. When an app calls and the last step is over a minute old, the server stores the next number, then sends id and number. The phone sends its last pair back. If the database does not know the id, or holds a lower number, the history went back. Which way?",
+     "header": "Noticing it",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Id plus minute number (Recommended)",
+       "description": "One small row per start, kept for good, so a phone offline for weeks is still known. One small write a minute at most. Limit: no warning if a phone's last contact before the restore was in the first minute after the backup."
+      },
+      {
+       "label": "Random mark each minute",
+       "description": "A new random mark instead of a number, with the same limit. Up to 1,440 rows a day. If old marks are deleted to save space, a phone that was offline for a long time gets a false warning."
+      },
+      {
+       "label": "Count every change",
+       "description": "No gap in the first minute. One counter per person's data, saved with each change, so uploads at the same time wait for each other. A write path that forgets to count leaves a hole that nobody sees."
+      },
+      {
+       "label": "PostgreSQL's own counter",
+       "description": "The database already numbers its transactions. But the number does not go back when a backup is imported into the same running database server, so that restore is missed. A move to a new server can give a false warning."
+      }
+     ]
+    },
+    {
+     "question": "#6603, which answers carry the id and number: the issue says lists. But a phone reads at 08:00, the backup runs at 08:30, and the phone sends a 4.0 U dose at 09:00. If the server is then restored, the phone still holds the 08:00 pair and gets no warning. The place matters too: many lists come wrapped, with room for one more field, but trackers, alert rules, heart rate and steps are bare arrays, where a field would break apps. A header fits every answer. An app that does not know it sees nothing new. Which answers should carry the pair?",
+     "header": "Where it is",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Header, all v4 answers (Recommended)",
+       "description": "Reads and writes, in one place in the code, so the dose sent at 09:00 is covered, and trackers and alert rules too. Live push messages carry none, so an app must call once after them. v1 to v3 stay exactly like Nightscout."
+      },
+      {
+       "label": "Header, v4 reads only",
+       "description": "As the issue says. Fewer answers carry it, but a dose that a phone sent after its last read is not covered until it reads again."
+      },
+      {
+       "label": "Header, also v1 to v3",
+       "description": "All answers, old addresses too. Older Nightscout apps could use it if their makers add it. Those answers then differ from Nightscout by one header."
+      },
+      {
+       "label": "Body field, wrapped lists",
+       "description": "Easy to see in the documentation and the generated client. Trackers, alert rules and all writes are left out, so a lost low alert rule still disappears from the phone."
+      }
+     ]
+    },
+    {
+     "question": "#6603, what the app is told: the server was restored to Thursday, and on Friday a phone reads the list with its last id and number, which the restored server does not know. The app should keep its copies and ask the person. Apps that send nothing see today's answer in any case. What should the phone that sent its pair get?",
+     "header": "The warning",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Normal list plus warning (Recommended)",
+       "description": "200 with the records, and a header that says that the history went back. New glucose stays on the screen. The answer also brings a new pair, so the app must remember the warning for all lists until the person has answered."
+      },
+      {
+       "label": "Refuse the list",
+       "description": "409 with a code, and no records. An app cannot delete by mistake. It must ask again without the pair, and until it does so it shows no new glucose."
+      }
+     ]
+    },
+    {
+     "question": "#6603, the guide: the pages for Home Assistant and Proxmox have a few lines about backups, and the page about moving a server copies the database. None says what apps do after a restore. The person who runs the server should know that phones may ask what to do, and an app maker must know to keep the copies, ask, and send them back. Where should this be written?",
+     "header": "The guide",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "New page plus app guide (Recommended)",
+       "description": "A new page \"Back up and restore\" with the commands and what phones do after it, and a section for app makers in the existing Syncing guide. Most text to write and to keep correct."
+      },
+      {
+       "label": "App guide only",
+       "description": "A section in the Syncing guide says what an app must do. This issue can close sooner. A backup page becomes its own issue, so people who restore a server are not told yet."
+      },
+      {
+       "label": "Section in the move page",
+       "description": "A short part \"After you restore a backup\" on the page about moving a server, plus the Syncing guide. Little work, but a person who looks for backup may not find it."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7087,
+   "title": "A repeat after a lost answer: history-limited members, repeats that overtake each other, tracker presets",
+   "why_first": "Pull request #7102 is on main now, so all three remaining cases can be built.",
+   "today": "Pull request #7102 is merged (23 December), so a second save after a lost answer writes the record of the first. All three cases of this issue are still open on main. A member who sees only the last 24 hours and enters a 3 day old dose gets 409 on the second save, because the lookup does not see past the limit (src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/SyncUpsertRepositoryBase.cs:170 and :153; pinned at tests/Integration/Nocturne.API.Tests/RepeatedCreateIntegrationTests.cs:160). Any repeat may change the stored record, and nothing says which repeat is newer (SyncUpsertRepositoryBase.cs:177-189). A tracker preset starts its run at the time of each request (src/API/Nocturne.API/Services/Monitoring/TrackerService.cs:336), so a second press makes a second run.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7087, a member who sees only the last 24 hours: they enter a 4 U dose from 3 days ago. It is stored, but the answer is lost. They press save again and get an error with only a technical id in it (409), because the server does not look past the limit. If they close the form and enter the dose again, it is stored twice. What should the second save do?",
+     "header": "24h limit",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Accept if unchanged (Recommended)",
+       "description": "The same 4 U again answers success. It shows only what the member sent. If they changed it to 5 U, it is refused with a text that the entry can be stored already. Needs one listed exception to the limit."
+      },
+      {
+       "label": "Also accept a change",
+       "description": "5 U on the second save replaces the 4 U, as for other members. But anybody with the limit who knows the id of an older hand-entered record could then change it, though they cannot see it."
+      },
+      {
+       "label": "Keep refusing, clearer text",
+       "description": "The limit stays strict. The form says that the entry can be stored already and that somebody with full access can check. The member cannot find out alone, so a double entry stays possible."
+      }
+     ]
+    },
+    {
+     "question": "#7087, two repeats that overtake each other: a person saves 4 U, then 5 U, then 6 U, because the answers to the first two were lost. If the 5 U request is slow and finishes after the 6 U one, the record says 5 U, while the form said that 6 U was saved. Nobody is told. This was found by reading the code and was never seen. It is probably very rare. What should be done?",
+     "header": "Overtaking",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Store an attempt number (Recommended)",
+       "description": "The form counts its tries, and the server ignores a try older than the stored one. The 6 U stays. Costs one new empty column on each of the entry tables and one more field in the request."
+      },
+      {
+       "label": "Lock after two losses",
+       "description": "After the second lost answer the form sends only the same values again until one save is confirmed. No database change. The person must save 5 U first and then edit it to 6 U."
+      },
+      {
+       "label": "Leave it, write it down",
+       "description": "No work. The rare wrong dose stays possible, and a comment in the code says so."
+      }
+     ]
+    },
+    {
+     "question": "#7087, starting a tracker twice: a person presses a preset \"New site\" at 08:00. The run starts, but the answer is lost. They press again at 08:01. The app asks why the 08:00 run ended, then starts a second run and records a second site change. A scheduled tracker, such as an appointment, has the same gap when started by hand: it is there twice, with two reminders. How should a second try find the first?",
+     "header": "Trackers",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "App picks the run's id (Recommended)",
+       "description": "As for doses: the page makes the id once and sends it with each try, until the list shows the run. The second try answers with the 08:00 run. Covers presets and starts by hand. Other apps get it when they send an id."
+      },
+      {
+       "label": "Send the first press time",
+       "description": "The page keeps 08:00 and sends it again. No second run starts, but the person sees the error \"already running\", though the start worked. The Start dialog does this today for trackers with a duration."
+      },
+      {
+       "label": "Server ignores quick repeats",
+       "description": "A same start within, for example, 2 minutes counts as the first one. Also helps apps that change nothing. Two real starts that close together are then one, and a later retry still makes two."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 7351,
    "title": "Nightscout import: a page of 10,000 entries can run out of memory, and the import still says it is complete",
    "why_first": "A person can lose about a month of readings and still be told that the import is complete. The issue settles the new pages, but not single records and old imports.",
