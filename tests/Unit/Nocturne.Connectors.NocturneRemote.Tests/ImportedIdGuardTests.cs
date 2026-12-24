@@ -110,7 +110,7 @@ public class ImportedIdGuardTests
         var prepared = (IEnumerable)typeof(ImportHelper)
             .GetMethod(nameof(ImportHelper.PrepareForImport))!
             .MakeGenericMethod(type)
-            .Invoke(null, [array])!;
+            .Invoke(null, [array, PatientLinks.None])!;
         return prepared.Cast<object>().Single();
     }
 

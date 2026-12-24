@@ -7,6 +7,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.NocturneRemote.Configurations;
 using Nocturne.Connectors.NocturneRemote.Services;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
@@ -39,6 +40,9 @@ public sealed class NocturneRemoteTempBasalPagingTests : IDisposable
         var publisher = new Mock<IConnectorPublisher> { DefaultValue = DefaultValue.Mock };
         publisher.SetupGet(p => p.IsAvailable).Returns(true);
         publisher.SetupGet(p => p.Treatments).Returns(_store.Publisher);
+        var device = new Mock<IDevicePublisher>();
+        device.SetReturnsDefault(Task.FromResult<MirroredRows?>(MirroredRows.None));
+        publisher.SetupGet(p => p.Device).Returns(device.Object);
         publisher.SetupGet(p => p.State).Returns(new InMemoryConnectorStateStore());
         _service = new NocturneRemoteConnectorService(
             new HttpClient(new FakeHttpHandler(Answer)),
@@ -53,7 +57,9 @@ public sealed class NocturneRemoteTempBasalPagingTests : IDisposable
 
     private HttpResponseMessage Answer(HttpRequestMessage request)
     {
-        if (request.RequestUri!.AbsolutePath != NocturneRemoteConstants.TempBasals)
+        if (request.RequestUri!.AbsolutePath is NocturneRemoteConstants.PatientInsulins or NocturneRemoteConstants.PatientDevices)
+            return FakeHttpHandler.Json("[]");
+        if (request.RequestUri.AbsolutePath != NocturneRemoteConstants.TempBasals)
             return FakeHttpHandler.Json("""{"data":[],"pagination":{"limit":1,"offset":0,"total":0}}""");
 
         var query = HttpUtility.ParseQueryString(request.RequestUri.Query);

@@ -1,0 +1,281 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.NocturneRemote.Configurations;
+using Nocturne.Connectors.NocturneRemote.Services;
+using Nocturne.Core.Models.Connectors;
+using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Connectors;
+using Xunit;
+
+namespace Nocturne.Connectors.NocturneRemote.Tests.Services;
+
+/// <summary>
+/// The patient insulins and devices of the remote: copied before the records that refer to them, referred to by the
+/// copies' ids, and left out of a good sync when the token has no right to read them.
+/// </summary>
+public class NocturneRemotePatientRecordTests
+{
+    private static readonly Guid Insulin = Guid.Parse("0199aaaa-0000-7000-8000-000000000001");
+    private static readonly Guid Pump = Guid.Parse("0199aaaa-0000-7000-8000-000000000002");
+    private static readonly Guid Gone = Guid.Parse("0199aaaa-0000-7000-8000-000000000003");
+
+    private readonly Remote _remote = new();
+    private readonly StoringConnectorPublisher _publisher = new();
+    private readonly NocturneRemoteConnectorConfiguration _config = new()
+    {
+        Url = "https://remote.example", AccessToken = "direct-grant-token", MaxRetryAttempts = 1,
+    };
+
+    private Task<SyncResult> SyncAsync(params SyncDataType[] types) =>
+        new NocturneRemoteConnectorService(
+            new HttpClient(_remote),
+            Mock.Of<IConnectorServerResolver<NocturneRemoteConnectorConfiguration>>(),
+            NullLogger<NocturneRemoteConnectorService>.Instance,
+            Mock.Of<IRetryDelayStrategy>(),
+            TimeProvider.System,
+            _publisher)
+        .SyncDataAsync(new SyncRequest { DataTypes = [.. types] }, _config, CancellationToken.None);
+
+    private List<T> Stored<T>() => [.. _publisher.Stored.Values.OfType<T>()];
+
+    private List<string> NotPermitted() =>
+        ConnectorTypesNotPermitted.FromStored(_publisher.State.VendorAsync(
+            "nocturne-remote-connector", ConnectorTypesNotPermitted.VendorStateKey).Result);
+
+    [Fact]
+    public async Task ADoseRefersToTheCopiesOfItsInsulinAndPump()
+    {
+        var result = await SyncAsync(SyncDataType.Boluses);
+
+        result.Success.Should().BeTrue();
+        result.ItemsSynced.Should().Contain(SyncDataType.PatientInsulins, 1).And.Contain(SyncDataType.PatientDevices, 1);
+        _publisher.CopiedInsulins.Values.Should().ContainSingle().Which.Notes.Should().Be("pump only");
+        var bolus = Stored<Bolus>().Should().ContainSingle().Subject;
+        bolus.InsulinContext!.PatientInsulinId.Should().Be(StoringConnectorPublisher.CopyIdOf(Insulin));
+        bolus.PatientDeviceId.Should().Be(StoringConnectorPublisher.CopyIdOf(Pump));
+        _remote.Asked(NocturneRemoteConstants.PatientInsulins).Should().BeLessThan(_remote.Asked(NocturneRemoteConstants.Boluses));
+        _remote.Asked(NocturneRemoteConstants.PatientDevices).Should().BeLessThan(_remote.Asked(NocturneRemoteConstants.Boluses));
+    }
+
+    [Fact]
+    public async Task ADoseOfAPumpWithNoCopyRefersToNoneAndOneOfAnInsulinNotListedKeepsTheIdOfItsCopy()
+    {
+        _remote.Bolus = (Gone, Gone);
+
+        await SyncAsync(SyncDataType.Boluses);
+
+        var bolus = Stored<Bolus>().Should().ContainSingle().Subject;
+        bolus.PatientDeviceId.Should().BeNull("a device id is a foreign key");
+        bolus.InsulinContext!.PatientInsulinId.Should().Be(StoringConnectorPublisher.CopyIdOf(Gone),
+            "an empty id would have the publish add the insulin a second time");
+    }
+
+    [Fact]
+    public async Task ADoseWithNoInsulinIdKeepsNone()
+    {
+        _remote.Bolus = (Guid.Empty, Pump);
+
+        await SyncAsync(SyncDataType.Boluses);
+
+        Stored<Bolus>().Should().ContainSingle().Which.InsulinContext!.PatientInsulinId.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ATenantWithRowsOfItsOwnRefersToNoneOfTheRemotes()
+    {
+        _publisher.HasOwnPatientRows = true;
+
+        var result = await SyncAsync(SyncDataType.Boluses);
+
+        result.Success.Should().BeTrue();
+        result.ItemsSynced.Should().NotContainKey(SyncDataType.PatientInsulins);
+        var bolus = Stored<Bolus>().Should().ContainSingle().Subject;
+        bolus.InsulinContext!.PatientInsulinId.Should().BeEmpty();
+        bolus.PatientDeviceId.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(SyncDataType.Glucose, false, true)]
+    [InlineData(SyncDataType.Boluses, true, true)]
+    [InlineData(SyncDataType.TempBasals, true, true)]
+    [InlineData(SyncDataType.BasalInjections, true, true)]
+    [InlineData(SyncDataType.DeviceEvents, false, true)]
+    [InlineData(SyncDataType.Notes, false, false)]
+    [InlineData(SyncDataType.PatientInsulins, true, false)]
+    [InlineData(SyncDataType.PatientDevices, false, true)]
+    public async Task ARunReadsOnlyTheRowsItsTypesReferTo(SyncDataType type, bool insulins, bool devices)
+    {
+        (await SyncAsync(type)).Success.Should().BeTrue();
+
+        _remote.Paths.Contains(NocturneRemoteConstants.PatientInsulins).Should().Be(insulins);
+        _remote.Paths.Contains(NocturneRemoteConstants.PatientDevices).Should().Be(devices);
+    }
+
+    [Fact]
+    public async Task ALaterSyncSaysWhichRowsWereCopiedBeforeSoAReplacedListIsFollowed()
+    {
+        await SyncAsync(SyncDataType.PatientInsulins);
+        _publisher.HasOwnPatientRows = true;
+        _remote.InsulinId = Gone;
+
+        await SyncAsync(SyncDataType.PatientInsulins);
+
+        _publisher.CopiedInsulins.Keys.Should().BeEquivalentTo(
+            [StoringConnectorPublisher.CopyIdOf(Insulin), StoringConnectorPublisher.CopyIdOf(Gone)]);
+    }
+
+    [Fact]
+    public async Task WhenTheInsulinsFailForATenantWithNone_TheDosesWaitAndTheOtherTypesSync()
+    {
+        _remote.Answers[NocturneRemoteConstants.PatientInsulins] = (HttpStatusCode.InternalServerError, "");
+
+        var result = await SyncAsync(SyncDataType.Boluses, SyncDataType.BasalInjections, SyncDataType.Notes);
+
+        result.Success.Should().BeFalse();
+        _remote.Paths.Should().NotContain([NocturneRemoteConstants.Boluses, NocturneRemoteConstants.BasalInjections])
+            .And.Contain(NocturneRemoteConstants.Notes);
+
+        _remote.Answers.Clear();
+        (await SyncAsync(SyncDataType.Boluses)).Success.Should().BeTrue();
+        Stored<Bolus>().Should().ContainSingle().Which.InsulinContext!.PatientInsulinId
+            .Should().Be(StoringConnectorPublisher.CopyIdOf(Insulin));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WhenTheInsulinsFailForATenantThatHasSome_TheDosesDoNotWait(bool own)
+    {
+        _publisher.HasOwnPatientRows = own;
+        if (!own)
+            await SyncAsync(SyncDataType.PatientInsulins);
+        _remote.Answers[NocturneRemoteConstants.PatientInsulins] = (HttpStatusCode.InternalServerError, "");
+
+        var result = await SyncAsync(SyncDataType.Boluses);
+
+        result.Success.Should().BeFalse();
+        Stored<Bolus>().Should().ContainSingle().Which.InsulinContext!.PatientInsulinId
+            .Should().Be(own ? Guid.Empty : StoringConnectorPublisher.CopyIdOf(Insulin));
+    }
+
+    [Fact]
+    public async Task ARemoteWithNoPatientRecordEndpointIsReadWithoutIt()
+    {
+        _remote.Answers[NocturneRemoteConstants.PatientInsulins] = (HttpStatusCode.NotFound, "");
+        _remote.Answers[NocturneRemoteConstants.PatientDevices] = (HttpStatusCode.NotFound, "");
+
+        var result = await SyncAsync(SyncDataType.Boluses);
+
+        result.Success.Should().BeTrue();
+        result.TypesNotPermitted.Should().BeEmpty();
+        Stored<Bolus>().Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("""{"title":"Forbidden","detail":"This operation requires the 'therapy.read' scope.","code":"missing_scope"}""")]
+    [InlineData("""{"title":"Forbidden","detail":"This operation requires the \u0027therapy.read\u0027 scope."}""")]
+    [InlineData("")]
+    public async Task ATokenWithoutTheRightLeavesTheTypeOutOfAGoodSync(string body)
+    {
+        _remote.Answers[NocturneRemoteConstants.PatientInsulins] = (HttpStatusCode.Forbidden, body);
+
+        var result = await SyncAsync(SyncDataType.Boluses);
+
+        result.Success.Should().BeTrue();
+        result.Errors.Should().BeEmpty();
+        result.TypesNotPermitted.Should().Equal(SyncDataType.PatientInsulins);
+        Stored<Bolus>().Should().ContainSingle();
+        NotPermitted().Should().Equal(nameof(SyncDataType.PatientInsulins));
+    }
+
+    /// <summary>
+    /// A page a proxy answers with can pass by the next sync. Read as a missing right, it would let the first dose add
+    /// an insulin, after which the tenant copies none.
+    /// </summary>
+    [Fact]
+    public async Task ARefusalThatDoesNotNameTheRightIsAFailure()
+    {
+        _remote.Answers[NocturneRemoteConstants.PatientInsulins] = (HttpStatusCode.Forbidden, "<html>Blocked</html>");
+
+        var result = await SyncAsync(SyncDataType.Boluses);
+
+        result.Success.Should().BeFalse();
+        result.TypesNotPermitted.Should().BeEmpty();
+        Stored<Bolus>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TheTypesNotPermittedAreKeptUntilARunReadsThemOrTheyAreSwitchedOff()
+    {
+        _remote.Answers[NocturneRemoteConstants.PatientDevices] = (HttpStatusCode.Forbidden, "");
+        _remote.Answers[NocturneRemoteConstants.HeartRate] = (HttpStatusCode.Forbidden, "");
+        await SyncAsync(SyncDataType.PatientDevices, SyncDataType.HeartRate);
+        NotPermitted().Should().Equal("HeartRate", "PatientDevices");
+
+        await SyncAsync(SyncDataType.Notes);
+        NotPermitted().Should().Equal(["HeartRate", "PatientDevices"], "the run asked about neither");
+
+        _remote.Answers[NocturneRemoteConstants.PatientDevices] = (HttpStatusCode.InternalServerError, "");
+        await SyncAsync(SyncDataType.PatientDevices);
+        NotPermitted().Should().Equal(["HeartRate", "PatientDevices"], "the remote did not say");
+
+        _remote.Answers.Remove(NocturneRemoteConstants.PatientDevices);
+        await SyncAsync(SyncDataType.PatientDevices);
+        NotPermitted().Should().Equal("HeartRate");
+
+        _config.SyncHeartRate = false;
+        await SyncAsync(SyncDataType.Notes);
+        NotPermitted().Should().BeEmpty();
+    }
+
+    private sealed class Remote : HttpMessageHandler
+    {
+        public List<string> Paths { get; } = [];
+
+        public Dictionary<string, (HttpStatusCode Status, string Body)> Answers { get; } = [];
+
+        public Guid InsulinId { get; set; } = Insulin;
+
+        public (Guid Insulin, Guid Device) Bolus { get; set; } = (Insulin, Pump);
+
+        public int Asked(string path) => Paths.IndexOf(path);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            Paths.Add(path);
+            var (status, body) = Answers.TryGetValue(path, out var answer) ? answer : (HttpStatusCode.OK, path switch
+            {
+                NocturneRemoteConstants.PatientInsulins =>
+                    $$"""[{"id":"{{InsulinId}}","name":"Humalog","insulinCategory":"RapidActing","isCurrent":true,"notes":"pump only"}]""",
+                NocturneRemoteConstants.PatientDevices =>
+                    $$"""[{"id":"{{Pump}}","deviceCategory":"InsulinPump","manufacturer":"Tandem","model":"Mobi","isCurrent":true}]""",
+                NocturneRemoteConstants.HeartRate => "[]",
+                NocturneRemoteConstants.Boluses => JsonSerializer.Serialize(new
+                {
+                    data = new[]
+                    {
+                        new
+                        {
+                            id = Guid.Parse("0199aaaa-0000-7000-8000-0000000000ff"), timestamp = "2026-01-03T09:00:00Z", insulin = 1.5,
+                            patientDeviceId = Bolus.Device,
+                            insulinContext = new { patientInsulinId = Bolus.Insulin, insulinName = "Humalog", dia = 4, peak = 75 },
+                        },
+                    },
+                    pagination = new { limit = 500, offset = 0, total = 1 },
+                }),
+                _ => """{"data":[],"pagination":{"limit":500,"offset":0,"total":0}}""",
+            });
+            return Task.FromResult(new HttpResponseMessage(status)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json"),
+            });
+        }
+    }
+}

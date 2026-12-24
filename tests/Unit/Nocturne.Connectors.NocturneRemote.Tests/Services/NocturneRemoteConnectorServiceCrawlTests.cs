@@ -2060,6 +2060,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
                     : latestGlucose);
 
             var device = new Mock<IDevicePublisher>();
+            device.SetReturnsDefault(Task.FromResult<MirroredRows?>(MirroredRows.None));
             device
                 .Setup(p => p.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(latestDeviceStatus);
@@ -2075,6 +2076,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
                 .ReturnsAsync(true);
 
             var treatments = new Mock<ITreatmentPublisher>();
+            treatments.SetReturnsDefault(Task.FromResult<MirroredRows?>(MirroredRows.None));
             treatments
                 .Setup(p => p.GetMovedTreatmentPointAsync(SyncDataType.Boluses, It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(movedBolus);
@@ -2319,6 +2321,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
                 path == V1DeviceStatus || path == NocturneRemoteConstants.Foods
                     || path == NocturneRemoteConstants.ProfileActivations
                     || path == NocturneRemoteConstants.HeartRate
+                    || path is NocturneRemoteConstants.PatientInsulins or NocturneRemoteConstants.PatientDevices
                     ? Json("[]")
                     : GlucosePage(total: 0));
         }

@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Devices;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -101,9 +102,9 @@ public class DeviceStatusStoragePurificationTests
     {
         var (service, written) = DeviceStatuses();
         var publisher = new DevicePublisher(
-            service, Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(),
+            service, Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(), Mock.Of<IPatientDeviceHistory>(),
             new AuditContext(), Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPatientDeviceRepository>(),
-            Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(), Mock.Of<IDecomposedDeviceStatusKeys>(), new PublishSkipTally(),
+            Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(), Mock.Of<IDecomposedDeviceStatusKeys>(), TimeProvider.System, new PublishSkipTally(),
             new SettableTenantAccessor(), Processing, NullLogger<DevicePublisher>.Instance);
 
         (await publisher.PublishDeviceStatusAsync(

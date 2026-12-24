@@ -614,6 +614,27 @@ public class ConnectionServiceTests
         zone.Source.Should().Be(ConnectorTimeZoneSource.TenantZone);
     }
 
+    [Theory]
+    [InlineData("""["HeartRate","Sleep"]""", "HeartRate", "Sleep")]
+    [InlineData("""{"not":"a list"}""")]
+    [InlineData(null)]
+    public async Task AConnectorNamesTheTypesItsTokenHasNoRightToRead(string? stored, params string[] shown)
+    {
+        _statuses.Add(new ConnectorStatusDto
+        {
+            Id = "nocturneremote", Name = "nocturneremote", Status = ConnectionStatus.Active, IsEnabled = true,
+            HasDatabaseConfig = true, LastSuccessfulSync = Now.UtcDateTime.AddMinutes(-1),
+        });
+        _connectorState
+            .Setup(c => c.VendorAsync(
+                DataSources.NocturneRemoteConnector, ConnectorTypesNotPermitted.VendorStateKey, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stored is null ? null : JsonNode.Parse(stored));
+
+        var overview = await ListAsync();
+
+        overview.Connections.Should().ContainSingle().Which.TypesNotPermitted.Should().Equal(shown);
+    }
+
     [Fact]
     public async Task AConnectorThatRecordedNoZoneShowsNone()
     {

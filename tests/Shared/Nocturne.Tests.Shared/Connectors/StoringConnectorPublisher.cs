@@ -318,6 +318,46 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<int?> PublishRecentDeviceStatusAsync(IEnumerable<DeviceStatus> deviceStatuses, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Task.FromResult<int?>(AddStatuses(deviceStatuses, replaceHeld: false));
     public Task<bool> PublishDeviceEventsAsync(IEnumerable<DeviceEvent> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(records);
     public Task<bool> PublishPatientDevicesAsync(IEnumerable<PatientDevice> devices, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(devices);
+
+    /// <summary>Whether the tenant has patient devices and insulins of its own, so it copies none.</summary>
+    public bool HasOwnPatientRows { get; set; }
+
+    /// <summary>The copied insulins, each under the id <see cref="CopyIdOf"/> gives it.</summary>
+    public Dictionary<Guid, PatientInsulin> CopiedInsulins { get; } = [];
+
+    /// <summary>The copied devices, each under the id <see cref="CopyIdOf"/> gives it.</summary>
+    public Dictionary<Guid, PatientDevice> CopiedDevices { get; } = [];
+
+    /// <summary>The id of the copy of the row another instance names <paramref name="id"/>.</summary>
+    public static Guid CopyIdOf(Guid id)
+    {
+        var bytes = id.ToByteArray();
+        bytes[^1] ^= 0xFF;
+        return new Guid(bytes);
+    }
+
+    public Task<MirroredRows?> MirrorPatientDevicesAsync(IReadOnlyList<PatientDevice> devices, IReadOnlyCollection<Guid> copiedBefore, string source, CancellationToken cancellationToken = default) =>
+        Mirror(devices, copiedBefore, CopiedDevices, device => device.Id);
+    public Task<MirroredRows?> MirrorPatientInsulinsAsync(IReadOnlyList<PatientInsulin> insulins, IReadOnlyCollection<Guid> copiedBefore, string source, CancellationToken cancellationToken = default) =>
+        Mirror(insulins, copiedBefore, CopiedInsulins, insulin => insulin.Id);
+    public Task<bool> HasPatientInsulinsAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(HasOwnPatientRows || CopiedInsulins.Count > 0);
+
+    private Task<MirroredRows?> Mirror<T>(
+        IReadOnlyList<T> rows, IReadOnlyCollection<Guid> copiedBefore, Dictionary<Guid, T> copies, Func<T, Guid> idOf) where T : class
+    {
+        lock (_gate)
+        {
+            _offered[typeof(T).Name] = _offered.GetValueOrDefault(typeof(T).Name) + rows.Count;
+            if (copiedBefore.Count == 0 && (rows.Count == 0 || HasOwnPatientRows))
+                return Task.FromResult<MirroredRows?>(MirroredRows.None);
+
+            foreach (var row in rows)
+                copies[CopyIdOf(idOf(row))] = row;
+            return Task.FromResult<MirroredRows?>(new MirroredRows(CopyIdOf, copies.Keys.ToHashSet()));
+        }
+    }
+
     public Task<IReadOnlyDictionary<string, DateTime>> GetStoredDeviceStatusIdsAsync(string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<string, DateTime>>(new Dictionary<string, DateTime>());
     public Task<int> DeleteDeviceStatusesAsync(string source, IReadOnlySet<string> ids, CancellationToken cancellationToken = default) => Task.FromResult(0);
     public Task<DateTime?> GetLatestDeviceStatusTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => Task.FromResult<DateTime?>(null);

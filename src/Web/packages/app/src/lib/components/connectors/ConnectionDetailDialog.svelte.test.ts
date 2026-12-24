@@ -269,6 +269,14 @@ describe("ConnectionDetailDialog", () => {
     await expect.element(page.getByText("(no time zone is set)")).toBeVisible();
   });
 
+  it("names a type the token of the connector has no right to read", async () => {
+    await renderDialog({ ...dexcom, typesNotPermitted: ["PatientDevices"] }, SETTINGS);
+
+    await expect
+      .element(page.getByText(/The token has no right to read your devices/))
+      .toBeVisible();
+  });
+
   it("shows no time zone for a connector that records none", async () => {
     await renderDialog(dexcom, SETTINGS);
 
