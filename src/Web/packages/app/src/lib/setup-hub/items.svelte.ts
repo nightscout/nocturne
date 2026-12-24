@@ -109,7 +109,7 @@ export function setupHubItems(): Record<SetupHubItemKey, SetupHubItemView> {
         voice.kind === "self"
           ? "Add your name, date of birth and sex for your reports."
           : voice.kind === "named"
-            ? `Add ${voice.name}'s name, date of birth and sex for their reports.`
+            ? `Add ${voice.name}'s date of birth and sex for their reports.`
             : "Add a name, date of birth and sex for reports.",
     },
     [SetupHubItemKey.TherapySettingsIncomplete]: {
