@@ -58,7 +58,7 @@ public partial class StaleAgeGuardTests
         ("src/API/Nocturne.API/Services/Connectors/DataSourceService.cs", "defaultStale",
             "The time since a data source last sent anything."),
         ("src/Connectors/Nocturne.Connectors.CareLink/Configurations/CareLinkConstants.cs", "StaleDataThresholdMinutes",
-            "The age of a pump upload past which the CareLink connector publishes nothing from it."),
+            "The age of a pump upload past which the CareLink connector checks that its readings can be dated."),
         ("src/Web/packages/app/src/lib/stores/realtime-store.svelte.ts", "DATA_STALE_MS",
             "How long a hidden page's data stands before it is read again."),
         ("src/API/Nocturne.API/Services/Monitoring/LegacyFallbackRules.cs", "StaleAfterLifespans", Counted),

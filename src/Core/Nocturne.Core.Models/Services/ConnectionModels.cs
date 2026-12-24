@@ -247,6 +247,13 @@ public class Connection
     [JsonPropertyName("lastSyncAt")]
     public DateTimeOffset? LastSyncAt { get; set; }
 
+    /// <summary>
+    /// When the pump last uploaded to the source a connector reads, when the connector records it. A sync
+    /// succeeds without a new upload, so this can be far older than <see cref="LastSyncAt"/>.
+    /// </summary>
+    [JsonPropertyName("lastPumpUploadAt")]
+    public DateTimeOffset? LastPumpUploadAt { get; set; }
+
     /// <summary>When any credential of the connection was last presented.</summary>
     [JsonPropertyName("lastUsedAt")]
     public DateTimeOffset? LastUsedAt { get; set; }

@@ -110,13 +110,13 @@ public class CareLinkConnectorService
         await ConfigureCareLinkTimezoneAsync(data, cancellationToken);
 
         var activeTypes = ResolveActiveTypes(request, config);
-        var isStale = IsDataStale(data);
+        await RememberLastUploadAsync(data, cancellationToken);
 
         var pumpOffset = await ResolvePumpOffsetAsync(data, result, cancellationToken);
 
         if (pumpOffset is { Ms: var ms })
         {
-            await PublishSensorGlucoseStepAsync(data, ms, config, activeTypes, isStale, result, cancellationToken);
+            await PublishSensorGlucoseStepAsync(data, ms, config, activeTypes, result, cancellationToken);
             await PublishDeviceStatusStepAsync(data, ms, config, activeTypes, result, cancellationToken);
             await PublishAlarmStepAsync(data, ms, config, activeTypes, result, cancellationToken);
         }
@@ -165,6 +165,23 @@ public class CareLinkConnectorService
                 "[{ConnectorSource}] The CareLink payload has no server time; its pump times were read with the tenant's time zone",
                 ConnectorSource);
         return offset;
+    }
+
+    /// <summary>Keeps when the pump last uploaded where the connection list finds it.</summary>
+    private async Task RememberLastUploadAsync(CareLinkData data, CancellationToken ct)
+    {
+        var uploadedAt = data.LastMedicalDeviceDataUpdateServerTime;
+        if (uploadedAt <= 0)
+            return;
+
+        await WriteStateBestEffortAsync(
+            "record the last pump upload",
+            async () =>
+            {
+                if (await VendorStateAsync<long>(ConnectorLastUpload.VendorStateKey, ct) != uploadedAt)
+                    await SetVendorStateAsync(ConnectorLastUpload.VendorStateKey, uploadedAt, ct);
+            },
+            ct);
     }
 
     /// <summary>
@@ -251,34 +268,33 @@ public class CareLinkConnectorService
     }
 
     /// <summary>
-    ///     Publishes sensor glucose, skipping when glucose is disabled or the data is stale.
+    ///     Publishes sensor glucose. The readings of a silent pump that cannot be dated
+    ///     (<see cref="CareLinkPumpSilence"/>) are counted as unreadable.
     /// </summary>
     private async Task PublishSensorGlucoseStepAsync(
         CareLinkData data,
         double pumpOffsetMs,
         CareLinkConnectorConfiguration config,
         HashSet<SyncDataType> activeTypes,
-        bool isStale,
         SyncResult result,
         CancellationToken cancellationToken)
     {
         if (!activeTypes.Contains(SyncDataType.Glucose))
             return;
 
-        if (isStale)
-        {
-            // The payload arrived and held nothing recent enough to publish, which is a checked
-            // result rather than an unchecked one, so it still owes the tenant a count.
-            _logger.LogDebug("[{ConnectorSource}] Skipping SGVs — data is stale (>{Threshold} min)",
-                ConnectorSource, CareLinkConstants.StaleDataThresholdMinutes);
-            RecordPublishOutcome(result, SyncDataType.Glucose, 0, success: true);
-            return;
-        }
-
         try
         {
-            await PublishRecordTypeAsync(result, activeTypes,
-                _sgMapper.Map(data, pumpOffsetMs), config, cancellationToken);
+            var leftOut = new List<DateTime>();
+            var readings = _sgMapper.Map(data, pumpOffsetMs, leftOut);
+            if (leftOut.Count > 0)
+            {
+                result.ItemsUnreadable += leftOut.Count;
+                _logger.LogWarning(
+                    "[{ConnectorSource}] Left out {Count} readings that the pump time dates after the last pump upload at {LastUpload:o}, or that it cannot date",
+                    ConnectorSource, leftOut.Count, CareLinkPumpSilence.SilentSince(data));
+            }
+
+            await PublishRecordTypeAsync(result, activeTypes, readings, config, cancellationToken);
         }
         catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex))
         {
@@ -293,7 +309,7 @@ public class CareLinkConnectorService
     }
 
     /// <summary>
-    ///     Publishes device status (always, even when data is stale).
+    ///     Publishes device status.
     /// </summary>
     private async Task PublishDeviceStatusStepAsync(
         CareLinkData data,
@@ -438,8 +454,7 @@ public class CareLinkConnectorService
 
     /// <summary>
     ///     Publishes treatments (boluses, carbs, temp basals) plus notification events from the
-    ///     periodic payload. These are historical markers with their own timestamps, so staleness
-    ///     does not apply.
+    ///     periodic payload.
     /// </summary>
     /// <remarks>
     ///     A temp basal's id holds its corrected start. Read with the tenant's zone, that start moves when the
@@ -894,18 +909,6 @@ public class CareLinkConnectorService
     {
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             TokenProvider.InvalidateToken();
-    }
-
-    /// <summary>
-    ///     Returns true if the last medical device update is older than the staleness threshold.
-    /// </summary>
-    private static bool IsDataStale(CareLinkData data)
-    {
-        if (!CareLinkPumpOffset.HasServerTime(data.CurrentServerTime) || data.LastMedicalDeviceDataUpdateServerTime == 0)
-            return false;
-
-        var ageMins = (data.CurrentServerTime - data.LastMedicalDeviceDataUpdateServerTime) / 60_000.0;
-        return ageMins > CareLinkConstants.StaleDataThresholdMinutes;
     }
 
     /// <summary>

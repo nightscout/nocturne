@@ -276,6 +276,26 @@ describe("ConnectionDetailDialog", () => {
     expect(page.getByText("Time zone").elements()).toHaveLength(0);
   });
 
+  it("names the last upload from the pump beside a good sync", async () => {
+    await renderDialog(
+      {
+        ...dexcom,
+        lastSyncAt: new Date().toISOString(),
+        lastPumpUploadAt: new Date(Date.now() - 6 * 3_600_000).toISOString(),
+      },
+      SETTINGS
+    );
+
+    await expect.element(page.getByText(/^\s*Last upload from the pump\s+6h ago\s*$/)).toBeVisible();
+  });
+
+  it("shows no pump upload for a connector that records none", async () => {
+    await renderDialog(dexcom, SETTINGS);
+
+    await expect.element(page.getByText("Dexcom").first()).toBeVisible();
+    expect(page.getByText("Last upload from the pump").elements()).toHaveLength(0);
+  });
+
   it("tells a caretaker why the data delete is not theirs", async () => {
     await renderDialog(token, CARETAKER);
 

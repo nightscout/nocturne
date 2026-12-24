@@ -14,43 +14,54 @@ public class CareLinkSensorGlucoseMapper(ILogger logger)
 
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
-    public List<SensorGlucose> Map(CareLinkData data, double pumpOffsetMs)
+    /// <summary>The payload's usable readings, newest first.</summary>
+    /// <param name="data">The payload.</param>
+    /// <param name="pumpOffsetMs">The offset the sync reads pump times with.</param>
+    /// <param name="leftOut">
+    /// Takes the time of each usable reading left out because the pump is silent
+    /// (<see cref="CareLinkPumpSilence"/>): all of them when its clock stood still, else those dated after
+    /// its last upload.
+    /// </param>
+    public List<SensorGlucose> Map(CareLinkData data, double pumpOffsetMs, List<DateTime>? leftOut = null)
     {
-        if (data.Sgs is not { Count: > 0 })
-            return [];
-
-        var deviceName = $"CareLink {data.MedicalDeviceFamily ?? "Unknown"}";
-
-        var validSgs = data.Sgs
-            .Where(sg => sg is { Kind: "SG", Sg: > 0 } && !string.IsNullOrEmpty(sg.Datetime))
-            .OrderByDescending(sg => sg.Datetime)
-            .ToList();
-
-        var results = new List<SensorGlucose>(validSgs.Count);
-        var trendDirection = CareLinkTrendMapper.Map(data.LastSGTrend);
-
-        for (var i = 0; i < validSgs.Count; i++)
+        var dated = new List<(DateTime Timestamp, int Mgdl)>();
+        foreach (var sg in data.Sgs ?? [])
         {
-            var sg = validSgs[i];
-            var timestamp = CareLinkTimestampParser.ParseSgTimestamp(sg.Datetime, pumpOffsetMs);
-            if (timestamp == null)
-            {
-                _logger.LogWarning("Could not parse CareLink SG timestamp: {Timestamp}", sg.Datetime);
+            if (sg is not { Kind: "SG" } || string.IsNullOrEmpty(sg.Datetime))
                 continue;
-            }
 
-            var mgdl = sg.Sg;
-
-            results.Add(new SensorGlucose
-            {
-                Timestamp = timestamp.Value,
-                LegacyId = LegacyIds.Of(timestamp.Value.ToMills()),
-                Device = deviceName,
-                Mgdl = mgdl,
-                Direction = i == 0 ? trendDirection : GlucoseDirection.None,
-            });
+            if (CareLinkTimestampParser.ParseSgTimestamp(sg.Datetime, pumpOffsetMs) is { } timestamp)
+                dated.Add((timestamp, sg.Sg));
+            else if (sg.Sg > 0)
+                _logger.LogWarning("Could not parse CareLink SG timestamp: {Timestamp}", sg.Datetime);
         }
 
-        return results;
+        var usable = dated.Where(reading => reading.Mgdl > 0).OrderByDescending(reading => reading.Timestamp).ToList();
+        if (usable.Count == 0)
+            return [];
+
+        if (CareLinkPumpSilence.SilentSince(data) is { } lastUpload)
+        {
+            var stoodStill = CareLinkPumpSilence.ClockStoodStill(data, dated.Max(reading => reading.Timestamp), pumpOffsetMs);
+            leftOut?.AddRange(usable.Select(reading => reading.Timestamp).Where(IsLeftOut));
+            usable.RemoveAll(reading => IsLeftOut(reading.Timestamp));
+
+            bool IsLeftOut(DateTime timestamp) => stoodStill || timestamp > lastUpload;
+        }
+
+        var deviceName = $"CareLink {data.MedicalDeviceFamily ?? "Unknown"}";
+        var trendAt = CareLinkTimestampParser.ParseSgTimestamp(data.LastSG?.Datetime, pumpOffsetMs);
+
+        // The trend is the one of the reading CareLink names as its last, which the list may lack.
+        return usable.Select((reading, i) => new SensorGlucose
+        {
+            Timestamp = reading.Timestamp,
+            LegacyId = LegacyIds.Of(reading.Timestamp.ToMills()),
+            Device = deviceName,
+            Mgdl = reading.Mgdl,
+            Direction = i == 0 && reading.Timestamp == trendAt
+                ? CareLinkTrendMapper.Map(data.LastSGTrend)
+                : GlucoseDirection.None,
+        }).ToList();
     }
 }

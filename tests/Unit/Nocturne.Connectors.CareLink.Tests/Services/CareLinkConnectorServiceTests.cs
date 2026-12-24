@@ -9,6 +9,7 @@ using Nocturne.Connectors.CareLink.Services;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -332,7 +333,7 @@ public partial class CareLinkConnectorServiceTests
     public async Task SyncDataAsync_WhenGlucoseIsActiveButEmpty_RecordsAnExplicitZero()
     {
         // lastSG present (so the monitor payload is used) but no sgs array, and no medical-device
-        // update time, so the data does not read as stale and the glucose step does run.
+        // update time.
         var handler = new CareLinkFakeHandler
         {
             MonitorDataJson = """
@@ -430,67 +431,97 @@ public partial class CareLinkConnectorServiceTests
         fixture.PublishedDeviceStatuses.Should().ContainSingle();
     }
 
-    /// <summary>
-    /// A payload too old to publish has still been checked, so glucose reports a zero rather than
-    /// leaving the tenant a missing badge that reads as "never checked".
-    /// </summary>
-    [Fact]
-    public async Task SyncDataAsync_WhenTheDataIsStale_RecordsAnExplicitZero()
+    /// <summary>A pump in UTC that uploaded an hour before the server's time of 10:00.</summary>
+    private static CareLinkFakeHandler SilentPumpHandler(string pumpTime) => new()
     {
-        // A medical-device update an hour behind the server clock is past the staleness threshold,
-        // so the readings in the payload are deliberately not published.
-        var handler = new CareLinkFakeHandler
-        {
-            MonitorDataJson = """
-                {
-                  "currentServerTime": 1767261600000,
-                  "lastMedicalDeviceDataUpdateServerTime": 1767258000000,
-                  "lastSG": { "sg": 120, "datetime": "2026-01-01T09:00:00", "kind": "SG" },
-                  "sgs": [
-                    { "sg": 120, "datetime": "2026-01-01T09:00:00", "kind": "SG" }
-                  ]
-                }
-                """
-        };
-        var fixture = new ServiceFixture(handler, GlucoseOnlyConfiguration(), withPublisher: true);
+        MonitorDataJson = $$"""
+            {
+              "currentServerTime": 1767261600000,
+              "sMedicalDeviceTime": "{{pumpTime}}",
+              "lastMedicalDeviceDataUpdateServerTime": 1767258000000,
+              "lastSG": { "sg": 120, "datetime": "2026-01-01T08:58:00", "kind": "SG" },
+              "lastSGTrend": "UP",
+              "sgs": [
+                { "sg": 90, "datetime": "2026-01-01T01:00:00", "kind": "SG" },
+                { "sg": 120, "datetime": "2026-01-01T08:58:00", "kind": "SG" }
+              ]
+            }
+            """
+    };
 
-        var result = await fixture.Service.SyncDataAsync(
-            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+    private static readonly SyncRequest GlucoseRequest = new() { DataTypes = [SyncDataType.Glucose] };
 
-        result.ItemsSynced.Should().Equal(new Dictionary<SyncDataType, int>
-        {
-            [SyncDataType.Glucose] = 0,
-        });
-        fixture.PublishedGlucose.Should().BeEmpty("stale readings are deliberately not published");
+    [Fact]
+    public async Task SyncDataAsync_StoresTheReadingsOfAPumpThatIsSilent()
+    {
+        var logger = new ListLogger<CareLinkConnectorService>();
+        var fixture = new ServiceFixture(
+            SilentPumpHandler("2026-01-01T10:00:00"), GlucoseOnlyConfiguration(), withPublisher: true, logger: logger);
+
+        var result = await fixture.Service.SyncDataAsync(GlucoseRequest, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        result.ItemsSynced.Should().Equal(new Dictionary<SyncDataType, int> { [SyncDataType.Glucose] = 2 });
+        result.ItemsUnreadable.Should().Be(0);
+        fixture.PublishedGlucose.Select(sg => (sg.Timestamp, sg.Direction)).Should().Equal(
+            (new DateTime(2026, 1, 1, 8, 58, 0, DateTimeKind.Utc), GlucoseDirection.SingleUp),
+            (new DateTime(2026, 1, 1, 1, 0, 0, DateTimeKind.Utc), GlucoseDirection.None));
+        logger.Warnings.Should().BeEmpty();
     }
 
-    /// <summary>
-    /// The zero the stale path records goes through <c>RecordPublishOutcome</c>, which deliberately
-    /// has no active-type check of its own — so the step's own toggle gate is the only thing keeping
-    /// a switched-off type from being badged, and it has to stay.
-    /// </summary>
     [Fact]
-    public async Task SyncDataAsync_WhenGlucoseIsDisabledAndTheDataIsStale_RecordsNothing()
+    public async Task SyncDataAsync_WhenThePumpClockStoodStill_StoresNoReadingAndSaysHowManyItLeftOut()
     {
-        var handler = new CareLinkFakeHandler
-        {
-            MonitorDataJson = """
-                {
-                  "currentServerTime": 1767261600000,
-                  "lastMedicalDeviceDataUpdateServerTime": 1767258000000,
-                  "lastSG": { "sg": 120, "datetime": "2026-01-01T09:00:00", "kind": "SG" }
-                }
-                """
-        };
+        var logger = new ListLogger<CareLinkConnectorService>();
+        var fixture = new ServiceFixture(
+            SilentPumpHandler("2026-01-01T09:00:00"), GlucoseOnlyConfiguration(), withPublisher: true, logger: logger);
+
+        var result = await fixture.Service.SyncDataAsync(GlucoseRequest, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        result.ItemsSynced.Should().Equal(new Dictionary<SyncDataType, int> { [SyncDataType.Glucose] = 0 });
+        result.ItemsUnreadable.Should().Be(2);
+        fixture.PublishedGlucose.Should().BeEmpty();
+        logger.Warnings.Should().ContainSingle().Which.Should().Contain("Left out 2 readings");
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenGlucoseIsDisabled_CountsNoReadingAsLeftOut()
+    {
         var config = GlucoseOnlyConfiguration();
         config.SyncGlucose = false;
-        var fixture = new ServiceFixture(handler, config, withPublisher: true);
+        var fixture = new ServiceFixture(SilentPumpHandler("2026-01-01T09:00:00"), config, withPublisher: true);
 
-        var result = await fixture.Service.SyncDataAsync(
-            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+        var result = await fixture.Service.SyncDataAsync(GlucoseRequest, fixture.Config, CancellationToken.None);
 
-        result.ItemsSynced.Should().BeEmpty(
-            "a type the tenant switched off is never reported, stale payload or not");
+        result.ItemsSynced.Should().BeEmpty("a type the tenant switched off is never reported");
+        result.ItemsUnreadable.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_KeepsWhenThePumpLastUploaded()
+    {
+        var store = new LevelRisePublisher();
+        async Task SyncUploadedAt(long uploadedAt)
+        {
+            var fixture = new ServiceFixture(
+                LevelsHandler(null, null, uploadedAt, "NG1234567H"), GlucoseOnlyConfiguration(), store: store);
+            await fixture.Service.SyncDataAsync(GlucoseRequest, fixture.Config, CancellationToken.None);
+        }
+        async Task<DateTimeOffset?> Kept() => ConnectorLastUpload.FromStored(
+            await store.Store.VendorAsync(DataSources.CareLinkConnector, ConnectorLastUpload.VendorStateKey));
+
+        await SyncUploadedAt(FirstUpload);
+        (await Kept()).Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(FirstUpload));
+
+        await SyncUploadedAt(FirstUpload + FiveMinutes);
+        await SyncUploadedAt(0);
+        (await Kept()).Should().Be(
+            DateTimeOffset.FromUnixTimeMilliseconds(FirstUpload + FiveMinutes), "a payload that does not say keeps the time known");
+
+        store.Store.FailWrites = true;
+        var run = () => SyncUploadedAt(FirstUpload + 2 * FiveMinutes);
+        await run.Should().NotThrowAsync();
     }
 
     /// <summary>
@@ -725,7 +756,9 @@ public partial class CareLinkConnectorServiceTests
         await SyncAsync(store, 300, FirstUpload + FiveMinutes, syncDeviceEvents: false);
 
         store.Offered.Should().NotContainKey(nameof(DeviceEvent));
-        ((InMemoryConnectorStateStore)store.State).Vendor.Should().BeEmpty();
+        var state = (InMemoryConnectorStateStore)store.State;
+        state.Vendor.Should().NotContainKey(CareLinkLevelRise.Reservoir.StateKey)
+            .And.NotContainKey(CareLinkLevelRise.PumpBattery.StateKey);
     }
 
     /// <summary>A care partner who switches patient, or a replaced pump, shows another pump's level.</summary>
