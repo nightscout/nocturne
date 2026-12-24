@@ -742,7 +742,8 @@ describe("a mute that does not silence the rule", () => {
     ],
   ])("names %s", async (leftOnByMutes, lines) => {
     stored.set(RULE_ID, { ...rule, leftOnByMutes } as AlertRuleResponse);
-    await openRule(RULE_ID);
+    openRule(RULE_ID);
+    await render(RuleEditorPage);
 
     const note = page.getByTestId("rule-left-on-by-mutes");
     for (const line of lines) await expect.element(note.getByText(line)).toBeInTheDocument();
@@ -751,7 +752,8 @@ describe("a mute that does not silence the rule", () => {
 
   it("says nothing when there is none", async () => {
     stored.set(RULE_ID, { ...rule, leftOnByMutes: [] } as AlertRuleResponse);
-    await openRule(RULE_ID);
+    openRule(RULE_ID);
+    await render(RuleEditorPage);
 
     await expect.element(page.getByTestId("alert-rule-fields")).toBeInTheDocument();
     expect(page.getByTestId("rule-left-on-by-mutes").elements()).toHaveLength(0);

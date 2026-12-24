@@ -37,7 +37,8 @@ public class AlertRulesControllerRelayChannelTests
         RuleScopeClass scope, NocturneDbContext? db = null, TestRelayGate? relay = null, RuleAlertsOn on = RuleAlertsOn.None)
     {
         var ctx = db ?? new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options) { TenantId = Tenant };
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options)
+        { TenantId = Tenant };
         var classifier = new Mock<IRuleScopeClassifier>();
         classifier.Setup(c => c.Classify(It.IsAny<AlertConditionType>(), It.IsAny<string>())).Returns(scope);
         classifier.Setup(c => c.AlertsOn(It.IsAny<AlertConditionType>(), It.IsAny<string>())).Returns(on);
@@ -111,7 +112,8 @@ public class AlertRulesControllerRelayChannelTests
     public async Task An_update_that_leaves_an_urgent_low_rule_only_on_the_relay_is_refused()
     {
         var db = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options) { TenantId = Tenant };
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options)
+        { TenantId = Tenant };
         var created = (await Create(RuleScopeClass.Low, db)
                 .CreateRule(Rule(AlertRuleSeverity.Critical, Webhook(), Discord()), CancellationToken.None))
             .Result.Should().BeOfType<CreatedAtActionResult>().Subject.Value.Should().BeOfType<AlertRuleResponse>().Subject;
@@ -135,7 +137,8 @@ public class AlertRulesControllerRelayChannelTests
     public async Task An_urgent_low_rule_left_only_on_the_relay_is_not_turned_back_on_and_is_shown_so()
     {
         var db = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options) { TenantId = Tenant };
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options)
+        { TenantId = Tenant };
         var created = (await Create(RuleScopeClass.Low, db, TestRelayGate.Off)
                 .CreateRule(Rule(AlertRuleSeverity.Critical, Discord()), CancellationToken.None))
             .Result.Should().BeOfType<CreatedAtActionResult>().Subject.Value.Should().BeOfType<AlertRuleResponse>().Subject;

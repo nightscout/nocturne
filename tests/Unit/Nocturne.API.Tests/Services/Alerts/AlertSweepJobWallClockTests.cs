@@ -82,11 +82,43 @@ public class AlertSweepJobWallClockTests
         fixture.Evaluations.Should().Be(evaluated + 1, "the first sweep without a level starts the hold");
 
         await fixture.SweepAt(silent.AddHours(24).AddMinutes(-1));
-        fixture.Closed.Should().BeEmpty();
+        (await fixture.TrackerRepo.GetTrackerStateAsync(RuleId))!.State.Should().Be("active");
 
         await fixture.SweepAt(silent.AddHours(24));
-        await fixture.SweepAt(silent.AddHours(25));
-        fixture.Closed.Should().ContainSingle();
+        (await fixture.TrackerRepo.GetTrackerStateAsync(RuleId))!.State.Should().Be(
+            "hysteresis", "the bound reads the hold as not met, and the window's end closes the alert");
+    }
+
+    /// <summary>None of these is ever held, so only the sweep's own record stops it from running them every time.</summary>
+    [NativeTheory]
+    [InlineData("""{"operator": "and", "conditions": [{"type": "uploader_battery", "uploader_battery": {"operator": "<=", "value": 20}}, {"type": "threshold", "threshold": {"operator": "<", "value": 70}}]}""", null, AlertRuleOnUnknown.Hold)]
+    [InlineData("""{"operator": "and", "conditions": [{"type": "uploader_battery", "uploader_battery": {"operator": "<=", "value": 20}}]}""", null, AlertRuleOnUnknown.NotMet)]
+    [InlineData("""{"operator": "and", "conditions": [{"type": "threshold", "threshold": {"operator": "<", "value": 70}}]}""",
+        """{"schema_version": 2, "type": "uploader_battery", "uploader_battery": {"operator": ">", "value": 50}}""", AlertRuleOnUnknown.Hold)]
+    public async Task A_rule_over_the_phone_battery_is_evaluated_once_per_silence(string body, string? autoResolve, string onUnknown)
+    {
+        var fixture = new Fixture(AlertConditionType.Composite, body.Replace("{\"operator\": \"and\"", "{\"schema_version\": 2, \"operator\": \"and\""))
+        {
+            UploaderBattery = (T0, 90),
+        };
+        fixture.Rules[0] = fixture.Rules[0] with
+        {
+            OnUnknown = onUnknown,
+            AutoResolveEnabled = autoResolve is not null,
+            AutoResolveParams = autoResolve,
+        };
+        await fixture.ReadingAt(T0);
+        var evaluated = fixture.Evaluations;
+
+        for (var minute = 31; minute < 36; minute++)
+            await fixture.SweepAt(T0.AddMinutes(minute));
+        fixture.Evaluations.Should().Be(evaluated + 1);
+
+        fixture.UploaderBattery = (T0.AddMinutes(40), 90);
+        await fixture.SweepAt(T0.AddMinutes(41));
+        await fixture.SweepAt(T0.AddMinutes(71));
+        await fixture.SweepAt(T0.AddMinutes(72));
+        fixture.Evaluations.Should().Be(evaluated + 2);
     }
 
     [NativeFact]
@@ -101,9 +133,8 @@ public class AlertSweepJobWallClockTests
 
         fixture.UploaderBattery = (T0.AddHours(2), 60);
         await fixture.ReadingAt(T0.AddHours(2));
-        await fixture.SweepAt(T0.AddHours(3));
 
-        fixture.Closed.Should().ContainSingle();
+        (await fixture.TrackerRepo.GetTrackerStateAsync(RuleId))!.State.Should().Be("hysteresis");
     }
 
     [NativeFact]
@@ -1637,7 +1668,16 @@ public class AlertSweepJobWallClockTests
                     InstancesCreated++;
                     return new OpenedInstance(Guid.NewGuid(), Suppressed: false);
                 });
+            repository
+                .Setup(x => x.GetHeldRuleStatesAsync(It.IsAny<CancellationToken>()))
+                .Returns(async () => await TrackerRepo.GetTrackerStateAsync(RuleId) is { HeldSince: { } since } held
+                    ? [new HeldRuleState(RuleId, since, held.UpdatedAt, null, held.State)]
+                    : Array.Empty<HeldRuleState>());
+            repository
+                .Setup(x => x.GetStandingHeldNoticesAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
             services.AddSingleton(repository.Object);
+            services.AddScoped<IHeldRuleNotice, HeldRuleNotice>();
             var rules = new Mock<IAlertRuleRepository>();
             rules
                 .Setup(x => x.GetChannelsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))

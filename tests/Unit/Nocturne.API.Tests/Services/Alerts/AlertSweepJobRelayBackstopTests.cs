@@ -55,6 +55,7 @@ public class AlertSweepJobRelayBackstopTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
+        services.AddSingleton(TimeProvider.System);
         services.AddSingleton(_repository.Object);
         services.AddSingleton(_deliveries.Object);
         services.AddSingleton<IRelayChannelGate>(_relay);

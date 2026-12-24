@@ -726,6 +726,10 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         }
 
         var interval = response.IntervalMinutes > 0 ? response.IntervalMinutes : PredictionIntervalMinutes;
+        // Its device's clock is wrong, so it does not say when any of its points is.
+        if (response.Timestamp.UtcDateTime > DeviceClockSkew.LatestCredible(now))
+            return NoPredictions;
+
         var startsIn = (int)(response.Timestamp.ToUnixTimeMilliseconds() / MinuteMs - now.ToMills() / MinuteMs);
         var curves = new (ForecastCurve Name, IReadOnlyList<double>? Values)[]
         {

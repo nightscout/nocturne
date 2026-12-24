@@ -325,7 +325,7 @@ percent.
   condition does not know if it is true, and the rule waits. For the phone, only a
   level from the last 30 minutes counts. If more than one device uploads your data, the condition
   uses the newest level of each device, and then the lowest of these. If the phone stops
-  sending, an open alert stays open for a maximum of 24 hours.
+  sending, an open alert closes after approximately 24 hours.
 
 ### Transmitter battery
 

@@ -723,7 +723,7 @@ public partial class SensorContextEnricherTests
             .Callback<string?, DateTimeOffset?, CancellationToken>((_, asOf, _) => capturedAsOf = asOf)
             .ReturnsAsync(new GlucosePredictionResponse
             {
-                Timestamp = _timeProvider.GetUtcNow(),
+                Timestamp = tick,
                 IntervalMinutes = 5,
                 Predictions = new PredictionCurves { Default = new List<double> { 100 } },
             });
@@ -2811,6 +2811,8 @@ public partial class SensorContextEnricherTests
     [InlineData(-59, new[] { 0, 5, 10, 15, 20, 25 })]
     [InlineData(3 * 60, new[] { 3, 8, 13, 18, 23, 28 })]
     [InlineData(-26 * 60, new int[0])]
+    [InlineData(5 * 60, new[] { 5, 10, 15, 20, 25, 30 })]
+    [InlineData(5 * 60 + 1, new int[0])]
     public async Task A_forecast_is_read_from_the_current_minute_on(int startsInSeconds, int[] offsets)
     {
         var now = new DateTimeOffset(2026, 3, 22, 12, 0, 59, TimeSpan.Zero);
@@ -2846,7 +2848,7 @@ public partial class SensorContextEnricherTests
     {
         var command = System.Text.Json.JsonSerializer.Deserialize<OpenApsSuggested>($$"""
             {
-              "timestamp": "2026-03-22T11:58:00Z",
+              "timestamp": "2026-03-22T12:00:00Z",
               "bg": 120,
               "eventualBG": 74,
               "reason": "COB: 30, Dev: -12, BGI: -2.1, ISF: 50, CR: 10, minPredBG 62, minGuardBG 62, IOBpredBG 95, COBpredBG 74, UAMpredBG 95",

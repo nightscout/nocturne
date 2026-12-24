@@ -1004,7 +1004,8 @@ in §3 plus:
   offsets it gives `default` (the `i`-th value at `i * interval` minutes after the forecast's start,
   counted from the minute of `now`: a point in the current minute is at `0` and counts, and an earlier
   one is left out, so `within_minutes` looks ahead from now however old the forecast is; a forecast
-  that has ended is absent), and
+  that has ended, or that starts more than 5 minutes ahead of `now`, is absent, and so is one named
+  curve that has ended, which `min_of` and `max_of` then leave out), and
   `default` unchanged to the byte. Its device-status source, for an OpenAPS, AAPS or Trio upload,
   stores oref's `predBGs` `IOB`, `COB`, `UAM` and `ZT` curves, and its `default` is the `IOB` curve
   (or, without one, the first of `COB`, `ZT`, `UAM` uploaded), so a rule that selects `iob` there
@@ -1241,8 +1242,8 @@ does it at its first run at or after that instant: it reads the rule's recorded 
 rule's other changes (its reading going stale, a `sustained` run, a calendar edge) stay with the next
 reading, as for any rule that is not wall-clock.
 
-The backend also evaluates a rule that reads `uploader` and is not wall-clock while no uploader has
-a recent level (§4) and the rule is not held yet. A phone that goes silent often takes the readings with
+The backend also evaluates a rule that reads `uploader` and is not wall-clock once when the last
+recent level of an uploader lapses (§4). A phone that goes silent often takes the readings with
 it, so nothing else would start the hold that keeps an open alert open and ends it at 24 hours (§6.4).
 
 A periodic evaluation uses the context the per-reading path builds for the newest

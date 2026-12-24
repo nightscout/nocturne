@@ -29,8 +29,16 @@ public class AlertRepositoryRelayBackstopQueryTests
     private async Task<Guid> SeedAlertAsync(bool resolved = false, bool acknowledged = false)
     {
         await using var db = await _factory.CreateDbContextAsync();
-        var rule = new AlertRuleEntity { Id = Guid.NewGuid(), TenantId = Tenant, Name = "Urgent low", Severity = AlertRuleSeverity.Critical,
-            ScopeClass = Scope.ScopeClass, ConditionType = Scope.ConditionType, ConditionParams = Scope.ConditionParams };
+        var rule = new AlertRuleEntity
+        {
+            Id = Guid.NewGuid(),
+            TenantId = Tenant,
+            Name = "Urgent low",
+            Severity = AlertRuleSeverity.Critical,
+            ScopeClass = Scope.ScopeClass,
+            ConditionType = Scope.ConditionType,
+            ConditionParams = Scope.ConditionParams
+        };
         var excursion = new AlertExcursionEntity
         {
             Id = Guid.NewGuid(),

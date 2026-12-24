@@ -856,39 +856,39 @@ public class AlertRulesController : ControllerBase
         IReadOnlySet<Guid> tenantRuleIds,
         IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> relation,
         Func<AlertRuleChannelSnapshot, AlertRuleChannelResponse> channel) => new()
-    {
-        CoversLow = lowCoveringRuleIds.Contains(record.Rule.Id),
-        IsLastLowCover = lowCoveringRuleIds.Count == 1 && lowCoveringRuleIds.Contains(record.Rule.Id),
-        Id = record.Rule.Id,
-        Name = record.Rule.Name,
-        Description = record.Description,
-        ConditionType = record.Rule.ConditionType,
-        ConditionParams = AlertRuleResponses.Json(record.Rule.ConditionParams),
-        IsEnabled = record.IsEnabled,
-        EnabledAt = record.Rule.EnabledAt,
-        SortOrder = record.Rule.SortOrder,
-        Severity = record.Rule.Severity,
-        AllowThroughDnd = record.Rule.AllowThroughDnd,
-        ScopeClass = record.Rule.ScopeClass,
-        ManagedBy = record.ManagedBy,
-        ReviewReasons = [.. record.ShownReviewReasons],
-        ConditionIssues = [.. conditionIssues ?? []],
-        AutoResolveEnabled = record.Rule.AutoResolveEnabled,
-        AutoResolveParams = record.Rule.AutoResolveParams is null
+        {
+            CoversLow = lowCoveringRuleIds.Contains(record.Rule.Id),
+            IsLastLowCover = lowCoveringRuleIds.Count == 1 && lowCoveringRuleIds.Contains(record.Rule.Id),
+            Id = record.Rule.Id,
+            Name = record.Rule.Name,
+            Description = record.Description,
+            ConditionType = record.Rule.ConditionType,
+            ConditionParams = AlertRuleResponses.Json(record.Rule.ConditionParams),
+            IsEnabled = record.IsEnabled,
+            EnabledAt = record.Rule.EnabledAt,
+            SortOrder = record.Rule.SortOrder,
+            Severity = record.Rule.Severity,
+            AllowThroughDnd = record.Rule.AllowThroughDnd,
+            ScopeClass = record.Rule.ScopeClass,
+            ManagedBy = record.ManagedBy,
+            ReviewReasons = [.. record.ShownReviewReasons],
+            ConditionIssues = [.. conditionIssues ?? []],
+            AutoResolveEnabled = record.Rule.AutoResolveEnabled,
+            AutoResolveParams = record.Rule.AutoResolveParams is null
             ? null
             : AlertRuleResponses.Json(record.Rule.AutoResolveParams),
-        OnUnknown = record.Rule.OnUnknown,
-        GlucoseFreshnessMinutes = record.Rule.GlucoseFreshnessMinutes,
-        Renotify = record.Rule.Renotify,
-        ClientConfiguration = AlertRuleResponses.Json(record.Rule.ClientConfiguration),
-        Channels = record.Channels
+            OnUnknown = record.Rule.OnUnknown,
+            GlucoseFreshnessMinutes = record.Rule.GlucoseFreshnessMinutes,
+            Renotify = record.Rule.Renotify,
+            ClientConfiguration = AlertRuleResponses.Json(record.Rule.ClientConfiguration),
+            Channels = record.Channels
             .Select(channel)
             .ToList(),
-        Supersedes = [.. (record.Rule.Supersedes ?? []).Where(tenantRuleIds.Contains)],
-        CannotSupersede = [.. tenantRuleIds.Where(id =>
+            Supersedes = [.. (record.Rule.Supersedes ?? []).Where(tenantRuleIds.Contains)],
+            CannotSupersede = [.. tenantRuleIds.Where(id =>
             RuleGraph.Reaches([id], record.Rule.Id, next => relation.GetValueOrDefault(next) ?? []))],
-        SupersededBySeverities = [.. SupersedesSeverity.AllowedOver(record.Rule.Severity)],
-    };
+            SupersededBySeverities = [.. SupersedesSeverity.AllowedOver(record.Rule.Severity)],
+        };
 
     /// <summary>
     /// Returns a <c>400 BadRequest</c> when the rule contains a <c>tracker_age</c> leaf whose
@@ -1186,6 +1186,7 @@ public class AlertRuleResponse
     /// although it has a condition on that side.
     /// </summary>
     public List<DndScope> LeftOnByMutes { get; set; } = [];
+
     /// <summary>True when this is the only rule that covers low glucose, so turning it off or
     /// deleting it leaves the tenant with no low alert.</summary>
     public bool IsLastLowCover { get; set; }

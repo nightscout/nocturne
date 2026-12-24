@@ -69,12 +69,18 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     internal static readonly TimeSpan SweepMaxBackoff = Interval;
 
     /// <summary>
-    /// Per tenant, <see cref="RuleTrees.ReferencesWallClock"/>, <see cref="RuleTrees.WaitsForNextChange"/>
+    /// Per tenant, <see cref="RuleTrees.ReferencesWallClock"/>, <see cref="RuleTrees.WaitsForNextChange"/>,
     /// <see cref="RuleTrees.FollowsTargetRange"/> and <see cref="RuleTrees.FollowsUploaderBattery"/> per enabled rule, kept while the rule's body and
     /// auto-resolve configuration are unchanged, so a rule is asked about, and a failure reported, once per
     /// version rather than every run.
     /// </summary>
     private readonly ConcurrentDictionary<Guid, IReadOnlyDictionary<Guid, WallClockVerdict>> _wallClock = new();
+
+    /// <summary>
+    /// Per tenant with no recent uploader battery level, the rules the sweep evaluated since it lapsed, so
+    /// one that no hold marks is not evaluated every run for as long as the phone is silent.
+    /// </summary>
+    private readonly ConcurrentDictionary<Guid, HashSet<Guid>> _evaluatedWithoutBattery = new();
 
     private sealed record WallClockVerdict(
         AlertConditionType Type,
@@ -958,9 +964,9 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     /// reading there.
     /// </para>
     /// <para>
-    /// A rule that <see cref="RuleTrees.FollowsUploaderBattery"/> is evaluated while no uploader has a recent
-    /// level and the rule is not held yet: a phone that went silent sends nothing that would evaluate it, and
-    /// its hold, which bounds an open alert, starts only at an evaluation.
+    /// A rule that <see cref="RuleTrees.FollowsUploaderBattery"/> is evaluated once after the last recent level
+    /// lapsed: a phone that went silent sends nothing that would evaluate it, and its hold, which bounds an
+    /// open alert, starts only at an evaluation.
     /// </para>
     /// <para>
     /// A rule <see cref="EvaluateLostReadingAsync"/> evaluated in the same run is skipped: it was just
@@ -986,13 +992,14 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
                                   && !sweep.EvaluatedByBackstop.Contains(rule.Id)
                                   && alsoDue.All(r => r.Id != rule.Id)),
             ct));
-        alsoDue.AddRange(await WhereUploaderBatteryLapsedAsync(
+        var withoutBattery = await WhereUploaderBatteryLapsedAsync(
             sweep,
             enabled.Where(rule => verdicts[rule.Id].FollowsUploaderBattery
                                   && !sweep.EvaluatedByBackstop.Contains(rule.Id)
                                   && alsoDue.All(r => r.Id != rule.Id))
                 .ToList(),
-            ct));
+            ct);
+        alsoDue.AddRange(withoutBattery);
         if (wallClockRules.Count == 0 && alsoDue.Count == 0) return;
 
         var last = await LastUsableReadingAsync(sweep, ct);
@@ -1005,6 +1012,11 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         var orchestrator = sweep.Services.GetRequiredService<IAlertOrchestrator>();
         await orchestrator.EvaluateRulesAsync(
             wallClockRules, enabled.Select(r => r.Id).ToHashSet(), context, sweep.ReadAt, runsAgain: true, ct);
+        if (withoutBattery.Count > 0)
+            _evaluatedWithoutBattery.AddOrUpdate(
+                sweep.TenantId,
+                _ => withoutBattery.Select(rule => rule.Id).ToHashSet(),
+                (_, before) => [.. before, .. withoutBattery.Select(rule => rule.Id)]);
     }
 
     /// <summary>
@@ -1152,27 +1164,24 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     }
 
     /// <summary>
-    /// Those of <paramref name="rules"/> not held yet, when no uploader has a recent battery level.
+    /// Those of <paramref name="rules"/> not evaluated by the sweep since the last recent battery level of an
+    /// uploader lapsed; none while there is one.
     /// </summary>
-    private static async Task<List<AlertRuleSnapshot>> WhereUploaderBatteryLapsedAsync(
+    private async Task<List<AlertRuleSnapshot>> WhereUploaderBatteryLapsedAsync(
         Sweep sweep, List<AlertRuleSnapshot> rules, CancellationToken ct)
     {
-        if (rules.Count == 0)
-            return [];
-
-        var tracker = sweep.Services.GetRequiredService<IAlertTrackerRepository>();
-        var notHeld = new List<AlertRuleSnapshot>();
-        foreach (var rule in rules)
-        {
-            if (await tracker.GetTrackerStateAsync(rule.Id, ct) is not { HeldSince: not null })
-                notHeld.Add(rule);
-        }
-        if (notHeld.Count == 0
+        if (rules.Count == 0
             || await RecentUploaderBattery.ReadAsync(
                 sweep.Services.GetRequiredService<IUploaderSnapshotRepository>(),
                 sweep.Now, DeviceClockSkew.LatestCredible(sweep.Now), ct) is not null)
+        {
+            _evaluatedWithoutBattery.TryRemove(sweep.TenantId, out _);
             return [];
-        return notHeld;
+        }
+
+        return _evaluatedWithoutBattery.TryGetValue(sweep.TenantId, out var evaluated)
+            ? rules.Where(rule => !evaluated.Contains(rule.Id)).ToList()
+            : rules;
     }
 
     private static TimeSpan Freshness(AlertRuleSnapshot rule) =>
