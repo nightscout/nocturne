@@ -22,7 +22,7 @@ internal sealed class StateSpanRecordChangeSubscriber(ISignalRBroadcastService b
     {
         foreach (var change in batch.Changes)
         {
-            if (change.Origin != WriteOrigin.Live || !change.HasRecords || change.RecordType != typeof(StateSpan))
+            if (change.Origin != WriteOrigin.Live || change.RecordType != typeof(StateSpan))
                 continue;
 
             bool IsHidden(StateSpan span) => span.RecordId is { } id && change.Hidden.Contains(id);
