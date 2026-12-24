@@ -61,9 +61,9 @@
     showDangerZone
     showCapabilities={!isOura}
     primaryAction="save-only"
-    historyHref={canRepullHistory(page.data.effectivePermissions ?? [])
-      ? `#${REPULL_HISTORY_ID}`
-      : undefined}
+    historyCardId={
+      canRepullHistory(page.data.effectivePermissions ?? []) ? REPULL_HISTORY_ID : undefined
+    }
     showEnvVarHints={page.data.isPlatformAdmin === true}
     onCancel={() => goto(resolve("settings/connectors"))}
   >

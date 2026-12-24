@@ -3,14 +3,14 @@
 
   let {
     connectorId,
-    historyHref,
+    historyCardId,
     extras,
   }: {
     connectorId: string;
-    historyHref?: string;
+    historyCardId?: string;
     extras?: Snippet<[{ connector: { id: string } }]>;
   } = $props();
 </script>
 
-{#if historyHref}<a href={historyHref}>history link</a>{/if}
+{#if historyCardId}<a href="#{historyCardId}">history link</a>{/if}
 {@render extras?.({ connector: { id: connectorId } })}

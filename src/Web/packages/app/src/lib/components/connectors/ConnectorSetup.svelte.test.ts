@@ -768,11 +768,11 @@ describe("ConnectorSetup", () => {
   });
 
   describe("the end of mylife Cloud", () => {
-    const setup = (props: { connectorId: string; historyHref?: string }) =>
+    const setup = (props: { connectorId: string; historyCardId?: string }) =>
       render(ConnectorSetup, { props: { primaryAction: "save-only", ...props } });
 
     it("is on the mylife page, with the link to the missing history and the way on", async () => {
-      await setup({ connectorId: "mylife", historyHref: "#history" });
+      await setup({ connectorId: "mylife", historyCardId: "history" });
 
       const notice = page.getByTestId("mylife-ending");
       await expect.element(notice).toMatchTextContent(/December 31, 2026/);
@@ -795,7 +795,7 @@ describe("ConnectorSetup", () => {
     });
 
     it("is on no other connector", async () => {
-      await setup({ connectorId: "nightscout", historyHref: "#history" });
+      await setup({ connectorId: "nightscout", historyCardId: "history" });
 
       await expect.element(page.getByRole("textbox").first()).toBeVisible();
       expect(page.getByTestId("mylife-ending").elements()).toHaveLength(0);

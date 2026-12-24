@@ -50,9 +50,9 @@ public sealed class MyLifeEndingNoticeJobTests : IDisposable
 
         var services = new ServiceCollection();
         _database.AddToServices(services);
-        services.AddSingleton(TimeProvider.System);
         services.AddScoped<ITenantAccessor, SettableTenantAccessor>();
-        services.AddScoped<IConnectorConfigurationRepository, ConnectorConfigurationRepository>();
+        services.AddScoped<IConnectorConfigurationRepository>(provider => new ConnectorConfigurationRepository(
+            _database.CreateContext(provider.GetRequiredService<ITenantAccessor>().TenantId).AsFactory(), time: TimeProvider.System));
         services.AddScoped(_ => owners.Object);
         services.AddScoped(_ => repository.Object);
         services.AddScoped(provider => Recording(provider.GetRequiredService<ITenantAccessor>()));

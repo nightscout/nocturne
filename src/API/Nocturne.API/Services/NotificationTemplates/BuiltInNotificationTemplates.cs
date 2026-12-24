@@ -1,6 +1,7 @@
 using Nocturne.API.Middleware.Handlers;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Auth;
+using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Notifications;

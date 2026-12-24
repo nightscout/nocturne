@@ -84,8 +84,8 @@
      * users.
      */
     showEnvVarHints?: boolean;
-    /** The link to the card that downloads past data again, on a page that has it. */
-    historyHref?: string;
+    /** The id of the card that downloads past data again, on a page that has it. */
+    historyCardId?: string;
     /** See the config form's `saveLabel`. */
     saveLabel?: string;
     /** `setup` is the form inside a setup or migration step. See the config form's `variant`. */
@@ -104,7 +104,7 @@
     showCapabilities = false,
     primaryAction = connectorId ? "save-only" : "save-and-finish",
     showEnvVarHints = true,
-    historyHref,
+    historyCardId,
     saveLabel,
     variant = "settings",
     extras,
@@ -453,7 +453,7 @@
       </div>
 
       {#if isMyLife}
-        <MyLifeEndingNotice {historyHref} />
+        <MyLifeEndingNotice {historyCardId} />
       {/if}
 
       <MessageBanner message={message.current} />

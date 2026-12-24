@@ -137,7 +137,9 @@
         </div>
 
         {#if status === ConnectionStatus.Error}
-          <p class="text-sm text-destructive">{syncReasonText(selectedConnector.stateReason, selectedConnector.sourceEnd)}</p>
+          <p class="text-sm text-destructive">
+            {syncReasonText(selectedConnector.stateReason, selectedConnector.sourceEnd)}
+          </p>
         {:else if status === ConnectionStatus.Quiet}
           <p class="text-sm text-muted-foreground">
             This connector has no records from the last 24 hours.
