@@ -42,6 +42,29 @@ describe("TreatmentsDataTable", () => {
       .toMatchTextContent(`Until ${formatDateTimeCompact(new Date(end).toISOString())}`);
   });
 
+  it.each([
+    [0.05, "0.05U"],
+    [0.25, "0.25U"],
+    [1.25, "1.25U"],
+    [0.04, "0.04U"],
+    [2.03, "2.03U"],
+  ])("shows %s units with two decimals", async (units, text) => {
+    const injection: LogRecord = {
+      kind: "basalInjection",
+      data: { id: "injection-1", units, mills: start },
+    };
+    await render(TreatmentsDataTable, {
+      rows: [{ kind: "bolus", data: { id: "bolus-1", insulin: units, mills: start } }, injection],
+    });
+
+    await expect
+      .element(rowOf("Bolus").getByRole("cell", { name: text, exact: true }))
+      .toBeVisible();
+    await expect
+      .element(rowOf("Long-acting injection").getByRole("cell", { name: text, exact: true }))
+      .toBeVisible();
+  });
+
   it("hands an override to the delete", async () => {
     const onDelete = vi.fn();
     await render(TreatmentsDataTable, { rows: [bolus, override], onDelete });
@@ -56,7 +79,7 @@ describe("TreatmentsDataTable", () => {
     await render(TreatmentsDataTable, { rows: [bolus, override], onRowClick });
 
     await rowOf("Jogging").getByText("Jogging").click();
-    await rowOf("Bolus").getByText("3U").click();
+    await rowOf("Bolus").getByText("3.00U").click();
 
     expect(onRowClick).toHaveBeenCalledExactlyOnceWith(bolus);
   });
