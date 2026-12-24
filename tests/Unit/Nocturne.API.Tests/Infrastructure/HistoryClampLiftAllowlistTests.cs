@@ -155,6 +155,9 @@ public class HistoryClampLiftAllowlistTests
         // answered as the writer sent it, under that id.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/CarbIntakeRepository.cs: CarbIntakeRepository.GetGroupCarbsAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/CarbIntakeRepository.cs: CarbIntakeRepository.UpdateStoredMealHalvesAsync",
+        // An edit of a served food log may date its held copy before the window. Only the copy's id is read, to hand
+        // it the food lines and food entries of the served row, which the writer read.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/CarbIntakeRepository.cs: CarbIntakeRepository.FoodLogRetirement.RetireAsync",
         // Who wrote the boluses of a group, and the group a deleted bolus was in, decide only whose the carbs of the
         // group are and which group a bolus is written back into. No row is answered.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/BolusRepository.cs: BolusRepository.GetGroupBolusesAsync",

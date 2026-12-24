@@ -81,6 +81,21 @@ public class FoodLogCarbsRestoreIntegrationTests(ApiIntegrationTestFixture fixtu
         (await FoodLinesOfAsync()).Should().Equal(held);
     }
 
+    [Fact]
+    public async Task An_edit_that_dates_the_entry_before_a_clamped_writers_window_is_stored()
+    {
+        await StoreServedAsync();
+        await StoreFoodLineAsync();
+        using var clamped = await CreateHistoryClampedClientAsync("Uploader");
+
+        using var edit = await clamped.PutAsJsonAsync($"{Carbs}/{_served}", new { timestamp = _at.AddDays(-2), carbs = 45 });
+
+        edit.StatusCode.Should().Be(HttpStatusCode.OK, await edit.Content.ReadAsStringAsync());
+        var held = (await LiveAsync()).Should().ContainSingle().Subject;
+        held.Carbs.Should().Be(45);
+        (await FoodLinesOfAsync()).Should().Equal(held.Id);
+    }
+
     [Theory]
     [InlineData("INSERT", "carb_intakes", "NEW.sync_identifier LIKE '%:held'")]
     [InlineData("UPDATE", "treatment_foods", "NEW.carbs = 40")]

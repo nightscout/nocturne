@@ -259,11 +259,10 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
             return new HashSet<string>();
 
         var wanted = forms.SelectMany(f => f.Others).Distinct().ToList();
-        var live = (await ctx.WriteWithHistoryClampLiftedAsync(
-                token => ctx.CarbIntakes.AsNoTracking()
-                    .Where(e => wanted.Contains(e.SyncIdentifier!))
-                    .Select(e => new { e.DataSource, e.SyncIdentifier })
-                    .ToListAsync(token), ct))
+        var live = (await ctx.CarbIntakes.AsNoTracking()
+                .Where(e => wanted.Contains(e.SyncIdentifier!))
+                .Select(e => new { e.DataSource, e.SyncIdentifier })
+                .ToListAsync(ct))
             .Select(e => (e.DataSource, e.SyncIdentifier!))
             .ToHashSet();
         return forms.Where(f => f.Others.Any(form => live.Contains((f.Entity.DataSource, form))))
