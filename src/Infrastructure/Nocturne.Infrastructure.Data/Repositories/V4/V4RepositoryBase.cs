@@ -101,20 +101,6 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <summary><see cref="ReportWrittenAsync()"/> for each of <paramref name="recordTypes"/>.</summary>
     protected Task ReportWrittenAsync(IEnumerable<Type> recordTypes) => _changes.PublishWrittenAsync(recordTypes);
 
-    /// <summary>
-    /// Publishes the records a write moved to another group (<see cref="RecordTypeChange.Regrouped"/>), of every type at
-    /// once, since what a meal is served as depends on all of them.
-    /// </summary>
-    protected Task ReportRegroupedAsync(IReadOnlyCollection<RegroupedRecord> regrouped, WriteOrigin origin) =>
-        regrouped.Count == 0 || _changes is null
-            ? Task.CompletedTask
-            : _changes.PublishAsync(
-                new RecordsChanged(
-                [
-                    .. regrouped.GroupBy(record => record.RecordType)
-                        .Select(ofType => new RecordTypeChange(ofType.Key, origin, [], [], []) { Regrouped = [.. ofType] }),
-                ]), CancellationToken.None);
-
     private Task PublishAsync(
         IReadOnlyList<TModel> created,
         IReadOnlyList<TModel> updated,
@@ -125,15 +111,18 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         IReadOnlyList<TModel> vacated,
         WriteOrigin origin,
         CancellationToken ct,
-        bool reannounced = false) =>
+        bool reannounced = false,
+        IReadOnlyCollection<RegroupedRecord>? regrouped = null) =>
         _changes?.PublishAsync(
             new RecordsChanged(
             [
                 new RecordTypeChange(typeof(TModel), origin, created, updated, deleted)
                 {
                     Hidden = hidden, Joined = joined, DeletedCopies = deletedCopies, Vacated = vacated,
-                    Reannounced = reannounced,
+                    Reannounced = reannounced, Regrouped = regrouped ?? [],
                 },
+                .. (regrouped ?? []).Select(record => record.RecordType).Distinct().Where(type => type != typeof(TModel))
+                    .Select(type => new RecordTypeChange(type, origin, [], [], [])),
             ]), ct)
         ?? Task.CompletedTask;
 
@@ -172,7 +161,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// identity, whose values no one changed (<see cref="RecordTypeChange.Reannounced"/>): the upstream a
     /// <see cref="NightscoutPull"/> took one from still holds it, so its entry is announced as that pull.
     /// <c>hidden</c> holds <see cref="RecordTypeChange.Hidden"/>, <c>joined</c> <see cref="RecordTypeChange.Joined"/>,
-    /// <c>deletedCopies</c> <see cref="RecordTypeChange.DeletedCopies"/>.
+    /// <c>deletedCopies</c> <see cref="RecordTypeChange.DeletedCopies"/>, <c>regrouped</c> <see cref="RecordTypeChange.Regrouped"/>.
     /// </summary>
     protected async Task RaiseBroadcastAsync(
         IReadOnlyList<TModel> created,
@@ -185,9 +174,11 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         bool reannounced = false,
         IReadOnlyCollection<Guid>? hidden = null,
         IReadOnlyCollection<Guid>? joined = null,
-        IReadOnlyCollection<Guid>? deletedCopies = null)
+        IReadOnlyCollection<Guid>? deletedCopies = null,
+        IReadOnlyCollection<RegroupedRecord>? regrouped = null)
     {
-        await PublishAsync(created, updated, deleted, hidden ?? [], joined ?? [], deletedCopies ?? [], vacated ?? [], origin, ct, reannounced);
+        await PublishAsync(
+            created, updated, deleted, hidden ?? [], joined ?? [], deletedCopies ?? [], vacated ?? [], origin, ct, reannounced, regrouped);
         await RaiseEntriesWrittenAsync(created, updated, deleted, vacated ?? [], ct);
         await RaiseEntriesProjectionAsync(created, updated, deleted, origin, reannounced, ct);
         await RaiseLiveCreatedAsync(created, origin, ct);
@@ -2126,8 +2117,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     origin, ct,
                     vacated: upserts.Vacated,
                     hidden: moves.HiddenWith(HiddenCopies(upserts.MateriallyChanged)),
-                    joined: moves.Joined);
-                await ReportRegroupedAsync(regrouped, origin);
+                    joined: moves.Joined,
+                    regrouped: regrouped);
                 await AnnounceShownAsync(moves, upserts.MateriallyChanged, origin, ct);
                 if (origin != WriteOrigin.Live && moves.Hidden.Count > 0)
                     await OnOutrankedAsync(moves.Hidden, ct);
@@ -2138,7 +2129,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             }
             else if (regrouped.Count > 0)
             {
-                await ReportRegroupedAsync(regrouped, origin);
+                await PublishAsync([], [], [], [], [], [], [], origin, CancellationToken.None, regrouped: regrouped);
             }
 
             await AnnounceReplacedAsync(ctx, dropped, origin);

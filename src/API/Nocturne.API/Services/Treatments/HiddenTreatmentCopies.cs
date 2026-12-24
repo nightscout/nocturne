@@ -55,7 +55,7 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
     {
         foreach (var change in batch.Changes)
         {
-            if (change.Origin == WriteOrigin.Live && LegacyTreatmentTables.Models.Contains(change.RecordType))
+            if (change.Origin == WriteOrigin.Live)
                 Keep(change);
         }
 
@@ -72,14 +72,17 @@ internal sealed class HiddenTreatmentCopies : IRecordChangeSubscriber
 
     private void Keep(RecordTypeChange change)
     {
+        foreach (var regrouped in change.Regrouped)
+            _regrouped.Enqueue(regrouped);
+        if (!LegacyTreatmentTables.Models.Contains(change.RecordType))
+            return;
+
         Keep(_hidden, change.Hidden);
         Keep(_joined, change.Joined);
         Keep(_inserted, change.Created.Select(RowOf).OfType<Guid>());
         Keep(_deleted, change.Deleted.Select(RowOf).OfType<Guid>());
         Keep(_deletedCopies, change.DeletedCopies);
         Keep(_dosed, DosedBy(change));
-        foreach (var regrouped in change.Regrouped)
-            _regrouped.Enqueue(regrouped);
         foreach (var half in change.Deleted.Where(record => record is Bolus or CarbIntake).Select(V4TreatmentChanges.RowOf).OfType<V4TreatmentChanges.Row>())
             _deletedHalves.Enqueue(half);
         var updated = change.Updated.OfType<IV4Record>().ToLookup(record => record.Id);

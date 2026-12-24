@@ -39,11 +39,19 @@ internal sealed class TreatmentRecordAnnouncer(
         if (telling.IsByTheWriter)
             return;
 
-        foreach (var change in batch.Changes)
-        {
-            if ((change.Origin != WriteOrigin.Live && !telling.IsOfASync) || !LegacyTreatmentTables.Models.Contains(change.RecordType))
-                continue;
+        List<RecordTypeChange> changes =
+        [
+            .. batch.Changes.Where(change => (change.Origin == WriteOrigin.Live || telling.IsOfASync)
+                && (LegacyTreatmentTables.Models.Contains(change.RecordType) || change.Regrouped.Count > 0)),
+        ];
+        if (changes.Count > 0 && !telling.Holds(() => TellOfAsync(changes)))
+            await TellOfAsync(changes);
+    }
 
+    private async Task TellOfAsync(IReadOnlyList<RecordTypeChange> changes)
+    {
+        foreach (var change in changes)
+        {
             try
             {
                 var written = OfServedRecords(change);
@@ -84,6 +92,7 @@ internal sealed class TreatmentRecordAnnouncer(
 
     private static bool IsServed(object record) => record switch
     {
+        BasalInjection => false,
         StateSpan span => LegacyTreatmentTables.ServesStateSpan(span),
         DeviceEvent { IsInferred: true } => false,
         ProfileActivation { LegacyId: null } => false,
@@ -127,9 +136,11 @@ internal sealed class TreatmentRecordAnnouncer(
                 latest.Add(newest);
         }
 
-        return Only(change, record => IsCurrent(record) || latest.Contains(record)) with
+        var told = Only(change, record => IsCurrent(record) || latest.Contains(record));
+        var rows = told.Updated.Select(HiddenTreatmentCopies.RowOf).ToHashSet();
+        return told with
         {
-            Regrouped = [.. change.Regrouped.Where(record => record.Timestamp >= now - CurrentTreatments.Window)],
+            Regrouped = [.. change.Regrouped.Where(record => record.Timestamp >= now - CurrentTreatments.Window || rows.Contains(record.Id))],
         };
     }
 
