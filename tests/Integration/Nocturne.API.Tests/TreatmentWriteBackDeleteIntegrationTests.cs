@@ -73,6 +73,11 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
     {
         await using var scope = OpenTenantScope();
 
+        return await act(Sink(upstream, scope.ServiceProvider, writeBackEnabled), scope.ServiceProvider);
+    }
+
+    private NightscoutTreatmentWriteBackSink Sink(HttpMessageHandler upstream, IServiceProvider services, bool writeBackEnabled = true)
+    {
         var loader = new Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>>();
         loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new NightscoutConnectorConfiguration
         {
@@ -81,15 +86,13 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
             WriteBackEnabled = writeBackEnabled,
             WriteBackBatchSize = 50,
         });
-        var sink = new NightscoutTreatmentWriteBackSink(
+        return new NightscoutTreatmentWriteBackSink(
             new HttpClient(upstream, disposeHandler: false),
             loader.Object,
             _breaker,
             Mock.Of<ITenantAccessor>(),
-            scope.ServiceProvider.GetRequiredService<IWriteBackSentRecords>(),
+            services.GetRequiredService<IWriteBackSentRecords>(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
-
-        return await act(sink, scope.ServiceProvider);
     }
 
     private Task CreateAsync(HttpMessageHandler upstream, Treatment treatment, bool writeBackEnabled = true) =>
@@ -285,6 +288,76 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
 
         Identifiers(upstream).Should().BeEquivalentTo([carbsId, AnotherClient]);
         upstream.Documents.Select(d => d.Document).Single(d => (string?)d["identifier"] == carbsId)["carbs"]!.GetValue<double>().Should().Be(30);
+    }
+
+    /// <summary>
+    /// A V4 edit moves uploaded carbs into a meal while their POST is on its way, and finds no document of theirs to
+    /// absorb. The POST then lands, so the upload has to take it back out.
+    /// </summary>
+    [Fact]
+    public async Task CarbsThatJoinAMealBeforeTheirUploadLands_CountOnceUpstream()
+    {
+        var slot = UniqueSlot();
+        var (bolusId, carbsId) = (MongoObjectId.NewObjectId(), MongoObjectId.NewObjectId());
+        var group = Guid.CreateVersion7();
+        await using (var scope = OpenTenantScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IBolusRepository>().CreateAsync(new Bolus
+            {
+                Timestamp = slot.UtcDateTime, Insulin = 2, LegacyId = bolusId, CorrelationId = group, DataSource = "careportal",
+            }, WriteOrigin.Live);
+        }
+
+        var upstream = Upstream(slot);
+        await WithWriteBackAsync(
+            new DuringTheFirstWrite(upstream, onceUpstreamHoldsIt: false, () => JoinAsync(upstream, carbsId, group)),
+            async (NightscoutTreatmentWriteBackSink sink, IServiceProvider services) =>
+            {
+                var meals = ActivatorUtilities.CreateInstance<V4TreatmentChanges>(
+                    services, (IServiceScopeFactory)new ScopesSendingTo(services.GetRequiredService<IServiceScopeFactory>(), inner => Sink(upstream, inner)));
+                await ActivatorUtilities.CreateInstance<TreatmentService>(
+                        services, (IDataEventSink<Treatment>)sink, (ITreatmentUpstreamDeletion)sink, meals)
+                    .CreateTreatmentsAsync(
+                    [
+                        new Treatment { Id = carbsId, EventType = "Carb Correction", Carbs = 30, CreatedAt = At(slot), DataSource = "careportal" },
+                    ]);
+                return true;
+            });
+
+        Identifiers(upstream).Should().BeEquivalentTo([bolusId, AnotherClient]);
+        upstream.Documents.Sum(d => d.Document["carbs"]?.GetValue<double>() ?? 0).Should().Be(30);
+    }
+
+    /// <summary>The V4 edit that gives stored carbs a correlation, sent as its request sends it.</summary>
+    private async Task JoinAsync(HttpMessageHandler upstream, string carbsId, Guid group)
+    {
+        await using var scope = OpenTenantScope();
+        var repository = scope.ServiceProvider.GetRequiredService<ICarbIntakeRepository>();
+        var carbs = (await repository.GetByLegacyIdAsync(carbsId))!;
+        carbs.CorrelationId = group;
+        await repository.UpdateAsync(carbs.Id, carbs, WriteOrigin.Live);
+        var changes = ActivatorUtilities.CreateInstance<V4TreatmentChanges>(scope.ServiceProvider);
+        changes.Begin();
+        changes.Regrouped(carbs, null);
+        await ActivatorUtilities.CreateInstance<V4TreatmentWrites>(
+            scope.ServiceProvider, (ITreatmentUpstream)Sink(upstream, scope.ServiceProvider)).SendAsync(changes);
+    }
+
+    /// <summary>The scopes of <paramref name="scopes"/>, whose <see cref="V4TreatmentWrites"/> sends to <paramref name="sink"/>.</summary>
+    private sealed class ScopesSendingTo(IServiceScopeFactory scopes, Func<IServiceProvider, ITreatmentUpstream> sink) : IServiceScopeFactory
+    {
+        public IServiceScope CreateScope() => new Scope(scopes.CreateScope(), sink);
+
+        private sealed class Scope(IServiceScope scope, Func<IServiceProvider, ITreatmentUpstream> sink) : IServiceScope, IServiceProvider
+        {
+            public IServiceProvider ServiceProvider => this;
+
+            public object? GetService(Type type) => type == typeof(V4TreatmentWrites)
+                ? ActivatorUtilities.CreateInstance<V4TreatmentWrites>(scope.ServiceProvider, sink(scope.ServiceProvider))
+                : scope.ServiceProvider.GetService(type);
+
+            public void Dispose() => scope.Dispose();
+        }
     }
 
     /// <summary>A document sent with <c>isValid: false</c> is deleted by the system, whose deletes stay here.</summary>

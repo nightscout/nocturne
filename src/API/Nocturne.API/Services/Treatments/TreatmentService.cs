@@ -999,7 +999,9 @@ internal class TreatmentService : ITreatmentService
 
             if (current is not null)
             {
-                var (document, apart) = await SendDocumentAsync(current, copies, gone, byRow);
+                // What the write inserted has a document of its own once it was sent.
+                var changed = sent && copies is not null ? copies with { Inserted = LinkedCopies.None.Inserted } : copies;
+                var (document, apart) = await SendDocumentAsync(current, changed, gone, byRow);
                 if (apart)
                     return;
                 if (document is not null)

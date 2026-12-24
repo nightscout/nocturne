@@ -86,6 +86,9 @@ internal sealed class V4TreatmentWrites(
 
     private async Task SendSettledAsync(ITreatmentUpstream to, V4TreatmentChanges changes, CancellationToken ct)
     {
+        // A repository notes no record that only moved to another meal. A v1 or v3 write has noted its rows itself.
+        if (changes.Touched is null)
+            overlapping?.Note([.. changes.Written.Keys]);
         var since = overlapping?.Begin() ?? 0;
         var sent = new Dictionary<Guid, Outgoing>();
         IReadOnlyCollection<Guid> moved = [];

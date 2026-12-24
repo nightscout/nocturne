@@ -625,7 +625,10 @@ internal sealed class LegacyTreatmentStore(
     }
 
     /// <inheritdoc cref="ITreatmentStore.ReadOwnRowsAsync"/>
-    /// <remarks>A state span whose group is shown as another is answered as it was written.</remarks>
+    /// <remarks>
+    /// A state span whose group is shown as another is answered as it was written, and a calculation a dose joined as
+    /// that dose, which has its carbs.
+    /// </remarks>
     internal async Task<Treatment?> ReadOwnRowsAsync(Treatment written, CancellationToken ct)
     {
         var records = new List<IV4Record>();
@@ -642,6 +645,8 @@ internal sealed class LegacyTreatmentStore(
 
         if (records is [TempBasal tempBasal])
             return Served(tempBasal, await NotesBesideAsync([tempBasal], ct));
+        if (records is [BolusCalculation calculation] && await ProjectAsync(calculation, ct) is { } dose)
+            return dose;
         if (records.Count > 0)
             return (await _projection.GetProjectedTogetherAsync(records, ct)).FirstOrDefault();
         return written.RecordId is { } span && await _projection.GetProjectedStateSpanTreatmentAsync(span.ToString(), ct) is not null
