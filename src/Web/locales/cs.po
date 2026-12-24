@@ -66,10 +66,6 @@ msgstr "Používají se data z mezipaměti"
 #: src/lib/components/connectors/ConnectorSetup.svelte
 #: src/lib/components/connectors/DeduplicationDialog.svelte
 #: src/lib/components/status-pills/LoopPill.svelte
-#: src/lib/utils/compatibility-match.svelte.ts
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
 #: src/routes/(authenticated)/settings/migration/+page.svelte
 msgid "Error"
 msgstr "Chyba"
@@ -389,11 +385,6 @@ msgstr "N"
 #: src/lib/components/trackers/ReservoirReportDialog.svelte
 #: src/lib/components/wrapped/engine/CodaLayout.svelte
 #: src/lib/components/wrapped/public/PublicCard.svelte
-#: src/routes/(authenticated)/compatibility/+page.svelte
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(legal)/+layout.svelte
 #: src/routes/(unauthenticated)/+layout.svelte
@@ -442,10 +433,7 @@ msgstr "Poslední aktualizace: 21. února 2026"
 #: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
 #: src/lib/components/status-pills/PumpValuePill.svelte
 #: src/lib/components/status-pills/TrackerPill.svelte
-#: src/lib/utils/compatibility-match.svelte.ts
 #: src/lib/utils/data-source-display.svelte.ts
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
 #: src/routes/(authenticated)/reports/battery/+page.svelte
 #: src/routes/(authenticated)/reports/battery/+page.svelte
 #: src/routes/(authenticated)/reports/data-quality/compression-lows/+page.svelte
@@ -542,6 +530,7 @@ msgstr "Ověřovací kód"
 #: src/lib/components/profile/ProfileSwitchDialog.svelte
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 #: src/lib/components/reports/loop-analysis/ExerciseAdjustmentChoice.svelte
+#: src/lib/components/schedule/ProfileActionTimeCard.svelte
 #: src/lib/components/schedule/ScheduleEditor.svelte
 #: src/lib/components/settings/ApiTokenCreateDialog.svelte
 #: src/lib/components/settings/ConnectorConfigForm.svelte
@@ -763,6 +752,7 @@ msgstr "Upravit"
 #: src/lib/components/members/RolesSection.svelte
 #: src/lib/components/patient/PatientDeviceManager.svelte
 #: src/lib/components/patient/PatientInsulinManager.svelte
+#: src/lib/components/settings/CustomSoundUpload.svelte
 #: src/lib/components/treatments/TreatmentsDataTable.svelte
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 #: src/routes/(authenticated)/clock/+page.svelte
@@ -770,6 +760,7 @@ msgstr "Upravit"
 #: src/routes/(authenticated)/reports/custom/[id]/+page.svelte
 #: src/routes/(authenticated)/reports/ehba1c/+page.svelte
 #: src/routes/(authenticated)/reports/treatments/+page.svelte
+#: src/routes/(authenticated)/settings/admin/+page.svelte
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 #: src/routes/(authenticated)/settings/weight/+page.svelte
 #: src/routes/(authenticated)/trackers/+page.svelte
@@ -898,6 +889,7 @@ msgstr "Vytvořit"
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 #: src/lib/components/reports/loop-analysis/ExerciseAdjustmentChoice.svelte
+#: src/lib/components/schedule/ProfileActionTimeCard.svelte
 #: src/lib/components/schedule/ScheduleEditor.svelte
 #: src/lib/components/settings/GlucoseSourceDefaultsDialog.svelte
 #: src/lib/components/trackers/TrackerEditorDialog.svelte
@@ -1322,11 +1314,7 @@ msgid "Normal"
 msgstr "Normální"
 
 #: src/lib/components/alerts/severityLabel.svelte.ts
-#: src/lib/utils/compatibility-match.svelte.ts
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
-#: src/routes/(authenticated)/compatibility/+page.svelte
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "Critical"
 msgstr "Kritická"
 
@@ -1445,7 +1433,6 @@ msgstr "Obnovit"
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/trackers/TrackerThresholdRow.svelte
 #: src/lib/components/treatments/TreatmentsDataTable.svelte
-#: src/routes/(authenticated)/compatibility/+page.svelte
 #: src/routes/(authenticated)/reports/data-quality/compression-lows/+page.svelte
 #: src/routes/(authenticated)/reports/day-in-review/+page.svelte
 msgid "Time"
@@ -1523,7 +1510,6 @@ msgstr "Hledat typy..."
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #: src/lib/components/meals/MealsTable.svelte
-#: src/routes/(authenticated)/compatibility/+page.svelte
 #: src/routes/(authenticated)/reports/data-quality/compression-lows/+page.svelte
 #: src/routes/(authenticated)/settings/connectors/google-health/GoogleHealthCategoryTable.svelte
 msgid "Status"
@@ -1868,7 +1854,6 @@ msgstr "Průměrná TDD"
 #: src/lib/components/reports/RetrospectiveStats.svelte
 #: src/routes/(authenticated)/reports/+page.svelte
 #: src/routes/(authenticated)/reports/agp/+page.svelte
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "No data"
 msgstr "Žádná data"
 
@@ -1908,6 +1893,7 @@ msgstr "Stáří: {0}"
 msgid "<0/> Complete"
 msgstr "<0/> Dokončit"
 
+#: src/lib/components/admin/lockout-override.svelte.ts
 #: src/lib/components/auth/RecoveryCodes.svelte
 #: src/routes/(unauthenticated)/join/recovery-email/+page.svelte
 msgid "Continue"
@@ -2154,7 +2140,7 @@ msgstr "<0/> Odstranit"
 #~ msgid "Text Style"
 #~ msgstr "Styl textu"
 
-#. 0: element.size || info?.defaultSize || 20
+#. 0: elementSize(element)
 #: src/lib/components/clock-builder/TextStyleControls.svelte
 msgid "Size: {0}"
 msgstr "Velikost: {0}"
@@ -2794,9 +2780,8 @@ msgstr "Web"
 #~ msgid "Connect a Data Source"
 #~ msgstr "Připojit zdroj dat"
 
-#: src/lib/components/connectors/DataSourceSelectionView.svelte
-msgid "Choose a cloud service or phone app to start sending glucose and treatment data to Nocturne."
-msgstr "Vyberte cloudovou službu nebo aplikaci pro odesílání dat o glykémii a léčbě do Nocturne."
+#~ msgid "Choose a cloud service or phone app to start sending glucose and treatment data to Nocturne."
+#~ msgstr "Vyberte cloudovou službu nebo aplikaci pro odesílání dat o glykémii a léčbě do Nocturne."
 
 #: src/lib/components/connectors/DataSourceSelectionView.svelte
 #: src/routes/(unauthenticated)/setup/(guided)/connect-data/+page.svelte
@@ -2813,10 +2798,6 @@ msgstr "Nepodařilo se načíst zdroje dat"
 #: src/lib/components/meals/MealsFilterBar.svelte
 #: src/lib/components/reports/InsulinDonutChart.svelte
 #: src/lib/components/treatments/TreatmentCategoryTabs.svelte
-#: src/routes/(authenticated)/compatibility/+page.svelte
-#: src/routes/(authenticated)/compatibility/+page.svelte
-#: src/routes/(authenticated)/compatibility/+page.svelte
-#: src/routes/(authenticated)/compatibility/+page.svelte
 #: src/routes/(authenticated)/food/+page.svelte
 #: src/routes/(authenticated)/reports/data-quality/compression-lows/+page.svelte
 #: src/routes/(authenticated)/reports/data-quality/compression-lows/+page.svelte
@@ -3089,7 +3070,6 @@ msgstr "Ostatní"
 
 #: src/lib/components/connectors/UploaderSetupDialog.svelte
 #: src/lib/components/connectors/UploaderSetupView.svelte
-#: src/routes/(authenticated)/compatibility/+page.svelte
 msgid "Nocturne URL"
 msgstr "URL adresa Nocturne"
 
@@ -3286,7 +3266,6 @@ msgstr "Výstrahy"
 #: src/lib/coach-marks/copy.svelte.ts
 #: src/lib/components/connectors/ConnectionDetailDialog.svelte
 #: src/lib/components/layout/BackupSignInPrompt.svelte
-#: src/lib/components/layout/NotificationItem.svelte
 #: src/lib/components/layout/RecoveryEmailPrompt.svelte
 #: src/lib/components/layout/SidebarNotifications.svelte
 #: src/lib/components/meal-matching/MealMatchReviewDialog.svelte
@@ -3481,6 +3460,7 @@ msgstr "Chyba při načítání nedávných záznamů."
 #: src/lib/components/meals/MealBolusDialog.svelte
 #: src/lib/components/patient/CarbAbsorptionRateCard.svelte
 #: src/lib/components/profile/RawMmolSchedulesAlert.svelte
+#: src/lib/components/schedule/ProfileActionTimeCard.svelte
 #: src/lib/components/schedule/ScheduleEditor.svelte
 #: src/lib/components/trackers/TrackerEditorDialog.svelte
 #: src/lib/components/treatments/TreatmentEditDialog.svelte
@@ -4209,7 +4189,6 @@ msgid "Clock"
 msgstr "Ciferníky"
 
 #: src/lib/navigation/app-navigation.svelte.ts
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
 msgid "Overview"
 msgstr "Souhrn"
 
@@ -4237,9 +4216,8 @@ msgstr "Balení"
 #~ msgid "Dev Tools"
 #~ msgstr "Vývojářské nástroje"
 
-#: src/lib/navigation/app-navigation.svelte.ts
-msgid "Compatibility"
-msgstr "Kompatibilita"
+#~ msgid "Compatibility"
+#~ msgstr "Kompatibilita"
 
 #~ msgid "Test Endpoint Compatibility"
 #~ msgstr "Otestovat kompatibilitu koncového bodu"
@@ -4318,7 +4296,7 @@ msgstr "Navigace"
 #~ msgid "Guest access — read only"
 #~ msgstr "Přístup pro hosty — pouze pro čtení"
 
-#: src/lib/components/layout/NotificationItem.svelte
+#: src/lib/utils/notification-labels.svelte.ts
 msgid "Notification"
 msgstr "Oznámení"
 
@@ -4389,6 +4367,7 @@ msgid "Manage"
 msgstr "Spravovat"
 
 #: src/lib/components/layout/SidebarNotifications.svelte
+#: src/routes/(authenticated)/notifications/+page.svelte
 #: src/routes/(authenticated)/notifications/+page.svelte
 msgid "No active notifications"
 msgstr "Žádná aktivní oznámení"
@@ -4789,6 +4768,7 @@ msgstr "Účel"
 #: src/lib/components/alerts/DurationInput.svelte
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/patient/InsulinFormFields.svelte
+#: src/lib/components/schedule/ProfileActionTimeCard.svelte
 #: src/lib/components/wrapped/slides/Moments.svelte
 msgid "hours"
 msgstr "hodin"
@@ -4907,10 +4887,12 @@ msgstr "Od {0}"
 #. 0: formatShortDate(accessEndDate(reason.accessEndsAt), true)
 #. 0: formatDate(device.endDate)
 #. 0: formatDate(insulin.endDate)
+#. 0: formatDateTimeCompact(span.endMills)
 #: src/lib/components/alerts/DndPanel.svelte
 #: src/lib/components/members/MemberCard.svelte
 #: src/lib/components/patient/PatientDeviceManager.svelte
 #: src/lib/components/patient/PatientInsulinManager.svelte
+#: src/lib/utils/entry-summary.svelte.ts
 msgid "Until {0}"
 msgstr "Do {0}"
 
@@ -5055,6 +5037,7 @@ msgstr "<0/> {0} inzulin"
 msgid "Remove member"
 msgstr "Odebrat člena"
 
+#: src/lib/components/admin/IntegrationsTabContent.svelte
 #: src/lib/components/admin/IntegrationsTabContent.svelte
 #: src/lib/components/alerts/ChannelsSection.svelte
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
@@ -5496,17 +5479,14 @@ msgstr "{0} mg/dL"
 #~ msgid "High Events"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
-msgid "Excellent"
-msgstr ""
+#~ msgid "Excellent"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
-msgid "Good"
-msgstr ""
+#~ msgid "Good"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
-msgid "Fair"
-msgstr ""
+#~ msgid "Fair"
+#~ msgstr ""
 
 #~ msgid "Needs Attention"
 #~ msgstr ""
@@ -5823,6 +5803,7 @@ msgstr "Celkem:"
 #~ msgid "Fat average:"
 #~ msgstr ""
 
+#: src/lib/components/auth/RetryLinkButton.svelte
 #: src/lib/components/clock/ClockScreenControls.svelte
 #: src/lib/components/reports/ResourceGuard.svelte
 #: src/lib/components/reports/RetrospectiveStats.svelte
@@ -6377,7 +6358,6 @@ msgid "<0/> Credentials"
 msgstr "<0/> Přihlašovací údaje"
 
 #: src/lib/components/settings/ConnectorConfigForm.svelte
-#: src/routes/(authenticated)/compatibility/+page.svelte
 msgid "Not configured"
 msgstr "Nenastaveno"
 
@@ -6396,10 +6376,8 @@ msgstr "Máte neuložené změny"
 #~ msgid "Failed to load custom sounds"
 #~ msgstr "Nepodařilo se načíst vlastní zvuky"
 
-#. 0: sound.name
-#: src/lib/components/settings/CustomSoundUpload.svelte
-msgid "Delete \"{0}\"? This cannot be undone."
-msgstr "Odstranit „{0}“? Tuto akci nelze vrátit zpět."
+#~ msgid "Delete \"{0}\"? This cannot be undone."
+#~ msgstr "Odstranit „{0}“? Tuto akci nelze vrátit zpět."
 
 #~ msgid "Failed to delete sound"
 #~ msgstr "Zvuk se nepodařilo odstranit"
@@ -6786,6 +6764,7 @@ msgstr "Loop"
 
 #: src/lib/components/admin/IntegrationsTabContent.svelte
 #: src/lib/components/patient/PatientClinicalForm.svelte
+#: src/lib/components/schedule/ProfileActionTimeCard.svelte
 #: src/lib/components/trackers/age.svelte.ts
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 #: src/routes/(authenticated)/settings/profile/+page.svelte
@@ -7410,7 +7389,6 @@ msgstr "Hledat v záznamech..."
 
 #: src/lib/components/treatments/DataTableToolbar.svelte
 #: src/lib/components/treatments/DataTableToolbar.svelte
-#: src/routes/(authenticated)/compatibility/+page.svelte
 #: src/routes/(authenticated)/reports/data-quality/rejected-uploads/+page.svelte
 msgid "Clear"
 msgstr "Vymazat"
@@ -7715,10 +7693,8 @@ msgstr "Otevřít"
 #~ msgid "Are you sure you want to delete \"{0}\"? This action cannot be undone."
 #~ msgstr "Opravdu chcete odstranit „{0}“? Tuto akci nelze vrátit zpět."
 
-#: src/lib/utils/compatibility-match.svelte.ts
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "Perfect"
-msgstr "Dokonalá shoda"
+#~ msgid "Perfect"
+#~ msgstr "Dokonalá shoda"
 
 #~ msgid "Minor Diff"
 #~ msgstr ""
@@ -7738,10 +7714,8 @@ msgstr "Dokonalá shoda"
 #~ msgid "Compatibility Testing"
 #~ msgstr "Testování kompatibility"
 
-#. 0: formatDateTimeCompact(lastUpdate.toISOString())
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "Last update: {0}"
-msgstr "Poslední aktualizace: {0}"
+#~ msgid "Last update: {0}"
+#~ msgstr "Poslední aktualizace: {0}"
 
 #~ msgid "Polling Active"
 #~ msgstr "Dotazování aktivní"
@@ -7750,20 +7724,16 @@ msgstr "Poslední aktualizace: {0}"
 #~ msgstr "Dotazování pozastaveno"
 
 #: ../portal/src/lib/components/SiteFooter.svelte
-#: src/routes/(authenticated)/compatibility/+page.svelte
 msgid "Configuration"
 msgstr "Konfigurace"
 
 #: src/lib/components/tenants/AddressUses.svelte
-#: src/routes/(authenticated)/compatibility/+page.svelte
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
 #: src/routes/(authenticated)/settings/migration/+page.svelte
 msgid "Nightscout URL"
 msgstr "URL Nightscoutu"
 
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "Auto-detecting..."
-msgstr "Automatická detekce..."
+#~ msgid "Auto-detecting..."
+#~ msgstr "Automatická detekce..."
 
 #~ msgid "Total Requests"
 #~ msgstr "Celkem požadavků"
@@ -7779,25 +7749,20 @@ msgstr "Automatická detekce..."
 
 #: src/lib/components/people/PeopleFilters.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
-#: src/routes/(authenticated)/compatibility/+page.svelte
 msgid "Filters"
 msgstr "Filtry"
 
 #~ msgid "Request Path"
 #~ msgstr "Cesta požadavku"
 
-#: src/routes/(authenticated)/compatibility/+page.svelte
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "Method"
-msgstr "Metoda"
+#~ msgid "Method"
+#~ msgstr "Metoda"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "GET"
-msgstr "GET"
+#~ msgid "GET"
+#~ msgstr "GET"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "POST"
-msgstr "POST"
+#~ msgid "POST"
+#~ msgstr "POST"
 
 #~ msgid "PUT"
 #~ msgstr ""
@@ -7814,9 +7779,8 @@ msgstr "POST"
 #~ msgid "Major Differences"
 #~ msgstr "Zásadní rozdíly"
 
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "Apply"
-msgstr "Použít"
+#~ msgid "Apply"
+#~ msgstr "Použít"
 
 #~ msgid "Show compatible requests (Perfect & Minor Differences)"
 #~ msgstr "Zobrazit kompatibilní požadavky (dokonalá shoda a drobné rozdíly)"
@@ -7825,40 +7789,30 @@ msgstr "Použít"
 #~ msgstr "Nedávné požadavky ({0}{1})"
 
 #: src/lib/components/wizard/ChoiceCardHarness.test.svelte
-#: src/routes/(authenticated)/compatibility/+page.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 msgid "Path"
 msgstr "Cesta"
 
-#: src/routes/(authenticated)/compatibility/+page.svelte
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "Match"
-msgstr "Shoda"
+#~ msgid "Match"
+#~ msgstr "Shoda"
 
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "Issues"
-msgstr "Problémy"
+#~ msgid "Issues"
+#~ msgstr "Problémy"
 
 #~ msgid "Response Time"
 #~ msgstr "Doba odezvy"
 
-#. 0: analysis.criticalDiscrepancyCount
 #. 0: stat?.urgentEventCount ?? 0
-#: src/routes/(authenticated)/compatibility/+page.svelte
 #: src/routes/(authenticated)/reports/battery/+page.svelte
 msgid "{0} critical"
 msgstr "Kritické: {0}"
 
-#. 0: analysis.majorDiscrepancyCount
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "{0} major"
-msgstr "Zásadní: {0}"
+#~ msgid "{0} major"
+#~ msgstr "Zásadní: {0}"
 
-#. 0: analysis.minorDiscrepancyCount
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "{0} minor"
-msgstr "Drobné: {0}"
+#~ msgid "{0} minor"
+#~ msgstr "Drobné: {0}"
 
 #: src/lib/components/admin/JobsTabContent.svelte
 #: src/lib/components/patient/labels.svelte.ts
@@ -7866,7 +7820,6 @@ msgstr "Drobné: {0}"
 #: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
 #: src/lib/components/trackers/TrackerEventIntegrationFields.svelte
 #: src/lib/components/trackers/TrackerEventIntegrationFields.svelte
-#: src/routes/(authenticated)/compatibility/+page.svelte
 #: src/routes/(authenticated)/settings/account/+page.svelte
 msgid "None"
 msgstr "Žádné"
@@ -7874,25 +7827,16 @@ msgstr "Žádné"
 #: ../portal/src/lib/components/AuroraPool.svelte
 #: ../portal/src/routes/features/+page.svelte
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
-#: src/routes/(authenticated)/compatibility/+page.svelte
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(legal)/terms/+page.svelte
 msgid "Nightscout"
 msgstr "Nightscout"
 
-#. 0: formatElapsedMs(analysis.nightscoutResponseTimeMs || 0)
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "NS: {0}"
-msgstr "NS: {0}"
+#~ msgid "NS: {0}"
+#~ msgstr "NS: {0}"
 
-#. 0: formatElapsedMs(analysis.nocturneResponseTimeMs || 0)
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "NC: {0}"
-msgstr "NC: {0}"
+#~ msgid "NC: {0}"
+#~ msgstr "NC: {0}"
 
 #~ msgid "January"
 #~ msgstr ""
@@ -7941,7 +7885,6 @@ msgstr "NC: {0}"
 
 #: src/routes/(authenticated)/+layout.svelte
 #: src/routes/(authenticated)/calendar/+page.svelte
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 msgid "An error occurred"
 msgstr "Došlo k chybě"
@@ -8806,7 +8749,6 @@ msgstr "Otevřete issue nebo diskusi na GitHubu"
 #: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/members/RolesSection.svelte
 #: src/lib/components/members/RolesSection.svelte
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
 #: src/routes/(legal)/privacy/+page.svelte
 msgid "Summary"
 msgstr "Shrnutí"
@@ -9164,7 +9106,6 @@ msgstr "Vytvořte si účet"
 msgid "Choose your path"
 msgstr "Vyberte způsob"
 
-#: src/lib/components/connectors/DataSourceSelectionView.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 #: src/routes/(unauthenticated)/setup/StepSidebarHarness.test.svelte
 msgid "Connect a data source"
@@ -9317,6 +9258,7 @@ msgstr "Procenta"
 #: src/lib/components/reports/loop-analysis/event-labels.svelte.ts
 #: src/lib/components/reports/loop-analysis/exercise-adjustment-labels.svelte.ts
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
+#: src/lib/components/treatments/TreatmentsDataTable.svelte
 msgid "Override"
 msgstr "Dočasná úprava"
 
@@ -9336,6 +9278,7 @@ msgstr "Naplánované ({0})"
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/loop-analysis/filter-labels.svelte.ts
+#: src/lib/constants/entry-category-labels.svelte.ts
 msgid "Overrides"
 msgstr "Dočasné úpravy"
 
@@ -10009,27 +9952,23 @@ msgstr "Neplatný formát. Zkuste: 168, 7x24, 7d nebo 1w"
 #~ msgid "Manual Compatibility Test"
 #~ msgstr "Ruční test kompatibility"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "Compare API responses between Nightscout and Nocturne"
-msgstr "Porovnat odpovědi API Nightscoutu a Nocturne"
+#~ msgid "Compare API responses between Nightscout and Nocturne"
+#~ msgstr "Porovnat odpovědi API Nightscoutu a Nocturne"
 
 #~ msgid "Test Configuration"
 #~ msgstr "Konfigurace testu"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "Enter the Nightscout server details and API path to test"
-msgstr "Zadejte údaje serveru Nightscout a cestu API, kterou chcete otestovat"
+#~ msgid "Enter the Nightscout server details and API path to test"
+#~ msgstr "Zadejte údaje serveru Nightscout a cestu API, kterou chcete otestovat"
 
 #~ msgid "API Secret <0/>"
 #~ msgstr "API Secret <0/>"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "Enter API secret"
-msgstr "Zadejte API Secret"
+#~ msgid "Enter API secret"
+#~ msgstr "Zadejte API Secret"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "Hash API secret (SHA1)"
-msgstr "Hashovat API Secret (SHA1)"
+#~ msgid "Hash API secret (SHA1)"
+#~ msgstr "Hashovat API Secret (SHA1)"
 
 #~ msgid "Query Path"
 #~ msgstr "Cesta dotazu"
@@ -10037,21 +9976,17 @@ msgstr "Hashovat API Secret (SHA1)"
 #~ msgid "Request Body (JSON)"
 #~ msgstr "Tělo požadavku (JSON)"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "Ignore Nocturne-specific fields <0/>"
-msgstr "Ignorovat pole specifická pro Nocturne <0/>"
+#~ msgid "Ignore Nocturne-specific fields <0/>"
+#~ msgstr "Ignorovat pole specifická pro Nocturne <0/>"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "Hide null values"
-msgstr "Skrýt hodnoty null"
+#~ msgid "Hide null values"
+#~ msgstr "Skrýt hodnoty null"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "Show side-by-side view"
-msgstr "Zobrazit vedle sebe"
+#~ msgid "Show side-by-side view"
+#~ msgstr "Zobrazit vedle sebe"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "<0/> Testing..."
-msgstr "<0/> Testování..."
+#~ msgid "<0/> Testing..."
+#~ msgstr "<0/> Testování..."
 
 #~ msgid "<0/> Run Test"
 #~ msgstr "<0/> Spustit test"
@@ -10074,13 +10009,11 @@ msgstr "<0/> Testování..."
 #~ msgid "Unified Diff"
 #~ msgstr "Souhrnný diff"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "- Nightscout"
-msgstr "- Nightscout"
+#~ msgid "- Nightscout"
+#~ msgstr "- Nightscout"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "+ Nocturne"
-msgstr "+ Nocturne"
+#~ msgid "+ Nocturne"
+#~ msgstr "+ Nocturne"
 
 #. 0: appName
 #: src/routes/(authenticated)/oauth/consent/+page.svelte
@@ -10129,7 +10062,6 @@ msgstr "Sdílet pouze data za posledních 24 hodin"
 #~ msgstr "Stavový kód"
 
 #: src/lib/components/ui/tooltip-background/TooltipHarness.test.svelte
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
 msgid "Header"
 msgstr "Hlavička"
 
@@ -10137,7 +10069,6 @@ msgstr "Hlavička"
 #~ msgstr "Typ obsahu"
 
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
 msgid "Body"
 msgstr "Tělo"
 
@@ -10150,28 +10081,23 @@ msgstr "Tělo"
 #~ msgid "Numeric Value"
 #~ msgstr "Číselná hodnota"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "Timestamp"
-msgstr "Časové razítko"
+#~ msgid "Timestamp"
+#~ msgstr "Časové razítko"
 
 #~ msgid "Array Length"
 #~ msgstr "Délka pole"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "Performance"
-msgstr "Výkon"
+#~ msgid "Performance"
+#~ msgstr "Výkon"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "← Back"
-msgstr "← Zpět"
+#~ msgid "← Back"
+#~ msgstr "← Zpět"
 
 #~ msgid "Request Analysis Detail"
 #~ msgstr "Podrobnosti analýzy požadavku"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "Correlation ID"
-msgstr "Korelační ID"
+#~ msgid "Correlation ID"
+#~ msgstr "Korelační ID"
 
 #~ msgid "Overall Match"
 #~ msgstr "Celková shoda"
@@ -10188,14 +10114,11 @@ msgstr "Korelační ID"
 #~ msgid "Total Processing"
 #~ msgstr "Celková doba zpracování"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "Faster"
-msgstr "Rychlejší"
+#~ msgid "Faster"
+#~ msgstr "Rychlejší"
 
 #. 0: rule; 1: dueDate(goal.dueOn)
-#. 0: faster; 1: formatElapsedMs(Math.abs(diff))
 #: src/lib/components/goals/goal-phrases.svelte.ts
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
 msgid "{0} by {1}"
 msgstr "{0} o {1}"
 
@@ -10206,26 +10129,18 @@ msgstr "{0} o {1}"
 #~ msgstr "Vybraný cíl"
 
 #: src/lib/components/reports/ApsStateCard.svelte
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
 #: src/routes/(authenticated)/reports/data-quality/rejected-uploads/+page.svelte
 msgid "Reason"
 msgstr "Důvod"
 
-#. 0: analysis.discrepancies.length
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "Discrepancies ({0})"
-msgstr "Neshody ({0})"
+#~ msgid "Discrepancies ({0})"
+#~ msgstr "Neshody ({0})"
 
-#. 0: discrepanciesBySeverity.critical.length
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "Critical ({0})"
-msgstr "Kritické ({0})"
+#~ msgid "Critical ({0})"
+#~ msgstr "Kritické ({0})"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "in field: <0/>"
-msgstr "v poli: <0/>"
+#~ msgid "in field: <0/>"
+#~ msgstr "v poli: <0/>"
 
 #~ msgid "Nightscout Value"
 #~ msgstr "Hodnota Nightscoutu"
@@ -10233,28 +10148,20 @@ msgstr "v poli: <0/>"
 #~ msgid "Nocturne Value"
 #~ msgstr "Hodnota Nocturne"
 
-#. 0: discrepanciesBySeverity.major.length
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "Major ({0})"
-msgstr "Závažné ({0})"
+#~ msgid "Major ({0})"
+#~ msgstr "Závažné ({0})"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "Major"
-msgstr "Závažné"
+#~ msgid "Major"
+#~ msgstr "Závažné"
 
-#. 0: discrepanciesBySeverity.minor.length
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "Minor ({0})"
-msgstr "Drobné ({0})"
+#~ msgid "Minor ({0})"
+#~ msgstr "Drobné ({0})"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "Minor"
-msgstr "Drobné"
+#~ msgid "Minor"
+#~ msgstr "Drobné"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
-msgid "Discrepancies"
-msgstr "Neshody"
+#~ msgid "Discrepancies"
+#~ msgstr "Neshody"
 
 #~ msgid "No discrepancies found. The responses match perfectly!"
 #~ msgstr "Nebyly nalezeny žádné neshody. Odpovědi se zcela shodují!"
@@ -11509,6 +11416,7 @@ msgid "Deleted successfully"
 msgstr "Úspěšně odstraněno"
 
 #: src/routes/(authenticated)/reports/treatments/+page.svelte
+#: src/routes/(authenticated)/reports/treatments/+page.svelte
 msgid "Failed to delete"
 msgstr "Odstranění se nezdařilo"
 
@@ -12296,13 +12204,11 @@ msgstr "Poslední synchronizace: {0}"
 #~ msgid "Background comparison of Nocturne responses against your Nightscout instance"
 #~ msgstr "Porovnávání odpovědí Nocturne s vaší instancí Nightscoutu na pozadí"
 
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
-msgid "Score"
-msgstr "Skóre"
+#~ msgid "Score"
+#~ msgstr "Skóre"
 
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
-msgid "Comparisons"
-msgstr "Porovnání"
+#~ msgid "Comparisons"
+#~ msgstr "Porovnání"
 
 #~ msgid "<0/> Safe to Disconnect"
 #~ msgstr "<0/> Lze bezpečně odpojit"
@@ -12494,6 +12400,7 @@ msgstr "Role byla úspěšně odstraněna."
 #: src/lib/components/dashboard/glucose-chart/dialogs/InspectionFooter.svelte
 #: src/lib/components/members/RolesSection.svelte
 #: src/lib/components/reports/custom/workspace/ReportWorkspace.svelte
+#: src/lib/components/schedule/ProfileActionTimeCard.svelte
 #: src/lib/components/schedule/ProfileScheduleCard.svelte
 #: src/routes/(authenticated)/reports/custom/[id]/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
@@ -12795,10 +12702,8 @@ msgstr "· Zadáno uživatelem {0}"
 #~ msgid "Created {0} <0/>"
 #~ msgstr "Vytvořeno {0} <0/>"
 
-#: src/routes/(authenticated)/settings/profile/+page.svelte
-#: src/routes/(authenticated)/settings/profile/+page.svelte
-msgid "DIA"
-msgstr "DIA"
+#~ msgid "DIA"
+#~ msgstr "DIA"
 
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 #: src/routes/(authenticated)/settings/profile/+page.svelte
@@ -14117,8 +14022,10 @@ msgid "Row actions"
 msgstr "Akce řádku"
 
 #. 0: rule.name
+#. 0: sound.name
 #. 0: editor.name
 #: src/lib/components/alerts/AlertRuleRow.svelte
+#: src/lib/components/settings/CustomSoundUpload.svelte
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 msgid "Delete \"{0}\"?"
 msgstr "Odstranit „{0}“?"
@@ -14488,6 +14395,7 @@ msgstr "Vyloučení dat"
 #: src/lib/components/reports/loop-analysis/event-labels.svelte.ts
 #: src/lib/components/reports/loop-analysis/exercise-adjustment-labels.svelte.ts
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
+#: src/lib/components/treatments/TreatmentsDataTable.svelte
 msgid "Temporary target"
 msgstr "Dočasný cíl"
 
@@ -14525,6 +14433,7 @@ msgstr "Vypnout {0}"
 
 #: ../portal/src/lib/components/features/AlarmsDemo.svelte
 #: src/lib/components/alerts/ReplayView.svelte
+#: src/lib/utils/notification-labels.svelte.ts
 msgid "Resolved"
 msgstr "Vyřešeno"
 
@@ -15535,10 +15444,8 @@ msgstr "Slack"
 msgid "Settings saved. Restart the frontend for changes to take effect."
 msgstr "Nastavení bylo uloženo. Pro použití změn restartujte frontend."
 
-#. 0: displayName
-#: src/lib/components/admin/IntegrationsTabContent.svelte
-msgid "Remove all {0} credentials? This cannot be undone."
-msgstr "Odstranit všechny přihlašovací údaje typu {0}? Tuto akci nelze vrátit zpět."
+#~ msgid "Remove all {0} credentials? This cannot be undone."
+#~ msgstr "Odstranit všechny přihlašovací údaje typu {0}? Tuto akci nelze vrátit zpět."
 
 #. 0: displayName
 #: src/lib/components/admin/IntegrationsTabContent.svelte
@@ -15901,9 +15808,8 @@ msgstr "<0/> Označit vše jako přečtené"
 #~ msgid "Diabetes type is required"
 #~ msgstr "Typ diabetu je povinný"
 
-#: src/lib/components/patient/state.svelte.ts
-msgid "You have unsaved changes. Leave anyway?"
-msgstr "Máte neuložené změny. Přesto odejít?"
+#~ msgid "You have unsaved changes. Leave anyway?"
+#~ msgstr "Máte neuložené změny. Přesto odejít?"
 
 #: src/lib/components/patient/PatientDeviceManager.svelte
 msgid "Move device up in priority"
@@ -22099,9 +22005,8 @@ msgstr "Srdeční frekvence"
 msgid "Asleep (unstaged)"
 msgstr "Spánek (bez určení fáze)"
 
-#: src/routes/(authenticated)/reports/treatments/+page.svelte
-msgid "Review and manage your insulin doses, carb entries, BG checks, notes, and device events. Use filters to find specific records."
-msgstr "Prohlížejte a spravujte dávky inzulinu, záznamy sacharidů, kontroly glykémie, poznámky a události zařízení. Konkrétní záznamy můžete vyhledat pomocí filtrů."
+#~ msgid "Review and manage your insulin doses, carb entries, BG checks, notes, and device events. Use filters to find specific records."
+#~ msgstr "Prohlížejte a spravujte dávky inzulinu, záznamy sacharidů, kontroly glykémie, poznámky a události zařízení. Konkrétní záznamy můžete vyhledat pomocí filtrů."
 
 #. 0: searchQuery.trim()
 #: src/routes/(authenticated)/reports/treatments/+page.svelte
@@ -22636,7 +22541,7 @@ msgstr "Dočasný bazál"
 #~ msgid "{0} · combo"
 #~ msgstr "{0} · kombinovaný"
 
-#. 0: at; 1: bgText(data.eventualBG); 2: bgLabel()
+#. 0: at; 1: eventual(data.eventualBG); 2: bgLabel()
 #: src/lib/components/status-pills/LoopPill.svelte
 msgid "{0} · eventual {1} {2}"
 msgstr "{0} · očekávaná {1} {2}"
@@ -24992,9 +24897,7 @@ msgstr "Záznamy za posledních {0} dní"
 #~ msgstr "Synchronizované konektory: {0} z {1}"
 
 #. 0: result.durationMs
-#. 0: ms
 #: src/lib/components/connectors/ManualSyncDialog.svelte
-#: src/lib/utils/duration.svelte.ts
 msgid "{0}ms"
 msgstr "{0} ms"
 
@@ -25088,6 +24991,7 @@ msgstr "Připojit Google Health"
 msgid "Google Health is connected, but imports are paused because your Nocturne operator has turned Google Health off."
 msgstr "Google Health je připojen, ale importy jsou pozastaveny, protože jej provozovatel Nocturne na serveru vypnul."
 
+#: src/lib/components/admin/RelayCard.svelte
 #: src/lib/components/admin/RelayCard.svelte
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-page.svelte
 msgid "Disconnect"
@@ -25213,10 +25117,12 @@ msgstr "Bez příjemce"
 
 #: src/lib/components/alerts/ChannelsSection.svelte
 #: src/lib/components/alerts/ChannelsSection.svelte
+#: src/lib/components/alerts/ChannelsSection.svelte
 #: src/routes/(unauthenticated)/setup/steps/WhoFor.svelte
 msgid "Me"
 msgstr "Já"
 
+#: src/lib/components/alerts/ChannelsSection.svelte
 #: src/lib/components/alerts/ChannelsSection.svelte
 #: src/lib/components/alerts/RelayFallbackCard.svelte
 #: src/lib/teams/member-kind.svelte.ts
@@ -25238,6 +25144,7 @@ msgid "Recipient"
 msgstr "Příjemce"
 
 #: src/lib/components/alerts/AlertRuleRow.svelte
+#: src/routes/(authenticated)/alerts/[id]/+page.svelte
 msgid "Needs review"
 msgstr "Vyžaduje kontrolu"
 
@@ -25269,9 +25176,8 @@ msgstr "Záznamy odeslané aplikací, které Nocturne nedokázalo uložit"
 #~ msgid "Rejected Uploads - Nocturne"
 #~ msgstr "Odmítnuté záznamy – Nocturne"
 
-#: src/routes/(authenticated)/reports/data-quality/rejected-uploads/+page.svelte
-msgid "Records an uploader sent that Nocturne answered but could not store, because a value in them could not be stored as sent. Most uploaders treat them as saved, so they are not in your data. Each is listed once, with how many times it was sent. Long text in a record is shortened here."
-msgstr "Záznamy, které aplikace odeslala a na které Nocturne odpovědělo, ale nedokázalo je uložit, protože některou hodnotu nebylo možné uložit v odeslané podobě. Většina aplikací je přesto považuje za uložené, takže ve vašich datech chybí. Každý záznam je zde uveden jednou spolu s počtem jeho odeslání. Dlouhé texty jsou zde zkráceny."
+#~ msgid "Records an uploader sent that Nocturne answered but could not store, because a value in them could not be stored as sent. Most uploaders treat them as saved, so they are not in your data. Each is listed once, with how many times it was sent. Long text in a record is shortened here."
+#~ msgstr "Záznamy, které aplikace odeslala a na které Nocturne odpovědělo, ale nedokázalo je uložit, protože některou hodnotu nebylo možné uložit v odeslané podobě. Většina aplikací je přesto považuje za uložené, takže ve vašich datech chybí. Každý záznam je zde uveden jednou spolu s počtem jeho odeslání. Dlouhé texty jsou zde zkráceny."
 
 #: src/routes/(authenticated)/reports/data-quality/rejected-uploads/+page.svelte
 msgid "<0/> Export this page"
@@ -25289,9 +25195,8 @@ msgstr "Žádné odmítnuté záznamy."
 msgid "Last sent"
 msgstr "Naposledy odesláno"
 
-#: src/routes/(authenticated)/reports/data-quality/rejected-uploads/+page.svelte
-msgid "Times sent"
-msgstr "Počet odeslání"
+#~ msgid "Times sent"
+#~ msgstr "Počet odeslání"
 
 #: src/lib/components/goals/GoalsPage.svelte
 #: src/lib/components/goals/GoalsPage.svelte
@@ -25334,10 +25239,8 @@ msgstr "Vymazat odmítnuté záznamy"
 msgid "Clearing..."
 msgstr "Mazání..."
 
-#. 0: formatNumber(rows.length)
-#: src/routes/(authenticated)/reports/data-quality/rejected-uploads/+page.svelte
-msgid "Remove the {0} rejected uploads on this page? Export them first to keep a copy. They are not in your data and cannot be recovered once cleared. Uploads not on this page are kept."
-msgstr "Odstranit odmítnuté záznamy na této stránce? Počet: {0}. Pokud si chcete ponechat kopii, nejprve je exportujte. Tyto záznamy nejsou součástí vašich dat a po vymazání je nelze obnovit. Záznamy mimo tuto stránku zůstanou zachovány."
+#~ msgid "Remove the {0} rejected uploads on this page? Export them first to keep a copy. They are not in your data and cannot be recovered once cleared. Uploads not on this page are kept."
+#~ msgstr "Odstranit odmítnuté záznamy na této stránce? Počet: {0}. Pokud si chcete ponechat kopii, nejprve je exportujte. Tyto záznamy nejsou součástí vašich dat a po vymazání je nelze obnovit. Záznamy mimo tuto stránku zůstanou zachovány."
 
 #: src/lib/components/oauth/DeviceCodeApproval.svelte
 msgid "A device wants access"
@@ -28147,6 +28050,7 @@ msgstr "{0} g/U"
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/loop-analysis/filter-labels.svelte.ts
+#: src/lib/constants/entry-category-labels.svelte.ts
 msgid "Temporary targets"
 msgstr "Dočasné cílové hodnoty"
 
@@ -28166,8 +28070,8 @@ msgstr "Vyžaduje přístup k zařízením"
 msgid "Needs access to therapy settings"
 msgstr "Vyžaduje přístup k nastavení léčby"
 
-#: src/lib/components/dashboard/widgets/StatisticsReadFailed.svelte
 #: src/lib/components/reports/loop-analysis/filter-labels.svelte.ts
+#: src/lib/utils/access-text.svelte.ts
 msgid "Not available with your access"
 msgstr "Nedostupné s vašimi oprávněními"
 
@@ -30677,18 +30581,14 @@ msgstr "Vyberte, kdo další může vidět tato data."
 msgid "About"
 msgstr "O aplikaci"
 
-#: src/lib/setup-hub/items.svelte.ts
-msgid "Add your diabetes type and diagnosis date for your reports."
-msgstr "Pro své reporty doplňte typ diabetu a datum diagnózy."
+#~ msgid "Add your diabetes type and diagnosis date for your reports."
+#~ msgstr "Pro své reporty doplňte typ diabetu a datum diagnózy."
 
-#. 0: voice.name
-#: src/lib/setup-hub/items.svelte.ts
-msgid "Add {0}'s diabetes type and diagnosis date for their reports."
-msgstr "Pro reporty uživatele {0} doplňte typ diabetu a datum diagnózy."
+#~ msgid "Add {0}'s diabetes type and diagnosis date for their reports."
+#~ msgstr "Pro reporty uživatele {0} doplňte typ diabetu a datum diagnózy."
 
-#: src/lib/setup-hub/items.svelte.ts
-msgid "Add the diabetes type and diagnosis date for reports."
-msgstr "Pro reporty doplňte typ diabetu a datum diagnózy."
+#~ msgid "Add the diabetes type and diagnosis date for reports."
+#~ msgstr "Pro reporty doplňte typ diabetu a datum diagnózy."
 
 #: src/lib/test-stubs/Complete.test-stub.svelte
 msgid "Stub: complete"
@@ -32048,6 +31948,7 @@ msgid "<0/> This matches my app"
 msgstr "<0/> Odpovídá to mé aplikaci"
 
 #: src/routes/(unauthenticated)/setup/(guided)/therapy/+page.svelte
+#: src/routes/(unauthenticated)/setup/(guided)/therapy/+page.svelte
 msgid "Open the full profile page <0/>"
 msgstr "Otevřít úplnou stránku profilu <0/>"
 
@@ -32205,9 +32106,8 @@ msgstr "Chyba při načítání dat"
 #~ msgid "Dev tools"
 #~ msgstr ""
 
-#: src/lib/navigation/app-navigation.svelte.ts
-msgid "Test endpoint compatibility"
-msgstr "Ověřit kompatibilitu API endpointu"
+#~ msgid "Test endpoint compatibility"
+#~ msgstr "Ověřit kompatibilitu API endpointu"
 
 #: src/lib/components/rbac/permission-categories.svelte.ts
 #: src/lib/navigation/app-navigation.svelte.ts
@@ -32397,64 +32297,47 @@ msgstr "<0/> Nový ciferník"
 #~ msgid "<0/> Create clock face"
 #~ msgstr "<0/> Vytvořit ciferník"
 
-#: src/lib/utils/compatibility-match.svelte.ts
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "Minor differences"
-msgstr "Drobné rozdíly"
+#~ msgid "Minor differences"
+#~ msgstr "Drobné rozdíly"
 
-#: src/lib/utils/compatibility-match.svelte.ts
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "Major differences"
-msgstr "Významné rozdíly"
+#~ msgid "Major differences"
+#~ msgstr "Významné rozdíly"
 
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "Polling active"
-msgstr "Aktivní dotazování"
+#~ msgid "Polling active"
+#~ msgstr "Aktivní dotazování"
 
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "Polling paused"
-msgstr "Dotazování pozastaveno"
+#~ msgid "Polling paused"
+#~ msgstr "Dotazování pozastaveno"
 
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "Compatibility testing"
-msgstr "Testování kompatibility"
+#~ msgid "Compatibility testing"
+#~ msgstr "Testování kompatibility"
 
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "Total requests"
-msgstr "Celkový počet požadavků"
+#~ msgid "Total requests"
+#~ msgstr "Celkový počet požadavků"
 
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "Compatibility score"
-msgstr "Skóre kompatibility"
+#~ msgid "Compatibility score"
+#~ msgstr "Skóre kompatibility"
 
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "Critical issues"
-msgstr "Kritické problémy"
+#~ msgid "Critical issues"
+#~ msgstr "Kritické problémy"
 
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "Avg response time"
-msgstr "Průměrná doba odezvy"
+#~ msgid "Avg response time"
+#~ msgstr "Průměrná doba odezvy"
 
-#: src/routes/(authenticated)/compatibility/+page.svelte
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "Request path"
-msgstr "Cesta požadavku"
+#~ msgid "Request path"
+#~ msgstr "Cesta požadavku"
 
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "Match type"
-msgstr "Typ shody"
+#~ msgid "Match type"
+#~ msgstr "Typ shody"
 
 #~ msgid "Show compatible requests (perfect & minor differences)"
 #~ msgstr "Zobrazit kompatibilní požadavky (úplná shoda a drobné rozdíly)"
 
-#. 0: filteredAnalyses.length; 1: showCompatible ? "" \\: " incompatible"
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "Recent requests ({0}{1})"
-msgstr "Nedávné požadavky ({0}{1})"
+#~ msgid "Recent requests ({0}{1})"
+#~ msgstr "Nedávné požadavky ({0}{1})"
 
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "Response time"
-msgstr "Doba odezvy"
+#~ msgid "Response time"
+#~ msgstr "Doba odezvy"
 
 #: src/routes/(authenticated)/food/+page.svelte
 msgid "Food editor - Nocturne"
@@ -32499,9 +32382,8 @@ msgstr "<0/> Historie oznámení"
 msgid "Pump modes"
 msgstr "Režimy pumpy"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "<0/> Back to dashboard"
-msgstr "<0/> Zpět na hlavní panel"
+#~ msgid "<0/> Back to dashboard"
+#~ msgstr "<0/> Zpět na hlavní panel"
 
 #~ msgid "State spans timeline"
 #~ msgstr ""
@@ -32894,6 +32776,7 @@ msgstr "Rozdíl glykémie"
 #: src/lib/components/dashboard/BGStatisticsCards.svelte
 #: src/lib/components/dashboard/BGStatisticsCards.svelte
 #: src/lib/components/dashboard/BGStatisticsCards.svelte
+#: src/lib/components/dashboard/widgets/LastUpdatedWidget.svelte
 #: src/lib/components/dashboard/widgets/LastUpdatedWidget.svelte
 #: src/lib/components/dashboard/widgets/LastUpdatedWidget.svelte
 #: src/lib/components/dashboard/widgets/LastUpdatedWidget.svelte
@@ -34202,130 +34085,95 @@ msgstr "Testovací výstrahu se nepodařilo odeslat. Zkuste to znovu."
 msgid "Access denied"
 msgstr "Přístup odepřen"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "Status code"
-msgstr "Stavový kód"
+#~ msgid "Status code"
+#~ msgstr "Stavový kód"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "Content type"
-msgstr "Typ obsahu"
+#~ msgid "Content type"
+#~ msgstr "Typ obsahu"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "JSON structure"
-msgstr "Struktura JSON"
+#~ msgid "JSON structure"
+#~ msgstr "Struktura JSON"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "String value"
-msgstr "Textová hodnota"
+#~ msgid "String value"
+#~ msgstr "Textová hodnota"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "Numeric value"
-msgstr "Číselná hodnota"
+#~ msgid "Numeric value"
+#~ msgstr "Číselná hodnota"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "Array length"
-msgstr "Délka pole"
+#~ msgid "Array length"
+#~ msgstr "Délka pole"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "Request analysis detail"
-msgstr "Podrobnosti analýzy požadavku"
+#~ msgid "Request analysis detail"
+#~ msgstr "Podrobnosti analýzy požadavku"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "Overall match"
-msgstr "Celková shoda"
+#~ msgid "Overall match"
+#~ msgstr "Celková shoda"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "Request method"
-msgstr "Metoda požadavku"
+#~ msgid "Request method"
+#~ msgstr "Metoda požadavku"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "Status codes"
-msgstr "Stavové kódy"
+#~ msgid "Status codes"
+#~ msgstr "Stavové kódy"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "Total processing"
-msgstr "Celková doba zpracování"
+#~ msgid "Total processing"
+#~ msgstr "Celková doba zpracování"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "Response times"
-msgstr "Doby odezvy"
+#~ msgid "Response times"
+#~ msgstr "Doby odezvy"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "Selected target"
-msgstr "Vybraný cíl"
+#~ msgid "Selected target"
+#~ msgstr "Vybraný cíl"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "Response selection"
-msgstr "Výběr odpovědi"
+#~ msgid "Response selection"
+#~ msgstr "Výběr odpovědi"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "Nightscout value"
-msgstr "Hodnota Nightscoutu"
+#~ msgid "Nightscout value"
+#~ msgstr "Hodnota Nightscoutu"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "Nocturne value"
-msgstr "Hodnota Nocturne"
+#~ msgid "Nocturne value"
+#~ msgstr "Hodnota Nocturne"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "Nightscout response"
-msgstr "Odpověď Nightscoutu"
+#~ msgid "Nightscout response"
+#~ msgstr "Odpověď Nightscoutu"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "Enter both Nightscout URL and query path"
-msgstr "Zadejte URL Nightscoutu i cestu dotazu"
+#~ msgid "Enter both Nightscout URL and query path"
+#~ msgstr "Zadejte URL Nightscoutu i cestu dotazu"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "Manual compatibility test"
-msgstr "Ruční test kompatibility"
+#~ msgid "Manual compatibility test"
+#~ msgstr "Ruční test kompatibility"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "Test configuration"
-msgstr "Testovací konfigurace"
+#~ msgid "Test configuration"
+#~ msgstr "Testovací konfigurace"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "API secret <0/>"
-msgstr "Tajný klíč API <0/>"
+#~ msgid "API secret <0/>"
+#~ msgstr "Tajný klíč API <0/>"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "Query path"
-msgstr "Cesta dotazu"
+#~ msgid "Query path"
+#~ msgstr "Cesta dotazu"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "Request body (JSON)"
-msgstr "Tělo požadavku (JSON)"
+#~ msgid "Request body (JSON)"
+#~ msgstr "Tělo požadavku (JSON)"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "<0/> Run test"
-msgstr "<0/> Spustit test"
+#~ msgid "<0/> Run test"
+#~ msgstr "<0/> Spustit test"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "Nightscout status"
-msgstr "Stav Nightscoutu"
+#~ msgid "Nightscout status"
+#~ msgstr "Stav Nightscoutu"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "Nocturne status"
-msgstr "Stav Nocturne"
+#~ msgid "Nocturne status"
+#~ msgstr "Stav Nocturne"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "Nightscout time"
-msgstr "Doba odezvy Nightscoutu"
+#~ msgid "Nightscout time"
+#~ msgstr "Doba odezvy Nightscoutu"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "Nocturne time"
-msgstr "Doba odezvy Nocturne"
+#~ msgid "Nocturne time"
+#~ msgstr "Doba odezvy Nocturne"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "Nocturne response"
-msgstr "Odpověď Nocturne"
+#~ msgid "Nocturne response"
+#~ msgstr "Odpověď Nocturne"
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "Unified diff"
-msgstr "Sjednocený diff"
+#~ msgid "Unified diff"
+#~ msgstr "Sjednocený diff"
 
 #: src/routes/(authenticated)/oauth/device/+page.svelte
 msgid "Authorize a device"
@@ -35271,7 +35119,6 @@ msgstr "Poznámka k ochraně soukromí"
 msgid "API endpoint"
 msgstr "Koncový bod API"
 
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 #: src/routes/(authenticated)/settings/support/+page.svelte
 msgid "API compatibility"
 msgstr "Kompatibilita API"
@@ -36235,9 +36082,8 @@ msgstr "Pokud je tato možnost vypnutá, štítky sledování se nezobrazují ž
 msgid "We could not delete this profile."
 msgstr "Tento profil se nepodařilo smazat."
 
-#: src/routes/(authenticated)/settings/profile/+page.svelte
-msgid "This is your only profile. Deleting it would leave your therapy settings with nothing to fall back on."
-msgstr "Toto je váš jediný profil. Pokud jej smažete, nebude mít nastavení léčby žádný profil, ze kterého by mohlo vycházet."
+#~ msgid "This is your only profile. Deleting it would leave your therapy settings with nothing to fall back on."
+#~ msgstr "Toto je váš jediný profil. Pokud jej smažete, nebude mít nastavení léčby žádný profil, ze kterého by mohlo vycházet."
 
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 msgid "This is your default profile. Make another profile the default first, then delete this one."
@@ -36997,13 +36843,11 @@ msgstr "Pohyb je aktivní"
 msgid "Motion not active"
 msgstr "Pohyb není aktivní"
 
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "No analyses found"
-msgstr "Nebyly nalezeny žádné analýzy"
+#~ msgid "No analyses found"
+#~ msgstr "Nebyly nalezeny žádné analýzy"
 
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "Make sure the compatibility proxy service is running and receiving traffic."
-msgstr "Zkontrolujte, zda služba proxy pro testování kompatibility běží a přijímá provoz."
+#~ msgid "Make sure the compatibility proxy service is running and receiving traffic."
+#~ msgstr "Zkontrolujte, zda služba proxy pro testování kompatibility běží a přijímá provoz."
 
 #: src/routes/(authenticated)/food/Composer.svelte
 msgid "Added"
@@ -37135,13 +36979,11 @@ msgstr "Nejsou dostupní žádní poskytovatelé k propojení"
 msgid "No alert history yet"
 msgstr "Zatím žádná historie výstrah"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "No discrepancies found"
-msgstr "Nebyly nalezeny žádné rozdíly"
+#~ msgid "No discrepancies found"
+#~ msgstr "Nebyly nalezeny žádné rozdíly"
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "The responses match."
-msgstr "Odpovědi se shodují."
+#~ msgid "The responses match."
+#~ msgstr "Odpovědi se shodují."
 
 #: src/routes/(authenticated)/reports/ehba1c/+page.svelte
 msgid "Not enough glucose history yet"
@@ -37367,23 +37209,24 @@ msgstr "Odkaz se nepodařilo skrýt. Zkuste to znovu."
 msgid "Failed to revoke the link. Try again."
 msgstr "Odkaz se nepodařilo zneplatnit. Zkuste to znovu."
 
-#: src/lib/components/layout/NotificationItem.svelte
 #: src/lib/components/notifications/ReleaseNotesDialog.svelte
 #: src/lib/components/therapy-timeline/VersionList.svelte
+#: src/lib/utils/notification-labels.svelte.ts
+#: src/lib/utils/notification-labels.svelte.ts
 msgid "Version"
 msgstr "Verze"
 
-#. 0: releaseVersion
 #. 0: version
-#: src/lib/components/layout/NotificationItem.svelte
+#. 0: version
 #: src/lib/components/notifications/ReleaseNotesDialog.svelte
+#: src/lib/utils/notification-labels.svelte.ts
 msgid "Nocturne {0} is available"
 msgstr "Je dostupná verze Nocturne {0}"
 
-#. 0: releaseVersion
 #. 0: version
-#: src/lib/components/layout/NotificationItem.svelte
+#. 0: version
 #: src/lib/components/notifications/ReleaseNotesDialog.svelte
+#: src/lib/utils/notification-labels.svelte.ts
 msgid "Nocturne is now on version {0}"
 msgstr "Nocturne nyní používá verzi {0}"
 
@@ -37811,9 +37654,8 @@ msgstr "<0/> Pozastaveno"
 msgid "The writes that Nocturne sends back to your Nightscout site."
 msgstr "Zápisy, které Nocturne odesílá zpět do vašeho Nightscoutu."
 
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
-msgid "Nocturne compares its API responses with the responses from your Nightscout site."
-msgstr "Nocturne porovnává odpovědi svého API s odpověďmi vašeho Nightscoutu."
+#~ msgid "Nocturne compares its API responses with the responses from your Nightscout site."
+#~ msgstr "Nocturne porovnává odpovědi svého API s odpověďmi vašeho Nightscoutu."
 
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "Shows if you can safely stop using your Nightscout site."
@@ -40425,9 +40267,8 @@ msgstr "Zadejte název."
 msgid "Could not create the alert. Try again."
 msgstr "Výstrahu se nepodařilo vytvořit. Zkuste to znovu."
 
-#: src/routes/(authenticated)/alerts/new/+page.svelte
-msgid "Leave without creating this alert?"
-msgstr "Odejít bez vytvoření této výstrahy?"
+#~ msgid "Leave without creating this alert?"
+#~ msgstr "Odejít bez vytvoření této výstrahy?"
 
 #: src/routes/(authenticated)/alerts/new/+page.svelte
 msgid "When does it alert?"
@@ -41151,9 +40992,8 @@ msgstr "Jiná výstraha je aktivní nebo potvrzená"
 msgid "Alert saved"
 msgstr "Výstraha uložena"
 
-#: src/routes/(authenticated)/alerts/[id]/+page.svelte
-msgid "Leave without saving your changes?"
-msgstr "Odejít bez uložení změn?"
+#~ msgid "Leave without saving your changes?"
+#~ msgstr "Odejít bez uložení změn?"
 
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 msgid "Edit alert"
@@ -41637,9 +41477,8 @@ msgstr "Sledování se nepodařilo vytvořit. Zkuste to znovu."
 msgid "The tracker is ready."
 msgstr "Sledování je připravené."
 
-#: src/routes/(authenticated)/trackers/new/+page.svelte
-msgid "Leave without creating this tracker?"
-msgstr "Odejít bez vytvoření tohoto sledování?"
+#~ msgid "Leave without creating this tracker?"
+#~ msgstr "Odejít bez vytvoření tohoto sledování?"
 
 #: src/routes/(authenticated)/trackers/new/+page.svelte
 msgid "Name and settings"
@@ -42083,6 +41922,7 @@ msgstr "Načítání časového pásma pacienta pro vybraná data."
 msgid "Replace the name?"
 msgstr "Nahradit název?"
 
+#: src/lib/components/alerts/AutoResolveSection.svelte
 #: src/lib/components/reports/custom/workspace/DraftConflict.svelte
 #: src/routes/(authenticated)/reports/custom/[id]/+page.svelte
 msgid "Replace"
@@ -42888,6 +42728,7 @@ msgid "Start again?"
 msgstr "Začít znovu?"
 
 #: src/lib/components/reports/custom/workspace/ReportWorkspace.svelte
+#: src/routes/(unauthenticated)/start/+page@.svelte
 msgid "Start again"
 msgstr "Začít znovu"
 
@@ -46780,7 +46621,7 @@ msgstr ""
 msgid "{0} stopped."
 msgstr ""
 
-#: src/lib/components/layout/NotificationItem.svelte
+#: src/lib/utils/notification-labels.svelte.ts
 msgid "Edit this alert"
 msgstr ""
 
@@ -46875,9 +46716,8 @@ msgstr ""
 msgid "Transmitter data"
 msgstr ""
 
-#: src/lib/components/alerts/holdText.svelte.ts
-msgid "Pump mode and override data"
-msgstr ""
+#~ msgid "Pump mode and override data"
+#~ msgstr ""
 
 #: src/lib/components/alerts/holdText.svelte.ts
 msgid "Site and sensor change data"
@@ -47181,8 +47021,8 @@ msgstr ""
 msgid "You are already a member of <0/>."
 msgstr ""
 
-#: src/lib/components/layout/NotificationItem.svelte
 #: src/lib/components/teams/TeamJoinCard.svelte
+#: src/lib/utils/notification-labels.svelte.ts
 msgid "Open the team"
 msgstr ""
 
@@ -47565,8 +47405,8 @@ msgstr ""
 msgid "The access cannot last longer than your own access. Choose an earlier end date."
 msgstr ""
 
-#. 0: renamedFrom; 1: renamedTo
-#: src/lib/components/layout/NotificationItem.svelte
+#. 0: from; 1: to
+#: src/lib/utils/notification-labels.svelte.ts
 msgid "The team {0} is now named {1}."
 msgstr ""
 
@@ -52660,9 +52500,8 @@ msgstr ""
 #~ msgid "Alerts: {0}"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "<0/> Show compatible requests (perfect & minor differences)"
-msgstr ""
+#~ msgid "<0/> Show compatible requests (perfect & minor differences)"
+#~ msgstr ""
 
 #~ msgid "An alert can have 9 steps at most."
 #~ msgstr ""
@@ -54180,10 +54019,8 @@ msgstr ""
 msgid "< 1m"
 msgstr ""
 
-#. 0: (ms / 1000).toFixed(2)
-#: src/lib/utils/duration.svelte.ts
-msgid "{0}s"
-msgstr ""
+#~ msgid "{0}s"
+#~ msgstr ""
 
 #. 0: formatMinutesDuration(minutes)
 #: src/lib/components/migration/TimeRemaining.svelte
@@ -60580,47 +60417,35 @@ msgstr ""
 #~ msgid "Trending up"
 #~ msgstr ""
 
-#: src/lib/utils/compatibility-match.svelte.ts
-msgid "Perfect match"
-msgstr ""
+#~ msgid "Perfect match"
+#~ msgstr ""
 
-#: src/lib/utils/compatibility-match.svelte.ts
-msgid "Minor diff"
-msgstr ""
+#~ msgid "Minor diff"
+#~ msgstr ""
 
-#: src/lib/utils/compatibility-match.svelte.ts
-msgid "Major diff"
-msgstr ""
+#~ msgid "Major diff"
+#~ msgstr ""
 
-#: src/lib/utils/compatibility-match.svelte.ts
-msgid "Critical differences"
-msgstr ""
+#~ msgid "Critical differences"
+#~ msgstr ""
 
-#: src/lib/utils/compatibility-match.svelte.ts
-msgid "NS missing"
-msgstr ""
+#~ msgid "NS missing"
+#~ msgstr ""
 
-#: src/lib/utils/compatibility-match.svelte.ts
-msgid "Nightscout missing"
-msgstr ""
+#~ msgid "Nightscout missing"
+#~ msgstr ""
 
-#: src/lib/utils/compatibility-match.svelte.ts
-#: src/lib/utils/compatibility-match.svelte.ts
-msgid "Nocturne missing"
-msgstr ""
+#~ msgid "Nocturne missing"
+#~ msgstr ""
 
-#: src/lib/utils/compatibility-match.svelte.ts
-#: src/lib/utils/compatibility-match.svelte.ts
-msgid "Both missing"
-msgstr ""
+#~ msgid "Both missing"
+#~ msgstr ""
 
-#: src/lib/utils/compatibility-match.svelte.ts
-msgid "Comparison error"
-msgstr ""
+#~ msgid "Comparison error"
+#~ msgstr ""
 
-#: src/lib/utils/compatibility-match.svelte.ts
-msgid "Unknown result"
-msgstr ""
+#~ msgid "Unknown result"
+#~ msgstr ""
 
 #: src/lib/utils/connector-schema-copy.svelte.ts
 msgid "This connector does not support runtime configuration. Configure via environment variables."
@@ -60942,10 +60767,8 @@ msgstr ""
 msgid "Not on this browser"
 msgstr ""
 
-#. 0: soundName; 1: profileNames.join(", ")
-#: src/lib/audio/alarm-sound-labels.svelte.ts
-msgid "Delete \"{0}\"? These profiles use it: {1}. They play the default sound instead. This cannot be undone."
-msgstr ""
+#~ msgid "Delete \"{0}\"? These profiles use it: {1}. They play the default sound instead. This cannot be undone."
+#~ msgstr ""
 
 #. 0: profile.name
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
@@ -62348,21 +62171,17 @@ msgid_plural "# records were not added because Nocturne could not read them. Cop
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "<0/> Matched"
-msgstr ""
+#~ msgid "<0/> Matched"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/compatibility/[id]/+page.svelte
-msgid "<0/> Different"
-msgstr ""
+#~ msgid "<0/> Different"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "<0/> Responses are identical"
-msgstr ""
+#~ msgid "<0/> Responses are identical"
+#~ msgstr ""
 
-#: src/routes/(authenticated)/compatibility/test/+page.svelte
-msgid "<0/> Responses have differences (see diff below)"
-msgstr ""
+#~ msgid "<0/> Responses have differences (see diff below)"
+#~ msgstr ""
 
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 msgid "fluid intake"
@@ -62495,9 +62314,8 @@ msgstr ""
 msgid "Write-back is paused. {0}"
 msgstr ""
 
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
-msgid "API compatibility is too low. Look at the differences."
-msgstr ""
+#~ msgid "API compatibility is too low. Look at the differences."
+#~ msgstr ""
 
 #~ msgid "API compatibility is {0}%. Look at the differences."
 #~ msgstr ""
@@ -62522,9 +62340,8 @@ msgstr ""
 msgid "Run the installer on the new server. It finds the <0/> file and the restored database, keeps their keys and passwords, and starts Nocturne. It also starts Nocturne again when the server restarts. If you ran the installer on the old server with <1/>, <2/> or <3/>, add the same values to the command."
 msgstr ""
 
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
-msgid "Poor"
-msgstr ""
+#~ msgid "Poor"
+#~ msgstr ""
 
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "Write-back health"
@@ -62761,10 +62578,8 @@ msgstr ""
 msgid "Area opacity: {0}"
 msgstr ""
 
-#. 0: onePlacePercent(status.compatibility.compatibilityScore)
-#: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
-msgid "API compatibility is {0}. Look at the differences."
-msgstr ""
+#~ msgid "API compatibility is {0}. Look at the differences."
+#~ msgstr ""
 
 #. 0: typedPercent(leaf?.pump_battery?.value ?? 0)
 #: src/lib/components/alerts/wizard/templates.svelte.ts
@@ -63246,6 +63061,7 @@ msgid "This server does not have a plan token yet."
 msgstr ""
 
 #: src/lib/components/admin/RelayCard.svelte
+#: src/lib/components/admin/RelayCard.svelte
 msgid "Connect again"
 msgstr ""
 
@@ -63552,28 +63368,21 @@ msgstr ""
 msgid "People who sign in through Nocturne Relay must link it again after you connect."
 msgstr ""
 
-#. 0: signInWarning
-#: src/lib/components/admin/RelayCard.svelte
-msgid "Connect this server again as a new server? {0}"
-msgstr ""
+#~ msgid "Connect this server again as a new server? {0}"
+#~ msgstr ""
 
-#. 0: signInOnlyWayIn
-#: src/lib/components/admin/RelayCard.svelte
-msgid "Stop sign-in through Nocturne Relay? People who can sign in only through Nocturne Relay: {0}. They cannot sign in until you turn it on again or an administrator gives them a recovery code. Alerts continue to go through the relay."
-msgstr ""
+#~ msgid "Stop sign-in through Nocturne Relay? People who can sign in only through Nocturne Relay: {0}. They cannot sign in until you turn it on again or an administrator gives them a recovery code. Alerts continue to go through the relay."
+#~ msgstr ""
 
-#: src/lib/components/admin/RelayCard.svelte
-msgid "Stop sign-in through Nocturne Relay? Alerts continue to go through the relay."
-msgstr ""
+#~ msgid "Stop sign-in through Nocturne Relay? Alerts continue to go through the relay."
+#~ msgstr ""
 
 #: src/lib/components/admin/RelayCard.svelte
 msgid "Could not change sign-in through Nocturne Relay"
 msgstr ""
 
-#. 0: signInWarning
-#: src/lib/components/admin/RelayCard.svelte
-msgid "Disconnect this server from Nocturne Relay? Alerts that go through the relay stop until you connect again. {0}"
-msgstr ""
+#~ msgid "Disconnect this server from Nocturne Relay? Alerts that go through the relay stop until you connect again. {0}"
+#~ msgstr ""
 
 #: src/lib/components/admin/RelayCard.svelte
 msgid "The address of this server changed after it connected. Sign-in through Nocturne Relay is off until you connect again."
@@ -63759,17 +63568,14 @@ msgstr ""
 msgid "Your own access to this site ended, so you cannot create an invite. Ask an owner of the site for access."
 msgstr ""
 
-#: src/lib/connectors/connector-sync-reason.svelte.ts
-msgid "The service did not accept the sign-in. Check the sign-in details in the connector settings and save them again. If they are correct, sign in on the website of the service to examine the account."
-msgstr ""
+#~ msgid "The service did not accept the sign-in. Check the sign-in details in the connector settings and save them again. If they are correct, sign in on the website of the service to examine the account."
+#~ msgstr ""
 
-#: src/lib/connectors/connector-sync-reason.svelte.ts
-msgid "The service did not accept the API secret or token. Enter the correct value in the connector settings."
-msgstr ""
+#~ msgid "The service did not accept the API secret or token. Enter the correct value in the connector settings."
+#~ msgstr ""
 
-#: src/lib/connectors/connector-sync-reason.svelte.ts
-msgid "The service locked the account after too many failed sign-ins. Wait, then sign in on the website of the service to unlock the account."
-msgstr ""
+#~ msgid "The service locked the account after too many failed sign-ins. Wait, then sign in on the website of the service to unlock the account."
+#~ msgstr ""
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The saved sign-in is not valid now. Sign in again in the connector settings."
@@ -63779,9 +63585,8 @@ msgstr ""
 msgid "The account needs your action before Nocturne can sign in. Sign in on the app or website of the service and do the steps that it shows."
 msgstr ""
 
-#: src/lib/connectors/connector-sync-reason.svelte.ts
-msgid "The service did not accept the sign-in on the selected server. Set the server to Automatic, or check the sign-in details."
-msgstr ""
+#~ msgid "The service did not accept the sign-in on the selected server. Set the server to Automatic, or check the sign-in details."
+#~ msgstr ""
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The service, or a firewall in front of it, blocked Nocturne. Make sure that it accepts connections from Nocturne."
@@ -63904,7 +63709,6 @@ msgid "Enter the Nightscout URL."
 msgstr ""
 
 #: src/lib/migration/migration-failure-copy.svelte.ts
-#: src/lib/utils/compatibility-failure.svelte.ts
 msgid "The Nightscout URL must start with http:// or https://."
 msgstr ""
 
@@ -64005,37 +63809,29 @@ msgstr ""
 msgid "Some collections were skipped."
 msgstr ""
 
-#: src/lib/utils/compatibility-failure.svelte.ts
-msgid "The request to Nightscout failed. Check the Nightscout URL and try again."
-msgstr ""
+#~ msgid "The request to Nightscout failed. Check the Nightscout URL and try again."
+#~ msgstr ""
 
-#: src/lib/utils/compatibility-failure.svelte.ts
-msgid "No Nightscout URL is set. Enter the URL."
-msgstr ""
+#~ msgid "No Nightscout URL is set. Enter the URL."
+#~ msgstr ""
 
-#: src/lib/utils/compatibility-failure.svelte.ts
-msgid "This path holds a Nocturne credential. Nocturne never sends it to another host."
-msgstr ""
+#~ msgid "This path holds a Nocturne credential. Nocturne never sends it to another host."
+#~ msgstr ""
 
-#: src/lib/utils/compatibility-failure.svelte.ts
-msgid "The path must stay under the Nightscout URL."
-msgstr ""
+#~ msgid "The path must stay under the Nightscout URL."
+#~ msgstr ""
 
-#: src/lib/utils/compatibility-failure.svelte.ts
-msgid "Nightscout did not answer in time. Try again later."
-msgstr ""
+#~ msgid "Nightscout did not answer in time. Try again later."
+#~ msgstr ""
 
-#: src/lib/utils/compatibility-failure.svelte.ts
-msgid "Enter the path to test."
-msgstr ""
+#~ msgid "Enter the path to test."
+#~ msgstr ""
 
-#: src/lib/utils/compatibility-failure.svelte.ts
-msgid "The request to Nocturne failed. Try again."
-msgstr ""
+#~ msgid "The request to Nocturne failed. Try again."
+#~ msgstr ""
 
-#: src/lib/utils/compatibility-failure.svelte.ts
-msgid "The comparison failed."
-msgstr ""
+#~ msgid "The comparison failed."
+#~ msgstr ""
 
 #: src/routes/(unauthenticated)/setup/steps/ImportProgress.svelte
 msgid "The import failed. Check the source details, then start it again from Settings."
@@ -66310,10 +66106,8 @@ msgstr ""
 msgid "The auto-resolve conditions of this rule were saved in an old format."
 msgstr ""
 
-#: src/lib/components/alerts/conditionIssues.svelte.ts
-#: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "Check them and save the rule again."
-msgstr ""
+#~ msgid "Check them and save the rule again."
+#~ msgstr ""
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
 msgid "The smart snooze conditions of this rule were saved in an old format."
@@ -66355,9 +66149,8 @@ msgstr ""
 msgid "This rule's conditions were saved in an old format."
 msgstr ""
 
-#: src/lib/components/alerts/conditionIssues.svelte.ts
-msgid "Check the conditions and save the rule again."
-msgstr ""
+#~ msgid "Check the conditions and save the rule again."
+#~ msgstr ""
 
 #: src/lib/components/alerts/conditionIssues.svelte.ts
 msgid "A condition is missing a setting it needs."
@@ -66440,9 +66233,8 @@ msgstr ""
 msgid "This rule is from before the alerts redesign, and Nocturne converted it. Its glucose threshold is missing, is not a number, or is below 40 mg/dL. The value is possibly in mmol/L. Nocturne could not carry over its confirmation readings and hysteresis either."
 msgstr ""
 
-#: src/lib/components/alerts/reviewReason.svelte.ts
-msgid "Check its threshold and save it."
-msgstr ""
+#~ msgid "Check its threshold and save it."
+#~ msgstr ""
 
 #: src/lib/components/alerts/reviewReason.svelte.ts
 msgid "Nocturne does not know the condition type of this rule, so the rule does not run."
@@ -66468,9 +66260,8 @@ msgstr ""
 msgid "This rule was changed by an update."
 msgstr ""
 
-#: src/lib/components/alerts/reviewReason.svelte.ts
-msgid "Check it and save it."
-msgstr ""
+#~ msgid "Check it and save it."
+#~ msgstr ""
 
 #: src/routes/(authenticated)/alerts/+page.svelte
 msgid "There are no alert rules, so Nocturne does not notify you when glucose goes out of range."
@@ -66985,7 +66776,9 @@ msgstr ""
 msgid "Send /connect to the Nocturne bot in {0} to enable delivery."
 msgstr ""
 
+#. 0: shownGlucose(point.value, point.outsideSensorRange)
 #. 0: value
+#: src/lib/components/alerts/metByText.svelte.ts
 #: src/lib/components/alerts/metByText.svelte.ts
 msgid "Glucose: {0}"
 msgstr ""
@@ -67076,7 +66869,7 @@ msgid "A profile switch that runs now keeps its own values until it ends."
 msgstr ""
 
 #: src/lib/components/profile/CopyProfileDialog.svelte
-#: src/lib/components/schedule/ProfileScheduleCard.svelte
+#: src/lib/components/schedule/ProfileSaveNote.svelte
 msgid "Other apps can read this profile. An app that imports its settings from Nocturne can dose with these values."
 msgstr ""
 
@@ -67197,6 +66990,7 @@ msgstr ""
 msgid "<0/> Copy to my own profile"
 msgstr ""
 
+#: src/lib/components/auth/redeem-retry.svelte.ts
 #: src/routes/(unauthenticated)/auth/confirm-email/+page.svelte
 msgid "Nocturne could not check the link. Wait a minute and try again."
 msgstr ""
@@ -67563,9 +67357,8 @@ msgstr ""
 msgid "Some uploads could not be stored"
 msgstr ""
 
-#: src/lib/utils/notification-labels.svelte.ts
-msgid "An uploader sent a record Nocturne could not store. Most uploaders treat it as saved, so it is kept under Data Quality for you to review or export."
-msgstr ""
+#~ msgid "An uploader sent a record Nocturne could not store. Most uploaders treat it as saved, so it is kept under Data Quality for you to review or export."
+#~ msgstr ""
 
 #: src/lib/utils/notification-labels.svelte.ts
 msgid "Some target or ISF values look like mmol/L values stored as mg/dL. These values change insulin and alert calculations. Go to your profile settings to check and correct them."
@@ -67941,9 +67734,8 @@ msgstr ""
 msgid "Nocturne did not save all sections."
 msgstr ""
 
-#: src/lib/components/entries/EntryEditDialog.svelte
-msgid "This entry was already deleted."
-msgstr ""
+#~ msgid "This entry was already deleted."
+#~ msgstr ""
 
 #: src/lib/components/entries/EntryEditDialog.svelte
 msgid "Keep"
@@ -68464,14 +68256,11 @@ msgstr ""
 msgid "Could not start the authenticator setup. Try again."
 msgstr ""
 
-#. 0: providerName
-#: src/lib/components/admin/lockout-override.svelte.ts
-msgid "Some members sign in only through \"{0}\". They will be locked out until an administrator gives them a recovery code. Continue anyway?"
-msgstr ""
+#~ msgid "Some members sign in only through \"{0}\". They will be locked out until an administrator gives them a recovery code. Continue anyway?"
+#~ msgstr ""
 
-#: src/lib/components/admin/lockout-override.svelte.ts
-msgid "Some members will then sign in only through Nocturne Relay. When the relay stops, they cannot sign in until an administrator gives them a recovery code. Continue anyway?"
-msgstr ""
+#~ msgid "Some members will then sign in only through Nocturne Relay. When the relay stops, they cannot sign in until an administrator gives them a recovery code. Continue anyway?"
+#~ msgstr ""
 
 #: src/lib/components/auth/labels.svelte.ts
 msgid "Sign in with passkey"
@@ -68519,4 +68308,420 @@ msgstr ""
 
 #: ../portal/src/routes/docs/managed-service/+page.svelte
 msgid "Code repository link (if not commercially licensed)"
+msgstr ""
+
+#. 0: profileNames.join(", ")
+#: src/lib/audio/alarm-sound-labels.svelte.ts
+msgid "These profiles use it: {0}. They play the default sound instead. This cannot be undone."
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Patient ID (optional)"
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Keep this empty if the account shows only one person. If the account shows more than one person, enter the email address or the mylife patient ID of the person whose data you want."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service did not accept the sign-in. Nocturne stopped the syncs and waits for you, because more failed sign-ins can lock the account. Check the sign-in details in the connector settings and save them again. If they are correct, sign in on the website of the service to examine the account. Then start a sync."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service did not accept the API secret or token. Nocturne will not connect again until you act. Enter the correct value in the connector settings, or start a sync."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service locked the account after too many failed sign-ins. Nocturne tries one more time after 35 minutes, and then waits for you. If this message stays, unlock the account on the website of the service. Then start a sync."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The service did not accept the sign-in on the selected server. Nocturne will not sign in again until you act. In the connector settings, set Server or Region to the one of the account, or to Automatic if you can select it. If the setting is correct, check the sign-in details. Then save the settings."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "Nocturne does not know whose data to use from this mylife account, so it stored no data. In the connector settings, set Patient ID to the email address or the mylife patient ID of the person whose data you want."
+msgstr ""
+
+#: src/lib/setup-hub/items.svelte.ts
+msgid "Add your name, date of birth and sex for your reports."
+msgstr ""
+
+#. 0: voice.name
+#: src/lib/setup-hub/items.svelte.ts
+msgid "Add {0}'s date of birth and sex for their reports."
+msgstr ""
+
+#: src/lib/setup-hub/items.svelte.ts
+msgid "Add a name, date of birth and sex for reports."
+msgstr ""
+
+#. 0: names
+#: src/lib/utils/access-text.svelte.ts
+msgid "Not available with your access: {0}"
+msgstr ""
+
+#: src/lib/utils/entry-summary.svelte.ts
+msgid "No name"
+msgstr ""
+
+#: src/lib/utils/entry-summary.svelte.ts
+msgid "No end"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "An uploader sent a record Nocturne could not store. Most uploaders show it as saved, but it is not in your data. Open Rejected uploads to see the cause."
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "You have a membership request"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Confirm a meal"
+msgstr ""
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Via MyFitnessPal"
+msgstr ""
+
+#. 0: food; 1: at
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Confirm you ate \"{0}\" at {1}"
+msgstr ""
+
+#. 0: food; 1: at
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Confirm you ate \"{0}\" yesterday at {1}"
+msgstr ""
+
+#. 0: food; 1: date; 2: at
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Confirm you ate \"{0}\" on {1} at {2}"
+msgstr ""
+
+#. 0: requester
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Membership request from {0}"
+msgstr ""
+
+#. 0: meal; 1: carbs
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "{0} · {1}g carbs · via MyFitnessPal"
+msgstr ""
+
+#. 0: minutes.toLocaleString(format.locale)
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Resolved after {0} min"
+msgstr ""
+
+#. 0: displayName
+#: src/lib/components/admin/IntegrationsTabContent.svelte
+msgid "Remove all {0} credentials?"
+msgstr ""
+
+#: src/lib/components/admin/IntegrationsTabContent.svelte
+#: src/lib/components/settings/CustomSoundUpload.svelte
+msgid "This cannot be undone."
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Remove the stored client secret"
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Do this only if the provider does not use a client secret for Nocturne. If it does, nobody can sign in with it until you enter the secret again."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Connect this server again as a new server?"
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Stop sign-in through Nocturne Relay?"
+msgstr ""
+
+#. 0: signInOnlyWayIn
+#: src/lib/components/admin/RelayCard.svelte
+msgid "People who can sign in only through Nocturne Relay: {0}. They cannot sign in until you turn it on again or an administrator gives them a recovery code. Alerts continue to go through the relay."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Alerts continue to go through the relay."
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Stop sign-in"
+msgstr ""
+
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Disconnect this server from Nocturne Relay?"
+msgstr ""
+
+#. 0: signInWarning
+#: src/lib/components/admin/RelayCard.svelte
+msgid "Alerts that go through the relay stop until you connect again. {0}"
+msgstr ""
+
+#: src/lib/components/admin/lockout-override.svelte.ts
+msgid "Continue anyway?"
+msgstr ""
+
+#. 0: providerName
+#: src/lib/components/admin/lockout-override.svelte.ts
+msgid "Some members sign in only through \"{0}\". They will be locked out until an administrator gives them a recovery code."
+msgstr ""
+
+#: src/lib/components/admin/lockout-override.svelte.ts
+msgid "Some members will then sign in only through Nocturne Relay. When the relay stops, they cannot sign in until an administrator gives them a recovery code."
+msgstr ""
+
+#: src/lib/components/auth/redeem-retry.svelte.ts
+msgid "Nocturne could not check the invite link. Wait a minute and try again."
+msgstr ""
+
+#: src/lib/components/auth/redeem-retry.svelte.ts
+msgid "Nocturne could not check the code. Wait a minute and try again."
+msgstr ""
+
+#: src/lib/components/auth/redeem-retry.svelte.ts
+msgid "Nocturne could not save your answer. Wait a minute and try again."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Set them again and save the rule."
+msgstr ""
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Set the conditions again and save the rule."
+msgstr ""
+
+#: src/lib/components/alerts/holdText.svelte.ts
+msgid "Pump mode, override and other state data"
+msgstr ""
+
+#. 0: value
+#: src/lib/components/alerts/metByText.svelte.ts
+msgid "Eventual glucose (estimate): {0}"
+msgstr ""
+
+#. 0: met; 1: shownGlucose(point.limit, fromStandIn); 2: source
+#: src/lib/components/alerts/metByText.svelte.ts
+msgid "{0}, limit {1} ({2})"
+msgstr ""
+
+#. 0: met; 1: bgText(point.limit); 2: bgLabel(); 3: source
+#: src/lib/components/alerts/metByText.svelte.ts
+msgid "{0}, limit (estimate) {1} {2} ({3})"
+msgstr ""
+
+#: src/lib/components/alerts/reviewReason.svelte.ts
+msgid "Correct its threshold and save it."
+msgstr ""
+
+#: src/lib/components/alerts/reviewReason.svelte.ts
+msgid "Edit it and save it."
+msgstr ""
+
+#: src/lib/components/alerts/ruleIssueText.svelte.ts
+msgid "This page does not have the addresses of the channels. Load the page again, then make your change."
+msgstr ""
+
+#: src/lib/components/entries/BolusSection.svelte
+#: src/lib/components/treatments/edit-dialog/BolusFormFields.svelte
+msgid "Nocturne cannot save a new type for a stored bolus. You cannot change it here."
+msgstr ""
+
+#: src/lib/components/entries/BolusSection.svelte
+msgid "This bolus is stored with the action time of its insulin. When you save another insulin type, insulin on board uses the action time in the profile for this bolus."
+msgstr ""
+
+#: src/lib/components/entries/EntryEditDialog.svelte
+msgid "This entry is not stored."
+msgstr ""
+
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "Public access is already on, so the link was not replaced."
+msgstr ""
+
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "Could not copy the link. Try again."
+msgstr ""
+
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "There is no link to copy."
+msgstr ""
+
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "Could not copy to the clipboard. Select the link and copy it manually."
+msgstr ""
+
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "Could not copy to the clipboard. Show the link, then select it and copy it manually."
+msgstr ""
+
+#: src/lib/components/schedule/ProfileActionTimeCard.svelte
+msgid "We could not save the insulin action time."
+msgstr ""
+
+#: src/lib/components/schedule/ProfileActionTimeCard.svelte
+msgid "The insulin action time must be greater than zero."
+msgstr ""
+
+#: src/lib/components/schedule/ProfileActionTimeCard.svelte
+msgid "The insulin action time must be 48 hours or less."
+msgstr ""
+
+#: src/lib/components/schedule/ProfileActionTimeCard.svelte
+#: src/lib/components/schedule/ProfileActionTimeCard.svelte
+msgid "Insulin action time (DIA)"
+msgstr ""
+
+#: src/lib/components/schedule/ProfileActionTimeCard.svelte
+msgid "How long a dose of insulin lowers glucose"
+msgstr ""
+
+#: src/lib/components/schedule/ProfileActionTimeCard.svelte
+msgid "Edit Insulin action time (DIA)"
+msgstr ""
+
+#: src/lib/components/schedule/ProfileActionTimeCard.svelte
+msgid "Set the insulin action time"
+msgstr ""
+
+#: src/lib/components/schedule/ProfileActionTimeCard.svelte
+msgid "The profile has the new value from now. Earlier dates keep the value they had."
+msgstr ""
+
+#: src/lib/components/schedule/ProfileActionTimeCard.svelte
+msgid "The profile has the value from now. Earlier dates stay without a value."
+msgstr ""
+
+#: src/lib/components/schedule/ProfileActionTimeCard.svelte
+msgid "<0/> A profile switch that an app sent can keep its own insulin action time until it ends."
+msgstr ""
+
+#. 0: shareText(below); 1: shareText(above)
+#: src/lib/components/reports/SensorRangeNote.svelte
+msgid "The sensor showed LOW for {0} and HIGH for {1} of the time."
+msgstr ""
+
+#. 0: shareText(below)
+#: src/lib/components/reports/SensorRangeNote.svelte
+msgid "The sensor showed LOW for {0} of the time."
+msgstr ""
+
+#. 0: shareText(above)
+#: src/lib/components/reports/SensorRangeNote.svelte
+msgid "The sensor showed HIGH for {0} of the time."
+msgstr ""
+
+#: src/lib/components/reports/SensorRangeNote.svelte
+msgid "<0/> Figures from these readings, such as the average, are estimates."
+msgstr ""
+
+#: src/lib/components/teams/TeamJoinCard.svelte
+#: src/routes/(unauthenticated)/join/+page.svelte
+#: src/routes/(unauthenticated)/start/+page@.svelte
+msgid "Could not open the invite"
+msgstr ""
+
+#: src/routes/(authenticated)/notifications/+page.svelte
+msgid "Tracker alerts"
+msgstr ""
+
+#: src/routes/(unauthenticated)/start/+page@.svelte
+msgid "We made your account, but not your site. Your browser did not keep you signed in. You cannot sign in to an account that has no site."
+msgstr ""
+
+#. 0: baseDomain
+#: src/routes/(unauthenticated)/start/+page@.svelte
+msgid "Allow cookies for {0} in your browser. Then start again with a different username. You get new recovery codes. Discard the codes that you saved."
+msgstr ""
+
+#: src/routes/(unauthenticated)/start/+page@.svelte
+msgid "Start again to make your site"
+msgstr ""
+
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
+msgid "Forecast (estimate)"
+msgstr ""
+
+#: src/lib/components/dashboard/widgets/TddWidget.svelte
+msgid "There are too few glucose readings to calculate the total daily dose"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/treatments/+page.svelte
+msgid "This does not stop an override or a temporary target in the app that started it. To stop it, use that app. If this record replaced an earlier one, that one can become active again until its own end."
+msgstr ""
+
+#: src/routes/(authenticated)/reports/treatments/+page.svelte
+msgid "Review and manage your insulin doses, carb entries, BG checks, notes, device events, overrides, and temporary targets. Use filters to find specific records."
+msgstr ""
+
+#: src/routes/(authenticated)/teams/access/+page.svelte
+#: src/routes/(unauthenticated)/auth/bot/authorize/+page.svelte
+#: src/routes/(unauthenticated)/auth/bot/discord/finalize/+page.svelte
+msgid "Could not open the link"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/appearance/+page.svelte
+#: src/routes/(authenticated)/settings/appearance/+page.svelte
+msgid "Automatic (from region)"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "This is your only profile. Add or sync another profile first, then delete this one."
+msgstr ""
+
+#. 0: formatMediumDateTime(standing.defaultFrom)
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "This profile becomes your default profile on {0}. Make another profile the default first, then delete this one."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "Keep as default"
+msgstr ""
+
+#: src/routes/(authenticated)/reports/data-quality/rejected-uploads/+page.svelte
+msgid "Records an uploader sent that Nocturne answered but could not store, because a value in them could not be stored as sent. Most uploaders show them as saved, but they are not in your data. Nocturne keeps a copy of a treatment, with long text made shorter. For other records, Nocturne keeps only the cause and the number of records."
+msgstr ""
+
+#: src/routes/(authenticated)/reports/data-quality/rejected-uploads/+page.svelte
+msgid "Count"
+msgstr ""
+
+#. 0: formatNumber(rows.length)
+#: src/routes/(authenticated)/reports/data-quality/rejected-uploads/+page.svelte
+msgid "Remove the {0} rejected uploads on this page? Export them first to keep a copy of what is listed. They are not in your data and cannot be recovered once cleared. Uploads not on this page are kept."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/therapy/+page.svelte
+msgid "We could not read the settings again."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/therapy/+page.svelte
+msgid "<0/> Read again"
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/therapy/+page.svelte
+msgid "There are therapy profiles in Nocturne, but Nocturne cannot find the settings of the one that its calculations use. There are no values to check here. Read the settings again."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/therapy/+page.svelte
+msgid "Nocturne cannot find the default profile"
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/therapy/+page.svelte
+msgid "These settings changed after this page showed them, so nothing was confirmed. Check the values below again."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/therapy/+page.svelte
+msgid "Default profile: <0/>"
+msgstr ""
+
+#. 0: review.profileInUse
+#: src/routes/(unauthenticated)/setup/(guided)/therapy/+page.svelte
+msgid "A profile switch is active, so the calculations use the profile “{0}” now. The values below are those of the default profile."
 msgstr ""
