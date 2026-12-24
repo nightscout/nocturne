@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Nightscout.Services;
@@ -83,7 +84,7 @@ public static class NightscoutProfileHistory
         {
             whole = await read(UnpagedPath, cancellationToken) ?? [];
         }
-        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken) && !ConnectorFaults.IsFinalRefusal(ex))
         {
             return new History(documents, ex);
         }
