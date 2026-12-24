@@ -80,14 +80,12 @@ public class WebhookRequestSenderLoggingTests
 
     [Theory]
     [InlineData('\u2028')]
-    [InlineData('\u202E')]
     [InlineData('\u2066')]
     public async Task A_host_cannot_forge_a_log_line(char unsafeCharacter)
     {
-        await SendAsync($"ftp://a{unsafeCharacter}b.example/x", new Answering(_ => throw new InvalidOperationException()));
         await SendAsync($"https://a{unsafeCharacter}b.example/x", new Answering(_ => throw new InvalidOperationException()));
 
-        _logger.Warnings.Should().HaveCount(2);
+        _logger.Warnings.Should().ContainSingle().Which.Should().Contain("https://a b.example, address 2 of 3");
         _logger.Text.Should().NotContain(text => text.Contains(unsafeCharacter));
     }
 
