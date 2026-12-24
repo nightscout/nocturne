@@ -46,6 +46,7 @@ public class ValidatorColumnCapTests
         ["Activity"] = ["StateSpan", "HeartRate", "StepCount"],
         ["CarbIntakeFood"] = ["TreatmentFood"],
         ["Notification"] = ["InAppNotification"],
+        ["ExternalNoticeSender"] = ["ExternalNoticeMute"],
         ["StartTrackerInstance"] = ["TrackerInstance"],
         ["CompleteTrackerInstance"] = ["TrackerInstance"],
         ["CorrectTrackerInstance"] = ["TrackerInstance"],
