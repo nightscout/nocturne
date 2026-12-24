@@ -51,6 +51,45 @@ public class NocturneRemoteConnectorServiceCrawlTests
     }
 
     /// <summary>
+    /// A range above what is stored records what it left out under each type that resumes from its stored records.
+    /// Heart rate and sleep resume from how far their crawls reached, which a range does not move.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_ARangeAboveTheStoredRecords_OwesTheDaysBeforeIt()
+    {
+        var stored = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var from = new DateTime(2026, 1, 3, 0, 0, 0, DateTimeKind.Utc);
+        var owedFrom = stored.AddMinutes(-5);
+        var handler = new RemoteFakeHandler()
+            .Serve(NocturneRemoteConstants.SensorGlucose, RemoteFakeHandler.GlucosePage(total: 1, "2026-01-03T08:00:00Z"));
+        var config = NewConfig();
+        config.SyncHeartRate = true;
+        var fixture = new ServiceFixture(handler, config, latestGlucose: stored,
+            latestByType: new Dictionary<SyncDataType, DateTime> { [SyncDataType.Boluses] = stored });
+        fixture.Marks["HeartRate.Through"] = stored;
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest
+            {
+                From = from,
+                To = from.AddDays(1),
+                DataTypes = [SyncDataType.Glucose, SyncDataType.Boluses, SyncDataType.HeartRate, SyncDataType.Sleep],
+            },
+            fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        result.HistoryToCome.Should().Be(new HistoryStretch(owedFrom, from));
+        fixture.Marks.Should().BeEquivalentTo(new Dictionary<string, DateTime>
+        {
+            ["Glucose.GapFrom"] = owedFrom,
+            ["Glucose.GapTo"] = from,
+            ["Boluses.GapFrom"] = owedFrom,
+            ["Boluses.GapTo"] = from,
+            ["HeartRate.Through"] = stored,
+        });
+    }
+
+    /// <summary>
     /// The same swallow by a different route: a 200 whose envelope carries no page is a fetch that
     /// failed, not a range that ran out. A range that ran out answers an empty array.
     /// </summary>

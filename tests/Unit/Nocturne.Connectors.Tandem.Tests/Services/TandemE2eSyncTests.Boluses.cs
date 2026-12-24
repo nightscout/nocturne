@@ -323,9 +323,9 @@ public partial class TandemE2eSyncTests
             PumperUpTo("2026-05-16T00:08:00", "2026-05-10T00:00:00"),
             PumpLogsOf([.. AutomaticRequest, Completed(20, 1300, "2026-05-16T00:08:00", 4.5)]),
             latestEntry: Utc(2026, 5, 16, 0, 5, 0), latestTreatment: Utc(2026, 5, 16, 0, 5, 0),
-            clock: At(5, 16, 0, 20), timezoneOffset: 0, timeZoneId: "UTC");
+            clock: At(5, 16, 0, 20), timezoneOffset: 0, timeZoneId: "UTC", only: [type]);
 
-        await fixture.RunAsync(new SyncRequest { DataTypes = [type] });
+        await fixture.RunAsync();
 
         PumpLogReads(fixture).Should().HaveCount(reads ? 2 : 1);
     }

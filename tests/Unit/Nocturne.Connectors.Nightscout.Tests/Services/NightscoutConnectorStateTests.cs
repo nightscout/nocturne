@@ -129,6 +129,50 @@ public class NightscoutConnectorStateTests
     }
 
     /// <summary>
+    /// A range that starts above what is stored records what it left out for every family it read, and the next
+    /// scheduled run asks the source for it. Gluroo runs the same code.
+    /// </summary>
+    [Fact]
+    public async Task A_range_above_the_stored_records_owes_the_days_before_it_and_the_next_run_asks_for_them()
+    {
+        var stored = Now.UtcDateTime.AddDays(-10);
+        var from = Now.UtcDateTime.AddDays(-2);
+        var store = new StoringConnectorPublisher { Watermark = stored };
+        var state = (InMemoryConnectorStateStore)store.State;
+        var owedFrom = stored.AddMinutes(-5);
+
+        var result = await Service(Source(), store).SyncDataAsync(
+            new SyncRequest { From = from, To = Now.UtcDateTime, DataTypes = [.. Types, SyncDataType.DeviceStatus, SyncDataType.Activity] },
+            Config(), CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        result.HistoryToCome.Should().Be(new HistoryStretch(owedFrom, from));
+        state.Resume.Should().BeEquivalentTo(new Dictionary<string, DateTime>
+        {
+            ["Glucose.GapFrom"] = owedFrom,
+            ["Glucose.GapTo"] = from,
+            ["Treatments.GapFrom"] = owedFrom,
+            ["Treatments.GapTo"] = from,
+            ["DeviceStatus"] = from,
+            ["Activity"] = from,
+        }, "nothing is stored of the last two, so they owe the whole history");
+
+        store.Watermark = Now.UtcDateTime.AddMinutes(-5);
+        var asked = new List<string>();
+        var next = new FakeHttpHandler(request =>
+        {
+            asked.Add(Uri.UnescapeDataString(request.RequestUri!.ToString()));
+            return FakeHttpHandler.Json("[]");
+        });
+        (await Service(next, store).SyncDataAsync(Config(), CancellationToken.None)).Success.Should().BeTrue();
+
+        asked.Should().Contain(url => url.Contains("/entries.json") && url.Contains($"[$gte]={owedFrom.ToMills()}")
+            && url.Contains($"[$lte]={from.ToMills()}"));
+        asked.Should().Contain(url => url.Contains("/treatments.json") && url.Contains($"[$gte]={owedFrom.AddDays(-1):yyyy-MM-dd}"));
+        state.Resume.Keys.Should().NotContain(key => key.Contains(".Gap"));
+    }
+
+    /// <summary>
     /// After a first run, an uploader whose clock ran ahead sends an entry and a treatment dated 40
     /// days out. The catch-up fetch has no upper bound, so both are published, but both families'
     /// reach marks stay on the newest record dated before now, and the next run starts below now

@@ -145,12 +145,13 @@ public class MyLifeConnectorService(
             // A rate or a temp basal program from before the window can still run in it, and says what the basal
             // events in it are. The source answers in months, so this reads one more only on the first day of one.
             // The other half of a meal can be on the other side of either end.
-            var mealWindow = treatmentReads.Any(read => read.Types.Contains(SyncDataType.CarbIntake))
+            static TimeSpan MealWindow(HashSet<SyncDataType> types) => types.Contains(SyncDataType.CarbIntake)
                 ? TimeSpan.FromMilliseconds(MyLifeTimeConstants.CarbSuppressionWindowMs)
                 : TimeSpan.Zero;
             var overallSince = treatmentReads.Aggregate(glucoseSince, (since, read) => TimeBounds.Earlier(
-                since, read.Since - (read.Types.Contains(SyncDataType.StateSpans) ? TempBasal.MaxDuration : mealWindow)));
-            var until = (request.To ?? Clock.GetUtcNow().UtcDateTime) + mealWindow;
+                since, read.Since - (read.Types.Contains(SyncDataType.StateSpans) ? TempBasal.MaxDuration : MealWindow(read.Types))));
+            var until = (request.To ?? Clock.GetUtcNow().UtcDateTime)
+                + treatmentReads.Select(read => MealWindow(read.Types)).DefaultIfEmpty().Max();
 
             var glucoseSinceTicks = Ticks(glucoseSince ?? DateTime.MaxValue);
             var endTicks = request.To is { } to ? Ticks(to) : long.MaxValue;
