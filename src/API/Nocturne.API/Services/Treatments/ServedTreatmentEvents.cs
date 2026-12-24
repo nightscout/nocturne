@@ -154,6 +154,7 @@ internal sealed class ServedTreatmentEvents(
             .DistinctBy(member => member.Row)
             .ToDictionary(member => member.Row, member => member.Group);
         var removed = told.Removed.Select(treatment => treatment.Id).OfType<string>().ToHashSet();
+        var removedRows = told.Removed.SelectMany(RowsOf).ToHashSet();
         var sent = told.Changes.Select(change => change.Served.Id).OfType<string>().Concat(removed).ToHashSet();
         var changes = new List<ServedChange>();
         foreach (var change in told.Changes)
@@ -172,7 +173,9 @@ internal sealed class ServedTreatmentEvents(
             var holdsDocument = creates || telling != Telling.Unknown;
             var carbsElsewhere = change.Served.CarbsRecordId is { } carbs
                 && overlapping.Tell(
-                    CopiesOf(carbs), document, sent, holdsDocument || LoseTheirDocument(carbs), began) == Telling.Elsewhere;
+                    CopiesOf(carbs), document, sent, holdsDocument || LosesItsDocument(carbs), began) == Telling.Elsewhere;
+            if (change.Served.CalculationRecordId is { } calculation && LosesItsDocument(calculation))
+                overlapping.Tell(CopiesOf(calculation), document, sent, creates: true, began);
             changes.Add(new ServedChange(
                 carbsElsewhere ? LegacyTreatmentTables.WithoutCarbs(change.Served) : change.Served,
                 telling == Telling.Moved || (creates && telling == Telling.Unknown) || removed.Contains(document)));
@@ -180,8 +183,8 @@ internal sealed class ServedTreatmentEvents(
 
         return changes;
 
-        // Whether clients hold the meal or not, they are to hold its carbs in no other document from here on.
-        bool LoseTheirDocument(Guid carbs) => told.Removed.SelectMany(RowsOf).Any(CopiesOf(carbs).Contains);
+        // Such a part is told of in the document of its dose from here on, though no write created that one.
+        bool LosesItsDocument(Guid part) => CopiesOf(part).Any(removedRows.Contains);
 
         IReadOnlyCollection<Guid> CopiesOf(Guid row) => copies.TryGetValue(row, out var group) ? group : [row];
     }

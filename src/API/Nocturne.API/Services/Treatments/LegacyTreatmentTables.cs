@@ -1829,6 +1829,7 @@ internal static class LegacyTreatmentTables
             treatment.EventType = TreatmentTypes.BolusWizard;
         UploadedBolusCalc.Restore(treatment, calculation.AdditionalProperties);
         ServeCalculation(treatment, calculation);
+        treatment.CalculationRecordId = calculation.Id;
     }
 
     /// <summary>A copy of <paramref name="treatment"/> with no carbs in it.</summary>
