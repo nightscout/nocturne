@@ -29,13 +29,13 @@ public class ExtendedBolusOfTwoSourcesIntegrationTests(ApiIntegrationTestFixture
 
     private static long Mills(DateTime at) => new DateTimeOffset(at).ToUnixTimeMilliseconds();
 
-    private Task StoreBolusAsync(DateTime at) => WithTenantScopeAsync(async sp =>
+    private Task StoreBolusAsync(DateTime at, double? atOnce = 2) => WithTenantScopeAsync(async sp =>
         await sp.GetRequiredService<IBolusRepository>().CreateAsync(
             new Bolus
             {
                 Timestamp = at,
                 Insulin = 5,
-                ImmediateInsulin = 2,
+                ImmediateInsulin = atOnce,
                 BolusType = BolusType.Dual,
                 Duration = 120,
                 DataSource = "glooko-connector",
@@ -62,14 +62,14 @@ public class ExtendedBolusOfTwoSourcesIntegrationTests(ApiIntegrationTestFixture
         (await sp.GetRequiredService<ITempBasalRepository>().GetAsync(
             at.AddSeconds(-1), at.AddSeconds(1), null, null, 10, 0, true, CancellationToken.None)).Single());
 
-    private async Task SeedAsync()
+    private async Task SeedAsync(double? atOnce = 2)
     {
         await SeedProfileAsync("UTC");
         // The basal before the first pump record of a loop is unknown, so one stands well before both days.
         await StoreScheduledBasalAsync(OneSource.AddDays(-5));
         await StoreBolusAsync(OneSource.AddHours(10));
         await StoreScheduledBasalAsync(OneSource.AddHours(10));
-        await StoreBolusAsync(TwoSources.AddHours(10));
+        await StoreBolusAsync(TwoSources.AddHours(10), atOnce);
         await UploadFromAapsAsync(TwoSources.AddHours(10));
         (await StoredTempAsync(TwoSources.AddHours(10))).Origin.Should().Be(TempBasalOrigin.ExtendedBolus);
     }
@@ -151,17 +151,33 @@ public class ExtendedBolusOfTwoSourcesIntegrationTests(ApiIntegrationTestFixture
     {
         await SeedAsync();
 
-        async Task<Dictionary<string, string>> ReadAsync(DateTime day)
-        {
-            var response = await AuthenticatedClient.GetAsync(Paths[read](day));
-            var body = await response.Content.ReadAsStringAsync();
-            response.IsSuccessStatusCode.Should().BeTrue(body);
-            return Figures(JsonSerializer.Deserialize<JsonElement>(body), day);
-        }
-
-        var one = await ReadAsync(OneSource);
+        var one = await ReadAsync(read, OneSource);
         one.Should().NotBeEmpty();
-        (await ReadAsync(TwoSources)).Should().Equal(one);
+        (await ReadAsync(read, TwoSources)).Should().Equal(one);
+    }
+
+    private async Task<Dictionary<string, string>> ReadAsync(string read, DateTime day)
+    {
+        var response = await AuthenticatedClient.GetAsync(Paths[read](day));
+        var body = await response.Content.ReadAsStringAsync();
+        response.IsSuccessStatusCode.Should().BeTrue(body);
+        return Figures(JsonSerializer.Deserialize<JsonElement>(body), day);
+    }
+
+    /// <summary>The temp basal gives the split, so the insulin acts as it does when the pump reports the split.</summary>
+    [Theory]
+    [InlineData("iob while it runs")]
+    [InlineData("iob after it")]
+    [InlineData("hourly iob")]
+    [InlineData("retrospective timeline")]
+    [InlineData("dashboard")]
+    [InlineData("insulin report")]
+    [InlineData("daily profile")]
+    public async Task ADualBolusOfUnknownSplitCountsAsOneOfKnownSplit(string read)
+    {
+        await SeedAsync(atOnce: null);
+
+        (await ReadAsync(read, TwoSources)).Should().Equal(await ReadAsync(read, OneSource));
     }
 
     [Fact]

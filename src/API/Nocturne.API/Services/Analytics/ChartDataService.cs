@@ -158,7 +158,7 @@ public class ChartDataService : IChartDataService
     )
     {
         var window = new ChartDataContext { StartTime = startTime, EndTime = endTime }.SeriesWindow;
-        var tempBasals = await ExtendedBolusCopies.CountOnceAsync(
+        var tempBasals = (await ExtendedBolusCopies.ReadAsync(
             await _tempBasalRepository.GetAsync(
                 from: window.TempBasalReadStart.ToUtcDateTime(),
                 to: endTime.ToUtcDateTime(),
@@ -168,7 +168,7 @@ public class ChartDataService : IChartDataService
                 offset: 0,
                 descending: false,
                 ct: cancellationToken),
-            _bolusRepository, _basalSegments, _stateSpanRepository, null, endTime.ToUtcDateTime(), cancellationToken);
+            _bolusRepository, _basalSegments, _stateSpanRepository, null, endTime.ToUtcDateTime(), cancellationToken)).TempBasals;
         var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(
             _stateSpanRepository, _tempBasalRepository, _bolusRepository, window.InsulinReadStart.ToUtcDateTime(), endTime.ToUtcDateTime(), cancellationToken);
         return SelectDisplayTempBasals(

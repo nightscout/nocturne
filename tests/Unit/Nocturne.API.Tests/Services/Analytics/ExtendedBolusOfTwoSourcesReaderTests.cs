@@ -29,13 +29,13 @@ public class ExtendedBolusOfTwoSourcesReaderTests
         Device = "openaps://AndroidAPS",
     };
 
-    private InsulinDeliveryReader Reader(bool bolusStored)
+    private InsulinDeliveryReader Reader(bool bolusStored, double minutes = 120)
     {
         var temps = new Mock<ITempBasalRepository>();
         PumpDeliveryStores.HoldTempBasals(temps, _temp);
         var boluses = new Mock<IBolusRepository>();
         PumpDeliveryStores.HoldBoluses(boluses, bolusStored
-            ? [new Bolus { Timestamp = Start, Insulin = 3, BolusType = Core.Models.V4.BolusType.Square, Duration = 120, DataSource = "glooko-connector" }]
+            ? [new Bolus { Timestamp = Start, Insulin = 1.5 * minutes / 60, BolusType = Core.Models.V4.BolusType.Square, Duration = minutes, DataSource = "glooko-connector" }]
             : []);
         return InsulinDeliveryReaders.Over(temps.Object, boluses: boluses.Object, basalSegments: MockBasalSegments.Flat(1.0).Object);
     }
@@ -65,6 +65,19 @@ public class ExtendedBolusOfTwoSourcesReaderTests
             .Should().Be(rate);
         var running = (await current.ReadRunningAsync(Start.AddHours(1), CancellationToken.None)).Piece!;
         (running.Rate, running.Origin).Should().Be((rate, origin));
+    }
+
+    /// <summary>The pump's source reports the first half hour only, so the rest of the temp basal counts.</summary>
+    [Fact]
+    public async Task ATempBasalThatRunsOnAfterTheBolusIsShownWithItsOwnEnd()
+    {
+        var current = new CurrentBasalReader(
+            Reader(bolusStored: true, minutes: 30), Mock.Of<IApsSnapshotRepository>(), new CategoryReadContext(),
+            NullLogger<CurrentBasalReader>.Instance);
+
+        var basal = (await current.ReadAsync(new DateTimeOffset(Start.AddHours(1)).ToUnixTimeMilliseconds(), CancellationToken.None))!;
+
+        (basal.Rate, basal.EndMills).Should().Be((2.5, new DateTimeOffset(Start.AddHours(2)).ToUnixTimeMilliseconds()));
     }
 
     [Fact]

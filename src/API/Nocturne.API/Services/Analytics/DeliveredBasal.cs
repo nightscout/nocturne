@@ -316,4 +316,6 @@ public sealed class DeliveredBasal
 /// <param name="BasalUnits">The basal delivered, the schedule included.</param>
 /// <param name="UncountedTime">How much of the window has basal that is not known, so is not in <paramref name="BasalUnits"/>.</param>
 /// <param name="TempBasalsRead">How many temp basals were read, to compare with the limit given.</param>
-public sealed record PumpDelivered(double BasalUnits, TimeSpan UncountedTime, int TempBasalsRead);
+/// <param name="ExtendedBoluses">The extended boluses <paramref name="BasalUnits"/> leaves to the boluses.</param>
+public sealed record PumpDelivered(
+    double BasalUnits, TimeSpan UncountedTime, int TempBasalsRead, ExtendedBolusCopies ExtendedBoluses);

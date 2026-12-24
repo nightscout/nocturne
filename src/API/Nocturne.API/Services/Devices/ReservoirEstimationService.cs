@@ -203,6 +203,6 @@ internal sealed class ReservoirEstimationService(
                 RecordFetchLimit, StatisticsService.TempBasalReadStart(from), to);
         }
 
-        return (bolusRecords.Sum(b => BolusDelivery.Of(b).UnitsWithin(from.ToMills(), to.ToMills())) + basal.BasalUnits, basal.UncountedTime);
+        return (basal.ExtendedBoluses.Split(bolusRecords).Sum(b => BolusDelivery.Of(b).UnitsWithin(from.ToMills(), to.ToMills())) + basal.BasalUnits, basal.UncountedTime);
     }
 }

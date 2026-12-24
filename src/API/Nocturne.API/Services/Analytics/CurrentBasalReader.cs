@@ -182,7 +182,8 @@ public sealed class CurrentBasalReader(
             .FirstOrDefault(p => p.StartMills <= now && p.EndMills > now);
 
     private static TempBasal? RecordOf(TempBasal piece, List<TempBasal> records) =>
-        records.Find(t => t.Id == piece.Id && t.StartMills == piece.RecordStartMills);
+        records.Find(t => t.Id == piece.Id && t.RecordStartMills == piece.RecordStartMills
+            && (t.EndMills is null || t.EndMills > piece.StartMills));
 
     /// <summary>
     /// Whether the last piece before <paramref name="now"/>, where none runs, ended because

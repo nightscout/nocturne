@@ -107,6 +107,17 @@ public class Bolus : V4RecordBase, IDeviceAttributed, IInsulinContextHolder, ISy
     }
 
     /// <summary>
+    /// A shallow copy of a dual bolus that gave <paramref name="extended"/> of its units over <paramref name="minutes"/>
+    /// minutes and the rest at once.
+    /// </summary>
+    public Bolus WithExtendedPart(double extended, double minutes)
+    {
+        var copy = (Bolus)MemberwiseClone();
+        (copy.ImmediateInsulin, copy.Duration) = (Insulin - extended, minutes);
+        return copy;
+    }
+
+    /// <summary>
     /// How long an extended part ran that was programmed to give <paramref name="programmed"/> units in
     /// <paramref name="programmedMinutes"/>. A pump keeps the programmed rate, so one that gave only
     /// <paramref name="given"/> units was stopped, or still runs, after that share of the time.

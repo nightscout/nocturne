@@ -53,7 +53,7 @@ public class ExtendedBolusCopiesTests
     };
 
     private static List<TempBasal> CountOnce(IReadOnlyList<TempBasal> temps, params Bolus[] boluses) =>
-        ExtendedBolusCopies.CountOnce(temps, boluses, Flat);
+        new ExtendedBolusCopies(temps, boluses, Flat).TempBasals;
 
     private static bool IsCopy(TempBasal temp, params Bolus[] boluses) =>
         CountOnce([temp], boluses).Single().Origin == TempBasalOrigin.Scheduled;
@@ -73,18 +73,83 @@ public class ExtendedBolusCopiesTests
 
     [Theory]
     [InlineData(30)]
-    [InlineData(120)]
+    [InlineData(60)]
     [InlineData(240)]
-    public void EverySizeUpToFifteenUnitsIsOneBolusWhenEqualOrOneStepApart(double minutes)
+    public void EveryRateUpToFifteenUnitsAnHourIsOneBolusWhenEqualOrOneStepApart(double minutes)
+    {
+        double Units(decimal rate) => (double)rate * minutes / 60;
+        for (var steps = 1; steps <= 300; steps++)
+        {
+            var rate = steps * 0.05m;
+            IsCopy(Temp(Units(rate), minutes), Square(Units(rate), minutes: minutes)).Should().BeTrue("{0} U/h is {0} U/h", rate);
+            IsCopy(Temp(Units(rate), minutes), Square(Units(rate + 0.05m), minutes: minutes)).Should().BeTrue("{0} U/h is one step below the bolus", rate);
+            IsCopy(Temp(Units(rate + 0.05m), minutes), Square(Units(rate), minutes: minutes)).Should().BeTrue("{0} U/h is one step below the temp basal", rate);
+            IsCopy(Temp(Units(rate), minutes), Square(Units(rate + 0.06m), minutes: minutes)).Should().BeFalse("{0} U/h is more than a step below", rate);
+        }
+    }
+
+    [Fact]
+    public void ABolusOfUnknownLengthIsComparedByItsUnitsAtEverySize()
     {
         for (var steps = 1; steps <= 300; steps++)
         {
-            var units = (double)(steps * 0.05m);
-            IsCopy(Temp(units, minutes), Square(units)).Should().BeTrue("{0} U is {0} U", units);
-            IsCopy(Temp(units, minutes), Square((double)(steps * 0.05m + 0.05m))).Should().BeTrue("{0} U is one step below the bolus", units);
-            IsCopy(Temp((double)(steps * 0.05m + 0.05m), minutes), Square(units)).Should().BeTrue("{0} U is one step below the temp basal", units);
-            IsCopy(Temp(units, minutes), Square((double)(steps * 0.05m + 0.06m))).Should().BeFalse("{0} U is more than a step below", units);
+            var units = steps * 0.05m;
+            IsCopy(Temp((double)units), Square((double)(units + 0.05m), minutes: null)).Should().BeTrue("{0} U is one step below", units);
+            IsCopy(Temp((double)units), Square((double)(units + 0.06m), minutes: null)).Should().BeFalse("{0} U is more than a step below", units);
         }
+    }
+
+    /// <summary>1.5 U/h above the schedule for four hours, of which the bolus reports the first two.</summary>
+    [Fact]
+    public void TheTimeNoBolusCoversKeepsCounting()
+    {
+        var counted = CountOnce([Temp(6, minutes: 240)], Square(3, minutes: 120));
+
+        counted.Select(t => (t.StartTimestamp, t.EndTimestamp, t.Origin)).Should().Equal(
+            (Start, Start.AddHours(2), TempBasalOrigin.Scheduled),
+            (Start.AddHours(2), Start.AddHours(4), TempBasalOrigin.ExtendedBolus));
+        counted[0].Rate.Should().Be(Schedule);
+        counted[1].Rate.Should().BeApproximately(Schedule + 1.5, 1e-9);
+        counted.Should().OnlyContain(t => t.ScheduledRate == Schedule && t.RecordStartMills == StartMills);
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(1.5, 2)]
+    [InlineData(-60, 1)]
+    public void ALengthTimedAMinuteApartLeavesNoRest(double longerByMinutes, int records)
+    {
+        var temp = Temp(3);
+        temp.EndTimestamp = temp.EndTimestamp!.Value.AddMinutes(longerByMinutes);
+
+        CountOnce([temp], Square(3)).Should().HaveCount(records);
+    }
+
+    [Fact]
+    public void ADualBolusOfUnknownSplitTakesItFromTheTempBasal()
+    {
+        var bolus = Dual(5, atOnce: null);
+        var other = Square(1, startsAfterSeconds: 86_400);
+        var copies = new ExtendedBolusCopies([Temp(3, minutes: 240)], [bolus], Flat);
+
+        copies.TempBasals.Single().Origin.Should().Be(TempBasalOrigin.Scheduled);
+        var split = copies.Split([bolus, other]);
+        split[1].Should().BeSameAs(other);
+        (split[0].Insulin, split[0].Duration).Should().Be((5, 240));
+        split[0].ImmediateInsulin.Should().BeApproximately(2, 1e-9);
+        bolus.ImmediateInsulin.Should().BeNull("the record that was read is not changed");
+    }
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(6)]
+    public void ADualBolusOfUnknownSplitIsNoCopyOfATempBasalThatGaveAllOfItOrMore(double units)
+    {
+        var bolus = Dual(5, atOnce: null);
+        var copies = new ExtendedBolusCopies([Temp(units)], [bolus], Flat);
+
+        copies.TempBasals.Single().Origin.Should().Be(TempBasalOrigin.ExtendedBolus);
+        copies.Split([bolus]).Single().Should().BeSameAs(bolus);
     }
 
     [Fact]
@@ -92,7 +157,6 @@ public class ExtendedBolusCopiesTests
     {
         IsCopy(Temp(3), Dual(5, atOnce: 2)).Should().BeTrue();
         IsCopy(Temp(5), Dual(5, atOnce: 2)).Should().BeFalse("the part given at once is in the bolus alone");
-        IsCopy(Temp(5), Dual(5, atOnce: null)).Should().BeFalse("the extended part is not known");
         IsCopy(Temp(5), Dual(5, atOnce: 0)).Should().BeTrue();
     }
 
@@ -144,7 +208,7 @@ public class ExtendedBolusCopiesTests
     {
         var temp = Temp(3);
 
-        ExtendedBolusCopies.CountOnce([temp], [Square(3)], new ScheduledBasal([], [])).Single().Should().BeSameAs(temp);
+        new ExtendedBolusCopies([temp], [Square(3)], new ScheduledBasal([], [])).TempBasals.Single().Should().BeSameAs(temp);
     }
 
     [Fact]
@@ -157,46 +221,23 @@ public class ExtendedBolusCopiesTests
     }
 
     [Fact]
-    public void ARecordEndsWhereTheNextOfItsStreamStarts()
+    public void WhenMoreThanOneFitsAllStay()
     {
-        var stopped = Temp(4, minutes: 120);
-        var next = Temp(0, minutes: 30, startsAfterSeconds: 3600);
-        next.Origin = TempBasalOrigin.Manual;
+        var first = Temp(3);
+        var second = Temp(3, startsAfterSeconds: 400);
 
-        CountOnce([stopped, next], Square(2))[0].Origin.Should().Be(TempBasalOrigin.Scheduled, "2 of 4 U were given in the first hour");
-        CountOnce([stopped, next], Square(4))[0].Should().BeSameAs(stopped);
-
-        next.Device = "another pump";
-        CountOnce([stopped, next], Square(4))[0].Origin.Should().Be(TempBasalOrigin.Scheduled);
+        CountOnce([first, second], Square(3)).Should().Equal(first, second);
+        CountOnce([first], Square(3), Square(3, startsAfterSeconds: 400)).Should().Equal(first);
+        CountOnce([first], Square(3), Square(1)).Single().Origin.Should().Be(TempBasalOrigin.Scheduled, "only one of the two fits");
     }
 
     [Fact]
-    public void OneBolusTakesOneTempBasalOfEachSource()
+    public void AMirrorOfTheTempBasalIsNoSecondOne()
     {
-        var first = Temp(0.5, minutes: 5);
-        var second = Temp(0.5, minutes: 5, startsAfterSeconds: 400);
-
-        CountOnce([second, first], Square(0.5)).Select(t => t.Origin)
-            .Should().Equal(TempBasalOrigin.ExtendedBolus, TempBasalOrigin.Scheduled);
-        CountOnce([first, second], Square(0.5, 300), Square(0.5, 700)).Should().OnlyContain(t => t.Origin == TempBasalOrigin.Scheduled);
-
-        var mirrored = Temp(0.5, minutes: 5, source: "nightscout-connector");
+        var mirrored = Temp(3, source: "nightscout-connector");
         mirrored.Device = "mirror";
-        CountOnce([first, mirrored], Square(0.5)).Should().OnlyContain(t => t.Origin == TempBasalOrigin.Scheduled);
-    }
 
-    [Theory]
-    [InlineData(40, 1.5, true)]
-    [InlineData(-40, 1.5, true)]
-    [InlineData(61, 1.5, false)]
-    [InlineData(-40, 1.6, false)]
-    [InlineData(0, 1.6, false)]
-    public void TwoSourcesMayTimeTheEndOfOneDeliveryAMinuteApart(double longerBySeconds, double units, bool copy)
-    {
-        var temp = Temp(1.5, minutes: 15);
-        temp.EndTimestamp = temp.EndTimestamp!.Value.AddSeconds(longerBySeconds);
-
-        IsCopy(temp, Square(units, minutes: 15)).Should().Be(copy);
+        CountOnce([Temp(3), mirrored], Square(3)).Should().OnlyContain(t => t.Origin == TempBasalOrigin.Scheduled);
     }
 
     [Theory]
@@ -216,9 +257,9 @@ public class ExtendedBolusCopiesTests
     private readonly Mock<IBolusRepository> _boluses = new();
     private readonly Mock<IBasalSegmentService> _segments = MockBasalSegments.Flat(Schedule);
 
-    private Task<List<TempBasal>> ReadAsync(TempBasal temp, IReadOnlyCollection<string>? sources = null, DateTime? until = null) =>
-        ExtendedBolusCopies.CountOnceAsync(
-            [temp], _boluses.Object, _segments.Object, MockStateSpans.Empty().Object, sources, until ?? Start.AddDays(1), CancellationToken.None);
+    private async Task<List<TempBasal>> ReadAsync(TempBasal temp, IReadOnlyCollection<string>? sources = null, DateTime? until = null) =>
+        (await ExtendedBolusCopies.ReadAsync(
+            [temp], _boluses.Object, _segments.Object, MockStateSpans.Empty().Object, sources, until ?? Start.AddDays(1), CancellationToken.None)).TempBasals;
 
     private void Store(params Bolus[] boluses) =>
         _boluses.Setup(r => r.GetExtendedStartedWithinAsync(Start.AddMinutes(-10), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
