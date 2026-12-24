@@ -251,11 +251,14 @@ public class ProfileController : BaseV3Controller<Profile>
             cancellationToken
         );
 
+        if (createdProfiles is { Count: 0, Rejected: [{ Reason: var reason }, ..] })
+            return CreateV3ErrorResponse(400, reason);
+
         _logger.LogDebug("Successfully created {Count} profiles", createdProfiles.Count());
 
         if (profileData.ValueKind == JsonValueKind.Array)
         {
-            return StatusCode(201, createdProfiles.ToArray());
+            return StatusCode(201, createdProfiles.Rejected.Count == 0 ? createdProfiles.ToArray() : UploadEcho.InSubmittedOrder(createdProfiles));
         }
 
         if (createdProfiles.Count == 0)

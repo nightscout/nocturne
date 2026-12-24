@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
-    <WarningsAsErrors>$(WarningsAsErrors);CS8601;CS8602;CS8604;CS8620;CS8629</WarningsAsErrors>
+    <WarningsAsErrors>$(WarningsAsErrors);CS1573;CS8601;CS8602;CS8604;CS8620;CS8629</WarningsAsErrors>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Nocturne.API</RootNamespace>
     <AssemblyName>Nocturne.API</AssemblyName>
@@ -59,7 +59,6 @@
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Scalar.AspNetCore" />
-    <PackageReference Include="Microsoft.Extensions.Http.Polly" />
     <PackageReference Include="NSwag.AspNetCore" />
     <PackageReference Include="OpenApiRemoteCodegen.Attributes" />
     <PackageReference Include="NSwag.MSBuild">
@@ -142,7 +141,8 @@
   <!-- A step reruns when its stamp is older than one of its inputs, or when a file it wrote is -->
   <!-- missing. NSwag's inputs are nswag.json, the file that pins its version, and the API's -->
   <!-- reference assembly, which a build rewrites for a change to the public surface (controllers, -->
-  <!-- DTOs, attributes) and not for one to a method body. The three steps after it read only what -->
+  <!-- DTOs, attributes) and not for one to a method body or a field value, so the files whose values -->
+  <!-- become the credential routes are inputs too. The three steps after it read only what -->
   <!-- NSwag writes, so each takes NSwag's stamp and its own generator, with the config and version -->
   <!-- pin it has, and none takes another's stamp. -->
   <!-- Skipped on subsequent `dotnet watch` rebuilds (DOTNET_WATCH_ITERATION is set from -->
@@ -165,13 +165,15 @@
     <_ApiClientPackageFile>$(MSBuildProjectDirectory)/../../Web/packages/api-client/src/nocturne-api-client.ts</_ApiClientPackageFile>
     <_ZodSchemasFile>$(MSBuildProjectDirectory)/../../Web/packages/api-client/src/schemas.ts</_ZodSchemasFile>
     <_KnownOAuthClientsFile>$(MSBuildProjectDirectory)/../../Web/packages/api-client/src/known-oauth-clients.ts</_KnownOAuthClientsFile>
+    <_CredentialRoutesFile>$(MSBuildProjectDirectory)/../../Web/packages/api-client/src/credential-routes.ts</_CredentialRoutesFile>
     <_RemoteCodegenConfigFile>$(MSBuildProjectDirectory)/../../Web/remote-codegen.config.ts</_RemoteCodegenConfigFile>
     <!-- Pins the version of openapi-remote-codegen. The files under node_modules keep the times they were packed with. -->
     <_RemoteCodegenVersionFile>$(MSBuildProjectDirectory)/../../Web/package.json</_RemoteCodegenVersionFile>
   </PropertyGroup>
   <ItemGroup>
+    <_CredentialListFile Include="Configuration/CredentialPages.cs;Configuration/CredentialPathRedactor.cs;$(IntermediateOutputPath)page-route-ids.txt" />
     <_ZodGeneratorFile Include="$(MSBuildProjectDirectory)/../../Web/utils/generateZodSchemas/**/*" Exclude="$(MSBuildProjectDirectory)/../../Web/utils/generateZodSchemas/**/node_modules/**" />
-    <_KnownOAuthClientsGeneratorFile Include="$(MSBuildProjectDirectory)/../../Web/utils/generateKnownOAuthClients/**/*" Exclude="$(MSBuildProjectDirectory)/../../Web/utils/generateKnownOAuthClients/**/node_modules/**" />
+    <_ApiConstantsGeneratorFile Include="$(MSBuildProjectDirectory)/../../Web/utils/generateApiConstants/**/*" Exclude="$(MSBuildProjectDirectory)/../../Web/utils/generateApiConstants/**/node_modules/**" />
   </ItemGroup>
   <Target Name="InvalidateApiClientStamps" AfterTargets="PostBuildEvent" Condition="'$(GenerateNSwagClient)' == 'true'">
     <ReadLinesFromFile File="$(IntermediateOutputPath)remote-functions.list">
@@ -181,7 +183,7 @@
       <_MissingRemoteFile Include="@(_WrittenRemoteFile)" Condition="!Exists('%(_WrittenRemoteFile.Identity)')" />
       <_InvalidStamp Include="$(IntermediateOutputPath)api-client.stamp" Condition="'$(_GenerateNSwagClientExplicit)' == 'true' Or !Exists('$(_OpenApiSpecFile)') Or !Exists('$(_ApiClientPackageFile)')" />
       <_InvalidStamp Include="$(IntermediateOutputPath)zod-schemas.stamp" Condition="'$(_GenerateNSwagClientExplicit)' == 'true' Or !Exists('$(_ZodSchemasFile)')" />
-      <_InvalidStamp Include="$(IntermediateOutputPath)known-oauth-clients.stamp" Condition="'$(_GenerateNSwagClientExplicit)' == 'true' Or !Exists('$(_KnownOAuthClientsFile)')" />
+      <_InvalidStamp Include="$(IntermediateOutputPath)api-constants.stamp" Condition="'$(_GenerateNSwagClientExplicit)' == 'true' Or !Exists('$(_KnownOAuthClientsFile)') Or !Exists('$(_CredentialRoutesFile)')" />
       <_InvalidStamp Include="$(IntermediateOutputPath)remote-functions.list" Condition="'$(_GenerateNSwagClientExplicit)' == 'true' Or '@(_MissingRemoteFile)' != ''" />
     </ItemGroup>
     <Delete Files="@(_InvalidStamp)" />
@@ -190,7 +192,7 @@
   <Target Name="DeleteLegacyApiClientOutputs" AfterTargets="InvalidateApiClientStamps">
     <Delete Files="$(MSBuildProjectDirectory)/../../Web/packages/app/src/lib/api/generated/nocturne-api-client.ts;$(MSBuildProjectDirectory)/../../Web/packages/app/src/lib/api/generated/schemas.ts;$(MSBuildProjectDirectory)/../../Web/packages/app/src/lib/api/generated/openapi.json" />
   </Target>
-  <Target Name="GenerateClient" AfterTargets="InvalidateApiClientStamps" Condition="'$(GenerateNSwagClient)' == 'true'" Inputs="$(TargetRefPath);nswag.json;$(_NSwagVersionFile)" Outputs="$(IntermediateOutputPath)api-client.stamp">
+  <Target Name="GenerateClient" AfterTargets="InvalidateApiClientStamps" Condition="'$(GenerateNSwagClient)' == 'true'" Inputs="$(TargetRefPath);nswag.json;$(_NSwagVersionFile);@(_CredentialListFile)" Outputs="$(IntermediateOutputPath)api-client.stamp">
     <Message Importance="high" Text="Generating TypeScript API client with NSwag..." />
     <!-- NSwag ships no .NET 11 build of its tool, so the .NET 10 one rolls forward onto the
          installed runtime. -->
@@ -205,14 +207,15 @@
     <Message Importance="high" Text="Zod schema generation complete." />
     <Touch Files="$(IntermediateOutputPath)zod-schemas.stamp" AlwaysCreate="true" />
   </Target>
-  <!-- Known OAuth client constant: the docs read it from x-known-oauth-clients in openapi.json -->
-  <Target Name="GenerateKnownOAuthClients" AfterTargets="GenerateZodSchemas" Condition="'$(GenerateNSwagClient)' == 'true'" Inputs="$(IntermediateOutputPath)api-client.stamp;@(_KnownOAuthClientsGeneratorFile)" Outputs="$(IntermediateOutputPath)known-oauth-clients.stamp">
-    <Exec Command="pnpm run generate-known-oauth-clients" WorkingDirectory="$(WebMonorepoRoot)" ContinueOnError="false" />
-    <Touch Files="$(IntermediateOutputPath)known-oauth-clients.stamp" AlwaysCreate="true" />
+  <!-- Constants from the x- extensions of openapi.json: the known OAuth clients, for the docs, and -->
+  <!-- the credential routes, for the web server's telemetry. -->
+  <Target Name="GenerateApiConstants" AfterTargets="GenerateZodSchemas" Condition="'$(GenerateNSwagClient)' == 'true'" Inputs="$(IntermediateOutputPath)api-client.stamp;@(_ApiConstantsGeneratorFile)" Outputs="$(IntermediateOutputPath)api-constants.stamp">
+    <Exec Command="pnpm run generate-api-constants" WorkingDirectory="$(WebMonorepoRoot)" ContinueOnError="false" />
+    <Touch Files="$(IntermediateOutputPath)api-constants.stamp" AlwaysCreate="true" />
   </Target>
   <!-- Remote Function Codegen: remote functions from openapi.json and the client's signatures. Its -->
   <!-- stamp lists the files it left, which InvalidateApiClientStamps looks for on the next build. -->
-  <Target Name="GenerateRemoteFunctions" AfterTargets="GenerateKnownOAuthClients" Condition="'$(GenerateNSwagClient)' == 'true'" Inputs="$(IntermediateOutputPath)api-client.stamp;$(_RemoteCodegenConfigFile);$(_RemoteCodegenVersionFile)" Outputs="$(IntermediateOutputPath)remote-functions.list">
+  <Target Name="GenerateRemoteFunctions" AfterTargets="GenerateApiConstants" Condition="'$(GenerateNSwagClient)' == 'true'" Inputs="$(IntermediateOutputPath)api-client.stamp;$(_RemoteCodegenConfigFile);$(_RemoteCodegenVersionFile)" Outputs="$(IntermediateOutputPath)remote-functions.list">
     <Message Importance="high" Text="Generating remote functions from OpenAPI spec..." />
     <Exec Command="pnpm run generate-remote-functions" WorkingDirectory="$(WebMonorepoRoot)" ContinueOnError="false" />
     <Message Importance="high" Text="Remote function generation complete." />

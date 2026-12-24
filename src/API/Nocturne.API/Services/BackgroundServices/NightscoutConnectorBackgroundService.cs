@@ -224,6 +224,7 @@ public class NightscoutConnectorBackgroundService
 
         var address = config.Enabled
             && !string.IsNullOrWhiteSpace(config.Url)
+            && !await IsHeldAsync(tenantScope.ServiceProvider, config, cancellationToken)
             && ResolveListenerBaseUrl(realtimeUrl, tenantSlug) is { } resolvedUrl
                 ? NightscoutAddress.Resolve(resolvedUrl)
                 : null;

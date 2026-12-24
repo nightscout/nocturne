@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -558,9 +557,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// <summary>
     /// Moves <paramref name="span"/> to what carries it on once the statuses <paramref name="leaving"/> names are
     /// gone: the status that holds it at its start, else its device's next status within it. A
-    /// <paramref name="hidden"/> copy has no next one.
+    /// <paramref name="hidden"/> copy has no next one. <paramref name="origin"/> is how the move is written, or null to
+    /// decide only.
     /// </summary>
-    /// <param name="origin">How the move is written, or null to decide only.</param>
     /// <returns>Whether the span has a carrier. One without is left as it was.</returns>
     private async Task<bool> KeepAsync(
         StateSpan span, OverrideStatus? sent, bool hidden, LeavingStatuses leaving,
@@ -1520,6 +1519,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// <summary>An override a person deleted, which an observation of it opens no span for.</summary>
     /// <param name="Device">The device whose statuses reported it, or null when a treatment did.</param>
     /// <param name="Metadata">What it was sent with.</param>
+    /// <param name="From">The earliest time an observation repeats it at.</param>
+    /// <param name="Through">The latest such time, or null when it has no end.</param>
     /// <param name="Span">The span deleted, whose source's next override ends one a treatment left open.</param>
     private sealed record DeletedOverride(
         string? Device, Dictionary<string, object> Metadata, DateTime From, DateTime? Through, StateSpan Span)
@@ -1885,22 +1886,13 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             Suspended = ds.Pump.ReportedSuspended(),
             PumpStatus = ds.Pump.Status?.Status,
             PumpMode = ds.Pump.PumpMode,
-            Clock = ClockToStore(ds.Pump.Clock),
+            // The folds read the clock back from the stored snapshot.
+            Clock = RecordTime.FitUploaded(ds.Pump.Clock, ColumnLengths.PumpSnapshot.Clock),
             Iob = ds.Pump.Iob?.Iob,
             BolusIob = ds.Pump.Iob?.BolusIob,
             AdditionalProperties = UploadedExtras.OfPump(ds.Pump),
         };
     }
-
-    /// <summary>
-    /// <paramref name="clock"/> as sent, or the time it names when it is longer than its column: the folds read the
-    /// clock back from the stored snapshot, and a cut date string such as JavaScript's with a long zone name does
-    /// not parse.
-    /// </summary>
-    private static string? ClockToStore(string? clock) =>
-        clock?.Length > ColumnLengths.PumpSnapshot.Clock && RecordTime.ParseUploaded(clock) is { } at
-            ? at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)
-            : clock;
 
     /// <remarks>
     /// The battery is <c>uploader.battery</c> when the status sends one, else the flattened <c>uploaderBattery</c>,

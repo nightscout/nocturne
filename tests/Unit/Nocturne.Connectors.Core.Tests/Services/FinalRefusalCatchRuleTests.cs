@@ -45,6 +45,8 @@ public partial class FinalRefusalCatchRuleTests
             "two hold only lookups sent through ExecuteWithRetryAsync, which records a final refusal and returns null; "
             + "CrawlHoldingBackAsync publishes what the crawl held back to the store and rethrows the exception as it came, "
             + "and logs a failure of that publish in place of letting it replace the crawl's"),
+        new("NightscoutConnectorService.ManyMoved.cs", 1,
+            "the try holds only finds sent through ExecuteWithRetryAsync, which records a final refusal and returns null"),
         new("NightscoutConnectorService.HeldRecords.cs", 2,
             "each try holds only reads sent through ExecuteWithRetryAsync, which records a final refusal and returns null"),
         new("NightscoutConnectorService.OpenSpans.cs", 2,

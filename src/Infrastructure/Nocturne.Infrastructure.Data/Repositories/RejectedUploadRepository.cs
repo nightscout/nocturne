@@ -31,7 +31,7 @@ public class RejectedUploadRepository(INocturneDbContextFactory contexts, IAudit
             VALUES
                 ({Guid.CreateVersion7()}, {db.TenantId}, {upload.RecordType}, {upload.Identity},
                  {upload.Payload}::jsonb, {upload.PayloadBytes}, {upload.Reason}, {Fit(upload.Origin)},
-                 {Fit(upload.App)}, {Fit(upload.Device)}, 1, {upload.LastSeenAt}, {upload.LastSeenAt})
+                 {Fit(upload.App)}, {Fit(upload.Device)}, {upload.Occurrences}, {upload.LastSeenAt}, {upload.LastSeenAt})
             ON CONFLICT (tenant_id, record_type, identity) DO UPDATE SET
                 payload = EXCLUDED.payload,
                 payload_bytes = EXCLUDED.payload_bytes,
@@ -39,7 +39,7 @@ public class RejectedUploadRepository(INocturneDbContextFactory contexts, IAudit
                 origin = EXCLUDED.origin,
                 app = EXCLUDED.app,
                 device = EXCLUDED.device,
-                occurrences = r.occurrences + 1,
+                occurrences = r.occurrences + EXCLUDED.occurrences,
                 last_seen_at = EXCLUDED.last_seen_at
             RETURNING (xmax = 0) AS "Value"
             """).ToListAsync(ct)).Single();

@@ -50,10 +50,12 @@ const RULES = [
 ];
 
 function reviewOf(source: TherapySource, extra: Partial<TherapyReview> = {}): TherapyReview {
-  if (source === TherapySource.None) return { source, confirmed: false, wrongUnitRules: RULES };
+  if (source === TherapySource.None || source === TherapySource.Unresolved)
+    return { source, confirmed: false, wrongUnitRules: RULES };
   return {
     source,
     confirmed: false,
+    revision: "shown",
     settings: { profileName: "Default" } as TherapyReview["settings"],
     basal: { entries: [{ time: "00:00", value: 0.8 }] } as TherapyReview["basal"],
     carbRatio: { entries: [{ time: "00:00", value: 10 }] } as TherapyReview["carbRatio"],
@@ -366,7 +368,52 @@ describe("therapy settings, synced from an app", () => {
     await page.getByRole("button", { name: "This matches my app" }).click();
 
     await expect.poll(() => therapy.confirm.mock.calls.length).toBe(1);
+    expect(therapy.confirm).toHaveBeenCalledWith({ revision: "shown" });
     await expect.poll(() => hubRefresh.mock.calls.length).toBe(1);
+  });
+
+  it("shows the new values and confirms nothing when a sync changed them", async () => {
+    therapy.confirm.mockImplementation(async () => {
+      reviewState = reviewOf(TherapySource.Synced, {
+        sourceName: "Loop",
+        revision: "synced",
+        settings: { profileName: "Night" } as TherapyReview["settings"],
+      });
+      throw Object.assign(new Error("Conflict"), { status: 409 });
+    });
+    await render(TherapyPage);
+
+    await page.getByRole("button", { name: "This matches my app" }).click();
+
+    await expect
+      .element(page.getByTestId("therapy-changed"))
+      .toMatchTextContent("nothing was confirmed. Check the values below again.");
+    await expect.element(page.getByTestId("therapy-profile-name")).toMatchTextContent("Night");
+    expect(hubRefresh).not.toHaveBeenCalled();
+  });
+
+  it("names the profile in use when a profile switch replaces the default", async () => {
+    reviewState = reviewOf(TherapySource.Synced, { profileInUse: "Sport" });
+    await render(TherapyPage);
+
+    await expect.element(page.getByTestId("therapy-profile-name")).toMatchTextContent("Default");
+    await expect
+      .element(page.getByTestId("therapy-profile-in-use"))
+      .toMatchTextContent("the calculations use the profile “Sport” now");
+  });
+
+  it("shows no values and no confirmation when the default profile cannot be found", async () => {
+    reviewState = reviewOf(TherapySource.Unresolved);
+    await render(TherapyPage);
+
+    await expect
+      .element(page.getByTestId("therapy-unresolved"))
+      .toMatchTextContent("Nocturne cannot find the default profile");
+    await expect.element(page.getByRole("button", { name: "Read again" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "This matches my app" }))
+      .not.toBeInTheDocument();
+    await expect.element(page.getByTestId("therapy-entry")).not.toBeInTheDocument();
   });
 
   it("says that a mismatch is fixed in the app", async () => {

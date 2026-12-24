@@ -406,9 +406,10 @@ public class EversenseConnectorServiceTests
             u.Query.Contains("endDate="));
     }
 
-    /// <summary>A 404 ends the request at once, a 503 only after every attempt.</summary>
+    /// <summary>A 404 ends the request at once, a 401 after one new sign-in, a 503 only after every attempt.</summary>
     [Theory]
     [InlineData(HttpStatusCode.NotFound, ConnectorSyncReason.FetchFailed)]
+    [InlineData(HttpStatusCode.Unauthorized, ConnectorSyncReason.AccessRefused)]
     [InlineData(HttpStatusCode.ServiceUnavailable, ConnectorSyncReason.SourceUnavailable)]
     public async Task SyncDataAsync_HistoryUnavailable_PublishesTheLatestReadingAndFails(
         HttpStatusCode status, ConnectorSyncReason expected)

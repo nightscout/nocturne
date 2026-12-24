@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;
@@ -46,7 +47,7 @@ public sealed class GlookoPatientDeviceResyncTests : IDisposable
             Mock.Of<IDeviceStatusService>(),
             Mock.Of<IDeviceEventRepository>(),
             Mock.Of<IPatientDeviceStamper>(),
-            new SystemAuditContext(),
+            new AuditContext(),
             Mock.Of<IApsSnapshotRepository>(),
             _devices,
             Mock.Of<IPumpSnapshotRepository>(),

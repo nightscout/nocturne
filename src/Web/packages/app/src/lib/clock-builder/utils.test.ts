@@ -84,7 +84,19 @@ describe("buildStyleString", () => {
 
   it("sizes an element that carries no size off its type's default", () => {
     expect(buildStyleString({ type: "sg" }, undefined, 1, false)).toContain("font-size: 40px");
-    expect(buildStyleString({ type: "age" }, undefined, 1, false)).toContain("font-size: 10px");
+    expect(buildStyleString({ type: "age" }, undefined, 1, false)).toContain("font-size: 18px");
+  });
+
+  it("draws a change or an age saved too small at the smallest size a person reads", () => {
+    for (const type of ["delta", "age"]) {
+      expect(buildStyleString({ type, size: 8 }, undefined, 1, false)).toContain("font-size: 18px");
+      expect(buildStyleString({ type, size: 30 }, undefined, 1, false)).toContain(
+        "font-size: 30px"
+      );
+    }
+    expect(buildStyleString({ type: "text", size: 8 }, undefined, 1, false)).toContain(
+      "font-size: 8px"
+    );
   });
 
   it("sizes an element of an unknown type off the global default", () => {

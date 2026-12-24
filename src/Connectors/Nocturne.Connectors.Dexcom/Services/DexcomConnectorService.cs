@@ -37,6 +37,11 @@ public class DexcomConnectorService
 
     public override string ServiceName => "Dexcom Share";
 
+    protected override bool RefusesSession(HttpRequestException ex) => ex is DexcomSessionEndedException;
+
+    protected override string AccessRefusedMessage =>
+        "Dexcom Share accepted the sign-in but did not accept the new session.";
+
     /// <summary>
     ///     Fetches SensorGlucose records from the Dexcom Share API; null when the fetch failed.
     /// </summary>
@@ -152,6 +157,12 @@ public class DexcomConnectorService
             new StringContent("{}", Encoding.UTF8, "application/json"),
             cancellationToken
         );
+
+        if (!response.IsSuccessStatusCode
+            && DexcomAuthTokenProvider.ReadJsonString(
+                await response.Content.ReadAsStringAsync(cancellationToken), DexcomConstants.ErrorCodeProperty) is { } code
+            && DexcomConstants.EndedSessionCodes.Contains(code))
+            throw new DexcomSessionEndedException(code, response.StatusCode);
 
         await response.EnsureSuccessWithBodyAsync(cancellationToken);
 

@@ -26,6 +26,7 @@ const { now, store, settings, pillsAt } = vi.hoisted(() => {
       legacyFallbacks: [] as unknown[],
       refreshTrackers: () => Promise.resolve(),
       readFailed: () => false,
+      readRefused: () => false,
     },
     settings: { features: { trackerPills: { enabled: true } } },
     /** The IOB pill at a time by the store's clock; none unless a test gives one. */

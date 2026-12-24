@@ -21,8 +21,8 @@ function isSafeUrl(href: string): boolean {
 
 /**
  * Release bodies come live from the GitHub API and quote contributors' PR titles. marked passes
- * HTML through untouched, so here raw HTML renders as text. A link or image to anything but
- * http(s) or mailto keeps only its text.
+ * HTML through untouched, so here raw HTML renders as text. A link or image to anything but http(s)
+ * or mailto keeps only its text.
  */
 const releaseMarked = new Marked({
   breaks: true,

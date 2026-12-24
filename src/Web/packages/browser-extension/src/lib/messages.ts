@@ -1,6 +1,6 @@
 /**
- * Sent by a page to the service worker when it has changed something the worker shows (a new
- * link, an acted-on notification), so it catches up now rather than at its next alarm.
+ * Sent by a page to the service worker when it has changed something the worker shows (a new link,
+ * an acted-on notification), so it catches up now rather than at its next alarm.
  */
 export const REFRESH_MESSAGE = "nocturne:refresh";
 

@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.Connectors;
+using Nocturne.Tests.Shared.Connectors;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.WebSockets;
@@ -98,6 +100,33 @@ public class NocturneRemoteRealtimeListenerTests
         // Act & Assert — should not throw on repeated calls
         await InvokeStopRealtimeListenersAsync(sut);
         await InvokeStopRealtimeListenersAsync(sut);
+    }
+
+    [Fact]
+    public async Task StartRealtimeListenersAsync_CredentialsTheSourceRefused_AreNotSent()
+    {
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
+        var sent = new ConcurrentQueue<string>();
+        var config = new NocturneRemoteConnectorConfiguration { Enabled = true, Url = "http://127.0.0.1:1", AccessToken = "refused" };
+        var holds = new StoredSignInHolds();
+        var serviceProvider = BuildServiceProvider(db, config, sent, holds: holds);
+
+        async Task PassAsync() => await InvokeStartRealtimeListenersAsync(
+            new NocturneRemoteConnectorBackgroundService(
+                serviceProvider,
+                new ConnectorSyncBudget(),
+                Mock.Of<IJobLedger>(),
+                serviceProvider.GetRequiredService<ActiveTenantSnapshot>(),
+                NullLogger<NocturneRemoteConnectorBackgroundService>.Instance, TimeProvider.System),
+            CancellationToken.None);
+
+        await holds.Open().StartIfRefusedAsync(config, ConnectorSyncReason.SignInSecretRefused, earlier: null);
+        await PassAsync();
+        sent.Should().BeEmpty();
+
+        holds.Rows.Clear();
+        await PassAsync();
+        sent.Should().NotBeEmpty("without the hold the listener asks the site");
     }
 
     /// <summary>
@@ -854,6 +883,43 @@ public class NocturneRemoteRealtimeListenerTests
         }
     }
 
+    [Fact]
+    public async Task StartRealtimeListenersAsync_ALostListenerWhoseTokenIsRefused_IsStopped()
+    {
+        var remote = await StartRemoteAsync(new ConcurrentQueue<SeenRequest>());
+        var tenant = Guid.NewGuid();
+        using var db = TestDbContextFactory.CreateSqlite().SeedTenant(tenant, "test-tenant");
+        var config = new NocturneRemoteConnectorConfiguration
+        {
+            Enabled = true,
+            Url = remote.Urls.Single(),
+            AccessToken = "test-token",
+        };
+        var holds = new StoredSignInHolds();
+        var sut = NewService(
+            BuildServiceProvider(db, config, new ConcurrentQueue<string>(), holds: holds),
+            new ListLogger<NocturneRemoteConnectorBackgroundService>());
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+        var listener = HubConnections(sut)[tenant];
+        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        listener.Reconnecting += _ =>
+        {
+            lost.TrySetResult();
+            return Task.CompletedTask;
+        };
+        await remote.DisposeAsync();
+        await lost.Task.WaitAsync(Eventually.DefaultPatience);
+
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+        HubConnections(sut).Should().ContainKey(tenant, "a lost listener whose token is good reconnects by itself");
+
+        await holds.Open().StartIfRefusedAsync(config, ConnectorSyncReason.SignInSecretRefused, earlier: null);
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+
+        HubConnections(sut).Should().BeEmpty();
+        listener.State.Should().Be(HubConnectionState.Disconnected);
+    }
+
     /// <summary>
     /// A negotiate response may name another address with an access token for it. The SignalR client
     /// sends that token in place of the configured one, on the WebSocket as on its requests.
@@ -1417,7 +1483,8 @@ public class NocturneRemoteRealtimeListenerTests
         NocturneRemoteConnectorConfiguration? config = null,
         ConcurrentQueue<string>? sent = null,
         bool connectorClient = true,
-        IConnectorConfigurationLoader<NocturneRemoteConnectorConfiguration>? loader = null)
+        IConnectorConfigurationLoader<NocturneRemoteConnectorConfiguration>? loader = null,
+        StoredSignInHolds? holds = null)
     {
         var services = new ServiceCollection();
 
@@ -1449,6 +1516,7 @@ public class NocturneRemoteRealtimeListenerTests
         }
 
         services.AddScoped<ITenantAccessor, Nocturne.API.Multitenancy.HttpContextTenantAccessor>();
+        services.AddScoped(_ => (holds ?? new StoredSignInHolds()).Open());
 
         // After the installer, whose own loader reads the tenant's stored configuration.
         if (loader != null)

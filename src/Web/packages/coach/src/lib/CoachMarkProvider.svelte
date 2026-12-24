@@ -1,6 +1,12 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import type { CoachGates, CoachLabels, CoachMarkAdapter, CoachRouter, SequenceConfig } from "./types.js";
+  import type {
+    CoachGates,
+    CoachLabels,
+    CoachMarkAdapter,
+    CoachRouter,
+    SequenceConfig,
+  } from "./types.js";
   import { createCoachMarkContext } from "./context.svelte.js";
   import { setCoachMarkContextRef } from "./coachmark.svelte.js";
   import { HistorySentinel } from "./history-sentinel.js";
@@ -32,7 +38,15 @@
   } = $props();
 
   // svelte-ignore state_referenced_locally
-  const ctx = createCoachMarkContext(adapter, labels, sequences, settleDelay, seenDwellMs, () => gates, () => audience);
+  const ctx = createCoachMarkContext(
+    adapter,
+    labels,
+    sequences,
+    settleDelay,
+    seenDwellMs,
+    () => gates,
+    () => audience
+  );
   setCoachMarkContextRef(ctx);
 
   $effect.pre(() => {

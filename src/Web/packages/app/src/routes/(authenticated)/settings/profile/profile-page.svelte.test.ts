@@ -30,6 +30,24 @@ let schedules: Record<string, { profileName: string; entries: object[] }[]> = {}
 let actionTime: { source: string; hours?: number; primaryInsulinName?: string } | undefined;
 /** What the server names as the default, when it is not the marked profile. */
 let namedDefault: { name?: string } | undefined;
+/** What the server says of each profile, where a test needs more than the default being refused. */
+let standingOverrides: Record<string, Partial<ProfileStanding>> = {};
+const madeDefault: string[] = [];
+let refuseDelete = false;
+
+const defaultName = () =>
+  namedDefault ? namedDefault.name : therapySettings.find((s) => s.isDefault)?.profileName;
+
+const standings = (): ProfileStanding[] =>
+  therapySettings.map(({ profileName }) => ({
+    profileName,
+    deleteRefusal:
+      profileName === defaultName()
+        ? ProfileDeletionRefusal.DefaultProfile
+        : ProfileDeletionRefusal.None,
+    canMakeDefault: profileName !== defaultName(),
+    ...standingOverrides[profileName],
+  }));
 const deleted: string[] = [];
 
 // Hoisted above every declaration in this file, so the factory may only reach out to the
@@ -49,17 +67,21 @@ vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
           updatedRecently: updatedRecently ?? false,
         })
       ),
-      defaultProfileName: namedDefault
-        ? namedDefault.name
-        : therapySettings.find((settings) => settings.isDefault)?.profileName,
+      defaultProfileName: defaultName(),
+      standings: standings(),
       basalSchedules: [],
       carbRatioSchedules: [],
       sensitivitySchedules: [],
       targetRangeSchedules: [],
       ...schedules,
     })),
-  setDefaultProfile: () => Promise.resolve(),
+  setDefaultProfile: (name: string) => {
+    madeDefault.push(name);
+    return Promise.resolve();
+  },
   deleteProfileByName: (name: string) => {
+    if (refuseDelete)
+      return Promise.reject({ status: 409, body: { message: "Refused by the server." } });
     deleted.push(name);
     return Promise.resolve();
   },
@@ -73,6 +95,7 @@ vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
   updateSensitivitySchedule: () => Promise.resolve(),
 }));
 
+import { ProfileDeletionRefusal, type ProfileStanding } from "#lib/api/index.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import ProfilePage from "./+page.svelte";
 
@@ -101,6 +124,9 @@ beforeEach(() => {
   schedules = {};
   glucoseUnits.current = "mg/dl";
   namedDefault = undefined;
+  standingOverrides = {};
+  refuseDelete = false;
+  madeDefault.length = 0;
   actionTime = undefined;
   deleted.length = 0;
   (appState.url as URL).search = "";
@@ -421,11 +447,81 @@ describe("settings/profile delete", () => {
 
   it("blocks deleting the only profile and says why", async () => {
     therapySettings = [therapy({ profileName: "Default", isDefault: true })];
+    standingOverrides = { Default: { deleteRefusal: ProfileDeletionRefusal.OnlyProfile } };
 
     await render(ProfilePage, {});
 
     await expect.element(deleteButton()).toBeDisabled();
-    await expect.element(page.getByText(/only profile\. Deleting it would leave/)).toBeVisible();
+    await expect
+      .element(page.getByText(/only profile\. Add or sync another profile first/))
+      .toBeVisible();
+  });
+
+  it("follows the server's answer, not the mark on the profile", async () => {
+    therapySettings = [
+      therapy({ profileName: "Day" }),
+      therapy({ profileName: "Night", isDefault: true }),
+    ];
+    namedDefault = { name: "Day" };
+    select("Night");
+
+    await render(ProfilePage, {});
+
+    await expect.element(deleteButton()).toBeEnabled();
+  });
+
+  it("says when a profile becomes the default, and lets the current default be kept", async () => {
+    therapySettings = [
+      therapy({ profileName: "Day" }),
+      therapy({ profileName: "Night", isDefault: true }),
+    ];
+    namedDefault = { name: "Day" };
+    standingOverrides = {
+      Day: { canMakeDefault: true },
+      Night: {
+        deleteRefusal: ProfileDeletionRefusal.DefaultLater,
+        defaultFrom: "2027-01-05T12:00:00Z",
+      },
+    };
+    select("Night");
+
+    await render(ProfilePage, {});
+
+    await expect.element(deleteButton()).toBeDisabled();
+    await expect
+      .element(page.getByText(/becomes your default profile on .*2027.*Make another profile/))
+      .toBeVisible();
+    await page.getByRole("button", { name: "Keep as default" }).click();
+    await vi.waitFor(() => expect(madeDefault).toEqual(["Day"]));
+  });
+
+  it("does not offer a delete when the server says nothing of the profile", async () => {
+    therapySettings = [
+      therapy({ profileName: "Day", isDefault: true }),
+      therapy({ profileName: "Night" }),
+    ];
+    standingOverrides = { Night: { deleteRefusal: undefined } };
+    select("Night");
+
+    await render(ProfilePage, {});
+
+    await expect.element(deleteButton()).toBeDisabled();
+  });
+
+  it("shows the server's reason when the delete is refused after all", async () => {
+    therapySettings = [
+      therapy({ profileName: "Day", isDefault: true }),
+      therapy({ profileName: "Night" }),
+    ];
+    select("Night");
+    refuseDelete = true;
+
+    await render(ProfilePage, {});
+    await deleteButton().click();
+    await page.getByRole("button", { name: "Delete profile" }).click();
+
+    await expect.element(page.getByText("Refused by the server.")).toBeVisible();
+    expect(deleted).toEqual([]);
   });
 
   /**

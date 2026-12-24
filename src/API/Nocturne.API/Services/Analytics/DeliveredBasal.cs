@@ -120,7 +120,7 @@ public sealed class BasalRecords
     }
 
     /// <summary>Whether a record read shows a pump: a person on none has no basal schedule to miss.</summary>
-    private bool HoldsAPumpRecord =>
+    internal bool HoldsAPumpRecord =>
         _temps.Count > 0 || _algorithmBoluses.Count > 0 || Suspensions.RecordedChanges.Any();
 
     /// <summary>

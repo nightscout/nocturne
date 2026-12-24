@@ -16,6 +16,7 @@ import {
   buildCreateBody,
   currentChannelState,
   freshnessIssue,
+  isDestinationWithheld,
   isStoredChannel,
   renotifyIssue,
   toChannelDef,
@@ -719,7 +720,7 @@ describe("applyChannelDestination", () => {
 
   it("keeps reporting a saved secret while the destination is unchanged", () => {
     const channel = webhookChannel({ hasSecret: true });
-    applyChannelDestination(channel, channel.destination);
+    applyChannelDestination(channel, channel.destination ?? "");
     expect(channel.hasSecret).toBe(true);
   });
 
@@ -758,6 +759,15 @@ describe("a stored channel", () => {
     applyChannelDestination(channel, STORED);
     expect(isStoredChannel(channel)).toBe(true);
     expect(currentChannelState(channel).state).toBe(AlertChannelState.Stopped);
+  });
+
+  it("keeps a destination that was not sent apart from an empty one", () => {
+    const notSent = toChannelDef({ channelType: ChannelType.InApp, goesToCaller: true });
+    expect(isDestinationWithheld(notSent)).toBe(true);
+    expect(notSent.goesToCaller).toBe(true);
+    expect(
+      isDestinationWithheld(toChannelDef({ channelType: ChannelType.InApp, destination: "" }))
+    ).toBe(false);
   });
 
   it("is one also when the API names no destination, and a new one is not", () => {
@@ -1047,6 +1057,12 @@ describe("validateChannels", () => {
 
   it("accepts an empty channel list", () => {
     expect(validateChannels([])).toBeNull();
+  });
+
+  it("refuses to save a channel whose destination was not sent", () => {
+    expect(validateChannels([toChannelDef({ channelType: ChannelType.InApp })])).toBe(
+      "This page does not have the addresses of the channels. Load the page again, then make your change."
+    );
   });
 });
 

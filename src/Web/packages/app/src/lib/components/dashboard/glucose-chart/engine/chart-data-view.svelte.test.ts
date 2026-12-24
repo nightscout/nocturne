@@ -218,6 +218,7 @@ describe("createStaticChartView", () => {
       { timestamp: at(30), rate: 0.8 },
       { timestamp: at(30), rate: undefined },
       { timestamp: at(60), rate: 1.2 },
+      { timestamp: TO, rate: 1.2 },
     ]);
     expect(engine.hasScheduledBasal).toBe(true);
   });
@@ -237,6 +238,44 @@ describe("createStaticChartView", () => {
     expect(run).toEqual([
       { timestamp: at(30), rate: 0.8 },
       { timestamp: at(60), rate: 0.8 },
+    ]);
+  });
+
+  it.each([
+    ["the window's end", undefined, TO],
+    ["the window's end when now is after it", TO + MINUTE, TO],
+    ["now when that is before the window's end", at(45), at(45)],
+  ])("holds the last scheduled rate to %s", (_, now, until) => {
+    const engine = engineFor(
+      { basalSeries: [{ timestamp: at(0), rate: 0.8, scheduledRate: 0.8 }] },
+      undefined,
+      now
+    );
+
+    expect(engine.basalUntil).toBe(until);
+    expect(engine.scheduledBasalData).toEqual([
+      { timestamp: at(0), rate: 0.8 },
+      { timestamp: until, rate: 0.8 },
+    ]);
+  });
+
+  it("draws no step of the schedule that starts after now", () => {
+    const engine = engineFor(
+      {
+        basalSeries: [
+          { timestamp: at(0), rate: 0.8, scheduledRate: 0.8 },
+          { timestamp: at(30), rate: 1.2, scheduledRate: 1.2 },
+          { timestamp: at(60), rate: 0.5, scheduledRate: 0.5 },
+        ],
+      },
+      undefined,
+      at(20)
+    );
+
+    expect(engine.basalData.map((p) => p.timestamp)).toEqual([at(0)]);
+    expect(engine.scheduledBasalData).toEqual([
+      { timestamp: at(0), rate: 0.8 },
+      { timestamp: at(20), rate: 0.8 },
     ]);
   });
 
@@ -270,18 +309,15 @@ describe("createStaticChartView", () => {
     expect(engine.finders.findBasalValue(engine.basalData, date(25))?.rate).toBeUndefined();
   });
 
-  it("draws a gap that fills the window only for a person with a pump", () => {
-    const basalSeries = [{ timestamp: at(0), origin: BasalDeliveryOrigin.Unknown }];
-
-    const without = engineFor({ basalSeries });
-    expect([without.basalData, without.basalGaps, without.maxBasalRate]).toEqual([[], [], 0]);
-
-    const formerly = engineFor({ basalSeries, lastPumpSyncMills: at(-5 * 24 * 60) });
-    expect(formerly.basalGaps).toEqual([]);
-
-    const pump = engineFor({ basalSeries, lastPumpSyncMills: at(-60) });
+  it("draws a series with no known rate as one gap, and nothing for a series with no point", () => {
+    const pump = engineFor({
+      basalSeries: [{ timestamp: at(0), origin: BasalDeliveryOrigin.Unknown }],
+    });
     expect(pump.basalGaps).toEqual([{ start: date(0), end: new Date(TO) }]);
     expect(pump.maxBasalRate).toBe(1);
+
+    const without = engineFor({ basalSeries: [] });
+    expect([without.basalGaps, without.maxBasalRate]).toEqual([[], 0]);
   });
 
   it("gives a gap after a suspension a track to be drawn on", () => {

@@ -1,11 +1,19 @@
 import { DiscordAdapter, decodeDiscordCustomId } from "@chat-adapter/discord";
 import type { RelayDiscordSendRequest, RelayDiscordSendResult } from "@nocturne/api-client";
-import type { AdapterPostableMessage, EphemeralMessage, PostEphemeralOptions, UserInfo, WebhookOptions } from "chat";
+import type {
+  AdapterPostableMessage,
+  EphemeralMessage,
+  PostEphemeralOptions,
+  UserInfo,
+  WebhookOptions,
+} from "chat";
 import { isAlertSend } from "../lib/alert-send.js";
 import { withAccent } from "./accented-discord.js";
 
 /** Sends one frame's worth of Discord work through Nocturne Relay and returns the relay's answer. */
-export type RelayDiscordTransport = (request: RelayDiscordSendRequest) => Promise<RelayDiscordSendResult>;
+export type RelayDiscordTransport = (
+  request: RelayDiscordSendRequest
+) => Promise<RelayDiscordSendResult>;
 
 /** Discord through Nocturne Relay: the relay's shared application, and the way to it. */
 export interface RelayChatConnection {
@@ -13,7 +21,10 @@ export interface RelayChatConnection {
   send: RelayDiscordTransport;
 }
 
-/** A Discord command or button press the relay routed to this instance (wire protocol v1.4 section 2). */
+/**
+ * A Discord command or button press the relay routed to this instance (wire protocol v1.4 section
+ * 2).
+ */
 export interface RelayInbound {
   id: string;
   interaction: string;
@@ -43,7 +54,7 @@ export class RelayDiscordError extends Error {
     super(
       code === "not_linked"
         ? "Nocturne Relay did not send the Discord message: not_linked (the relay holds no link for this Discord account; the person must run /connect in Discord)"
-        : `Nocturne Relay did not send the Discord message: ${code}${detail.length ? ` (${detail.join(", ")})` : ""}`,
+        : `Nocturne Relay did not send the Discord message: ${code}${detail.length ? ` (${detail.join(", ")})` : ""}`
     );
     this.name = "RelayDiscordError";
     this.code = code;
@@ -53,7 +64,8 @@ export class RelayDiscordError extends Error {
 
 /**
  * The prefix of the channel id this adapter gives a person's direct messages. The relay keeps the
- * real direct-message channel to itself and is addressed by the user, so the user travels in its place.
+ * real direct-message channel to itself and is addressed by the user, so the user travels in its
+ * place.
  */
 const RELAY_DM_PREFIX = "relay-user-";
 
@@ -68,9 +80,11 @@ const INTERACTION_PATH = /^\/webhooks\/[^/]+\/([^/?]+)(?:\/messages\/@original|\
 /** Discord's flag for a message only its recipient sees. */
 const EPHEMERAL_FLAG = 64;
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
 
-const unsupported = () => new RelayDiscordError({ ok: false, error: "unsupported", relayFault: false });
+const unsupported = () =>
+  new RelayDiscordError({ ok: false, error: "unsupported", relayFault: false });
 
 /** The message as the relay takes it: its own fields only, mentions limited to named users. */
 function relayMessage(body: unknown): Record<string, unknown> {
@@ -82,7 +96,9 @@ function relayMessage(body: unknown): Record<string, unknown> {
   }
   const mentions = accented["allowed_mentions"];
   if (isObject(mentions)) {
-    message["allowed_mentions"] = { users: Array.isArray(mentions["users"]) ? mentions["users"] : [] };
+    message["allowed_mentions"] = {
+      users: Array.isArray(mentions["users"]) ? mentions["users"] : [],
+    };
   }
   return message;
 }
@@ -105,8 +121,8 @@ function sentResponse(result: RelayDiscordSendResult): Response {
  *
  * The relay answers Discord itself and defers each interaction privately, so a reply to one is an
  * `interaction.reply`, and every reply is a follow-up that honours its ephemeral flag (protocol
- * v1.4.1): a public answer to a slash command comes as a public follow-up, and the relay never edits
- * the message a pressed button was on.
+ * v1.4.1): a public answer to a slash command comes as a public follow-up, and the relay never
+ * edits the message a pressed button was on.
  */
 export class RelayDiscordAdapter extends DiscordAdapter {
   private readonly send: RelayDiscordTransport;
@@ -126,16 +142,23 @@ export class RelayDiscordAdapter extends DiscordAdapter {
     return channelId.startsWith(RELAY_DM_PREFIX);
   }
 
-  private async sendThroughRelay(request: RelayDiscordSendRequest): Promise<RelayDiscordSendResult> {
+  private async sendThroughRelay(
+    request: RelayDiscordSendRequest
+  ): Promise<RelayDiscordSendResult> {
     const result = await this.send(request);
     if (!result.ok) throw new RelayDiscordError(result);
     return result;
   }
 
-  protected override async discordFetch(path: string, method: string, body?: unknown): Promise<Response> {
+  protected override async discordFetch(
+    path: string,
+    method: string,
+    body?: unknown
+  ): Promise<Response> {
     if (method === "POST" && path === "/users/@me/channels") {
       const recipient = isObject(body) ? body["recipient_id"] : undefined;
-      if (typeof recipient !== "string") throw new RelayDiscordError({ ok: false, error: "invalid_message", field: "to" });
+      if (typeof recipient !== "string")
+        throw new RelayDiscordError({ ok: false, error: "invalid_message", field: "to" });
       return Response.json({ id: `${RELAY_DM_PREFIX}${recipient}` });
     }
 
@@ -153,13 +176,15 @@ export class RelayDiscordAdapter extends DiscordAdapter {
             : { channel },
           priority: isAlertSend() ? "alert" : "command",
           message: relayMessage(body),
-        }),
+        })
       );
     }
 
     const messageId = path.match(MESSAGE_PATH)?.[2];
     if (messageId && method === "PATCH") {
-      return sentResponse(await this.sendThroughRelay({ op: "message.edit", messageId, message: relayMessage(body) }));
+      return sentResponse(
+        await this.sendThroughRelay({ op: "message.edit", messageId, message: relayMessage(body) })
+      );
     }
     if (messageId && method === "DELETE") {
       return sentResponse(await this.sendThroughRelay({ op: "message.delete", messageId }));
@@ -168,7 +193,11 @@ export class RelayDiscordAdapter extends DiscordAdapter {
     throw unsupported();
   }
 
-  protected override async discordInteractionFetch(path: string, _method: string, body?: unknown): Promise<Response> {
+  protected override async discordInteractionFetch(
+    path: string,
+    _method: string,
+    body?: unknown
+  ): Promise<Response> {
     const interaction = path.match(INTERACTION_PATH)?.[1];
     if (!interaction) throw unsupported();
     return sentResponse(
@@ -177,7 +206,7 @@ export class RelayDiscordAdapter extends DiscordAdapter {
         interaction,
         ephemeral: isEphemeral(body),
         message: relayMessage(body),
-      }),
+      })
     );
   }
 
@@ -202,7 +231,7 @@ export class RelayDiscordAdapter extends DiscordAdapter {
     threadId: string,
     userId: string,
     message: AdapterPostableMessage,
-    options?: PostEphemeralOptions,
+    options?: PostEphemeralOptions
   ): Promise<EphemeralMessage | null> {
     const context = this.requestContext.getStore()?.slashCommand;
     if (context?.channelId === threadId) {
@@ -236,7 +265,7 @@ export class RelayDiscordAdapter extends DiscordAdapter {
     const channelId = this.encodeThreadId(
       inbound.channel.dm
         ? { guildId: "@me", channelId: `${RELAY_DM_PREFIX}${inbound.user.id}` }
-        : { guildId: inbound.channel.guildId ?? "@me", channelId: inbound.channel.id },
+        : { guildId: inbound.channel.guildId ?? "@me", channelId: inbound.channel.id }
     );
     const user = {
       userId: inbound.user.id,
@@ -246,7 +275,11 @@ export class RelayDiscordAdapter extends DiscordAdapter {
       isMe: false,
     };
     const context = {
-      slashCommand: { channelId, interactionToken: inbound.interaction, initialResponseSent: false },
+      slashCommand: {
+        channelId,
+        interactionToken: inbound.interaction,
+        initialResponseSent: false,
+      },
     };
 
     if (inbound.kind === "command" && inbound.command) {
@@ -257,11 +290,14 @@ export class RelayDiscordAdapter extends DiscordAdapter {
             ? { name, type: 3, value }
             : typeof value === "number"
               ? { name, type: 10, value }
-              : { name, type: 5, value },
-        ),
+              : { name, type: 5, value }
+        )
       );
       this.requestContext.run(context, () =>
-        chat.processSlashCommand({ command, text, user, adapter: this, raw: inbound, channelId }, options),
+        chat.processSlashCommand(
+          { command, text, user, adapter: this, raw: inbound, channelId },
+          options
+        )
       );
       return;
     }
@@ -280,14 +316,15 @@ export class RelayDiscordAdapter extends DiscordAdapter {
             adapter: this,
             raw: inbound,
           },
-          options,
-        ),
+          options
+        )
       );
     }
   }
 }
 
-const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
+const text = (value: unknown): string | undefined =>
+  typeof value === "string" ? value : undefined;
 const SNOWFLAKE = /^\d{1,20}$/;
 const isOptionValue = (entry: [string, unknown]): entry is [string, string | number | boolean] =>
   typeof entry[1] === "string" || typeof entry[1] === "number" || typeof entry[1] === "boolean";
@@ -320,8 +357,16 @@ export function parseRelayInbound(body: unknown): RelayInbound | null {
     id,
     interaction,
     kind,
-    user: { id: userId, username: text(user["username"]) ?? userId, globalName: text(user["global_name"]) ?? null },
-    channel: { id: channelId, guildId: text(channel["guild_id"]) ?? null, dm: channel["dm"] === true },
+    user: {
+      id: userId,
+      username: text(user["username"]) ?? userId,
+      globalName: text(user["global_name"]) ?? null,
+    },
+    channel: {
+      id: channelId,
+      guildId: text(channel["guild_id"]) ?? null,
+      dm: channel["dm"] === true,
+    },
   };
 
   const command = body["command"];
@@ -329,7 +374,12 @@ export function parseRelayInbound(body: unknown): RelayInbound | null {
     const name = isObject(command) ? text(command["name"]) : undefined;
     if (!name || !isObject(command)) return null;
     const options = command["options"];
-    inbound.command = { name, options: Object.fromEntries(Object.entries(isObject(options) ? options : {}).filter(isOptionValue)) };
+    inbound.command = {
+      name,
+      options: Object.fromEntries(
+        Object.entries(isObject(options) ? options : {}).filter(isOptionValue)
+      ),
+    };
   }
 
   const component = body["component"];

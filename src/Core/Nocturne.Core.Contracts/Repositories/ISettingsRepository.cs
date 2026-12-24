@@ -18,8 +18,6 @@ public interface ISettingsRepository
     /// <summary>
     /// Create multiple settings entries
     /// </summary>
-    /// <param name="settings">The settings entries to create</param>
-    /// <returns>Collection of created settings entries</returns>
     Task<IEnumerable<Settings>> CreateSettingsAsync(
         IEnumerable<Settings> settings,
         CancellationToken cancellationToken = default
@@ -32,6 +30,7 @@ public interface ISettingsRepository
     /// </summary>
     /// <param name="id">A legacy id, row GUID, or key; a new document takes it as its key</param>
     /// <param name="settings">The whole document, with <c>srvModified</c> set</param>
+    /// <param name="cancellationToken">Stops the write.</param>
     /// <returns>What the PUT did; a deleted document is left as it is</returns>
     Task<SettingsPutOutcome> PutSettingsAsync(
         string id,
@@ -39,7 +38,6 @@ public interface ISettingsRepository
         CancellationToken cancellationToken = default
     );
 
-    /// <param name="settings">The updated settings data</param>
     /// <returns>The updated settings entry, or null if not found</returns>
     Task<Settings?> UpdateSettingsAsync(
         string id,
@@ -72,10 +70,9 @@ public interface ISettingsRepository
     );
 
     /// <summary>
-    /// Count settings entries with optional filtering
+    /// Count the settings <see cref="GetSettingsWithAdvancedFilterAsync"/> pages through for the same
+    /// <paramref name="findQuery"/>.
     /// </summary>
-    /// <param name="findQuery">Optional query filter</param>
-    /// <returns>Number of settings entries matching the filter</returns>
     Task<long> CountSettingsAsync(
         string? findQuery = null,
         CancellationToken cancellationToken = default

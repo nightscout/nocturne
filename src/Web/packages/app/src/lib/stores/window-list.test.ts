@@ -31,11 +31,14 @@ afterEach(() => {
 
 describe("RecordList", () => {
   function makeList(cap = 5) {
-    const read = vi.fn<(from: string, to: string, limit: number) => Promise<Row[]>>();
+    const read = vi.fn<(from: string, to: string, limit: number) => Promise<Row[] | "refused">>();
     read.mockResolvedValue([]);
     const list = new RecordList<Row>({ name: "boluses", cap, read });
     /** Reads at `atMs` with `answer` and lands it; returns how many rows were new. */
-    const readAt = async (atMs: number, answer: Row[] | Error = []): Promise<number> => {
+    const readAt = async (
+      atMs: number,
+      answer: Row[] | "refused" | Error = []
+    ): Promise<number> => {
       vi.setSystemTime(atMs);
       if (answer instanceof Error) read.mockRejectedValueOnce(answer);
       else read.mockResolvedValueOnce(answer);
@@ -571,6 +574,16 @@ describe("RecordList", () => {
 
       expect(list.failed).toBe(false);
       expect(console.error).not.toHaveBeenCalled();
+    });
+
+    it("is what an answer that withholds the rows counts as", async () => {
+      const { list, readAt } = makeList();
+
+      await readAt(NOW, "refused");
+      expect([list.failed, list.refused, list.rows]).toEqual([false, true, []]);
+
+      await readAt(NOW + MINUTE, []);
+      expect(list.refused).toBe(false);
     });
 
     it("marks a list that had answered, until a read answers again", async () => {

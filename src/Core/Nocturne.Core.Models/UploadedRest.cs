@@ -164,6 +164,21 @@ public static class UploadedRest
             RestoreUnread(meal, rest);
     }
 
+    /// <summary>
+    /// The fields of <paramref name="treatment"/> Nocturne keeps that no fingerprint of a treatment reads by name:
+    /// what <see cref="Keep"/> may keep, and <c>boluscalc</c>, <c>programmed</c> and <c>unabsorbed</c>.
+    /// </summary>
+    internal static IEnumerable<KeyValuePair<string, object?>> Unread(Treatment treatment) =>
+    [
+        .. (treatment.AdditionalProperties ?? []).Where(field => IsKeepable(field.Key)).Select(field => new KeyValuePair<string, object?>(field.Key, field.Value)),
+        new(InsulinType, treatment.InsulinType),
+        new(IsBasalInsulin, treatment.IsBasalInsulin),
+        new(BolusCalculatorResult, treatment.BolusCalculatorResult),
+        new(UploadedBolusCalc.Field, treatment.BolusCalc),
+        new("programmed", treatment.Programmed),
+        new("unabsorbed", treatment.Unabsorbed),
+    ];
+
     /// <summary>What an edit of <paramref name="treatment"/> compares to tell a changed dose.</summary>
     public static (string Dose, bool? Automatic) StandingOf(Treatment treatment) =>
         (string.Join('/', Text(treatment.Insulin), Text(treatment.Absolute), Text(treatment.Rate), Text(treatment.Percent), Text(treatment.Duration)), treatment.Automatic);

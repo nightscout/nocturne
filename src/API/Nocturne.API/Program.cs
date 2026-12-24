@@ -115,10 +115,14 @@ builder.Host.UseDefaultServiceProvider(options =>
 // (nocturne-postgres-migrator) for running migrations at startup. Both are required
 // when migrations run; the migrator string is optional in NSwag/Testing mode.
 var isTesting = builder.Environment.IsEnvironment("Testing");
-var aspirePostgreSqlConnection = builder.Configuration.GetConnectionString(ServiceNames.PostgreSql)
+var aspirePostgreSqlConnection = PostgresPassword.In(
+        builder.Configuration.GetConnectionString(ServiceNames.PostgreSql),
+        builder.Configuration[PostgresPassword.AppKey])
     ?? (isTesting ? "" : throw new InvalidOperationException(
         $"ConnectionStrings:{ServiceNames.PostgreSql} is required."));
-var migratorConnectionString = builder.Configuration.GetConnectionString($"{ServiceNames.PostgreSql}-migrator");
+var migratorConnectionString = PostgresPassword.In(
+    builder.Configuration.GetConnectionString($"{ServiceNames.PostgreSql}-migrator"),
+    builder.Configuration[PostgresPassword.MigratorKey]);
 
 var postgreSqlOptions = PostgreSqlConfiguration.ResolveForEnvironment(
     aspirePostgreSqlConnection,
@@ -139,7 +143,6 @@ else
     builder.Services.AddDataServices();
 }
 
-builder.Services.AddDiscrepancyAnalysisRepository();
 builder.Services.AddAlertRepositories();
 builder.Services.AddV4Repositories();
 builder.Services.AddHealthRepositories();
@@ -154,9 +157,6 @@ builder.Services.AddDataProtection()
     // changed container WORKDIR would do the same.
     .SetApplicationName("Nocturne")
     .PersistKeysToNocturneDb();
-
-// Add compatibility proxy services
-builder.Services.AddCompatibilityProxyServices(builder.Configuration);
 
 // In-process, so entries are lost on restart.
 builder.Services.AddNocturneMemoryCache();
@@ -516,8 +516,6 @@ app.UseMiddleware<AuditContextMiddleware>();
 // directly.
 app.UseAuthorization();
 
-app.UseMiddleware<CompatibilityProxyMiddleware>();
-
 // Map native API controllers
 app.MapControllers();
 
@@ -782,7 +780,8 @@ internal class NSwagStartup
         services.AddControllers(options => options.AddNocturneBindingConventions())
             .AddApplicationPart(typeof(Nocturne.API.Program).Assembly);
 
-        services.AddOpenApiDocument(NSwagDocumentConfiguration.Configure);
+        services.AddOpenApiDocument((settings, provider) => NSwagDocumentConfiguration.Configure(
+            settings, provider.GetRequiredService<Microsoft.AspNetCore.Mvc.Infrastructure.IActionDescriptorCollectionProvider>()));
     }
 
     public void Configure(IApplicationBuilder app)
