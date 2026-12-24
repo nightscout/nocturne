@@ -14,6 +14,7 @@ using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
@@ -178,13 +179,18 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
     {
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         var row = await db.CarbIntakes.AsNoTracking().SingleAsync(c => c.LegacyId == id);
-        var handler = new HttpClientHandler();
-        handler.CookieContainer.Add(Fixture.CookieOrigin, new System.Net.Cookie(
-            ".Nocturne.AccessToken", await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId)));
-        using var client = Fixture.CreateHttpClient(handler);
+        using var client = await SignedInAsync();
         var response = await client.PutAsJsonAsync(
             $"/api/v4/nutrition/carbs/{row.Id}", new { timestamp = row.Timestamp + by, carbs = row.Carbs });
         response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+    }
+
+    private async Task<HttpClient> SignedInAsync()
+    {
+        var handler = new HttpClientHandler();
+        handler.CookieContainer.Add(Fixture.CookieOrigin, new System.Net.Cookie(
+            ".Nocturne.AccessToken", await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId)));
+        return Fixture.CreateHttpClient(handler);
     }
 
     private async Task<bool> HoldsCarbsAsync(string id)
@@ -472,6 +478,324 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
             StoredDose[] carbs = [.. (await DosesAsync(HashedKey)).Carbs, .. (await DosesAsync(id)).Carbs];
             carbs.Should().ContainSingle().Which.Amount.Should().Be(30);
         }
+    }
+
+    /// <summary>
+    /// A bolus of 2 U and 30 g stored three days ago under <see cref="HashedKey"/>, which a person has moved in Nightscout
+    /// to an hour ago. No other treatment lies near the old time.
+    /// </summary>
+    /// <returns>The document's <c>_id</c> and its new time.</returns>
+    private async Task<(string Id, DateTime At)> StoreMealMovedByThreeDaysAsync(string source = NightscoutSource)
+    {
+        await PublishMealAsync(HashedKey, _started, source);
+        var id = MongoObjectId.NewObjectId();
+        var at = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeMilliseconds());
+        _upstream.Add(id, at, t =>
+        {
+            t["eventType"] = "Meal Bolus";
+            t["insulin"] = 2;
+            t["carbs"] = 30;
+            t["enteredBy"] = "Loop";
+            t["identifier"] = MongoObjectId.Coerce(HashedKey);
+        });
+        return (id, at.UtcDateTime);
+    }
+
+    private const string NightscoutSource = "nightscout-connector";
+
+    private async Task PublishMealAsync(string id, DateTimeOffset at, string source = NightscoutSource)
+    {
+        await using var scope = OpenScope();
+        var meal = new Treatment
+        {
+            Id = id,
+            EventType = "Meal Bolus",
+            Insulin = 2,
+            Carbs = 30,
+            CreatedAt = at.ToString("O"),
+            DataSource = source,
+        };
+        (await scope.ServiceProvider.GetRequiredService<IConnectorPublisher>().Treatments
+            .PublishTreatmentsAsync([meal], source, WriteOrigin.Live)).Should().BeTrue();
+    }
+
+    /// <summary>Reads the last hours again as a sync with dates does, which does not reach the old time.</summary>
+    private async Task ReadLastHoursAsync() =>
+        (await SyncAsync(new SyncRequest
+        {
+            From = DateTime.UtcNow.AddHours(-2),
+            To = DateTime.UtcNow,
+            DataTypes = [SyncDataType.CarbIntake],
+        })).Success.Should().BeTrue();
+
+    /// <summary>The meal is stored once, under its key and at <paramref name="at"/>.</summary>
+    private async Task<(StoredDose Bolus, StoredDose Carbs)> TheMealAsync(string id, DateTime at, double carbs = 30)
+    {
+        (await BolusesAsync()).Should().Equal((HashedKey, at));
+        var stored = await DosesAsync(HashedKey);
+        stored.Carbs.Should().ContainSingle().Which.Should().Match<StoredDose>(c => c.At == at && c.Amount == carbs);
+        (await DosesAsync(id)).Carbs.Should().BeEmpty();
+        return (stored.Boluses.Single(), stored.Carbs.Single());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_treatment_with_a_hashed_key_that_moves_by_three_days_is_stored_once(bool withDates)
+    {
+        var (id, at) = await StoreMealMovedByThreeDaysAsync();
+        var before = await DosesAsync(HashedKey);
+
+        await (withDates ? ReadLastHoursAsync() : CatchUpAsync());
+
+        var (bolus, carbs) = await TheMealAsync(id, at);
+        bolus.Id.Should().Be(before.Boluses.Single().Id);
+        carbs.Id.Should().Be(before.Carbs.Single().Id);
+    }
+
+    [Fact]
+    public async Task An_edit_that_moves_a_record_Nocturne_sent_by_three_days_reaches_that_record()
+    {
+        var (id, at) = await StoreMealMovedByThreeDaysAsync("manual");
+        await using (var scope = OpenScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IDecomposedTreatmentKeys>().RecordSentAsync(
+                [new WriteBackSentRecord(HashedKey, null, ["the document as it was sent"])]);
+        }
+
+        await ReadLastHoursAsync();
+
+        var (bolus, carbs) = await TheMealAsync(id, at);
+        bolus.Source.Should().Be("manual");
+        carbs.Source.Should().Be("manual");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_dose_a_person_deleted_does_not_come_back_after_a_move_of_three_days(bool copyStoredSince)
+    {
+        var (id, at) = await StoreMealMovedByThreeDaysAsync();
+        await DeleteBolusAsync((await DosesAsync(HashedKey)).Boluses.Single().Id);
+        if (copyStoredSince)
+            await PublishMealAsync(id, at);
+
+        await ReadLastHoursAsync();
+
+        (await BolusesAsync()).Should().BeEmpty();
+        (await DosesAsync(HashedKey)).Carbs.Should().ContainSingle().Which.At.Should().Be(at);
+        (await DosesAsync(id)).Carbs.Should().BeEmpty();
+    }
+
+    private async Task DeleteBolusAsync(Guid id) =>
+        (await AuthenticatedClient.DeleteAsync($"/api/v4/insulin/boluses/{id}")).IsSuccessStatusCode.Should().BeTrue();
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_treatment_stored_twice_is_joined_when_it_is_read_again(bool withDates)
+    {
+        var (id, at) = await StoreMealMovedByThreeDaysAsync();
+        await PublishMealAsync(id, at);
+        (await BolusesAsync()).Should().HaveCount(2);
+
+        for (var sync = 0; sync < 2; sync++)
+        {
+            await (withDates ? ReadLastHoursAsync() : CatchUpAsync());
+            await TheMealAsync(id, at);
+        }
+        _upstream.Writes.Should().BeEmpty();
+    }
+
+    /// <summary>The record under the key holds the document already, so nothing but the copy is written.</summary>
+    [Fact]
+    public async Task The_copy_of_a_treatment_that_did_not_change_is_joined_by_the_next_catch_up()
+    {
+        var (id, at) = await StoreMealMovedByThreeDaysAsync();
+        await CatchUpAsync();
+        await PublishMealAsync(id, at);
+        (await BolusesAsync()).Should().HaveCount(2);
+
+        await CatchUpAsync();
+
+        await TheMealAsync(id, at);
+    }
+
+    /// <summary>The person deleted one of the two doses they saw. The other one is the dose.</summary>
+    [Fact]
+    public async Task A_person_who_deleted_the_old_one_of_two_copies_keeps_the_new_one()
+    {
+        var (id, at) = await StoreMealMovedByThreeDaysAsync();
+        await PublishMealAsync(id, at);
+        await DeleteBolusAsync((await DosesAsync(HashedKey)).Boluses.Single().Id);
+
+        for (var sync = 0; sync < 2; sync++)
+        {
+            await ReadLastHoursAsync();
+            await TheMealAsync(id, at);
+        }
+    }
+
+    [Fact]
+    public async Task A_treatment_whose_key_only_a_row_the_system_deleted_holds_updates_its_live_row()
+    {
+        var (id, at) = await StoreMealMovedByThreeDaysAsync();
+        await PublishMealAsync(id, at.AddMinutes(-7));
+        await using (var scope = OpenScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IConnectorPublisher>().Treatments
+                .DeleteTreatmentsAsync(NightscoutSource, new HashSet<string> { HashedKey });
+        }
+        var live = await DosesAsync(id);
+
+        await ReadLastHoursAsync();
+
+        var (bolus, carbs) = await TheMealAsync(id, at);
+        bolus.Id.Should().Be(live.Boluses.Single().Id);
+        carbs.Id.Should().Be(live.Carbs.Single().Id);
+    }
+
+    private async Task CorrectCarbsAsync(string id, double carbs)
+    {
+        using var client = await SignedInAsync();
+        var row = (await DosesAsync(id)).Carbs.Single();
+        var response = await client.PutAsJsonAsync($"/api/v4/nutrition/carbs/{row.Id}", new { timestamp = row.At, carbs });
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+    }
+
+    private async Task AddFoodAsync(string id, string note)
+    {
+        using var client = await SignedInAsync();
+        var row = (await DosesAsync(id)).Carbs.Single();
+        var response = await client.PostAsJsonAsync($"/api/v4/nutrition/carbs/{row.Id}/foods", new { portions = 1, carbs = 5, note });
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+    }
+
+    private async Task<List<string?>> FoodsAsync(Guid carbs)
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        return await db.TreatmentFoods.Where(f => f.CarbIntakeId == carbs).Select(f => f.Note).ToListAsync();
+    }
+
+    [Fact]
+    public async Task The_row_that_stays_takes_what_a_person_corrected_on_the_copy()
+    {
+        var (id, at) = await StoreMealMovedByThreeDaysAsync();
+        await PublishMealAsync(id, at);
+        await CorrectCarbsAsync(id, 45);
+        await AddFoodAsync(id, "bread");
+
+        for (var sync = 0; sync < 2; sync++)
+        {
+            await ReadLastHoursAsync();
+            var (_, carbs) = await TheMealAsync(id, at, carbs: 45);
+            (await FoodsAsync(carbs.Id)).Should().Equal("bread");
+        }
+    }
+
+    [Theory]
+    [InlineData(true, 45, "bread")]
+    [InlineData(false, 20, "rice")]
+    public async Task Of_two_corrected_rows_the_later_correction_counts(bool copyIsLater, double expected, string food)
+    {
+        var (id, at) = await StoreMealMovedByThreeDaysAsync();
+        await PublishMealAsync(id, at);
+        async Task CorrectCopyAsync() { await CorrectCarbsAsync(id, 45); await AddFoodAsync(id, "bread"); }
+        if (!copyIsLater)
+            await CorrectCopyAsync();
+        await CorrectCarbsAsync(HashedKey, 20);
+        await AddFoodAsync(HashedKey, "rice");
+        if (copyIsLater)
+            await CorrectCopyAsync();
+
+        await ReadLastHoursAsync();
+
+        var (_, carbs) = await TheMealAsync(id, at, expected);
+        (await FoodsAsync(carbs.Id)).Should().Equal(food);
+    }
+
+    private const int PreBolusMinutes = 15;
+
+    /// <summary>
+    /// Splits the meal <paramref name="id"/> as Nightscout does when it is sent with a <c>preBolus</c>: the carbs leave
+    /// the document.
+    /// </summary>
+    /// <returns>Adds the document Nightscout puts the carbs in, which names the meal by nothing but its time.</returns>
+    private Func<string> SplitUpstream(string id)
+    {
+        var at = default(DateTimeOffset);
+        _upstream.Edit(id, t =>
+        {
+            t["preBolus"] = PreBolusMinutes;
+            t.Remove("carbs");
+            at = DateTimeOffset.Parse((string)t["created_at"]!).AddMinutes(PreBolusMinutes);
+        });
+        return () =>
+        {
+            var carbsId = MongoObjectId.NewObjectId();
+            _upstream.Add(carbsId, at, t =>
+            {
+                t["eventType"] = "Meal Bolus";
+                t["carbs"] = 30;
+            });
+            return carbsId;
+        };
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_meal_that_was_split_upstream_keeps_its_carbs_once(bool mealReadAgainWithItsCarbs)
+    {
+        var id = await StoreMealAsync();
+        var before = await DosesAsync(id);
+        await CorrectCarbsAsync(id, 45);
+        var addCarbs = SplitUpstream(id);
+
+        for (var sync = 0; sync < 2; sync++)
+        {
+            await CatchUpAsync();
+            var waiting = await DosesAsync(id);
+            waiting.Boluses.Should().ContainSingle();
+            waiting.Carbs.Should().ContainSingle().Which.Amount.Should().Be(45);
+        }
+
+        var carbsId = addCarbs();
+        if (mealReadAgainWithItsCarbs)
+            _upstream.Edit(id, t => t["insulin"] = 2.5);
+        await CatchUpAsync();
+
+        var split = await DosesAsync(id);
+        split.Boluses.Should().ContainSingle().Which.Id.Should().Be(before.Boluses.Single().Id);
+        split.Carbs.Should().BeEmpty();
+        (await DosesAsync(carbsId)).Carbs.Should().ContainSingle().Which.Should().Match<StoredDose>(
+            c => c.Amount == 45 && c.At == before.Carbs[0].At.AddMinutes(PreBolusMinutes));
+    }
+
+    [Fact]
+    public async Task A_meal_split_upstream_after_its_carbs_document_was_stored_loses_its_own_carbs()
+    {
+        var id = await StoreMealAsync();
+        var carbsId = SplitUpstream(id)();
+
+        await CatchUpAsync();
+
+        (await DosesAsync(id)).Carbs.Should().BeEmpty();
+        (await DosesAsync(carbsId)).Carbs.Should().ContainSingle().Which.Amount.Should().Be(30);
+    }
+
+    /// <summary>With no <c>preBolus</c> nothing splits the meal, so carbs that left the document are carbs that were taken out.</summary>
+    [Fact]
+    public async Task Carbs_taken_out_of_a_meal_upstream_go()
+    {
+        var id = await StoreMealAsync();
+        _upstream.Edit(id, t => t.Remove("carbs"));
+
+        await CatchUpAsync();
+
+        var stored = await DosesAsync(id);
+        stored.Boluses.Should().ContainSingle();
+        stored.Carbs.Should().BeEmpty();
     }
 
     /// <summary>Every live bolus of the tenant, whatever id it is stored under.</summary>

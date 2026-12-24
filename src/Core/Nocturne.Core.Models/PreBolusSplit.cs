@@ -79,18 +79,30 @@ public static class PreBolusSplit
 
     private static bool KeepsBolus(Treatment treatment) => treatment.Insulin is > 0;
 
-    private static long? CarbsAt(Treatment treatment)
+    private static long? CarbsAt(Treatment treatment) =>
+        treatment.Carbs is > 0 ? CarbsAt(treatment.EventType, treatment.PreBolus, treatment.Mills) : null;
+
+    /// <summary>
+    /// The time the carbs of a meal at <paramref name="mills"/> have once it is split, or null when it is not split:
+    /// another event type, or no <paramref name="preBolus"/> that applies (<see cref="OffsetOf"/>).
+    /// </summary>
+    public static long? CarbsAt(string? eventType, double? preBolus, long mills)
     {
-        if (!IsMealEventType(treatment.EventType?.Trim())
-            || treatment.Carbs is not > 0
-            || treatment.PreBolus is not { } preBolus || preBolus == 0
-            || !(Math.Abs(preBolus) <= MaxPreBolusMinutes)
-            || treatment.Mills <= 0)
+        if (!IsMealEventType(eventType?.Trim()) || OffsetOf(preBolus) is not { } offset || mills <= 0)
             return null;
 
-        var carbsAt = treatment.Mills + OffsetMillis(preBolus);
+        var carbsAt = mills + (long)offset.TotalMilliseconds;
         return carbsAt <= 0 || carbsAt > MaxMills ? null : carbsAt;
     }
+
+    /// <summary>How far <paramref name="preBolus"/> moves the carbs of a meal, or null for one that splits nothing: none, 0 or more than a day.</summary>
+    public static TimeSpan? OffsetOf(double? preBolus) =>
+        preBolus is { } minutes && minutes != 0 && Math.Abs(minutes) <= MaxPreBolusMinutes
+            ? TimeSpan.FromMilliseconds(OffsetMillis(minutes))
+            : null;
+
+    /// <summary>The furthest carbs lie from their meal.</summary>
+    public static TimeSpan LongestOffset { get; } = TimeSpan.FromMinutes(MaxPreBolusMinutes);
 
     private static IReadOnlyList<Treatment> Split(
         Treatment treatment, Func<Treatment, string?> mealIdOf, Func<string, string> carbsIdOf)

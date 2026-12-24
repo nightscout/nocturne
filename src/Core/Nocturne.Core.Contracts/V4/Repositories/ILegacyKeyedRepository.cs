@@ -329,8 +329,7 @@ public interface ILegacyKeyedRepository<TRecord>
         IReadOnlyCollection<string> ids, CancellationToken ct = default);
 
     /// <summary>
-    /// The legacy ids, live or deleted, that are neither ObjectIds nor uuids and whose hash
-    /// (<see cref="MongoObjectId.HashOf"/>) is one of <paramref name="ids"/>, each paired with it.
+    /// The legacy ids, live or deleted, whose hash (<see cref="MongoObjectId.HashOf"/>) is one of <paramref name="ids"/>, each paired with it.
     /// </summary>
     /// <remarks>
     /// Treatment write-back sends such a legacy id upstream as that hash, as <c>_id</c> and

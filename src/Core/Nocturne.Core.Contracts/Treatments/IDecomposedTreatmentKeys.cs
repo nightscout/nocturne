@@ -98,7 +98,7 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
     /// nothing. The document is then written onto those rows instead of beside them.
     /// </summary>
     /// <returns>How many rows took their key.</returns>
-    Task<int> GatherCopiesAsync(IReadOnlyCollection<StoredCopy> copies, CancellationToken ct = default);
+    Task<int> GatherCopiesAsync(IReadOnlyCollection<SecondCopy> copies, CancellationToken ct = default);
 
     /// <summary>
     /// Moves what a person did to the copy of a record onto the row under its key, in each table where both are live:
@@ -107,7 +107,7 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
     /// </summary>
     /// <returns>The ids of the rows under a key that have a live copy, by model.</returns>
     Task<IReadOnlyDictionary<Type, IReadOnlyList<Guid>>> MergeCopiesAsync(
-        IReadOnlyCollection<StoredCopy> copies, CancellationToken ct = default);
+        IReadOnlyCollection<SecondCopy> copies, CancellationToken ct = default);
 
     /// <summary>
     /// The upstream fingerprint of each of <paramref name="source"/>'s rows under
@@ -136,7 +136,7 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
 /// a second time under its own <c>_id</c>, <paramref name="CopyId"/>, by a pull that did not find the key.
 /// Both are in the form of <see cref="LegacyIdCase.Stored"/>.
 /// </summary>
-public sealed record StoredCopy(string Key, string CopyId);
+public sealed record SecondCopy(string Key, string CopyId);
 
 /// <summary>The upstream fingerprint one stored row carries.</summary>
 /// <param name="Fingerprint">The fingerprint, or <c>null</c> when the row carries none.</param>

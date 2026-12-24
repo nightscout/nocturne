@@ -12,7 +12,7 @@ using Nocturne.Infrastructure.Data.Interceptors;
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
 
 /// <summary>
-/// Joins, in one table, the rows of a document that is stored twice (<see cref="StoredCopy"/>): under the key it names
+/// Joins, in one table, the rows of a document that is stored twice (<see cref="SecondCopy"/>): under the key it names
 /// and under its own <c>_id</c>.
 /// </summary>
 internal static class StoredCopies
@@ -23,8 +23,8 @@ internal static class StoredCopies
     /// <param name="copies">The documents stored twice.</param>
     /// <param name="ct">Cancels the reads.</param>
     /// <returns>The copies whose rows took their key.</returns>
-    public static async Task<IReadOnlyList<StoredCopy>> StageGatherAsync<T>(
-        NocturneDbContext db, IQueryable<T> table, IReadOnlyCollection<StoredCopy> copies, CancellationToken ct)
+    public static async Task<IReadOnlyList<SecondCopy>> StageGatherAsync<T>(
+        NocturneDbContext db, IQueryable<T> table, IReadOnlyCollection<SecondCopy> copies, CancellationToken ct)
         where T : class, ILegacyIdentified, ISystemCreated
     {
         var ids = LegacyIdCase.LookupForms(copies.SelectMany(c => new[] { c.Key, c.CopyId }));
@@ -38,7 +38,7 @@ internal static class StoredCopies
             return [];
 
         var erased = await db.ErasedAtAsync<T>(twice.Select(c => c.Key), ct);
-        var gathered = new List<StoredCopy>();
+        var gathered = new List<SecondCopy>();
         foreach (var copy in twice)
         {
             var held = stored[copy.Key].ToList();
@@ -64,7 +64,7 @@ internal static class StoredCopies
     /// <inheritdoc cref="StageGatherAsync{T}" path="/param"/>
     /// <returns>The ids of the live row under the key and of the live copy, for each document that has both.</returns>
     public static async Task<IReadOnlyList<(Guid Kept, Guid Copy)>> StageMergeAsync<T>(
-        NocturneDbContext db, IQueryable<T> table, IReadOnlyCollection<StoredCopy> copies, CancellationToken ct)
+        NocturneDbContext db, IQueryable<T> table, IReadOnlyCollection<SecondCopy> copies, CancellationToken ct)
         where T : class, ILegacyIdentified
     {
         var ids = LegacyIdCase.LookupForms(copies.SelectMany(c => new[] { c.Key, c.CopyId }));
@@ -90,7 +90,10 @@ internal static class StoredCopies
                 continue;
             }
 
-            foreach (var name in (copyEdits?.Properties ?? []).Except(keptIsLater ? keptEdits!.Properties : []))
+            if (copyEdits is null)
+                continue;
+
+            foreach (var name in copyEdits.Properties.Where(name => !keptIsLater || !keptEdits!.Properties.Contains(name)))
                 db.Entry(kept).Property(name).CurrentValue = db.Entry(copy).Property(name).CurrentValue;
         }
 

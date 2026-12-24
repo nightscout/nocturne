@@ -218,12 +218,12 @@ public abstract class DecomposedTreatmentTable(Type model)
         NocturneDbContext db, IReadOnlyCollection<LegacyIdHandover> handovers, CancellationToken ct);
 
     /// <summary>Stages <see cref="IDecomposedTreatmentKeys.GatherCopiesAsync"/> for this table's rows, and answers the copies that took their key.</summary>
-    internal abstract Task<IReadOnlyList<StoredCopy>> StageGatherAsync(
-        NocturneDbContext db, IReadOnlyCollection<StoredCopy> copies, CancellationToken ct);
+    internal abstract Task<IReadOnlyList<SecondCopy>> StageGatherAsync(
+        NocturneDbContext db, IReadOnlyCollection<SecondCopy> copies, CancellationToken ct);
 
     /// <summary>Stages <see cref="IDecomposedTreatmentKeys.MergeCopiesAsync"/> for this table's rows, and answers the rows of each copy.</summary>
     internal abstract Task<IReadOnlyList<(Guid Kept, Guid Copy)>> StageMergeAsync(
-        NocturneDbContext db, IReadOnlyCollection<StoredCopy> copies, CancellationToken ct);
+        NocturneDbContext db, IReadOnlyCollection<SecondCopy> copies, CancellationToken ct);
 
     /// <summary>Stages a copy of this source's user tombstones under <paramref name="legacyId"/> for each of <paramref name="copyTo"/>.</summary>
     internal abstract Task AddTombstoneCopiesAsync(
@@ -502,12 +502,12 @@ internal sealed class DecomposedTreatmentTable<T>(
         return moved;
     }
 
-    internal override Task<IReadOnlyList<StoredCopy>> StageGatherAsync(
-        NocturneDbContext db, IReadOnlyCollection<StoredCopy> copies, CancellationToken ct) =>
+    internal override Task<IReadOnlyList<SecondCopy>> StageGatherAsync(
+        NocturneDbContext db, IReadOnlyCollection<SecondCopy> copies, CancellationToken ct) =>
         StoredCopies.StageGatherAsync(db, rowsOf(db), copies, ct);
 
     internal override Task<IReadOnlyList<(Guid Kept, Guid Copy)>> StageMergeAsync(
-        NocturneDbContext db, IReadOnlyCollection<StoredCopy> copies, CancellationToken ct) =>
+        NocturneDbContext db, IReadOnlyCollection<SecondCopy> copies, CancellationToken ct) =>
         StoredCopies.StageMergeAsync(db, rowsOf(db), copies, ct);
 
     internal override async Task AddTombstoneCopiesAsync(

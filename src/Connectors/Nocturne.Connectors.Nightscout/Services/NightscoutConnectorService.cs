@@ -1149,18 +1149,16 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         string[] named = [.. stillHeld, .. kept.Where(k => stillHeld.Contains(k.Id)).Select(k => k.SourceId)];
         var found = FoundUpstream(source, named, recent);
         Treatment[] foundTreatments = [.. found.OfType<Treatment>()];
-        // Both read the source's ids, which what follows rewrites.
+        // Both read the source's ids, which the publish rewrites.
         CountUnreadDoses([.. foundTreatments.Where(t => t.UnreadDoses != UnreadDoses.None)], "FollowMovedTreatments");
         var readable = foundTreatments.Where(t => t.UnreadDoses == UnreadDoses.None)
             .Select(t => LegacyIdCase.Stored(t.Id)!).ToHashSet(StringComparer.Ordinal);
-        var pointed = PointAtHashedRows(foundTreatments, named);
         var followed = await PublishRecentAsync(found, config, cancellationToken);
         var left = recent is RecentRecords<Treatment> read
             ? await PublishRecentAsync(OtherDocuments(read, deleted: gone.Count > 0), config, cancellationToken)
             : new PagedCrawlOutcome(0, true);
         if (followed.Success)
         {
-            await DeleteCopiesOfHashedRowsAsync(source, pointed, cancellationToken);
             var until = Clock.GetUtcNow().UtcDateTime + LookUpAgainAfter;
             foreach (var id in stillHeld)
                 _lookups.Remember(LookupSource, id, until);

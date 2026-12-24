@@ -14,6 +14,6 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// </remarks>
 public interface IWireHashedKey : ILegacyIdentified
 {
-    /// <summary><see cref="MongoObjectId.HashOf"/> of the legacy id; null for an id that goes upstream unhashed.</summary>
+    /// <summary><see cref="MongoObjectId.HashOf"/> of the legacy id; null for an id that goes upstream in a form that turns back into it.</summary>
     string? LegacyIdHash { get; set; }
 }

@@ -295,7 +295,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     /// A pump suspension is keyed by the event that opened it, so it takes the key along, unless the key has a live one.
     /// Saved through the change tracker, as <see cref="HandOverAsync"/> is, for the same reason.
     /// </remarks>
-    public async Task<int> GatherCopiesAsync(IReadOnlyCollection<StoredCopy> copies, CancellationToken ct = default)
+    public async Task<int> GatherCopiesAsync(IReadOnlyCollection<SecondCopy> copies, CancellationToken ct = default)
     {
         if (copies.Count == 0)
             return 0;
@@ -311,7 +311,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
                         await StoredCopies.StageGatherAsync(
                             db, db.StateSpans,
                             [
-                                .. gathered.Select(c => new StoredCopy(
+                                .. gathered.Select(c => new SecondCopy(
                                     PumpSuspensionSpanKeys.OfDeviceEvent(c.Key), PumpSuspensionSpanKeys.OfDeviceEvent(c.CopyId))),
                             ],
                             token);
@@ -326,7 +326,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<Type, IReadOnlyList<Guid>>> MergeCopiesAsync(
-        IReadOnlyCollection<StoredCopy> copies, CancellationToken ct = default)
+        IReadOnlyCollection<SecondCopy> copies, CancellationToken ct = default)
     {
         if (copies.Count == 0)
             return new Dictionary<Type, IReadOnlyList<Guid>>();

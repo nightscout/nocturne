@@ -4,6 +4,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -192,9 +193,9 @@ public abstract class DecomposerBase
         bool TakesUuids = false);
 
     /// <summary>
-    /// The time the pulled documents of a batch span, widened by <see cref="PulledWindowMargin"/>. A
-    /// copy carries its record's time, so this bounds the records a hashed id can name, which can
-    /// only be found by hashing candidates (<see cref="ILegacyKeyedRepository{TRecord}.ResolveHashedLegacyIdsAsync"/>).
+    /// The time the pulled documents of a batch span, widened by <see cref="PulledWindowMargin"/>, or no time when
+    /// none has one. It bounds the search of the records whose hash is not stored yet
+    /// (<see cref="ILegacyKeyedRepository{TRecord}.ResolveHashedLegacyIdsAsync"/>).
     /// </summary>
     protected readonly record struct PulledWindow(DateTime From, DateTime To);
 
@@ -295,6 +296,12 @@ public abstract class DecomposerBase
         /// <see cref="Echo"/>.
         /// </summary>
         public bool ChangedSplitHalf { get; init; }
+
+        /// <summary>
+        /// The document's own <c>_id</c>, when it names a record by another id and rows are stored under that
+        /// <c>_id</c> too: an earlier pull did not find the record, and stored the document a second time.
+        /// </summary>
+        public SecondCopy? StoredTwice { get; init; }
 
         /// <summary>What the document is to the record it names.</summary>
         public PulledCopy Copy => Echo ? PulledCopy.Echo : UpstreamEdit ? PulledCopy.UpstreamEdit : PulledCopy.Unsent;
@@ -482,8 +489,8 @@ public abstract class DecomposerBase
             .Where(n => MongoObjectId.IsObjectId(n) || MongoObjectId.TryGetOwnIdRange(n, out _, out _))
             .ToHashSet(StringComparer.Ordinal);
         var pulledTimes = pulled.Where(d => d.Mills > 0).Select(d => d.Mills).ToList();
-        PulledWindow? window = pulledTimes.Count == 0
-            ? null
+        var window = pulledTimes.Count == 0
+            ? default
             : new PulledWindow(
                 DateTimeOffset.FromUnixTimeMilliseconds(pulledTimes.Min()).UtcDateTime - PulledWindowMargin,
                 DateTimeOffset.FromUnixTimeMilliseconds(pulledTimes.Max()).UtcDateTime + PulledWindowMargin);
@@ -491,14 +498,14 @@ public abstract class DecomposerBase
         {
             foreach (var (resolve, pulledOnly, takesUuids) in table.Resolvers)
             {
-                if (pulledOnly && window is null)
+                if (pulledOnly && !fromNightscout)
                     continue;
                 var candidates = wireIds
                     .Where(n => !resolved.ContainsKey(n) && (takesUuids || MongoObjectId.IsObjectId(n)))
                     .ToHashSet(StringComparer.Ordinal);
                 if (candidates.Count == 0)
                     continue;
-                foreach (var hit in await resolve(candidates, window ?? default, ct))
+                foreach (var hit in await resolve(candidates, window, ct))
                     resolved.TryAdd(hit.WireId, hit.LegacyId);
             }
         }
@@ -570,7 +577,7 @@ public abstract class DecomposerBase
         if (outranked.Count > 0)
         {
             foreach (var resolver in tables.SelectMany(t => t.Resolvers).Where(r => r.TakesUuids))
-                takenBefore.UnionWith((await resolver.Resolve(outranked, window ?? default, ct))
+                takenBefore.UnionWith((await resolver.Resolve(outranked, window, ct))
                     .Where(hit => hit.WireId == hit.LegacyId)
                     .Select(hit => hit.WireId));
         }
@@ -584,7 +591,11 @@ public abstract class DecomposerBase
             }
 
             var key = KeyOf(name);
-            var planned = new PlannedIdentity(key, Adopt: name.IsOwn, Echo: false) { DocumentId = document.Id };
+            var planned = new PlannedIdentity(key, Adopt: name.IsOwn, Echo: false)
+            {
+                DocumentId = document.Id,
+                StoredTwice = fromNightscout ? StoredTwice(key, document.Id) : null,
+            };
             plans[document] = IsSuperseded(name, key) ? planned with { Echo = true } : Sent(planned, name, document);
         }
 
@@ -604,6 +615,12 @@ public abstract class DecomposerBase
                 return new RecordName(name, legacyId, IsOwn: false, isIdentifier);
             return own.ContainsKey(name) ? new RecordName(name, name, IsOwn: true, isIdentifier) : null;
         }
+
+        SecondCopy? StoredTwice(string key, string? documentId) =>
+            documentId is { Length: > 0 } && held.Contains(documentId)
+            && (Key: LegacyIdCase.Stored(key)!, CopyId: LegacyIdCase.Stored(documentId)!) is var ids && ids.Key != ids.CopyId
+                ? new SecondCopy(ids.Key, ids.CopyId)
+                : null;
 
         (int Place, int Form) Rank(RecordName name, string key) =>
             (name.IsIdentifier ? 0 : 1,
