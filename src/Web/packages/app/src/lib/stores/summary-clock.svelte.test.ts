@@ -8,12 +8,17 @@ import {
   router,
   type OpenRequest,
 } from "#lib/test-stubs/kit-client.js";
+import { freshServerClock, serverTime } from "#lib/test-stubs/fresh-server-clock.js";
 import {
   CHANGE_SETTLE_MS,
   SUMMARY_CHECK_MS,
   SUMMARY_DEADLINE_MS,
 } from "./current-glucose-status.svelte";
 
+vi.mock(
+  "#lib/stores/server-clock.svelte.js",
+  () => import("#lib/test-stubs/fresh-server-clock.js")
+);
 vi.mock(
   "../../../node_modules/@sveltejs/kit/src/runtime/client/client.js",
   async () => (await import("#lib/test-stubs/kit-client.js")).router
@@ -46,8 +51,10 @@ type Store = typeof import("./current-glucose-status.svelte");
 let cases = 0;
 
 /** The store as a page that just loaded has it: it keeps what it knows of the clocks for good. */
-const freshStore = (): Promise<Store> =>
-  import(/* @vite-ignore */ `./current-glucose-status.svelte.ts?case=${++cases}`);
+async function freshStore(): Promise<Store> {
+  await freshServerClock();
+  return import(/* @vite-ignore */ `./current-glucose-status.svelte.ts?case=${++cases}`);
+}
 
 interface Request {
   answer(serverMills: number, over?: V4SummaryResponse): Promise<void>;
@@ -105,7 +112,7 @@ const serverAhead = 3_600_000;
 const served = (at: number) => at + serverAhead;
 
 /** How much later than the server's the store's time is. Below 0, a value shows past its hold. */
-const errorMs = () => store.serverTime(0) - serverAhead;
+const errorMs = () => serverTime(0) - serverAhead;
 
 beforeEach(async () => {
   store = await freshStore();

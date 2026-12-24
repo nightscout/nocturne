@@ -370,6 +370,73 @@ describe("TitleFaviconService", () => {
     });
   });
 
+  describe("a newest reading without a value", () => {
+    const settings = make_settings({
+      customPrefix: "Nocturne",
+      faviconEnabled: true,
+      faviconShowBg: true,
+      faviconColorCoded: true,
+    });
+    const showNone = () => service.update(null, "Flat", 3, settings, "neutral");
+
+    beforeEach(() => {
+      stubDom();
+      document.title = "Reports";
+      vi.mocked(renderGlucoseIcon).mockClear();
+      service.initialize();
+    });
+
+    it("takes the last value, its arrow and its change out of the title and the icon", () => {
+      service.update(110, "Flat", 3, settings, "in-range");
+      expect(document.title).toBe("Nocturne - 110 → +3");
+
+      showNone();
+
+      expect(document.title).toBe("Nocturne - --");
+      expect(vi.mocked(renderGlucoseIcon).mock.lastCall![0]).toMatchObject({
+        text: null,
+        bgColor: "--muted-foreground",
+      });
+    });
+
+    it("leaves the page its own title and icon when no value was shown", () => {
+      showNone();
+
+      expect(document.title).toBe("Reports");
+      expect(renderGlucoseIcon).not.toHaveBeenCalled();
+    });
+
+    it("has no alarm on the title or the icon once the flash has stopped", () => {
+      service.update(45, "Flat", 0, settings, "very-low");
+      service.syncAlarmFlash(GlucoseStatus.UrgentLow, alarmVisual);
+      expect(document.title).toMatch(/VERY LOW/);
+
+      showNone();
+      service.stopFlashing();
+
+      expect(service.isFlashing).toBe(false);
+      expect(document.title).toBe("Nocturne - --");
+      expect(vi.mocked(renderGlucoseIcon).mock.lastCall![0]).toMatchObject({
+        text: null,
+        bgColor: "--muted-foreground",
+      });
+    });
+
+    it("gives the page its icon back after a flash when the icon is off", () => {
+      const icon = { href: "/favicon.png" };
+      service.destroy();
+      vi.mocked(document.querySelector).mockReturnValue(icon as never);
+      service.initialize();
+      service.update(45, "Flat", 0, make_settings(), "very-low");
+      service.syncAlarmFlash(GlucoseStatus.UrgentLow, alarmVisual);
+      expect(icon.href).toBe("data:");
+
+      service.stopFlashing();
+
+      expect(icon.href).toBe("/favicon.png");
+    });
+  });
+
   describe("isFlashing", () => {
     it("is false by default", () => {
       expect(service.isFlashing).toBe(false);

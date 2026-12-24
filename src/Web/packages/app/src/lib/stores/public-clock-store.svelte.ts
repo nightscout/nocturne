@@ -24,6 +24,8 @@ import {
   MISSING_POLL_INTERVAL_MS,
 } from "./clock-face-not-found.js";
 import { clockScreenId } from "./clock-screen-id.js";
+import { readServerClock } from "./server-clock.svelte";
+import { measuredMgdl } from "#lib/utils/shown-glucose.svelte.js";
 import { untrack } from "svelte";
 import {
   transformChartData,
@@ -102,11 +104,11 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
     this.clockId = clockId;
   }
 
-  currentBG = $derived(this.readings[0]?.mgdl ?? null);
+  currentBG = $derived(measuredMgdl(this.readings[0]?.mgdl));
   outsideSensorRange = $derived(this.readings[0]?.outsideSensorRange);
-  direction = $derived(this.readings[0]?.direction ?? "");
+  direction = $derived(this.currentBG === null ? "" : (this.readings[0]?.direction ?? ""));
   lastUpdated = $derived(this.readings[0]?.mills ?? null);
-  status = $derived(this.readings[0]?.status);
+  status = $derived(this.currentBG === null ? undefined : this.readings[0]?.status);
   demoMode = $derived(this.readings.some((r) => r.dataSource === "demo-service"));
 
   bgDelta = $derived(this.readings[0]?.delta ?? null);
@@ -303,8 +305,11 @@ export class PublicClockStore implements ClockGlucoseSource, ClockFaceDataSource
   private async poll(): Promise<void> {
     try {
       const visible = document.visibilityState === "visible";
+      const asked = Date.now();
       const data = await clockFacesClient(clockScreenId()).getGlucose(this.clockId, visible);
       this.readings = data ?? [];
+      const servedAt = data?.[0]?.serverMills;
+      if (servedAt) readServerClock(servedAt, asked);
       this.found();
     } catch (err) {
       if (this.endIfMissing(err)) return;

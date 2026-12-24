@@ -212,6 +212,7 @@ public class ClockFacesController : ControllerBase
             new ClockGlucoseDto
             {
                 Mills = newest.Mills,
+                ServerMills = _time.GetUtcNow().ToUnixTimeMilliseconds(),
                 Mgdl = newest.Mgdl,
                 Direction = newest.Direction?.ToString(),
                 Delta = await CurrentGlucoseChange.ForAsync(

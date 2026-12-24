@@ -2,6 +2,7 @@ import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync } from "svelte";
 import { GlucoseStatus } from "@nocturne/api-client";
+import { freshServerClock, serverTime } from "#lib/test-stubs/fresh-server-clock.js";
 import {
   CHANGE_SETTLE_MS,
   SUMMARY_CHECK_MS,
@@ -14,13 +15,19 @@ type Store = typeof import("./current-glucose-status.svelte");
 let cases = 0;
 
 /** The store as a page that just loaded has it: it keeps what it knows of the clocks for good. */
-const freshStore = (): Promise<Store> =>
-  import(/* @vite-ignore */ `./current-glucose-status.svelte.ts?case=${++cases}`);
+async function freshStore(): Promise<Store> {
+  await freshServerClock();
+  return import(/* @vite-ignore */ `./current-glucose-status.svelte.ts?case=${++cases}`);
+}
 
 let store: Store;
 
 const queries = vi.hoisted(() => ({ created: 0 }));
 
+vi.mock(
+  "#lib/stores/server-clock.svelte.js",
+  () => import("#lib/test-stubs/fresh-server-clock.js")
+);
 vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
   getSummary: () => {
     queries.created++;
@@ -647,7 +654,7 @@ describe("keptSummary and serverTime", () => {
     land(Date.now() + ahead);
 
     expect(store.keptSummary()).toEqual(summary.current);
-    expect(store.serverTime(Date.now())).toBe(Date.now() + ahead);
+    expect(serverTime(Date.now())).toBe(Date.now() + ahead);
   });
 
   it("count the time an answer waited while the device slept as its age", () => {
@@ -656,7 +663,7 @@ describe("keptSummary and serverTime", () => {
     vi.setSystemTime(servedAt + 40 * MINUTE);
     land(servedAt);
 
-    expect(store.serverTime(Date.now())).toBe(servedAt + 40 * MINUTE);
+    expect(serverTime(Date.now())).toBe(servedAt + 40 * MINUTE);
   });
 
   it("do not give an old summary a new age when the page's data changes", () => {
@@ -669,7 +676,7 @@ describe("keptSummary and serverTime", () => {
     page.data = { allowed: true };
     flushSync();
 
-    expect(store.serverTime(Date.now())).toBe(servedAt + 20 * MINUTE);
+    expect(serverTime(Date.now())).toBe(servedAt + 20 * MINUTE);
   });
 
   it("keep the newer summary when a read that was given up answers after a later one", async () => {
@@ -688,7 +695,7 @@ describe("keptSummary and serverTime", () => {
     land(start + CHANGE_SETTLE_MS);
 
     expect(store.keptSummary()?.serverMills).toBe(newer);
-    expect(store.serverTime(Date.now())).toBe(newer);
+    expect(serverTime(Date.now())).toBe(newer);
   });
 
   it("follow the server's clock again after it was set back and has caught up", async () => {
@@ -707,7 +714,7 @@ describe("keptSummary and serverTime", () => {
     await read();
 
     expect(store.keptSummary()?.serverMills).toBe(Date.now() - back);
-    expect(store.serverTime(Date.now())).toBe(Date.now() - back);
+    expect(serverTime(Date.now())).toBe(Date.now() - back);
   });
 
   it("leave a new reading its status while the server's clock is behind", async () => {

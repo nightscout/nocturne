@@ -1,7 +1,8 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { ClockGlucoseSource } from "#lib/stores/realtime-store.svelte.js";
+import { readServerClock } from "#lib/stores/server-clock.svelte.js";
 import Harness from "./ClockScreenHarness.test.svelte";
 
 const staleReading: ClockGlucoseSource = {
@@ -41,5 +42,43 @@ describe("ClockScreen", () => {
     expect(luminance(getComputedStyle(face).backgroundColor)).toBeLessThan(0.05);
 
     await expect.element(page.getByText(/Data is .+ old/)).toBeVisible();
+  });
+
+  describe("on a device whose clock is wrong", () => {
+    const MINUTE = 60_000;
+    const serverAhead = (ms: number) => {
+      const asked = Date.now();
+      readServerClock(asked + ms, asked);
+    };
+    /** A face that shows a reading `ageMinutes` old by a server `ahead` of the device. */
+    const show = (ageMinutes: number, ahead: number) => {
+      serverAhead(ahead);
+      return render(Harness, {
+        config: {
+          rows: [{ elements: [{ type: "sg", size: 40 }] }],
+          settings: { staleMinutes: 15 },
+        },
+        glucose: { ...staleReading, lastUpdated: Date.now() + ahead - ageMinutes * MINUTE },
+      });
+    };
+    const struck = () =>
+      page.getByText("120 mg/dL").element().classList.contains("line-through");
+
+    afterEach(() => serverAhead(0));
+
+    it("marks an old reading when the device is slow", async () => {
+      await show(20, 10 * MINUTE);
+
+      await expect.element(page.getByText("Data is 20m old")).toBeVisible();
+      expect(struck()).toBe(true);
+    });
+
+    it("shows a new reading as current when the device is fast", async () => {
+      await show(1, -20 * MINUTE);
+
+      await expect.element(page.getByText("120 mg/dL")).toBeVisible();
+      expect(page.getByText(/Data is .+ old/).elements()).toHaveLength(0);
+      expect(struck()).toBe(false);
+    });
   });
 });

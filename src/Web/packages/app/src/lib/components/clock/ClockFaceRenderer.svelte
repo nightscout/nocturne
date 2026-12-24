@@ -54,6 +54,7 @@
   } from "#lib/components/clock/screensaver-math.js";
   import ScreensaverPulse from "#lib/components/clock/ScreensaverPulse.svelte";
   import { isClockReadingStale } from "#lib/components/clock/staleness.js";
+  import { serverTime } from "#lib/stores/server-clock.svelte.js";
   import { summaryReads } from "#lib/stores/current-glucose-status.svelte.js";
   import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
 
@@ -101,7 +102,7 @@
   const currentTime = $derived(new Date(clock.current));
 
   const isStale = $derived(
-    isClockReadingStale(config?.settings?.staleMinutes, lastUpdated, currentTime.getTime())
+    isClockReadingStale(config?.settings?.staleMinutes, lastUpdated, serverTime(clock.current))
   );
 
   // A stale reading has no range, so neither its colours nor its text claim one.

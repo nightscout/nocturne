@@ -1,6 +1,8 @@
 import { render } from "vitest-browser-svelte";
 import type { ComponentProps } from "svelte";
 import { page } from "vitest/browser";
+import { flushSync } from "svelte";
+import { GlucoseStatus } from "@nocturne/api-client";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
@@ -526,6 +528,41 @@ describe("authenticated layout", () => {
         delete appState.page.data[key];
     }
   });
+
+  it.each([
+    [GlucoseStatus.InRange, 110, "Nocturne - 110 →"],
+    [GlucoseStatus.UrgentLow, 45, /VERY LOW - 45$/],
+  ])(
+    "takes a reading with status %s off the tab when a newest one without a value arrives",
+    async (status, sgv, shown) => {
+      const pageTitle = document.title;
+      const initialize = vi.spyOn(RealtimeStore.prototype, "initialize").mockResolvedValue();
+      try {
+        await render(AuthenticatedLayoutHarness, {
+          props: { data: layoutData({ tenantless: false, canViewRealtimeData: true }) },
+        });
+        await expect.element(page.getByText("page content")).toBeVisible();
+        const store = initialize.mock.contexts.at(-1) as RealtimeStore;
+        store.now = BASE;
+        store.firstReading = {
+          type: "sgv",
+          mills: BASE - 5 * 60_000,
+          sgv,
+          direction: "Flat",
+          served: { status },
+        };
+        flushSync();
+        expect(document.title).toMatch(shown);
+
+        store.entries = [{ _id: "a", type: "sgv", mills: BASE, sgv: 0, direction: "Flat" }];
+        store.currentReadingLoaded = true;
+
+        await expect.poll(() => document.title, { timeout: 8000 }).toMatch(/^Nocturne - --/);
+      } finally {
+        document.title = pageTitle;
+      }
+    }
+  );
 
   it("drops the summary of a document from the browser's cache", async () => {
     vi.spyOn(RealtimeStore.prototype, "initialize").mockResolvedValue();
