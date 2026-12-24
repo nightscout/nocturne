@@ -77,8 +77,8 @@
         <p class="max-w-prose text-sm text-muted-foreground">
           The last {latest.limitPerType} records of each type that arrived in the last
           {latest.windowDays} days. The record that arrived last is first. These are the values that
-          Nocturne stored, not the original upload. This page does not include sleep, food, and
-          profiles.
+          Nocturne stored, not the original upload. This page does not include sleep, food, or
+          profile settings.
         </p>
       {/if}
     </div>
@@ -112,7 +112,9 @@
       {#if latest.rejectedUploads || (latest.rejectedUploads === 0 && nothingArrived)}
         <Card.Root size="sm">
           <div class="flex flex-wrap items-center gap-3">
-            <CircleAlert class="size-5 shrink-0 text-warning" aria-hidden="true" />
+            {#if latest.rejectedUploads}
+              <CircleAlert class="size-5 shrink-0 text-warning" aria-hidden="true" />
+            {/if}
             <p class="min-w-0 flex-1 text-sm">
               {#if latest.rejectedUploads}
                 {plural(latest.rejectedUploads, [
@@ -121,8 +123,8 @@
                 ])}
                 Nocturne did not store these records.
               {:else}
-                It is possible that Nocturne received records from this source but could not store
-                them. Look for them in the rejected uploads.
+                No rejected upload has the name of this source. If the app sends data, make sure
+                that its records are not there under a different name.
               {/if}
             </p>
             <Button

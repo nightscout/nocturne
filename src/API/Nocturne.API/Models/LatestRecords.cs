@@ -65,7 +65,10 @@ public class LatestRecordsOfType
 /// <summary>What one source sent last.</summary>
 public class LatestRecords
 {
-    /// <summary>The app's or connector's name, a token's label, or what a source with no connection reported. Null for a token with no label.</summary>
+    /// <summary>
+    /// The app's or connector's name, a token's label, or how the connections list describes a source with no
+    /// connection. Null for a token with no label.
+    /// </summary>
     public string? Name { get; set; }
 
     /// <summary>The name the records of a source with no connection carry. Null for a connection.</summary>
@@ -90,8 +93,8 @@ public class LatestRecords
     public bool LimitedTo24Hours { get; set; }
 
     /// <summary>
-    /// How many entries of the rejected uploads name this source, of any age. An upload does not say which connection sent it, so it is matched
-    /// by the names of the connector, app and device. Null for a reader who may not open the rejected uploads.
+    /// How many entries of the rejected uploads name this source, of any age. An upload does not say which
+    /// connection sent it, so it is matched by the names of the connector, app and device. Null for a reader who may not open the rejected uploads.
     /// </summary>
     public int? RejectedUploads { get; set; }
 }
