@@ -35,6 +35,7 @@ public class TwiistMealMapper(ILogger logger)
     public IReadOnlyList<string> StoredIds(List<TwiistMeal>? meals) =>
         [.. ByStart(meals).SelectMany(sameStart => IdsAt(sameStart.Key, sameStart.Value.Count + MostRemoved))];
 
+    /// <summary>A guess of how many meals of one start time are ever removed. One stored past it is not found again.</summary>
     private const int MostRemoved = 3;
 
     private static Dictionary<DateTime, List<TwiistMeal>> ByStart(List<TwiistMeal>? meals) =>
@@ -62,14 +63,19 @@ public class TwiistMealMapper(ILogger logger)
     /// <summary>
     /// The meals of one start time, each under the id that holds its carbs in <paramref name="stored"/>. A meal that no row
     /// holds is one twiist changed when as many are stored as are sent, and is written over the row that is left.
-    /// Otherwise nothing says which row it was, so it takes an id that is free, or is left out when more are stored.
+    /// Otherwise nothing says which row it was, so it takes an id that is free.
     /// </summary>
-    /// <remarks>Carbs a person changed say nothing of which meal of twiist they were.</remarks>
+    /// <remarks>
+    /// Carbs a person changed say nothing of which meal of twiist they were. A gap in the ids is a meal that a person
+    /// deleted, which must not come back in the row of another.
+    /// </remarks>
     private IEnumerable<CarbIntake?> Named(
         DateTime start, List<TwiistMeal> meals, IReadOnlyDictionary<string, CarbIntake> stored)
     {
         var rows = IdsAt(start, meals.Count + MostRemoved).Where(stored.ContainsKey).ToList();
-        var sameCount = rows.Count == meals.Count;
+        var sameCount = rows.SequenceEqual(IdsAt(start, meals.Count));
+        var free = IdsAt(start, rows.Count > meals.Count ? meals.Count + MostRemoved : meals.Count)
+            .Where(id => !stored.ContainsKey(id)).ToList();
         var ids = new Dictionary<TwiistMeal, string>(ReferenceEqualityComparer.Instance);
         foreach (var meal in meals)
             if (rows.Find(id => stored[id] is var row
@@ -80,7 +86,7 @@ public class TwiistMealMapper(ILogger logger)
                 rows.Remove(held);
             }
 
-        var left = new Queue<string>(sameCount ? rows : IdsAt(start, meals.Count).Where(id => !stored.ContainsKey(id)));
+        var left = new Queue<string>(sameCount ? rows : free);
         foreach (var meal in meals.Where(meal => !ids.ContainsKey(meal)))
             if (left.TryDequeue(out var id))
                 ids[meal] = id;

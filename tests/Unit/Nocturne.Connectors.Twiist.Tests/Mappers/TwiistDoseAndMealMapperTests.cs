@@ -79,13 +79,15 @@ public class TwiistDoseAndMealMapperTests
             .Select(meal => (meal.LegacyId, meal.Carbs)).Should().BeEquivalentTo([(ids[0], 30.0), (ids[1], 15.0)]);
     }
 
-    /// <summary>The ids are those of one start time, in order, and the stored carbs are under the first ones.</summary>
+    /// <summary>The ids are those of one start time, in order, and the stored carbs are under the first ones. 0 is a meal that a person deleted.</summary>
     [Theory]
     [InlineData(new[] { 45 }, new[] { 30 }, "1:30")]
     [InlineData(new[] { 45, 15 }, new[] { 15, 30 }, "1:30 2:15")]
     [InlineData(new[] { 45 }, new[] { 45, 15 }, "1:45 2:15")]
     [InlineData(new[] { 45 }, new[] { 30, 15 }, "2:30")]
-    [InlineData(new[] { 45, 15 }, new[] { 20 }, "")]
+    [InlineData(new[] { 45, 15 }, new[] { 20 }, "3:20")]
+    [InlineData(new[] { 45, 15, 10 }, new[] { 10, 20 }, "3:10 4:20")]
+    [InlineData(new[] { 0, 15 }, new[] { 45 }, "1:45")]
     [InlineData(new[] { 45, 15 }, new[] { 15 }, "2:15")]
     public void MapMeals_AMealIsWrittenOverAnother_OnlyWhenAsManyAreStoredAsSent(int[] stored, int[] sent, string expected)
     {
@@ -94,7 +96,7 @@ public class TwiistDoseAndMealMapperTests
         var ids = mapper.StoredIds(meals).ToList();
 
         var mapped = mapper.MapMeals(
-            meals, stored.Select((grams, i) => (ids[i], grams)).ToDictionary(row => row.Item1, row => new CarbIntake { Carbs = row.grams }));
+            meals, stored.Select((grams, i) => (ids[i], grams)).Where(row => row.grams > 0).ToDictionary(row => row.Item1, row => new CarbIntake { Carbs = row.grams }));
 
         string.Join(' ', mapped.Select(meal => $"{ids.IndexOf(meal.LegacyId!) + 1}:{meal.Carbs}").Order()).Should().Be(expected);
     }

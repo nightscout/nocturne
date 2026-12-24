@@ -72,6 +72,27 @@ public class TidepoolStoredTreatmentTests
         Boluses.Should().ContainSingle().Which.Insulin.Should().Be(insulin);
     }
 
+    [Fact]
+    public async Task ABolusWithoutAnIdOfWhichNothingWasGiven_RemovesNoOther()
+    {
+        await SyncAsync(["""{ "time": "2026-03-01T12:00:00Z", "normal": 5 }"""], []);
+        await SyncAsync(["""{ "time": "2026-03-01T13:00:00Z", "normal": 0, "expectedNormal": 2 }"""], []);
+
+        Boluses.Should().ContainSingle().Which.Insulin.Should().Be(5);
+    }
+
+    [Theory]
+    [InlineData(nameof(CarbIntake.Carbs), 10)]
+    [InlineData(nameof(CarbIntake.AbsorptionTime), 55)]
+    public async Task AFoodRemovedFromTidepool_CoversAnotherAmountOnlyWhenAPersonChangedItsCarbs(string edited, double total)
+    {
+        await SyncAsync([], [Food(10)]);
+        _store.Stored.Values.OfType<CarbIntake>().Single().EditedFields = [edited];
+        await SyncAsync([], [Wizard("\"carbInput\": 45")]);
+
+        Carbs.Sum(row => row.Carbs).Should().Be(total);
+    }
+
     [Theory]
     [InlineData(55)]
     [InlineData(0)]

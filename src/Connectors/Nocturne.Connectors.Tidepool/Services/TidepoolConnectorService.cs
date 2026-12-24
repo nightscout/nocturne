@@ -238,7 +238,12 @@ public class TidepoolConnectorService
         var treatments = _v4TreatmentMapper.MapTreatments(boluses, foods);
         var inExchanges = treatments.CarbsInExchanges;
         if (foods != read)
-            treatments = OfMealsIn(treatments, _v4TreatmentMapper.MapTreatments(null, read));
+        {
+            var ofRange = _v4TreatmentMapper.MapTreatments(null, read);
+            treatments = OfMealsIn(treatments, ofRange);
+            inExchanges = ofRange.CarbsInExchanges;
+        }
+
         if (foods is not null && activeTypes.Contains(SyncDataType.CarbIntake))
             treatments = await WithStoredFoodsAsync(treatments, foods, cancellationToken);
         var mappedBoluses = treatments.Boluses.Where(bolus => bolus.Insulin > 0).ToList();
@@ -267,7 +272,7 @@ public class TidepoolConnectorService
             landed.Add(SyncDataType.Boluses);
             if (activeTypes.Contains(SyncDataType.Boluses))
                 await DeleteBolusesOfNothingAsync(
-                    [.. treatments.Boluses.Where(bolus => bolus.Insulin == 0).Select(bolus => bolus.LegacyId!)], cancellationToken);
+                    [.. treatments.Boluses.Where(bolus => bolus is { Insulin: 0, SyncIdentifier: not null }).Select(bolus => bolus.LegacyId!)], cancellationToken);
         }
 
         if (foods is not null
@@ -351,7 +356,7 @@ public class TidepoolConnectorService
 
         // An amount a person changed says nothing of what the food was.
         var entries = (await publisher.Treatments.GetStoredCarbIntakesAsync(ids, cancellationToken)).Values
-            .Select(food => (Food: food, Wizard: wizards.Find(wizard => food.EditedFields is { Length: > 0 }
+            .Select(food => (Food: food, Wizard: wizards.Find(wizard => food.EditedFields?.Contains(nameof(CarbIntake.Carbs)) == true
                 ? TidepoolV4TreatmentMapper.IsBeside(food, wizard)
                 : TidepoolV4TreatmentMapper.Repeats(food, wizard))))
             .Where(pair => pair.Wizard is not null)
