@@ -285,7 +285,7 @@ describe("OidcProviderDialog", () => {
         OidcProviderDialog,
         default_props({ open: true, onSave, editingProvider: make_provider(overrides) })
       );
-      await opened();
+      await overlayFocused();
       return async () => {
         await page.getByRole("button", { name: "Save changes" }).click();
         await vi.waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
