@@ -69,11 +69,78 @@
           "options": [
             {
               "label": "Remove the old entry (Recommended)",
-              "description": "Apps drop the old 24 g and get the meal. Sent only when no read shows the entry any more, and never for carbs AAPS itself sent to Nocturne: those are not replaced. Small risk left: AAPS linked its own carbs to the old entry. A test changes."
+              "description": "Apps drop the old 24 g and get the meal. Sent only when no read shows the entry any more, never for carbs AAPS itself sent to Nocturne. First to check: an app that takes only the insulin from a meal would then show 0 g. A test changes."
             },
             {
               "label": "Keep it, send insulin apart",
               "description": "No removal is sent. Apps hold 24 g and 2.35 U as two entries, while Nocturne shows one meal. Totals are right until an app reads the meal again beside the old entry. Every later update of the meal needs special handling."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6715,
+      "title": "Taking back one of two boluses in a correlation also deletes the carbs of the other",
+      "why_first": "Carbs that belong to a bolus that stays can disappear, so carbs on board are too low.",
+      "today": "The first half of the issue is done: carbs stored under the id of another bolus in the group stay when a bolus is taken back (TreatmentDecomposer.cs:3514-3517, test A_bolus_taken_back_leaves_the_carbs_under_the_id_of_another_bolus_of_its_group). Carbs that name neither bolus still go. Example: one app stored 3 U, 2 U and 30 g in one group, and the 30 g has an id of its own. Reads show 3 U with 30 g, and 2 U alone (LegacyTreatmentTables.cs:1957). The app sends the 2 U with isValid false, and the 30 g is deleted because the same app wrote it (MealCarbsOwnership.cs:31). A normal delete, and a resend of the 2 U without carbs, both leave the 30 g, because it is shown with the 3 U (LegacyTreatmentStore.cs:664-687; TreatmentDecomposer.cs, SparingMealCarbsInDoubtAsync). The same happens when the other bolus is from another app: only the writer of the carbs and of the bolus taken back counts.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6715, two boluses and one meal: an app stored 3 U, 2 U and 30 g in one group, and nothing says which bolus the 30 g belongs to. Nocturne shows 3 U with 30 g, and 2 U alone. When the app takes back the 2 U, the 30 g is deleted too, so the 3 U stands without carbs. A normal delete of the 2 U, or sending it again without carbs, leaves the 30 g. When should such carbs go with a bolus that is taken back?",
+          "header": "Loose carbs",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Only with their shown bolus (Recommended)",
+              "description": "Taking back the 2 U leaves 3 U and 30 g; taking back the 3 U removes the 30 g. Same rule as delete, also if another app wrote the other bolus. A wrong guess loses real carbs or leaves cancelled ones."
+            },
+            {
+              "label": "Stay until last bolus goes",
+              "description": "The 30 g stays while either bolus is left. Real carbs are never lost by a guess, but carbs of a cancelled 3 U meal stay on board, and a loop may give insulin for them."
+            },
+            {
+              "label": "Always go, as today",
+              "description": "No change. The bolus that stays loses its carbs. Carbs on board are then too low until the app sends the carbs again, and a loop may give too little insulin."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7235,
+      "title": "v1 PUT of a Google Health meal a loop reads answers 500 although it is stored, and a v3 PATCH announces the held carbs",
+      "why_first": "Loops dose from these carbs: an edit is announced with carbs a loop must not get, and a resend after the false 500 brings the meal back to loops.",
+      "today": "Example: a Google Health meal of 40 g is served to loops, and an app edits it to 50 g. The served record is deleted and a held copy with 50 g is stored that v1 and v3 never serve (src/API/Nocturne.API/Services/V4/FoodLogCarbHolds.cs:57, TreatmentDecomposer.cs:4924). A v1 PUT then finds nothing to read back and throws, which gives a 500 (LegacyTreatmentStore.cs:1083, 972); a v3 PUT uses the same path. A v3 PATCH answers 200 and announces the 50 g as an update (TreatmentService.cs:823-831). If the v1 app sends the edit again, no live record has the id and the delete is the system's, so a new 50 g record is created that loops read (V1/TreatmentsController.cs, SavePreparedAsync). By reading, not run: with the same time and amount it is linked to the held copy as a duplicate, so Nocturne counts it once (DuplicateMatching.cs, within 30 seconds and 1 g); with 55 g it is a second meal, 105 g in all. v3 PUT and PATCH answer 410 for the old id, but a v3 POST creates a record as v1 does (V3/TreatmentsController.cs).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7235, editing a Google Health meal from an older app: a loop reads a meal of 40 g. An app changes it to 50 g. Nocturne keeps the 50 g for its own carbs on board and stops serving the meal to loops. But the v1 app gets error 500, and live clients of a v3 edit are told of 50 g that loops must not get. The issue recommends telling every older client that the meal is deleted, as their next read shows. What should they be told?",
+          "header": "Answer",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Meal is deleted (Recommended)",
+              "description": "The app gets a success answer with the meal marked deleted, and live clients get a delete. All agree with the next read. The person sees the meal vanish from that app right after the edit."
+            },
+            {
+              "label": "Echo edit, send delete",
+              "description": "The app gets its 50 g back as saved, and live clients get a delete. The edit looks normal at first, but that app counts 50 g until it reads again."
+            }
+          ]
+        },
+        {
+          "question": "#7235, a later upload of the same meal: an older app changed a served Google Health meal from 40 g to 50 g. Nocturne kept the 50 g away from loops and retired the old id. If the app sends the 50 g again under the old id, Nocturne stores a new record that loops read, although they must not get the edit. If it sends 55 g, that is a second meal: Nocturne counts 105 g. A v3 change of the old id is refused as deleted, but a new v3 upload under it is stored too. What should an upload under the old id do?",
+          "header": "Later edits",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Store nothing, answer deleted (Recommended)",
+              "description": "Loops never get the edited meal, and it counts once, as 50 g. A second correction to 55 g from that app is not stored, so the person must make it in Nocturne."
+            },
+            {
+              "label": "Change the kept meal",
+              "description": "55 g replaces the 50 g in Nocturne, and loops still get nothing. No correction is lost, but an old upload that is sent late can overwrite a newer edit made in Nocturne. v3 changes should then follow the same rule."
             }
           ]
         }
@@ -189,6 +256,79 @@
       ]
     },
     {
+      "n": 7098,
+      "title": "v1 treatments: a dose that cannot be read is left out without telling the owner when the rest is stored",
+      "why_first": "Insulin or carbs can be missing or out of date, and neither the owner nor the app is told.",
+      "today": "A v1 upload with a dose that is not a number is marked (NightscoutUploadBody.cs, MarkUnreadDoses), a stored dose is kept, and the rest is written (TreatmentDecomposer.cs:500-507). Example: 5 U and 40 g are stored, and the app sends insulin \"abc\" with 50 g: the record becomes 5 U and 50 g. Only a record of which nothing can be stored gets nocturneError and a row under Rejected uploads (TreatmentDecomposer.cs:3098-3107). A correction with insulin \"abc\" and a note is stored without insulin, and nobody is told. This came with pull request #7100, which left the keep or remove question open in #6900. If the same upload also moves the meal, the carbs take the new time, the kept insulin stays at the old one, and reads show the whole meal at the time of the insulin (LegacyTreatmentTables.cs:1999). An uploaded temp basal instead follows each field that can be read (V1UploadShapesIntegrationTests.cs:76-99).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7098, a dose that is not a number: Nocturne has a meal with 5 U and 40 g. An app sends it again with insulin \"abc\" and 50 g. Nightscout removes the insulin from the record. Nocturne keeps the 5 U and stores the 50 g, on purpose, as it does for records pulled from Nightscout. An empty or missing insulin field still removes the dose. Should Nocturne go on keeping the stored dose?",
+          "header": "Stored dose",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Keep the stored dose (Recommended)",
+              "description": "As built. The 5 U stays in insulin on board, so a loop does not dose for it again. If the app meant another amount, insulin on board is wrong by the difference until a good upload comes."
+            },
+            {
+              "label": "Remove it like Nightscout",
+              "description": "The record then has 50 g and no insulin. The 5 U that was given is missing from insulin on board, so a loop may give too much insulin. Pulled records would follow another rule."
+            }
+          ]
+        },
+        {
+          "question": "#7098, telling someone about a damaged dose: a correction bolus arrives with insulin \"5,5\" and a note. Nocturne stores the note without the insulin and answers as if all went well. Without the note nothing is stored, and then the owner gets a notification and a row under Rejected uploads, and the answer has an error field. It is also silent when a damaged dose leaves an older stored dose in place. Who should be told in these silent cases?",
+          "header": "Who is told",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Owner and app (Recommended)",
+              "description": "A notification, a row that shows the text sent (\"5,5\") and says what was stored, and the error field in the answer. The page text must change, as it now says such records are not in your data."
+            },
+            {
+              "label": "Owner only",
+              "description": "The same notification and row, but the app gets a plain success. The error field then keeps its one meaning, nothing was stored, but a developer who tests an uploader does not see the fault."
+            }
+          ]
+        },
+        {
+          "question": "#7098, which values to report: v1 uploads leave out any value that cannot be read, not only insulin and carbs. A new temp basal with rate \"abc\" is stored with no rate. A glucose entry can lose its number. None of this is reported when the rest is stored. Which values that were left out should the owner hear about?",
+          "header": "Which values",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Insulin, carbs, temp basals (Recommended)",
+              "description": "Covers every damaged amount of insulin or carbs, and the rate and length of a temp basal. Other damaged values, such as glucose or the absorption time of carbs, stay silent."
+            },
+            {
+              "label": "Insulin and carbs only",
+              "description": "The smallest change, and what the issue describes. A temp basal without its rate is still not reported, although its insulin is then unknown."
+            },
+            {
+              "label": "Every value",
+              "description": "Also glucose, device status and activity. The owner sees every fault of an uploader, but the list can fill with values that do not matter, and it is much more work."
+            }
+          ]
+        },
+        {
+          "question": "#7098, a meal that moves in time: 5 U and 40 g are stored at 10:00. The app corrects the meal to 13:00 with 50 g, but the insulin is \"abc\". Nocturne stores the 50 g at 13:00 and leaves the 5 U at 10:00. Other apps, loops too, then read the whole meal at 10:00. The new time can be read, only the amount cannot. For a temp basal, Nocturne already takes each value it can read and keeps only the damaged one. If the stored 5 U is kept, should it move to 13:00?",
+          "header": "Meal time",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, move it too (Recommended)",
+              "description": "The meal stays together at 13:00, as in the app, and loops count insulin and carbs from there. The amount is still the old 5 U. Records pulled from Nightscout keep their old time unless they are changed too."
+            },
+            {
+              "label": "No, leave it as stored",
+              "description": "No work, and the same as for pulled records. At 13:00 most of the 5 U counts as used up and loops read the carbs 3 hours too early, until a good upload comes."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "n": 7265,
       "title": "Deleting a profile that a profile switch uses, or that becomes the default for a time, is not refused",
       "why_first": "A delete can change the basal rate, carb ratio and sensitivity behind today's insulin figures without a word, also while the pump still runs the old profile.",
@@ -268,6 +408,91 @@
             {
               "label": "Keep the old versions",
               "description": "The delete hides the profile from now on and past figures stay. Much more work, and a person who wants it gone still has it stored."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6740,
+      "title": "An exercise with no stored end counts as running until now on the chart and in Loop Analysis",
+      "why_first": "One old exercise with no end can remove every later day from Loop Analysis when exercise is left out.",
+      "today": "Alerts already stop: an exercise with no stored end counts for 24 hours and is unknown after that (src/Core/Nocturne.Core.Models/StateSpanLongestRun.cs, StateSpanRepository.cs GetActiveAtAsync and IsOverrunAtAsync, from #7261). The issue asks for that one limit everywhere. The other readers still end it at the end of the range (src/API/Nocturne.API/Services/Analytics/StateSpanIntervals.cs, ExerciseTimeReader.cs), and the read brings in open exercises from before the window (StateSpanRepository.cs GetByCategories). Example: a pump exercise starts on 1 December at 17:30 and its stop is never read. On 24 December, Loop Analysis with exercise left out drops all of the 23 days since. Old app entries with no duration are also stored open. The check for activity entries (StateSpanOrigin.cs, WrittenFromActivity) also matches pump exercises and entries made through the v4 API, so it cannot pick the app entries alone; the pump's own record ids and the details kept from an upload can.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6740, old exercise entries sent with no duration: an app sends \"Walk, 18:00\" with no length. Since 23 December 2026 Nocturne stores it as ended at 18:00, so it takes no time. Entries stored before that have no end and count until now. The issue gives charts and Loop Analysis the 24-hour limit that alerts have, so each old walk would still count for a full day. With a walk each day, Loop Analysis without exercise stays almost empty for that time. What should happen to the old entries?",
+          "header": "Old entries",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "End app entries at start (Recommended)",
+              "description": "Old walks read as new ones do. A one-time update sets the end only where the entry is clearly an app upload, and marks it so it can be undone. Start, name and notes stay. Pump and unclear entries keep the 24 hours. Old reports change."
+            },
+            {
+              "label": "Decide it when reading",
+              "description": "Same result on screen, but no stored data changes. Charts, Loop Analysis and alerts must each tell an app entry from a pump exercise on every read, from then on."
+            },
+            {
+              "label": "Use the limit for all",
+              "description": "No stored data changes and the work is smallest. Each old walk counts as 24 hours of exercise, while the same walk sent today counts as none."
+            }
+          ]
+        },
+        {
+          "question": "#6740, a second exercise after one with no end: a pump exercise starts on Monday at 17:30 with no stop. On Tuesday an app stores a run from 07:00 to 07:45. Alerts count Monday's exercise until Tuesday 17:30, across the run and after it, because an exercise with no end counts for 24 hours. The issue gives charts and Loop Analysis the same limit. Should the start of the next exercise end the open one?",
+          "header": "Next one",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "No, keep 24 hours (Recommended)",
+              "description": "Alerts stay as they are, and two devices can each record their own exercise. In the example, Tuesday from 07:45 to 17:30 still counts as exercise."
+            },
+            {
+              "label": "Yes, from the same source",
+              "description": "In the example nothing changes, because the run came from an app. It helps where one source sends two starts. Tandem, the pump that sends exercises, already ends one at its next start. Alerts must change too."
+            },
+            {
+              "label": "Yes, from any source",
+              "description": "The open exercise ends on Tuesday at 07:00, whoever stored the run. This is simple to explain. A watch that logs a short walk then ends a pump exercise that still runs. Alerts change too."
+            }
+          ]
+        },
+        {
+          "question": "#6740, where the 24-hour limit applies: the issue names the dashboard chart, Loop Analysis and the report filter for days with exercise. Other places also run a record with no end to the end of the range. The therapy timeline does it for exercise. Custom reports do it for a pump connection problem, which has the same 24-hour limit in alerts. API lists show no end and leave the reading to the app. Which of these should change too?",
+          "header": "Where",
+          "multiSelect": true,
+          "options": [
+            {
+              "label": "Therapy timeline (Recommended)",
+              "description": "The timeline ends the exercise at the same time as the dashboard chart. Without this, the two pages show different lengths. The server must send the calculated end, because pages do not work it out themselves."
+            },
+            {
+              "label": "Pump connection problems",
+              "description": "A \"pump disconnected\" with no end stops after 24 hours in custom reports, as in alerts. This goes beyond the title of the issue."
+            },
+            {
+              "label": "API lists",
+              "description": "Each record also gets a calculated end, so other apps can use the same rule. The stored end stays empty. This adds a field that must be kept from then on."
+            }
+          ]
+        },
+        {
+          "question": "#6740, what the screen says about a missing end: with a 24-hour limit, a pump exercise with no stop draws as a bar from Monday 17:30 to Tuesday 17:30. The hover text on the therapy timeline would read \"Exercise, Mon 17:30 to Tue 17:30 (24 h)\", as if the exercise really ended then. Nothing tells the reader that the end is not known. What should the chart and the timeline show?",
+          "header": "On screen",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Say the end is missing (Recommended)",
+              "description": "Same bar, but the hover text says \"No end recorded\" and gives no end time. A person sees why the bar is long. The chart data needs a mark for this, and the text needs translation."
+            },
+            {
+              "label": "Plain bar",
+              "description": "No new text and the least work. A 24-hour exercise looks real, and a reader cannot tell it from one that was recorded that way."
+            },
+            {
+              "label": "Text and an edit form",
+              "description": "The text also offers to enter the real end, for people who may edit. Then the bar and the reports become right. It can be a second pull request: open #7346 adds such a field, but only on the alert rule page."
             }
           ]
         }
@@ -479,6 +704,98 @@
       ]
     },
     {
+      "n": 7073,
+      "title": "The Time spans page cuts its days in the viewer's time zone, not the patient's",
+      "why_first": "A caregiver in another time zone sees other days here than in the reports for the same dates.",
+      "today": "The page is now titled Therapy timeline. Its range and bounds use the browser's zone (src/Web/packages/app/src/routes/(authenticated)/time-spans/+page.svelte:47-65), and so do the shared date picker (src/lib/components/ui/date-range-picker.svelte:79, :122) and the Meals page (routes/(authenticated)/meals/+page.svelte, localDayStart and localDayEnd). Reports use the patient's zone (src/lib/reports/report-day.ts). Example: patient in Berlin, viewer in New York. 24 December on the timeline runs from 06:00 on the 24th to 06:00 on the 25th in Berlin, while the report for 24 December runs from midnight to midnight in Berlin. With no time zone set for the patient, reports cut their days in UTC (src/lib/server/patient-timezone.ts, readReportTimeZone).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7073, Therapy timeline clock times: the page cuts days in the viewer's time zone, and the issue moves them to the patient's, as in reports. The clock times are a separate choice. Patient in Berlin, viewer in New York: 24 December then runs from midnight to midnight in Berlin. With New York times on the axis, that day starts at 18:00 on 23 December. The chart in Day in review does this today. Custom reports show the patient's times. Which clock should the timeline show?",
+          "header": "Clock times",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Patient's clock (Recommended)",
+              "description": "The day starts at 00:00, and lunch is at lunch time. Axis, change list and hover texts all use the patient's zone. The live dashboard still shows the viewer's times, so the same event has two times. More work."
+            },
+            {
+              "label": "Viewer's clock, with a note",
+              "description": "Times match the dashboard and the viewer's own watch. A selected day starts at an odd hour such as 18:00, and a note must explain it. Less work."
+            }
+          ]
+        },
+        {
+          "question": "#7073, a note about the time zone: the Therapy timeline does not say whose time zone it shows. Patient in Berlin, viewer in New York: a profile change at 20:00 in Berlin is 14:00 in New York, and a reader cannot tell which one they see. The Hourly stats report names its zone when one is set: \"Hours follow the time zone set in the profile settings (Europe/Berlin)\". When should the timeline name the zone?",
+          "header": "Zone note",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Only when clocks differ (Recommended)",
+              "description": "One line, such as \"Times are in the patient's time zone (Europe/Berlin)\", shows when the viewer's clock differs from the patient's. Most people never see it. It also shows to a patient who travels."
+            },
+            {
+              "label": "Always",
+              "description": "The line is always there, as in Hourly stats. Nobody has to guess, also on a screenshot. It adds a line that most people do not need."
+            },
+            {
+              "label": "Never",
+              "description": "The page stays as it is. A caregiver in another zone cannot see which clock the page uses."
+            }
+          ]
+        },
+        {
+          "question": "#7073, no time zone set: setup asks for the patient's time zone, but an older site can have none, in the settings or in the profile. Reports then cut their days in UTC. If the Therapy timeline does the same, a person in Berlin who looks at their own data sees days that start at 01:00, and with the patient's clock a lunch at 12:00 shows as 11:00. Today the timeline uses the clock of their browser, which is right for them. What should the timeline use when no zone is set?",
+          "header": "No zone set",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "The viewer's zone (Recommended)",
+              "description": "As today: right for a person who looks at their own data. A line says that no time zone is set and where to set it. Until then the days can differ from the reports by some hours."
+            },
+            {
+              "label": "UTC, as in reports",
+              "description": "Days match the reports in every case, and there is one rule. Until a zone is set, times are 1 or 2 hours off in Berlin and 4 or 5 in New York. A line must say that the times are in UTC."
+            }
+          ]
+        },
+        {
+          "question": "#7073, saved links to the Therapy timeline and Meals: the 7d button writes \"7 days\" and the two dates into the address. Open a link saved on 1 December again on 24 December. The timeline covers 25 November to 1 December, but its date button says 18 to 24 December. Meals shows 18 to 24 December. Reports keep the dates in the link. What should a link saved with a 7d button mean?",
+          "header": "Saved links",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Always the last 7 days (Recommended)",
+              "description": "A bookmark or a reload shows the current days on both pages. Dates picked in the calendar stay fixed. To show someone exact days, pick them in the calendar. Reports still keep their dates."
+            },
+            {
+              "label": "The dates when saved",
+              "description": "Same as in reports: two people who open one link see the same days. A Meals bookmark made today shows old meals tomorrow, which is new, because opening Meals writes the dates by itself."
+            }
+          ]
+        },
+        {
+          "question": "#7073, the Meals page: it shares the date picker with the Therapy timeline, so moving the picker to the patient's day touches Meals too. Today Meals uses the viewer's clock for everything. Patient in Berlin, viewer in New York: a breakfast of two foods at 08:00 in Berlin shows as 02:00 with the name \"Late Night\", and a meal at 01:00 on 24 December is listed under 23 December. What should happen to Meals?",
+          "header": "Meals page",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Move all of Meals (Recommended)",
+              "description": "Days, headings, clock times and meal names follow the patient: 08:00, Breakfast, on the right day. The window that sets a food's time must move too, or foods land hours off. A larger change, and Meals needs its own tests."
+            },
+            {
+              "label": "Move only the days",
+              "description": "The list holds the patient's day, but times and names stay the viewer's: 02:00, Late Night. The day headings can then name another date than the picker."
+            },
+            {
+              "label": "Leave Meals as is",
+              "description": "Meals keeps the viewer's days and clock, and the picker gets a setting for each page. This change stays small. The wrong meal names stay until a separate issue."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "n": 6090,
       "title": "Profile readers outside the resolvers load versions and the timezone their own way, and disagree before the first version",
       "why_first": "The history and a report show a therapy change that nobody made, with a glucose comparison around it that can mislead a review.",
@@ -558,6 +875,34 @@
             {
               "label": "Hide the values",
               "description": "The row says only that no profile is stored. The insulin figures for that time still use the values, but the page no longer shows them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7045,
+      "title": "Wrapped and flag facts keep figures made from the old profile basal after a profile save",
+      "why_first": "Low harm: a figure is briefly old and corrects itself. The answer decides between a comment and a cache change.",
+      "today": "A composed Wrapped story is kept for 1 hour (src/API/Nocturne.API/Services/Wrapped/WrappedLimits.cs:26, WrappedService.cs GetStoryAsync) and nothing clears it. Figures of flags and goals on the People page are kept for 10 to 15 minutes in each server's own memory (src/API/Nocturne.API/Reports/FlagFactEvaluator.cs, PeriodKeep and KeepLife), which the clearing code cannot reach (ITenantCache.cs, remarks). A profile save clears only the profile and statistics families (LegacyReadCacheInvalidation.cs:42-56). The Goals page reads fresh figures (GoalJudge.cs), and no alert or dose calculation reads either kept value. Example: a pump reported no basal for 10 days in October, so the schedule fills them; a correction of that schedule from 0.80 to 0.90 U/h adds 24 U to the year, and Wrapped can show the old total for up to 1 hour.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7045, old figures after a profile save: where a pump sent no basal, Nocturne fills in the profile's rate. You correct October's rate from 0.80 to 0.90 U/h, and 10 days without pump data gain 24 U. Wrapped can show the old total for up to 1 hour. Flags and goals on the People page can use old insulin and own target range figures for up to 15 minutes. New glucose and boluses reach them just as late. The Goals page is current at once. No alert or dose calculation reads these kept figures. What should happen after a profile save?",
+          "header": "Old figures",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Accept both delays (Recommended)",
+              "description": "Nothing changes on screen. The code gets a comment with the reason: both correct themselves, and no dose depends on them. The issue closes with no cache change."
+            },
+            {
+              "label": "Clear Wrapped only",
+              "description": "The server makes a new story after each profile save or switch, which reads a full year again. A browser can still show its own copy for some minutes. Flags and goals stay up to 15 minutes late."
+            },
+            {
+              "label": "Clear both",
+              "description": "Flags and goals follow a profile save too. This needs a new way to clear figures that each server keeps in its own memory. People can show a person as not yet checked until the new read ends."
             }
           ]
         }
