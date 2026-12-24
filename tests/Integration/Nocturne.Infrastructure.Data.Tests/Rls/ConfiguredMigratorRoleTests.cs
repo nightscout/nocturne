@@ -13,39 +13,60 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// string names, and for no other.
 /// </summary>
 [Trait("Category", "Integration")]
-public sealed class ConfiguredMigratorRoleTests() : MigratedDatabase("configured_migrator")
+public sealed class ConfiguredMigratorRoleTests(ConfiguredMigratorRoleTests.Database database)
+    : IClassFixture<ConfiguredMigratorRoleTests.Database>
 {
     private const string Table = "body_weights";
 
-    private readonly string _role = $"nocturne-migrator-{Guid.NewGuid():N}";
+    private readonly string _role = database.Role;
 
-    public override async Task InitializeAsync()
+    /// <summary>A database whose <see cref="Table"/> belongs to a role with a hyphen in its name.</summary>
+    public sealed class Database() : MigratedDatabase("configured_migrator")
     {
-        await base.InitializeAsync();
-        // Not REASSIGN OWNED, which takes every other database of the shared server too.
-        await ExecuteAsync($"""
-            CREATE ROLE "{_role}" LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD 'configured-role-test-only';
-            ALTER TABLE {Table} OWNER TO "{_role}";
-            """);
-    }
+        public string Role { get; } = $"nocturne-migrator-{Guid.NewGuid():N}";
 
-    public override async Task DisposeAsync()
-    {
-        await ExecuteAsync($"""
-            ALTER TABLE {Table} OWNER TO nocturne_migrator;
-            DROP OWNED BY "{_role}";
-            DROP ROLE "{_role}";
-            """);
-        await base.DisposeAsync();
+        public override async Task InitializeAsync()
+        {
+            await base.InitializeAsync();
+            // Not REASSIGN OWNED, which takes every other database of the shared server too.
+            await ExecuteAsync($"""
+                CREATE ROLE "{Role}" LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD 'configured-role-test-only';
+                ALTER TABLE {Table} OWNER TO "{Role}";
+                """);
+        }
+
+        public override async Task DisposeAsync()
+        {
+            await ExecuteAsync($"""
+                ALTER TABLE {Table} OWNER TO nocturne_migrator;
+                DROP OWNED BY "{Role}";
+                DROP ROLE "{Role}";
+                """);
+            await base.DisposeAsync();
+        }
+
+        public async Task ExecuteAsync(string sql)
+        {
+            await using var connection = new NpgsqlConnection(SuperuserConnectionString);
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand(sql, connection);
+            await command.ExecuteNonQueryAsync();
+        }
     }
 
     [Fact]
     public async Task TheChecksPassForTheRoleThatOwnsTheTables()
     {
-        await ExecuteAsync(
-            $"""ALTER DEFAULT PRIVILEGES FOR ROLE "{_role}" IN SCHEMA public GRANT SELECT ON TABLES TO nocturne_app;""");
-
-        await Verify(_role).Should().NotThrowAsync();
+        var privileges = $"""ALTER DEFAULT PRIVILEGES FOR ROLE "{_role}" IN SCHEMA public""";
+        await database.ExecuteAsync($"{privileges} GRANT SELECT ON TABLES TO nocturne_app");
+        try
+        {
+            await Verify(_role).Should().NotThrowAsync();
+        }
+        finally
+        {
+            await database.ExecuteAsync($"{privileges} REVOKE SELECT ON TABLES FROM nocturne_app");
+        }
     }
 
     [Fact]
@@ -66,8 +87,8 @@ public sealed class ConfiguredMigratorRoleTests() : MigratedDatabase("configured
     [Fact]
     public async Task TheStartupCheckTakesTheRoleFromTheMigratorConnectionString()
     {
-        await using var provider = TestContexts.BuildProvider(AppConnectionString);
-        var migrator = new NpgsqlConnectionStringBuilder(MigratorConnectionString) { Username = _role };
+        await using var provider = TestContexts.BuildProvider(database.AppConnectionString);
+        var migrator = new NpgsqlConnectionStringBuilder(database.MigratorConnectionString) { Username = _role };
 
         var validate = () => provider.ValidateDatabaseConfigurationAsync(migrator.ConnectionString);
 
@@ -77,15 +98,7 @@ public sealed class ConfiguredMigratorRoleTests() : MigratedDatabase("configured
 
     private Func<Task> Verify(string migratorRole) => async () =>
     {
-        await using var connection = new NpgsqlConnection(AppConnectionString);
+        await using var connection = new NpgsqlConnection(database.AppConnectionString);
         await DatabaseInitializationExtensions.VerifyRlsAsync(connection, [Table], migratorRole, NullLogger.Instance);
     };
-
-    private async Task ExecuteAsync(string sql)
-    {
-        await using var connection = new NpgsqlConnection(SuperuserConnectionString);
-        await connection.OpenAsync();
-        await using var command = new NpgsqlCommand(sql, connection);
-        await command.ExecuteNonQueryAsync();
-    }
 }

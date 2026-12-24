@@ -300,6 +300,21 @@ describe("a public share's host", () => {
 });
 
 describe("redactCapabilityText", () => {
+  it("keeps the line and column of a frame, and finds the credential before them", () => {
+    expect(redactCapabilityText(`at https://h.example/${TOKEN}:10:5`)).toBe(
+      "at https://h.example/{token}:10:5"
+    );
+    expect(redactCapabilityText("at (https://h.example/clock/s1:10:5)")).toBe(
+      "at (https://h.example/clock/{id}:10:5)"
+    );
+    expect(redactCapabilityText("at https://h.example/clock/config:10")).toBe(
+      "at https://h.example/clock/config:10"
+    );
+    expect(redactCapabilityText("wss://h.example:8443/clock/s1")).toBe(
+      "wss://h.example:8443/clock/{id}"
+    );
+  });
+
   it("replaces the credentials of every address in a text and keeps the rest", () => {
     expect(
       redactCapabilityText(

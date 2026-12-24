@@ -18,7 +18,7 @@ namespace Nocturne.API.Configuration;
 /// hosting log scope and request lines capture the path before routing runs. A path below a
 /// credential is redacted whether or not a route answers it. A parameter segment
 /// matches any value and constraints are ignored, so a path that also fits another route, such as
-/// <c>DELETE api/v4/alert-invites/{id:guid}</c>, is redacted too. The routes are read in
+/// <c>DELETE api/v4/alert-invites/{id:guid}</c> or <c>member-invites/{inviteId:guid}</c>, is redacted too. The routes are read in
 /// <see cref="Load"/>, once every endpoint is mapped.
 /// </remarks>
 public sealed partial class CredentialPathRedactor : IRequestPathRedactor
@@ -125,9 +125,16 @@ public sealed partial class CredentialPathRedactor : IRequestPathRedactor
     /// so no other host has a use for it and the request is never sent to one. A path that does not
     /// resolve counts as one, as its target host may resolve it differently.
     /// </summary>
-    public bool CarriesCredentialRoute(string pathAndQuery) =>
-        !Uri.TryCreate(ResolutionBase, pathAndQuery.TrimStart('/'), out var resolved)
-        || _apiRoutes.Any(route => route.Matches(Segments(resolved.AbsolutePath)));
+    public bool CarriesCredentialRoute(string pathAndQuery)
+    {
+        if (!Uri.TryCreate(ResolutionBase, pathAndQuery.TrimStart('/'), out var resolved))
+        {
+            return true;
+        }
+
+        var segments = Segments(resolved.AbsolutePath);
+        return _apiRoutes.Any(route => route.Matches(segments));
+    }
 
     /// <summary>
     /// The segments a route is matched against: a doubled, leading or trailing slash adds none, as

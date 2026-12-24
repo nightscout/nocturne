@@ -173,12 +173,16 @@ function redactAddress(address: string, depth: number): string | undefined {
   return redacted === address ? undefined : redacted;
 }
 
-/** A message or a stack trace with the credentials of every address in it replaced. */
+/**
+ * A message or a stack trace with the credentials of every address in it replaced. A frame's line
+ * and column stay.
+ */
 export function redactCapabilityText(text: string): string {
-  const redacted = text.replace(
-    /(?:https?:\/)?\/[^\s"'`<>()]+/gi,
-    (address) => redactAddress(address, 0) ?? address
-  );
+  const redacted = text.replace(/(?:(?:https?|wss?):\/)?\/[^\s"'`<>()]+/gi, (match) => {
+    const position = /(?::\d+){1,2}$/.exec(match)?.[0] ?? "";
+    const address = match.slice(0, match.length - position.length);
+    return (redactAddress(address, 0) ?? address) + position;
+  });
   return redactShareHosts(redacted);
 }
 
