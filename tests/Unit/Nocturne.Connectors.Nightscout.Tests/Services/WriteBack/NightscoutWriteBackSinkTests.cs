@@ -227,7 +227,7 @@ public class NightscoutWriteBackSinkTests
         }
 
         handler.RequestCount.Should().BeGreaterThanOrEqualTo(10);
-        Breaker.IsOpen(Guid.Empty).Should().BeFalse();
+        Breaker.IsWriteBackOpen(Guid.Empty).Should().BeFalse();
     }
 
     /// <summary>
