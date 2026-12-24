@@ -142,7 +142,8 @@ public interface IAlertDeliveryService
     /// <summary>
     /// Sends a fallback delivery that is still <c>pending</c> and was never handed to its channel: one
     /// whose process stopped after it was written and before it was sent. Sends it once, however many
-    /// callers ask.
+    /// callers ask. One whose alert is by then resolved, acknowledged, snoozed or silenced is not sent
+    /// and settles as <c>expired</c>.
     /// </summary>
     Task DispatchFallbackAsync(Guid deliveryId, CancellationToken ct);
 }
