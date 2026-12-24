@@ -42,7 +42,7 @@ Nocturne/
 - **High Performance** - Optimized queries with PostgreSQL
 - **Authentication** - JWT-based auth with API_SECRET support
 - **Real-time** - SignalR hubs for live data streaming
-- **Data Connectors** - Dexcom Share, Glooko, LibreLinkUp, MiniMed CareLink, MyFitnessPal, Nightscout, and MyLife
+- **Data Connectors** - Dexcom Share, Glooko (also for CamAPS FX and YpsoPump), LibreLinkUp, MiniMed CareLink, MyFitnessPal, Nightscout, and MyLife (ends 2026)
 - **PostgreSQL** - Modern relational database with EF Core migrations
 - **Observability** - OpenTelemetry (OTLP) export for metrics, traces, and logs
 - **Containerized** - Docker support for all services
