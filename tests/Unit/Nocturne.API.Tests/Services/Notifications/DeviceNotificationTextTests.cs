@@ -125,4 +125,17 @@ public class DeviceNotificationTextTests
 
         worded.Title.Should().Be("membership_requested");
     }
+
+    [Theory]
+    [InlineData(30.4, "Lunch · 30g carbs · via MyFitnessPal")]
+    [InlineData(0.0, "Lunch · 0g carbs · via MyFitnessPal")]
+    [InlineData(null, "Lunch · carbs unknown · via MyFitnessPal")]
+    public async Task AFoodWithNoCarbsAmountSaysThatTheCarbsAreUnknown(double? carbs, string subtitle)
+    {
+        var metadata = new Dictionary<string, object> { ["foodName"] = "Soup", ["mealName"] = "Lunch" };
+        if (carbs is { } grams)
+            metadata["foodEntryCarbs"] = grams;
+
+        (await DeviceText.New().WordAsync(Meal(metadata), CancellationToken.None)).Subtitle.Should().Be(subtitle);
+    }
 }

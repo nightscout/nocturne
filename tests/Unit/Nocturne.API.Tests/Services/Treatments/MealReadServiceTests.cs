@@ -162,6 +162,26 @@ public class MealReadServiceTests : IDisposable
         events.Single(e => e.CarbIntakes.Any(c => c.Id == unmatched.Id)).ConnectorEntries.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_total_is_a_minimum_only_when_the_carbs_of_a_food_of_the_meal_are_unknown(bool unknown)
+    {
+        var now = DateTime.UtcNow;
+        var carbs = SeedCarbIntake(now.AddHours(-1), 48);
+        _foodServiceMock
+            .Setup(f => f.GetByCarbIntakeIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new TreatmentFood { CarbIntakeId = carbs.Id, Carbs = 20 },
+                new TreatmentFood { CarbIntakeId = carbs.Id, Carbs = 0, CarbsUnknown = unknown },
+            ]);
+
+        var meal = (await GetMeals(now.AddHours(-12), now)).Single();
+
+        meal.TotalCarbsIsMinimum.Should().Be(unknown);
+        (meal.TotalCarbs, meal.AttributedCarbs, meal.UnspecifiedCarbs).Should().Be((48, 20, 28));
+    }
+
     [Fact]
     public async Task EmptyDatabase_ReturnsEmptyArray()
     {

@@ -89,7 +89,10 @@
     Math.max(0, Math.round((remainingCarbs - (entry?.carbs ?? 0)) * 10) / 10)
   );
 
-  /** The server keeps the food, portions and unknown carbs of the entry when it is sent none of them. */
+  /**
+   * The server keeps the food, portions and unknown carbs of the entry when it is sent none of
+   * them.
+   */
   const keepsUnknownCarbs = $derived(editCarbs === null);
 
   // Derived input mode value
@@ -97,17 +100,15 @@
     keepsUnknownCarbs
       ? undefined
       : isOtherEntry
-      ? CarbIntakeFoodInputMode.Carbs
-      : lastEditedField === "portions"
-        ? CarbIntakeFoodInputMode.Portions
-        : CarbIntakeFoodInputMode.Carbs
+        ? CarbIntakeFoodInputMode.Carbs
+        : lastEditedField === "portions"
+          ? CarbIntakeFoodInputMode.Portions
+          : CarbIntakeFoodInputMode.Carbs
   );
 
   // Derived: which value to submit for portions/carbs based on input mode and entry type
   const submitPortions = $derived(
-    !keepsUnknownCarbs && !isOtherEntry && lastEditedField === "portions"
-      ? editPortions
-      : undefined
+    !keepsUnknownCarbs && !isOtherEntry && lastEditedField === "portions" ? editPortions : undefined
   );
   const submitCarbs = $derived(
     isOtherEntry || lastEditedField === "carbs" ? (editCarbs ?? undefined) : undefined

@@ -104,6 +104,39 @@ public class ConnectorFoodEntryBatchReadTests(ConnectorFoodEntryBatchReadTests.D
         }
     }
 
+    [Fact]
+    public async Task Only_foods_with_no_carbs_that_are_in_no_meal_are_listed_on_their_own_in_the_order_eaten()
+    {
+        var tenant = await SeedTenantAsync();
+        await using var context = Context(tenant);
+        var repository = Repository(context);
+        var from = new DateTimeOffset(2026, 7, 20, 0, 0, 0, TimeSpan.Zero);
+        var to = from.AddDays(1);
+        ConnectorFoodEntryImport Food(string id, decimal? carbs, DateTimeOffset at) => new()
+        {
+            ConnectorSource = Source, ExternalEntryId = id, Carbs = carbs, ConsumedAt = at,
+            Food = new ConnectorFoodImport { Name = id, Carbs = carbs },
+        };
+        var ids = (await repository.UpsertAsync(
+        [
+            Food("dismissed", null, to),
+            Food("zero", 0, from.AddHours(2)),
+            Food("unknown", null, from),
+            Food("measured", 0.5m, from.AddHours(1)),
+            Food("linked", null, from.AddHours(3)),
+            Food("withdrawn", null, from.AddHours(4)),
+            Food("before", null, from.AddSeconds(-1)),
+            Food("after", null, to.AddSeconds(1)),
+        ])).Entries.ToDictionary(e => e.ExternalEntryId, e => e.Id);
+        await repository.SetResolutionAsync([ids["dismissed"]], ConnectorFoodEntryStatus.Standalone, null);
+        await repository.SetResolutionAsync([ids["linked"]], ConnectorFoodEntryStatus.Matched, Guid.CreateVersion7());
+        await repository.SetResolutionAsync([ids["withdrawn"]], ConnectorFoodEntryStatus.Deleted, null);
+
+        var listed = await repository.GetUnlinkedWithoutCarbsAsync(from, to);
+
+        listed.Select(e => (e.FoodName, e.Carbs)).Should().Equal(("unknown", null), ("zero", 0m), ("dismissed", null));
+    }
+
     private async Task<Guid> SeedTenantAsync()
     {
         var tenant = Guid.NewGuid();
