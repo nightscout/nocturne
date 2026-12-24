@@ -174,6 +174,217 @@
       ]
     },
     {
+      "n": 4250,
+      "title": "Fix/hmac migration source hashes",
+      "why_first": "Last open part of #3794; the code is nearly done and only small conflicts and three choices are left.",
+      "today": "When someone imports from Nightscout, main stores one row for that site in migration_sources. The row shows only the host in plain text. The full address and the API secret are stored as plain SHA-256 fingerprints (MigrationJobService.cs lines 1209 to 1234). As issue #4176 says, somebody with a copy of the database who knows the host can guess a short path secret and compare fingerprints. Example: a site at my-site.example/ab12 gives the same fingerprint on every server, so each guess for ab12 can be checked offline. The pull request adds the server's instance key to both fingerprints and rewrites the stored rows at start.",
+      "blocks": [
+        3794,
+        4176
+      ],
+      "questions": [
+        {
+          "question": "#4250 makes stored import fingerprints depend on the server's secret instance key. Today an import from my-site.example/ab12 stores a plain fingerprint of that address, so a copy of the database lets somebody test guesses for ab12. The pull request fixes this and also rewrites old rows. You already pushed the per-site rewrite to its branch. It now has 3 small conflicts with main, and its empty migration must be made again so that it is the newest. What should happen to it?",
+          "header": "Next step",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Finish it on this branch (Recommended)",
+              "description": "We solve the 3 conflicts, make the migration again and run the tests. The author keeps the credit. You review it before the merge, as for all sign-in and secret work. This is the last part of #3794."
+            },
+            {
+              "label": "Ask the author to finish",
+              "description": "The author gets a list of what is left. It costs you little, but main changes fast, so new conflicts are likely while you wait."
+            },
+            {
+              "label": "Replace with a new one",
+              "description": "We make a clean pull request from main with the same idea and close this one with thanks. The history is shorter, but the same code is reviewed again."
+            },
+            {
+              "label": "Close, keep plain fingerprints",
+              "description": "Nothing changes for people. #4176 and #3794 are closed as accepted, and guesses against a copy of the database stay possible."
+            }
+          ]
+        },
+        {
+          "question": "#4250 also protects the stored fingerprint of the Nightscout API secret. Today the first import from a site saves that fingerprint in its row, but no code on main ever reads it: a second import finds the site by its address only. So it helps nobody, and it is one more secret to protect and rewrite. What should happen to the secret's fingerprint?",
+          "header": "API secret",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Stop storing it (Recommended)",
+              "description": "New imports save none and the update empties the old ones. The empty column goes one release later, so that a server can still go back one version. Nobody sees a difference. A small extra change here."
+            },
+            {
+              "label": "Keep it with the key",
+              "description": "As the pull request does now and as #4176 asks. No extra work. The value stays unused, but could later show that a site's secret was changed."
+            }
+          ]
+        },
+        {
+          "question": "#4250 rewrites old import rows once, at start. A server can go back to the old version and then update again. Example: the row for my-site.example is rewritten, the old version does not find it and an import there adds a second, plain row. At the next update both rows get the same fingerprint, which the database refuses. The pull request then logs an error at every start, and a server that only checks the database does not start. What should the rewrite do with the two rows?",
+          "header": "Double rows",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Join them into one (Recommended)",
+              "description": "The import runs of the newer row move to the older one, which takes the newest import dates. The site shows once under Known sources. Costs one more step in the rewrite and one test with two rows."
+            },
+            {
+              "label": "Keep both, mark the second",
+              "description": "The second row gets its own fingerprint and is never found again. The start works and no row is changed much, but the site shows twice under Known sources."
+            },
+            {
+              "label": "Leave the error",
+              "description": "No extra work. It only happens after going back a version and importing there. That server needs a fix by hand in the database."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 1366,
+      "title": "feat(connectors): add Glooko XT connector",
+      "why_first": "Open for three months. It gives Glooko XT users their data, but main moved under it and several product choices were never settled.",
+      "today": "Main has no Glooko XT support. The Glooko connector (GlookoConnectorConfiguration.cs) signs in with an email and a password on a US, CA, EU or DE-FR server. Glooko XT, the former Diabnext service, has its own accounts and emails a code at sign-in, so somebody with an XT account cannot connect at all. The pull request adds XT as a fifth server of the Glooko connector: the person types the emailed code once, and Nocturne keeps a sign-in token of about a year. It imports sensor glucose, meter glucose, boluses, bolus calculations, long-acting insulin, carbs, basal rates, pump modes, device events, alarms, notes and pump settings.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#1366 lets people import from Glooko XT, a separate service with its own accounts. Today they cannot connect it: XT emails a code at sign-in, and the Glooko connector only knows email and password. The pull request is a draft with 92 files and 13 conflicts. Its author last pushed in September; you merged main into it until 20 December. The code says that it was tried with a real account. We know of no other tester. What should happen to it?",
+          "header": "Next step",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "We finish, author tests (Recommended)",
+              "description": "We solve the conflicts and follow main's newer sign-in and notice rules. The author then checks a preview build with a real account before the merge. If the author does not answer, we look for another XT user."
+            },
+            {
+              "label": "We finish and merge untested",
+              "description": "People get it sooner. An open issue asks for a tester, as for other connectors. Wrong doses or times could go unseen until somebody reports them."
+            },
+            {
+              "label": "Hand back to the author",
+              "description": "The author gets the list of conflicts and your answers. No work for us now, but it can stay a draft for a long time and drift further from main."
+            },
+            {
+              "label": "Close it",
+              "description": "People with an XT account stay without a connector. The branch stays as a base for later. No more merges of main into it."
+            }
+          ]
+        },
+        {
+          "question": "#1366 adds Glooko XT as a fifth server of the Glooko connector. The author first built it as its own connector, then moved it in on purpose: \"One connector, one data source, one tile\". The two share little: XT has another sign-in, other data calls and times in UTC. As one connector, both write under one source name. If a person changes the server to XT and both accounts hold the same 5 U bolus, it counts twice, because Nocturne never joins two doses of one source. No release stores XT data yet, so a change is free now. Where should XT live?",
+          "header": "Placement",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Its own connector (Recommended)",
+              "description": "Glooko XT gets its own tile, settings and source name. Both can run together, and the same dose from both is joined. It goes against the author's choice, so we tell them why. Costs undoing a move that touched 60 files."
+            },
+            {
+              "label": "A server of Glooko",
+              "description": "As the author chose: one tile, and the person selects XT as the server. No work now. Each later Glooko change must also check XT, a person can have only one of the two, and doses can count twice after a change of server."
+            }
+          ]
+        },
+        {
+          "question": "#1366 adds a notice in the bell when a connector needs a new sign-in. Today no connector does this. Example: a CareLink sign-in ends on Monday, the syncs fail, and only the connector pages say \"Sign in again in the connector settings\". The pull request sends the notice only for Glooko XT: 14 days before its token ends, and again when it no longer works. Which connectors should send it?",
+          "header": "Bell notice",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "All that need the person (Recommended)",
+              "description": "Also CareLink, MyFitnessPal and any connector that stopped after a refused password. Made first, as its own small pull request on main's notice code. XT then adds only the 14-day warning."
+            },
+            {
+              "label": "Only Glooko XT",
+              "description": "As in the pull request, rebuilt on main's new notice code. Others can follow later. A person with CareLink still learns of it only from the connector pages or from missing data."
+            },
+            {
+              "label": "No notice for now",
+              "description": "XT shows the reason on the connector pages like the others. Least work. After about a year the XT data stops, and the person must find out why."
+            }
+          ]
+        },
+        {
+          "question": "#1366 also changes how every connector stores pump modes. Today each piece that a connector reports is its own row: a pump that reports Automatic for 08:00-08:02 and again for 08:02-08:04 gives two rows. The pull request joins pieces with the same mode that are at most a minute apart when they are saved, and adds a \"Fold spans\" button for old rows. Main has since rewritten this code, for example to keep a person's own changes, and 4 of the 13 conflicts are here. What should happen to this part?",
+          "header": "Join modes",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Take it out (Recommended)",
+              "description": "The connector comes without it, so long times in one mode can show as many short pieces. Joining gets its own issue and is built on main's new rules for all connectors."
+            },
+            {
+              "label": "Join only XT's pieces",
+              "description": "The XT code joins the pieces it reads before it saves them. XT users get a clean timeline and other connectors do not change. No button. Needs care when a sync starts in the middle of a mode."
+            },
+            {
+              "label": "Keep it for all",
+              "description": "All connectors get joined modes and the button. It must be written again on main's code, with tests for changed and deleted rows, so the connector waits for it."
+            }
+          ]
+        },
+        {
+          "question": "#1366 reads Boost and Ease-off of the CamAPS app from Glooko XT. Today the Glooko connector stores them as pump modes: Boost from 18:00 to 20:00 shows as the mode Boost, and an alert rule can ask for it. The pull request stores them as overrides instead, beside the mode Automatic. Then such a rule never matches for XT data, and Loop Analysis leaves the two hours out when a person hides overrides. How should XT store Boost and Ease-off?",
+          "header": "Boost",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "As pump modes (Recommended)",
+              "description": "The same as Glooko today: same color, icon and alert rules for everybody with CamAPS. During Boost the mode Automatic from XT must be cut, so that two modes do not overlap."
+            },
+            {
+              "label": "As overrides, only XT",
+              "description": "As in the pull request. It shows that the loop goes on during Boost. The same app then looks different by the service its data comes from."
+            },
+            {
+              "label": "As overrides for both",
+              "description": "One new rule for Glooko and XT. Stored Boost rows must be converted, and alert rules that use the Boost or Ease-off mode stop working and must be changed."
+            }
+          ]
+        },
+        {
+          "question": "#1366 fills gaps between pump modes. Glooko XT reports when the loop runs, but not when it is off. If it reports Automatic until 14:00 and again from 16:00, the pull request stores Manual from 14:00 to 16:00. That can also be missing data. Loop Analysis counts Manual as time with the loop off. If the missing part arrives a day later, the guessed Manual row stays, because nothing removes it. Today the Glooko connector stores only modes that Glooko reports. What should XT do with a gap?",
+          "header": "Mode gaps",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Leave the gap empty (Recommended)",
+              "description": "The timeline shows no mode for those two hours, and reports count nothing that was not reported. Real manual time is not shown as manual. Less code."
+            },
+            {
+              "label": "Manual if basal shows it",
+              "description": "Stores Manual only when XT also has basal data in the gap, and removes it when a real mode arrives. More complete, but the most work, and a real account is needed to check the rule."
+            },
+            {
+              "label": "Always store Manual",
+              "description": "As in the pull request, plus a cleanup when the missing part arrives late. Every hour shows a mode, but some hours can wrongly show the loop as off."
+            }
+          ]
+        },
+        {
+          "question": "#1366 imports sensor glucose from Glooko XT as soon as it is connected. Today the other connectors that can read sensor glucose do the same, and \"Sync glucose\" turns it off. Only Glooko differs: with its normal settings it brings doses and carbs, and sensor glucose only after a person turns on \"Include CGM backfill\". Many people already get glucose from Dexcom, Libre or xDrip. With XT on as well, they get a second copy of the same readings, which Nocturne then has to join. What should a new XT connection do with sensor glucose?",
+          "header": "XT glucose",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "On from the start (Recommended)",
+              "description": "As in the pull request and as Tandem, mylife or CareLink do. XT works at once as the only source. People with another sensor source get both copies, which Nocturne joins, or turn off \"Sync glucose\" for XT."
+            },
+            {
+              "label": "Off until turned on",
+              "description": "The same as Glooko today. The setup form must say that glucose is off and how to turn it on. A person whose only source is XT sees no glucose until they do."
+            },
+            {
+              "label": "Ask during setup",
+              "description": "The setup asks once: \"Do you get glucose from another source?\" Nobody is surprised, but it is a new step that no other connector has."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "n": 6768,
       "title": "fix(pebble): sign in from the phone, and PebbleKit JS runs on Android",
       "why_first": "Without it the Pebble watchface on main cannot read from a Nocturne server on Android, and #5543 waits for it.",
