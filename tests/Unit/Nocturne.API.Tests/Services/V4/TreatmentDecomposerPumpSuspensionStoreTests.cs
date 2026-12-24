@@ -563,10 +563,6 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
         ]);
     }
 
-    /// <summary>
-    /// A suspension that ended before a new one starts is not ended again by it: the new one and its resume
-    /// at one instant end nothing, so they do not reopen the suspension that ended.
-    /// </summary>
     [Fact]
     public async Task ASuspendMovedBeforeAnotherOfItsUpload_LeavesTheOtherToTheResume()
     {
@@ -584,6 +580,10 @@ public class TreatmentDecomposerPumpSuspensionStoreTests : IDisposable
         ]);
     }
 
+    /// <summary>
+    /// A suspension that ended before a new one starts is not ended again by it: the new one and its resume
+    /// at one instant end nothing, so they do not reopen the suspension that ended.
+    /// </summary>
     [Fact]
     public async Task ASuspensionThatEndedBeforeANewOne_IsNotReopenedBySuspendAndResumeAtOneInstant()
     {

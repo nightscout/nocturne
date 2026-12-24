@@ -1331,7 +1331,7 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
     public async Task A_meal_sent_without_carbs_loses_the_served_ones_beside_a_copy_of_them()
     {
         SendWith(Grant);
-        var served = await SeedKeyedApartMealAsync("meal-keyed", carbsKey: "");
+        await SeedKeyedApartMealAsync("meal-keyed", carbsKey: "");
         var copy = await AddUnkeyedCarbsAsync(39.5);
         await _context.CarbIntakes.Where(c => c.Id == copy).ExecuteUpdateAsync(c => c.SetProperty(x => x.IsDuplicate, true));
         await CarbsWrittenByAsync(Grant);
@@ -1339,7 +1339,7 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
         await DecomposeAsync(InsulinAlone("meal-keyed"));
 
         _context.ChangeTracker.Clear();
-        (await _context.CarbIntakes.AsNoTracking().Select(c => c.Id).ToListAsync()).Should().NotContain(served);
+        (await _context.CarbIntakes.AsNoTracking().Where(c => !c.IsDuplicate).ToListAsync()).Should().BeEmpty();
     }
 
     [Fact]

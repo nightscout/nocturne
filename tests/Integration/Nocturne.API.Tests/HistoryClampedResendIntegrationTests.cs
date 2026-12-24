@@ -595,12 +595,14 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
         await SeedKeyedApartMealAsync(
             at, bolusKey, carbsKey: keyed ? NewLegacyId() : "", group, carbs: 40, writer: await GrantAsync(clamped: true));
+        // Beside the refused meal its id is the older one, so the order of the ids does not name the bolus of the carbs.
+        var correctionRow = besideTheirRefusedMeal ? Guid.CreateVersion7(DateTimeOffset.UtcNow.AddHours(-1)) : Guid.CreateVersion7();
         await ExecuteAsync(
             """
             INSERT INTO boluses (id, tenant_id, legacy_id, data_source, correlation_id, insulin, automatic, "timestamp")
             VALUES (@id, @tenant, @key, 'loop', @group, 0.5, false, @at)
             """,
-            correction, ("id", Guid.CreateVersion7(DateTimeOffset.UtcNow.AddHours(-1))), ("group", group), ("at", at));
+            correction, ("id", correctionRow), ("group", group), ("at", at));
         object Dose(string id, double insulin, DateTime time) =>
             new { _id = id, eventType = "Correction Bolus", insulin, created_at = Iso(time), enteredBy = "loop" };
         var resent = Dose(correction, 0.5, at);
