@@ -27,14 +27,16 @@
     glucoseUnits?: GlucoseUnits;
     open: boolean;
     timestamp: Date;
-    glucoseValue: number;
-    glucoseColor: string;
+    /** Absent when no reading is near the time. */
+    glucoseValue?: number;
+    glucoseColor?: string;
     /** The side of the sensor's range the reading was past, so the value is a stand-in. */
     outsideSensorRange?: string;
     /** The sensor marked the reading invalid: it has no range and no delta. */
     invalid?: boolean;
     direction?: string;
     previousGlucoseValue?: number;
+    minutesSincePrevious?: number;
     dataSource?: string;
     glucoseData: {
       time: Date;
@@ -67,11 +69,12 @@
     open = $bindable(),
     timestamp,
     glucoseValue,
-    glucoseColor,
+    glucoseColor = "var(--muted-foreground)",
     outsideSensorRange,
     invalid = false,
     direction,
     previousGlucoseValue,
+    minutesSincePrevious,
     dataSource,
     glucoseData,
     thresholds,
@@ -104,7 +107,7 @@
 
   // Determine range status (at-threshold is "In range", matching getGlucoseColor)
   const rangeStatus = $derived.by(() => {
-    if (!thresholds) return null;
+    if (!thresholds || glucoseValue === undefined) return null;
     if (glucoseValue > thresholds.high) return "High";
     if (glucoseValue < thresholds.low) return "Low";
     return "In range";
@@ -112,7 +115,9 @@
 
   // Delta from previous reading
   const delta = $derived(
-    previousGlucoseValue != null && !invalid ? glucoseValue - previousGlucoseValue : null
+    glucoseValue !== undefined && previousGlucoseValue != null && !invalid
+      ? glucoseValue - previousGlucoseValue
+      : null
   );
 
   // Format basal rate with origin context
@@ -134,7 +139,9 @@
   <Dialog.Content class="max-w-lg max-h-[85vh] overflow-y-auto print:hidden">
     <Dialog.Header>
       <Dialog.Title class="flex items-center gap-3">
-        {#if invalid}
+        {#if glucoseValue === undefined}
+          <span class="text-muted-foreground">No glucose reading at this time</span>
+        {:else if invalid}
           <span class="text-3xl font-bold text-muted-foreground">
             {bgText(glucoseValue, glucoseUnits)}
           </span>
@@ -183,7 +190,11 @@
       {#if delta != null}
         <span class="text-muted-foreground">Delta</span>
         <span class="font-medium">
-          {bgDelta(delta, true, glucoseUnits)} {bgLabel(glucoseUnits)}
+          {bgDelta(delta, true, glucoseUnits)}
+          {bgLabel(glucoseUnits)}
+          {#if minutesSincePrevious !== undefined}
+            in {minutesSincePrevious} min
+          {/if}
         </span>
       {/if}
 

@@ -5,7 +5,8 @@ import type { GlucoseStatus, SensorRangeSide, V4SummaryResponse } from "@nocturn
 import { isReadingStale, staleAfterMs } from "@nocturne/ui/glucose";
 import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
 import { singleFlightWithRerun } from "#lib/utils/single-flight.js";
-import { rangeSideOf } from "#lib/utils/shown-glucose.svelte.js";
+import { measuredMgdl, rangeSideOf } from "#lib/utils/shown-glucose.svelte.js";
+import { readServerClock, serverClockKnown, serverTime } from "./server-clock.svelte";
 import { readingKey, type ReadingIdentity, type ServedReading } from "./first-reading";
 
 /** Longest a superseded reading stays on screen while the summary catches up. */
@@ -62,13 +63,6 @@ let kept = $state(false);
 let held = $state.raw<V4SummaryResponse | undefined>();
 
 /**
- * How far the server's clock is ahead of this device's, as of {@link held}. It is taken from when
- * the summary was asked for, so it is never too small: a slow answer makes its values expire early,
- * and an answer read late does not make them look new. Undefined before the first answer.
- */
-let serverAheadMs = $state<number | undefined>();
-
-/**
  * When the first load was asked for. No request of the query is older, so this dates the first of
  * its answers, whichever request that is for. Later ones show no time of their own.
  */
@@ -79,11 +73,6 @@ export function keptSummary(): V4SummaryResponse | undefined {
   return kept ? held : undefined;
 }
 
-/** `now` by this device's clock as the server's clock shows it. */
-export function serverTime(now: number): number {
-  return now + (serverAheadMs ?? 0);
-}
-
 /**
  * Holds an answer asked for at `asked` or later, unless it is the one held or an older one. False
  * when that time is not known and no earlier answer gave the clocks' difference.
@@ -91,15 +80,8 @@ export function serverTime(now: number): number {
 function hold(answer: V4SummaryResponse, asked: number | undefined): boolean {
   const servedAt = answer.serverMills;
   if (!servedAt || servedAt <= (held?.serverMills ?? 0)) return true;
+  if (!readServerClock(servedAt, asked)) return false;
 
-  // Each is the most the difference can be, unless a clock was set since it was taken.
-  const least = servedAt - Date.now();
-  const most = [serverAheadMs, asked === undefined ? undefined : servedAt - asked]
-    .filter((ahead) => ahead !== undefined)
-    .filter((ahead) => ahead >= least);
-  if (most.length === 0) return false;
-
-  serverAheadMs = Math.min(...most);
   held = answer;
   return true;
 }
@@ -222,7 +204,7 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
     const { current } = summary;
     firstLoadFailed = !summary.ready && !summary.loading;
     untrack(() => {
-      const dated = !current || hold(current, serverAheadMs === undefined ? firstAsk : undefined);
+      const dated = !current || hold(current, serverClockKnown() ? undefined : firstAsk);
       if (summary.ready || firstLoadFailed) firstLoadAsk = undefined;
       if (!dated) {
         datingFirst = true;
@@ -331,12 +313,14 @@ interface ReadingAgeSource {
     | null
     | undefined;
   readonly lastUpdated: number | null;
+  /** By this device's clock. */
   readonly now: number;
 }
 
 /**
- * Whether the store's newest reading is too old to show as current. True for an absent store and
- * for a reading with no time, and false with no reading, since there is none to be old.
+ * Whether the store's newest reading is too old to show as current, by the server's clock. True for
+ * an absent store and for a reading with no time, and false with no reading, since there is none to
+ * be old.
  */
 export function isCurrentReadingStale(store: ReadingAgeSource | null | undefined): boolean {
   if (!store) return true;
@@ -345,16 +329,15 @@ export function isCurrentReadingStale(store: ReadingAgeSource | null | undefined
   const served = store.currentEntry?.mills
     ? (summaryQuery().current?.staleAfterMills ?? store.currentEntry.served?.staleAfterMills)
     : undefined;
-  return isReadingStale(store.lastUpdated, store.now, served);
+  return isReadingStale(store.lastUpdated, serverTime(store.now), served);
 }
 
 export interface DisplayedGlucose {
   readonly mills: number | undefined;
   readonly currentBG: number;
   /**
-   * The reading's value in mg/dL. Null when there is no reading, or when the newest reading has no
-   * value (stored as 0, as a legacy `sgv` entry without one is), so a surface shows no reading
-   * rather than a reading of 0.
+   * The reading's value in mg/dL. Null when there is no reading, or the newest has no value ({@link
+   * measuredMgdl}), so a surface shows no reading rather than a reading of 0.
    */
   readonly value: number | null;
   /** The side of the sensor's range glucose was past, so {@link value} is a stand-in. */
@@ -485,8 +468,7 @@ export function displayedGlucose(store: GlucoseSource | null | undefined): Displ
       return held()?.currentBG ?? store?.currentBG ?? 0;
     },
     get value() {
-      const mgdl = this.currentBG;
-      return mgdl > 0 ? mgdl : null;
+      return measuredMgdl(this.currentBG);
     },
     get outsideSensorRange() {
       const pair = held();
@@ -500,6 +482,8 @@ export function displayedGlucose(store: GlucoseSource | null | undefined): Displ
       return held()?.direction ?? store?.direction ?? "";
     },
     get status() {
+      // The server classifies a reading without a value as a value of 0.
+      if (this.value === null) return undefined;
       return held()?.status ?? currentGlucoseStatus(store?.currentEntry);
     },
     // Stryker disable next-line BlockStatement: only browser tests mount displayedGlucose; displayed-glucose.svelte.test.ts "says the readings did not load while the store's glucose read is failed" fails on it

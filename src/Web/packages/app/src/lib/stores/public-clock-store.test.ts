@@ -19,6 +19,7 @@ vi.mock("#lib/api/browser-clients.js", () => ({
 const { ClockFaceAlertsClient, ClockFacesClient } = await import("@nocturne/api-client");
 const { clockScreenId } = await import("./clock-screen-id");
 const { PublicClockStore } = await import("./public-clock-store.svelte");
+const { serverTime } = await import("./server-clock.svelte");
 const { FACE_NOT_FOUND_CODE, MISSING_AFTER_MS, MISSING_POLL_INTERVAL_MS, isFaceNotFound } =
   await import("./clock-face-not-found.js");
 
@@ -100,6 +101,34 @@ describe("PublicClockStore", () => {
 
   it("has no range before any reading arrives", async () => {
     expect((await storeOf([])).status).toBeUndefined();
+  });
+
+  it("has no value, direction or range for a newest reading without a value", async () => {
+    const store = await storeOf([
+      { mgdl: 0, mills: MILLS, direction: "Flat", status: "UrgentLow" },
+    ]);
+    expect(store.currentBG).toBeNull();
+    expect(store.direction).toBe("");
+    expect(store.status).toBeUndefined();
+    expect(store.lastUpdated).toBe(MILLS);
+  });
+
+  it("learns the server's clock from each answer, and keeps it through an answer without one", async () => {
+    const ahead = 10 * 60_000;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await storeOf([{ mgdl: 120, mills: MILLS, serverMills: Date.now() + ahead }]);
+      expect(serverTime(Date.now())).toBe(Date.now() + ahead);
+
+      await storeOf([{ mgdl: 120, mills: MILLS }]);
+      await storeOf([]);
+      expect(serverTime(Date.now())).toBe(Date.now() + ahead);
+
+      await storeOf([{ mgdl: 120, mills: MILLS, serverMills: Date.now() }]);
+      expect(serverTime(Date.now())).toBe(Date.now());
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows no change when the server serves none", async () => {

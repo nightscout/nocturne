@@ -1,6 +1,8 @@
 import { render } from "vitest-browser-svelte";
 import type { ComponentProps } from "svelte";
 import { page } from "vitest/browser";
+import { flushSync } from "svelte";
+import { GlucoseStatus } from "@nocturne/api-client";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
@@ -52,6 +54,7 @@ import type { ShellSession } from "#lib/utils/shell-session.js";
 import { AuthStore } from "#lib/stores/auth-store.svelte.js";
 import { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import { keepSummaryFresh } from "#lib/stores/current-glucose-status.svelte.js";
+import { getTitleFaviconService } from "#lib/services/title-favicon-service.svelte.js";
 import ToolsLayout from "./tools/+layout.svelte";
 import { EngineHost } from "water-ui";
 import { illustrations } from "#lib/stores/illustrations.svelte.js";
@@ -527,6 +530,43 @@ describe("authenticated layout", () => {
         delete appState.page.data[key];
     }
   });
+
+  it.each([
+    [GlucoseStatus.InRange, 110, "Nocturne - 110 →", false],
+    [GlucoseStatus.UrgentLow, 45, /VERY LOW - 45$/, true],
+  ])(
+    "takes a reading with status %s off the tab when a newest one without a value arrives",
+    async (status, sgv, shown, flashes) => {
+      const pageTitle = document.title;
+      const initialize = vi.spyOn(RealtimeStore.prototype, "initialize").mockResolvedValue();
+      try {
+        await render(AuthenticatedLayoutHarness, {
+          props: { data: layoutData({ tenantless: false, canViewRealtimeData: true }) },
+        });
+        await expect.element(page.getByText("page content")).toBeVisible();
+        const store = initialize.mock.contexts.at(-1) as RealtimeStore;
+        store.now = BASE;
+        store.firstReading = {
+          type: "sgv",
+          mills: BASE - 5 * 60_000,
+          sgv,
+          direction: "Flat",
+          served: { status },
+        };
+        flushSync();
+        expect(document.title).toMatch(shown);
+        expect(getTitleFaviconService().isFlashing).toBe(flashes);
+
+        store.entries = [{ _id: "a", type: "sgv", mills: BASE, sgv: 0, direction: "Flat" }];
+        store.currentReadingLoaded = true;
+
+        await expect.poll(() => document.title, { timeout: 8000 }).toMatch(/^Nocturne - --/);
+        expect(getTitleFaviconService().isFlashing).toBe(false);
+      } finally {
+        document.title = pageTitle;
+      }
+    }
+  );
 
   it("drops the summary of a document from the browser's cache", async () => {
     vi.spyOn(RealtimeStore.prototype, "initialize").mockResolvedValue();

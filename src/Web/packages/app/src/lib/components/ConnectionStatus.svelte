@@ -2,6 +2,7 @@
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+  import { serverTime } from "#lib/stores/server-clock.svelte.js";
   import { relativeAge, time } from "#lib/utils/formatting.js";
 
   interface Props {
@@ -54,7 +55,10 @@
   });
 
   const lastUpdateText = $derived(
-    relativeAge(realtimeStore.lastUpdated, { now: realtimeStore.now, fallback: "Unknown" })
+    relativeAge(realtimeStore.lastUpdated, {
+      now: serverTime(realtimeStore.now),
+      fallback: "Unknown",
+    })
   );
 </script>
 

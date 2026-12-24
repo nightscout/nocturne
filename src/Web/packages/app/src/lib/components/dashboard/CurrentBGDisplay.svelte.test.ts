@@ -53,7 +53,7 @@ vi.mock("#lib/api/ui-settings.remote.js", () => ({
 }));
 
 const summary = vi.hoisted(() => ({
-  current: undefined as { mills: number; sgv: number; status: string } | undefined,
+  current: undefined as { mills: number; sgv: number; status: string; delta?: number } | undefined,
 }));
 
 vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
@@ -99,6 +99,24 @@ describe("CurrentBGDisplay", () => {
 
     await expect.element(page.getByTestId("artwork-wash")).toBeInTheDocument();
     expect(page.getByTestId("glucose-tile-bloom").elements()).toHaveLength(0);
+  });
+
+  it.each([
+    ["current", 0, 1],
+    ["stale", 60, 0],
+  ])("shows the change of a %s reading only while it is current", async (_name, age, shown) => {
+    await page.viewport(1280, 900);
+    dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
+    summary.current = { mills: now, sgv: 123, status: GlucoseStatus.InRange, delta: 5 };
+    store.lastUpdated = now - age * 60_000;
+    try {
+      await render(CurrentBGDisplay, { showPills: false });
+
+      await expect.element(page.getByText("123", { exact: true })).toBeVisible();
+      expect(page.getByText("+5", { exact: true }).elements()).toHaveLength(shown);
+    } finally {
+      store.lastUpdated = now;
+    }
   });
 
   it("renders status text without reading a Symbol timeSinceReading value", () => {
