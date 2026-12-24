@@ -305,6 +305,175 @@
    ]
   },
   {
+   "n": 7103,
+   "title": "Auth: the claim mappings of an OpenID Connect provider are stored but no sign-in reads them",
+   "why_first": "The public docs offer this setting, but it does nothing.",
+   "today": "A claim is one named fact a sign-in provider sends, such as email. OidcProviderAdminController takes a table that renames claims, OidcProviderService stores it, and no OpenID Connect sign-in reads it. Example: a provider sends the address as upn, the admin stores upn to email over the API, and the sign-in still finds no email. The admin dialog does not offer the table and server configuration cannot set it, but the portal page authentication/oidc says it works. Plain OAuth2 providers such as GitHub have their own table, which works and stays.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7103, renaming the facts a sign-in provider sends. An admin can store a table such as \"upn means email\" for an OpenID Connect provider (Keycloak, Entra ID), but only over the API. No sign-in reads it, so a person whose provider sends upn still has no email in Nocturne. The portal docs say the table works. GitHub and other plain OAuth2 providers have a separate table that works and stays. What should happen to the table that does nothing?",
+     "header": "Claim table",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Remove it (Recommended)",
+       "description": "The field leaves the API, the database and the docs in one change, and stored tables are deleted. No sign-in changes. An old version cannot run beside the new one, but the next release already needs that for other changes."
+      },
+      {
+       "label": "Make sign-ins read it",
+       "description": "A provider with unusual names then works. It needs fields in the admin dialog, tests, and care with email: a wrong entry could match a person to the wrong account."
+      },
+      {
+       "label": "Remove, plan group roles",
+       "description": "Same removal, plus a new issue: groups at the provider choose the role in Nocturne. This table could not do that. Today each new account gets the provider's default roles."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7070,
+   "title": "28 generated commands on access and credential controllers have no caller: review them",
+   "why_first": "28 addresses on the web server that no page uses, all in access and credential code.",
+   "today": "A [RemoteCommand] mark on an API action makes the build write a function that pages can call, and that function is also an address on the web server. The guard test remote-invalidation-guard.test.ts lists 28 of these on access and credential controllers that no page calls and fails if a listed one gets a caller, so the list is current. Example: the public clock snoozes an alarm through the API client, so the generated snoozeClockAlert beside it is never used. The 24 uncalled read functions of the same kind of controllers were reviewed in #6542 and have lost their mark.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7070, 28 functions of the web server that change or start something and that no page calls. Example: a clock snoozes an alarm by calling the API directly, so the generated snooze function beside it is unused. The matching unused read functions were already removed after #6542. Seven of the 28 are operator actions on other Nocturne servers (suspend, block a key), and #4874 plans pages for them. They do not yet say which lists to reload, so that work must edit them anyway. The API itself stays in each case. What should go?",
+     "header": "Commands",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Remove all 28 (Recommended)",
+       "description": "The web server loses 28 unused addresses. People notice nothing, and the API checks access as before. A page built later, such as those of #4874, adds one line back for each action it uses."
+      },
+      {
+       "label": "Keep the 7 server actions",
+       "description": "21 go. The other seven stay as unused addresses until #4874 is built, and the guard test names that issue as the reason."
+      },
+      {
+       "label": "Keep all, write reasons",
+       "description": "Nothing changes in the app. Each of the 28 gets a written reason in the guard test, and all stay reachable on the web server."
+      }
+     ]
+    },
+    {
+     "question": "#7070, unused functions that point at things the app cannot do. (1) A person with an account on this server who wants to ask to join another site there gets a second account with a new passkey. Only an invite link lets them keep one account. The API can take the request from the existing account. (2) The API can test a Glooko login, but the setup page only saves, so a wrong password shows up later. (3) The API can delete a site, but the operator has no button for it. Which should get its own issue?",
+     "header": "New issues",
+     "multiSelect": true,
+     "options": [
+      {
+       "label": "Join with existing account (Recommended)",
+       "description": "A signed-in person asks to join and keeps one account. A sign-in by a non-member is refused and leaves no session, so the new page must handle that. It needs a review of the access rules."
+      },
+      {
+       "label": "Test a connector login",
+       "description": "A Test button in connector setup. Only Glooko can be tested today, so each other connector needs its own check first."
+      },
+      {
+       "label": "Delete a site",
+       "description": "A button for the operator on the admin page that lists all sites. It removes all data of that site for good, so it needs a strong confirmation."
+      },
+      {
+       "label": "None",
+       "description": "No new issue. The API actions stay, unused by the app, and somebody can ask for them later."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 5040,
+   "title": "Permission views restate backend scope rules: the role editor misses covering scopes, two level helpers, a frontend implication table",
+   "why_first": "The role editor says No access for things a role can really do.",
+   "today": "Some permissions include others: Site settings includes Data sources, and managing alerts includes Silence alarms (Scope.Satisfies). PermissionCategorySelector.svelte looks only at the permissions a row names itself. Example: View on the Administrator role says No access for Data sources and Silence alarms although administrators can do both, and View on Owner says No access on every row. The same editor is used for invites, members and access requests. The token page already gets this right with a table from the API, and authorization/scopes.ts holds a hand-written copy of the same rules.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#5040, which permissions include others. Site settings includes Data sources, for example. The backend knows these rules, and the web app has hand-written copies that can fall behind. The API read that the token page uses leaves out Site settings and needs a signed-in person, but the invite page shows permissions to people who are signed out. How should the web app get the rules?",
+     "header": "Rules source",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Generated at build time (Recommended)",
+       "description": "The build writes the backend's rules into a file for the web app, as it does for the known apps list. No request and no loading state, and it works signed out. Both parts of one release always match."
+      },
+      {
+       "label": "New API read",
+       "description": "Each permission view asks the API first. It adds a request and a loading state to every view, and the read must be open to people who are signed out. Menus use the rules too, so they would wait."
+      }
+     ]
+    },
+    {
+     "question": "#5040, a row that another permission already covers. A role with Site settings can always manage Data sources, but the editor says No access there. An admin can even pick Read, and the role still has Read & write. The token page shows the real level with \"Covered by\" and the name of the other row, and blocks lower levels. What should the role editor show?",
+     "header": "Covered row",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Same as token page (Recommended)",
+       "description": "Data sources says Read & write, with \"Covered by Site settings\". Lower levels cannot be picked until Site settings is off. Both pages then work the same way."
+      },
+      {
+       "label": "Real level, still editable",
+       "description": "The row shows Read & write and the reason, but Read can still be picked. That choice has an effect only after Site settings is turned off, which can confuse."
+      },
+      {
+       "label": "Own level plus a note",
+       "description": "The row keeps No access, with the note \"Covered by Site settings\". Smallest change, but the level and the note then say different things."
+      }
+     ]
+    },
+    {
+     "question": "#5040, the short list of permissions on the invite page and under the role editor. It names only what a role lists itself. A person invited as Administrator does not see Data sources or Silence alarms there, though they get both. For audit it does the opposite on purpose: Manage audit settings hides the View audit logs line it includes, and a test holds that. What should the short list show?",
+     "header": "Short list",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Every permission held (Recommended)",
+       "description": "The list and the editor always agree, and an invited person sees all they get. Administrator gains two lines, and the audit line comes back, so that test changes. Owner stays one line."
+      },
+      {
+       "label": "Leave out covered ones",
+       "description": "Shorter, and the audit line stays hidden. The invite page does not say that Site settings also gives control of data sources, unless its text is changed to say so."
+      },
+      {
+       "label": "Covered ones as a note",
+       "description": "One line for each main permission, with \"includes Data sources\" under it. Complete and grouped, but it is a new layout to design and translate."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7187,
+   "title": "The OIDC sign-in callbacks write their error codes as literals, and AuthErrorCode lacks half of them",
+   "why_first": "A failed sign-in with a known cause shows a general text and no code to report.",
+   "today": "When a provider sign-in fails, OidcAuthService or OidcController sends the browser to /auth/error with a short code. The page words only codes in the AuthErrorCode list and hides any other code, so that a link cannot put its own text there. Example: an admin types the client secret of Keycloak wrong, Nocturne sends token_exchange_failed, and the person reads \"The sign-in did not finish\" with no code. Ten codes are missing from the list. One of them has its own text on the page, and one (subject_not_found) belongs to first setup, which never opens this page, so eight get the general text.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7187, the page a person sees when a provider sign-in fails. For eight codes it says only \"The sign-in did not finish\" and shows no code. Example: the admin typed the client secret of Keycloak wrong. The cause is in the server log, but the person has nothing to tell the admin. The work adds these codes to the list the page knows. What should the page then say?",
+     "header": "Error texts",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Grouped texts plus code (Recommended)",
+       "description": "Three or four texts: the request expired, the provider is not available here, the provider setup is wrong (tell your administrator), or a general text. The exact code is shown below."
+      },
+      {
+       "label": "One text per cause",
+       "description": "Eight new texts to write and translate. The most exact, but causes such as a wrong issuer or a wrong nonce mean nothing to most people."
+      },
+      {
+       "label": "General text plus code",
+       "description": "No new wording. The person reads the same sentence as today, and can now pass a code such as token_exchange_failed to the admin."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 7169,
    "title": "Enforce the web app's script-src Content-Security-Policy",
    "why_first": "Until this is enforced, a script that gets injected into a page still runs.",
@@ -845,6 +1014,10 @@
  ],
  "left_out": [
   {
+   "n": 317,
+   "why": "No decision left. The issue says for every case how to send the client secret, and that the open box (a sign-in with the real Apple service) does not block the code. For a check that needs a real account the project already uses one open issue each, such as #343, #345 and #347. So #317 closes with the code change, and the Apple check becomes its own issue of that kind."
+  },
+  {
    "n": 2174,
    "why": "Closed. The last open choice, if state is also hidden in logged addresses, was made when #7191 was merged, and a test pins it. A side effect: the state filter of the list of pump modes reads ...&state={state} in the log, the category stays readable. Nothing needs to be decided."
   },
@@ -895,6 +1068,10 @@
   {
    "n": 4946,
    "why": "Nothing open: the tracker says to show the home server beside the name, and the issue lists every place. Alert acknowledgements can get the account from the timeline event, which stores its id. Can start now."
+  },
+  {
+   "n": 5302,
+   "why": "No decision left. The issue records the approach discussed with the owner: delete is refused while accounts are linked, configuration stays exclusive and warns, no migration, one pull request. The code on main still behaves as the issue says, and #5993, which it waited for, is merged."
   },
   {
    "n": 5302,
