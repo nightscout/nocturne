@@ -770,6 +770,7 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
   it.each([
     { name: 'LoopFollow', grant: FULL_GRANT, refresh: { sgvs: [], treatments: [], devicestatus: [], profiles: [] } },
     { name: 'LoopFollow', grant: { tenantRelay: false, categories: ['glucose', 'entries'], historyClamped: false }, refresh: { sgvs: [] } },
+    { name: 'LoopFollow', grant: { tenantRelay: false, categories: ['entries', 'food'], historyClamped: false }, refresh: { sgvs: [] } },
     { name: 'other', grant: FULL_GRANT, refresh: null },
   ])('sends $name the expected updates for $grant.categories on relay recovery', async ({ name, grant, refresh }) => {
     admitting(grant);
@@ -801,6 +802,68 @@ describe('SocketIOServer legacy LoopFollow connection', () => {
     await disconnected;
 
     expect(client.connected).toBe(false);
+    await server.stop();
+  });
+
+  it('stays connected when a relay closes after another took over its tenant', async () => {
+    admitting(FULL_GRANT);
+    const { server, port } = await listening();
+    const [earlier, current] = [new MessageTranslator(server, 'rhys'), new MessageTranslator(server, 'rhys')];
+    earlier.handleRelayState(true);
+    current.handleRelayState(true);
+    const { client, updates, deltasArrived } = await loopFollow(port, TOKEN);
+
+    earlier.handleRelayState(false);
+    current.handleStorageCreate({ colName: 'treatments', doc: { _id: 't1', mills: 1000 } });
+    await deltasArrived(1);
+
+    expect(updates).toEqual([{ delta: true, treatments: [{ _id: 't1', mills: 1000 }] }]);
+    expect(client.connected).toBe(true);
+    await server.stop();
+  });
+
+  it("hears nothing of the relay of another tenant", async () => {
+    admitting(FULL_GRANT);
+    const { server, port } = await listening();
+    const waiting = await loopFollow(port, TOKEN);
+    server.setRelayState('sam', true);
+    const relay = new MessageTranslator(server, 'rhys');
+    relay.handleStorageCreate({ colName: 'treatments', doc: { _id: 't1', mills: 1000 } });
+    await waiting.deltasArrived(1);
+    expect(waiting.events).not.toContain('connected');
+
+    relay.handleRelayState(true);
+    await waiting.deltasArrived(2);
+    server.setRelayState('sam', false);
+    relay.handleStorageCreate({ colName: 'treatments', doc: { _id: 't2', mills: 2000 } });
+    await waiting.deltasArrived(3);
+
+    expect(waiting.client.connected).toBe(true);
+    await server.stop();
+  });
+
+  it('is not told it is connected when it authorizes after the relay was lost', async () => {
+    admitting(FULL_GRANT);
+    const { server, port } = await listening();
+    server.setRelayState('rhys', true);
+    server.setRelayState('rhys', false);
+
+    const { events } = await loopFollow(port, TOKEN);
+
+    expect(events).toContain('ack');
+    expect(events).not.toContain('connected');
+    await server.stop();
+  });
+
+  it('is let in over the third Engine.IO protocol, which LoopFollow speaks', async () => {
+    const { server, port } = await listening();
+
+    const response = await fetch(`http://127.0.0.1:${port}/socket.io/?EIO=3&transport=polling`, {
+      headers: { 'X-Forwarded-Host': 'rhys.nocturne.run' },
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('"sid"');
     await server.stop();
   });
 
