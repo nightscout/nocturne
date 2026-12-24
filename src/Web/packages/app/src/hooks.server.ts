@@ -17,6 +17,7 @@ import { unexpectedError } from "#lib/api/remote-messages.svelte.js";
 import { answerUnauthorizedCommand, answerUnauthorizedQuery } from "#lib/server/unauthorized.js";
 import { isApiOutage } from "#lib/api/api-outage.js";
 import { forgetSession, getCachedSession, sessionCacheKey } from "#lib/server/session-cache.js";
+import { mayWrite } from "#lib/server/request-writes.js";
 import { applyGrant } from "#lib/server/resolve-permissions.js";
 import { authenticateGuestSession } from "#lib/server/guest-session-auth.js";
 import { mintDemoSession } from "#lib/server/demo-session.js";
@@ -163,7 +164,7 @@ const authHandle: Handle = async ({ event, resolve }) => {
     ({ accessToken, refreshToken } = minted);
   }
 
-  const mayWrite = event.request.method !== "GET" && event.request.method !== "HEAD";
+  const writes = mayWrite(event);
   let sessionKey: string | null = null;
   try {
     // Create a temporary API client with auth tokens for session validation.
@@ -205,7 +206,7 @@ const authHandle: Handle = async ({ event, resolve }) => {
         });
         return { session: await apiClient.oidc.getSession(), cacheable };
       },
-      { fresh: mayWrite }
+      { fresh: writes }
     );
     if (refreshToken && mayOutliveResponse(event) && endsDuringPage(session)) {
       session = (await renewSession(apiBaseUrl, sessionClient)) ?? session;
@@ -245,7 +246,7 @@ const authHandle: Handle = async ({ event, resolve }) => {
     if (isApiOutage(error)) event.locals.sessionUnreadable = true;
   }
 
-  if (!mayWrite || sessionKey === null) return resolve(event);
+  if (!writes || sessionKey === null) return resolve(event);
   try {
     return await resolve(event);
   } finally {

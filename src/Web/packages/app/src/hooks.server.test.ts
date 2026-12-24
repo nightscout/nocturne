@@ -561,6 +561,43 @@ function thrownBy(answer: () => never): unknown {
   throw new Error("the answer returned without throwing");
 }
 
+describe("hooks: the session a request that may write reads", () => {
+  /** A command as SvelteKit hands it over: `event.url` is the page's, `request.url` the call's. */
+  function command(host: string, name: string) {
+    const event = requestEvent(host, "/", signedIn);
+    return Object.assign(event, {
+      isRemoteRequest: true,
+      request: new Request(`https://${host}/_app/remote/abc123/${name}`, {
+        method: "POST",
+        headers: { "x-forwarded-host": host, "content-type": "application/json" },
+      }),
+    }) as RequestEvent;
+  }
+
+  beforeEach(() => getStatus.mockResolvedValue(ready));
+
+  it("is asked for again by a command that writes, and by the page after it", async () => {
+    const host = freshHost();
+    await run(requestEvent(host, "/", signedIn));
+    await run(command(host, "updateRole"));
+    expect(getSession).toHaveBeenCalledTimes(2);
+
+    await run(requestEvent(host, "/", signedIn));
+    expect(getSession).toHaveBeenCalledTimes(3);
+  });
+
+  it("is the kept one for a command that changes nothing, which leaves it kept", async () => {
+    const host = freshHost();
+    await run(requestEvent(host, "/", signedIn));
+    const event = command(host, "readSummary");
+    await run(event);
+    await run(requestEvent(host, "/", signedIn));
+
+    expect(getSession).toHaveBeenCalledTimes(1);
+    expect(event.locals.user?.subjectId).toBe("s1");
+  });
+});
+
 describe("hooks: the status probe", () => {
   it("starts the status probe and the session check together", async () => {
     const session = deferred<unknown>();
