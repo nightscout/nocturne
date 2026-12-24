@@ -60,7 +60,7 @@ public interface IStatisticsService
     GlucoseManagementIndicator CalculateGMI(double meanGlucose);
 
     /// <summary>
-    /// Calculate Glycemic Risk Index (GRI) - composite risk score from 0-100
+    /// Calculate Glycemia Risk Index (GRI) - composite risk score from 0-100
     /// Formula: GRI = (3.0 × VLow%) + (2.4 × Low%) + (1.6 × VHigh%) + (0.8 × High%)
     /// </summary>
     GlycemicRiskIndex CalculateGRI(TimeInRangeMetrics timeInRange);
