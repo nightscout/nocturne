@@ -191,4 +191,47 @@ public class EntryDecomposerBulkDeleteTests : IDisposable
 
         count.Should().Be(5);
     }
+
+    private static readonly DateTime Listed = DateTimeOffset.FromUnixTimeMilliseconds(1704067200000).UtcDateTime;
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData("find[type]=sgv&find[date][$in][]=1704067200000&find[date][$in][]=1704067320000")]
+    [InlineData("find[type]=sgv&find[date][$in][0]=1704067200000&find[date][$in][1]=1704067320000")]
+    [InlineData("{\"type\":\"sgv\",\"date\":{\"$in\":[1704067200000,1704067320000,1704067200000]}}")]
+    [InlineData("{\"type\":\"sgv\",\"date\":{\"$in\":[1704067200000,1704067320000,1704067380000],\"$lt\":1704067380000}}")]
+    public async Task BulkDeleteAsync_WithListedDates_DeletesOnlyThoseInstants(string find)
+    {
+        _sgRepo.Setup(r => r.DeleteByTimeRangeAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), WriteOrigin.Live, It.IsAny<CancellationToken>())).ReturnsAsync(1);
+
+        var count = await CreateDecomposer().BulkDeleteAsync(find, WriteOrigin.Live);
+
+        count.Should().Be(2);
+        _sgRepo.Verify(r => r.DeleteByTimeRangeAsync(Listed, Listed, WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
+        _sgRepo.Verify(r => r.DeleteByTimeRangeAsync(Listed.AddMinutes(2), Listed.AddMinutes(2), WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
+        _sgRepo.VerifyNoOtherCalls();
+        _mgRepo.VerifyNoOtherCalls();
+        _calRepo.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData("find[date][$in][]=1704067200000&find[sgv][$gte]=180")]
+    [InlineData("find[date][$in][]=1704067200000&find[device]=x")]
+    [InlineData("find[date][$nin][]=1704067200000")]
+    [InlineData("find[date][$in][]=1704067200000&find[type][$ne]=sgv")]
+    [InlineData("find[date][$in][]=junk")]
+    [InlineData("find[date][$in][]=9223372036854775807")]
+    [InlineData("{\"type\":\"sgv\",\"date\":{\"$in\":[]}}")]
+    [InlineData("{\"date\":{\"$in\":[1704067200000]},\"$or\":[{\"type\":\"sgv\"},{\"device\":\"x\"}]}")]
+    [InlineData("{\"$or\":[{\"date\":{\"$in\":[1704067200000]}},{\"type\":\"sgv\"}]}")]
+    public async Task BulkDeleteAsync_WithListedDatesItCannotHonorAlone_DeletesNothing(string find)
+    {
+        var count = await CreateDecomposer().BulkDeleteAsync(find, WriteOrigin.Live);
+
+        count.Should().Be(0);
+        _sgRepo.VerifyNoOtherCalls();
+        _mgRepo.VerifyNoOtherCalls();
+        _calRepo.VerifyNoOtherCalls();
+    }
 }

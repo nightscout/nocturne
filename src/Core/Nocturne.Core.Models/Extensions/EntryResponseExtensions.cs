@@ -134,6 +134,10 @@ public class EntryV1Response
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsCalibration => _entry.IsCalibration;
 
+    [JsonPropertyName("sensorMgdlAtPairing")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? SensorMgdlAtPairing => _entry.SensorMgdlAtPairing;
+
     [JsonPropertyName("type")]
     public string Type => _entry.Type;
 
@@ -301,6 +305,10 @@ public class EntryV3Response
     [JsonPropertyName("isCalibration")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsCalibration => _entry.IsCalibration;
+
+    [JsonPropertyName("sensorMgdlAtPairing")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? SensorMgdlAtPairing => _entry.SensorMgdlAtPairing;
 
     [JsonPropertyName("type")]
     public string Type => _entry.Type;

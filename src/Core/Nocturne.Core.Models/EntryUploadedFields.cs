@@ -1,19 +1,24 @@
 namespace Nocturne.Core.Models;
 
 /// <summary>
-/// Carries the fields AAPS sends on an entry and reads back (<c>units</c>, <c>isReadOnly</c>), and
-/// the <c>created_at</c> a v3 create stamps from <c>date</c>, into the V4 glucose record, so the
+/// Carries the fields AAPS sends on an entry and reads back (<c>units</c>, <c>isReadOnly</c>, and the
+/// <c>isCalibration</c> and <c>sensorMgdlAtPairing</c> of a calibration, without either of which an AAPS follower
+/// drops it), and the <c>created_at</c> a v3 create stamps from <c>date</c>, into the V4 glucose record, so the
 /// projected entry returns them as uploaded.
 /// </summary>
 public static class EntryUploadedFields
 {
     private const string Units = "units";
     private const string CreatedAt = "created_at";
+    private const string IsCalibration = "isCalibration";
+    private const string SensorMgdlAtPairing = "sensorMgdlAtPairing";
 
     public static Dictionary<string, object?>? Keep(Entry entry)
     {
         var record = KeptField.Add(null, Units, entry.Units);
         record = KeptField.Add(record, UploadedAppFields.IsReadOnlyKey, entry.IsReadOnly);
+        record = KeptField.Add(record, IsCalibration, entry.IsCalibration ? true : null);
+        record = KeptField.Add(record, SensorMgdlAtPairing, entry.SensorMgdlAtPairing);
         return KeptField.Add(record, CreatedAt, entry.CreatedAtIsStored ? entry.CreatedAt : null);
     }
 
@@ -21,6 +26,8 @@ public static class EntryUploadedFields
     {
         entry.Units = KeptField.String(record, Units);
         entry.IsReadOnly = KeptField.Bool(record, UploadedAppFields.IsReadOnlyKey);
+        entry.IsCalibration = KeptField.Bool(record, IsCalibration) ?? false;
+        entry.SensorMgdlAtPairing = KeptField.Double(record, SensorMgdlAtPairing);
         entry.CreatedAt = KeptField.String(record, CreatedAt);
         entry.CreatedAtIsStored = entry.CreatedAt is not null;
     }

@@ -733,6 +733,19 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             return 0;
         }
 
+        // xDrip4iOS names the readings it thins out by their exact dates.
+        if (findQuery.GetListedDates("type") is { } dates)
+        {
+            var listed = 0L;
+            foreach (var mills in dates.Where(mills => mills <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds()))
+            {
+                var instant = mills.ToUtcDateTime();
+                listed += await DeleteWindowAsync(typeFilter, instant, instant, origin, ct);
+            }
+
+            return listed;
+        }
+
         // Any other field filter cannot be honored by a by-time sweep, so refuse rather than wipe
         // non-matching records.
         if (findQuery.HasFieldFiltersExcept("type"))
@@ -753,6 +766,12 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             return 0;
         }
 
+        return await DeleteWindowAsync(typeFilter, from, to, origin, ct);
+    }
+
+    private async Task<long> DeleteWindowAsync(
+        string? typeFilter, DateTime? from, DateTime? to, WriteOrigin origin, CancellationToken ct)
+    {
         var sgDeleted = typeFilter is null or "sgv"
             ? await _sensorGlucoseRepository.DeleteByTimeRangeAsync(from, to, origin, ct) : 0;
         var mgDeleted = typeFilter is null or "mbg"

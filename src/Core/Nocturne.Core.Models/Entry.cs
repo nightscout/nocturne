@@ -188,6 +188,12 @@ public class Entry : ProcessableDocumentBase
     [JsonPropertyName("isCalibration")]
     public bool IsCalibration { get; set; }
 
+    /// <summary>The sensor glucose in mg/dL that AAPS paired a calibration with, its <c>mbg</c> being the meter's.</summary>
+    [JsonPropertyName("sensorMgdlAtPairing")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
+    public double? SensorMgdlAtPairing { get; set; }
+
     /// <summary>
     /// Direction as a strongly-typed enum value
     /// </summary>
