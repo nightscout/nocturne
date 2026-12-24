@@ -76,8 +76,7 @@ public class ShippedBundleTests
     [Fact]
     public void NoBundleGivesTheGatewayATraceExporter()
     {
-        var gateways = Directory
-            .EnumerateFiles(Path.Combine(RepoTree.Root, "deploy"), "docker-compose*.yaml", SearchOption.AllDirectories)
+        var gateways = RepoTree.EnumerateFiles(Path.Combine(RepoTree.Root, "deploy"), "docker-compose*.yaml")
             .Select(file => (File: Path.GetRelativePath(RepoTree.Root, file), Services: (YamlMappingNode)Root(File.ReadAllText(file))["services"]))
             .Where(bundle => bundle.Services.Children.ContainsKey("gateway"))
             .ToDictionary(bundle => bundle.File, bundle => ((YamlMappingNode)bundle.Services["gateway"]).Children);
