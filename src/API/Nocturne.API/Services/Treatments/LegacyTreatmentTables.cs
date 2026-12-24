@@ -382,8 +382,8 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
     public string RecordType { get; } = typeof(TRecord).Name;
 
     /// <summary>
-    /// The rows a legacy client may read: <paramref name="served"/> of the table, else all of it. A table with
-    /// <paramref name="served"/> gives <paramref name="inRange"/>, the repository's window read over the same rows,
+    /// The rows a legacy client may read: <c>served</c> of the table, else all of it. A table with
+    /// <c>served</c> gives <c>inRange</c>, the repository's window read over the same rows,
     /// so a page holds as many rows as it would without the others.
     /// </summary>
     private IQueryable<TEntity> Table(NocturneDbContext context) =>
@@ -1508,7 +1508,7 @@ internal static class LegacyTreatmentTables
 
     /// <summary>
     /// The correlation ids of the carb intakes whose delete holds against a re-send
-    /// (<see cref="SoftDeleteDedupExtensions.UserTombstones{TEntity}"/>). A calculation left without its dose is served
+    /// (<see cref="SoftDeleteDedupExtensions.UserTombstones{TEntity}(IQueryable{TEntity})"/>). A calculation left without its dose is served
     /// without the carbs it was given in the same upload, which that delete took away.
     /// </summary>
     internal static IQueryable<Guid?> CorrelationsOfCarbsTakenAway(NocturneDbContext context) =>

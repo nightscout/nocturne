@@ -23,7 +23,7 @@ const suggestion = {
 
 // No entries, so the page skips the glucose chart and renders just the stats and
 // the review actions this test is about.
-const detail = { suggestion, entries: [] };
+const detail = () => ({ suggestion: suggestions[0], entries: [] });
 const otherSuggestion = {
   ...suggestion,
   id: "33333333-3333-3333-3333-333333333333",
@@ -38,7 +38,7 @@ let reviewImpl: (arg: unknown) => Promise<unknown>;
 
 vi.mock("#lib/api/generated/compressionLows.generated.remote.js", () => ({
   getSuggestions: () => suggestionsQuery,
-  getSuggestion: () => remoteQuery(() => detail),
+  getSuggestion: () => remoteQuery(() => detail()),
   reviewSuggestions: remoteCommand((arg) => reviewImpl(arg)),
   triggerDetection: remoteCommand(() => ({})),
 }));
@@ -49,9 +49,10 @@ import { reviewSuggestions } from "#lib/api/generated/compressionLows.generated.
 import CompressionLowsPage from "./+page.svelte";
 
 const detailLoaded = () => page.getByText("Recovery (min)");
-const acceptButton = () => page.getByRole("button", { name: "Accept" });
+const acceptButton = () => page.getByRole("button", { name: "Accept", exact: true });
 const dismissButton = () => page.getByRole("button", { name: "Dismiss" });
 const deleteButton = () => page.getByRole("button", { name: "Delete" });
+const acceptEffect = () => page.getByText(/statistics do not use the readings/);
 
 describe("compression-lows page", () => {
   beforeEach(() => {
@@ -72,6 +73,7 @@ describe("compression-lows page", () => {
     await expect.element(acceptButton()).not.toBeInTheDocument();
     await expect.element(dismissButton()).not.toBeInTheDocument();
     await expect.element(deleteButton()).not.toBeInTheDocument();
+    await expect.element(acceptEffect()).not.toBeInTheDocument();
   });
 
   it("shows the review controls to a member holding glucose.readwrite", async () => {
@@ -83,6 +85,41 @@ describe("compression-lows page", () => {
     await expect.element(acceptButton()).toBeVisible();
     await expect.element(dismissButton()).toBeVisible();
     await expect.element(deleteButton()).toBeVisible();
+  });
+
+  it("says what accepting does to statistics before a pending one is accepted", async () => {
+    pageState.data = { effectivePermissions: ["glucose.readwrite"] };
+
+    await render(CompressionLowsPage, {});
+
+    await expect.element(acceptButton()).toBeVisible();
+    await expect.element(acceptEffect()).toBeVisible();
+  });
+
+  it("does not say it on a reviewed one, which has no accept", async () => {
+    pageState.data = { effectivePermissions: ["glucose.readwrite"] };
+    suggestions = [{ ...suggestion, status: "Accepted" }];
+
+    await render(CompressionLowsPage, {});
+
+    await expect.element(deleteButton()).toBeVisible();
+    await expect.element(acceptButton()).not.toBeInTheDocument();
+    await expect.element(acceptEffect()).not.toBeInTheDocument();
+  });
+
+  it("says it beside Accept all, also when the open one is reviewed", async () => {
+    pageState.data = { effectivePermissions: ["glucose.readwrite"] };
+    suggestions = [{ ...suggestion, status: "Accepted" }, otherSuggestion];
+
+    await render(CompressionLowsPage, {});
+    await page.getByRole("button", { name: /Pending review/ }).click();
+    await page
+      .getByRole("button", { name: /Accepted/ })
+      .last()
+      .click({ modifiers: ["Shift"] });
+
+    await expect.element(page.getByRole("button", { name: "Accept all" })).toBeVisible();
+    await expect.element(acceptEffect()).toBeVisible();
   });
 
   it("surfaces a refused accept instead of discarding it", async () => {

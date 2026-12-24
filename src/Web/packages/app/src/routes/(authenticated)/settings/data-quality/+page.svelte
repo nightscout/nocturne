@@ -190,8 +190,9 @@
         <div class="rounded-lg border border-muted bg-muted/50 p-4">
           <p class="text-sm text-muted-foreground">
             Compression lows are falsely low CGM readings caused by sleeping on your sensor. When
-            Nocturne detects them, it notifies you to review and confirm them. Reviewing keeps a
-            record for you. It does not remove the readings from your reports or statistics.
+            Nocturne detects them, it notifies you to review them. If you accept one, statistics do
+            not use the readings in its period. Nocturne keeps the readings, and alerts still use
+            them.
           </p>
         </div>
       </CardContent>

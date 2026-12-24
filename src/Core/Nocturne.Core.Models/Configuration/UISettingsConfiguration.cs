@@ -737,8 +737,8 @@ public class CompressionLowDetectionSettings
     public bool Enabled { get; set; } = true;
 
     /// <summary>
-    /// Kept only so stored settings that carry it still deserialize. It has no effect: nothing
-    /// excludes accepted compression lows from the statistics.
+    /// Kept only so stored settings that carry it still deserialize. It has no effect: statistics
+    /// leave out the readings of every accepted compression low, whatever it holds.
     /// </summary>
     [JsonPropertyName("excludeFromStatistics")]
     public bool ExcludeFromStatistics { get; set; } = true;

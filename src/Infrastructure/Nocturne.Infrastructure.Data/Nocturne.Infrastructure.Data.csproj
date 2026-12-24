@@ -4,11 +4,10 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <RootNamespace>Nocturne.Infrastructure.Data</RootNamespace>
-        <!-- The XML doc file is generated so the compiler checks the docs: a member that documents
-             some of its parameters documents all of them (CS1573). -->
+        <!-- The XML doc file is generated so the compiler checks the docs (XmlDocErrors). -->
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
         <NoWarn>$(NoWarn);1591</NoWarn>
-        <WarningsAsErrors>$(WarningsAsErrors);CS1573;CS8601;CS8602;CS8604;CS8620;CS8629</WarningsAsErrors>
+        <WarningsAsErrors>$(WarningsAsErrors);$(XmlDocErrors);CS8601;CS8602;CS8604;CS8620;CS8629</WarningsAsErrors>
     </PropertyGroup>
     <ItemGroup>
         <InternalsVisibleTo Include="Nocturne.Infrastructure.Data.Tests" />

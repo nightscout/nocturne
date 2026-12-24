@@ -423,7 +423,7 @@ public sealed class DuplicateReconciler(
             unlinked.ToDictionary(u => u.CanonicalId));
 
     /// <summary>
-    /// The primaries <see cref="MergeDuplicateGroupsAsync(NocturneDbContext, RecordType, IReadOnlySet{Guid}, CancellationToken)"/> must see to decide every pair touching
+    /// The primaries <see cref="MergeDuplicateGroupsAsync(NocturneDbContext, RecordType, IReadOnlySet{Guid}, List{Guid}, CancellationToken)"/> must see to decide every pair touching
     /// a candidate whose neighbour range is <paramref name="minTs"/> to <paramref name="maxTs"/>.
     /// </summary>
     private static async Task<NeighbourPrimaries> LoadNeighbourPrimariesAsync(
@@ -475,7 +475,7 @@ public sealed class DuplicateReconciler(
     }
 
     /// <summary>
-    /// The union-find, wide pass and re-pointing behind <see cref="MergeDuplicateGroupsAsync(NocturneDbContext, RecordType, IReadOnlySet{Guid}, CancellationToken)"/>, over
+    /// The union-find, wide pass and re-pointing behind <see cref="MergeDuplicateGroupsAsync(NocturneDbContext, RecordType, IReadOnlySet{Guid}, List{Guid}, CancellationToken)"/>, over
     /// <paramref name="primaries"/> ordered by source timestamp.
     /// </summary>
     /// <param name="db">The context the record criteria and group sources are read through and the merges written through.</param>

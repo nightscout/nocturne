@@ -228,8 +228,7 @@
               </p>
               <p class="text-sm text-muted-foreground">
                 Accept each one as a false low from pressure on the sensor, or dismiss it as a real
-                low. This is for your own record: your reports and statistics still include these
-                readings.
+                low. If you accept one, statistics do not use the readings in its period.
               </p>
             </div>
           </div>
