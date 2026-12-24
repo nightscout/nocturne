@@ -333,18 +333,33 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         return [.. rows.Select(ToDomain)];
     }
 
+    /// <inheritdoc cref="ISyncKeyedRepository{T}.GetLiveBySyncIdentifierAsync" />
+    public async Task<IReadOnlyList<TModel>> GetLiveBySyncIdentifierAsync(
+        string dataSource, IReadOnlyCollection<string> syncIdentifiers, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var rows = await ctx.LookUpPlannedForAsync(
+            syncIdentifiers.Count,
+            token => ctx.Set<TEntity>().AsNoTracking()
+                .Where(e => e.DataSource == dataSource && syncIdentifiers.Contains(e.SyncIdentifier!))
+                .ToListAsync(token),
+            ct);
+        return [.. rows.Select(ToDomain)];
+    }
+
     /// <inheritdoc cref="ISyncKeyedRepository{T}.ReplaceChangedAsync" />
     /// <remarks>
     /// The unique index on the sync key counts live rows only, so a row that a user deleted would not stop the
     /// write. <see cref="MatchChangedAsync"/> does, as it stops an upsert. A changed row can match another
     /// event than before, so its duplicate group is judged again once the write has committed. The stored
-    /// correlation id stays, so the two halves of a meal, which are written apart, are never announced as two treatments.
+    /// correlation id stays, as the two halves of a meal are changed apart: a publish that names another group moves
+    /// the rest of the stored one with it.
     /// </remarks>
-    public Task<IReadOnlyList<Guid>> ReplaceChangedAsync(
+    public Task<IReadOnlyList<TModel>> ReplaceChangedAsync(
         string dataSource, IReadOnlyList<ChangedRecord<TModel>> changes, WriteOrigin origin, CancellationToken ct = default) =>
         AgainAfterAnEditAsync(() => ReplaceStoredAsync(dataSource, changes, origin, ct));
 
-    private async Task<IReadOnlyList<Guid>> ReplaceStoredAsync(
+    private async Task<IReadOnlyList<TModel>> ReplaceStoredAsync(
         string dataSource, IReadOnlyList<ChangedRecord<TModel>> changes, WriteOrigin origin, CancellationToken ct)
     {
         if (changes.Count == 0)
@@ -376,13 +391,14 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
             return [];
 
         var moves = await RelinkCommittedAsync(split.MateriallyChanged, ct);
+        List<TModel> changed = [.. split.MateriallyChanged.Select(ToDomain)];
         await RaiseBroadcastAsync(
-            [], [.. split.MateriallyChanged.Select(ToDomain)], [], origin, ct,
+            [], changed, [], origin, ct,
             vacated: split.Vacated,
             hidden: moves.HiddenWith(HiddenCopies(split.MateriallyChanged)),
             joined: moves.Joined);
         await AnnounceShownAsync(moves, split.MateriallyChanged, origin, ct);
-        return [.. split.MateriallyChanged.Select(e => e.Id)];
+        return changed;
     }
 
     /// <summary>

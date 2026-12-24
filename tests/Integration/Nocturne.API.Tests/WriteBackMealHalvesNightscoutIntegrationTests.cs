@@ -367,6 +367,56 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         await (pumpGaveTheBolus ? AssertHeldAsync(0, 20) : AssertHeldAsync(20, 0));
     }
 
+    /// <summary>
+    /// A person changes one half of a connector's meal, which sends that half alone. The connector then changes the amount
+    /// of the bolus and the sync keys of both rows in place. Nightscout gets the change of the half it holds, and nothing
+    /// of the other.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AChangeAConnectorMadeInPlace_ReachesOnlyTheHalfThatWasSent(bool sentTheBolus)
+    {
+        var group = Guid.CreateVersion7();
+        Bolus Dose(string key, double units) => new()
+        {
+            Timestamp = _at.UtcDateTime, Insulin = units, DataSource = Pump, LegacyId = $"bolus-{key}", SyncIdentifier = $"bolus-{key}", CorrelationId = group,
+        };
+        CarbIntake Meal(string key) => new()
+        {
+            Timestamp = _at.UtcDateTime, Carbs = 40, DataSource = Pump, LegacyId = $"carbs-{key}", SyncIdentifier = $"carbs-{key}", CorrelationId = group,
+        };
+        await PublishAsync(async treatments => await treatments.PublishBolusesAsync([Dose("6", 6)], Pump, WriteOrigin.Live)
+            && await treatments.PublishCarbIntakesAsync([Meal("6")], Pump, WriteOrigin.Live));
+        if (sentTheBolus)
+            await V4Async(HttpMethod.Put, $"{Boluses}/{(await OneV4Async(Boluses))["id"]}", And(BolusOf(6, group), d => d["programmed"] = 7));
+        else
+            await V4Async(HttpMethod.Put, $"{Carbs}/{(await OneV4Async(Carbs))["id"]}", CarbsOf(45, group));
+        DoseOf(await TreatmentUpstreamAsync()).Should().Be(sentTheBolus ? (6, 0) : (0, 45));
+
+        await PublishAsync(async treatments =>
+            await treatments.ReplaceChangedCarbIntakesAsync(
+                [new ChangedRecord<CarbIntake>(["carbs-6"], sentTheBolus ? 40 : 45, Meal("5"))], Pump, WriteOrigin.Live) == 1
+            && await treatments.ReplaceChangedBolusesAsync(
+                [new ChangedRecord<Bolus>(["bolus-6"], 6, Dose("5", 5))], Pump, WriteOrigin.Live) == 1);
+
+        await AssertHeldAsync();
+        await SyncAsync();
+        await AssertHeldAsync();
+
+        async Task AssertHeldAsync()
+        {
+            DoseOf(await TreatmentUpstreamAsync()).Should().Be(sentTheBolus ? (5, 0) : (0, 45));
+            await AssertServedWholeAsync(5, sentTheBolus ? 40 : 45);
+        }
+
+        async Task PublishAsync(Func<ITreatmentPublisher, Task<bool>> publish)
+        {
+            await using var scope = OpenScope();
+            (await publish(scope.ServiceProvider.GetRequiredService<IConnectorPublisher>().Treatments)).Should().BeTrue();
+        }
+    }
+
     /// <summary>An edit through v1 that leaves out a half takes it out of the meal.</summary>
     [Theory]
     [InlineData("v1", true)]

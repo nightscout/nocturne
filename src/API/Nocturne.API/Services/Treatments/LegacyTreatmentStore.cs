@@ -969,10 +969,6 @@ internal sealed class LegacyTreatmentStore(
     /// <summary>What a record without a legacy id, as a V4 client writes one, went upstream under: its uuid.</summary>
     private static string UpstreamKeyOf(IV4Record record) => record.LegacyId ?? record.Id.ToString();
 
-    /// <inheritdoc cref="IWriteBackSentRecords.GetSentRowsAsync"/>
-    internal Task<IReadOnlySet<Guid>> GetSentRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct) =>
-        _sentRecords.GetSentRowsAsync(rowIds, ct);
-
     private static InvalidOperationException ReadBackFailed(string id) =>
         new($"Treatment {id} did not read back after the update");
 

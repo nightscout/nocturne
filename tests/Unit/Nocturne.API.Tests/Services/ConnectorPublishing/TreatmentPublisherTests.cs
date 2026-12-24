@@ -1771,25 +1771,25 @@ public class TreatmentPublisherTests
     private static readonly ChangedRecord<Bolus>[] OneChange =
         [new(["glooko_old"], 6, new Bolus { SyncIdentifier = "glooko_new", Insulin = 1.5 })];
 
-    private void Replaces(params Guid[] changed) =>
+    private void Replaces(params Bolus[] changed) =>
         _mockBolusRepository
             .Setup(r => r.ReplaceChangedAsync("glooko-connector", OneChange, WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .ReturnsAsync(changed);
 
     [Fact]
-    public async Task ReplaceChangedBolusesAsync_AnnouncesTheRowsItChangedForWriteBack()
+    public async Task ReplaceChangedBolusesAsync_SendsTheRowsItChangedToWriteBack()
     {
-        var changed = Guid.CreateVersion7();
+        var changed = new Bolus { Id = Guid.CreateVersion7() };
         Replaces(changed);
 
         (await _publisher.ReplaceChangedBolusesAsync(OneChange, "glooko-connector", WriteOrigin.Live)).Should().Be(1);
 
-        _mockTreatmentService.Verify(s => s.AnnounceSentRecordsChangedAsync(
-            It.Is<IReadOnlyCollection<Guid>>(ids => ids.SequenceEqual(new[] { changed })), It.IsAny<CancellationToken>()), Times.Once);
+        _mockTreatmentService.Verify(s => s.SendChangedByConnectorAsync(
+            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Single() == changed)), Times.Once);
     }
 
     [Fact]
-    public async Task ReplaceChangedBolusesAsync_ThatChangedNoRow_AnnouncesNothing()
+    public async Task ReplaceChangedBolusesAsync_ThatChangedNoRow_SendsNothing()
     {
         Replaces();
 
@@ -1811,15 +1811,21 @@ public class TreatmentPublisherTests
         await replace.Should().ThrowAsync<TimeoutException>();
     }
 
+    /// <summary>A person can start the sync, and the source's new amount must not be kept as that person's edit.</summary>
     [Fact]
-    public async Task ReplaceChangedBolusesAsync_WhenOnlyTheAnnouncementFails_StillCountsTheRows()
+    public async Task ReplaceChangedBolusesAsync_WritesAsTheSystem()
     {
-        Replaces(Guid.CreateVersion7());
-        _mockTreatmentService
-            .Setup(s => s.AnnounceSentRecordsChangedAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new Microsoft.EntityFrameworkCore.DbUpdateException());
+        var actor = new AuditContext();
+        var asSystem = false;
+        _mockBolusRepository
+            .Setup(r => r.ReplaceChangedAsync("glooko-connector", OneChange, WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .Callback(() => asSystem = actor.IsSystem)
+            .ReturnsAsync([]);
 
-        (await _publisher.ReplaceChangedBolusesAsync(OneChange, "glooko-connector", WriteOrigin.Live)).Should().Be(1);
+        await CreatePublisher(actor).ReplaceChangedBolusesAsync(OneChange, "glooko-connector", WriteOrigin.Live);
+
+        asSystem.Should().BeTrue();
+        actor.IsSystem.Should().BeFalse();
     }
 
     [Fact]

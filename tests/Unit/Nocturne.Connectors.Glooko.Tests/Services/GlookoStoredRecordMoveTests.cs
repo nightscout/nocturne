@@ -281,6 +281,33 @@ public class GlookoStoredRecordMoveTests
         }
     }
 
+    /// <summary>The other insulin of the run is stored by then, so nothing of it is held back and no error says so.</summary>
+    [Fact]
+    public async Task An_extended_bolus_feed_that_fails_holds_no_insulin_and_leaves_the_zones_unwalked()
+    {
+        _service = Service(new FakeHttpHandler(request =>
+            request.RequestUri!.AbsolutePath switch
+            {
+                GlookoConstants.Ssv2ExtendedBolusesPath => FakeHttpHandler.Json("not json"),
+                GlookoConstants.NormalBolusesPath => FakeHttpHandler.Json("""
+                    {"normalBoluses":[{"guid":"n-1","pumpTimestamp":"2026-07-10T12:00:00.000Z","timestamp":"2026-07-10T12:00:00.000Z",
+                    "insulinDelivered":2.5}],"lastPage":true,"lastUpdatedAt":"2026-07-10T13:00:00.000Z","lastGuid":"n-1"}
+                    """),
+                _ => FakeHttpHandler.Json("""{"lastPage":true}"""),
+            }));
+        var config = GlookoSyncHarness.Config(useV3Api: false);
+        config.UseSsv2Sync = true;
+
+        var result = await _service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Boluses] }, config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().NotBe(ConnectorSyncReason.GlookoInsulinHeld);
+        result.Errors.Should().NotContain(error => error.Contains("not arriving"));
+        StoredTypes.Should().Contain(nameof(Bolus));
+        _state.Vendor.Should().NotContainKey(GlookoConstants.RecordWalkZonesKey);
+    }
+
     /// <summary>The boluses move before the carbs do, so the first run has moved them when it fails.</summary>
     [Theory]
     [InlineData(false)]

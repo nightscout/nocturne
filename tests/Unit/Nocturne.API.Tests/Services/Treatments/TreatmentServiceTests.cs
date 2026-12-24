@@ -831,19 +831,6 @@ public class TreatmentServiceTests
             new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
             hiddenCopies: hiddenCopies);
 
-    [Fact]
-    public async Task AnnounceSentRecordsChangedAsync_AnnouncesOnlyTheTreatmentsNightscoutHolds()
-    {
-        Guid[] changed = [Guid.CreateVersion7(), Guid.CreateVersion7()];
-        var sent = new Treatment { Id = "sent", EventType = "Correction Bolus", Insulin = 1.5 };
-        _mockStore.Setup(x => x.GetSentAsync(changed, It.IsAny<CancellationToken>())).ReturnsAsync([sent]);
-
-        await _treatmentService.AnnounceSentRecordsChangedAsync(changed);
-
-        _mockEvents.Verify(x => x.OnUpdatedAsync(sent, It.IsAny<CancellationToken>()), Times.Once);
-        _mockEvents.VerifyNoOtherCalls();
-    }
-
     private static RecordTypeChange Hiding(params Guid[] rows) =>
         new(typeof(Bolus), WriteOrigin.Live, [], [], []) { Hidden = rows };
 

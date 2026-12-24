@@ -8,9 +8,11 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories.V4;
@@ -35,6 +37,7 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
     private readonly NocturneDbContext _linkerContext;
+    private readonly RecordingRecordChanges _changes = new();
     private readonly BolusRepository _boluses;
     private readonly CarbIntakeRepository _carbs;
 
@@ -48,7 +51,7 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
         DuplicateLinker linker = DeduplicationModules.Linker(_linkerContext.AsFactory());
         var factory = new TestNocturneDbContextFactory(_context);
         var audit = new SystemAuditContext();
-        _boluses = new BolusRepository(factory, linker, audit, NullLogger<BolusRepository>.Instance);
+        _boluses = new BolusRepository(factory, linker, audit, NullLogger<BolusRepository>.Instance, _changes);
         _carbs = new CarbIntakeRepository(factory, linker, audit, NullLogger<CarbIntakeRepository>.Instance);
     }
 
@@ -75,8 +78,8 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
 
     private Task StoreAsync(params Bolus[] boluses) => _boluses.BulkCreateAsync(boluses, WriteOrigin.Backfill);
 
-    private Task<IReadOnlyList<Guid>> ReplaceAsync(params ChangedRecord<Bolus>[] changes) =>
-        _boluses.ReplaceChangedAsync(Source, changes, WriteOrigin.Backfill);
+    private Task<IReadOnlyList<Bolus>> ReplaceAsync(params ChangedRecord<Bolus>[] changes) =>
+        _boluses.ReplaceChangedAsync(Source, changes, WriteOrigin.Live);
 
     private Task<List<BolusEntity>> RowsAsync() =>
         _context.Boluses.IgnoreQueryFilters().AsNoTracking().OrderBy(row => row.Insulin).ToListAsync();
@@ -98,7 +101,7 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
 
         var changed = await ReplaceAsync(Change(Bolus(NewKey, 1.5, correlationId: Guid.CreateVersion7()), OldKey));
 
-        changed.Should().Equal(stored.Id);
+        changed.Select(bolus => (bolus.Id, bolus.Insulin)).Should().Equal((stored.Id, 1.5));
         var row = (await RowsAsync()).Should().ContainSingle().Subject;
         (row.Id, row.LegacyId, row.SyncIdentifier, row.Insulin, row.CorrelationId)
             .Should().Be((stored.Id, OldKey, NewKey, 1.5, (Guid?)correlationId));
@@ -290,7 +293,54 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
             .Should().ContainSingle().Subject;
         entry.AuthType.Should().Be(SystemAuditContext.SystemAuthType);
         entry.EntityId.Should().BeNull();
-        entry.ChangesJson.Should().Contain($"data_source={Source}");
+        entry.ChangesJson.Should().Contain($"data_source={Source}").And.Contain("\"count\":1");
+    }
+
+    [Fact]
+    public async Task A_new_key_that_the_block_of_an_erased_record_holds_leaves_the_stored_row_as_it_was()
+    {
+        await StoreAsync(Bolus(OldKey, 6));
+        _context.RecreationBlocks.Add(new RecreationBlockEntity
+        {
+            TenantId = Tenant,
+            RecordTable = _context.Model.FindEntityType(typeof(BolusEntity))!.GetTableName()!,
+            KeyKind = RecreationBlockKind.SyncKey,
+            Key = SoftDeleteDedupExtensions.SyncKey(Source, NewKey)!,
+            DataSource = Source,
+            DeletedAt = Noon,
+        });
+        await _context.SaveChangesAsync();
+
+        (await ReplaceAsync(Change(Bolus(NewKey, 1.5), OldKey))).Should().BeEmpty();
+
+        (await RowsAsync()).Should().ContainSingle().Which.SyncIdentifier.Should().Be(OldKey);
+    }
+
+    /// <summary>A client holds the upload as the one dose until the change parts the two.</summary>
+    [Fact]
+    public async Task Clients_are_told_of_the_changed_row_and_of_the_copy_that_shows_again()
+    {
+        await StoreAsync(Bolus(OldKey, 6));
+        await StoreAsync(Bolus("upload", 6, source: null));
+        var rows = await RowsAsync();
+        _changes.Clear();
+
+        await ReplaceAsync(Change(Bolus(NewKey, 1.5), OldKey));
+
+        _changes.Changes.SelectMany(change => change.Updated).Cast<Bolus>().Select(bolus => (bolus.Id, bolus.Insulin))
+            .Should().BeEquivalentTo(rows.Select(row => (row.Id, row.SyncIdentifier == OldKey ? 1.5 : 6)));
+    }
+
+    [Fact]
+    public async Task A_deleted_copy_does_not_keep_a_changed_row_in_its_group()
+    {
+        await StoreAsync(Bolus("upload", 6, source: null), Bolus("other", 1.5, DataSources.TidepoolConnector));
+        await StoreAsync(Bolus(OldKey, 6));
+        await DeleteAsync("other", byUser: true);
+
+        await ReplaceAsync(Change(Bolus(NewKey, 1.5), OldKey));
+
+        (await ShownAsync()).Should().BeEquivalentTo(new[] { 1.5, 6 });
     }
 
     /// <summary>The upload is a copy of the first amount, so it was hidden or hid the bolus of Glooko.</summary>
@@ -334,6 +384,17 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
 
         (await ShownAsync()).Should().ContainSingle();
         (await RowsAsync()).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task A_changed_row_is_read_by_its_new_key()
+    {
+        await StoreAsync(Bolus(OldKey, 6), Bolus("glooko_other", 4));
+        await StoreAsync(Bolus("foreign", 3, DataSources.TidepoolConnector));
+        await ReplaceAsync(Change(Bolus(NewKey, 1.5), OldKey));
+
+        (await _boluses.GetLiveBySyncIdentifierAsync(Source, [NewKey, OldKey, "foreign"]))
+            .Should().ContainSingle().Which.Insulin.Should().Be(1.5);
     }
 
     [Fact]

@@ -869,11 +869,6 @@ public class GlookoConnectorService
             [SyncDataType.Boluses, SyncDataType.BasalInjections]),
     ];
 
-    private static readonly InsulinFeed[] ExtendedInsulinFeeds =
-    [
-        new(GlookoConstants.Ssv2ExtendedBolusesPath, "extended boluses", [SyncDataType.Boluses]),
-    ];
-
     private static readonly SyncDataType[] InsulinTypes =
         [SyncDataType.Boluses, SyncDataType.TempBasals, SyncDataType.BasalInjections];
 
@@ -1027,7 +1022,9 @@ public class GlookoConnectorService
                 await publisher.Treatments.GetStoredBolusesAsync(ConnectorSource, LegacyIdsOf(boluses), cancellationToken)));
             GlookoChangedDoses.DropTakenLegacyIds(carbs, OfThisSource(
                 await publisher.Treatments.GetStoredCarbIntakesAsync(LegacyIdsOf(carbs), cancellationToken)));
-            if (window is not { } read || answer.Unreadable)
+            var writesBoluses = !context.InsulinHeld && activeTypes.Contains(SyncDataType.Boluses);
+            var proven = window is not null && !answer.Unreadable;
+            if (!proven && writesBoluses)
                 return true;
 
             var storedBoluses = new List<Bolus>();
@@ -1040,9 +1037,12 @@ public class GlookoConnectorService
                     await publisher.Treatments.GetStoredCarbIntakesAsync(ConnectorSource, from, to, cancellationToken) ?? []);
             }
 
-            var changed = GlookoChangedDoses.Find(
-                answer.Doses, read, writesBoluses: !context.InsulinHeld && activeTypes.Contains(SyncDataType.Boluses),
-                boluses, carbs, storedBoluses, storedCarbs);
+            var changed = proven
+                ? GlookoChangedDoses.Find(
+                    answer.Doses, window!.Value, writesBoluses, boluses, carbs, storedBoluses, storedCarbs)
+                : new GlookoDoseChanges([], []);
+            if (!writesBoluses)
+                GlookoChangedDoses.LeaveInStoredGroups(carbs, storedCarbs, changed.Carbs);
             ids = changed.Boluses.Select(change => change.Record.SyncIdentifier!)
                 .Concat(changed.Carbs.Select(change => change.Record.SyncIdentifier!))
                 .ToHashSet(StringComparer.Ordinal);
@@ -1965,9 +1965,11 @@ public class GlookoConnectorService
             CountUnknownDoses(result, activeTypes, SyncDataType.Boluses,
                 GlookoV4TreatmentMapper.DosesWithoutAmount(extended), "extended boluses");
 
+            // The other insulin of the run is stored by now, so this feed holds none of it back when Glooko does not send it.
+            context.InsulinLeftBehind |= context.UnwalkedRecordZones is not null
+                && context.FailedFeeds.Contains(GlookoConstants.Ssv2ExtendedBolusesPath);
             await MoveStoredInsulinAsync(
-                context, result, activeTypes, UnreadFeeds(context, ExtendedInsulinFeeds), [], extendedBoluses, [],
-                cancellationToken);
+                context, result, activeTypes, [], [], extendedBoluses, [], cancellationToken);
 
             await CommitSsv2CursorsAsync(context, result,
                 Landed(activeTypes, SyncDataType.Boluses, extendedBoluses,

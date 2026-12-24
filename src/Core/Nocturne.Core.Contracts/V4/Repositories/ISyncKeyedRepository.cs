@@ -62,13 +62,20 @@ public interface ISyncKeyedRepository<T> where T : class, IV4Record
         string dataSource, DateTime from, DateTime to, CancellationToken ct = default);
 
     /// <summary>
+    /// The live rows of <paramref name="dataSource"/> stored under one of <paramref name="syncIdentifiers"/>, copies that
+    /// other reads hide among them.
+    /// </summary>
+    Task<IReadOnlyList<T>> GetLiveBySyncIdentifierAsync(
+        string dataSource, IReadOnlyCollection<string> syncIdentifiers, CancellationToken ct = default);
+
+    /// <summary>
     /// Writes each of <paramref name="changes"/> onto the live row of <paramref name="dataSource"/> stored under one of
     /// its stored keys, and gives the row the sync key of the record. The row keeps its uuid and legacy id. A change
     /// that does not name exactly one row, whose row no longer holds the stored amount, or whose new key is held
     /// already, is left out and changes nothing.
     /// </summary>
-    /// <returns>The ids of the rows changed.</returns>
-    Task<IReadOnlyList<Guid>> ReplaceChangedAsync(
+    /// <returns>The changed rows.</returns>
+    Task<IReadOnlyList<T>> ReplaceChangedAsync(
         string dataSource, IReadOnlyList<ChangedRecord<T>> changes, WriteOrigin origin, CancellationToken ct = default);
 }
 

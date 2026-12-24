@@ -833,12 +833,8 @@ internal class TreatmentService : ITreatmentService
     }
 
     /// <inheritdoc />
-    public async Task AnnounceSentRecordsChangedAsync(
-        IReadOnlyCollection<Guid> recordIds, CancellationToken cancellationToken = default)
-    {
-        foreach (var treatment in await _store.GetSentAsync(recordIds, cancellationToken))
-            await _events.OnUpdatedAsync(treatment, cancellationToken);
-    }
+    public Task SendChangedByConnectorAsync(IReadOnlyCollection<IV4Record> changed) =>
+        _meals?.SendChangedByConnectorAsync(changed) ?? Task.CompletedTask;
 
     /// <summary>
     /// Announces an edited treatment, or its delete when the edit carried <c>isValid: false</c>, which

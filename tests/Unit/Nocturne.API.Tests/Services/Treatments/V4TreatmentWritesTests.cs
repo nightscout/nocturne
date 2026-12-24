@@ -69,6 +69,29 @@ public class V4TreatmentWritesTests
             _upstream.Object).SendAsync(changes);
     }
 
+    /// <summary>Upstream holds the changed bolus or it does not, and a change of a connector gives it nothing new.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AChangeOfAConnector_IsSent_OnlyWhenUpstreamHoldsTheRecord(bool held)
+    {
+        var carbs = Carbs("pump-connector");
+        _connectors.Add(carbs.Id);
+        _unsent.Add(carbs.Id);
+        if (!held)
+        {
+            _connectors.Add(_bolus.Id);
+            _unsent.Add(_bolus.Id);
+        }
+
+        var changes = new V4TreatmentChanges(
+            Mock.Of<IServiceScopeFactory>(), Mock.Of<ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance) { OnlySent = true };
+        changes.Written[_bolus.Id] = V4TreatmentChanges.RowOf(_bolus)!;
+        await SendAsync(carbs, changes);
+
+        _updates.Select(t => (t.Insulin, t.Carbs)).Should().Equal(held ? [(4d, (double?)null)] : new (double?, double?)[] { });
+    }
+
     private static V4TreatmentChanges Collecting(IReadOnlySet<Guid>? touched = null)
     {
         var changes = new V4TreatmentChanges(

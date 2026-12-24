@@ -150,10 +150,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         => ReplaceChangedAsync(
             changes, _repositories.CarbIntakes, source, origin, beforeWrite: null, cancellationToken);
 
-    /// <remarks>
-    /// Prepares the records as <see cref="ConnectorPublisherBase.PublishAsync{TRecord}"/> does. The rows have changed
-    /// before the send to Nightscout starts, so a failed read for it is logged and is not a failure of the write.
-    /// </remarks>
+    /// <remarks>Prepares the records as <see cref="ConnectorPublisherBase.PublishAsync{TRecord}"/> does.</remarks>
     private async Task<int> ReplaceChangedAsync<TRecord>(
         IReadOnlyList<ChangedRecord<TRecord>> changes, ISyncKeyedRepository<TRecord> repository, string source,
         WriteOrigin origin, Func<List<TRecord>, Task>? beforeWrite, CancellationToken cancellationToken)
@@ -165,7 +162,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         var records = changes.Select(change => change.Record).ToList();
         Purify(records);
 
-        IReadOnlyList<Guid> changed;
+        IReadOnlyList<TRecord> changed;
         using (PushSystemAudit())
         {
             if (beforeWrite is not null)
@@ -173,18 +170,8 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             changed = await repository.ReplaceChangedAsync(source, changes, origin, cancellationToken);
         }
 
-        if (changed.Count == 0)
-            return 0;
-
-        try
-        {
-            await _treatmentService.AnnounceSentRecordsChangedAsync(changed, cancellationToken);
-        }
-        catch (Exception ex) when (StoreFailure.Is(ex))
-        {
-            Logger.LogError(ex, "Could not send {Count} changed records of {Source} to Nightscout again", changed.Count, source);
-        }
-
+        if (changed.Count > 0)
+            await _treatmentService.SendChangedByConnectorAsync(changed);
         return changed.Count;
     }
 
@@ -421,11 +408,13 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
 
     public Task<bool> RedateBolusesAsync(
         IEnumerable<Bolus> records, string source, CancellationToken cancellationToken = default)
-        => RedateAsync(records, _repositories.Boluses, source, StoredRedate.Record, cancellationToken);
+        => RedateAsync(
+            records, _repositories.Boluses, source, StoredRedate.Record, cancellationToken, keyed: _repositories.Boluses);
 
     public Task<bool> RedateCarbIntakesAsync(
         IEnumerable<CarbIntake> records, string source, CancellationToken cancellationToken = default)
-        => RedateAsync(records, _repositories.CarbIntakes, source, StoredRedate.Record, cancellationToken);
+        => RedateAsync(
+            records, _repositories.CarbIntakes, source, StoredRedate.Record, cancellationToken, keyed: _repositories.CarbIntakes);
 
     public Task<bool> RedateBasalInjectionsAsync(
         IEnumerable<BasalInjection> records, string source, CancellationToken cancellationToken = default)

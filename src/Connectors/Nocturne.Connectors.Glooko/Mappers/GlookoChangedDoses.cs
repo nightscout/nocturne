@@ -196,6 +196,24 @@ public static class GlookoChangedDoses
         }
     }
 
+    /// <summary>
+    /// Takes the group off each of <paramref name="carbs"/> that has a stored row, which then stays in the group of its
+    /// row. The group of a record follows from the amount of its bolus, so with another amount the carbs would leave a
+    /// bolus row that this run does not write, and the meal would be two treatments.
+    /// </summary>
+    public static void LeaveInStoredGroups(
+        IReadOnlyList<CarbIntake> carbs, IReadOnlyList<CarbIntake> stored, IReadOnlyList<ChangedRecord<CarbIntake>> changed)
+    {
+        var keys = stored.Select(row => KeyOf(row))
+            .Concat(changed.Select(change => change.Record.SyncIdentifier))
+            .OfType<string>().ToHashSet(StringComparer.Ordinal);
+        foreach (var intake in carbs)
+        {
+            if (intake.SyncIdentifier is { } key && keys.Contains(key))
+                intake.CorrelationId = null;
+        }
+    }
+
     private static Dictionary<string, T> BySyncKey<T>(IEnumerable<T> records) where T : ISyncIdentified =>
         records.Where(record => record.SyncIdentifier is not null)
             .GroupBy(record => record.SyncIdentifier!, StringComparer.Ordinal)

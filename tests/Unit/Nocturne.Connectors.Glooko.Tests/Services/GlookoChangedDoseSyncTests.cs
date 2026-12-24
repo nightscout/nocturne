@@ -209,11 +209,46 @@ public class GlookoChangedDoseSyncTests
     }
 
     /// <summary>
+    /// The group of a record follows from the amount. The bolus row keeps its group while boluses are not synced, so
+    /// the carbs stay in it, also when a later answer proves nothing. A run that syncs both puts both in the new one.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Carbs_stay_in_the_group_of_a_bolus_row_that_the_run_does_not_write(bool useV3Api)
+    {
+        await SyncAsync(useV3Api, 6);
+        Groups().Should().HaveCount(1);
+
+        await SyncAsync(useV3Api, 1.5, types: [SyncDataType.CarbIntake]);
+        Offered().Should().Equal((Guid?)null);
+        await SyncAsync(useV3Api, 1.5, types: [SyncDataType.CarbIntake], edit: body =>
+            body.Replace("\"deliveredBolus\":[", "\"deliveredBolus\":[null,").Replace("\"normalBoluses\":[", "\"normalBoluses\":[null,"));
+        Offered().Should().Equal((Guid?)null);
+
+        await SyncAsync(useV3Api, 1.5);
+        Groups().Should().HaveCount(1).And.NotContainNulls();
+
+        List<Guid?> Groups() =>
+        [
+            .. _store.Stored.Values.OfType<Bolus>().Select(bolus => bolus.CorrelationId)
+                .Concat(OfTheBolus().Select(intake => intake.CorrelationId)).Distinct(),
+        ];
+        // The stand-in stores a record as it was offered.
+        IEnumerable<Guid?> Offered() => OfTheBolus().Select(intake => intake.CorrelationId);
+        IEnumerable<CarbIntake> OfTheBolus() => _store.Stored.Values.OfType<CarbIntake>()
+            .Where(intake => _store.Stored.Values.OfType<Bolus>().Any(bolus => bolus.Timestamp == intake.Timestamp)
+                && GlookoV4TreatmentMapper.IsOfBolus(intake));
+    }
+
+    /// <summary>
     /// East of UTC Glooko can leave out a bolus of the first hours, so an absent bolus there is not proof that it
     /// changed. The newest boluses are the ones most often read again, so the end of the window counts.
     /// </summary>
     [Theory]
     [InlineData(0, false)]
+    [InlineData(13, false)]
+    [InlineData(15, true)]
     [InlineData(90, true)]
     public async Task A_v2_bolus_near_the_start_of_the_window_keeps_both_rows_and_one_near_the_end_does_not(
         int hoursIntoWindow, bool replaced)
