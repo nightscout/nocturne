@@ -1,0 +1,300 @@
+{
+ "area": "connectors that read from vendors",
+ "issues": [
+  {
+   "n": 6943,
+   "title": "Connectors: what a scheduled sync could not read is only in the log",
+   "why_first": "A dose can be missing, which makes insulin on board too low, while the connector looks healthy.",
+   "today": "Each sync counts what it could not read: records, doses, and for MyLife the basal programs (SyncResult.cs). Only the result window of a manual sync and the card \"Fill in missing history\" show these counts. ConnectorBackgroundService.cs drops them after a scheduled sync and stores the connector as healthy. Example: the pump gave 4.5 units at 08:00, the source sends that bolus with no amount Nocturne can read, and the scheduled sync at 08:05 leaves it out with only a line in the server log. The counts carry no time and no id, so Nocturne cannot say which dose it was.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#6943 is about data that a scheduled sync could not read. Today a bolus with an unreadable amount is left out, only the server log says so, and the connector looks healthy. A manual sync does show the count. Where should a person see it after a scheduled sync?",
+     "header": "Where",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Connector, plus dose notification (Recommended)",
+       "description": "A note on the connector for everything left out. A notification in the bell only for a dose or the active basal program, since insulin on board or the basal rate is then wrong. Most work of the three."
+      },
+      {
+       "label": "Only on the connector",
+       "description": "A note on the card and in the details. Quiet, but a person who does not open the connectors page never learns that a dose is missing."
+      },
+      {
+       "label": "Only a notification",
+       "description": "Seen without looking. Once it is dismissed, nothing on the connector shows that data is missing."
+      }
+     ]
+    },
+    {
+     "question": "#6943 is about data that a scheduled sync could not read. The next sync mostly starts after the unreadable 08:00 bolus, so it counts 0 although the dose is still missing. Glooko reads short and long windows in turn, so its count can go 1, 0, 1. When should the note go away?",
+     "header": "When it ends",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "When read, or dismissed (Recommended)",
+       "description": "Nocturne keeps the time and id of each left out record. The note ends when a later sync reads it or a person dismisses it. Each connector must report which record it was, not only a count."
+      },
+      {
+       "label": "At the next clean sync",
+       "description": "Only the last count is stored. Least code, but the note can be gone after 5 minutes while the dose is still missing."
+      },
+      {
+       "label": "After 7 days",
+       "description": "The note stays 7 days after the last unreadable record. No ids needed, but it also stays when the dose was read an hour later."
+      }
+     ]
+    },
+    {
+     "question": "#6943 is about data that a scheduled sync could not read. If a source sends every bolus in a form Nocturne cannot read, a person who boluses 6 times a day would leave 6 unreadable doses a day. How often should a notification come?",
+     "header": "Repeats",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "One until resolved (Recommended)",
+       "description": "The first left out dose creates it, and later ones only raise its number. A new one comes only after the old one was resolved or dismissed. A person can miss that more doses followed."
+      },
+      {
+       "label": "One for each new dose",
+       "description": "Each new unreadable dose replaces the last notification, as rejected uploads do today. Nothing is missed, but it can come several times a day."
+      },
+      {
+       "label": "At most one a day",
+       "description": "One notification a day while doses are left out, with the number of that day. Needs a stored time of the last one."
+      }
+     ]
+    },
+    {
+     "question": "#6943 is about data that a scheduled sync could not read. Notifications in the bell belong to one member. Notices on rejected uploads and device clocks go to one owner of the site; notices on alert channels that do not send go to every owner. A parent can own the site while the person who doses is only a member. Who should get the notification on a missing dose?",
+     "header": "Who",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Every owner (Recommended)",
+       "description": "All owners see it, for example both parents. The lookup exists. A member who is not an owner sees only the note on the connector."
+      },
+      {
+       "label": "One owner",
+       "description": "The same as rejected uploads. Smallest change, but a second owner does not see it."
+      },
+      {
+       "label": "All who manage connectors",
+       "description": "Also members who may change connectors, so they can act on it. Needs a new lookup by permission, and more people get the notice."
+      }
+     ]
+    },
+    {
+     "question": "#6943 is about data that a sync could not read. A first sync can read 6 months or more and find 40 old doses with no readable amount. They no longer change insulin on board, but they do make old reports wrong. Which left out doses should create a notification?",
+     "header": "Old doses",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Last 24 hours only (Recommended)",
+       "description": "Old doses show only in the note on the connector. A notification then means that insulin on board can be wrong now. Each connector must report the time of the dose."
+      },
+      {
+       "label": "Every left out dose",
+       "description": "A first sync gives one notification with \"40 doses\". It also tells about wrong reports, but most of these doses cannot be corrected at the source."
+      },
+      {
+       "label": "Only from scheduled syncs",
+       "description": "No notification for a sync a person starts, since its result shows the count. A first sync in the background still notifies about old doses."
+      }
+     ]
+    },
+    {
+     "question": "#6943 is about MyLife basal programs with a rate Nocturne cannot read. If an older version of the program was read before, that version stays in use; if not, the program has no basal rate. Today only a manual sync names such a program, and it does not say if the pump uses it now. Which programs should create a notification?",
+     "header": "Basal",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "The active one, always (Recommended)",
+       "description": "Also when an older version stays in use, since the pump can now run other rates. The text says which of the two it is. The sync result must also say which program is active."
+      },
+      {
+       "label": "Active with no rate",
+       "description": "Only when Nocturne has no basal rate at all. Fewer notices, but a changed rate that was not read shows only on the connector."
+      },
+      {
+       "label": "Every unreadable program",
+       "description": "Also programs the pump does not use now. Prepares for a later switch, but tells about something that changes nothing today."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7082,
+   "title": "Connectors: a range synced later than the newest stored record leaves a gap in MyLife, Tandem, Nightscout and Nocturne Remote",
+   "why_first": "Insulin, carbs and glucose can stay missing for good after a person syncs a date range, and every sync reports success.",
+   "today": "A scheduled sync starts at the newest stored record. \"Sync a date range\" sends a start and an end, and MyLife, Tandem, Nightscout (with Gluroo) and Nocturne Remote then read exactly that range (ResumeFrom in BaseConnectorService.cs). Example: records are stored up to 1 May, and on 20 May a person syncs 15 May to now; the next scheduled sync starts at 20 May, so 1 to 15 May is never read. PR #7154 closed this for Dexcom Share, LibreLinkUp and Tidepool by reading the wider range. Nightscout and Nocturne Remote already keep a record of a stretch that is still to be read (the gap in BaseConnectorService.BackfillCrawl.cs), but a range does not write one; MyLife and Tandem have no such record.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7082 is about days that are skipped after a person syncs a date range. Today, with data up to 1 May, a sync of 15 May to now moves the starting point of the next scheduled sync to 20 May, and 1 to 15 May is never read. This happens in MyLife, Tandem, Nightscout and Nocturne Remote. How should Nocturne get the skipped days?",
+     "header": "Skipped days",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Remember and read later (Recommended)",
+       "description": "The range is answered as asked, and the next scheduled syncs read 1 to 15 May. Nightscout and Nocturne Remote can use the record they already have; MyLife and Tandem need a new stored one."
+      },
+      {
+       "label": "Read the wider range now",
+       "description": "The sync reads from 1 May at once, as Dexcom, LibreLinkUp and Tidepool do since #7154. Least code. After a long pause the person waits for months of data, and a MyLife test that pins the opposite must change."
+      },
+      {
+       "label": "Only tell the person",
+       "description": "The result names the skipped days and the person syncs them by hand. Small change, but the days stay missing when nobody acts."
+      }
+     ]
+    },
+    {
+     "question": "#7082 is about skipped days after a manual range. MyLife keeps one starting point for all treatments together. If a person downloads only boluses from 1 May to now under \"Fill in missing history\", the newest bolus moves that point to today, and carbs, notes and finger sticks since 1 May are skipped too. What should be remembered as still to be read?",
+     "header": "Data kinds",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Each kind of data (Recommended)",
+       "description": "Boluses count as read, and carbs, notes and finger sticks from 1 May on are still read later. The stored record needs one entry for each kind of data, and a few more tests."
+      },
+      {
+       "label": "Only the days before",
+       "description": "Only days before the chosen start are remembered. Simpler, but a download of one kind of data can still hide the other kinds in the same days."
+      },
+      {
+       "label": "All kinds, all days",
+       "description": "Any skipped or partly read day is read again for every kind. One entry is enough, but data that is already stored is downloaded again."
+      }
+     ]
+    },
+    {
+     "question": "#7082 is about skipped days after a manual range. If a person sets up a connector and syncs 15 May to now before the first scheduled sync has stored anything, the next sync starts at the newest record of that range, and the older history is never imported. A normal first sync reads 6 months from MyLife and, with no limit set, everything from Nightscout. Should the older history still be imported?",
+     "header": "First sync",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Yes, as a first sync (Recommended)",
+       "description": "The history arrives in the background, as if no range had been synced. #7154 made the same choice for Dexcom, LibreLinkUp and Tidepool. A person who wanted only those days gets more."
+      },
+      {
+       "label": "No, only the range",
+       "description": "Only the chosen days are stored and later syncs go on from there. The older history stays out until the person downloads it, and nothing tells them so."
+      }
+     ]
+    },
+    {
+     "question": "#7082 is about skipped days that later scheduled syncs read. A scheduled sync is stopped after 3 minutes and then counts as failed. Nightscout and Nocturne Remote read old pages for half of that time and go on in the next sync. MyLife reads month by month and Tandem in windows of 28 days, both with no such limit. If 5 months were skipped, how much should one scheduled sync of MyLife or Tandem read?",
+     "header": "Pace",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "One piece per sync (Recommended)",
+       "description": "New records first, then one month (MyLife) or one 28 day window (Tandem), and the rest in the next syncs. Five months take about five syncs. Progress is saved after each piece."
+      },
+      {
+       "label": "Until half the time",
+       "description": "The same limit as Nightscout: pieces are read until 90 seconds have passed. Faster on a quick source, with more code to stop and go on."
+      },
+      {
+       "label": "Everything at once",
+       "description": "Least code. A slow source can pass 3 minutes, the sync then fails, and the next one starts the same stretch again."
+      }
+     ]
+    },
+    {
+     "question": "#7082 is about skipped days after a manual range. If Nocturne remembers 1 to 15 May and reads it later, the person sees \"Sync completed\" while those days are still empty in the reports. What should the person see?",
+     "header": "On screen",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "A line in the result (Recommended)",
+       "description": "The sync result says that Nocturne gets 1 May to 15 May in the next syncs. One new text and one new field in the answer. It is gone when the window is closed."
+      },
+      {
+       "label": "Result and connector details",
+       "description": "The same line, and the connector details show the days until they are read. Clearer when it takes many syncs, but the connector status needs to carry the days."
+      },
+      {
+       "label": "Nothing",
+       "description": "The days fill in without a word. No new text, but a person can take the empty days for a fault and sync again."
+      }
+     ]
+    },
+    {
+     "question": "#7082 is about skipped days after a manual range. Accounts can already have such holes, and Nocturne did not record where they are. The card \"Fill in missing history\" can fill them if a person with admin rights picks the start day. What should happen to holes made before the fix?",
+     "header": "Old holes",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Name it in release notes (Recommended)",
+       "description": "The notes say who can be affected and point to \"Fill in missing history\". No extra load on the sources. A person who does not read the notes keeps the hole."
+      },
+      {
+       "label": "Read 30 days once",
+       "description": "After the update each of the four connectors reads the last 30 days one time. Recent holes close by themselves; older ones stay. It costs one larger read for every account."
+      },
+      {
+       "label": "Read all history once",
+       "description": "Closes every hole that the source can still fill. Heavy: years of Nightscout data for every account, also for those with no hole."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7022,
+   "title": "Tidepool: finger-stick readings of a meter or pump uploaded late are never read",
+   "why_first": "The issue is closed, but the sensor glucose half of it was left open in PR #7154.",
+   "today": "Tidepool glucose is read from the newest stored reading on. Since #7052 and #7154 a scheduled sync also reads the last 30 days of boluses, carbs and finger sticks again every 3 hours, to find what was uploaded late. Sensor readings are left out on purpose, because 30 days of them is a large answer (SyncMeterLookBackAsync in TidepoolConnectorService.cs). Example: a phone was off from 02:00 to 07:00, the pump kept the sensor readings, and the pump is uploaded at 12:00; Nocturne has readings up to 11:58, asks from 11:53, and the night stays empty. How often a pump uploaded to Tidepool holds sensor readings that the phone did not send is not known.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7022 is about Tidepool data that is uploaded late. Boluses, carbs and finger sticks of the last 30 days are read again every 3 hours, but sensor glucose is not. If a phone was off from 02:00 to 07:00 and the pump that kept the readings is uploaded at noon, that night stays empty. One day has about 288 readings, so 30 days has about 8,600. How far back should sensor glucose be read again?",
+     "header": "Look-back",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "30 days, once a day (Recommended)",
+       "description": "Covers a pump that is uploaded only before a clinic visit. About 8,600 readings a day in one answer; a first sync already asks for 6 months at once. A late night can take a day to appear."
+      },
+      {
+       "label": "2 days, every 3 hours",
+       "description": "A late night appears within 3 hours. About 4,600 readings a day over 8 requests. A pump that is uploaded after more than 2 days leaves its days empty."
+      },
+      {
+       "label": "30 days, every 3 hours",
+       "description": "The same rule as for doses and finger sticks, and the simplest code. About 69,000 readings a day for each account, nearly all already stored."
+      },
+      {
+       "label": "No look-back",
+       "description": "As now. The person must sync that date range by hand, and nothing tells them that Tidepool has more."
+      }
+     ]
+    },
+    {
+     "question": "#7022 is about sensor glucose that is uploaded late to Tidepool. A pump often holds the same sensor values as the phone, under other ids. Nocturne joins two readings only when they are at most 30 seconds and 1 mg/dL apart. A pump copy that is 2 minutes off would show as a second dot on the chart. How far apart the two copies are is not known. Which late readings should be stored?",
+     "header": "Double dots",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Only where readings are missing (Recommended)",
+       "description": "A late reading is stored only if no Tidepool reading lies within 5 minutes of it. The night fills in and no double dots appear. Needs one check against stored readings, and drops a few real ones."
+      },
+      {
+       "label": "All of them",
+       "description": "The same as a first sync does today, with no new rule. Charts and averages can count one sensor twice where the copies differ by more than that."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "left_out": [
+  {
+   "n": 6895,
+   "why": "Nothing left to decide: the list in the issue fixes the behaviour, and the wording can follow the sentence the time zone page already has."
+  }
+ ]
+}
