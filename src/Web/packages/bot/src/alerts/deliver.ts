@@ -2,6 +2,7 @@ import type { Chat } from "chat";
 import type { BotApiClient, ChatAlertDispatch } from "../types.js";
 import { AlertCard } from "../cards/alert.js";
 import { withAlertAccent } from "../lib/severity.js";
+import { UNKNOWN_RECIPIENT } from "../lib/missing-setting-text.js";
 import { UNKNOWN_DISPLAY } from "../lib/reader-display.js";
 import { withAlertSend } from "../lib/alert-send.js";
 import { RelayDiscordError } from "../adapters/relay-discord.js";
@@ -14,7 +15,8 @@ import { channelTarget } from "../platforms/registry.js";
 
 const logger = createLogger();
 
-const unitOf = ({ recipient }: ChatAlertDispatch) => (recipient.display ?? UNKNOWN_DISPLAY).unit;
+const unitOf = ({ recipient = UNKNOWN_RECIPIENT }: ChatAlertDispatch) =>
+  (recipient.display ?? UNKNOWN_DISPLAY).unit;
 
 /**
  * Delivers alerts through an initialised bot. Given one that is not, a WhatsApp send skips the
