@@ -87,6 +87,7 @@ internal sealed class CanonicalAlertEvaluator : ICanonicalAlertEvaluator
     internal static SensorContext ContextFor(SensorGlucose latest, ReadingTrend trend) => new()
     {
         LatestValue = latest.Mgdl.ToDecimal(),
+        LatestOutsideSensorRange = latest.OutsideSensorRange,
         LatestTimestamp = latest.Timestamp,
         LatestReceivedAt = latest.CreatedAt,
         TrendRate = trend.Rate,

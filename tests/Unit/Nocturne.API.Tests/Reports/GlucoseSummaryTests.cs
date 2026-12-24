@@ -72,4 +72,25 @@ public class GlucoseSummaryTests
 
         text.Should().Contain("No glucose readings in this period.");
     }
+
+    [Fact]
+    public void Says_the_word_for_a_lowest_or_highest_past_the_sensors_range_and_that_the_mean_is_an_estimate()
+    {
+        SensorGlucose[] readings =
+        [
+            new() { Timestamp = From.UtcDateTime, Mgdl = 39, OutsideSensorRange = SensorRangeSide.Below },
+            new() { Timestamp = From.AddMinutes(5).UtcDateTime, Mgdl = 100 },
+            new() { Timestamp = From.AddMinutes(10).UtcDateTime, Mgdl = 401, OutsideSensorRange = SensorRangeSide.Above },
+            new() { Timestamp = From.AddMinutes(15).UtcDateTime, Mgdl = 401, OutsideSensorRange = SensorRangeSide.Above },
+        ];
+
+        var text = GlucoseSummary.Build(Fixture().Thresholds, readings, Statistics, useMmol: true, From, To);
+        var (facts, sentence, _) = GlucoseSummary.Facts(Fixture().Thresholds, readings, Statistics, useMmol: true, From, To);
+
+        const string note = "The mean is an estimate: the sensor showed LOW for 25% and HIGH for 50% of the time.";
+        text.Should().Contain("Min LOW, max HIGH, mean 13.1 mmol/L.").And.Contain(note);
+        sentence.Should().EndWith(note);
+        facts.Single(f => f.Label == "Lowest").Should().BeEquivalentTo(new { Value = "LOW", Unit = (string?)null });
+        facts.Single(f => f.Label == "Highest").Should().BeEquivalentTo(new { Value = "HIGH", Unit = (string?)null });
+    }
 }

@@ -89,6 +89,7 @@ public class ScheduledBasalTests
         scheduled.Under(temp, TempEnd - Minute).Should().Be(1.0);
         scheduled.Segments([temp]).Should().Contain(new RateSegment(TempStart, TempEnd, 1.0));
         ScheduledBasal.ReadStart([temp], TempEnd - Minute).Should().Be(TempStart);
+        scheduled.Under(temp.WithSpan(TempStart + 90 * Minute, TempEnd), TempEnd - Minute).Should().Be(1.0, "a part of it is measured as the whole");
 
         temp.Origin = TempBasalOrigin.Manual;
         scheduled.Under(temp, TempEnd - Minute).Should().Be(0.6);

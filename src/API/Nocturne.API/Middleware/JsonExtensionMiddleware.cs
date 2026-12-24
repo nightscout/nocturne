@@ -25,19 +25,18 @@ public class JsonExtensionMiddleware
     /// </summary>
     private static readonly string[] LiteralJsonPrefixes = ["/openapi", "/.well-known"];
 
-    private const string EntriesFormats = ".txt .csv .tsv";
-
     /// <summary>
-    /// The non-JSON extensions Nightscout honours, by route prefix: the entries router (which also
-    /// serves <c>times</c> and <c>slice</c>) and the status router.
+    /// The non-JSON extensions Nightscout strips, by route prefix: from every v1 route, which v2 serves too, and
+    /// <c>.js</c> from the status router alone. A route with no such format answers JSON.
     /// </summary>
     private static readonly (string Prefix, string Extensions)[] ExtensionsByPrefix =
     [
-        ("/api/v1/entries", EntriesFormats),
-        ("/api/v1/times/", EntriesFormats),
-        ("/api/v1/slice/", EntriesFormats),
-        ("/api/v1/status", ".txt .html .js .svg .png"),
+        ("/api/v1/", LegacyExtensions),
+        ("/api/v2/", LegacyExtensions),
+        ("/api/v1/status", ".js"),
     ];
+
+    private const string LegacyExtensions = ".txt .csv .tsv .html .svg .png";
 
     private static readonly Dictionary<string, string> MediaTypeByExtension = new(
         StringComparer.OrdinalIgnoreCase

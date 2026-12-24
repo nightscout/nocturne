@@ -232,6 +232,48 @@ public class ExtendedBolusIobTests
             .Iob.Should().BeNull();
     }
 
+    /// <summary>The carb delay also reads the activity at an earlier time, while the bolus had given less.</summary>
+    [Fact]
+    public void Nothing_given_after_the_time_asked_about_counts_at_it()
+    {
+        List<Bolus> boluses = [Bolus(6, BolusType.Square, 240)];
+        var at = Start + 60 * Minute;
+
+        var actual = _calculator.FromBoluses(boluses, Snapshot(), at, deliveredUntil: Start + 120 * Minute);
+        var expected = _calculator.FromBoluses(boluses, Snapshot(), at, deliveredUntil: at);
+
+        (actual.Iob, actual.Activity).Should().Be((expected.Iob, expected.Activity));
+    }
+
+    [Fact]
+    public void A_dual_bolus_given_all_at_once_has_no_unknown_part()
+    {
+        var bolus = Bolus(6, BolusType.Dual, null, immediate: 6);
+
+        _calculator.FromBoluses([bolus], Start + 30 * Minute).ExtendedBolusCountedWhole.Should().BeFalse();
+    }
+
+    [Fact]
+    public void One_of_unknown_length_says_so_with_an_insulin_of_its_own_too()
+    {
+        var bolus = Bolus(6, BolusType.Square, null);
+        bolus.InsulinContext = new TreatmentInsulinContext { Dia = 5, Peak = 75 };
+
+        _calculator.FromBoluses([bolus], Start + 30 * Minute).ExtendedBolusCountedWhole.Should().BeTrue();
+    }
+
+    [Fact]
+    public void With_no_insulin_action_time_a_series_is_known_again_eight_hours_after_its_end()
+    {
+        var end = Start + 60 * Minute;
+
+        var ticks = Series(
+            [Bolus(6, BolusType.Square, 60)], end + 475 * Minute, end + 485 * Minute, end + 485 * Minute, dia: null);
+
+        ticks[0].Iob.Should().BeNull();
+        ticks[^1].Iob.Should().Be(0);
+    }
+
     /// <summary>Carbs that still absorb read the activity at a time to come.</summary>
     [Fact]
     public void The_carb_delay_leaves_out_what_a_running_bolus_is_still_to_give()

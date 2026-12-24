@@ -252,10 +252,17 @@ public interface ITreatmentPublisher
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// The stored id of each live carb intake held under one of <paramref name="legacyIds"/>, keyed by
-    /// legacy id. A legacy id no live row holds is absent.
+    /// The live carb intakes held under one of <paramref name="legacyIds"/>, by legacy id.
     /// </summary>
-    Task<IReadOnlyDictionary<string, Guid>> GetStoredCarbIntakeIdsAsync(
+    Task<IReadOnlyDictionary<string, CarbIntake>> GetStoredCarbIntakesAsync(
+        IReadOnlyCollection<string> legacyIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The live boluses <paramref name="source"/> has stored under one of <paramref name="legacyIds"/>, by legacy id.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, Bolus>> GetStoredBolusesAsync(
+        string source,
         IReadOnlyCollection<string> legacyIds,
         CancellationToken cancellationToken = default);
 

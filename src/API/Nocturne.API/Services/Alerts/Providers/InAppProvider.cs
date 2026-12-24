@@ -137,7 +137,7 @@ internal sealed class InAppProvider(
     private async Task<string?> BuildSubtitleAsync(Guid subjectId, AlertPayload payload, CancellationToken ct)
     {
         if (payload.GlucoseValue is not { } mgdl) return null;
-        var value = await GlucoseTextAsync(subjectId, mgdl, ct);
+        var value = payload.OutsideSensorRange?.ToShownText() ?? await GlucoseTextAsync(subjectId, mgdl, ct);
         return TrendArrow(payload.TrendRate) is { } arrow ? $"{value} {arrow}" : value;
     }
 

@@ -3,7 +3,7 @@ import type { ChartLabels } from "./labels.js";
 import type { GlucoseUnits } from "./format.js";
 import { transformChartData } from "./transform.js";
 import { markerHoverPoint } from "./marker-hover.js";
-import { drawnForecast } from "./predictions.js";
+import { drawnForecast, type PredictionData } from "./predictions.js";
 import { PredictionDisplayMode } from "./enums.js";
 import {
   bgCheckTooltipRow,
@@ -231,6 +231,16 @@ describe("glucoseTooltipRow", () => {
       }
     }
   );
+
+  it("marks a value of a forecast that starts past the sensor's range as an estimate", () => {
+    const shown = chart();
+    const labels = { ...shown.labels, forecastEstimate: "Forecast (estimate)" };
+    const view = { ...shown.view, predictionData: { isEstimate: true } as PredictionData };
+
+    expect(
+      glucoseTooltipRow({ ...shown, view, labels }, { time: at(30), sgv: 390, isForecast: true })
+    ).toMatchObject({ label: "Forecast (estimate)", value: "390 mg/dL" });
+  });
 
   it("writes a reading past the sensor's range as the word, in its own colour", () => {
     const shown = chart();

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Tidepool.Configurations;
 using Nocturne.Connectors.Tidepool.Models;
@@ -41,6 +42,7 @@ public class TidepoolSensorGlucoseMapper(ILogger logger, string connectorSource)
                 LegacyId = LegacyIds.Of(bgValue.Id),
                 Device = _connectorSource,
                 Mgdl = mgdl,
+                OutsideSensorRange = OutsideOf(bgValue.Annotations),
             };
         }
         catch (Exception ex) when (ConnectorFaults.IsMalformedRecord(ex))
@@ -49,6 +51,33 @@ public class TidepoolSensorGlucoseMapper(ILogger logger, string connectorSource)
             return null;
         }
     }
+
+    /// <summary>
+    /// What the <c>bg/out-of-range</c> annotation says: the device could not measure glucose, and the datum's value is
+    /// one unit past the device's threshold.
+    /// </summary>
+    private static SensorRangeSide? OutsideOf(JsonElement? annotations)
+    {
+        if (annotations is not { ValueKind: JsonValueKind.Array } notes)
+            return null;
+        foreach (var note in notes.EnumerateArray())
+        {
+            if (TextOf(note, "code") == "bg/out-of-range")
+                return TextOf(note, "value") switch
+                {
+                    "low" => SensorRangeSide.Below,
+                    "high" => SensorRangeSide.Above,
+                    _ => null,
+                };
+        }
+        return null;
+    }
+
+    private static string? TextOf(JsonElement note, string name) =>
+        note.ValueKind == JsonValueKind.Object
+            && note.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
 
     internal static double ConvertToMgdl(double value, string? units) =>
         GlucoseUnits.ToMgdl(value, GlucoseUnits.Parse(units) ?? GlucoseUnit.MgDl);

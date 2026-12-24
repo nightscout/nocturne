@@ -1,6 +1,3 @@
-using System.Collections.Concurrent;
-using System.Data.Common;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -20,7 +17,7 @@ public class ConnectorFoodEntryBatchReadTests(ConnectorFoodEntryBatchReadTests.D
     private const string Source = "myfitnesspal-connector";
     private const string PlanSetting = "SET LOCAL plan_cache_mode = force_custom_plan";
 
-    private readonly Statements _statements = new();
+    private readonly StatementRecorder _statements = new();
 
     public sealed class Database() : MigratedDatabase("connector_food_batch_read");
 
@@ -45,9 +42,9 @@ public class ConnectorFoodEntryBatchReadTests(ConnectorFoodEntryBatchReadTests.D
     private async Task<int> ReadsOfAsync(Guid tenant, ConnectorFoodEntryImport[] imports)
     {
         await using var context = Context(tenant);
-        _statements.Sent.Clear();
+        _statements.Clear();
         await Repository(context).UpsertAsync(imports);
-        return _statements.Sent.Count(sql => sql.StartsWith("SELECT", StringComparison.Ordinal));
+        return _statements.Count("SELECT");
     }
 
     [Theory]
@@ -88,10 +85,10 @@ public class ConnectorFoodEntryBatchReadTests(ConnectorFoodEntryBatchReadTests.D
         var tenant = await SeedTenantAsync();
         await using var context = Context(tenant);
         var repository = Repository(context);
-        _statements.Sent.Clear();
+        _statements.Clear();
         var upsert = await repository.UpsertAsync(Imports(20));
-        _statements.Sent.Should().ContainSingle(sql => sql == PlanSetting);
-        _statements.Sent.First().Should().Be(PlanSetting);
+        _statements.All.Should().ContainSingle(sql => sql == PlanSetting);
+        _statements.All.First().Should().Be(PlanSetting);
 
         await ShouldPlanAsync(() => repository.GetBySourceExternalIdsAsync(
             Source, [.. upsert.Entries.Select(e => e.ExternalEntryId)]));
@@ -101,9 +98,9 @@ public class ConnectorFoodEntryBatchReadTests(ConnectorFoodEntryBatchReadTests.D
 
         async Task ShouldPlanAsync(Func<Task> read)
         {
-            _statements.Sent.Clear();
+            _statements.Clear();
             await read();
-            _statements.Sent.First().Should().Be(PlanSetting);
+            _statements.All.First().Should().Be(PlanSetting);
         }
     }
 
@@ -114,26 +111,5 @@ public class ConnectorFoodEntryBatchReadTests(ConnectorFoodEntryBatchReadTests.D
         await conn.OpenAsync();
         await conn.SeedTenantAsync(tenant, $"food-read-{tenant:N}", "connector-food-batch-read-test");
         return tenant;
-    }
-
-    private sealed class Statements : DbCommandInterceptor
-    {
-        public ConcurrentQueue<string> Sent { get; } = new();
-
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default)
-        {
-            Sent.Enqueue(command.CommandText);
-            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
-        }
-
-        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
-            CancellationToken cancellationToken = default)
-        {
-            Sent.Enqueue(command.CommandText);
-            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
-        }
     }
 }
