@@ -280,6 +280,7 @@ public class BasalInjectionControllerTests
     }
 
     [Theory]
+<<<<<<< HEAD
     // 10 March there, 11 March in UTC.
     [InlineData("America/Los_Angeles", "2026-03-11T03:00:00Z", true)]
     [InlineData("America/Los_Angeles", "2026-03-11T08:00:00Z", false)]
@@ -302,12 +303,64 @@ public class BasalInjectionControllerTests
         await CreateController(timeZone).Create(new CreateBasalInjectionRequest
         {
             Timestamp = DateTimeOffset.Parse(timestamp, System.Globalization.CultureInfo.InvariantCulture),
+=======
+    [InlineData("2026-03-09", false)]
+    [InlineData("2026-03-10", true)]
+    [InlineData("2026-03-20", true)]
+    [InlineData("2026-03-21", false)]
+    public async Task Create_accepts_a_dose_from_the_insulins_first_day_through_its_last(string day, bool accepted)
+    {
+        var insulin = BasalInsulin(startDate: new DateOnly(2026, 3, 10), endDate: new DateOnly(2026, 3, 20));
+        _insulinRepoMock.Setup(r => r.GetByIdAsync(insulin.Id, It.IsAny<CancellationToken>())).ReturnsAsync(insulin);
+        SetupCreatePassthrough(_ => { });
+
+        var result = await CreateController().Create(new CreateBasalInjectionRequest
+        {
+            Timestamp = DateTimeOffset.Parse($"{day}T12:00:00Z", System.Globalization.CultureInfo.InvariantCulture),
+>>>>>>> origin/main
             PatientInsulinId = insulin.Id,
             Units = 10,
         });
 
+<<<<<<< HEAD
         stored?.InsulinContext?.PatientInsulinId.Should().Be(insulin.Id);
         (stored is not null).Should().Be(taken);
+=======
+        result.Result.Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(accepted ? 201 : 400);
+    }
+
+    [Fact]
+    public async Task Create_accepts_an_insulin_used_for_both_basal_and_bolus()
+    {
+        var insulin = BasalInsulin(role: InsulinRole.Both);
+        _insulinRepoMock.Setup(r => r.GetByIdAsync(insulin.Id, It.IsAny<CancellationToken>())).ReturnsAsync(insulin);
+        BasalInjection? captured = null;
+        SetupCreatePassthrough(b => captured = b);
+
+        await CreateController().Create(new CreateBasalInjectionRequest
+        {
+            Timestamp = DateTimeOffset.UtcNow, PatientInsulinId = insulin.Id, Units = 10,
+        });
+
+        captured!.InsulinContext!.PatientInsulinId.Should().Be(insulin.Id);
+    }
+
+    [Theory]
+    [InlineData(20, 21)]
+    [InlineData(21, 20)]
+    public async Task CreateBulk_judges_each_dose_by_its_own_time(int first, int second)
+    {
+        var insulin = BasalInsulin(startDate: new DateOnly(2026, 3, 10), endDate: new DateOnly(2026, 3, 20));
+        _insulinRepoMock.Setup(r => r.GetByIdAsync(insulin.Id, It.IsAny<CancellationToken>())).ReturnsAsync(insulin);
+        CreateBasalInjectionRequest DoseOn(int day) => new()
+        {
+            Timestamp = new DateTimeOffset(2026, 3, day, 12, 0, 0, TimeSpan.Zero), PatientInsulinId = insulin.Id, Units = 10,
+        };
+
+        var result = await CreateController().CreateBulk([DoseOn(first), DoseOn(second)]);
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
+>>>>>>> origin/main
     }
 
     [Fact]
@@ -342,6 +395,20 @@ public class BasalInjectionControllerTests
 
         _repoMock.Verify(r => r.CreateAsync(It.IsAny<BasalInjection>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
         _insulinRepoMock.Verify(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Create_WithoutASyncIdentifier_StoresTheInjection_WhateverTheSourceStoredBefore()
+    {
+        _repoMock.Setup(r => r.FindBySyncIdentifierAsync("my-app", It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new BasalInjection { Id = Guid.NewGuid(), Timestamp = DateTime.UtcNow.AddDays(-1), Units = 14 });
+        BasalInjection? stored = null;
+        SetupCreatePassthrough(b => stored = b);
+
+        await CreateController().Create(
+            new CreateBasalInjectionRequest { Timestamp = DateTimeOffset.UtcNow, Units = 16, DataSource = "my-app" });
+
+        stored!.Units.Should().Be(16);
     }
 
     [Fact]
