@@ -6,8 +6,8 @@ import { getApi, type ResolvedLink } from "./request-context.js";
 const logger = createLogger();
 
 /**
- * How the linked member who sent a command reads glucose and times. Never throws: without it the
- * answer goes out in mg/dL and UTC, both named.
+ * How the linked member who sent a command reads glucose and times. Never throws: the answer goes
+ * out with {@link UNKNOWN_DISPLAY} instead.
  */
 export async function linkDisplay(
   link: ResolvedLink,

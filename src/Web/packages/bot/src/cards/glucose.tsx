@@ -3,8 +3,8 @@ import type { SensorGlucose } from "@nocturne/api-client";
 import { readingText, timeAgo } from "../lib/format.js";
 import type { GlucoseUnitLabel } from "../lib/reader-display.js";
 
-export function GlucoseCard(props: { reading: SensorGlucose; unit?: GlucoseUnitLabel }) {
-  const { reading, unit = "mg/dL" } = props;
+export function GlucoseCard(props: { reading: SensorGlucose; unit: GlucoseUnitLabel }) {
+  const { reading, unit } = props;
   const value =
     reading.mgdl != null ? readingText({ ...reading, mgdl: reading.mgdl }, unit) : "N/A";
 

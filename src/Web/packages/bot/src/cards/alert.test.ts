@@ -404,6 +404,12 @@ describe("AlertCard in the reader's units", () => {
     expect(cardFields(card)).toContain(rate);
   });
 
+  it.each([0.05, 0, -0.05])("gives a rate of %d, which rounds to zero, no sign", (trendRate) => {
+    const card = AlertCard({ payload: { ...payload, trendRate }, recipient: inMmol });
+
+    expect(cardFields(card)).toContain("Rate: 0.00 mmol/L/min");
+  });
+
   it("marks a rise with a plus", () => {
     const card = AlertCard({ payload: { ...payload, trendRate: 2 }, recipient: inMmol });
 
@@ -557,6 +563,7 @@ describe("ActiveAlertsCard", () => {
 
   it("renders one row per active excursion, acknowledged ones marked", () => {
     const card = ActiveAlertsCard({
+      timeZone: undefined,
       excursions: [
         excursion("e1", "Urgent low"),
         excursion("e2", "High", { acknowledgedAt: new Date().toISOString() }),
@@ -584,6 +591,7 @@ describe("ActiveAlertsCard", () => {
 
   it("reads an acknowledged excursion as acknowledged even while snoozed", () => {
     const card = ActiveAlertsCard({
+      timeZone: undefined,
       excursions: [
         excursion("e1", "Low", {
           acknowledgedAt: new Date().toISOString(),
@@ -597,6 +605,7 @@ describe("ActiveAlertsCard", () => {
 
   it("says so rather than printing a bogus age when the start time is missing", () => {
     const card = ActiveAlertsCard({
+      timeZone: undefined,
       excursions: [excursion("e1", "Urgent low", { startedAt: undefined })],
     });
 
@@ -699,6 +708,7 @@ describe("a reading past the sensor's range", () => {
 
   it("is HIGH on the glucose card", () => {
     const card = GlucoseCard({
+      unit: "mg/dL",
       reading: {
         mgdl: 401,
         mills: Date.now(),

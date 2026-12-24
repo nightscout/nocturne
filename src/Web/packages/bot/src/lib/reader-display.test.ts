@@ -27,9 +27,11 @@ describe("clockTime on a server in another time zone than the site", () => {
   it.each([
     ["America/New_York", "10:05 PM EST"],
     ["Europe/London", "3:05 AM GMT"],
+    ["Europe/Berlin", "4:05 AM GMT+1"],
+    ["Australia/Adelaide", "1:35 PM GMT+10:30"],
     [undefined, "3:05 AM UTC"],
     ["Not/AZone", "3:05 AM UTC"],
-  ])("writes the time in %s with the zone's name", (timeZone, expected) => {
+  ])("writes the time in %s with the zone named", (timeZone, expected) => {
     expect(plain(clockTime(READ_AT, timeZone, "en-US"))).toBe(expected);
   });
 

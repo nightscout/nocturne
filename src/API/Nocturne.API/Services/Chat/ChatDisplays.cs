@@ -8,29 +8,38 @@ namespace Nocturne.API.Services.Chat;
 
 /// <summary>Resolves the <see cref="ChatDisplay"/> of a chat message on the current site.</summary>
 /// <remarks>
-/// A failed read never throws, because an alert must go out without it: the units fall back to mg/dL and
-/// the zone to none, and a message names the unit and the zone it uses.
+/// An alert must go out without this, so a read that fails, or both together taking longer than
+/// <see cref="ReadLimit"/>, never throws: the units fall back to mg/dL and the zone to none. That is safe
+/// because a message always names the unit and the zone it uses.
 /// </remarks>
 public sealed class ChatDisplays(
     SubjectGlucoseUnits subjectUnits,
     ITenantGlucoseUnits siteUnits,
     ITherapySettingsResolver therapySettings,
+    TimeProvider time,
     ILogger<ChatDisplays> logger)
 {
-    /// <summary>The display for the member <paramref name="readerId"/>; null for a group or a person who is not known.</summary>
-    public async Task<ChatDisplay> ResolveAsync(Guid? readerId, CancellationToken ct) => new()
-    {
-        GlucoseUnits = await UsesMmolAsync(readerId, ct) ? GlucoseUnit.Mmol : GlucoseUnit.MgDl,
-        TimeZone = await ZoneAsync(ct),
-    };
+    internal static readonly TimeSpan ReadLimit = TimeSpan.FromSeconds(2);
 
-    private async Task<bool> UsesMmolAsync(Guid? readerId, CancellationToken ct)
+    /// <summary>The display for the member <paramref name="readerId"/>; null for a group or a person who is not known.</summary>
+    public async Task<ChatDisplay> ResolveAsync(Guid? readerId, CancellationToken ct)
+    {
+        using var limit = new CancellationTokenSource(ReadLimit, time);
+        using var read = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
+        return new()
+        {
+            GlucoseUnits = await UsesMmolAsync(readerId, read.Token, ct) ? GlucoseUnit.Mmol : GlucoseUnit.MgDl,
+            TimeZone = await ZoneAsync(read.Token, ct),
+        };
+    }
+
+    private async Task<bool> UsesMmolAsync(Guid? readerId, CancellationToken read, CancellationToken ct)
     {
         try
         {
             return readerId is { } id
-                ? await subjectUnits.UsesMmolAsync(id, ct)
-                : await siteUnits.UsesMmolAsync(ct);
+                ? await subjectUnits.UsesMmolAsync(id, read)
+                : await siteUnits.UsesMmolAsync(read);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
@@ -39,11 +48,11 @@ public sealed class ChatDisplays(
         }
     }
 
-    private async Task<string?> ZoneAsync(CancellationToken ct)
+    private async Task<string?> ZoneAsync(CancellationToken read, CancellationToken ct)
     {
         try
         {
-            return TimeZoneHelper.ToIanaIdOrNull(await therapySettings.GetTimezoneAsync(ct: ct));
+            return TimeZoneHelper.ToIanaIdOrNull(await therapySettings.GetTimezoneAsync(ct: read));
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {

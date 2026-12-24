@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Chat;
@@ -17,7 +18,7 @@ using Xunit;
 
 namespace Nocturne.API.Tests.Services.Chat;
 
-/// <summary>A chat message is written in its reader's units and the site's time zone, and never waits on either.</summary>
+/// <summary>A chat message is written in its reader's units and the site's time zone, and neither can stop it.</summary>
 [Trait("Category", "Unit")]
 public class ChatDisplaysTests
 {
@@ -39,8 +40,8 @@ public class ChatDisplaysTests
         return Over(subjects.Object, siteUnits.Object, therapy.Object);
     }
 
-    private static ChatDisplays Over(ISubjectRepository subjects, ITenantGlucoseUnits site, ITherapySettingsResolver therapy) =>
-        new(new SubjectGlucoseUnits(subjects, site), site, therapy, NullLogger<ChatDisplays>.Instance);
+    private static ChatDisplays Over(ISubjectRepository subjects, ITenantGlucoseUnits site, ITherapySettingsResolver therapy, TimeProvider? time = null) =>
+        new(new SubjectGlucoseUnits(subjects, site), site, therapy, time ?? TimeProvider.System, NullLogger<ChatDisplays>.Instance);
 
     [Theory]
     [InlineData(GlucoseUnitDefaults.Mmol, GlucoseUnitDefaults.MgDl, GlucoseUnit.MgDl)]
@@ -82,6 +83,33 @@ public class ChatDisplaysTests
 
         (await Over(_subjects.Object, site.Object, therapy.Object).ResolveAsync(null, CancellationToken.None))
             .Should().Be(new ChatDisplay { GlucoseUnits = GlucoseUnit.MgDl, TimeZone = null });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_read_that_does_not_answer_holds_the_message_no_longer_than_the_limit(bool unitsHang)
+    {
+        static async Task<T> Never<T>(CancellationToken ct)
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+            throw new InvalidOperationException();
+        }
+
+        var clock = new FakeTimeProvider();
+        var site = new Mock<ITenantGlucoseUnits>();
+        site.Setup(s => s.UsesMmolAsync(It.IsAny<CancellationToken>()))
+            .Returns((CancellationToken ct) => unitsHang ? Never<bool>(ct) : Task.FromResult(true));
+        var therapy = new Mock<ITherapySettingsResolver>();
+        therapy.Setup(t => t.GetTimezoneAsync(null, It.IsAny<CancellationToken>()))
+            .Returns((string? _, CancellationToken ct) => Never<string?>(ct));
+
+        var display = Over(_subjects.Object, site.Object, therapy.Object, clock).ResolveAsync(null, CancellationToken.None);
+        display.IsCompleted.Should().BeFalse();
+        clock.Advance(ChatDisplays.ReadLimit);
+
+        (await display.WaitAsync(TimeSpan.FromSeconds(30)))
+            .Should().Be(new ChatDisplay { GlucoseUnits = unitsHang ? GlucoseUnit.MgDl : GlucoseUnit.Mmol, TimeZone = null });
     }
 
     [Fact]

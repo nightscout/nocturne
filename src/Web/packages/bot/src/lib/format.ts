@@ -32,9 +32,10 @@ export function formatGlucose(mgdl: number, unit: GlucoseUnitLabel): string {
  * none.
  */
 export function formatRate(mgdlPerMinute: number, unit: GlucoseUnitLabel): string {
-  const value =
-    unit === "mmol/L" ? (mgdlPerMinute / MGDL_PER_MMOL).toFixed(2) : mgdlPerMinute.toFixed(1);
-  return `${mgdlPerMinute > 0 ? "+" : ""}${value} ${unit}/min`;
+  const size = Math.abs(mgdlPerMinute);
+  const value = unit === "mmol/L" ? (size / MGDL_PER_MMOL).toFixed(2) : size.toFixed(1);
+  const sign = Number(value) === 0 ? "" : mgdlPerMinute > 0 ? "+" : "-";
+  return `${sign}${value} ${unit}/min`;
 }
 
 /**

@@ -144,7 +144,7 @@ function status(excursion: ActiveExcursionResponse, timeZone: string | undefined
 
 export function ActiveAlertsCard(props: {
   excursions: ActiveExcursionResponse[];
-  timeZone?: string;
+  timeZone: string | undefined;
 }) {
   return (
     <Card title="Active alerts">

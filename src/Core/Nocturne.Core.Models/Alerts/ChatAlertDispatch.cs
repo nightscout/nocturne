@@ -58,7 +58,7 @@ public record ChatAlertRecipient
     /// <summary>The app that sent the profile <see cref="ProfileSource"/> is about, when it says.</summary>
     public string? ProfileApp { get; init; }
 
-    /// <summary>Null only when the sender did not resolve it: the card then shows mg/dL and UTC, both named.</summary>
+    /// <summary>Null only when the sender did not resolve it.</summary>
     public ChatDisplay? Display { get; init; }
 }
 
