@@ -43,6 +43,34 @@ public sealed class ServedTreatmentEventsTests : IDataEventSink<Treatment>
         _sent.Should().Equal("update", "delete", "create");
     }
 
+    /// <summary>
+    /// A temp basal is deleted and stored in a new row under its id, and the create of that row is decided and not sent
+    /// when the correction of the first create reads it.
+    /// </summary>
+    [Fact]
+    public async Task A_correction_leaves_a_create_that_is_about_to_be_sent_to_its_own_write()
+    {
+        const string id = "65f0a1b2c3d4e5f600000001";
+        var stored = new Treatment { Id = id, RecordId = Row, EventType = "Temp Basal" };
+        var again = new Treatment { Id = id, RecordId = Guid.CreateVersion7(), EventType = "Temp Basal" };
+        var deleter = Writes();
+        var uploader = Writes();
+        _before[1] = () => deleter.Note([Row]);
+
+        await new ServedTreatmentEvents(this, Writes(), _ =>
+            {
+                deleter.Forget(new HashSet<string> { id });
+                uploader.Note([again.RecordId!.Value]);
+                uploader.Tell([again.RecordId!.Value], id, new HashSet<string> { id }, creates: true).Should().Be(Telling.Unknown);
+                return Task.FromResult(new ServedByRows(
+                    [again], [], new HashSet<string> { id },
+                    new Dictionary<Guid, IReadOnlySet<string>>(), new HashSet<Guid>(), Array.Empty<Guid>().ToLookup(row => row)));
+            })
+            .TellAsync(new ToldChanges([new ServedChange(stored, Created: true)]), [Row]);
+
+        _sent.Should().Equal("create", "delete", "update");
+    }
+
     public Task OnServedChangedAsync(
         IReadOnlyList<Treatment> created, IReadOnlyList<Treatment> updated, IReadOnlyList<Treatment> removed, CancellationToken ct = default)
     {

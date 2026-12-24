@@ -727,6 +727,25 @@ public class TreatmentReadServiceTests
         failed.Written.Select(t => t.Id).Should().Contain("t2");
     }
 
+    /// <summary>A row the write inserted and then wrote again was not there before it.</summary>
+    [Fact]
+    public async Task CreateAsync_OfARowItInsertedAndThenLeftAsItWas_IsACreate()
+    {
+        var note = new Treatment { Id = "t1", Mills = 1000, EventType = "Note" };
+        var row = new Note { Id = Guid.CreateVersion7() };
+        var result = new DecompositionResult { CorrelationId = Guid.NewGuid() };
+        result.CreatedRecords.Add(row);
+        result.UnchangedRecords.Add(row);
+        _decomposer
+            .Setup(d => d.DecomposeAsync(note, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(result);
+        var stored = new List<StoredTreatment>();
+
+        await _service.CreateAsync([note], WriteOrigin.Live, CancellationToken.None, stored);
+
+        stored.Should().ContainSingle().Which.Updated.Should().BeFalse();
+    }
+
     /// <summary>Whatever ends a batch, a treatment that was stored before it is told of as an update.</summary>
     [Theory]
     [InlineData(true)]

@@ -124,6 +124,7 @@ public sealed class OverlappingWritesTests
 
         first.Tell([Row], "a", Documents("a"), creates: true).Should().Be(Telling.Unknown);
 
+        first.Tell([Row], "a", Documents("a"), creates: true).Should().Be(Telling.Here, "the create is its own");
         second.Tell([Row], "a", Documents("a"), creates: true).Should().Be(Telling.Coming);
         second.Sent(Documents("a"));
         second.Tell([Row], "a", Documents("a"), creates: true).Should().Be(Telling.Coming, "the first is to send it");
@@ -177,6 +178,19 @@ public sealed class OverlappingWritesTests
         first.Tell([OtherRow, Row], "a", Documents("a"), creates: true).Should().Be(Telling.Here);
 
         later.Tell([OtherRow], "a", Documents("a"), creates: true).Should().Be(Telling.Here);
+    }
+
+    [Fact]
+    public void A_copy_in_another_document_stays_there_when_a_document_is_asked_about_again()
+    {
+        var writer = Writer();
+        writer.Note([Row, OtherRow]);
+        writer.Tell([Row], "a", Documents("a"), creates: true);
+        writer.Tell([OtherRow], "b", Documents("b"), creates: true);
+
+        writer.Tell([Row, OtherRow], "a", Documents("a"), creates: true).Should().Be(Telling.Here);
+
+        writer.Tell([OtherRow], "b", Documents("b"), creates: false).Should().Be(Telling.Here);
     }
 
     /// <summary>The create goes out after the delete that another write sent, whenever the asking write began.</summary>
