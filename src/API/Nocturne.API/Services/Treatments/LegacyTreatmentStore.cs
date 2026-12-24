@@ -1136,7 +1136,7 @@ internal sealed class LegacyTreatmentStore(
             var deleted = 0;
             await Store.KeyedAsync(own, withInsulin: false, async key =>
             {
-                foreach (var ownKey in copies.OwnKeys(Named.DataSource, key))
+                foreach (var ownKey in copies.OwnKeys(Named.DataSource, key, [.. named.Select(r => r.Record.Id)]))
                     deleted += await Store._decomposer.TakeBackAsync(ownKey, WriteOrigin.Live, ct);
                 return true;
             }, ct);
@@ -1181,11 +1181,14 @@ internal sealed class LegacyTreatmentStore(
         /// <summary>The treatment id an upload's span was written under (<see cref="UploadedAsync"/>), or null for the span reads show.</summary>
         private string? UploadedKey { get; init; }
 
-        /// <summary>The span an upload of the id is of. The one reads show keeps the id clients hold it by.</summary>
-        private async Task<ServedSpan> UploadedAsync(CancellationToken ct) =>
-            await Store._projection.GetUploadedStateSpanTreatmentAsync(SpanId, ct) is { LegacyId: { } key } own
-                ? this with { Served = own.RecordId == Served.RecordId ? Served : own, UploadedKey = key }
-                : this;
+        /// <summary>The span an upload of the id is of, under the id clients hold its duplicate group by.</summary>
+        private async Task<ServedSpan> UploadedAsync(CancellationToken ct)
+        {
+            if (await Store._projection.GetUploadedStateSpanTreatmentAsync(SpanId, ct) is not { LegacyId: { } key } own)
+                return this;
+            own.Id = Served.Id;
+            return this with { Served = own, UploadedKey = key };
+        }
 
         private async Task<string?> UpsertKeyAsync(CancellationToken ct) =>
             UploadedKey ?? await Store._projection.GetStateSpanTreatmentIdAsync(SpanId, ct);
@@ -1242,7 +1245,7 @@ internal sealed class LegacyTreatmentStore(
 
             var sent = (await Store._sentRecords.GetSentRowsAsync([row], ct)).Contains(row);
             var deleted = 0;
-            foreach (var ownKey in copies.OwnKeys(source, key))
+            foreach (var ownKey in copies.OwnKeys(source, key, [row]))
                 deleted += await Store._decomposer.TakeBackAsync(ownKey, WriteOrigin.Live, ct);
             return deleted > 0 ? new TreatmentDeletion(own.Served, sent ? [key] : []) : null;
         }
