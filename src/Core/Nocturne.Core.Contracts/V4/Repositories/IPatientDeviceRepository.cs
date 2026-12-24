@@ -26,6 +26,12 @@ public interface IPatientDeviceRepository
     /// <summary>Returns a device by its ID, or null if not found.</summary>
     Task<PatientDevice?> GetByIdAsync(Guid id, CancellationToken ct = default);
 
+    /// <summary>
+    /// Whether a deleted device holds <paramref name="id"/>, or held it before its row was erased. A writer that
+    /// derives the id from its own record must not create the device again.
+    /// </summary>
+    Task<bool> IsDeletedAsync(Guid id, CancellationToken ct = default);
+
     Task<PatientDevice> CreateAsync(PatientDevice model, WriteOrigin origin, CancellationToken ct = default);
 
     Task<PatientDevice> UpdateAsync(Guid id, PatientDevice model, WriteOrigin origin, CancellationToken ct = default);

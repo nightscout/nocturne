@@ -145,6 +145,14 @@ public class PatientDeviceRepository : IPatientDeviceRepository
         return entity is null ? null : PatientDeviceMapper.ToDomainModel(entity);
     }
 
+    /// <inheritdoc />
+    public async Task<bool> IsDeletedAsync(Guid id, CancellationToken ct = default)
+    {
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        return await ctx.PatientDevices.IncludingDeleted().AnyAsync(e => e.Id == id && e.DeletedAt != null, ct)
+            || (await ctx.HeldKeysAsync<PatientDeviceEntity>(RecreationBlockKind.Id, [id.ToString()], ct)).Count > 0;
+    }
+
     /// <summary>
     /// Creates a new patient device record.
     /// </summary>
