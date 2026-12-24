@@ -1572,8 +1572,9 @@ public class GlookoConnectorService
 
     /// <summary>
     ///     Reads a basal feed of an SSV2 pass. A cursor read holds only what changed, so from the first record it does not
-    ///     settle (<see cref="GlookoV2Spans.UnsettledFrom{T}"/>) the feed is read again by time. What is stored of that
-    ///     is left as it is by the publish.
+    ///     settle (<see cref="GlookoV2Spans.UnsettledFrom{T}"/>) the live records are read again by time. The deleted ones
+    ///     of an earlier run are left out, since it settled them. A second read that does not reach the end takes nothing
+    ///     from the first one but its deletions, whose rows then stay until a reset reads the feed in full.
     /// </summary>
     private async Task<T[]> FetchSsv2BasalsAsync<TPage, T>(
         GlookoSyncContext context, SyncResult result, HashSet<SyncDataType> activeTypes, SyncDataType[] dataTypes,
@@ -1587,12 +1588,16 @@ public class GlookoConnectorService
         if (fromCursor && context.TempBasalMapper.UnsettledFrom(records) is { } from)
         {
             context.FeedsReadInFull.Remove(feed);
-            var again = await FetchSsv2BatchResourceAsync(
-                context, result, activeTypes, dataTypes, feed, selectRecords, incremental: false, from.AddHours(-1));
-            records = [.. records.Where(record => record is not null && GlookoV2Spans.RawOf(record) < from), .. again];
+            var live = (await FetchSsv2BatchResourceAsync(
+                    context, result, activeTypes, dataTypes, feed, selectRecords, incremental: false, from.Date))
+                .Where(record => record is { SoftDeleted: not true }).ToArray();
+            var again = live.Select(KeyOf).ToHashSet();
+            records = [.. live, .. records.Where(record => record is not null && !again.Contains(KeyOf(record)))];
         }
 
         return WithKnownDeletions(context, feed, records)!;
+
+        static string KeyOf(T record) => string.IsNullOrEmpty(record.Guid) ? JsonSerializer.Serialize(record) : record.Guid;
     }
 
     private static List<string> ShortBasalFeeds(GlookoSyncContext context) =>
@@ -1936,19 +1941,20 @@ public class GlookoConnectorService
         // (no extended-bolus series).
         if (activeTypes.Contains(SyncDataType.Boluses) || activeTypes.Contains(SyncDataType.CarbIntake))
         {
+            const string feed = GlookoConstants.Ssv2ExtendedBolusesPath, carbsCursor = GlookoConstants.Ssv2ExtendedCarbsCursorKey;
             var (withDoses, withCarbs) = (activeTypes.Contains(SyncDataType.Boluses), activeTypes.Contains(SyncDataType.CarbIntake));
             var carbsOwed = incremental && withCarbs
-                && await VendorStateAsync<bool?>(GlookoConstants.Ssv2ExtendedCarbsReadKey, cancellationToken) is not true;
+                && await VendorStateAsync<GlookoSsv2Cursor>(carbsCursor, cancellationToken) is null;
             var extended = await FetchSsv2SafelyAsync<GlookoExtendedBolusPage, GlookoExtendedBolus>(
                 context,
-                GlookoConstants.Ssv2ExtendedBolusesPath,
+                feed,
                 result,
                 activeTypes,
                 [SyncDataType.Boluses, SyncDataType.CarbIntake],
                 p => p.ExtendedBoluses,
                 incremental,
                 batchStart,
-                fromTheStart: carbsOwed);
+                cursorKeys: [.. withDoses ? [feed] : Array.Empty<string>(), .. withCarbs ? [carbsCursor] : Array.Empty<string>()]);
             var (extendedBoluses, extendedCarbs) = context.V4TreatmentMapper.MapSsv2ExtendedBoluses(extended);
             CountUnknownDoses(result, activeTypes, SyncDataType.Boluses,
                 GlookoV4TreatmentMapper.DosesWithoutAmount(extended), "extended boluses");
@@ -1956,11 +1962,16 @@ public class GlookoConnectorService
                 await PublishInsulinAsync(context, () => PublishExtendedAsync(extendedBoluses)));
             extendedLanded &= Landed(activeTypes, SyncDataType.CarbIntake, extendedCarbs, await PublishExtendedAsync(extendedCarbs));
 
-            // A cursor that moved on while boluses are off would leave out their insulin once they are on.
-            extendedLanded &= withDoses;
-            await CommitSsv2CursorsAsync(context, result, extendedLanded, GlookoConstants.Ssv2ExtendedBolusesPath);
-            if (incremental && extendedLanded && !context.FailedFeeds.Contains(GlookoConstants.Ssv2ExtendedBolusesPath))
-                await SetVendorStateAsync(GlookoConstants.Ssv2ExtendedCarbsReadKey, withCarbs, cancellationToken);
+            // Each type has its own cursor, so one that is switched on later gets what the other was read for alone.
+            if (extendedLanded && context.PendingSsv2Cursors.TryGetValue(feed, out var reached))
+            {
+                if (withCarbs)
+                    await SetVendorStateAsync(carbsCursor, reached, cancellationToken);
+                if (!withDoses)
+                    context.PendingSsv2Cursors.Remove(feed);
+            }
+
+            await CommitSsv2CursorsAsync(context, result, extendedLanded, feed);
 
             // A read from the start holds years, which are no news to alerts, followers or Nightscout.
             async Task<bool> PublishExtendedAsync<T>(List<T> records) where T : class, IV4Record
@@ -2343,7 +2354,10 @@ public class GlookoConnectorService
     /// <param name="selectRecords">Projects a deserialized page to its record array.</param>
     /// <param name="incremental">When true, the scan resumes from the resource's stored cursor.</param>
     /// <param name="startDate">Optional clinical-time floor (fake-UTC), as for <see cref="FetchSsv2Async{TPage,TRecord}"/>.</param>
-    /// <param name="fromTheStart">Whether an incremental scan leaves the stored cursor aside and stores the one it reaches.</param>
+    /// <param name="cursorKeys">
+    ///     Where the cursors of the scan are stored, when not under <paramref name="resource"/> alone. It resumes from the
+    ///     oldest, and from the start when one is missing.
+    /// </param>
     private async Task<List<TRecord>> FetchSsv2SafelyAsync<TPage, TRecord>(
         GlookoSyncContext context,
         string resource,
@@ -2353,7 +2367,7 @@ public class GlookoConnectorService
         Func<TPage, TRecord[]?> selectRecords,
         bool incremental,
         DateTime? startDate,
-        bool fromTheStart = false)
+        string[]? cursorKeys = null)
         where TPage : GlookoSsv2Page
     {
         EnsureAuthenticatedAndGetCode(context);
@@ -2363,9 +2377,7 @@ public class GlookoConnectorService
             return [];
         }
 
-        var stored = incremental && !fromTheStart
-            ? await VendorStateAsync<GlookoSsv2Cursor>(resource, context.CancellationToken)
-            : null;
+        var stored = incremental ? await OldestCursorAsync(cursorKeys ?? [resource], context.CancellationToken) : null;
         if (stored is not null && context.UnwalkedRecordZones is not null)
             stored = NoLaterThan(stored, Clock.GetUtcNow().UtcDateTime - GlookoConstants.Ssv2ZoneReread);
 
@@ -2397,6 +2409,14 @@ public class GlookoConnectorService
             if (context.CutOffFeeds.Contains(resource))
                 RecordCutOff(result, activeTypes, dataTypes, ConnectorSyncReason.FetchFailed);
         }
+    }
+
+    private async Task<GlookoSsv2Cursor?> OldestCursorAsync(string[] keys, CancellationToken cancellationToken)
+    {
+        var cursors = new List<GlookoSsv2Cursor?>();
+        foreach (var key in keys)
+            cursors.Add(await VendorStateAsync<GlookoSsv2Cursor>(key, cancellationToken));
+        return cursors.Contains(null) ? null : cursors.MinBy(cursor => cursor!.LastUpdatedAt, StringComparer.Ordinal);
     }
 
     private static GlookoSsv2Cursor NoLaterThan(GlookoSsv2Cursor cursor, DateTime utc) =>

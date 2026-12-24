@@ -28,7 +28,8 @@ internal sealed record GlookoV2SpanFeed<T>(IReadOnlyList<GlookoV2Span<T>> Spans,
 ///     A time that came twice is read at its first showing, unless the record has the offset of the second one, or an
 ///     earlier record of the batch starts at the same time: of two that start together, the later one in the order Glooko
 ///     sent ran an hour later. Spans that only overlap are left as they are, since nothing shows that a length is the
-///     time that ran and not the time programmed. The first showing keeps the id without a mark, since stored spans have
+///     time that ran and not the time programmed. A record with no length shows nothing either, since Glooko sends such
+///     ones beside a real basal at its start. The first showing keeps the id without a mark, since stored spans have
 ///     it, and so does a second showing that is alone in its batch.
 /// </remarks>
 internal sealed class GlookoV2Spans(string connectorSource, GlookoTimeMapper timeMapper, ILogger logger)
