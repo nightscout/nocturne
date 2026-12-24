@@ -184,6 +184,24 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         [.. Enum.GetValues<AuthType>().Where(type => SessionCredentials.IsSession(type) || type == AuthType.PlatformAccess).Select(type => type.ToString())];
 
     /// <inheritdoc />
+    public async Task<IReadOnlySet<string>> GetChangedWithoutExtendedPartAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        string[] ids = [.. legacyIds];
+        var bolus = MutationAuditInterceptor.EntityName(typeof(BolusEntity));
+        var edits = db.MutationAuditLog.AsNoTracking().Where(a => a.EntityType == bolus && a.Action == "update"
+            && a.ActorSubjectId != null && PersonAuthTypes.Contains(a.AuthType));
+        var parts = db.TempBasals.IncludingDeleted().AsNoTracking().Where(TempBasalRepository.IsExtendedBolus);
+        return await db.Boluses.IncludingDeleted().AsNoTracking()
+            .Where(b => b.LegacyId != null && ids.Contains(b.LegacyId) && (b.DeletedAt == null || EF.Property<bool>(b, NocturneDbContext.DeletedByUserProperty)))
+            .Where(b => b.DeletedAt != null || b.EditedFields != null || edits.Any(a => a.EntityId == b.Id))
+            .Where(b => !parts.Any(t => t.LegacyId == b.LegacyId))
+            .Select(b => b.LegacyId!)
+            .ToHashSetAsync(StringComparer.Ordinal, ct);
+    }
+
+    /// <inheritdoc />
     public async Task KeepSendsOfReplacedBolusesAsync(CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);

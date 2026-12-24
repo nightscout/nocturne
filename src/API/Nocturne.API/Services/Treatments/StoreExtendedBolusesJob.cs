@@ -36,6 +36,9 @@ internal sealed class StoreExtendedBolusesJob(
 
     private static readonly TimeSpan LookAgainAfter = TimeSpan.FromMinutes(15);
 
+    /// <summary>How often the job runs again for one that fails, before it goes on without it.</summary>
+    private const int TriesOfAFailingOne = 3;
+
     /// <summary>How far a stored dose can be from the uploaded share of the whole when its uploader rounded it.</summary>
     private const double RoundedDose = 0.051;
 
@@ -64,20 +67,29 @@ internal sealed class StoreExtendedBolusesJob(
         var store = run.Services.GetRequiredService<ITreatmentStore>();
         var decomposer = run.Services.GetRequiredService<ITreatmentDecomposer>();
         var stored = 0;
+        Exception? failure = null;
         foreach (var id in ids)
         {
-            await store.EditAsync(id, async (treatment, token) =>
+            try
             {
-                if (ExtendedBolusPart.Of(treatment) is null || !IsAsUploaded(treatment))
-                    return new TreatmentEdit(null, Applied: false);
+                await store.EditAsync(id, async (treatment, token) =>
+                {
+                    if (ExtendedBolusPart.Of(treatment) is null || !IsAsUploaded(treatment))
+                        return new TreatmentEdit(null, Applied: false);
 
-                var written = await decomposer.EditBatchAsync([treatment], WriteOrigin.Backfill, ct: token);
-                if (written.Rejected.Count > 0)
-                    return new TreatmentEdit(null, Applied: false);
+                    var written = await decomposer.EditBatchAsync([treatment], WriteOrigin.Backfill, ct: token);
+                    if (written.Rejected.Count > 0)
+                        return new TreatmentEdit(null, Applied: false);
 
-                stored++;
-                return new TreatmentEdit(treatment);
-            }, ct);
+                    stored++;
+                    return new TreatmentEdit(treatment);
+                }, ct);
+            }
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+            {
+                logger.LogError(ex, "Could not store the extended part of a Combo Bolus for tenant {TenantId}", run.RequiredTenant.TenantId);
+                failure = ex;
+            }
         }
 
         await keys.KeepSendsOfReplacedBolusesAsync(ct);
@@ -85,6 +97,8 @@ internal sealed class StoreExtendedBolusesJob(
             logger.LogInformation(
                 "Stored the extended part of {Stored} of {Found} Combo Boluses for tenant {TenantId}",
                 stored, ids.Count, run.RequiredTenant.TenantId);
+        if (failure is not null && run.Attempts < TriesOfAFailingOne)
+            throw new InvalidOperationException("Not every Combo Bolus could be written.", failure);
     }
 
     /// <summary>Whether the bolus still has the duration it was uploaded with, and the share of the whole dose given at once.</summary>

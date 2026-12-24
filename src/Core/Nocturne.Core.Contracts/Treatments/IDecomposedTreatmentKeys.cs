@@ -60,6 +60,13 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
     Task<IReadOnlyList<string>> GetComboBolusesWithoutExtendedPartAsync(CancellationToken ct = default);
 
     /// <summary>
+    /// The ids among <paramref name="legacyIds"/> stored without an extended part whose bolus a person edited, as far as the
+    /// row or the audit log still tells, or deleted.
+    /// </summary>
+    Task<IReadOnlySet<string>> GetChangedWithoutExtendedPartAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
+
+    /// <summary>
     /// Gives each extended part that took the id of the deleted bolus it replaced what that bolus kept of its sends, where
     /// the part has none. A write that sends nothing leaves the part without, and write-back would then neither know the
     /// copy upstream for its own nor delete it.

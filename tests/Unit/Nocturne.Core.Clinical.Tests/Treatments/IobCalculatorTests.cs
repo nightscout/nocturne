@@ -1613,6 +1613,23 @@ public class IobCalculatorTests
     }
 
     [Fact]
+    public async Task NetBasalSteps_CountAnExtendedBolusWholeWhenTheFirstScheduleStartsDuringIt()
+    {
+        var segments = new Mock<IBasalSegmentService>();
+        segments.Setup(s => s.GetSegmentsAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Returns((long _, long to, CancellationToken _) =>
+                new[] { new BasalSegment(Now - 30 * Minute, to, 0.8, 0.8, "Default") }.ToAsyncEnumerable());
+        var extended = Temp(Now - 60 * Minute, end: Now, rate: 1, origin: TempBasalOrigin.ExtendedBolus);
+        extended.ExtendedBolusRate = 1;
+
+        var steps = await CalculatorWithDia(3.0, segments).NetBasalStepsAsync(
+            [extended], PumpSuspensions.None, Now, since: Now - 60 * Minute);
+
+        Assert.Equal(12, steps.Count);
+        Assert.All(steps, s => Assert.Equal(1, s.AboveSchedule));
+    }
+
+    [Fact]
     public async Task ASecondReading_ReadsTheScheduleUnderItsOwnTemps_AndUpToItsOwnTime()
     {
         var calculator = CalculatorWithDia(3.0);

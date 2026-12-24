@@ -14,6 +14,7 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// first runs, and the job counts from there. The ledger row is upserted, so running it again leaves one due row per
     /// tenant.
     /// </remarks>
+    [OverlapSafe("It only adds job_ledger rows for a job the older version does not register, which it never claims.")]
     public partial class RequestStoredExtendedBoluses : Migration
     {
         internal const string JobName = "store-extended-boluses";

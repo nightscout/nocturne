@@ -50,6 +50,10 @@ internal class DelegatingDecomposedTreatmentKeys(IDecomposedTreatmentKeys keys) 
     public virtual Task<IReadOnlyList<string>> GetComboBolusesWithoutExtendedPartAsync(CancellationToken ct = default)
         => keys.GetComboBolusesWithoutExtendedPartAsync(ct);
 
+    public virtual Task<IReadOnlySet<string>> GetChangedWithoutExtendedPartAsync(
+        IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
+        => keys.GetChangedWithoutExtendedPartAsync(legacyIds, ct);
+
     public virtual Task KeepSendsOfReplacedBolusesAsync(CancellationToken ct = default)
         => keys.KeepSendsOfReplacedBolusesAsync(ct);
 

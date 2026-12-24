@@ -119,13 +119,7 @@ public class StoreExtendedBolusesJobIntegrationTests(ApiIntegrationTestFixture f
         var row = await StoreOldAsync(audited, 1.2, 2, 60, 60, 0.8);
         await StoreOldAsync(longer, 1.2, 2, 60, 60, 0.8, at: At.AddHours(1), nowMinutes: 45);
         await StoreOldAsync(larger, 2, 2, 60, 60, 0.8, at: At.AddHours(2));
-        await WithTenantScopeAsync(async services =>
-        {
-            var audit = (AuditContext)services.GetRequiredService<IAuditContext>();
-            (audit.IsSystem, audit.SubjectId, audit.AuthType) = (false, Guid.CreateVersion7(), nameof(AuthType.SessionCookie));
-            row.Timestamp = At.AddMinutes(5);
-            return await services.GetRequiredService<IBolusRepository>().UpdateAsync(row.Id, row, WriteOrigin.Live);
-        });
+        await EditAsync(row, r => r.Timestamp = At.AddMinutes(5));
 
         await RunJobAsync();
 
@@ -159,6 +153,44 @@ public class StoreExtendedBolusesJobIntegrationTests(ApiIntegrationTestFixture f
 
         (await TempBasalsAsync(id)).Should().HaveCount(stores ? 1 : 0);
         (await InsulinAsync(id)).Should().Equal(stores ? (1.2, null) : (2, 60d));
+    }
+
+    [Theory]
+    [InlineData("audited")]
+    [InlineData("deleted")]
+    [InlineData("sent")]
+    public async Task A_connector_leaves_the_part_out_of_one_a_person_changed_before_the_row_said_so(string how)
+    {
+        var id = NewId();
+        var row = await StoreOldAsync(id, 1.2, 2, 60, 60, 0.8, carbs: 40);
+        await using var conn = await OpenPostgresAsync();
+        if (how != "sent")
+            await conn.ExecuteAsync("UPDATE boluses SET data_source = @s, upstream_fingerprint = 'x' WHERE legacy_id = @id; UPDATE carb_intakes SET data_source = @s, upstream_fingerprint = 'x' WHERE legacy_id = @id",
+                ("s", DataSources.NightscoutConnector), ("id", id));
+        else
+            await conn.ExecuteAsync("UPDATE boluses SET write_back_sent_fingerprint = 'before', written_live = true WHERE legacy_id = @id", ("id", id));
+        if (how == "deleted")
+            await conn.ExecuteAsync("UPDATE boluses SET deleted_at = now(), deleted_by_user = true WHERE legacy_id = @id", ("id", id));
+        else
+            await EditAsync(row, r => r.Insulin = 2);
+
+        await PublishAsync(At, id);
+
+        (await TempBasalsAsync(id)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_connector_stores_the_part_of_carbs_stored_alone()
+    {
+        var id = NewId();
+        var row = await StoreOldAsync(id, 0, 2, 60, 60, 0.8, carbs: 40);
+        await using var conn = await OpenPostgresAsync();
+        await conn.ExecuteAsync("DELETE FROM boluses WHERE id = @id; UPDATE carb_intakes SET data_source = @s WHERE legacy_id = @legacy",
+            ("id", row.Id), ("s", DataSources.NightscoutConnector), ("legacy", id));
+
+        await PublishAsync(At, id);
+
+        (await TempBasalsAsync(id)).Should().ContainSingle();
     }
 
     [Fact]
@@ -214,6 +246,14 @@ public class StoreExtendedBolusesJobIntegrationTests(ApiIntegrationTestFixture f
         JsonSerializer.Deserialize<JobCursor>(cursor, JsonSerializerOptions.Web)!.At
             .Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(5));
     }
+
+    private Task EditAsync(V4Models.Bolus row, Action<V4Models.Bolus> edit) => WithTenantScopeAsync(async services =>
+    {
+        var audit = (AuditContext)services.GetRequiredService<IAuditContext>();
+        (audit.IsSystem, audit.SubjectId, audit.AuthType) = (false, Guid.CreateVersion7(), nameof(AuthType.SessionCookie));
+        edit(row);
+        return await services.GetRequiredService<IBolusRepository>().UpdateAsync(row.Id, row, WriteOrigin.Live);
+    });
 
     /// <summary>A connector's Combo Bolus that is published now, as its read of the history publishes one.</summary>
     private Task PublishAsync(DateTime at, string? id = null) => WithTenantScopeAsync(async services =>

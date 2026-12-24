@@ -318,6 +318,14 @@ public class Treatment : ProcessableDocumentBase
     public bool HasSetDuration => _duration.HasValue;
 
     /// <summary>
+    /// True for a Combo Bolus read again from its source whose stored bolus a person changed or deleted before its extended
+    /// part was stored: it then has none (<see cref="ExtendedBolusPart.Of"/>), since what the person left stands for the
+    /// whole of it.
+    /// </summary>
+    [JsonIgnore]
+    public bool ExtendedPartIsLeftOut { get; set; }
+
+    /// <summary>
     /// True when <see cref="Duration"/> was read back as the stored uploaded value, which is then served exactly as
     /// Nightscout serves it, fraction included, whoever reads it. Any other duration is computed here
     /// and serves whole: AAPS parses <c>duration</c> as a Long and throws on a fraction, so Nocturne

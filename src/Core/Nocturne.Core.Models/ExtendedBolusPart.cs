@@ -24,7 +24,8 @@ public readonly record struct ExtendedBolusPart(double Rate, long DurationMs)
     /// <summary>The extended part of <paramref name="treatment"/>, or null when it is no Combo Bolus or does not say how much ran for how long.</summary>
     public static ExtendedBolusPart? Of(Treatment treatment)
     {
-        if (!IsComboBolus(treatment.EventType)
+        if (treatment.ExtendedPartIsLeftOut
+            || !IsComboBolus(treatment.EventType)
             || treatment.LengthInMilliseconds is not (> 0 and var ms)
             || ms > TempBasal.MaxDuration.TotalMilliseconds)
             return null;

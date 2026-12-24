@@ -558,16 +558,40 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     private async Task<Dictionary<Treatment, PlannedIdentity>> PlanAsync(IReadOnlyList<Treatment> treatments, CancellationToken ct)
     {
         var now = _time.GetUtcNow();
-        var plans = await PlanStoredIdentitiesAsync(
-            treatments, TreatmentTables, ct,
+        Task<Dictionary<Treatment, PlannedIdentity>> PlansAsync(IReadOnlyList<Treatment> of) => PlanStoredIdentitiesAsync(
+            of, TreatmentTables, ct,
             sentCopy: (treatment, stored) => WriteBackFingerprint.MayBeSent(stored, WriteBackFingerprint.Of(treatment), now),
             namesSplitHalf: PreBolusSplit.NamesWriteBackCarbs,
             sentUnder: MongoObjectId.Coerce);
+        var plans = await PlansAsync(treatments);
+        // Without the part it is again the document that was stored or sent, which its fingerprint says.
+        foreach (var (treatment, planned) in await PlansAsync(await LeaveOutPartsOfChangedBolusesAsync(treatments, plans, ct)))
+            plans[treatment] = planned;
         foreach (var (treatment, planned) in plans.Where(p => p.Value.ChangedSplitHalf))
             Logger.LogWarning(
                 "Kept treatment {LegacyId} as it is: upstream changed one half of a meal write-back sent apart, which Nocturne stores as one record",
                 LogText.Sanitize(planned.Id));
         return plans;
+    }
+
+    /// <summary>
+    /// Marks each Combo Bolus a connector read whose bolus a person changed or deleted before its extended part was stored
+    /// (<see cref="Treatment.ExtendedPartIsLeftOut"/>), and returns those it marked.
+    /// </summary>
+    private async Task<IReadOnlyList<Treatment>> LeaveOutPartsOfChangedBolusesAsync(
+        IReadOnlyList<Treatment> treatments, IReadOnlyDictionary<Treatment, PlannedIdentity> plans, CancellationToken ct)
+    {
+        string? IdOf(Treatment t) => LegacyIdCase.Stored(plans.TryGetValue(t, out var planned) ? planned.Id : t.Id);
+        var combos = treatments
+            .Where(t => DataSources.IsConnector(t.DataSource) && ExtendedBolusPart.Of(t) is not null && IdOf(t) is { Length: > 0 })
+            .ToList();
+        if (combos.Count == 0)
+            return [];
+
+        var changed = await _keys.GetChangedWithoutExtendedPartAsync([.. combos.Select(t => IdOf(t)!).Distinct()], ct);
+        var left = combos.Where(t => changed.Contains(IdOf(t)!)).ToList();
+        left.ForEach(t => t.ExtendedPartIsLeftOut = true);
+        return left;
     }
 
     /// <summary>The planned identity of <paramref name="treatment"/> when it is an upstream edit of a record write-back sent.</summary>
@@ -2398,6 +2422,17 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 mealCarbs[id] = new MealCarbs(new StoredCarbIntake(apart, Hidden: false), OfBolusWriter: true);
         }
 
+        if (writing.Any(w => w.Classification.Extended is not null)
+            && stored.Of<V4Models.Bolus>().Select(b => b.Id).ToArray() is { Length: > 0 } bolusIds)
+        {
+            await using var db = await _contexts.CreateAsync(ct);
+            stored = stored with
+            {
+                TakenByTempBasals = await db.TempBasals.IncludingDeleted().AsNoTracking()
+                    .Where(t => bolusIds.Contains(t.Id)).Select(t => t.Id).ToHashSetAsync(ct),
+            };
+        }
+
         stored = stored with { MealCarbs = mealCarbs.ToDictionary(m => m.Key, m => m.Value.Record, StringComparer.Ordinal) };
         using var restated = OpenRestatedScope(
             [
@@ -3401,6 +3436,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         /// model, <see cref="StateSpan"/> for a treatment span.
         /// </summary>
         public IReadOnlyDictionary<Type, List<Guid>> ServedCopies { get; init; } = new Dictionary<Type, List<Guid>>();
+
+        /// <summary>The ids of the stored boluses that a temp basal, deleted ones included, has too.</summary>
+        public IReadOnlySet<Guid> TakenByTempBasals { get; init; } = new HashSet<Guid>();
 
         /// <summary>The legacy ids of the treatment spans the pull still serves and the batch does not write.</summary>
         public IReadOnlyCollection<string> ServedSpans { get; init; } = [];
@@ -4754,7 +4792,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     tempBasal.SyncIdentifier = part.SyncIdentifier;
             }
             else if (storedTempBasal is null && bolus is null && carbs is null
-                && StoredUnder(stored.Of<V4Models.Bolus>(), id) is { } replaced)
+                && StoredUnder(stored.Of<V4Models.Bolus>(), id) is { } replaced && !stored.TakenByTempBasals.Contains(replaced.Id))
             {
                 // Clients name the treatment by the row it is served from. Under another id they would take it for a new
                 // one and read that their own was deleted (V4ToLegacyProjectionService.WithoutReplacedBolusesAsync).
@@ -5599,8 +5637,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// a treatment that holds one is judged by its other rows (<see cref="WrittenButForUnread"/>).
     /// </para>
     /// <para>
-    /// A Combo Bolus stored before its extended part was is written even when its rows carry no fingerprint, unless a person
-    /// edited its bolus: what they wrote may already count what the part would add.
+    /// A Combo Bolus stored before its extended part was is written even when its rows carry no fingerprint.
     /// </para>
     /// </remarks>
     public async Task<TreatmentRepublish> SelectForRepublishAsync(
@@ -5666,9 +5703,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 republish.Add(treatment);
             else if (!stamped.ContainsKey(id))
                 continue;
-            else if (withoutPart.TryGetValue(id, out var edited) && edited)
-                continue;
-            else if (withoutPart.ContainsKey(id) && rows.All(f => f.Fingerprint is null))
+            else if (withoutPart.Contains(id) && rows.All(f => f.Fingerprint is null))
                 republish.Add(treatment);
             else if (!byFingerprint.ShouldWrite(id, [.. rows.Select(f => f.Fingerprint)], fingerprint))
             {
@@ -5730,21 +5765,16 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         republish.RemoveAll(retyped.Contains);
     }
 
-    /// <summary>
-    /// The ids of the Combo Boluses among <paramref name="treatments"/> <paramref name="held"/> without their extended
-    /// part, each with whether a person edited its bolus.
-    /// </summary>
-    private async Task<IReadOnlyDictionary<string, bool>> StoredWithoutExtendedPartAsync(
+    /// <summary>The ids of the Combo Boluses among <paramref name="treatments"/> <paramref name="held"/> without their extended part.</summary>
+    private async Task<IReadOnlySet<string>> StoredWithoutExtendedPartAsync(
         IReadOnlyList<Treatment> treatments, IReadOnlySet<string> held, CancellationToken ct)
     {
-        string[] ids = [.. treatments.Where(t => held.Contains(t.Id!) && ExtendedBolusPart.Of(t) is not null).Select(t => t.Id!).Distinct()];
-        if (ids.Length == 0)
-            return new Dictionary<string, bool>();
-
-        var withPart = (await _repositories.TempBasals.GetByLegacyIdsAsync(ids, ct))
-            .Where(t => t.ExtendedBolusRate is not null).Select(t => t.LegacyId).ToHashSet();
-        return (await _repositories.Boluses.GetByLegacyIdsAsync(ids.Where(id => !withPart.Contains(id)), ct))
-            .ToDictionary(b => b.LegacyId!, b => b.EditedFields is { Length: > 0 }, StringComparer.Ordinal);
+        var ids = treatments.Where(t => held.Contains(t.Id!) && ExtendedBolusPart.Of(t) is not null)
+            .Select(t => t.Id!).ToHashSet(StringComparer.Ordinal);
+        if (ids.Count > 0)
+            ids.ExceptWith((await _repositories.TempBasals.GetByLegacyIdsAsync(ids, ct))
+                .Where(t => t.ExtendedBolusRate is not null).Select(t => t.LegacyId!));
+        return ids;
     }
 
     /// <summary>

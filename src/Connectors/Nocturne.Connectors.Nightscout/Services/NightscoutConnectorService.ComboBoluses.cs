@@ -33,6 +33,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             return new PagedCrawlOutcome(0, true);
 
         var written = 0;
+        var refused = false;
         if (request.Resume.Point(ResumeFamily.Treatments) is not null)
         {
             await SetResumeStampAsync(ComboBolusHistoryAttempt, now, cancellationToken);
@@ -50,16 +51,18 @@ public partial class NightscoutConnectorServiceBase<TConfig>
                     combos.ForEach(StampSource);
                     var published = await PublishRecentAsync(combos, config, cancellationToken);
                     written += published.Count;
-                    if (!published.Success)
-                        return new PagedCrawlOutcome(written, true);
+                    refused |= !published.Success;
                 }
             }
-            catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
+            catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken) && !ConnectorFaults.IsFinalRefusal(ex))
             {
                 _logger.LogWarning(ex, "[{ConnectorSource}] Reading the Combo Boluses again failed; trying again later", ConnectorSource);
                 return new PagedCrawlOutcome(written, true);
             }
         }
+
+        if (refused)
+            return new PagedCrawlOutcome(written, true);
 
         await SetResumeStampsAsync(
             new Dictionary<string, DateTime?>

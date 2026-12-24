@@ -455,8 +455,8 @@ public class IobCalculator(
 
     /// <summary>
     /// The chunk of <paramref name="piece"/> that starts at <paramref name="start"/>, against the schedule under it;
-    /// null when either rate is unknown. An extended bolus (<see cref="TempBasal.ExtendedBolusRate"/>) is above any
-    /// schedule by its own rate, so with none in force it counts by that.
+    /// null when either rate is unknown. An extended bolus (<see cref="TempBasal.ExtendedBolusRate"/>) is above the
+    /// schedule by its own rate, also where none is in force, unless it ran over another temp basal.
     /// </summary>
     /// <remarks>
     /// A percent temp's Rate was resolved against the schedule at its start, so one that crosses a schedule boundary
@@ -465,7 +465,9 @@ public class IobCalculator(
     private static NetBasalStep? NetBasalChunk(
         TempBasal piece, long start, long deliveryEnd, Func<TempBasal, long, double?> scheduledUnder) =>
         piece.DeliveredRate() is { } rate
-        && (scheduledUnder(piece, start) is { } scheduled ? rate - scheduled : piece.ExtendedBolusRate) is { } above
+        && (piece is { ExtendedBolusRate: { } own, Beside: null } ? own
+            : scheduledUnder(piece, start) is { } scheduled ? rate - scheduled
+            : piece.ExtendedBolusRate) is { } above
             ? new NetBasalStep(start, Math.Min(start + DELIVERY_CHUNK_MS, deliveryEnd), above)
             : null;
 
