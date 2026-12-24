@@ -184,6 +184,20 @@ public class MyLifeAuthTokenProviderRetryTests
         sessions.Get(tenant.TenantId).Should().BeNull("a sync reads the person the session names");
     }
 
+    /// <summary>No patient ID that a person can set helps here.</summary>
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("""[{"EmailNewPatient":"invited@example.com"}]""")]
+    public async Task AListThatNamesNobody_DoesNotAskForThePatientId(string patients)
+    {
+        using var httpClient = new HttpClient(new SoapHandler { PatientsJson = patients });
+        var provider = ProviderFor(httpClient, serviceUrl: "", maxRetryAttempts: 3, out var config);
+
+        (await provider.GetValidTokenAsync(config, CancellationToken.None)).Should().BeNull();
+
+        provider.SignInFailureReason.Should().Be(ConnectorSyncReason.SignInUnavailable);
+    }
+
     [Theory]
     [InlineData("""[{"OnlinePatientId":"p1"}]""", "", "p1")]
     [InlineData("""[{"OnlinePatientId":"p1"},{"OnlinePatientId":"p1"}]""", "", "p1")]

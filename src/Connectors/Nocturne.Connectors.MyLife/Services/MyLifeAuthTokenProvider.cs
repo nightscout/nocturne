@@ -127,14 +127,16 @@ public class MyLifeAuthTokenProvider(
                 return (null, false);
             }
 
-            var patients = await _soapClient.SyncPatientListAsync(
-                serviceUrl,
-                login.AuthToken,
-                cancellationToken
-            );
+            // Nothing can be read for a row with no ID, so it counts for nobody.
+            var patients = (await _soapClient.SyncPatientListAsync(
+                    serviceUrl,
+                    login.AuthToken,
+                    cancellationToken))
+                .Where(p => !string.IsNullOrWhiteSpace(p.OnlinePatientId))
+                .ToList();
             if (patients.Count == 0)
             {
-                _logger.LogWarning("MyLife auth failed: patient list was empty");
+                _logger.LogWarning("MyLife auth failed: the patient list names nobody");
                 return (null, false);
             }
 
@@ -172,18 +174,17 @@ public class MyLifeAuthTokenProvider(
     /// <summary>
     ///     The one person the setting names, or the only one there is when it is empty. Null when that is nobody or
     ///     more than one: mylife can send the list in any order, so the first would not always be the same person.
-    ///     A row with no ID counts for nobody, since nothing can be read for it.
     /// </summary>
     private static MyLifePatient? ResolvePatient(
         IReadOnlyList<MyLifePatient> patients,
         string configuredPatientId)
     {
         var configured = configuredPatientId.Trim();
-        var rows = patients.Where(p => !string.IsNullOrWhiteSpace(p.OnlinePatientId)).ToList();
+        var rows = patients;
         if (configured.Length > 0)
-            rows = rows.Where(p => p.OnlinePatientId == configured).ToList() is { Count: > 0 } byId
+            rows = patients.Where(p => p.OnlinePatientId == configured).ToList() is { Count: > 0 } byId
                 ? byId
-                : [.. rows.Where(p => string.Equals(p.Email, configured, StringComparison.OrdinalIgnoreCase))];
+                : [.. patients.Where(p => string.Equals(p.Email, configured, StringComparison.OrdinalIgnoreCase))];
 
         var people = rows.DistinctBy(p => p.OnlinePatientId).ToList();
         return people.Count == 1 ? people[0] : null;
