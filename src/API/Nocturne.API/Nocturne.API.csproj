@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
-    <WarningsAsErrors>$(WarningsAsErrors);CS1573;CS8601;CS8602;CS8604;CS8620;CS8629</WarningsAsErrors>
+    <WarningsAsErrors>$(WarningsAsErrors);$(XmlDocErrors);CS8601;CS8602;CS8604;CS8620;CS8629</WarningsAsErrors>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Nocturne.API</RootNamespace>
     <AssemblyName>Nocturne.API</AssemblyName>

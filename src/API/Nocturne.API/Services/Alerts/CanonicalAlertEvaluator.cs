@@ -78,7 +78,7 @@ internal sealed class CanonicalAlertEvaluator : ICanonicalAlertEvaluator
     /// The base context an evaluation pass starts from for <paramref name="latest"/>, the reading
     /// <see cref="AlertReadings"/> selected, and its <paramref name="trend"/>; the
     /// orchestrator's enricher fills in the rest. The reading's age runs from when it was stored
-    /// (<see cref="SensorGlucose.CreatedAt"/>), so one that arrives late is fresh on arrival.
+    /// (<see cref="V4RecordBase.CreatedAt"/>), so one that arrives late is fresh on arrival.
     /// </summary>
     /// <remarks>
     /// An older reading that arrives later does not displace it, so it does not refresh the age.

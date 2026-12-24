@@ -1,6 +1,11 @@
 <Project>
   <PropertyGroup>
     <PackageLicenseExpression>AGPL-3.0-only</PackageLicenseExpression>
+    <!-- For the WarningsAsErrors of a project that generates its XML doc file so the compiler checks the
+         docs: a member that documents some of its parameters documents all of them (CS1573), and a
+         comment stands on a member (CS1587) and names only what the compiler finds from there
+         (CS1572, CS1574, CS1584, CS1734), and finds once (CS0419). -->
+    <XmlDocErrors>CS0419;CS1572;CS1573;CS1574;CS1584;CS1587;CS1734</XmlDocErrors>
   </PropertyGroup>
   <Import Project="CultureFreeDateBan.props"/>
   <Import Project="DoubleRoundingBan.props"/>
