@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -43,6 +44,19 @@ public class GlookoV2FoodMappingTests
         import.Entry.Carbs.Should().Be((decimal)expected);
         import.Entry.Food!.Carbs.Should().Be((decimal)expected);
         import.CarbIntakeLegacyId.Should().Be(intake.LegacyId);
+    }
+
+    [Theory]
+    [InlineData("""{"guid":"f1","name":"Toast","carbs":30,"timestamp":"2026-04-28T10:00:00Z"}""", "Toast", "Toast")]
+    [InlineData("""{"guid":"f1","name":"Toast","description":" ","carbs":30,"timestamp":"2026-04-28T10:00:00Z"}""", "Toast", "Toast")]
+    [InlineData("""{"guid":"f1","name":"","description":"Breakfast","carbs":30,"timestamp":"2026-04-28T10:00:00Z"}""", "Breakfast", "Breakfast")]
+    [InlineData("""{"guid":"f1","name":"Toast","description":"Breakfast","carbs":30,"timestamp":"2026-04-28T10:00:00Z"}""", "Breakfast", "Toast")]
+    public void A_food_with_one_of_its_two_texts_takes_it_as_its_name(string food, string meal, string catalog)
+    {
+        var entry = Mapper().MapFoodsToConnectorEntries(
+            new GlookoBatchData { Foods = [JsonSerializer.Deserialize<GlookoFood>(food)!] }).Single().Entry;
+
+        (entry.MealName, entry.Food!.Name).Should().Be((meal, catalog));
     }
 
     [Theory]

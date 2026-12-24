@@ -477,7 +477,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                         ExternalEntryId = externalEntryId,
                         ExternalFoodId = externalFoodId,
                         ConsumedAt = new DateTimeOffset(correctedDate, TimeSpan.Zero),
-                        MealName = food.Description ?? food.Name ?? string.Empty,
+                        MealName = FirstText(food.Description, food.Name),
                         Carbs = carbValue.ToDecimal(),
                         Protein = (food.Protein ?? 0).ToDecimal(),
                         Fat = (food.Fat ?? 0).ToDecimal(),
@@ -508,7 +508,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
         return new ConnectorFoodImport
         {
             ExternalId = externalFoodId,
-            Name = food.Name ?? food.Description ?? string.Empty,
+            Name = FirstText(food.Name, food.Description),
             BrandName = food.Brand,
             Carbs = carbValue.ToDecimal(),
             Protein = (food.Protein ?? 0).ToDecimal(),
@@ -518,6 +518,9 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             Unit = food.ServingUnit,
         };
     }
+
+    private static string FirstText(params string?[] texts) =>
+        texts.FirstOrDefault(text => !string.IsNullOrWhiteSpace(text)) ?? string.Empty;
 
     /// <summary>
     /// How many portions of the catalog food were eaten. One portion is a whole serving, of the serving quantity
