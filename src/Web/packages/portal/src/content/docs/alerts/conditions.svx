@@ -476,7 +476,8 @@ acknowledged, and optionally for how long.
   nobody hears either alert. Use "unless Low is delivered" instead. "Delivered" means
   that the alert is firing and that at least one channel outside the app accepted it: a
   chat message, an email, a webhook or Home Assistant. A notice in the app alone does
-  not count, and neither does an action on a device. The editor selects "Delivered" when
+  not count, and neither does an action on a device. An alert that a person acknowledged
+  counts as delivered, because somebody knows about it. The editor selects "Delivered" when
   you make this condition the opposite (NOT).
 - **Good to know:** "unacknowledged" means firing and not yet acknowledged.
   Snoozing an alert does not acknowledge it, so a snoozed alert still counts as

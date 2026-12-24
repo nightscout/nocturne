@@ -424,7 +424,7 @@ so `schema_version` stays 1.
 
 `alert_state` takes the state `delivered`, true while the other alert is firing
 and its `active_alerts` entry carries `delivered_at`: when it first reached
-somebody outside the app (engine-semantics.md §4). A host that omits the member
+somebody outside the app, or a person acknowledged it (engine-semantics.md §4). A host that omits the member
 reads `delivered` as false, so it holds no rule back. Additive, so
 `schema_version` stays 1, but an engine from before it reads the state as
 `unknown_value` and cannot evaluate the rule at all. So the server gives Prelude

@@ -1143,17 +1143,21 @@ in §3 plus:
   of *other* rules, for `alert_state`. State strings observed: `"firing"` (open
   excursion); `AcknowledgedAt` non-null marks acknowledged. `UnacknowledgedSince` is when a long
   gap ended the excursion's last acknowledgement (§6.5.8), absent when none did.
-  `DeliveredAt` is when the alert first reached somebody outside the app, absent while it has not.
+  `DeliveredAt` is since when somebody knows of the alert: it reached somebody outside the app, or a
+  person acknowledged it. It is absent while neither happened.
   An alert that Do Not Disturb muted is `firing` and not delivered, so a rule that must sound when
   nobody heard the other alert asks for `delivered`, not `firing`. It stays delivered when it is
   acknowledged or snoozed, or when Do Not Disturb begins, since somebody was told.
-  **Host.** The engine knows no channels. The backend sends the earliest `delivered` delivery of the
+  **Host.** The engine knows no channels. The backend sends the earlier of the acknowledgement in
+  force, unless it is the automatic one of an info rule, and the first `delivered` delivery of the
   open excursion, of an instance not marked as muted, through a channel that reaches somebody
   outside the app (`ChannelDestinations.ReachesOutsideApp`): a chat platform, an email, a webhook or
   Home Assistant. An `in_app` notice alone does not count, nor does a `device_action`, which is
   recorded as delivered with no device connected. A delivery still pending, or one the platform
   later reports as failed, does not count, so a rule may open in the seconds before the platform
-  answers. A host that sends no `DeliveredAt` reads `delivered` as false, which holds nothing back.
+  answers. An acknowledgement that a long gap ended (§6.5.8) no longer counts, so a
+  rule that waited on it alone can open. A host that sends no `DeliveredAt` reads `delivered` as
+  false, which holds nothing back.
   An engine from before `delivered` existed cannot evaluate a rule that names it, so the backend
   gives Prelude `firing` in its place until the app says that it knows the state (`AlertStateWords`).
 - Timezone resolution order (where applicable): per-rule condition timezone → tenant

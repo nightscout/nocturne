@@ -18,7 +18,7 @@ use crate::truth::Truth;
 use crate::unknown::UnknownReason;
 
 /// Cross-alert state. `firing`: the snapshot's state is "firing" (ASCII case
-/// ignored); `delivered`: firing, and it reached somebody outside the app;
+/// ignored); `delivered`: firing, and somebody knows of it;
 /// `unacknowledged`: firing and not acknowledged; `acknowledged`: acknowledged
 /// whatever the state. `for_minutes` holds from the first delivery for
 /// `delivered`, from the acknowledgement for `acknowledged`, from the end of

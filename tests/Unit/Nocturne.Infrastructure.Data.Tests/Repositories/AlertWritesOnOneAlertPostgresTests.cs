@@ -645,6 +645,49 @@ public class AlertWritesOnOneAlertPostgresTests(AlertWritesOnOneAlertPostgresTes
         active[seeded.Opening.Rule].DeliveredAt.Should().BeNull();
     }
 
+    /// <summary>
+    /// The seed marks the alert as muted. An info rule's alert is acknowledged as it opens, by nobody.
+    /// </summary>
+    [Theory]
+    [InlineData(20, "Member", null, 20)]
+    [InlineData(20, AlertExcursion.AutoAcknowledgedBy, null, null)]
+    [InlineData(20, AlertExcursion.AutoAcknowledgedBy, 10, 10)]
+    [InlineData(20, "Member", 10, 20)]
+    [InlineData(20, "Member", 25, 25)]
+    [InlineData(null, null, null, null)]
+    public async Task An_alert_a_person_acknowledged_is_delivered_although_no_message_went_out(
+        int? acknowledgedMinutesAgo, string? by, int? sentMinutesAgo, int? knownMinutesAgo)
+    {
+        DateTime? Ago(int? minutes) => minutes is { } m ? Now.AddMinutes(-m) : null;
+        var seeded = await SeedAsync(Before.Sounding);
+        await using (var db = Context(seeded.Tenant))
+        {
+            await db.AlertExcursions.Where(e => e.Id == seeded.Subject.Excursion).ExecuteUpdateAsync(s => s
+                .SetProperty(e => e.AcknowledgedAt, Ago(acknowledgedMinutesAgo)).SetProperty(e => e.AcknowledgedBy, by));
+            if (sentMinutesAgo is not null)
+            {
+                await db.AlertInstances.ExecuteUpdateAsync(s => s.SetProperty(i => i.SuppressionReason, (string?)null));
+                db.AlertDeliveries.Add(new()
+                {
+                    Id = Guid.CreateVersion7(),
+                    TenantId = seeded.Tenant,
+                    AlertInstanceId = seeded.Subject.Instance,
+                    ChannelType = ChannelType.TelegramDm,
+                    Destination = "1",
+                    Status = "delivered",
+                    CreatedAt = Quieted,
+                    DeliveredAt = Ago(sentMinutesAgo),
+                });
+                await db.SaveChangesAsync();
+            }
+        }
+
+        var active = await Repository(seeded.Tenant).GetActiveAlertSnapshotsAsync(CancellationToken.None);
+
+        active[seeded.Subject.Rule].DeliveredAt.Should().Be(Ago(knownMinutesAgo));
+        active[seeded.Twin.Rule].DeliveredAt.Should().BeNull();
+    }
+
     [Fact]
     public async Task What_is_read_of_one_alert_is_not_anothers()
     {

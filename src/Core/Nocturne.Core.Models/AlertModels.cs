@@ -484,8 +484,8 @@ public enum TrendBucket
 /// When a long gap ended its last acknowledgement (docs/alerts/engine-semantics.md §6.5.8), or null.
 /// </param>
 /// <param name="DeliveredAt">
-/// When it first reached somebody outside the app (<see cref="ChannelDestinations.ReachesOutsideApp"/>), or
-/// null while it has not.
+/// Since when somebody knows of it: it reached somebody outside the app
+/// (<see cref="ChannelDestinations.ReachesOutsideApp"/>), or a person acknowledged it. Null while neither.
 /// </param>
 public record ActiveAlertSnapshot(
     string State, DateTime TriggeredAt, DateTime? AcknowledgedAt, DateTime? UnacknowledgedSince = null,

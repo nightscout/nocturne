@@ -28,8 +28,8 @@ pub struct ActiveAlertSnapshot {
     /// When a long gap ended its last acknowledgement (engine-semantics.md
     /// §6.5.8); absent when none did.
     pub unacknowledged_since: Option<DateTime<Utc>>,
-    /// When the open alert first reached somebody outside the app
-    /// (engine-semantics.md §4); absent while it has not.
+    /// Since when somebody knows of the open alert (engine-semantics.md §4);
+    /// absent while nobody does.
     pub delivered_at: Option<DateTime<Utc>>,
 }
 
