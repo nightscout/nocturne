@@ -180,7 +180,7 @@ internal class TreatmentService : ITreatmentService
     {
         if (_services is null
             || !PreBolusSplit.Applies(treatment)
-            || !WriterIsClamped)
+            || _services.GetService<ICategoryReadContext>() is not { IsHistoryClamped: true })
             return null;
 
         Treatment? stored;
@@ -226,8 +226,6 @@ internal class TreatmentService : ITreatmentService
             TreatmentClientId.DropKept(written, TreatmentClientId.AllOf(sent));
         return written;
     }
-
-    private bool WriterIsClamped => _services?.GetService<ICategoryReadContext>() is { IsHistoryClamped: true };
 
     /// <summary>
     /// The stored treatment <see cref="ITreatmentService.FindSameEventIdAsync"/> names, as
@@ -386,7 +384,7 @@ internal class TreatmentService : ITreatmentService
         _processing.PurifyDocuments(treatmentList);
 
         IReadOnlyDictionary<Treatment, IReadOnlyList<string?>>? resent = null;
-        var clamped = WriterIsClamped;
+        var clamped = _services?.GetService<ICategoryReadContext>() is { IsHistoryClamped: true };
         if (splitPreBolus)
         {
             var settled = await _decomposer.SettleSyncIdentifiersAsync(treatmentList, clamped, cancellationToken);
