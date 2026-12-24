@@ -46,14 +46,11 @@ public class ExternalNotificationsController(
     IExternalNotificationService notifications,
     IOAuthClientRepository clients) : ControllerBase
 {
-    /// <summary>The longest app name a notice shows.</summary>
-    private const int MaxSenderNameLength = 100;
-
     /// <summary>
     /// Sends a notice to the member who granted the app, or, for an app an owner or an administrator
     /// granted, to the tenant's owners or members. Each member receives a key once: a repeat send
     /// reports the notice it made before, or <c>alreadySent</c> when that notice has since been
-    /// deleted.
+    /// deleted. A member who muted the app is reported as <c>muted</c>.
     /// </summary>
     /// <remarks>
     /// Refused with 429 <c>rate_limited</c> and a <c>Retry-After</c> header when the app sent 5 new
@@ -125,13 +122,13 @@ public class ExternalNotificationsController(
                 "The app this token was issued to is not registered on this site."));
         }
 
-        var name = new[] { client.DisplayName, client.ClientName, client.ClientId }
-            .First(n => !string.IsNullOrWhiteSpace(n))!.Trim();
-        name = ColumnText.Fit(name, MaxSenderNameLength);
-
+        var name = ExternalNotificationSender.AppName(client.DisplayName, client.ClientName, client.ClientId);
         return (
             ExternalNotificationSender.App(
-                client.ClientId, name, auth.TokenId, ExternalNotificationRules.AppLinkDomains(client.RedirectUris)),
+                client.ClientId, name, auth.TokenId, ExternalNotificationRules.AppLinkDomains(client.RedirectUris)) with
+            {
+                MuteId = ExternalNotificationSender.AppMuteId(client.IsKnown, client.SoftwareId, client.ClientId),
+            },
             null);
     }
 }

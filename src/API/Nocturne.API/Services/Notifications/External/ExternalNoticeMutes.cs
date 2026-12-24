@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using Nocturne.API.Configuration;
+using Nocturne.API.Models;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
@@ -22,7 +23,7 @@ public interface IExternalNoticeMutes
 
     /// <summary>Mutes a sender, or ends the mute.</summary>
     /// <returns>False, with nothing stored, when the sender to mute is not in <see cref="ListAsync"/>.</returns>
-    Task<bool> SetMutedAsync(Guid subjectId, ExternalNoticeSenderKind kind, string senderId, bool muted, CancellationToken ct);
+    Task<bool> SetMutedAsync(Guid subjectId, ExternalSenderKind kind, string senderId, bool muted, CancellationToken ct);
 }
 
 public sealed class ExternalNoticeMutes(
@@ -41,7 +42,7 @@ public sealed class ExternalNoticeMutes(
     }
 
     public async Task<bool> SetMutedAsync(
-        Guid subjectId, ExternalNoticeSenderKind kind, string senderId, bool muted, CancellationToken ct)
+        Guid subjectId, ExternalSenderKind kind, string senderId, bool muted, CancellationToken ct)
     {
         if (muted && !(await SendersAsync(subjectId, ct)).Any(s => s.Kind == kind && s.Id == senderId))
             return false;
@@ -50,14 +51,14 @@ public sealed class ExternalNoticeMutes(
         return true;
     }
 
-    private static string WireKind(ExternalNoticeSenderKind kind) => EnumWireNames<ExternalNoticeSenderKind>.Of(kind);
+    private static string WireKind(ExternalSenderKind kind) => EnumWireNames<ExternalSenderKind>.Of(kind);
 
-    private async Task<IReadOnlyList<(ExternalNoticeSenderKind Kind, string Id, string Name)>> SendersAsync(
+    private async Task<IReadOnlyList<(ExternalSenderKind Kind, string Id, string Name)>> SendersAsync(
         Guid subjectId, CancellationToken ct)
     {
-        var senders = new List<(ExternalNoticeSenderKind Kind, string Id, string Name)>();
+        var senders = new List<(ExternalSenderKind Kind, string Id, string Name)>();
         if (operatorOptions.Value.Name is { } name && !string.IsNullOrWhiteSpace(name))
-            senders.Add((ExternalNoticeSenderKind.Operator, ExternalNotificationSender.OperatorId, name.Trim()));
+            senders.Add((ExternalSenderKind.Operator, ExternalNotificationSender.OperatorId, name.Trim()));
 
         var now = clock.GetUtcNow().UtcDateTime;
         var reachesEveryone = (await memberships.ListLivePeopleAsync(tenant.TenantId, now, ct))
@@ -69,9 +70,13 @@ public sealed class ExternalNoticeMutes(
                 && (g.ExpiresAt is null || g.ExpiresAt > now)
                 && Scope.Satisfies(g.Scopes, Scope.NotificationsSend)
                 && (g.SubjectId == subjectId || reachesEveryone.Contains(g.SubjectId)))
-            .DistinctBy(g => g.Client!.ClientId)
-            .Select(g => (ExternalNoticeSenderKind.App, g.Client!.ClientId, g.Client.DisplayName ?? g.Client.ClientId))
-            .OrderBy(a => a.Item3, StringComparer.OrdinalIgnoreCase);
+            .Select(g => (
+                Kind: ExternalSenderKind.App,
+                Id: ExternalNotificationSender.AppMuteId(
+                    g.ClientIdentity != OAuthClientIdentity.SelfRegistered, g.Client!.SoftwareId, g.Client.ClientId),
+                Name: ExternalNotificationSender.AppName(g.Client.DisplayName, g.Client.ClientName, g.Client.ClientId)))
+            .DistinctBy(a => a.Id)
+            .OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase);
         senders.AddRange(apps);
         return senders;
     }

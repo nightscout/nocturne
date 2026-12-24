@@ -76,6 +76,7 @@ public class AlertSurfaceWriteScopeTests
             // shows, so no alert or excursion leaves anyone's bell. A tracker reminder, which can be turned
             // off, is not alert-rule or excursion state, and delivery by any channel is unchanged.
             ["NotificationsController.SetBellSetting"] = "the caller's own bell; alert-rule notices always show",
+            ["NotificationsController.SetExternalSender"] = "whose notices from outside the caller gets; no alert comes from there",
 
             // Gated on alerts.read rather than alerts.readwrite, so a share or guest link holding
             // alerts.read can say it saw a firing alarm. AlertReceiptService appends one receipt per

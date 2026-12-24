@@ -5,7 +5,7 @@ import { toast } from "svelte-sonner";
 import { page as pageState } from "$app/state";
 import {
   AlwaysInBellReason,
-  ExternalNoticeSenderKind,
+  ExternalSenderKind,
   InAppNotificationType,
   NotificationCategory,
   NotificationUrgency,
@@ -21,12 +21,16 @@ const mocks = vi.hoisted(() => ({
   setBellSetting: vi.fn(),
   senders: [] as ExternalNoticeSenderSetting[],
   setExternalSender: vi.fn(),
+  askedForSenders: 0,
 }));
 
 vi.mock("#lib/api/generated/notifications.generated.remote.js", () => ({
   getBellSettings: () => remoteQuery(() => mocks.settings),
   setBellSetting: (arg: unknown) => remoteCommand(mocks.setBellSetting)(arg),
-  getExternalSenders: () => remoteQuery(() => mocks.senders),
+  getExternalSenders: () => {
+    mocks.askedForSenders += 1;
+    return remoteQuery(() => mocks.senders);
+  },
   setExternalSender: (arg: unknown) => remoteCommand(mocks.setExternalSender)(arg),
 }));
 
@@ -87,6 +91,7 @@ describe("notification settings page", () => {
     vi.restoreAllMocks();
     mocks.settings = [mealMatches, ruleHeld, alerts, approved];
     mocks.senders = [];
+    mocks.askedForSenders = 0;
     mocks.setExternalSender.mockReset();
     mocks.setExternalSender.mockResolvedValue({ success: true });
     mocks.setBellSetting.mockReset();
@@ -95,13 +100,13 @@ describe("notification settings page", () => {
   });
 
   const operator: ExternalNoticeSenderSetting = {
-    kind: ExternalNoticeSenderKind.Operator,
+    kind: ExternalSenderKind.Operator,
     senderId: "operator",
     name: "Example Hosting",
     muted: false,
   };
   const app: ExternalNoticeSenderSetting = {
-    kind: ExternalNoticeSenderKind.App,
+    kind: ExternalSenderKind.App,
     senderId: "client-1",
     name: "Example App",
     muted: true,
@@ -123,25 +128,32 @@ describe("notification settings page", () => {
     await expect
       .poll(() => mocks.setExternalSender.mock.calls)
       .toEqual([
-        [{ kind: ExternalNoticeSenderKind.Operator, senderId: "operator", muted: true }],
-        [{ kind: ExternalNoticeSenderKind.App, senderId: "client-1", muted: false }],
+        [{ kind: ExternalSenderKind.Operator, senderId: "operator", muted: true }],
+        [{ kind: ExternalSenderKind.App, senderId: "client-1", muted: false }],
       ]);
   });
 
-  it("shows no section for messages from outside when nobody can send any", async () => {
+  it("shows no section for the operator and apps when nobody can send any", async () => {
     await show();
 
     await expect.element(page.getByRole("heading", { name: "Information" })).toBeVisible();
-    expect(page.getByRole("heading", { name: "Messages from outside" }).elements()).toHaveLength(0);
+    expect(
+      page.getByRole("heading", { name: "Notices from the operator and apps" }).elements()
+    ).toHaveLength(0);
   });
 
-  it("disables the switch of a sender for the demo visitor", async () => {
-    mocks.senders = [operator];
-    pageState.data = { refusedAsDemoSubject: true };
-    await show();
+  it.each([{ refusedAsDemoSubject: true }, { isHandedOffSession: true }])(
+    "does not ask for the senders, which the server refuses, for %o",
+    async (data) => {
+      mocks.senders = [operator];
+      pageState.data = data;
+      await show();
 
-    await expect.element(senderRow(operator).getByRole("switch")).toBeDisabled();
-  });
+      await expect.element(page.getByRole("heading", { name: "Information" })).toBeVisible();
+      expect(mocks.askedForSenders).toBe(0);
+      expect(page.getByText("Could not load the senders of notices").elements()).toHaveLength(0);
+    }
+  );
 
   it("groups the types by category, with a switch for each type a member can turn off", async () => {
     await show();
@@ -226,7 +238,7 @@ describe("notification settings page", () => {
 
     await expect.element(page.getByTestId("sign-in-gate")).toBeVisible();
     await expect
-      .element(page.getByText("Sign in again to change which notifications show in your bell."))
+      .element(page.getByText("Sign in again to change your notification settings."))
       .toBeVisible();
     await expect
       .element(row(InAppNotificationType.MealMatchingSuggestedMatch).getByRole("switch"))

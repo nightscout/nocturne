@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Configuration;
+using Nocturne.API.Models;
 using Nocturne.API.Services.Notifications.External;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -45,9 +46,10 @@ public class ExternalNoticeMutesTests
         DirectPermissions: null, Label: null, Username: null, LimitTo24Hours: false, AccessEndsAt: null,
         LastUsedAt: null, CreatedFromInviteId: null, SysCreatedAt: Now, Reasons: []);
 
-    private void Grant(string clientId, Guid granter, string scope = Scope.NotificationsSend, DateTime? expiresAt = null) =>
+    private void Grant(string clientId, Guid granter, string scope = Scope.NotificationsSend, DateTime? expiresAt = null,
+        string? softwareId = null, OAuthClientIdentity identity = OAuthClientIdentity.SelfRegistered) =>
         _grants.Add(new OAuthGrantRecord(
-            Guid.NewGuid(), Tenant, Guid.NewGuid(), new OAuthGrantClient(clientId, $"App {clientId}", null, null), default!, granter,
+            Guid.NewGuid(), Tenant, Guid.NewGuid(), new OAuthGrantClient(clientId, $"App {clientId}", null, null, softwareId), identity, granter,
             CreatedBySubjectId: null, OAuthGrantTypes.App, [scope], Label: null, CreatedAt: Now, LastUsedAt: null, LastUsedIp: null,
             LastUsedUserAgent: null, RevokedAt: null, DismissedAt: null, ExpiresAt: expiresAt, ActivatedAt: null, ActivatedIp: null,
             ActivatedUserAgent: null, LimitTo24Hours: false, IsMigrated: false));
@@ -64,9 +66,9 @@ public class ExternalNoticeMutesTests
         Grant("of-someone-removed", Guid.CreateVersion7());
 
         (await Mutes().ListAsync(Viewer, CancellationToken.None)).Should().Equal(
-            new ExternalNoticeSenderSetting(ExternalNoticeSenderKind.Operator, "operator", "Example Hosting", false),
-            new ExternalNoticeSenderSetting(ExternalNoticeSenderKind.App, "of-owner", "App of-owner", true),
-            new ExternalNoticeSenderSetting(ExternalNoticeSenderKind.App, "own", "App own", false));
+            new ExternalNoticeSenderSetting(ExternalSenderKind.Operator, "operator", "Example Hosting", false),
+            new ExternalNoticeSenderSetting(ExternalSenderKind.App, "of-owner", "App of-owner", true),
+            new ExternalNoticeSenderSetting(ExternalSenderKind.App, "own", "App own", false));
     }
 
     [Fact]
@@ -83,23 +85,34 @@ public class ExternalNoticeMutesTests
         Grant("of-another-member", OtherViewer);
         var mutes = Mutes();
 
-        (await mutes.SetMutedAsync(Viewer, ExternalNoticeSenderKind.App, "of-another-member", true, CancellationToken.None)).Should().BeFalse();
+        (await mutes.SetMutedAsync(Viewer, ExternalSenderKind.App, "of-another-member", true, CancellationToken.None)).Should().BeFalse();
         _mutes.Verify(m => m.SetMutedAsync(
             It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
 
-        (await mutes.SetMutedAsync(Viewer, ExternalNoticeSenderKind.App, "of-owner", false, CancellationToken.None)).Should().BeTrue();
-        (await mutes.SetMutedAsync(Viewer, ExternalNoticeSenderKind.Operator, "operator", true, CancellationToken.None)).Should().BeTrue();
+        (await mutes.SetMutedAsync(Viewer, ExternalSenderKind.App, "of-owner", false, CancellationToken.None)).Should().BeTrue();
+        (await mutes.SetMutedAsync(Viewer, ExternalSenderKind.Operator, "operator", true, CancellationToken.None)).Should().BeTrue();
         _mutes.Verify(m => m.SetMutedAsync(Viewer, "app", "of-owner", false, It.IsAny<CancellationToken>()), Times.Once);
         _mutes.Verify(m => m.SetMutedAsync(Viewer, "operator", "operator", true, It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    /// <summary>A mute stored under another name than the send looks up would hold nothing back.</summary>
+    /// <summary>Two installations of a known app are one sender, and a self-registered app cannot pass as it.</summary>
     [Fact]
-    public void TheKindIsStoredUnderTheNameTheSendLooksUp()
+    public async Task AKnownAppIsOneSenderHoweverOftenItIsInstalled()
     {
-        EnumWireNames<ExternalNoticeSenderKind>.Of(ExternalNoticeSenderKind.Operator)
-            .Should().Be(ExternalNotificationSender.Operator("n", []).KindName);
-        EnumWireNames<ExternalNoticeSenderKind>.Of(ExternalNoticeSenderKind.App)
-            .Should().Be(ExternalNotificationSender.App("c", "n", null, []).KindName);
+        Grant("phone", Owner, softwareId: "org.app", identity: OAuthClientIdentity.Verified);
+        Grant("tablet", Owner, softwareId: "org.app", identity: OAuthClientIdentity.Unverified);
+        Grant("other", Owner, softwareId: "org.app", identity: OAuthClientIdentity.SelfRegistered);
+        _operator.Name = null;
+
+        (await Mutes().ListAsync(Viewer, CancellationToken.None)).Select(s => s.SenderId).Should().BeEquivalentTo("org.app", "other");
+    }
+
+    [Theory]
+    [InlineData("Shown", "Registered", "Shown")]
+    [InlineData(" ", "Registered", "Registered")]
+    [InlineData(null, "", "client-1")]
+    public void AnAppHasTheFirstNameThatIsNotBlank(string? displayName, string? clientName, string name)
+    {
+        ExternalNotificationSender.AppName(displayName, clientName, "client-1").Should().Be(name);
     }
 }

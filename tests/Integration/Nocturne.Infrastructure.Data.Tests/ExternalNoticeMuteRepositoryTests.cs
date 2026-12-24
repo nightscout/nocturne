@@ -35,6 +35,23 @@ public class ExternalNoticeMuteRepositoryTests(RlsCompletenessFixture fx)
     }
 
     [Fact]
+    public async Task A_send_finds_the_members_of_its_own_tenant_who_muted_that_sender()
+    {
+        var (tenant, member, other) = await SeedAsync();
+        var (otherTenant, stranger, _) = await SeedAsync();
+        await using var provider = TenantReaderData.BuildProvider(fx.AppConnectionString);
+        await using (var scope = provider.CreateAsyncScope())
+            await NewRepository(scope.ServiceProvider, otherTenant).SetMutedAsync(stranger, "app", FirstApp, true);
+        await using var own = provider.CreateAsyncScope();
+        var repository = NewRepository(own.ServiceProvider, tenant);
+        await repository.SetMutedAsync(member, "app", FirstApp, true);
+        await repository.SetMutedAsync(other, "app", SecondApp, true);
+
+        (await repository.GetMembersWhoMutedAsync("app", FirstApp)).Should().Equal(member);
+        (await repository.GetMembersWhoMutedAsync("operator", FirstApp)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Muting_a_sender_twice_keeps_one_row()
     {
         var (tenant, member, _) = await SeedAsync();
@@ -106,7 +123,7 @@ public class ExternalNoticeMuteRepositoryTests(RlsCompletenessFixture fx)
         var member = Guid.CreateVersion7();
         var other = Guid.CreateVersion7();
         await using var conn = await fx.OpenMigratorConnectionAsync();
-        await conn.SeedTenantAsync(tenant, $"mute-{tenant:N}", "bell-mute-test");
+        await conn.SeedTenantAsync(tenant, $"mute-{tenant:N}", "sender-mute-test");
         await conn.ExecuteAsync(
             """
             INSERT INTO subjects (id, name, username, is_active, is_system_subject, created_at, updated_at, approval_status)

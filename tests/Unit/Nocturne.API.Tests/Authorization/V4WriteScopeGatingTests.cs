@@ -289,6 +289,7 @@ public class V4WriteScopeGatingTests
             ["NotificationsController.MarkAllAsRead"] = NotDataCategory.PresentationState,
             ["NotificationsController.DismissNotification"] = NotDataCategory.PresentationState,
             ["NotificationsController.SetBellSetting"] = NotDataCategory.PresentationState,
+            ["NotificationsController.SetExternalSender"] = NotDataCategory.PresentationState,
 
             // Both open a pull request on the upstream repository through the GitHub API and
             // persist no tenant row, the same shape as SupportController above. The relay route is

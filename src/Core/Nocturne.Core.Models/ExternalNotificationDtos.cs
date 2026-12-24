@@ -135,7 +135,7 @@ public enum ExternalNotificationDelivery
     [EnumMember(Value = "alreadySent"), JsonStringEnumMemberName("alreadySent")]
     AlreadySent,
 
-    /// <summary>The member muted the sender, so they did not get it. A repeat of the key does not send it either.</summary>
+    /// <summary>The member had muted the sender when the key was first sent, so they did not get it.</summary>
     [EnumMember(Value = "muted"), JsonStringEnumMemberName("muted")]
     Muted,
 }

@@ -28,8 +28,8 @@ namespace Nocturne.API.Services.Notifications.External;
 /// and the claim is released when creating it fails, so a key reaches a member once.
 /// </para>
 /// <para>
-/// A member who muted the sender (<see cref="IExternalNoticeMutes"/>) gets no notice of any urgency. Their key
-/// is claimed all the same, so ending the mute does not bring a notice sent before.
+/// A member who muted the sender (<see cref="IExternalNoticeMutes"/>) gets no notice of any urgency; their row
+/// says so (<see cref="ExternalNotificationEntry.IsMuted"/>).
 /// </para>
 /// <para>
 /// The notices are written in a <see cref="TenantJobScope"/> for the tenant, which the operator's
@@ -94,14 +94,14 @@ public sealed class ExternalNotificationService(
         var people = await memberships.ListLivePeopleAsync(tenant.TenantId, now, ct);
         await using var scope = TenantJobScope.Open(scopes, tenant, AuditEndpoint);
         var mutedBy = await scope.ServiceProvider.GetRequiredService<IExternalNoticeMuteRepository>()
-            .GetMembersWhoMutedAsync(sender.KindName, sender.Id, ct);
+            .GetMembersWhoMutedAsync(sender.KindName, sender.MuteId, ct);
 
         var audience = ResolveAudience(sender, request.Audience, grantingSubjectId, people);
         if (audience.Refusal is { } refusal)
             return Refused<ExternalNotificationSendResult>(refusal);
 
         var claim = await ledger.ClaimAsync(
-            sender, tenant.TenantId, request.Key, audience.Recipients, sender.DailyLimit, now, ct);
+            sender, tenant.TenantId, request.Key, audience.Recipients, mutedBy, sender.DailyLimit, now, ct);
         if (claim.RetryAfter is { } retryAfter)
         {
             return Refused<ExternalNotificationSendResult>(new ExternalNotificationRefusal(
@@ -117,14 +117,7 @@ public sealed class ExternalNotificationService(
         var results = new List<ExternalNotificationRecipient>();
         foreach (var entry in audience.Recipients.Select(r => claim.Entries.First(e => e.SubjectId == r)))
         {
-            if (entry.IsNew && mutedBy.Contains(entry.SubjectId))
-            {
-                await HoldBackAsync(entry, now, ct);
-                results.Add(Muted(entry));
-                continue;
-            }
-
-            results.Add(entry.IsNew
+            results.Add(entry is { IsNew: true, IsMuted: false }
                 ? await CreateAsync(notifications, sender, tenant, request, urgency, expiresAt, entry, ct)
                 : await ExistingAsync(stored, entry, ct));
         }
@@ -215,20 +208,6 @@ public sealed class ExternalNotificationService(
     /// <summary>Whether an app <paramref name="granter"/> connected may send to other members than them.</summary>
     internal static bool MayNameAnAudience(TenantMemberRecord granter) =>
         TenantOwnership.HoldsAnyOf(granter.SubjectKind, granter.Roles.Select(r => r.Slug), RoleSeeds.Owner, RoleSeeds.Admin);
-
-    /// <summary>Keeps the key used without a notice; a failure frees it, as a failed create does.</summary>
-    private async Task HoldBackAsync(ExternalNotificationEntry entry, DateTime now, CancellationToken ct)
-    {
-        try
-        {
-            await ledger.MarkMutedAsync(entry.Id, now, ct);
-        }
-        catch
-        {
-            await ledger.ReleaseAsync(entry.Id, CancellationToken.None);
-            throw;
-        }
-    }
 
     private static ExternalNotificationRecipient Muted(ExternalNotificationEntry entry) =>
         new(entry.SubjectId, ExternalNotificationDelivery.Muted, null);

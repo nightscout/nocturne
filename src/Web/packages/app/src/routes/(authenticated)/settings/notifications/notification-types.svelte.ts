@@ -137,7 +137,7 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
     },
     [InAppNotificationType.ExternalApp]: {
       name: "Notices from apps",
-      description: "Notices from the apps that you connected.",
+      description: "Notices from the apps that are connected to this site.",
     },
     [InAppNotificationType.MembershipRequested]: {
       name: "Access requests",

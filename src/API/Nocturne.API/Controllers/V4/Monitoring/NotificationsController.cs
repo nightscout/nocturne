@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Nocturne.API.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -5,6 +6,7 @@ using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.Models;
 using Nocturne.API.Services.Notifications;
 using Nocturne.API.Services.Notifications.External;
 using Nocturne.Core.Contracts.Notifications;
@@ -202,9 +204,11 @@ public class NotificationsController : ControllerBase
 
     /// <summary>
     /// The senders outside Nocturne whose notices can reach the caller on this site, with whether the caller
-    /// muted each.
+    /// muted each. It names apps that other members connected, so it takes the caller's own sign-in.
     /// </summary>
     [HttpGet("external-senders")]
+    [DenyDemoSubject]
+    [RequireInteractiveSession]
     [RemoteQuery]
     [Authorize]
     [ProducesResponseType(typeof(IReadOnlyList<ExternalNoticeSenderSetting>), StatusCodes.Status200OK)]
@@ -407,3 +411,9 @@ public class NotificationsController : ControllerBase
         return NoContent();
     }
 }
+
+/// <summary>Mutes a sender outside Nocturne for the calling member, or ends the mute.</summary>
+public sealed record SetExternalNoticeSenderRequest(
+    [property: Required] ExternalSenderKind Kind,
+    [property: Required] string SenderId,
+    [property: Required] bool Muted);

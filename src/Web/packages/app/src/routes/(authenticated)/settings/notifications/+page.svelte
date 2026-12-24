@@ -2,7 +2,7 @@
   import { page } from "$app/state";
   import {
     AlwaysInBellReason,
-    ExternalNoticeSenderKind,
+    ExternalSenderKind,
     type ExternalNoticeSenderSetting,
     type InAppNotificationType,
   } from "@nocturne/api-client";
@@ -31,8 +31,6 @@
   const realtimeStore = tryGetRealtimeStore();
   const settingsQuery = getBellSettings();
   const settings = $derived(settingsQuery.current);
-  const sendersQuery = getExternalSenders();
-  const senders = $derived(sendersQuery.current ?? []);
   const copy = $derived(notificationTypeCopy());
   const groups = $derived(
     categoryHeadings()
@@ -46,6 +44,9 @@
   const isDemo = $derived(page.data.refusedAsDemoSubject === true);
   const handedOff = $derived(page.data.isHandedOffSession === true);
   const canChange = $derived(!isDemo && !handedOff);
+  // The server names the senders only to the person's own sign-in.
+  const sendersQuery = $derived(canChange ? getExternalSenders() : null);
+  const senders = $derived(sendersQuery?.current ?? []);
 
   function alwaysOnReason(reason: AlwaysInBellReason): string {
     return reason === AlwaysInBellReason.AlertRuleChannel
@@ -70,6 +71,7 @@
   const senderKey = (sender: ExternalNoticeSenderSetting) => `${sender.kind}-${sender.senderId}`;
 
   async function saveSender(sender: ExternalNoticeSenderSetting, muted: boolean) {
+    if (!sendersQuery) return;
     try {
       await setExternalSender({ kind: sender.kind, senderId: sender.senderId, muted }).updates(
         sendersQuery.withOverride((current) =>
@@ -96,7 +98,7 @@
       <h1 class="text-2xl font-bold tracking-tight">Notifications</h1>
       <p class="text-muted-foreground">
         Select the notifications that show in your bell on this site. The notifications page shows
-        all of them.
+        all the notifications that you get.
       </p>
     </div>
   </div>
@@ -104,7 +106,7 @@
   {#if isDemo}
     <p class="text-sm text-muted-foreground">You cannot change these settings in the demo.</p>
   {:else if handedOff}
-    <SignInGate reason="Sign in again to change which notifications show in your bell." />
+    <SignInGate reason="Sign in again to change your notification settings." />
   {/if}
 
   {#if settingsQuery.error}
@@ -177,20 +179,23 @@
     {/each}
   {/if}
 
-  {#if sendersQuery.error}
+  {#if sendersQuery?.error}
     <Alert.Root variant="destructive">
       <AlertTriangle class="h-4 w-4" />
-      <Alert.Title>Could not load the senders of messages</Alert.Title>
+      <Alert.Title>Could not load the senders of notices</Alert.Title>
       <Alert.Description>
         {remoteErrorMessage(sendersQuery.error, "Reload the page to try again.")}
       </Alert.Description>
     </Alert.Root>
   {:else if senders.length > 0}
     <section class="space-y-2" aria-labelledby="notification-group-senders">
-      <h2 id="notification-group-senders" class="text-lg font-semibold">Messages from outside</h2>
+      <h2 id="notification-group-senders" class="text-lg font-semibold">
+        Notices from the operator and apps
+      </h2>
       <p class="text-sm text-muted-foreground">
-        If you turn off a sender, you do not get its messages on this site. This includes reminders
-        about your account. If you turn it on again, you get only new messages.
+        Turn off Get notices to stop the notices of a sender on this site. If you turn it on again,
+        you get only new notices. Show in the bell is different: it only hides a notice in your
+        bell.
       </p>
       <Card.Root size="flush">
         <ul class="divide-y">
@@ -202,15 +207,15 @@
               <div class="min-w-0 space-y-1">
                 <p id="sender-name-{senderKey(sender)}" class="font-medium">{sender.name}</p>
                 <p class="text-sm text-muted-foreground">
-                  {#if sender.kind === ExternalNoticeSenderKind.Operator}
-                    The operator of this server
+                  {#if sender.kind === ExternalSenderKind.Operator}
+                    The operator of this server. Its notices can be reminders about your account.
                   {:else}
                     Connected app
                   {/if}
                 </p>
               </div>
               <div class="flex shrink-0 items-center gap-2">
-                <Label for="sender-{senderKey(sender)}" size="sm">Get messages</Label>
+                <Label for="sender-{senderKey(sender)}" size="sm">Get notices</Label>
                 <Switch
                   id="sender-{senderKey(sender)}"
                   checked={!sender.muted}

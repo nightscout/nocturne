@@ -456,7 +456,7 @@ public sealed class ExternalNotificationServiceTests : IDisposable
     {
         await using var scope = TenantJobScope.Open(_provider.GetRequiredService<IServiceScopeFactory>(), Context, "test");
         await scope.ServiceProvider.GetRequiredService<IExternalNoticeMuteRepository>()
-            .SetMutedAsync(member, sender.KindName, sender.Id, muted);
+            .SetMutedAsync(member, sender.KindName, sender.MuteId, muted);
     }
 
     [Fact]
@@ -489,6 +489,10 @@ public sealed class ExternalNotificationServiceTests : IDisposable
 
         (await SendAsync(Operator, Request("k", ExternalNotificationAudience.Owners))).RecipientCount.Should().Be(1);
         (await SendAsync(App, Request("k", audience: null), grantingSubjectId: Owner)).RecipientCount.Should().Be(0);
+        var otherApp = App with { Id = "client-2", MuteId = "client-2" };
+        (await SendAsync(otherApp, Request("k", audience: null), grantingSubjectId: Owner)).RecipientCount.Should().Be(1);
+        var reinstalled = App with { Id = "client-3" };
+        (await SendAsync(reinstalled, Request("k", audience: null), grantingSubjectId: Owner)).RecipientCount.Should().Be(0);
     }
 
     [Fact]
@@ -504,6 +508,18 @@ public sealed class ExternalNotificationServiceTests : IDisposable
 
         await SendAsync(Operator, Request("after", ExternalNotificationAudience.Owners));
         _stored.Values.Single().SourceId.Should().Be("after");
+    }
+
+    /// <summary>A send that stops before the notices are made must not leave the muted member looking served.</summary>
+    [Fact]
+    public async Task TheClaimItselfRecordsTheMute()
+    {
+        var ledger = new ExternalNotificationLedger(_provider.GetRequiredService<INocturneDbContextFactory>());
+        await ledger.ClaimAsync(
+            Operator, Tenant, "k", [Owner, Viewer], new HashSet<Guid> { Viewer }, null, _clock.GetUtcNow().UtcDateTime, CancellationToken.None);
+
+        (await ledger.ListAsync(Operator, Tenant, "k", CancellationToken.None))
+            .Where(e => e.IsMuted).Select(e => e.SubjectId).Should().Equal(Viewer);
     }
 
     [Fact]

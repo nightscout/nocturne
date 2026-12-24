@@ -15,13 +15,15 @@ public interface IExternalNotificationLedger
     /// Records the key for each of <paramref name="recipients"/> who has no row for it yet, and returns
     /// every recipient's row. With <paramref name="dailyLimit"/>, a key the sender has not used on the
     /// tenant is refused while the sender used <paramref name="dailyLimit"/> other keys there in the
-    /// last day. Senders on one tenant are serialised, so two sends of one key record it once.
+    /// last day. A new row of a member in <paramref name="mutedBy"/> is recorded as held back: its key is
+    /// used, and no notice is to be made for it. Senders on one tenant are serialised, so two sends of one key record it once.
     /// </summary>
     Task<ExternalNotificationClaim> ClaimAsync(
         ExternalNotificationSender sender,
         Guid tenantId,
         string key,
         IReadOnlyList<Guid> recipients,
+        IReadOnlySet<Guid> mutedBy,
         int? dailyLimit,
         DateTime now,
         CancellationToken ct);
@@ -35,9 +37,6 @@ public interface IExternalNotificationLedger
     /// <summary>Removes a claimed row whose notification was not created, so the next send makes it.</summary>
     Task ReleaseAsync(Guid entryId, CancellationToken ct);
 
-    /// <summary>Records that a claimed row's notice was held back at <paramref name="now"/> because the member muted the sender.</summary>
-    Task MarkMutedAsync(Guid entryId, DateTime now, CancellationToken ct);
-
     /// <summary>Every row of the key on the tenant, withdrawn ones included.</summary>
     Task<IReadOnlyList<ExternalNotificationEntry>> ListAsync(
         ExternalNotificationSender sender, Guid tenantId, string key, CancellationToken ct);
@@ -48,6 +47,7 @@ public interface IExternalNotificationLedger
 
 /// <summary>One member's row of a key.</summary>
 /// <param name="IsNew">Whether this claim recorded it.</param>
+/// <param name="IsMuted">Whether the notice was held back because the member had muted the sender.</param>
 public sealed record ExternalNotificationEntry(
     Guid Id,
     Guid SubjectId,
@@ -76,6 +76,7 @@ public sealed class ExternalNotificationLedger(INocturneDbContextFactory context
         Guid tenantId,
         string key,
         IReadOnlyList<Guid> recipients,
+        IReadOnlySet<Guid> mutedBy,
         int? dailyLimit,
         DateTime now,
         CancellationToken ct)
@@ -114,17 +115,18 @@ public sealed class ExternalNotificationLedger(INocturneDbContextFactory context
                 foreach (var subjectId in missing)
                 {
                     var id = Guid.CreateVersion7();
+                    DateTime? mutedAt = mutedBy.Contains(subjectId) ? now : null;
                     var inserted = await db.Database.ExecuteSqlAsync(
                         $"""
                         INSERT INTO external_notifications
-                            (id, sender_kind, sender_id, sender_name, tenant_id, subject_id, key, grant_id, sys_created_at)
+                            (id, sender_kind, sender_id, sender_name, tenant_id, subject_id, key, grant_id, sys_created_at, muted_at)
                         VALUES
-                            ({id}, {sender.KindName}, {sender.Id}, {sender.Name}, {tenantId}, {subjectId}, {key}, {sender.GrantId}, {now})
+                            ({id}, {sender.KindName}, {sender.Id}, {sender.Name}, {tenantId}, {subjectId}, {key}, {sender.GrantId}, {now}, {mutedAt})
                         ON CONFLICT (sender_kind, sender_id, tenant_id, subject_id, key) DO NOTHING
                         """,
                         token);
                     if (inserted == 1)
-                        claimed.Add(new ExternalNotificationEntry(id, subjectId, null, null, true));
+                        claimed.Add(new ExternalNotificationEntry(id, subjectId, null, null, true, mutedAt is not null));
                 }
 
                 return new ExternalNotificationClaim([.. existing, .. claimed], null);
@@ -151,13 +153,6 @@ public sealed class ExternalNotificationLedger(INocturneDbContextFactory context
     {
         await using var db = await contexts.CreatePlatformAsync(ct);
         await db.ExternalNotifications.Where(n => n.Id == entryId).ExecuteDeleteAsync(ct);
-    }
-
-    public async Task MarkMutedAsync(Guid entryId, DateTime now, CancellationToken ct)
-    {
-        await using var db = await contexts.CreatePlatformAsync(ct);
-        await db.ExternalNotifications.Where(n => n.Id == entryId)
-            .ExecuteUpdateAsync(s => s.SetProperty(n => n.MutedAt, now), ct);
     }
 
     public async Task<IReadOnlyList<ExternalNotificationEntry>> ListAsync(
