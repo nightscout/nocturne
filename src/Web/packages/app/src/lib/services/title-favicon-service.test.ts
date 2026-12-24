@@ -370,6 +370,19 @@ describe("TitleFaviconService", () => {
     });
   });
 
+  it("leaves the arrow and the change of a stale reading out of the title", () => {
+    stubDom();
+    service.initialize();
+    const show = (stale: boolean) =>
+      service.update(110, "Flat", 3, make_settings(), "in-range", false, stale, "13m ago");
+
+    show(false);
+    expect(document.title).toBe("110 → +3");
+
+    show(true);
+    expect(document.title).toBe("110 - (13m ago)");
+  });
+
   describe("a newest reading without a value", () => {
     const settings = make_settings({
       customPrefix: "Nocturne",

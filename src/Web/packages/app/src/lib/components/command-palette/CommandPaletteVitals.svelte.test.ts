@@ -50,6 +50,21 @@ describe("CommandPaletteVitals", () => {
     await expect.element(page.getByText("2m ago")).toBeVisible();
   });
 
+  it.each([
+    ["current", 0, 1],
+    ["stale", 13, 0],
+  ])("shows the arrow of a %s reading only while it is current", async (_name, minutes, arrows) => {
+    store.lastUpdated = store.now - minutes * 60_000;
+    try {
+      const { container } = await render(CommandPaletteVitals);
+
+      await expect.element(page.getByText("123")).toBeVisible();
+      expect(container.querySelectorAll("svg")).toHaveLength(arrows);
+    } finally {
+      store.lastUpdated = store.now;
+    }
+  });
+
   it("says the connection failed in place of the reading age", async () => {
     store.connectionUnavailable = true;
 

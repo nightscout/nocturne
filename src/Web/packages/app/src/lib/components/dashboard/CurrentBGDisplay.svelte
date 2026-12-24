@@ -91,7 +91,6 @@
   const displayCurrentBG = $derived(
     value === null ? "\u2014" : shownGlucose(value, glucose.outsideSensorRange, units)
   );
-  const displayBgDelta = $derived(value === null ? "" : formatGlucoseDelta(rawBgDelta, units));
   const displayDemoMode = $derived(realtimeStore.demoMode);
 
   // Current time state (updated every second) from shared store
@@ -100,6 +99,10 @@
   // Stale and connection status
   const isStale = $derived(isCurrentReadingStale(realtimeStore));
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
+  // The trend of a stale reading is dropped: it describes a reading that is no longer current.
+  const displayBgDelta = $derived(
+    value === null || isStale ? "" : formatGlucoseDelta(rawBgDelta, units)
+  );
 
   const isLoading = $derived(value === null && !realtimeStore.currentReadingLoaded);
   // The mobile header speaks the reading below this width, so the dashboard stays silent there.
@@ -150,7 +153,7 @@
   /** The focus ranges of Nightscout's "Hours" row. */
   const FOCUS_HOURS = [2, 3, 4, 6, 12, 24, 48] as const;
   const direction = $derived(shownDirection(glucose.direction, glucose.outsideSensorRange));
-  const arrow = $derived(direction === null ? "" : directionGlyph(direction));
+  const arrow = $derived(direction === null || isStale ? "" : directionGlyph(direction));
   const readingTone = $derived(
     isStale || isDisconnected ? "" : getGlucoseStatusClass(glucose.status)
   );

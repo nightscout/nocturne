@@ -297,7 +297,7 @@ export class TitleFaviconService {
       bgParts.push(this.titleValue());
     }
 
-    const hasTrend = this.currentBg !== null && !isDisconnected;
+    const hasTrend = this.currentBg !== null && !isDisconnected && !isStale;
     const shown = shownDirection(direction, this.currentSide);
     if (settings.showDirection && hasTrend && shown) {
       bgParts.push(directionGlyph(shown));

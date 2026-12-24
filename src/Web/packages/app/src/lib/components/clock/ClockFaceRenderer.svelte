@@ -286,8 +286,8 @@
 {#snippet placeholder(element: ClockElement)}
   {@const info = elementInfo(element.type)}
   <span
-    class="leading-none italic opacity-60"
-    style={buildStyleString(element, faceStatus, scale, filled)}
+    class="leading-none italic"
+    style={buildStyleString(element, faceStatus, scale, filled, true)}
   >
     {info ? shortElementName(info.type) : element.type}
   </span>
@@ -309,6 +309,11 @@
         />
       {/if}
     </div>
+  {:else if isStale && (element.type === "arrow" || element.type === "delta")}
+    <!-- A trend describes the reading as it was, so an old one has none. -->
+    {#if editor}
+      {@render placeholder(element)}
+    {/if}
   {:else if element.type === "arrow"}
     {@const size = elementSize(element) * scale}
     {@const customCss = buildCustomCssString(element)}
@@ -351,8 +356,14 @@
       <span
         class="leading-none tabular-nums {getFontClass(element.style?.font)} {getFontWeightClass(
           element.style?.fontWeight
-        )} {isStale && element.type === 'sg' ? 'line-through opacity-60' : ''}"
-        style={buildStyleString(element, faceStatus, scale, filled)}
+        )} {isStale && element.type === 'sg' ? 'line-through' : ''}"
+        style={buildStyleString(
+          element,
+          faceStatus,
+          scale,
+          filled,
+          isStale && element.type === "sg"
+        )}
       >
         {value}
       </span>

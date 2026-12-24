@@ -188,6 +188,22 @@ describe("CurrentBGDisplay layout=nightscout", () => {
     expect(pills().map((p) => p.label)).not.toContain("Pump");
   });
 
+  it("shows no arrow and no change for a stale reading", async () => {
+    summary.current = { mills: now, sgv: 160, status: GlucoseStatus.InRange, delta: 5 };
+    const current = await render(CurrentBGDisplay, { layout: "nightscout" });
+    const arrow = () => document.querySelector(".ns-direction")?.textContent;
+    await vi.waitFor(() => expect(pills().map((p) => p.label)).toContain("mg/dL"));
+    expect(arrow()).not.toBe("");
+    current.unmount();
+
+    store.lastUpdated = now - 60 * 60 * 1000;
+    await render(CurrentBGDisplay, { layout: "nightscout" });
+
+    await vi.waitFor(() => expect(pills().map((p) => p.label)).toContain("IOB"));
+    expect(arrow()).toBe("");
+    expect(pills().map((p) => p.label)).not.toContain("mg/dL");
+  });
+
   it("strikes through a stale reading and marks its age urgent", async () => {
     store.lastUpdated = now - 60 * 60 * 1000;
     await render(CurrentBGDisplay, { layout: "nightscout" });

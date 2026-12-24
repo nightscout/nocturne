@@ -178,20 +178,22 @@ export function buildCustomCssString(element: ClockElement): string {
 
 /**
  * Build inline style string from element.style (including custom properties). The builder preview
- * passes a smaller `scale` than the face it previews.
+ * passes a smaller `scale` than the face it previews. A `faded` element keeps part of its own
+ * opacity.
  */
 export function buildStyleString(
   element: ClockElement,
   status: GlucoseStatus | undefined,
   scale: number,
-  filled: boolean
+  filled: boolean,
+  faded = false
 ): string {
   const style = element.style;
   const parts: string[] = [];
 
   parts.push(`font-size: ${elementSize(element) * scale}px`);
   parts.push(`color: ${getElementColor(element, status, filled)}`);
-  parts.push(`opacity: ${style?.opacity ?? 1.0}`);
+  parts.push(`opacity: ${(style?.opacity ?? 1.0) * (faded ? 0.6 : 1)}`);
 
   const customCss = buildCustomCssString(element);
   if (customCss) {
