@@ -64,6 +64,127 @@
       ]
     },
     {
+      "n": 6837,
+      "title": "v1 and v3 socket clients are not told of a source purge, a promoted copy or a v4 write of a treatment",
+      "why_first": "Apps on the live channel keep counting insulin that was deleted with a whole source, and AAPS is not told of doses that connectors or people add through v4.",
+      "today": "Deleting one dose, or a time range, already tells every live app what changed (ServedRowChanges.cs, since #6852 and #6646). Deleting a whole source does not: SourceOwnedDataRepository.SoftDeleteAsync marks the rows deleted and reports only the table names, so no live message leaves the server. Example: you delete a pump source, and a dose of 3.2 units from 40 minutes ago stays in AAPS (AndroidAPS) and in v1 apps. AAPS learns of it only from its next read of the v3 change list, and a v1 app only when it reads the whole list again. A dose that a connector writes in the new v4 form is missing in the other direction: SignalRRecordChangeSubscriber.cs sends the dose to v4 clients only, AAPS gets nothing, and v1 apps get an empty hint that treatments changed, on which LoopFollow reads again. When a connector removes temp basals that its source no longer reports, no app is told at all, not even v4 screens (TempBasalRepository.cs).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6837, deleting all data of one source: a pump source with 2 years of doses is deleted. Apps on the live channel get no message today, so until they read again they still count 3.2 units from 40 minutes ago. Nightscout 15.0.9 has no \"read again\" message for AAPS (AndroidAPS); it knows only create, update and delete. Nocturne counts insulin up to 24 hours back, but a temp basal, profile switch or override can start earlier and still run. Which of the deleted treatments must be sent to live apps as deletes?",
+          "header": "Purge range",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Recent and still running (Recommended)",
+              "description": "The last 2.5 days, the latest profile switch, sensor and site change, and what still runs, with any copy that takes their place. Can be 1,000 messages. One count message makes LoopFollow read again. AAPS gets the rest from its change list."
+            },
+            {
+              "label": "Last 24 hours only",
+              "description": "Fewer messages, and it covers insulin on board. But an override with no end from 3 days ago, or a profile switch from last week, stays active in the apps until they read again."
+            },
+            {
+              "label": "Disconnect, so apps reload",
+              "description": "Close the live connection of v1 and v3 apps, so they connect and read again. No range to choose. Needs a new message to the socket bridge, and relies on each app reading everything when it connects."
+            },
+            {
+              "label": "Every deleted treatment",
+              "description": "Exact for all ages. Two years of a pump can be 200,000 messages, so it must run in the background, and phones are busy for a long time."
+            }
+          ]
+        },
+        {
+          "question": "#6837, deleting all data that AAPS (AndroidAPS) itself uploaded: the data holds 3.2 units its pump gave 40 minutes ago. No live message is sent today, but the v3 change list, which AAPS reads later, marks the dose deleted. Notes in our code say AAPS then drops its own dose. It would count too little insulin on board and could give more. Nightscout 15.0.9's own bulk delete does not tell AAPS, and our delete dialog does not mention it. When a whole source is deleted, must AAPS be told to drop doses that it recorded itself?",
+          "header": "Own doses",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "No, the loop keeps them (Recommended)",
+              "description": "v3 live messages and the change list leave them out, and hold back another source's copy that takes their place, or AAPS counts it twice. AAPS follower phones keep the doses until a full reload. Deleting one single dose works as today."
+            },
+            {
+              "label": "Yes, like any source",
+              "description": "Every app ends with the same list as Nocturne. The phone that runs the loop forgets insulin that is still active in the body, now within seconds, and can give more."
+            },
+            {
+              "label": "Yes, after a warning",
+              "description": "The delete dialog says that the loop will stop counting this insulin and asks to continue. All apps agree afterwards, but safety depends on the person reading the text."
+            },
+            {
+              "label": "Keep the last day stored",
+              "description": "The delete leaves the doses of the last 24 hours in Nocturne, and the dialog says so. The loop counts them. To remove them too, the person must delete again a day later. AAPS still drops its older doses from its own history."
+            }
+          ]
+        },
+        {
+          "question": "#6837, deleting a connector's data with \"Allow re-import\": the next sync reads everything again, but it counts as a first import, and first imports send no live messages (BaseConnectorService). The issue asks to keep it so. But once a source delete sends live deletes, an app loses 2 units from 1 hour ago, Nocturne stores them again, and the app gets no message. It counts too little insulin until it reads again by itself. What must the first sync send to v1 and v3 apps?",
+          "header": "Re-import",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Only the recent part (Recommended)",
+              "description": "The last 2.5 days and what still runs. The apps get the 2 units back during the sync. Years of older history stay silent. A brand-new connector then also sends its last days once, which changes the issue's rule that a first import sends nothing."
+            },
+            {
+              "label": "Nothing, as today",
+              "description": "No extra work. After a delete with re-import, apps miss real recent insulin: AAPS until its next read of the change list, v1 apps until they read the whole list again. A loop could give too much."
+            },
+            {
+              "label": "Disconnect when it ends",
+              "description": "Apps connect and read again once the first sync has finished. Right for every age, but the insulin is missing during the sync, and every live app drops for a moment."
+            }
+          ]
+        },
+        {
+          "question": "#6837, connector doses on the live channel: a pump connector was off for 3 weeks, comes back and stores 4,000 doses. This is not a first import, so v4 screens get each dose. AAPS (AndroidAPS) gets none, and v1 apps get only a hint, on which LoopFollow reads again. Nightscout 15.0.9 sends v1 apps nothing older than its last 2.5 days, apart from a few latest changes. Doses that a person enters by hand will be sent in any case. Which doses of such a connector sync must v1 and v3 apps get?",
+          "header": "Late sync",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Recent and still running (Recommended)",
+              "description": "The last 2.5 days and what still runs, as Nightscout keeps them. Insulin on board is right at once. AAPS finds the older doses in its next change list, and LoopFollow reads again as today."
+            },
+            {
+              "label": "Every dose",
+              "description": "Simple rule and the same as v4 screens. A sync after a long gap sends thousands of messages to phones, and v1 apps get old doses that Nightscout never sends them."
+            },
+            {
+              "label": "All, up to 500",
+              "description": "One sync sends at most 500 doses, the limit used elsewhere for bulk deletes. Above it only a count is sent, so after a long gap AAPS misses even the dose from 10 minutes ago until it reads its change list."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7121,
+      "title": "Realtime: carbs count twice or go missing on clients when a meal takes over carbs, or its carbs have another time",
+      "why_first": "A live app can show the carbs of one meal twice, and carbs on board change what a loop doses.",
+      "today": "When two sources report one dose, Nocturne serves one copy, and a copy that came through a relay such as a Nightscout connection gives way to the first-hand one (DuplicateMatching.RankOf). Example: 45 g arrive through the Nightscout connection as a Carb Correction, and then an app uploads the same meal with 4 units and 45 g. Reads serve one Meal Bolus with 45 g. Live apps get the meal but no removal of the Carb Correction, so they hold 90 g until they read again (TreatmentService.ServedChangesAsync). The v3 change list already sends that removal (V4ToLegacyProjectionService.TombstonesOfMealCarbs, #7122). The second case of the issue, a bolus sent again that loses its later carbs, needs no decision.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7121, a meal that replaces carbs already sent: 45 g arrive through the Nightscout connection as a Carb Correction. Then an app uploads the same meal, 4 units and 45 g. Reads show one meal with 45 g, but live apps keep the old Carb Correction beside it and count 90 g. A test forbids a delete here, since AAPS (AndroidAPS) marks its own record deleted on such a message. Yet the v3 change list already sends this delete. What must the live channel send?",
+          "header": "Double carbs",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Delete the old carbs (Recommended)",
+              "description": "Only when no read serves them on their own any more. Apps show 45 g at once, the same as the change list. The test is changed. If AAPS recorded that old entry, it drops it and must take the meal instead, as it already must from the change list."
+            },
+            {
+              "label": "Send only the insulin",
+              "description": "The Carb Correction stays and the 4 units come as a separate dose, so live totals are right. But a later read or change list brings the whole meal, so the app sees two forms of one meal, one after the other."
+            },
+            {
+              "label": "Delete, except AAPS entries",
+              "description": "As the first option, but carbs that AAPS recorded are never deleted live; the 4 units then come apart. Protects the loop's own list, at the cost of a second rule that the change list does not follow."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "n": 7207,
       "title": "v3 treatments: the insulin of an AAPS dose (icfg) is not served, so a follower's insulin on board differs",
       "why_first": "A follower phone can show far more insulin on board than the main phone for the same dose.",
@@ -261,6 +382,176 @@
             {
               "label": "Alarm for a typed value",
               "description": "Only an announcement with its own glucose value out of range goes out as an alarm. Sensor glucose does not count. Cost: a rule that is neither Nightscout's nor the simple one."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 5128,
+      "title": "AAPS running mode never becomes a PumpMode span",
+      "why_first": "A \"pump suspended\" alert never fires for AAPS, and daily basal totals can count insulin that a suspended pump did not give.",
+      "today": "AAPS sends its running mode as text in the phone's language, for example \"Pump suspended\". The text is stored on each pump snapshot, and OrefClosedLoop.cs turns it only into loop closed: yes or no. PumpModeFolder.cs opens a pump mode or a suspension from other fields, which AAPS does not send. So a pump suspended from 10:00 to 10:40 opens no pump suspension, no \"pump suspended\" alert fires, and scheduled basal is counted unless AAPS also sent a zero temp basal. AAPS also sends \"OpenAPS Offline\" entries when its mode changes. They are stored as loop suspensions and the chart draws them as Off, but entries without a note were dropped before 23 December (#6880).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#5128, AAPS running mode: AAPS reports closed loop, low-glucose suspend (the loop runs, but with a lower insulin limit) or open loop (a person confirms each change). Nocturne stores the text but shows no pump mode, so the pump mode row of the chart is empty for that time and a \"pump mode is Manual\" alert never fires. Which pump modes must these three become?",
+          "header": "Loop modes",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Automatic, Limited, Manual (Recommended)",
+              "description": "Closed loop is Automatic, low-glucose suspend is Limited (as for Glooko), open loop is Manual. The chart row is filled all day. Existing pump mode alerts start to work, so a person with a \"Manual\" rule can get a new alert."
+            },
+            {
+              "label": "Low-glucose suspend as Automatic",
+              "description": "As above, but low-glucose suspend also shows as Automatic, because the loop runs. Simpler to read, but nobody can see or get an alert that the loop ran with a lower insulin limit."
+            },
+            {
+              "label": "Only the exceptions",
+              "description": "Show only Limited and Manual, and draw nothing for closed loop. A quieter chart. But \"closed loop\" and \"no information\" then look the same, and an \"Automatic\" alert rule still never works."
+            }
+          ]
+        },
+        {
+          "question": "#5128, AAPS \"pump disconnected\": a person tells AAPS that the pump is off the body, for example for a 30-minute shower. The chart draws the loop as Off, from a separate AAPS entry. AAPS also sends a zero temp basal, so insulin totals leave the time out. If this mode became \"pump suspended\", each shower could set off a pump suspended alert. What must a disconnected pump be stored as?",
+          "header": "Disconnected",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Pump connectivity: Removed (Recommended)",
+              "description": "This state exists and means \"disconnected on purpose\". Reports show it, and a \"Pump connectivity\" alert rule can use it. No pump suspended alert. If AAPS sends no zero temp basal, totals still count basal that was not given."
+            },
+            {
+              "label": "Pump suspended",
+              "description": "The suspended alert covers it, useful if a person forgets to connect the pump again. Basal counts as zero even if the temp basal is missing. Cost: planned showers and swims can also set off the alert."
+            },
+            {
+              "label": "Only loop Off",
+              "description": "As today: the chart shows Off and nothing new is stored. Least work. A disconnected pump then looks the same as a loop that a person paused."
+            }
+          ]
+        },
+        {
+          "question": "#5128, AAPS \"pump suspended\": the pump itself stopped. The chart can show the loop as Off, but a \"pump suspended\" alert gets nothing. If AAPS sent no zero temp basal, 40 minutes at 1.2 U/h still count as 0.8 U in the daily total. Insulin on board is mostly AAPS's own number and does not change. For other pumps, one suspension record controls the alert and the basal together. What must the AAPS status do?",
+          "header": "Suspended",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Alert and no basal (Recommended)",
+              "description": "As for other pumps: the alert can fire and no basal counts until the pump runs again. Cost: if uploads stop during a suspension, up to 24 hours can count as no basal, unless a bolus or temp basal comes first."
+            },
+            {
+              "label": "Alert, basal unchanged",
+              "description": "The alert can fire, but totals change only when AAPS sends a zero temp basal. Avoids a wrong reduction after a wrong status. Cost: a second type of suspension that each insulin reader must know."
+            },
+            {
+              "label": "Show only",
+              "description": "The chart shows the pump as suspended, not only the loop as Off. No alert, and no change to totals. The alert people already set up stays silent for AAPS."
+            }
+          ]
+        },
+        {
+          "question": "#5128, AAPS running mode in stored history: each old pump snapshot still has the mode text, so past modes can be rebuilt. If you choose that a pump suspension counts as no basal, a past day with a 40-minute suspension at 1.2 U/h and no zero temp basal drops by 0.8 U, and its reports change. No alert is sent for past time. How far back must the rebuild go?",
+          "header": "History",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Rebuild all history (Recommended)",
+              "description": "Modes and suspensions for all stored AAPS data. Old and new periods can be compared. Some past daily totals go down a little, so a report printed earlier can differ from the same report now."
+            },
+            {
+              "label": "Modes only",
+              "description": "Past open loop and low-glucose suspend time appears, but past pump suspensions do not, so no past total changes. Old periods then count more insulin than new ones for the same event."
+            },
+            {
+              "label": "Only from the update",
+              "description": "No past data changes and no background job is necessary. The pump mode row is empty for all time before the update."
+            }
+          ]
+        },
+        {
+          "question": "#5128, AAPS loop suspended or disabled: normally AAPS sends an \"OpenAPS Offline\" entry with each pause, and the chart draws Off from it. Before 23 December Nocturne dropped entries without a note, so for older time only the status text \"Loop suspended\" is left. Example: a two-hour pause in November is in the status text of about 24 snapshots, but the pump mode row of the chart does not show it. What must Nocturne do when the status says suspended and no entry covers the time?",
+          "header": "Loop paused",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Fill old gaps only (Recommended)",
+              "description": "A one-time job stores loop suspensions for the time before the update, exact to some minutes. The chart then shows Off there. v1 and v3 get no new treatment. After it, only real entries count, so a pause whose entry never arrives stays invisible."
+            },
+            {
+              "label": "Fill every gap",
+              "description": "The same for new time too, so a pause with no entry is seen and a \"Loop suspension\" alert can use it. Cost: the status can arrive before the entry, so each upload needs a rule that keeps one pause from showing twice."
+            },
+            {
+              "label": "Leave the gaps",
+              "description": "Only real entries are drawn. Least work. Older pauses stay invisible on the chart, although Loop Analysis already reads that time as open loop from the status text."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 5132,
+      "title": "Store the AAPS configuration (APS, sensitivity, insulin, smoothing plugins) as a queryable history",
+      "why_first": "Each AAPS 4.0 configuration write replaces the last, so history is lost every day until this is built.",
+      "today": "AAPS 3.4 puts a \"configuration\" object in some device statuses, and Nocturne keeps it as untyped extra data (BuildExtras in DeviceStatusDecomposer.cs). AAPS 4.0 writes one settings document named \"aaps\" instead, and SettingsController.cs replaces the stored one each time. Example: a person changes the algorithm plugin on 3 March and again on 20 March. Only the state after 20 March is left, so a report cannot say what ran on 10 March. Nothing in Nocturne reads either form as a configuration.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#5132, AAPS configuration history: AAPS 4.0 sends all its synced preferences in one document, not only the algorithm ones. AAPS 3.4 sends a smaller set, which also has display settings. The document itself must stay whole, because AAPS reads it back. A history keeps each old value too. Which preferences must the history copy?",
+          "header": "What to keep",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "A list of therapy settings (Recommended)",
+              "description": "Active plugins, AAPS version, pump type, and settings that change dosing, such as maximum insulin on board. A name not on the list is not copied. Cost: a new AAPS setting is missing from the history until somebody adds it to the list."
+            },
+            {
+              "label": "Only plugins and version",
+              "description": "Shows which algorithm, sensitivity, insulin and smoothing ran, and nothing more. The least to keep up to date. But a change of maximum insulin on board from 6 U to 9 U leaves no trace."
+            },
+            {
+              "label": "Everything except a block list",
+              "description": "New dosing settings are kept at once. But each preference that nobody thought to block is kept in the history too, also those that say nothing about treatment. Display changes also make rows."
+            }
+          ]
+        },
+        {
+          "question": "#5132, AAPS configuration history, who can read it: a row shows, for example, the algorithm and the maximum insulin on board from a date on. Profiles need the therapy settings permission. The AAPS 3.4 configuration arrives inside the device status, which needs the devices permission. Which permission must the new v4 list need?",
+          "header": "Who reads",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Therapy settings (Recommended)",
+              "description": "The same permission as profiles, which fits limits on insulin. A care team member who can see profiles can see it. Public share links do not show it. An app with only the devices permission cannot read the history."
+            },
+            {
+              "label": "Devices",
+              "description": "The same permission as loop and pump status. More apps and followers can read it with no change. Share links that show device data could also show the insulin limits."
+            },
+            {
+              "label": "Both, split",
+              "description": "Plugin names and version need devices; insulin limits need therapy settings. The most exact. Cost: two answers from one list, more tests, and a reader can wonder why values are missing."
+            }
+          ]
+        },
+        {
+          "question": "#5132, AAPS configuration history, what a person sees: the issue asks only for a stored history and a read-only v4 list. A care team that compares March with April in the app would still not see that the algorithm changed on 20 March, because no page shows it. When does this issue count as done?",
+          "header": "Done when",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Store and API first (Recommended)",
+              "description": "This issue ends with the table, the fill from old device statuses, and the v4 list. A page is a separate issue. The loss of AAPS 4.0 history stops soonest. Cost: until then only API users see it."
+            },
+            {
+              "label": "Also a list in reports",
+              "description": "Adds a table in the reports: date, what changed, old value, new value. Useful in clinic at once. Cost: a longer PR with wording and screen tests, and history is lost until it merges."
+            },
+            {
+              "label": "Also marks on charts",
+              "description": "Adds the table and a mark at each change on report charts, so a change in glucose can be seen beside its date. Most useful, and the most work. Many small setting changes can crowd a chart."
             }
           ]
         }
@@ -718,6 +1009,81 @@
           ]
         }
       ]
+    },
+    {
+      "n": 5121,
+      "title": "AAPS uploads each enacted loop run twice and both device statuses are stored",
+      "why_first": "Loop Health tells AAPS users that many requested changes were not done, although the pump did them.",
+      "today": "AAPS sends a device status after a loop run and a second one, under a new id, once the pump has carried out the command. DeviceStatusDecomposer.cs stores both. Example: a run decided at 16:04:42 gives a row at 16:04:47 (not enacted) and one at 16:04:58 (enacted). LoopCycles.cs joins rows only when their time is the same to the millisecond, so Loop Health counts two requested changes, one of them not done. Prediction accuracy already counts the pair once, because it groups by the time of the decision. Nightscout 15.0.9 also stores and serves both.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#5121, AAPS sends each carried-out loop run twice: both are stored, as in Nightscout. If 10 runs each ask for a change and the pump does all 10, Loop Health sees 20 requests and shows 50% under \"Requested, not done\". The true figure is 0%. The issue proposes to merge the second upload into the first. Then v1 and v3 would serve one status where Nightscout serves two. How must Nocturne handle the pair?",
+          "header": "Loop pairs",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Keep both, count once (Recommended)",
+              "description": "Reports join uploads with the same device and decision time. The run is done if either upload says so. v1 and v3 stay as in Nightscout. Past reports are corrected with no change to stored data. Cost: about 25% more rows than runs stay stored."
+            },
+            {
+              "label": "Merge, serve one",
+              "description": "The second upload updates the first row. Fewer rows, one run for every reader. v1 and v3 then differ from Nightscout, the first upload's pump values are lost, and a lookup by one of the two ids finds nothing unless both are kept."
+            },
+            {
+              "label": "Merge, serve two",
+              "description": "One row per run, but v1 and v3 rebuild both uploads from it. Compatible and tidy for new readers. Cost: the largest change, with extra stored data to rebuild the first upload exactly."
+            }
+          ]
+        },
+        {
+          "question": "#5121, AAPS loop runs stored twice: one tenant has about 360 rows a day for about 290 runs. The issue also asks to delete the extra rows already stored. If you choose to keep both and count once, old pairs are counted correctly too, and no cleanup is necessary. If you choose to merge new uploads, what must happen to the pairs that are already stored?",
+          "header": "Old pairs",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Leave them stored (Recommended)",
+              "description": "Only new uploads are merged. Reports count each old pair once, so past figures are correct too. Nothing is deleted and old ids still work. Cost: the reports keep the rule that joins pairs."
+            },
+            {
+              "label": "Delete the not-done copy",
+              "description": "A one-time job soft-deletes the first upload of each pair. Tables get smaller. Old v1 lists get shorter, and v3 sync sends each deleted status to phones as deleted."
+            },
+            {
+              "label": "Delete only recent copies",
+              "description": "The same job, but only for the last 90 days. Fewer deletions reach phones. Older pairs stay, so the reports still need the rule that joins them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 5127,
+      "title": "AAPS profile names show the internal @@@@@<millis> suffix",
+      "why_first": "The chart and the profile page show long internal names, and a wrong clean-up could make a reduced profile look like a full one.",
+      "today": "AAPS adds \"@@@@@\" and a time to a profile name to keep it unique, and does it again when a switch starts from that profile. Nocturne stores the name as sent (EffectiveProfileSwitch.cs) and shows it as sent, with the percentage of the switch beside it (profile-activation.ts, ActiveProfileActivation.svelte). Example: a switch to 80% of the saved profile \"Base (90%)\" shows as \"Base (90%)@@@@@1792553922000 80%\". Nightscout 15.0.9 shows only the text before the first \"@@@@@\". The stored name stays as sent in every case, because AAPS reads it back.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#5127, AAPS profile names: AAPS adds \"@@@@@\" and a time to a name, sometimes more than once. The name can also hold a percentage that was already part of the saved profile. Example: \"Base (90%)@@@@@1792553922000@@@@@1792555757000 (90%)@@@@@1792556836000\", run at 80%. The 80% is a share of that saved profile, not of \"Base\". The stored name does not change. What name must people see beside the 80%?",
+          "header": "Name shown",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Text before first @@@@@ (Recommended)",
+              "description": "\"Base (90%)\" with 80% beside it, as Nightscout does. Short, and shows that the saved profile was already changed. Cost: the second (90%) is not shown, so two different saved profiles can have the same name on screen."
+            },
+            {
+              "label": "Remove only the @@@@@ parts",
+              "description": "\"Base (90%) (90%)\" with 80% beside it. No percentage is lost, so nested profiles look different. Cost: long names after many switches, and three percentages that are hard to read."
+            },
+            {
+              "label": "Only the first name",
+              "description": "\"Base\" with 80% beside it. The shortest. Cost: it reads as 80% of Base, but the insulin is less than that, because the saved profile was already reduced. It can also cut a percentage that a person typed."
+            }
+          ]
+        }
+      ]
     }
   ],
   "left_out": [
@@ -726,12 +1092,60 @@
       "why": "Ready to build, no decision. Raw glucose must follow Nightscout's formula, which v1/v2 match by default. Its second half waited for #6904, which is now closed: the extra xdripjs fields are kept (DeviceStatus.cs)."
     },
     {
+      "n": 4948,
+      "why": "Nothing to decide. The first case is plain parity with a named fix (hold the deltas until the full data is sent). The two cases of a browser ticket have no client today, and the issue accepts a documented refusal, which an engineer can settle."
+    },
+    {
+      "n": 4977,
+      "why": "No owner answer is needed to start. It is a list of separate engineering gaps: the v3 delete events and the PATCH that writes back everything are plain Nightscout parity, the write that races a delete has a named fix, and two items say measure or show the effect first. Better split into small issues. A block that also remembers a food name could become a privacy question later, but only the rare v3 delete with permanent=true reaches it."
+    },
+    {
       "n": 5116,
       "why": "No owner decision. Nightscout 15.0.9 puts uploaderBattery in place of the uploader object, and #6924 made /pebble serve a battery from both shapes, so the expected values of the issue are out of date. What is left is a plain match with Nightscout and is also listed in #6917. The text needs a rewrite first."
     },
     {
+      "n": 5122,
+      "why": "Nothing to decide. The issue says where each value comes from (app, AAPS version, how to recognise AAPS) and asks to correct the stored rows. The later split of algorithm and app is already decided in #4985. An engineer can start."
+    },
+    {
+      "n": 5124,
+      "why": "Nothing to decide. The issue settles it: a new column for the insulin the algorithm asked for, the real recommended bolus only from apps that send one, empty for the others, stored rows corrected from the JSON that is kept, and v1 to v3 unchanged."
+    },
+    {
+      "n": 5131,
+      "why": "Nothing to decide. The last pump contact part is merged (#7183). The issue settles the rest: which fields become columns, that percent stays empty, that a pump is not registered twice, and that stored rows are filled. The name on screen is asked in #5127."
+    },
+    {
+      "n": 5134,
+      "why": "Nothing to decide. The issue settles it: recognise a pod fault by pump type, number and name, store a pump hazard event, keep the note, follow edits and deletes, and fill from stored notes. Alerts from such events are #3598."
+    },
+    {
+      "n": 5137,
+      "why": "No owner choice is open. The issue says how to store it: a CGM warning, with the note kept. The next step is a lookup in the production data to find which app sends \"Unreliable Glucose\"; that is a fact to find, not a decision."
+    },
+    {
+      "n": 5299,
+      "why": "Nothing to decide. The issue already picks the simplest direction: a restore does not move a group away from the id that clients hold. The socket half looks done by #6852, since a v4 restore now sends the delete of the old id; the v3 history half is left. Can start now."
+    },
+    {
+      "n": 6918,
+      "why": "Nothing to decide. Every open item is a measured difference from Nightscout 15.0.9, and the project rule is to match it 1:1, also for the anonymous socket that Nightscout leaves open. Can start now."
+    },
+    {
       "n": 7108,
       "why": "No decision: the issue names the wanted result, and PUT already answers that way. It waits for the open pull request #7117, which rewrites the same code and leaves this fault in."
+    },
+    {
+      "n": 7139,
+      "why": "Nothing to decide. A plain fault with a measured table and clear acceptance: a dose sent again with its first notes must be one update, not a second create. Can start now."
+    },
+    {
+      "n": 7189,
+      "why": "Nothing to decide. Clear acceptance, needs two carb records in one meal and two overlapping writes. PR #6646 says its first case no longer counts twice, so only the legacy write case is left: check and trim the issue before starting."
+    },
+    {
+      "n": 7199,
+      "why": "Nothing to decide. Still real on main: SocketIOServer.setRelayState skips every socket that is not a classic one. The issue names the fix (close the transport as disconnectTenant does, so clients connect and read again) and the tests. Can start now."
     },
     {
       "n": 7204,
