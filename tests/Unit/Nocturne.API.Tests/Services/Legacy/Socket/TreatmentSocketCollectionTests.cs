@@ -201,7 +201,9 @@ public class TreatmentSocketCollectionTests
     [Fact]
     public async Task A_similar_treatment_in_the_window_is_matched_and_takes_the_new_time()
     {
-        _window = [Stored("s", T0 - 1000, "Meal Bolus", insulin: 2, carbs: 20)];
+        var stored = Stored("s", T0 - 1000, "Meal Bolus", insulin: 2, carbs: 20);
+        stored.Created_at = IsoTimestamp.FromUnixMilliseconds(T0 - 1000);
+        _window = [stored];
 
         var answer = await Add($$"""{"created_at":"{{At}}","eventType":"Meal Bolus","insulin":2,"carbs":20}""");
 
