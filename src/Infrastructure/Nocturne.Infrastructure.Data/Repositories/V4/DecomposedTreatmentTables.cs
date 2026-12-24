@@ -136,8 +136,8 @@ public abstract class DecomposedTreatmentTable(Type model)
     /// <summary>The live rows under <paramref name="legacyIds"/>, as the clamp the context reads under shows them.</summary>
     internal abstract Task<List<StoredGroupRow>> LiveUnderAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct);
 
-    /// <summary>Those of <paramref name="times"/> a live row of this table has.</summary>
-    internal abstract Task<List<DateTime>> StoredTimesAsync(NocturneDbContext db, DateTime[] times, CancellationToken ct);
+    /// <summary>The live rows at one of <paramref name="times"/>, in the order they were created.</summary>
+    internal abstract Task<IReadOnlyList<IV4Record>> StoredAtAsync(NocturneDbContext db, DateTime[] times, CancellationToken ct);
 
     public abstract Task<AuditedSoftDeleteResult<Guid>> SoftDeleteInWindowAsync(
         NocturneDbContext db, DateTime? from, DateTime? to, IAuditContext audit, string scope, CancellationToken ct);
@@ -293,8 +293,8 @@ internal sealed class DecomposedTreatmentTable<T>(
             .Select(e => new StoredGroupRow(Model, e.LegacyId!, e.CorrelationId, e.DataSource, e.SyncIdentifier))];
     }
 
-    internal override Task<List<DateTime>> StoredTimesAsync(NocturneDbContext db, DateTime[] times, CancellationToken ct)
-        => rowsOf(db).AsNoTracking().AtInstants(times).Select(e => e.Timestamp).Distinct().ToListAsync(ct);
+    internal override async Task<IReadOnlyList<IV4Record>> StoredAtAsync(NocturneDbContext db, DateTime[] times, CancellationToken ct) =>
+        [.. (await rowsOf(db).AsNoTracking().AtInstants(times).OrderBy(e => e.Id).ToListAsync(ct)).Select(toModel)];
 
     public override Task<AuditedSoftDeleteResult<Guid>> SoftDeleteInWindowAsync(
         NocturneDbContext db, DateTime? from, DateTime? to, IAuditContext audit, string scope, CancellationToken ct)

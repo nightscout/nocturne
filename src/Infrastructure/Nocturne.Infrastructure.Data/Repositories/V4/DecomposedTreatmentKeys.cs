@@ -34,23 +34,24 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlySet<DateTime>> GetStoredTimesAsync(
+    public async Task<StoredTreatmentRecords> GetStoredAtAsync(
         IReadOnlyCollection<DateTime> times, CancellationToken ct = default)
     {
-        if (times.Count == 0)
-            return new HashSet<DateTime>();
-
         await using var db = await contexts.CreateAsync(ct);
         DateTime[] at = [.. times.Distinct()];
         return await db.WriteWithHistoryClampLiftedAsync(
-            async token =>
-            {
-                var stored = (await TreatmentSpans(db).AsNoTracking()
-                    .Where(s => at.Contains(s.StartTimestamp)).Select(s => s.StartTimestamp).Distinct().ToListAsync(token)).ToHashSet();
-                foreach (var table in DecomposedTreatmentTables.All)
-                    stored.UnionWith(await table.StoredTimesAsync(db, at, token));
-                return stored;
-            },
+            lifted => db.LookUpPlannedForAsync(
+                at.Length,
+                async token =>
+                {
+                    var records = new List<Core.Models.V4.IV4Record>();
+                    foreach (var table in DecomposedTreatmentTables.All)
+                        records.AddRange(await table.StoredAtAsync(db, at, token));
+                    var spans = await TreatmentSpans(db).AsNoTracking()
+                        .Where(s => at.Contains(s.StartTimestamp)).OrderBy(s => s.Id).ToListAsync(token);
+                    return new StoredTreatmentRecords(records, [.. spans.Select(StateSpanMapper.ToDomainModel)]);
+                },
+                lifted),
             ct);
     }
 

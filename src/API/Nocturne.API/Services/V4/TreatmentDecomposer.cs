@@ -221,40 +221,55 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     /// <inheritdoc />
     /// <remarks>
-    /// The times are read first: a new dose, which nothing is stored at the time of, costs no other read. A treatment
-    /// after another of the batch with only the same <c>syncIdentifier</c> goes where that one goes.
+    /// The stored rows are matched, not what reads serve: a hidden copy of another source's dose, or a row before the
+    /// caller's history window, is as much the treatment. A connector's own row is not, as a source of its own says what
+    /// it holds. Costs a fixed number of queries whatever the batch's size.
     /// </remarks>
-    public async Task<IReadOnlySet<Treatment>> GetSyncIdentifierResendsAsync(
-        IReadOnlyList<Treatment> treatments, CancellationToken ct = default)
+    public async Task SettleSyncIdentifiersAsync(IReadOnlyList<Treatment> treatments, CancellationToken ct = default)
     {
-        var resends = new HashSet<Treatment>(ReferenceEqualityComparer.Instance);
         var unnamed = treatments.Where(NamesOnlyItsSyncIdentifier).ToList();
         if (unnamed.Count == 0)
-            return resends;
+            return;
 
-        static IEnumerable<DateTime> TimesOf(Treatment t) => PreBolusSplit.TimesOf(t).Select(at => at.ToUtcDateTime());
-        var storedAt = await _keys.GetStoredTimesAsync([.. unnamed.SelectMany(TimesOf).Distinct()], ct);
-        var underAnId = new HashSet<string>(StringComparer.Ordinal);
-        var candidates = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var stored = await _keys.GetStoredAtAsync(
+            [.. unnamed.SelectMany(PreBolusSplit.TimesOf).Distinct().Select(at => at.ToUtcDateTime())], ct);
+        var bySyncIdentifier = LegacyTreatmentTables.ProjectStored(stored)
+            .Where(t => !string.IsNullOrWhiteSpace(t.SyncIdentifier) && !V4TreatmentChanges.IsOfAConnector(t.DataSource))
+            .GroupBy(t => t.SyncIdentifier!, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+        var sentUnderAnId = treatments
+            .Where(t => !NamesOnlyItsSyncIdentifier(t)).Select(t => t.SyncIdentifier).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var candidates = unnamed.Select(t => t.SyncIdentifier!)
+            .Where(id => bySyncIdentifier.ContainsKey(id) || sentUnderAnId.Contains(id)).ToHashSet(StringComparer.Ordinal);
+        if (candidates.Count == 0)
+            return;
+
+        // What a syncIdentifier is stored under goes on being written under it, whatever its time.
+        var keyed = (await _keys.GetHeldLegacyIdsAsync(candidates, ct)).Held.Select(LegacyIdCase.Stored).ToHashSet(StringComparer.Ordinal);
         foreach (var treatment in treatments)
         {
-            if (treatment.SyncIdentifier is not { Length: > 0 } syncIdentifier)
+            if (treatment.SyncIdentifier is not { } syncIdentifier || !candidates.Contains(syncIdentifier))
                 continue;
 
-            if (!NamesOnlyItsSyncIdentifier(treatment))
-                underAnId.Add(syncIdentifier);
-            else
-                candidates.TryAdd(syncIdentifier, underAnId.Contains(syncIdentifier) || TimesOf(treatment).Any(storedAt.Contains));
+            var sameName = bySyncIdentifier.TryGetValue(syncIdentifier, out var known) ? known : bySyncIdentifier[syncIdentifier] = [];
+            if (NamesOnlyItsSyncIdentifier(treatment))
+            {
+                if (keyed.Contains(LegacyIdCase.Stored(syncIdentifier)))
+                    continue;
+                if (TreatmentService.SameEventAmong(treatment, sameName) is not { } resent)
+                {
+                    keyed.Add(LegacyIdCase.Stored(syncIdentifier));
+                    continue;
+                }
+
+                TreatmentClientId.KeepStored(treatment, resent);
+                treatment.Id = resent.LegacyId ?? resent.Id;
+            }
+
+            var sent = PreBolusSplit.AsStored(treatment).ShallowCopy();
+            sent.LegacyId = treatment.Id;
+            sameName.Insert(0, sent);
         }
-
-        string[] sent = [.. candidates.Where(c => c.Value).Select(c => c.Key)];
-        if (sent.Length == 0)
-            return resends;
-
-        var held = (await _keys.GetHeldLegacyIdsAsync(sent, ct)).Held.Select(LegacyIdCase.Stored).ToHashSet(StringComparer.Ordinal);
-        var apart = sent.Where(id => !held.Contains(LegacyIdCase.Stored(id))).ToHashSet(StringComparer.Ordinal);
-        resends.UnionWith(unnamed.Where(t => apart.Contains(t.SyncIdentifier!)));
-        return resends;
     }
 
     private static bool NamesOnlyItsSyncIdentifier(Treatment treatment) =>
@@ -263,6 +278,18 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <inheritdoc />
     public async Task SettleSplitCarbsIdsAsync(IReadOnlyList<Treatment> carbs, CancellationToken ct = default)
     {
+        var meals = carbs
+            .Where(c => c.PreBolusMealId is { Length: > 0 })
+            .ToDictionary(c => new Treatment { Id = c.PreBolusMealId, EventType = c.EventType });
+        foreach (var (meal, planned) in await PlanAsync([.. meals.Keys], ct))
+        {
+            if (planned.Id is not { Length: > 0 } stored || stored == meals[meal].PreBolusMealId)
+                continue;
+
+            meals[meal].PreBolusMealId = stored;
+            meals[meal].Id = PreBolusSplit.CarbsId(stored);
+        }
+
         var derived = carbs
             .Where(c => c.PreBolusMealId is { Length: > 0 })
             .Select(c => (Carbs: c, Others: PreBolusSplit.CarbsIdLookupForms(c.PreBolusMealId!).Skip(1).ToList()))
@@ -2800,6 +2827,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         TreatmentDecomposition result, CancellationToken ct)
     {
         var live = stored.Shown();
+        var synthetic = batch.Where(t => HasSyntheticId(t.Treatment)).Select(t => t.Treatment.Id!).ToHashSet(StringComparer.Ordinal);
         var sorted = await InvalidUploads<BatchTreatment>.SortAsync(writing, batch, new InvalidUploadRule<BatchTreatment>(
             t => t.Treatment.Id,
             t => t.Index,
@@ -2808,7 +2836,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             t => live.Contains(t.Treatment.Id!) || MealCarbsApartScope.Of(t.Treatment.Id) is not null || stored.SpanKeys.ContainsKey(t.Treatment.Id!),
             t => NamesStoredTreatment(t.Treatment),
             _keys.GetDeletedLegacyIdsAsync,
-            TreatmentClientId.IsSynthetic), ct);
+            synthetic.Contains), ct);
         foreach (var treatment in writing.Where(t => t.Treatment.IsValid == false))
             result.WritesNothing(treatment.Index);
         return sorted;
@@ -2819,9 +2847,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <c>_id</c> or <c>syncIdentifier</c> it sent, or the id reads serve a stored treatment under,
     /// keyed to that treatment's upsert key. A synthetic id is derived from content, which two records
     /// can share, so it names a stored treatment only when the write names it (<see cref="NamedRecordScope"/>).
+    /// The carbs split off a meal are named as their meal is.
     /// </summary>
     private static bool NamesStoredTreatment(Treatment treatment) =>
-        treatment.Id is { } id && (!TreatmentClientId.IsSynthetic(id) || NamedRecordScope.Names(id));
+        treatment.Id is not null && (!HasSyntheticId(treatment) || NamedRecordScope.Names(treatment.PreBolusMealId ?? treatment.Id));
+
+    /// <summary>Whether <paramref name="treatment"/>'s id is derived from its content, or from that of the meal its carbs were split off.</summary>
+    private static bool HasSyntheticId(Treatment treatment) =>
+        treatment.Id is { } id && TreatmentClientId.IsSynthetic(treatment.PreBolusMealId ?? id);
 
     /// <summary>
     /// Deletes what <see cref="SortInvalidAsync"/> found the client invalidated, and stores the other
@@ -3162,7 +3195,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 continue;
             }
 
-            if (TreatmentClientId.IsSynthetic(id) && last.TryGetValue(id, out var kept)
+            if (HasSyntheticId(treatment.Treatment) && last.TryGetValue(id, out var kept)
                 && (kept.Treatment.IsValid == false) != (treatment.Treatment.IsValid == false))
             {
                 if (treatment.Treatment.IsValid == false)

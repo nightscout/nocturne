@@ -167,11 +167,6 @@ internal class TreatmentService : ITreatmentService
         (await FindSameEventAsync(treatment, _store, cancellationToken))?.Id;
 
     /// <inheritdoc />
-    public Task<IReadOnlySet<Treatment>> GetSyncIdentifierResendsAsync(
-        IReadOnlyList<Treatment> treatments, CancellationToken cancellationToken = default) =>
-        _decomposer.GetSyncIdentifierResendsAsync(treatments, cancellationToken);
-
-    /// <inheritdoc />
     /// <remarks>
     /// The stored meal is found in a scope that reads as no one (<see cref="TenantJobScope"/>), and only the
     /// match decision reads it. The meal is written under its legacy id with the client ids it keeps
@@ -237,17 +232,23 @@ internal class TreatmentService : ITreatmentService
         if (treatment.Mills <= 0)
             return null;
 
-        var asStored = PreBolusSplit.AsStored(treatment);
         var stored = new List<Treatment>();
-        foreach (var at in new[] { asStored.Mills, treatment.Mills }.Distinct())
+        foreach (var at in new[] { PreBolusSplit.AsStored(treatment).Mills, treatment.Mills }.Distinct())
             stored.AddRange((await store.GetByRangeAsync(at, at, cancellationToken)).Where(t => !string.IsNullOrEmpty(t.Id)));
 
+        return SameEventAmong(treatment, stored);
+    }
+
+    /// <summary>The treatment of <paramref name="stored"/> that <paramref name="treatment"/> is a re-send of by its <see cref="TreatmentFallbackKey"/>.</summary>
+    internal static Treatment? SameEventAmong(Treatment treatment, IReadOnlyCollection<Treatment> stored)
+    {
         // NIGHTSCOUT-COMPAT: when no record matches the meal as it is stored, it is matched as sent,
         // with its carbs at its own time, as a meal stored whole (by the socket's dbAdd, or before the
         // split) still holds them. Nightscout keeps the re-send beside it, which counts the carbs
         // twice. The carbs split off another meal are not a meal stored whole.
-        return (stored.FirstOrDefault(t => TreatmentFallbackKey.Matches(asStored, t, withAmounts: true))
-                ?? stored.FirstOrDefault(t => t.PreBolusMealId is null && TreatmentFallbackKey.Matches(treatment, t, withAmounts: true)));
+        var asStored = PreBolusSplit.AsStored(treatment);
+        return stored.FirstOrDefault(t => TreatmentFallbackKey.Matches(asStored, t, withAmounts: true))
+            ?? stored.FirstOrDefault(t => t.PreBolusMealId is null && TreatmentFallbackKey.Matches(treatment, t, withAmounts: true));
     }
 
     /// <inheritdoc />
@@ -265,7 +266,9 @@ internal class TreatmentService : ITreatmentService
 
     /// <inheritdoc />
     /// <remarks>
-    /// As <see cref="CreateTreatmentsAsync"/>, with each meal split by <see cref="PreBolusSplit"/>.
+    /// As <see cref="CreateTreatmentsAsync"/>, with each treatment sent by its <c>syncIdentifier</c> alone written over the
+    /// one it re-sends (<see cref="ITreatmentDecomposer.SettleSyncIdentifiersAsync"/>), and each meal split by
+    /// <see cref="PreBolusSplit"/>.
     /// </remarks>
     public Task<BulkWrite<Treatment>> CreateV1TreatmentsAsync(
         IEnumerable<Treatment> treatments, WriteOrigin origin = WriteOrigin.Live, bool upload = true,
@@ -376,7 +379,10 @@ internal class TreatmentService : ITreatmentService
         _processing.PurifyDocuments(treatmentList);
 
         if (splitPreBolus)
+        {
+            await _decomposer.SettleSyncIdentifiersAsync(treatmentList, cancellationToken);
             treatmentList = await SplitPreBolusAsync(treatmentList, cancellationToken);
+        }
 
         var stored = new List<StoredTreatment>();
         var began = BeginAnnouncedWrite();

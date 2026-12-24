@@ -22,10 +22,10 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
         IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
 
     /// <summary>
-    /// Those of <paramref name="times"/> a live row or treatment span starts at, whether or not the caller's
-    /// history clamp shows it. It decides only whether a re-sent treatment is looked for there, and is never answered.
+    /// The live rows and treatment spans that start at one of <paramref name="times"/>, hidden copies included, whether or
+    /// not the caller's history clamp shows them. They decide only which stored treatment a re-send is written over.
     /// </summary>
-    Task<IReadOnlySet<DateTime>> GetStoredTimesAsync(IReadOnlyCollection<DateTime> times, CancellationToken ct = default);
+    Task<StoredTreatmentRecords> GetStoredAtAsync(IReadOnlyCollection<DateTime> times, CancellationToken ct = default);
 
     /// <summary>
     /// The live rows of the decomposed tables stored under <paramref name="legacyIds"/>, whether or not the
@@ -145,6 +145,9 @@ public sealed record HeldLegacyIds(IReadOnlySet<string> Held, IReadOnlySet<strin
 /// client ids by <see cref="TreatmentClientId.Fields"/>, null at each field it keeps none of.
 /// </summary>
 public sealed record HeldClientIds(string LegacyId, bool Live, IReadOnlyList<string?> ClientIds);
+
+/// <summary>The rows of the decomposed tables and the treatment spans one read found.</summary>
+public sealed record StoredTreatmentRecords(IReadOnlyList<Models.V4.IV4Record> Records, IReadOnlyList<StateSpan> Spans);
 
 /// <summary>
 /// A live row a treatment was decomposed into, as the model type its table is served as, with the sync key

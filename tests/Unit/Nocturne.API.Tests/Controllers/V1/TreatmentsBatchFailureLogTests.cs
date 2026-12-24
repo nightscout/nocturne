@@ -46,9 +46,6 @@ public class TreatmentsBatchFailureLogTests
     [Fact]
     public async Task APostWhoseBatchFailsInTheStore_AnswersAMongoErrorAndLogsItOnce()
     {
-        _service
-            .Setup(s => s.GetSyncIdentifierResendsAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<Treatment>());
         Fails(new NpgsqlException("connection broken"));
 
         var result = await _controller.CreateTreatments(Body(), CancellationToken.None);

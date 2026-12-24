@@ -96,6 +96,36 @@ public class V1SyncIdentifierResendIntegrationTests(ApiIntegrationTestFixture fi
         (await ServedAsync()).Should().ContainSingle().Which.GetProperty("insulin").GetDouble().Should().Be(insulin);
     }
 
+    [Theory]
+    [InlineData("loop", Resend.Post)]
+    [InlineData("mylife-connector", Resend.Post)]
+    [InlineData("tandem-connector", Resend.Put)]
+    [InlineData("tandem-connector", Resend.PostInOneBatch)]
+    public async Task A_dose_hidden_behind_another_sources_copy_and_resent_counts_once(string source, Resend resend)
+    {
+        var pump = Treatment("Correction Bolus", "pump");
+        pump.Remove("syncIdentifier");
+        pump["_id"] = "bbbbbbbbbbbbbbbbbbbbbbbb";
+        pump["data_source"] = source;
+        await SendAsync(HttpMethod.Post, pump);
+        var copied = Treatment("Correction Bolus", "copied");
+        copied["_id"] = "aaaaaaaaaaaaaaaaaaaaaaaa";
+        var sent = Treatment("Correction Bolus", "sent again");
+
+        if (resend == Resend.PostInOneBatch)
+        {
+            await SendAsync(HttpMethod.Post, new[] { copied, sent });
+        }
+        else
+        {
+            await SendAsync(HttpMethod.Post, copied);
+            (await ServedAsync()).Should().ContainSingle("reads serve one copy of a dose two sources report");
+            await SendAsync(resend == Resend.Put ? HttpMethod.Put : HttpMethod.Post, sent);
+        }
+
+        (await ServedAsync()).Should().ContainSingle().Which.GetProperty("insulin").GetDouble().Should().Be(2);
+    }
+
     private async Task SendAsync(HttpMethod method, object body)
     {
         var response = await AuthenticatedClient.SendAsync(

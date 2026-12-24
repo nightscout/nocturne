@@ -38,8 +38,8 @@ internal class DelegatingDecomposedTreatmentKeys(IDecomposedTreatmentKeys keys) 
     public virtual Task<IReadOnlyList<HeldClientIds>> GetHeldClientIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
         => keys.GetHeldClientIdsAsync(legacyIds, ct);
 
-    public virtual Task<IReadOnlySet<DateTime>> GetStoredTimesAsync(IReadOnlyCollection<DateTime> times, CancellationToken ct = default)
-        => keys.GetStoredTimesAsync(times, ct);
+    public virtual Task<StoredTreatmentRecords> GetStoredAtAsync(IReadOnlyCollection<DateTime> times, CancellationToken ct = default)
+        => keys.GetStoredAtAsync(times, ct);
 
     public virtual Task<IReadOnlyList<StoredGroupRow>?> GetStoredGroupRowsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default)
         => keys.GetStoredGroupRowsAsync(legacyIds, ct);

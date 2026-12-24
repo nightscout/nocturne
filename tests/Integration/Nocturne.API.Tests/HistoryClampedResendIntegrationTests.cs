@@ -723,6 +723,43 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         (await ColumnAsync<string>(LiveCarbKeys, carbs)).Should().Equal([storedKey]);
     }
 
+    [Theory]
+    [InlineData("Correction Bolus", "insulin", false)]
+    [InlineData("Correction Bolus", "insulin", true)]
+    [InlineData("Carb Correction", "carbs", false)]
+    [InlineData("Carb Correction", "carbs", true)]
+    [InlineData("Temp Basal", "absolute", false)]
+    [InlineData("Temp Basal", "absolute", true)]
+    [InlineData("Temporary Override", "insulinNeedsScaleFactor", false)]
+    [InlineData("Temporary Override", "insulinNeedsScaleFactor", true)]
+    public async Task A_treatment_stored_before_the_window_and_resent_with_its_syncIdentifier_alone_is_stored_once(
+        string eventType, string amount, bool put)
+    {
+        var at = ThreeDaysAgo();
+        var sync = $"sync-{NewLegacyId()}";
+        var treatment = new JsonObject
+        {
+            ["_id"] = NewLegacyId(),
+            ["eventType"] = eventType,
+            ["created_at"] = Iso(at),
+            [amount] = 1.5,
+            ["duration"] = 30,
+            ["syncIdentifier"] = sync,
+        };
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { treatment });
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        treatment.Remove("_id");
+
+        if (put)
+            (await clamped.PutAsJsonAsync("/api/v1/treatments", treatment)).StatusCode.Should().Be(HttpStatusCode.OK);
+        else
+            await PostAsync(clamped, "/api/v1/treatments", new[] { treatment });
+
+        var served = await AuthenticatedClient.GetFromJsonAsync<JsonArray>(
+            $"/api/v1/treatments?count=100&find[created_at][$eq]={Uri.EscapeDataString(Iso(at))}");
+        served!.Where(t => t!["syncIdentifier"]?.GetValue<string>() == sync).Should().ContainSingle();
+    }
+
     [Fact]
     public async Task A_resent_prebolus_meal_without_an_id_stored_before_the_window_is_stored_once()
     {

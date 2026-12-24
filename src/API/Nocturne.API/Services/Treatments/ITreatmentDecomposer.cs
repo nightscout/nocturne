@@ -52,12 +52,17 @@ internal interface ITreatmentDecomposer
     /// </summary>
     Task SettleIdentitiesAsync(IReadOnlyList<Treatment> treatments, CancellationToken ct = default);
 
-    /// <inheritdoc cref="ITreatmentService.GetSyncIdentifierResendsAsync"/>
-    Task<IReadOnlySet<Treatment>> GetSyncIdentifierResendsAsync(IReadOnlyList<Treatment> treatments, CancellationToken ct = default);
+    /// <summary>
+    /// Gives each treatment that names itself by its <c>syncIdentifier</c> alone, and that nothing is stored under that
+    /// name for, the id of the treatment it re-sends: one stored under an <c>_id</c>, or sent with both ids before it in
+    /// the batch, that <see cref="TreatmentFallbackKey"/> matches it to.
+    /// </summary>
+    Task SettleSyncIdentifiersAsync(IReadOnlyList<Treatment> treatments, CancellationToken ct = default);
 
     /// <summary>
     /// Gives each of <paramref name="carbs"/>, split off a meal (<see cref="PreBolusSplit"/>), the id its
-    /// carbs are stored under when that is another of <see cref="PreBolusSplit.CarbsIdLookupForms"/>.
+    /// carbs are stored under: that of the stored meal when the meal was sent under the id reads serve it by, and
+    /// another of <see cref="PreBolusSplit.CarbsIdLookupForms"/> when they are held under that.
     /// </summary>
     Task SettleSplitCarbsIdsAsync(IReadOnlyList<Treatment> carbs, CancellationToken ct = default);
 

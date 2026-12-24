@@ -115,8 +115,6 @@ internal static class PerTreatmentDecomposerExtensions
     public static Mock<IPerTreatmentDecomposer> AnswersBatchPerTreatment(
         this Mock<IPerTreatmentDecomposer> mock)
     {
-        mock.Setup(d => d.GetSyncIdentifierResendsAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<Treatment>());
         Func<IReadOnlyList<Treatment>, WriteOrigin, CancellationToken, TreatmentDecomposition?, Task<TreatmentDecomposition>> answer =
             async (treatments, origin, ct, into) =>
             {
