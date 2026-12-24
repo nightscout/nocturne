@@ -295,13 +295,15 @@ public class TwiistConnectorServiceTests
 
     /// <summary>A dose with no identifier is known by its time alone, which does not say that another amount is the same one.</summary>
     [Theory]
-    [InlineData("dose-1", 2)]
-    [InlineData(null, 5)]
-    public async Task SyncDataAsync_ADoseAndAMealWithALaterAmount_AreCorrected(string? identifier, double insulin)
+    [InlineData("dose-1", 2, 2.0)]
+    [InlineData("dose-1", 0, null)]
+    [InlineData(null, 2, 5.0)]
+    [InlineData(null, 0, 5.0)]
+    public async Task SyncDataAsync_ADoseAndAMealWithALaterAmount_AreCorrected(string? identifier, int later, double? insulin)
     {
         var at = new DateTime(2026, 6, 16, 22, 35, 0, DateTimeKind.Utc);
         var store = new StoringConnectorPublisher();
-        foreach (var (units, meals) in new[] { (5m, new[] { 30m, 15m }), (2m, [30m, 20m]) })
+        foreach (var (units, meals) in new[] { (5m, new[] { 30m, 15m }), (later, [30m, 20m]) })
         {
             var package = new TwiistPackage
             {
@@ -324,7 +326,7 @@ public class TwiistConnectorServiceTests
                 fixture.Config, CancellationToken.None);
         }
 
-        store.Stored.Values.OfType<Bolus>().Should().ContainSingle().Which.Insulin.Should().Be(insulin);
+        store.Stored.Values.OfType<Bolus>().Select(b => b.Insulin).Should().Equal(insulin is { } left ? [left] : []);
         store.Stored.Values.OfType<CarbIntake>().OrderBy(c => c.Timestamp).ThenBy(c => c.LegacyId).Select(c => c.Carbs)
             .Should().Equal(30, 20, 20);
     }

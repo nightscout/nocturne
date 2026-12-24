@@ -18,7 +18,7 @@ public class TwiistMealMapper(ILogger logger)
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
     /// <param name="meals">The meals.</param>
-    /// <param name="stored">The rows held under <see cref="SharedStartIds"/>, by legacy id.</param>
+    /// <param name="stored">The rows held under <see cref="StoredIds"/>, by legacy id.</param>
     public IEnumerable<CarbIntake> MapMeals(
         List<TwiistMeal>? meals, IReadOnlyDictionary<string, CarbIntake>? stored = null) =>
         ByStart(meals)
@@ -28,10 +28,14 @@ public class TwiistMealMapper(ILogger logger)
             .OrderBy(c => c.Mills)
             .ToList();
 
-    /// <summary>The ids the meals that share their start time with another can be stored under.</summary>
-    public IReadOnlyList<string> SharedStartIds(List<TwiistMeal>? meals) =>
-        [.. ByStart(meals).Where(sameStart => sameStart.Value.Count > 1)
-            .SelectMany(sameStart => IdsAt(sameStart.Key, sameStart.Value.Count))];
+    /// <summary>
+    /// The ids meals of these start times can be stored under. More than twiist sends now, since a meal it no longer
+    /// sends stays stored.
+    /// </summary>
+    public IReadOnlyList<string> StoredIds(List<TwiistMeal>? meals) =>
+        [.. ByStart(meals).SelectMany(sameStart => IdsAt(sameStart.Key, sameStart.Value.Count + MostRemoved))];
+
+    private const int MostRemoved = 3;
 
     private static Dictionary<DateTime, List<TwiistMeal>> ByStart(List<TwiistMeal>? meals) =>
         (meals ?? [])
@@ -56,31 +60,32 @@ public class TwiistMealMapper(ILogger logger)
             : LegacyIds.Of("meal", start.ToMills(), place));
 
     /// <summary>
-    /// The meals of one start time, each under the id that holds its carbs in <paramref name="stored"/> or, for a meal not
-    /// stored or changed since, the next one left. The store writes a meal over the one of its id, so one given the id of
-    /// another replaces it. Carbs a person changed say nothing of which meal of twiist they were.
+    /// The meals of one start time, each under the id that holds its carbs in <paramref name="stored"/>. A meal that no row
+    /// holds is one twiist changed when as many are stored as are sent, and is written over the row that is left.
+    /// Otherwise nothing says which row it was, so it takes an id that is free, or is left out when more are stored.
     /// </summary>
+    /// <remarks>Carbs a person changed say nothing of which meal of twiist they were.</remarks>
     private IEnumerable<CarbIntake?> Named(
         DateTime start, List<TwiistMeal> meals, IReadOnlyDictionary<string, CarbIntake> stored)
     {
-        var free = IdsAt(start, meals.Count).ToList();
+        var rows = IdsAt(start, meals.Count + MostRemoved).Where(stored.ContainsKey).ToList();
+        var sameCount = rows.Count == meals.Count;
         var ids = new Dictionary<TwiistMeal, string>(ReferenceEqualityComparer.Instance);
         foreach (var meal in meals)
-            if (free.Find(id => stored.TryGetValue(id, out var row)
+            if (rows.Find(id => stored[id] is var row
                     && row.EditedFields?.Contains(nameof(CarbIntake.Carbs)) != true
                     && row.Carbs == (double)meal.Grams!.Value) is { } held)
             {
                 ids[meal] = held;
-                free.Remove(held);
+                rows.Remove(held);
             }
 
+        var left = new Queue<string>(sameCount ? rows : IdsAt(start, meals.Count).Where(id => !stored.ContainsKey(id)));
         foreach (var meal in meals.Where(meal => !ids.ContainsKey(meal)))
-        {
-            ids[meal] = free[0];
-            free.RemoveAt(0);
-        }
+            if (left.TryDequeue(out var id))
+                ids[meal] = id;
 
-        return meals.Select(meal => ConvertMeal(meal, start, ids[meal]));
+        return meals.Where(ids.ContainsKey).Select(meal => ConvertMeal(meal, start, ids[meal]));
     }
 
     private CarbIntake? ConvertMeal(TwiistMeal meal, DateTime start, string legacyId)

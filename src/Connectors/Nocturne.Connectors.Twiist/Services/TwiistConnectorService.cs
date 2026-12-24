@@ -171,15 +171,16 @@ public class TwiistConnectorService
     {
         await PublishRecordTypeAsync(result, activeTypes,
             _insulinMapper.MapBoluses(status.InsulinHistory).ToList(), config, cancellationToken);
+        await DeleteBolusesOfNothingAsync(_insulinMapper.BolusesOfNothing(status.InsulinHistory), cancellationToken);
     }
 
     private async Task SyncCarbIntakeAsync(
         TwiistStatus status, SyncResult result, HashSet<SyncDataType> activeTypes,
         TwiistConnectorConfiguration config, CancellationToken cancellationToken)
     {
-        var shared = _mealMapper.SharedStartIds(status.MealHistory);
-        var stored = shared.Count > 0 && Publisher is { IsAvailable: true } publisher
-            ? await publisher.Treatments.GetStoredCarbIntakesAsync(shared, cancellationToken)
+        var ids = _mealMapper.StoredIds(status.MealHistory);
+        var stored = ids.Count > 0 && Publisher is { IsAvailable: true } publisher
+            ? await publisher.Treatments.GetStoredCarbIntakesAsync(ids, cancellationToken)
             : null;
         await PublishRecordTypeAsync(result, activeTypes,
             _mealMapper.MapMeals(status.MealHistory, stored).ToList(), config, cancellationToken);

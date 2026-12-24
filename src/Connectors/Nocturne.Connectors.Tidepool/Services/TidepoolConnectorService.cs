@@ -102,7 +102,9 @@ public class TidepoolConnectorService
         foreach (var type in TreatmentTypes.Where(sync.ActiveTypes.Contains))
         {
             var lastRead = await LookBackStampAsync(TidepoolConstants.LookBackReadStamp(type), cancellationToken);
-            starts[type] = TreatmentResumePoint(request, sync.Config, type, lastRead);
+            starts[type] = TreatmentResumePoint(request, sync.Config, type, lastRead) is { } point
+                ? TimeBounds.Earlier(point, now - TidepoolConstants.CorrectionWindow)
+                : null;
             if (!await LookBackIsDueAsync(type, lastRead, now, cancellationToken))
                 continue;
             due.Add(type);
@@ -234,20 +236,18 @@ public class TidepoolConnectorService
             (foods, foodRefusal, foodFailure) = await WithMealsAtTheEdgesAsync(sync, foods, foodFrom, to, cancellationToken);
 
         var treatments = _v4TreatmentMapper.MapTreatments(boluses, foods);
+        var inExchanges = treatments.CarbsInExchanges;
         if (foods != read)
             treatments = OfMealsIn(treatments, _v4TreatmentMapper.MapTreatments(null, read));
         if (foods is not null && activeTypes.Contains(SyncDataType.CarbIntake))
             treatments = await WithStoredFoodsAsync(treatments, foods, cancellationToken);
-        var mappedBoluses = activeTypes.Contains(SyncDataType.Boluses)
-            ? await WithoutUnstoredZerosAsync(
-                treatments.Boluses, bolus => bolus.Insulin,
-                (publisher, ids) => publisher.GetStoredBolusesAsync(ConnectorSource, ids, cancellationToken))
-            : [];
-        var mappedCarbs = activeTypes.Contains(SyncDataType.CarbIntake)
-            ? await WithoutUnstoredZerosAsync(
-                treatments.CarbIntakes, carbs => carbs.Carbs,
-                (publisher, ids) => publisher.GetStoredCarbIntakesAsync(ids, cancellationToken))
-            : [];
+        var mappedBoluses = treatments.Boluses.Where(bolus => bolus.Insulin > 0).ToList();
+        var mappedCarbs = treatments.CarbIntakes;
+        if (activeTypes.Contains(SyncDataType.CarbIntake))
+        {
+            mappedCarbs = await WithoutUnstoredZerosAsync(mappedCarbs, cancellationToken);
+            result.CarbsInExchanges += inExchanges;
+        }
 
         // Both fetches are issued whenever either type is active, because the correlation
         // that pairs a carb intake with a bolus needs the boluses even when boluses
@@ -263,7 +263,13 @@ public class TidepoolConnectorService
         if (boluses is not null
             && (await PublishRecordTypeAsync(result, activeTypes, mappedBoluses, config, cancellationToken)
                 || mappedBoluses.Count == 0))
+        {
             landed.Add(SyncDataType.Boluses);
+            if (activeTypes.Contains(SyncDataType.Boluses))
+                await DeleteBolusesOfNothingAsync(
+                    [.. treatments.Boluses.Where(bolus => bolus.Insulin == 0).Select(bolus => bolus.LegacyId!)], cancellationToken);
+        }
+
         if (foods is not null
             && (await PublishRecordTypeAsync(
                     result, activeTypes, mappedCarbs, config, cancellationToken,
@@ -281,7 +287,7 @@ public class TidepoolConnectorService
     ///     <paramref name="foods"/> with those beyond an end of the range that has a record beside it. A food and a wizard
     ///     on either side of an end are one meal, which neither read would show.
     /// </summary>
-    /// <remarks>Reads three times the window, so that the foods of a wizard beyond the end come with their own nearest wizard.</remarks>
+    /// <remarks>Reads three times the window, so that the foods of a wizard beyond the end come with the wizards beside them.</remarks>
     private async Task<(TidepoolFood[]? Foods, string? Refusal, ConnectorSyncReason? Failure)> WithMealsAtTheEdgesAsync(
         TypeSync sync, TidepoolFood[] foods, DateTime? from, DateTime? to, CancellationToken cancellationToken)
     {
@@ -320,62 +326,52 @@ public class TidepoolConnectorService
     }
 
     /// <summary>
-    ///     <paramref name="treatments"/> with each stored record beside a wizard that has no food in the answer. A food
-    ///     that was removed from Tidepool stays stored, and the carbs of its wizard were held back for it.
+    ///     <paramref name="treatments"/> with each stored record beside a wizard that the answer lacks. A food that was
+    ///     removed from Tidepool stays stored, and the carbs of its wizard were held back for it.
     /// </summary>
     private async Task<TidepoolTreatments> WithStoredFoodsAsync(
         TidepoolTreatments treatments, TidepoolFood[] foods, CancellationToken cancellationToken)
     {
         var wizardIds = foods.Where(food => food?.Type == TidepoolConstants.DataTypes.Wizard && !string.IsNullOrEmpty(food.Id))
             .Select(food => TidepoolV4TreatmentMapper.LegacyIdOf(food.Id)).ToHashSet(StringComparer.Ordinal);
-        var paired = treatments.MealEntries.Select(entry => entry.Boluses[0].LegacyId).ToHashSet(StringComparer.Ordinal);
-        var alone = treatments.CarbIntakes
-            .Where(carbs => carbs.Carbs > 0 && wizardIds.Contains(carbs.LegacyId!) && !paired.Contains(carbs.LegacyId!)).ToList();
-        if (alone.Count == 0 || Publisher is not { IsAvailable: true } publisher)
+        var wizards = treatments.CarbIntakes.Where(carbs => carbs.Carbs > 0 && wizardIds.Contains(carbs.LegacyId!)).ToList();
+        if (wizards.Count == 0 || Publisher is not { IsAvailable: true } publisher)
             return treatments;
 
         var window = TidepoolV4TreatmentMapper.SameMealWindow;
-        var answered = foods.Select(food => TidepoolV4TreatmentMapper.LegacyIdOf(food?.Id)).ToHashSet(StringComparer.Ordinal);
-        var beside = (await publisher.Treatments.GetStoredTreatmentIdsAsync(
-                ConnectorSource, alone.Min(wizard => wizard.Timestamp) - window, alone.Max(wizard => wizard.Timestamp) + window,
+        var answered = foods.Select(food => TidepoolV4TreatmentMapper.LegacyIdOf(food?.Id))
+            .Concat(treatments.Boluses.Select(bolus => bolus.LegacyId!)).ToHashSet(StringComparer.Ordinal);
+        var ids = (await publisher.Treatments.GetStoredTreatmentIdsAsync(
+                ConnectorSource, wizards.Min(wizard => wizard.Timestamp) - window, wizards.Max(wizard => wizard.Timestamp) + window,
                 cancellationToken))
-            .Where(row => !answered.Contains(row.Key))
-            .Select(row => (Id: row.Key, Wizard: alone.MinBy(wizard => (wizard.Timestamp - row.Value).Duration())!, At: row.Value))
-            .Where(row => (row.Wizard.Timestamp - row.At).Duration() <= window)
-            .ToDictionary(row => row.Id, row => row.Wizard.LegacyId!, StringComparer.Ordinal);
-        if (beside.Count == 0)
+            .Where(row => !answered.Contains(row.Key) && wizards.Any(wizard => (wizard.Timestamp - row.Value).Duration() <= window))
+            .Select(row => row.Key).ToList();
+        if (ids.Count == 0)
             return treatments;
 
-        var stored = await publisher.Treatments.GetStoredCarbIntakesAsync(beside.Keys, cancellationToken);
-        return treatments with
-        {
-            MealEntries =
-            [
-                .. treatments.MealEntries,
-                .. stored.Values.Select(food => new MealEntry(
-                    food.LegacyId!, food.Carbs, Deleted: false,
-                    [new MealBolus(beside[food.LegacyId!], NamesCarbs: true, Deleted: false)])),
-            ],
-        };
+        // An amount a person changed says nothing of what the food was.
+        var entries = (await publisher.Treatments.GetStoredCarbIntakesAsync(ids, cancellationToken)).Values
+            .Select(food => (Food: food, Wizard: wizards.Find(wizard => food.EditedFields is { Length: > 0 }
+                ? TidepoolV4TreatmentMapper.IsBeside(food, wizard)
+                : TidepoolV4TreatmentMapper.Repeats(food, wizard))))
+            .Where(pair => pair.Wizard is not null)
+            .Select(pair => TidepoolV4TreatmentMapper.EntryOf(pair.Food, pair.Wizard!));
+        return treatments with { MealEntries = [.. treatments.MealEntries, .. entries] };
     }
 
     /// <summary>
-    ///     <paramref name="records"/> without those of an amount of 0 that are not stored. One that is stored was corrected
-    ///     to 0, for example a bolus canceled before any of it was given.
+    ///     <paramref name="carbs"/> without the records of 0 g that are not stored. One that is stored was corrected to 0.
     /// </summary>
-    private async Task<List<T>> WithoutUnstoredZerosAsync<T>(
-        List<T> records, Func<T, double> amountOf,
-        Func<ITreatmentPublisher, List<string>, Task<IReadOnlyDictionary<string, T>>> readStored)
-        where T : class, IV4Record
+    private async Task<List<CarbIntake>> WithoutUnstoredZerosAsync(List<CarbIntake> carbs, CancellationToken cancellationToken)
     {
-        var zeros = records.Where(record => amountOf(record) == 0).Select(record => record.LegacyId!).ToList();
+        var zeros = carbs.Where(record => record.Carbs == 0).Select(record => record.LegacyId!).ToList();
         if (zeros.Count == 0)
-            return records;
+            return carbs;
 
         var stored = Publisher is { IsAvailable: true } publisher
-            ? await readStored(publisher.Treatments, zeros)
-            : new Dictionary<string, T>();
-        return [.. records.Where(record => amountOf(record) != 0 || stored.ContainsKey(record.LegacyId!))];
+            ? await publisher.Treatments.GetStoredCarbIntakesAsync(zeros, cancellationToken)
+            : new Dictionary<string, CarbIntake>();
+        return [.. carbs.Where(record => record.Carbs != 0 || stored.ContainsKey(record.LegacyId!))];
     }
 
     protected override async Task<SyncResult> SyncWithTokenAsync(

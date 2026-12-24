@@ -17,6 +17,12 @@ public static class TidepoolConstants
     /// </summary>
     public static readonly TimeSpan LookBackInterval = TimeSpan.FromHours(3);
 
+    /// <summary>
+    ///     How far back every scheduled run reads the treatments at least, so that a record corrected soon after it was
+    ///     read, such as a bolus that is stopped, does not wait for the look-back.
+    /// </summary>
+    public static readonly TimeSpan CorrectionWindow = TimeSpan.FromHours(6);
+
     /// <summary>How long after a look-back read that failed the next one is made.</summary>
     public static readonly TimeSpan LookBackRetryInterval = TimeSpan.FromHours(1);
 

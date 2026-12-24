@@ -19,10 +19,10 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
     /// <summary>
-    /// How far a food can be from a wizard and still repeat its carbs. The amounts are not compared: a food can be edited
-    /// after it was matched, and the meal would then count twice.
+    /// How far a food can be from a wizard of the same carbs and still repeat them. Another amount can be a second snack,
+    /// so both then count.
     /// </summary>
-    internal static readonly TimeSpan SameMealWindow = TimeSpan.FromMinutes(2);
+    internal static readonly TimeSpan SameMealWindow = TimeSpan.FromMinutes(5);
 
     /// <remarks>
     /// An amount of 0 is mapped too. It says that a record stored with more was corrected, and is nothing to store otherwise.
@@ -66,6 +66,7 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
         return new TidepoolTreatments(
             [.. mappedBoluses.Select(b => b.Mapped)], [.. mappedCarbs.Select(c => c.Mapped)], batches)
         {
+            CarbsInExchanges = (foods ?? []).Count(food => food is { Time: not null } && IsInExchanges(food)),
             MealEntries = MealEntriesOf(wizards, [.. given.Where(c => !IsWizard(c.Source))]),
         };
 
@@ -82,32 +83,42 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
         }
     }
 
-    /// <summary>The foods that repeat the carbs of a wizard, each with the nearest one. Such a food joins the group of the wizard.</summary>
+    /// <summary>The foods that repeat the carbs of a wizard, one for each. Such a food joins the group of the wizard.</summary>
     private static List<MealEntry> MealEntriesOf(
         List<(TidepoolFood Source, CarbIntake Mapped)> wizards, List<(TidepoolFood Source, CarbIntake Mapped)> foods)
     {
+        var free = Named(foods);
         var entries = new List<MealEntry>();
-        foreach (var food in Named(foods))
+        // Both in the order of time, so that no wizard takes the only food of a later one.
+        foreach (var wizard in Named(wizards))
         {
-            var wizard = Named(wizards)
-                .Where(wizard => (food.Timestamp - wizard.Timestamp).Duration() <= SameMealWindow)
-                .OrderBy(wizard => (food.Timestamp - wizard.Timestamp).Duration())
-                .ThenBy(wizard => wizard.LegacyId, StringComparer.Ordinal)
-                .FirstOrDefault();
-            if (wizard is null)
+            if (free.Find(food => Repeats(food, wizard)) is not { } food)
                 continue;
 
+            free.Remove(food);
             food.CorrelationId = wizard.CorrelationId ?? food.CorrelationId;
-            entries.Add(new MealEntry(
-                food.LegacyId!, food.Carbs, Deleted: false, [new MealBolus(wizard.LegacyId!, NamesCarbs: true, Deleted: false)]));
+            entries.Add(EntryOf(food, wizard));
         }
 
         return entries;
 
         // Records without an id share one key, which would make a food its own wizard.
-        static IEnumerable<CarbIntake> Named(List<(TidepoolFood Source, CarbIntake Mapped)> records) =>
-            records.Select(record => record.Mapped).Where(record => record.SyncIdentifier is not null).DistinctBy(record => record.LegacyId);
+        static List<CarbIntake> Named(List<(TidepoolFood Source, CarbIntake Mapped)> records) =>
+        [
+            .. records.Select(record => record.Mapped).Where(record => record.SyncIdentifier is not null)
+                .DistinctBy(record => record.LegacyId)
+                .OrderBy(record => record.Timestamp).ThenBy(record => record.LegacyId, StringComparer.Ordinal),
+        ];
     }
+
+    internal static bool IsBeside(CarbIntake food, CarbIntake wizard) =>
+        (food.Timestamp - wizard.Timestamp).Duration() <= SameMealWindow;
+
+    internal static bool Repeats(CarbIntake food, CarbIntake wizard) =>
+        IsBeside(food, wizard) && Math.Abs(food.Carbs - wizard.Carbs) < 0.01;
+
+    internal static MealEntry EntryOf(CarbIntake food, CarbIntake wizard) =>
+        new(food.LegacyId!, food.Carbs, Deleted: false, [new MealBolus(wizard.LegacyId!, NamesCarbs: true, Deleted: false)]);
 
     private List<(TSource Source, TRecord Mapped)> Mapped<TSource, TRecord>(
         TSource[]? records, string kind, Func<TSource, DateTime?> timeOf, Func<TSource, string?> idOf, Func<TSource, TRecord?> map)
@@ -145,21 +156,18 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
     /// </summary>
     private static string? SyncIdentifierOf(string? id) => string.IsNullOrEmpty(id) ? null : LegacyIds.Of(id);
 
+    /// <summary>Any unit but grams, since only grams can be stored.</summary>
+    private static bool IsInExchanges(TidepoolFood food) =>
+        IsWizard(food) && food.CarbInput > 0
+        && food.CarbUnits is { Length: > 0 } units && !units.Equals("grams", StringComparison.OrdinalIgnoreCase);
+
     private CarbIntake? MapCarbs(TidepoolFood food)
     {
-        var isWizard = IsWizard(food);
-        if ((isWizard ? food.CarbInput : food.Nutrition?.Carbohydrate?.Net) is not { } carbs || carbs < 0)
+        if ((IsWizard(food) ? food.CarbInput : food.Nutrition?.Carbohydrate?.Net) is not { } carbs || carbs < 0)
             return null;
 
-        // Other units have no fixed number of grams.
-        if (isWizard && carbs > 0 && food.CarbUnits is { Length: > 0 } units
-            && !units.Equals("grams", StringComparison.OrdinalIgnoreCase))
-        {
-            _logger.LogWarning(
-                "[{ConnectorSource}] Left out the carbs of the bolus calculator record {Id}, which are in {Units}",
-                _connectorSource, food.Id, units);
+        if (IsInExchanges(food))
             return null;
-        }
 
         return new CarbIntake
         {
@@ -221,4 +229,7 @@ public sealed record TidepoolTreatments(
 {
     /// <summary>The foods that repeat the carbs of a wizard, for <see cref="MealCarbs"/>.</summary>
     public IReadOnlyList<MealEntry> MealEntries { get; init; } = [];
+
+    /// <summary>How many wizards were left out because their carbs are not in grams.</summary>
+    public int CarbsInExchanges { get; init; }
 }

@@ -131,6 +131,20 @@ describe("SkippedRecordsNote", () => {
       .toBeVisible();
   });
 
+  it("writes the carbs in exchanges in the singular and the plural", async () => {
+    const { rerender } = await render(SkippedRecordsNote, { carbsInExchanges: 1 });
+    await expect
+      .element(page.getByText("The carbs of 1 bolus were not added because they are in exchanges."))
+      .toBeVisible();
+
+    await rerender({ carbsInExchanges: 2 });
+    await expect
+      .element(
+        page.getByText("The carbs of 2 boluses were not added because they are in exchanges.")
+      )
+      .toBeVisible();
+  });
+
   it("writes several records held by another source in the plural", async () => {
     await render(SkippedRecordsNote, { heldByAnotherSource: 2 });
 

@@ -27,6 +27,7 @@ public class TidepoolStoredTreatmentTests
     private readonly StoringConnectorPublisher _store = new();
     private readonly List<string> _queries = [];
     private string? _refused;
+    private SyncResult _last = null!;
     private DateTime _from = new(2026, 2, 28, 0, 0, 0, DateTimeKind.Utc);
     private DateTime _to = new(2026, 3, 2, 0, 0, 0, DateTimeKind.Utc);
 
@@ -49,7 +50,7 @@ public class TidepoolStoredTreatmentTests
                 NullLogger<TidepoolAuthTokenProvider>.Instance, Mock.Of<IRetryDelayStrategy>(), TimeProvider.System),
             TimeProvider.System, _store);
 
-        var result = await service.SyncDataAsync(
+        var result = _last = await service.SyncDataAsync(
             new SyncRequest { From = _from, To = _to, DataTypes = types.Length > 0 ? [.. types] : [SyncDataType.Boluses, SyncDataType.CarbIntake] },
             new TidepoolConnectorConfiguration { Username = "user@example.com", Password = "secret" }, CancellationToken.None);
         result.Success.Should().Be(_refused is null, string.Join("; ", result.Errors));
@@ -62,7 +63,6 @@ public class TidepoolStoredTreatmentTests
 
     [Theory]
     [InlineData("\"normal\": 2, \"expectedNormal\": 5", 2)]
-    [InlineData("\"normal\": 0, \"expectedNormal\": 5", 0)]
     [InlineData("\"expectedNormal\": 5", 5)]
     public async Task ABolusStoppedAfterItWasRead_HasTheAmountThatWasGiven(string later, double insulin)
     {
@@ -124,6 +124,7 @@ public class TidepoolStoredTreatmentTests
 
         Carbs.Should().BeEmpty();
         Boluses.Should().ContainSingle();
+        _last.CarbsInExchanges.Should().Be(1);
     }
 
     [Fact]
@@ -137,9 +138,9 @@ public class TidepoolStoredTreatmentTests
     /// <summary>The food is stored first, the wizard is, or both are read at once.</summary>
     [Theory]
     [InlineData("food", Noon, "tidepool_f1")]
-    [InlineData("food", "2026-03-01T12:01:50Z", "tidepool_f1")]
+    [InlineData("food", "2026-03-01T12:04:50Z", "tidepool_f1")]
     [InlineData("wizard", Noon, "tidepool_w1")]
-    [InlineData("wizard", "2026-03-01T11:58:10Z", "tidepool_w1")]
+    [InlineData("wizard", "2026-03-01T11:55:10Z", "tidepool_w1")]
     [InlineData(null, Noon, "tidepool_w1")]
     public async Task AMealGivenAsAFoodAndByTheCalculator_CountsOnce(string? first, string foodTime, string stored)
     {
@@ -155,33 +156,34 @@ public class TidepoolStoredTreatmentTests
         _store.Stored.Values.OfType<CarbIntake>().Single().CorrelationId.Should().Be(Boluses.Single().CorrelationId).And.NotBeNull();
     }
 
-    [Fact]
-    public async Task AFoodFurtherThanTwoMinutesAway_IsAnotherOne()
+    [Theory]
+    [InlineData(45, "2026-03-01T12:05:01Z")]
+    [InlineData(50, "2026-03-01T12:03:00Z")]
+    [InlineData(50, Noon)]
+    public async Task AFoodLaterOrOfAnotherAmount_IsAnotherOne(double grams, string time)
     {
-        await SyncAsync([Bolus("\"normal\": 5")], [Food(45, "2026-03-01T12:02:01Z"), Wizard("\"bolus\": \"b1\", \"carbInput\": 45")]);
+        await SyncAsync([Bolus("\"normal\": 5")], [Food(grams, time), Wizard("\"bolus\": \"b1\", \"carbInput\": 45")]);
 
-        Carbs.Should().Equal(("tidepool_f1", 45), ("tidepool_w1", 45));
+        Carbs.Should().Equal(("tidepool_f1", grams), ("tidepool_w1", 45));
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AFoodEditedAfterItWasMatched_StillCountsOnce(bool foodFirst)
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public async Task ABolusStoppedBeforeAnyWasGiven_IsRemoved_UnlessAPersonEditedIt(bool edited, int left)
     {
-        const string later = "2026-03-01T12:01:00Z";
-        var wizard = Wizard("\"carbInput\": 45");
-        if (foodFirst)
-            await SyncAsync([], [Food(45, later)]);
-        await SyncAsync([], [Food(45, later), wizard]);
-        await SyncAsync([], [Food(55, later), wizard]);
+        await SyncAsync([Bolus("\"normal\": 5")], []);
+        if (edited)
+            Boluses.Single().EditedFields = [nameof(Nocturne.Core.Models.V4.Bolus.Insulin)];
+        await SyncAsync([Bolus("\"normal\": 0, \"expectedNormal\": 5")], []);
 
-        Carbs.Should().Equal(("tidepool_w1", 45));
+        Boluses.Should().HaveCount(left);
     }
 
     /// <summary>The bolus is stored under the time of the wizard too, and is no food.</summary>
     [Theory]
     [InlineData("2026-03-01T12:01:00Z", 45)]
-    [InlineData("2026-03-01T12:02:01Z", 90)]
+    [InlineData("2026-03-01T12:05:01Z", 90)]
     public async Task AFoodRemovedFromTidepoolAfterItWasMatched_StillCountsOnce(string foodTime, double total)
     {
         string[] boluses = [Bolus("\"normal\": 5")];
@@ -194,14 +196,30 @@ public class TidepoolStoredTreatmentTests
     }
 
     [Fact]
-    public async Task AFoodRepeatsTheNearestWizard()
+    public async Task AFoodRemovedFromTidepoolAndEnteredAgain_CountsOnce()
     {
-        var food = Food(30, "2026-03-01T12:01:30Z");
-        await SyncAsync([], [food]);
-        await SyncAsync(
-            [], [Wizard("\"carbInput\": 20"), Wizard("\"carbInput\": 30", "2026-03-01T12:02:00Z", "w2"), food]);
+        var wizard = Wizard("\"carbInput\": 45");
+        await SyncAsync([], [Food(45)]);
+        await SyncAsync([], [Food(45), wizard]);
+        await SyncAsync([], [Food(45, id: "f2"), wizard]);
 
-        Carbs.Should().Equal(("tidepool_f1", 30), ("tidepool_w1", 20));
+        Carbs.Should().Equal(("tidepool_w1", 45));
+    }
+
+    /// <summary>The first wizard takes the earlier food, so that the other is left for the second.</summary>
+    [Fact]
+    public async Task EachWizardIsRepeatedByAFoodOfItsOwn()
+    {
+        await SyncAsync(
+            [],
+            [
+                Food(20, "2026-03-01T12:04:00Z", "f2"),
+                Food(20, "2026-03-01T11:56:00Z"),
+                Wizard("\"carbInput\": 20", "2026-03-01T12:08:00Z", "w2"),
+                Wizard("\"carbInput\": 20"),
+            ]);
+
+        Carbs.Sum(row => row.Carbs).Should().Be(40);
     }
 
     [Fact]
@@ -221,7 +239,7 @@ public class TidepoolStoredTreatmentTests
     public async Task AMealOnBothSidesOfAnEndOfTheRange_CountsOnce(string foodTime, string wizardTime, bool start)
     {
         var edge = new DateTime(2026, 3, 1, 11, 59, 45, DateTimeKind.Utc);
-        string[] carbs = [Food(45, foodTime), Wizard("\"carbInput\": 45", wizardTime), Food(7, "2026-03-01T11:56:30Z", "f0")];
+        string[] carbs = [Food(45, foodTime), Wizard("\"carbInput\": 45", wizardTime), Food(7, "2026-03-01T11:50:30Z", "f0")];
         await SyncAsync([], [Food(45, foodTime)]);
 
         _from = start ? edge : edge.AddHours(-1);
@@ -254,7 +272,7 @@ public class TidepoolStoredTreatmentTests
     public async Task WhenTheReadPastAnEndFails_NoCarbsAreStored_AndTheRunFails()
     {
         _from = new DateTime(2026, 3, 1, 11, 59, 0, DateTimeKind.Utc);
-        _refused = "startDate=2026-03-01T11:53";
+        _refused = "startDate=2026-03-01T11:44";
         await SyncAsync([Bolus("\"normal\": 5")], [Wizard("\"carbInput\": 45")]);
 
         Carbs.Should().BeEmpty();
