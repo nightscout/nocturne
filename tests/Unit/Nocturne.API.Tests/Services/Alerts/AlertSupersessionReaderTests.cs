@@ -108,14 +108,16 @@ public class AlertSupersessionReaderTests
     [InlineData(false, 3, false)]
     [InlineData(true, 2, true)]
     [InlineData(true, 3, false)]
-    public async Task A_bot_not_heard_from_for_two_minutes_sends_nothing_and_a_restart_gives_it_that_long(
-        bool heard, int minutes, bool reaches)
+    [InlineData(false, 3, true, ChannelType.SlackChannel)]
+    [InlineData(true, 3, true, ChannelType.SlackChannel)]
+    public async Task A_bot_not_heard_from_for_two_minutes_sends_only_through_the_relay_and_a_restart_gives_it_that_long(
+        bool heard, int minutes, bool reaches, ChannelType type = ChannelType.TelegramGroup)
     {
         if (heard)
             _bot.Record(["telegram"]);
         _botTime.Advance(TimeSpan.FromMinutes(minutes));
 
-        (await ReadAsync([Channel(ChannelType.TelegramGroup)])).Unheard.Contains(Higher).Should().Be(!reaches);
+        (await ReadAsync([Channel(type)])).Unheard.Contains(Higher).Should().Be(!reaches);
     }
 
     [Fact]
