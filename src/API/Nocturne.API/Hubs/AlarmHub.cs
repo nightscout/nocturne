@@ -205,15 +205,15 @@ public class AlarmHub : TenantAwareHub
                 // Broadcast to all tenant alarm subscribers that this alarm was acknowledged
                 await Clients
                     .Group(TenantGroup("alarm-subscribers"))
-                    .SendAsync(
-                        "alarmAck",
-                        new
+                    .SendEventAsync(
+                        HubEvent.AlarmAck,
+                        [new
                         {
                             level = level,
                             group = group,
                             silenceTime = silenceTime,
                             timestamp = ackResult.Timestamp,
-                        }
+                        }]
                     );
             }
             else

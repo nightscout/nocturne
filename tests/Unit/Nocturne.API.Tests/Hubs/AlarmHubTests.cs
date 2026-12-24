@@ -113,7 +113,7 @@ public class AlarmHubTests
         var result = await Hub().Subscribe(new AlarmSubscribeRequest { Secret = InstanceKeyHash });
 
         Succeeded(result).Should().BeTrue();
-        _calls.Should().Equal($"join {AlarmRoom}", $"join {AnnouncementRoom}", $"send {HubEvent.EngineUrgentAlarm}");
+        _calls.Should().Equal($"join {AlarmRoom}", $"join {AnnouncementRoom}", "send engine_urgent_alarm");
         _sentToCaller.Single().Args.Should().Equal(Sounding.Notify);
     }
 

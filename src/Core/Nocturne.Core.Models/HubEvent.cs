@@ -70,6 +70,9 @@ public enum HubEvent
     [EnumMember(Value = "ackConfirm"), JsonStringEnumMemberName("ackConfirm")]
     AckConfirm,
 
+    [EnumMember(Value = "alarmAck"), JsonStringEnumMemberName("alarmAck")]
+    AlarmAck,
+
     /// <summary>The alert engine's own alarm. The bridge relays the three engine events to the Socket.IO
     /// <c>/alarm</c> namespace alone: the web app shows engine alerts as in-app notifications and keeps its
     /// alarm overlay for alarms raised through v2 notifications.</summary>

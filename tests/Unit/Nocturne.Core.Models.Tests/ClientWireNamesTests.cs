@@ -67,6 +67,7 @@ public class ClientWireNamesTests
         [HubEvent.ClearAlarm] = "clear_alarm",
         [HubEvent.OverlayClearAlarm] = "overlay_clear_alarm",
         [HubEvent.AckConfirm] = "ackConfirm",
+        [HubEvent.AlarmAck] = "alarmAck",
         [HubEvent.EngineAlarm] = "engine_alarm",
         [HubEvent.EngineUrgentAlarm] = "engine_urgent_alarm",
         [HubEvent.EngineClearAlarm] = "engine_clear_alarm",
