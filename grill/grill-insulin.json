@@ -2,109 +2,102 @@
   "area": "insulin and pump delivery",
   "issues": [
     {
-      "n": 4899,
-      "title": "No therapy settings: the therapy target range takes a default; separate it from the display range",
-      "why_first": "The target of a Tandem profile decides the suggested correction, the forecast and what an alert calls Low or High.",
-      "today": "A Tandem pump profile holds its own target (targetBg) in each time block, for example 110 mg/dL. TandemProfileMapper.cs does not store it: it stores the low and high CGM alert limits of the pump, for example 70 and 180, as the glucose target. With glucose 230, 1 U on board and a sensitivity of 50, the bolus wizard preview expects 180, finds that inside the target and suggests 0 U; with 110 it would suggest 1.4 U. The alert condition \"Glucose bucket\" reads the same target (SensorContextEnricher.cs); this issue already decides that it uses 70 and 180 when no target is stored, but not what a single target such as 110 means there. No issue is open for the Tandem question, so it is placed here.",
-      "blocks": [],
+      "n": 6804,
+      "title": "One extended bolus that two sources report, as a bolus and as a temp basal, counts twice",
+      "why_first": "One extended bolus can stand twice in insulin on board and in the daily total, and the forecast (#7006) needs the same rule.",
+      "today": "Copies are only looked for within one kind of record (DuplicateMatching.cs), so a bolus and a temp basal are never seen as one delivery. Example: a scheduled basal of 0.80 U/h and an extended bolus of 3 U over 4 hours. The pump's own source stores a bolus of 3 U, and AAPS stores a temp basal of 1.55 U/h, of which 0.75 U/h is above the schedule. The day then has 6 U of manual bolus instead of 3 U. Two hours in, insulin on board shows 2.20 U instead of 1.10 U (rapid-acting insulin, 5 hours).",
+      "blocks": [
+        7006
+      ],
       "questions": [
         {
-          "question": "#4899, the glucose target of a Tandem profile: the pump has a target in each time block, for example 110. Nocturne drops it and stores the pump's CGM alert limits, for example 70 to 180, as the target. With glucose 230, 1 U on board and sensitivity 50, the bolus wizard preview then suggests 0 U; with 110 it would suggest 1.4 U. Which value should Nocturne store as the target?",
-          "header": "Tandem goal",
+          "question": "#6804, one extended bolus from two sources: to see that a bolus and a temp basal are one delivery, their amounts must be compared. The issue says: the same units above the schedule. But 2 U over 3.5 hours can be sent as a rate rounded to 0.05 U/h, which makes about 1.93 U. And CareLink reports only what is given so far: 1.5 U of 3 U after two hours, while the temp basal already names all 4 hours. The rate is 0.75 U/h in both. What must agree?",
+          "header": "Same amount",
           "multiSelect": false,
           "options": [
             {
-              "label": "The pump's target (Recommended)",
-              "description": "Low and high both become 110 from the next sync. The preview and forecast follow the pump. Time in the personal range falls to almost 0%. Alert rules set to \"Target low\" then use 110. So do \"Glucose bucket\" rules, unless the next answer changes them."
+              "label": "Rate, within 0.05 U/h (Recommended)",
+              "description": "Also works while the bolus runs, after an early stop and with rounded rates. It is the limit two copies of a temp basal have today. Cost: two real, very slow boluses, such as 0.05 and 0.10 U/h, look the same, and one would not count."
             },
             {
-              "label": "The CGM alert limits",
-              "description": "Stays as now, 70 to 180, as the uploader tconnectsync does it. Reports and alerts do not change. The preview suggests less insulin than the pump's calculator, and a new alert limit on the pump moves the target."
+              "label": "Total units, within 0.05 U",
+              "description": "The limit for two copies of a bolus. Strict, so few wrong pairs. But a running CareLink bolus counts twice until it ends, and a rounded rate over some hours never matches."
             },
             {
-              "label": "No target from Tandem",
-              "description": "The preview stops until the person copies the profile and enters a target. So will the forecast once this issue is built. \"Glucose bucket\" alerts use 70 and 180. Rules set to \"Target low\" or \"Target high\" cannot act."
+              "label": "Both rate and units",
+              "description": "The fewest wrong pairs. It misses every pair that the total misses, so those boluses still count twice."
             }
           ]
         },
         {
-          "question": "#4899, the alert condition \"Glucose bucket\" (this question stands apart from the Tandem one): its Low and High follow the profile's target, and the guide says so. With a target of 80 to 160, Low starts below 80. With a single target of 110, which a profile from any pump or app can have, 109 is already Low and 141 is High. With no target they are 70 and 180. Which limits should this condition use?",
-          "header": "Alert range",
+          "question": "#6804, one extended bolus from two sources: the two records seldom have the same start, because a pump clock and a phone clock differ. Today two copies of a bolus may start 30 seconds apart, or 10 minutes when the amounts are exactly equal. Two copies of a running temp basal may start up to 10 minutes apart. If the pump says 12:00 and AAPS says 12:04, is that one extended bolus, when the amounts agree?",
+          "header": "Same start",
           "multiSelect": false,
           "options": [
             {
-              "label": "Standard for single targets (Recommended)",
-              "description": "A target whose low and high are equal gives 70 and 180, so 109 no longer alerts and High starts above 180, not 140. Nobody with a real range loses an alert. A narrow range, for example 100 to 110, still gives Low at 99."
+              "label": "Up to 10 minutes (Recommended)",
+              "description": "The pair above counts once. Only when exactly one bolus and one temp basal fit; else both stay. Cost: two real boluses with the same rate, within 10 minutes and from two sources, count as one."
             },
             {
-              "label": "Always the profile's target",
-              "description": "Stays as now and as the guide says. Anybody with a single target gets Low alerts just below it. If Tandem gives the pump's target, its users with such a rule get them too."
+              "label": "Up to 30 seconds",
+              "description": "Almost no wrong pairs. A pump whose clock is a minute off still counts every extended bolus twice, as today."
             },
             {
-              "label": "Always 70 and 180",
-              "description": "Low means the same in alerts and chart colors. But a target of 80 to 160 gives no Low alert at 75 any more, and one of 63 to 140, as in pregnancy, no High alert at 150. The guide and the release notes must say it."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 5128,
-      "title": "AAPS running mode never becomes a PumpMode span",
-      "why_first": "A pump suspension that AAPS reports sets off no pump-suspended alert, and AAPS loop modes are missing from the chart.",
-      "today": "AAPS sends its mode as text in the phone's language with every device status. Nocturne reads that text only as \"loop closed\" or \"not closed\" (OrefClosedLoop.cs, used by DeviceStatusDecomposer.cs) and opens no pump-mode span from it. Example: the text is \"Pump suspended\" from 10:00 to 10:40. The loop reads as not closed, but the pump-suspended alert sees no suspension. Newer AAPS versions also send each change of mode as an \"OpenAPS Offline\" treatment: a suspended loop, a suspended pump or a disconnected pump then shows as Off on the chart, still with no alert, and closed loop and open loop show nothing.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#5128, AAPS mode \"Pump disconnected\": a person takes the pump off for a shower from 19:00 to 19:30. Today no pump-suspended alert comes. The chart shows Off if AAPS sends the change as a treatment, and nothing if only the statuses arrive. Scheduled basal counts as given, unless AAPS also sends a temp basal of 0 U/h for this time. AAPS normally does that (from memory of AAPS, not checked here). What should a disconnected pump become?",
-          "header": "Disconnected",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Off, no alert (Recommended)",
-              "description": "No pump-suspended alert. Scheduled basal still counts as given if the temp basal of 0 U/h is missing: at 0.8 U/h, 0.4 U too much for this shower. The chart shows Off, also when only statuses arrive."
-            },
-            {
-              "label": "Suspended, with alert",
-              "description": "The pump-suspended alert fires, unless its rule waits longer than the shower. It can remind the person to connect again. Scheduled basal does not count, with or without the temp basal."
-            },
-            {
-              "label": "New Disconnected state",
-              "description": "No pump-suspended alert, and scheduled basal does not count. The chart shows its own name. The most work: the API, the chart, the alert editor and everything that reads suspensions must learn it."
+              "label": "10 minutes only if equal",
+              "description": "The rule bolus copies have today: 30 seconds, or 10 minutes with exactly equal amounts. With a clock difference, any rounded rate still counts twice."
             }
           ]
         },
         {
-          "question": "#5128, a mode text Nocturne does not know: AAPS sends the mode as translated text, and Nocturne compares it with a fixed list. Say the statuses read \"Closed loop\" until 12:00, and after an app update they send a new wording that is not on the list. The loop-mode code of today does nothing with an unknown mode, so the chart would go on showing Automatic for days, even if the person changed to open loop. What should the chart show from 12:00 on?",
-          "header": "Unknown text",
+          "question": "#6804, one extended bolus from two sources: if the rate decides that two records are one bolus, their lengths can differ. Example: the pump source has 1.5 U in 2 hours, the AAPS temp basal runs 4 hours at 0.75 U/h above the schedule. Either the bolus was stopped and AAPS does not know, or the pump source was last read after 2 hours and the bolus still runs. The records do not say which. Say that for the first 2 hours the bolus counts and the temp basal keeps only its scheduled part. Should the 0.75 U/h of the last 2 hours, which no bolus record covers, count?",
+          "header": "Early end",
           "multiSelect": false,
           "options": [
             {
-              "label": "No mode from there (Recommended)",
-              "description": "Automatic ends at 12:00 and the line is empty until a known text arrives. A status with no mode text at all changes nothing. The person sees that something is missing, and the list can be corrected."
+              "label": "Yes, from the temp (Recommended)",
+              "description": "Total 3 U, and nothing counts twice. Insulin on board is not too low when the pump source is late. Cost: up to 1.5 U too much after a stop that AAPS did not see, until its temp basal is corrected."
             },
             {
-              "label": "Keep the last mode",
-              "description": "Automatic stays until a known text arrives. No gap when only the wording changed, but a wrong mode can stand for days and nobody notices."
+              "label": "No, leave it out",
+              "description": "Total 1.5 U: the bolus record decides alone. Right after a real stop. If the bolus still ran, insulin on board is too low: 0.26 U instead of 1.36 U, 4 hours after the start."
             }
           ]
         },
         {
-          "question": "#5128, AAPS history: the mode text of old statuses is still stored, so past modes and pump suspensions can be worked out. The existing rebuild tool can do this, but it replaces the pump-mode spans that Nocturne made from statuses and treatments from its start date on. They get new ids, and a start or an end that a person corrected can be lost (#6521). Where a past pump suspension has no temp basal of 0 U/h, the daily totals of that day go down. What should happen with the history?",
-          "header": "History",
+          "question": "#6804, one extended bolus from two sources: a dual bolus gives one part at once and the rest over time. Some sources, such as mylife, send only the total. Example: 5 U dual with no split, and a record from AAPS that gives 3 U above the schedule over 4 hours from the same start. The parts cannot be compared. Today this counts as 8 U, and insulin on board takes the 5 U as given at once. How should it count?",
+          "header": "Dual split",
           "multiSelect": false,
           "options": [
             {
-              "label": "Only add what is missing (Recommended)",
-              "description": "A new job adds AAPS modes and suspensions where no pump mode is stored, and changes no stored span. Corrected times are safe. It is one more job to write and test."
+              "label": "Split it with the temp (Recommended)",
+              "description": "3 U over 4 hours and the other 2 U at once, 5 U in all. The best picture of what was given. Only when the temp basal gives less than the whole bolus. Cost: the split is worked out, not reported."
             },
             {
-              "label": "Use the rebuild tool",
-              "description": "Old and new spans follow exactly the same rules, and the tool exists. Corrected times can be lost, so #6521 should be solved first."
+              "label": "Whole bolus at the start",
+              "description": "5 U in all, and the bolus part of the temp basal is left out. Simple, but insulin on board is too high at first and too low later: 0.16 U instead of 1.43 U after 4 hours. It still says that the split is not known."
             },
             {
-              "label": "Start from now",
-              "description": "No job. The mode line and past suspensions begin on the day of the update. Older days look as they do today, and past totals do not change."
+              "label": "Count both",
+              "description": "8 U, as today. Nothing is assumed, but this kind of bolus keeps counting twice."
+            }
+          ]
+        },
+        {
+          "question": "#6804, one extended bolus from two sources: when it counts once, the main chart still has two pictures of it. The bolus is a marker with \"3 U\" at its start and does not show how long it ran. The temp basal is a colored area at 1.55 U/h for 4 hours, named extended bolus. Together they look like 6 U. The lists and v1/v3 keep both records as uploaded in every option. What should the chart draw?",
+          "header": "On the chart",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Both, shown as one (Recommended)",
+              "description": "The marker says how much and the area says when. The details of each say that it is the same 3 U as the other. Cost: a new link in the chart data and new text in the details."
+            },
+            {
+              "label": "Only the marker",
+              "description": "The area falls to the scheduled 0.80 U/h. Nothing looks double, and the picture agrees with how the numbers are counted. The chart no longer shows that the bolus ran for 4 hours."
+            },
+            {
+              "label": "Both, with no link",
+              "description": "No work on the chart. The totals are right, but a person who adds up what they see still gets 6 U."
             }
           ]
         }
@@ -199,326 +192,6 @@
             {
               "label": "Release notes only",
               "description": "No new text in the app. Someone who compares an old report with a new one sees a difference and no reason for it."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 5183,
-      "title": "Basal/bolus split of FAKE_EXTENDED temp basals differs by page, and between the owner and a share link",
-      "why_first": "The same insulin shows as bolus on one page and as basal on another, and a share link can show another split than the owner sees.",
-      "today": "AAPS can send an extended bolus as a temp basal marked FAKE_EXTENDED. The part above the scheduled rate is bolus, but AAPS sends no scheduled rate, so the server looks it up in the profile (InsulinDeliveryReader.FillMissingScheduledRatesAsync). Only the insulin delivery figures, the period comparison, the period statistics and the basal analysis do that lookup. Example: a FAKE_EXTENDED temp basal of 2 U/h runs for 2 hours over a 1 U/h schedule, 4 U in all. The insulin page counts 2 U as basal and 2 U as bolus; the daily ratios, the calendar and the report panels count 4 U as basal and 0 U as bolus. A share link cannot read the schedule, so it gets 4 U and 0 U on every page.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#5183, extended bolus sent as a temp basal: AAPS sends a FAKE_EXTENDED temp basal of 2 U/h for 2 hours over a 1 U/h schedule, 4 U in all. The insulin page counts 2 U as basal and 2 U as bolus. The daily ratio chart, the calendar and the report panels count all 4 U as basal, because they do not look up the scheduled rate. A share link shows 4 U basal on every page, because it may not read the schedule. How should all pages and all readers get the same numbers?",
-          "header": "Split source",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Save rate with the dose (Recommended)",
-              "description": "Every page and share link shows 2 U and 2 U. The rate is stored on each temp basal (#5131 plans this for AAPS), so a link that shows treatments can read it there. Needs a repair of old rows and an update after a profile change."
-            },
-            {
-              "label": "Look it up each time",
-              "description": "Same 2 U and 2 U everywhere, and old data is right at once. The link gets only the split, but the server must read the hidden schedule for each link request, a new exception to the sharing rules."
-            },
-            {
-              "label": "No split without access",
-              "description": "The owner sees 2 U and 2 U on all pages. A reader with no access to therapy settings sees only the total, with no basal and bolus amounts, for a period with such a dose. Every page needs a text for the missing split."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 5330,
-      "title": "Pump-mode folds: spans stored before #6393 keep a wrong split; count them, then repair or not",
-      "why_first": "It waits only for a count that nobody has written a query for; one answer can close it.",
-      "today": "Before #6393, three rare orders of late data stored a wrong split of a suspension. PumpSuspensionFold.cs now handles them, but stored suspensions keep the old split. Example in minutes: suspended 0 to 40 is stored, and a suspend at 50 and a resume at 60 are stored too, but no suspension from 50 to 60. These 10 minutes count as 0.13 U of basal at 0.8 U/h that the pump did not give. The third case is the other way round: two stored suspensions overlap and cover too much time. The general rebuild (PumpModeSpanRefold.cs) can lose a start that a person set.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#5330, old suspensions with a wrong split: before #6393, three rare orders of late data stored a suspension wrongly. Example: a suspend at 10:50 and a resume at 11:00 are stored, but no suspension between them, so 0.13 U too much basal counts (0.8 U/h). Others can be longer. Only old charts and totals are affected, not insulin on board of today. The issue waits for a production count, and no query for it exists yet. What should happen?",
-          "header": "Old splits",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Close without a count (Recommended)",
-              "description": "New data is right, and no work goes into rare old cases. Some old suspensions stay a little wrong, and their number is not known."
-            },
-            {
-              "label": "Count with #6521",
-              "description": "Somebody writes three more queries, and you run them together with the one of #6521. Then the limit chosen there decides about a repair of only the affected suspensions."
-            },
-            {
-              "label": "Rebuild all without a count",
-              "description": "A job makes all old suspensions again from the stored records, on each server. Each gets a new id, and a start that a person set is lost unless the rebuild is changed first."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 5984,
-      "title": "Pump-mode spans: treat overlapping spans from different writers as copies of one event, shown by precedence",
-      "why_first": "Two sources of one pump suspension cut each other, so basal that the pump did not give is counted as given.",
-      "today": "The store ends an open pump suspension where the next one on its line starts, whichever source wrote it (StateSpanSuccessionRule.cs). Example: a Pump Suspend treatment at 10:00, a status \"suspended\" at 10:05, a status \"delivering\" at 10:35, a Pump Resume treatment at 10:40. Stored are 10:00 to 10:05 and 10:05 to 10:35, and the Pump Resume finds nothing to end. At 1.2 U/h, the 5 minutes to 10:40 count as 0.1 U of basal that was never given. Already agreed: both reports stay as sent, they form one group, and the group shows the pump's own log first, then an uploader's treatments, then device statuses.",
-      "blocks": [
-        7231
-      ],
-      "questions": [
-        {
-          "question": "#5984, device statuses from two devices: tablet B says \"suspended\" at 10:00 and then goes offline. Phone A says \"suspended\" at 10:02 and \"delivering\" at 10:30. Today all statuses are read as one pump, so the suspension is 10:00 to 10:30. The new rule lets a source end only its own suspensions, and the issue text says one source per device. Then B's suspension is the first one stored, so it is the one shown, and nothing from A ends it. Do all device statuses count as one source, or does each device count as its own?",
-          "header": "Statuses",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "One source for all (Recommended)",
-              "description": "Any device that says \"delivering\" ends the suspension, as today. If somebody runs two pumps on one account, one pump can still end the other's suspension. The least code to change."
-            },
-            {
-              "label": "One source per device",
-              "description": "Two pumps no longer end each other's suspension. In the example the pump reads as suspended until B reports again, a bolus or temp basal comes, or 24 hours pass, so insulin on board can read too low."
-            }
-          ]
-        },
-        {
-          "question": "#5984, a suspension whose own source never sends the resume: a treatment says suspended at 10:00 and no resume follows. Statuses say suspended at 10:05 and delivering at 10:35. Under the agreed order the treatment is shown, and it is open. Readers then hold back basal until the next bolus or temp basal, for at most 24 hours. With a bolus at 12:35 and 0.8 U/h, that is 1.6 U too little in the totals, and insulin on board reads too low. May the resume of a lower source end what readers see?",
-          "header": "No resume",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Yes, until its own comes (Recommended)",
-              "description": "The pump reads as suspended from 10:00 to 10:35. If the treatment's own resume arrives later, that time replaces 10:35. More work: the shown copy must take an end from another copy."
-            },
-            {
-              "label": "No, keep the order strict",
-              "description": "One simple rule: the shown copy decides alone. The pump can read as suspended for hours after it resumed, and the pump-suspended alert can stay active."
-            }
-          ]
-        },
-        {
-          "question": "#5984, loop modes such as Automatic and Manual: these can last for days. Statuses say Automatic from Monday 08:00. Glooko then reports Manual on Tuesday from 14:00 to 15:00. Today that ends Automatic at 14:00, and nothing is shown after 15:00, because later statuses only repeat Automatic. With the agreed rule the two overlap, so only Glooko's hour would be shown and the days of Automatic would disappear. What should the mode line show when a better source covers only a part?",
-          "header": "Loop modes",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Fill the rest (Recommended)",
-              "description": "Automatic, then Manual from 14:00 to 15:00, then Automatic again. The better source wins only for the time it covers. Readers must cut the longer span, which is more work than hiding a whole one."
-            },
-            {
-              "label": "Only the better source",
-              "description": "As the issue text says: Manual for one hour, and nothing before or after it. Simple, but the chart loses days of known modes, and an alert on the mode Automatic no longer sees it."
-            },
-            {
-              "label": "Suspensions only for now",
-              "description": "This issue changes only pump suspensions. Loop modes keep today's rule, with the gap after 15:00. The smallest change, but the mode line needs its own issue later."
-            }
-          ]
-        },
-        {
-          "question": "#5984, suspensions already stored: today's rule has cut some, such as 10:00 to 10:05 instead of 10:00 to 10:40. Past insulin on board and daily totals are too high there. How many there are must be counted in production first. The existing rebuild tool can repair them, but it gives each span a new id and can lose a start or an end that a person corrected (#6521). If the count is not zero, what should happen to the old rows?",
-          "header": "Old data",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Correct only the ends (Recommended)",
-              "description": "A new job gives a cut suspension the end from its own source's stored resume. Ids stay, and rows a person changed are skipped and counted. Past totals change. Suspensions that were never stored stay missing."
-            },
-            {
-              "label": "Rebuild everything",
-              "description": "The existing tool folds all stored records again, so missing suspensions appear too. The loss of corrected times (#6521) must be solved first, so this comes later."
-            },
-            {
-              "label": "Leave old data",
-              "description": "No job. Only new uploads are right. Past days keep some basal that the pump did not give, and reports over those days stay as they are."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 6521,
-      "title": "fix(pump-mode): stored suspensions that closed days late keep their wrong end",
-      "why_first": "A limit set now means that the production count decides at once between a repair and closing the issue.",
-      "today": "Before #6481 a suspension could stay open while each new status said delivering, and the next real resume closed it. PumpSuspensions.cs keeps the stored end of such a suspension. Example: the pump resumed on Monday at 09:40, but the stored end is Thursday at 09:40. That is 72 hours too long and leaves out up to 57.6 U of basal at 0.8 U/h in the reports of these days, except where a temp basal was recorded. New uploads are right, and insulin on board of today no longer uses these old hours, and the query in the issue has not been run.",
-      "blocks": [
-        5330
-      ],
-      "questions": [
-        {
-          "question": "#6521, old suspensions that are too long: before #6481 the next real resume could close a suspension days late. One that should end on Monday and ends on Thursday, 72 hours later, leaves out up to 57.6 U of basal in old reports (0.8 U/h). New uploads are right, and insulin on board of today is not affected. The query in the issue gives the longest excess for each account. It can be wrong by the error of a pump clock. From which size is a repair worth it?",
-          "header": "Limit",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "1 hour too long (Recommended)",
-              "description": "Small pump clock errors do not start a repair. What stays wrong is less than 0.8 U for each suspension at 0.8 U/h. If no account reaches it, the issue is closed."
-            },
-            {
-              "label": "1 day too long",
-              "description": "Repairs only the cases that empty the basal of a whole day. An old suspension can stay almost 24 hours too long, which leaves out up to 19 U of basal at 0.8 U/h."
-            },
-            {
-              "label": "Any excess at all",
-              "description": "Old totals become as right as the statuses allow. A pump clock that is a few minutes off is enough to need the repair job."
-            },
-            {
-              "label": "Close now, no count",
-              "description": "No query and no job. Any old report that is wrong stays wrong, and nobody knows how many there are."
-            }
-          ]
-        },
-        {
-          "question": "#6521, who gets the repair: the count can be run on your own server, but not on the servers that other people run. The repair moves only the end of a suspension that was closed too late. It skips one that a person changed, or whose change history does not go back far enough. If your count reaches the limit you chose, how should the repair be done?",
-          "header": "Repair",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "A job in a release (Recommended)",
-              "description": "Each server repairs its own data once and logs how many it changed and skipped. Costs a job with tests for starts, ids and ends that a person set."
-            },
-            {
-              "label": "By hand on your server",
-              "description": "Quick when only a few are wrong, and no new code. Old reports on other people's servers stay wrong. Each row needs a look at its change history first."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 6561,
-      "title": "A pump suspension fold gives a wrong time for a backlog and for an end it worked out",
-      "why_first": "The same pump statuses give different suspensions when they come in one upload, and a guessed end is read as if the pump had reported it.",
-      "today": "PumpModeFolder.cs folds all changes of an upload first and only then ends a suspension that the newest delivering statuses contradict. Example: a wrong suspension is open from 08:00, then come delivering 09:10, suspended 11:20, delivering 11:50 and 11:55. One by one this gives 08:00 to 09:10 and 11:20 to 11:50. In one upload it gives 08:00 to 11:50, which is 130 minutes too long and leaves out 1.7 U of basal at 0.8 U/h. The issue already says that both must give the first result. PumpSuspensions.cs also counts each stored end as reported by the pump, even when a rule worked it out; PR #7298 adds a mark for one of the two rules that do this.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#6561, showing a worked out end: the pump says suspended at 08:00, then nothing for three days, then delivering. With PR #7298 the suspension is stored as 08:00 to 08:00 the next day. Nobody knows when the pump resumed, but the chart and the time spans page show that end like one that the pump reported. Should a person see that the end is an estimate?",
-          "header": "Estimate",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Yes, in the details (Recommended)",
-              "description": "The chart and the time spans page say in the details that the end is estimated. Needs one field from the API, one new text and its translations. The drawing stays the same."
-            },
-            {
-              "label": "No, only in calculations",
-              "description": "Less work, nothing new on screen. A person who compares the chart with the pump history can find a resume time that the pump never reported, with no hint why."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 6708,
-      "title": "Pump: a \"delivering\" status after a gap of 24 hours or less can lower insulin on board",
-      "why_first": "Nocturne's own insulin on board can fall by more than 1 U in one step when a pump status arrives, and a number that is too low can lead to more insulin.",
-      "today": "While a suspension is open, PumpSuspensions.cs ends it for insulin on board at the first bolus or temp basal with a rate, or 24 hours after its start. When a status says delivering, PumpSuspensionFold.cs stores that time as the end, and a closed suspension keeps its stored end. Example with a basal of 0.8 U/h and insulin that acts for 5 hours: suspended at 08:00, bolus at 10:00, delivering at 14:00. Just before 14:00 the suspension takes 0.01 U from insulin on board, just after it 1.80 U, and the basal of the day falls by 3.2 U. PR #7298 fixes this only for gaps of more than 24 hours.",
-      "blocks": [
-        6561
-      ],
-      "questions": [
-        {
-          "question": "#6708, a late \"delivering\" status: suspended at 08:00, bolus at 10:00, delivering at 14:00, basal 0.8 U/h. At 14:00 the end moves from the bolus to 14:00, and insulin on board falls by 1.8 U. Choice 1 of the issue keeps the earlier end, but never one before the last \"suspended\". Only if that \"suspended\" was sent shortly before 14:00 is the end 14:00. Too long a limit can make insulin on board too low, too short a limit too high. Without a bolus or temp basal, a suspension under 24 hours does not change. How old may the last \"suspended\" be?",
-          "header": "Age limit",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "15 minutes (Recommended)",
-              "description": "Fits statuses every 5 minutes, also when one is lost. At most 0.2 U of basal is withheld by mistake. With an app that sends less often, the end can be too early by one interval: 0.4 U too high at 30 minutes, the safer error."
-            },
-            {
-              "label": "10 minutes",
-              "description": "At most 0.13 U is withheld by mistake. With statuses every 5 minutes, one lost status plus a few seconds is already too long. It is also the default age at which the pump suspended alert stops trusting a status."
-            },
-            {
-              "label": "1 hour",
-              "description": "Fits apps that send every 15 to 30 minutes. If the pump resumed just after the last \"suspended\", up to 0.8 U of basal is withheld by mistake, and insulin on board is too low."
-            }
-          ]
-        },
-        {
-          "question": "#6708, a bolus while the pump stays suspended: the pump says suspended every 5 minutes from 08:00 to 14:00, and a pen bolus is logged at 10:00. Today any bolus, or a temp basal above zero, ends an open suspension for the calculations. So from 10:00 the scheduled basal (0.8 U/h) counts again and the pump suspended alert is no longer true. At 14:00 the pump says delivering, and insulin on board falls by 1.8 U. The record of a bolus does not always say that it came from a pen. What should end an open suspension?",
-          "header": "Proof",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Delivery, status can overrule (Recommended)",
-              "description": "Any bolus or temp basal ends it, until statuses close together, within the age limit, say suspended before and after it. Here that is at 10:05, so no fall at 14:00. Calculations must also read the statuses around a delivery."
-            },
-            {
-              "label": "Temp basal or loop bolus",
-              "description": "A bolus started by a person never ends it, so a pen bolus cannot mislead. After a real resume and a hand bolus on the pump, basal stays withheld until a status or 24 hours: insulin on board is too low."
-            },
-            {
-              "label": "Any delivery, as today",
-              "description": "No extra work. Insulin on board is too high until 14:00 and then falls in one step. The alert stays quiet from 10:00 although the pump is suspended."
-            }
-          ]
-        },
-        {
-          "question": "#6708 and #6561, suspensions stored before the fix: the new rules need two facts that a stored suspension does not hold, when the pump last said suspended and whether its end was only worked out. Example: 08:00 to 14:00 with a bolus at 10:00 and no status between keeps 3.2 U less basal on that day (0.8 U/h). Once the insulin of that day has stopped acting, only old charts and totals are affected. Should the new rules also apply to these old suspensions?",
-          "header": "Old data",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "No, leave them (Recommended)",
-              "description": "No job to build or run. Old charts and daily totals stay as they are, some with too little basal. For the first hours after the update, insulin on board can still use an old end."
-            },
-            {
-              "label": "Yes, add the facts once",
-              "description": "A job on each server reads the stored statuses and adds the two facts, without moving a stored end. Old basal totals and charts change, mostly upward. More code, and a pass over all stored suspensions."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 6715,
-      "title": "Taking back one of two boluses in a correlation also deletes the carbs of the other",
-      "why_first": "Carbs of a meal can disappear, and carbs on board is then too low.",
-      "today": "Records with one correlation id form a group. Since #7155, carbs stored under the id of the other bolus stay (TreatmentDecomposer.LoadMealCarbsAsync, with a test). Carbs that name neither bolus go with any bolus that their sender takes back. Example: a group holds 3 U, 1.5 U and 30 g from one app. Reads show the 30 g with the 3 U, the larger bolus. The app takes back the 1.5 U, and the 30 g are deleted although the 3 U stay.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#6715, carbs in a group with two boluses: one app stored 3 U, 1.5 U and 30 g as one group, and the carbs do not name a bolus. v1 and v3 show the 30 g together with the larger bolus, 3 U. If the app takes back the 1.5 U, Nocturne also deletes the 30 g, so carbs on board drop to 0 g. Carbs that name the other bolus already stay. When should carbs that name neither bolus go?",
-          "header": "Shared carbs",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "With the bolus shown (Recommended)",
-              "description": "Taking back the 1.5 U leaves the 30 g. Taking back the 3 U deletes them, because apps see both as one treatment. Edits of a dose already use this rule. The 30 g go even if they were eaten with the 1.5 U."
-            },
-            {
-              "label": "With the last bolus",
-              "description": "The 30 g stay as long as one bolus of the group is left. No carbs are lost by mistake. If the 3 U meal was entered by mistake, its 30 g stay beside the 1.5 U, and carbs on board reads too high."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 6740,
-      "title": "An exercise with no stored end counts as running until now on the chart and in Loop Analysis",
-      "why_first": "Old exercise records with no length can take whole days out of Loop Analysis when exercise is left out.",
-      "today": "An exercise stored with no end runs until now, or to the end of the period you look at, in the chart, Loop Analysis and the exercise day filter (StateSpanIntervals.cs). Alerts stop counting it after 24 hours (StateSpanLongestRun.cs), and the issue asks for one limit in all of them. Since #6666 a new exercise activity uploaded with no length ends at its start, so it counts for no time, but older rows stayed open. Example: a walk logged on Monday at 18:00 with no length. Uploaded today it takes 0 minutes. Stored before #6666, it would take 24 hours with the limit: 288 loop cycles of 5 minutes, and both Monday and Tuesday count as exercise days.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#6740, exercise uploaded with no length before #6666: a walk logged on Monday at 18:00 with no length is still stored as open. The same upload today ends at its start and counts for no time. With the 24-hour limit that alerts use, the old walk would count until Tuesday 18:00 on the chart, in Loop Analysis and in the exercise day filter. What should happen to these old uploaded rows?",
-          "header": "Old exercise",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "End them at their start (Recommended)",
-              "description": "A migration treats old uploads as new ones: no bar, no time left out. An upload still running then must be sent again with its length. Open pump and v4 exercises count for 24 hours. Illness, travel and overrides stay open."
-            },
-            {
-              "label": "Leave the rows",
-              "description": "No stored data changes. Each old upload with no length counts as 24 hours of exercise, one of today as none. Illness, travel and overrides stay open. The app has no screen to correct a row: it needs the API, or the upload sent again with a length."
             }
           ]
         }
@@ -633,102 +306,487 @@
       ]
     },
     {
-      "n": 6804,
-      "title": "One extended bolus that two sources report, as a bolus and as a temp basal, counts twice",
-      "why_first": "One extended bolus can stand twice in insulin on board and in the daily total, and the forecast (#7006) needs the same rule.",
-      "today": "Copies are only looked for within one kind of record (DuplicateMatching.cs), so a bolus and a temp basal are never seen as one delivery. Example: a scheduled basal of 0.80 U/h and an extended bolus of 3 U over 4 hours. The pump's own source stores a bolus of 3 U, and AAPS stores a temp basal of 1.55 U/h, of which 0.75 U/h is above the schedule. The day then has 6 U of manual bolus instead of 3 U. Two hours in, insulin on board shows 2.20 U instead of 1.10 U (rapid-acting insulin, 5 hours).",
+      "n": 6708,
+      "title": "Pump: a \"delivering\" status after a gap of 24 hours or less can lower insulin on board",
+      "why_first": "Nocturne's own insulin on board can fall by more than 1 U in one step when a pump status arrives, and a number that is too low can lead to more insulin.",
+      "today": "While a suspension is open, PumpSuspensions.cs ends it for insulin on board at the first bolus or temp basal with a rate, or 24 hours after its start. When a status says delivering, PumpSuspensionFold.cs stores that time as the end, and a closed suspension keeps its stored end. Example with a basal of 0.8 U/h and insulin that acts for 5 hours: suspended at 08:00, bolus at 10:00, delivering at 14:00. Just before 14:00 the suspension takes 0.01 U from insulin on board, just after it 1.80 U, and the basal of the day falls by 3.2 U. PR #7298 fixes this only for gaps of more than 24 hours.",
       "blocks": [
-        7006
+        6561
       ],
       "questions": [
         {
-          "question": "#6804, one extended bolus from two sources: to see that a bolus and a temp basal are one delivery, their amounts must be compared. The issue says: the same units above the schedule. But 2 U over 3.5 hours can be sent as a rate rounded to 0.05 U/h, which makes about 1.93 U. And CareLink reports only what is given so far: 1.5 U of 3 U after two hours, while the temp basal already names all 4 hours. The rate is 0.75 U/h in both. What must agree?",
-          "header": "Same amount",
+          "question": "#6708, a late \"delivering\" status: suspended at 08:00, bolus at 10:00, delivering at 14:00, basal 0.8 U/h. At 14:00 the end moves from the bolus to 14:00, and insulin on board falls by 1.8 U. Choice 1 of the issue keeps the earlier end, but never one before the last \"suspended\". Only if that \"suspended\" was sent shortly before 14:00 is the end 14:00. Too long a limit can make insulin on board too low, too short a limit too high. Without a bolus or temp basal, a suspension under 24 hours does not change. How old may the last \"suspended\" be?",
+          "header": "Age limit",
           "multiSelect": false,
           "options": [
             {
-              "label": "Rate, within 0.05 U/h (Recommended)",
-              "description": "Also works while the bolus runs, after an early stop and with rounded rates. It is the limit two copies of a temp basal have today. Cost: two real, very slow boluses, such as 0.05 and 0.10 U/h, look the same, and one would not count."
+              "label": "15 minutes (Recommended)",
+              "description": "Fits statuses every 5 minutes, also when one is lost. At most 0.2 U of basal is withheld by mistake. With an app that sends less often, the end can be too early by one interval: 0.4 U too high at 30 minutes, the safer error."
             },
             {
-              "label": "Total units, within 0.05 U",
-              "description": "The limit for two copies of a bolus. Strict, so few wrong pairs. But a running CareLink bolus counts twice until it ends, and a rounded rate over some hours never matches."
+              "label": "10 minutes",
+              "description": "At most 0.13 U is withheld by mistake. With statuses every 5 minutes, one lost status plus a few seconds is already too long. It is also the default age at which the pump suspended alert stops trusting a status."
             },
             {
-              "label": "Both rate and units",
-              "description": "The fewest wrong pairs. It misses every pair that the total misses, so those boluses still count twice."
+              "label": "1 hour",
+              "description": "Fits apps that send every 15 to 30 minutes. If the pump resumed just after the last \"suspended\", up to 0.8 U of basal is withheld by mistake, and insulin on board is too low."
             }
           ]
         },
         {
-          "question": "#6804, one extended bolus from two sources: the two records seldom have the same start, because a pump clock and a phone clock differ. Today two copies of a bolus may start 30 seconds apart, or 10 minutes when the amounts are exactly equal. Two copies of a running temp basal may start up to 10 minutes apart. If the pump says 12:00 and AAPS says 12:04, is that one extended bolus, when the amounts agree?",
-          "header": "Same start",
+          "question": "#6708, a bolus while the pump stays suspended: the pump says suspended every 5 minutes from 08:00 to 14:00, and a pen bolus is logged at 10:00. Today any bolus, or a temp basal above zero, ends an open suspension for the calculations. So from 10:00 the scheduled basal (0.8 U/h) counts again and the pump suspended alert is no longer true. At 14:00 the pump says delivering, and insulin on board falls by 1.8 U. The record of a bolus does not always say that it came from a pen. What should end an open suspension?",
+          "header": "Proof",
           "multiSelect": false,
           "options": [
             {
-              "label": "Up to 10 minutes (Recommended)",
-              "description": "The pair above counts once. Only when exactly one bolus and one temp basal fit; else both stay. Cost: two real boluses with the same rate, within 10 minutes and from two sources, count as one."
+              "label": "Delivery, status can overrule (Recommended)",
+              "description": "Any bolus or temp basal ends it, until statuses close together, within the age limit, say suspended before and after it. Here that is at 10:05, so no fall at 14:00. Calculations must also read the statuses around a delivery."
             },
             {
-              "label": "Up to 30 seconds",
-              "description": "Almost no wrong pairs. A pump whose clock is a minute off still counts every extended bolus twice, as today."
+              "label": "Temp basal or loop bolus",
+              "description": "A bolus started by a person never ends it, so a pen bolus cannot mislead. After a real resume and a hand bolus on the pump, basal stays withheld until a status or 24 hours: insulin on board is too low."
             },
             {
-              "label": "10 minutes only if equal",
-              "description": "The rule bolus copies have today: 30 seconds, or 10 minutes with exactly equal amounts. With a clock difference, any rounded rate still counts twice."
+              "label": "Any delivery, as today",
+              "description": "No extra work. Insulin on board is too high until 14:00 and then falls in one step. The alert stays quiet from 10:00 although the pump is suspended."
             }
           ]
         },
         {
-          "question": "#6804, one extended bolus from two sources: if the rate decides that two records are one bolus, their lengths can differ. Example: the pump source has 1.5 U in 2 hours, the AAPS temp basal runs 4 hours at 0.75 U/h above the schedule. Either the bolus was stopped and AAPS does not know, or the pump source was last read after 2 hours and the bolus still runs. The records do not say which. For the first 2 hours the bolus counts and the temp basal keeps only its scheduled part. Should the 0.75 U/h of the last 2 hours, which no bolus record covers, count?",
-          "header": "Early end",
+          "question": "#6708 and #6561, suspensions stored before the fix: the new rules need two facts that a stored suspension does not hold, when the pump last said suspended and whether its end was only worked out. Example: 08:00 to 14:00 with a bolus at 10:00 and no status between keeps 3.2 U less basal on that day (0.8 U/h). Once the insulin of that day has stopped acting, only old charts and totals are affected. Should the new rules also apply to these old suspensions?",
+          "header": "Old data",
           "multiSelect": false,
           "options": [
             {
-              "label": "Yes, from the temp (Recommended)",
-              "description": "Total 3 U, and nothing counts twice. Insulin on board is not too low when the pump source is late. Cost: up to 1.5 U too much after a stop that AAPS did not see, until its temp basal is corrected."
+              "label": "No, leave them (Recommended)",
+              "description": "No job to build or run. Old charts and daily totals stay as they are, some with too little basal. For the first hours after the update, insulin on board can still use an old end."
             },
             {
-              "label": "No, leave it out",
-              "description": "Total 1.5 U: the bolus record decides alone. Right after a real stop. If the bolus still ran, insulin on board is too low: 0.26 U instead of 1.36 U, 4 hours after the start."
+              "label": "Yes, add the facts once",
+              "description": "A job on each server reads the stored statuses and adds the two facts, without moving a stored end. Old basal totals and charts change, mostly upward. More code, and a pass over all stored suspensions."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6926,
+      "title": "Pump suspensions do not follow every delete, edit and restore of their records",
+      "why_first": "A suspension deleted while the pump is still suspended silences the pump suspended alert and counts basal that was not delivered.",
+      "today": "The first question has no issue of its own, so it is asked here. The Time Spans page only shows suspensions, so a person deletes one with DELETE /api/v4/state-spans/{id}, or deletes the Pump Suspend event in the treatments report. After the first way, later suspended statuses only repeat the state, so PumpModeFolder.cs opens nothing and the basal pill, insulin on board and the pump suspended alert read the pump as delivering, while the pump field of /api/v2/properties still says suspended. When the pump resumes, only the time from the last suspended status is stored: suspended from 10:00, deleted at 10:22, resumed at 11:00 gives 10:55 to 11:00, so at 0.9 U/h the day counts 0.83 U that was never delivered. After the second way, the suspension opens again from the first stored suspended status.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6926, deleting a suspension that still runs: the pump is suspended from 10:00 and a person deletes the suspension at 10:22 through the API. The pump sends \"suspended\" every 5 minutes until it resumes at 11:00. Nocturne shows it as delivering and the pump suspended alert is off. At 11:00 it stores only 10:55 to 11:00, so at 0.9 U/h the day counts 0.83 U that was not delivered. What should the next \"suspended\" status do?",
+          "header": "Running",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Open a new suspension (Recommended)",
+              "description": "From 10:25 the pump shows as suspended, the alert can fire, and the day is only 0.38 U too high. If the status is wrong, insulin on board is too low until a bolus or temp basal comes, 24 hours at most, and the delete only lasts after the resume."
+            },
+            {
+              "label": "Alert only",
+              "description": "The alert follows the pump status and can fire, but basal keeps counting as delivered, also after 11:00. Insulin on board is never too low, but 0.9 U too much counts if the pump was suspended. The alert and the chart then disagree."
+            },
+            {
+              "label": "Nothing until it resumes",
+              "description": "The whole suspension stays away, also at 11:00. This suits a wrong status. If the pump is really suspended, the alert stays off until the next suspension and the day counts 0.9 U too much."
+            },
+            {
+              "label": "Refuse such a delete",
+              "description": "The API refuses the delete while the newest pump status says suspended, and says why. The alert stays on. A client must try again after the resume, and a wrong status keeps insulin on board too low as in the first choice."
             }
           ]
         },
         {
-          "question": "#6804, one extended bolus from two sources: a dual bolus gives one part at once and the rest over time. Some sources, such as mylife, send only the total. Example: 5 U dual with no split, and a record from AAPS that gives 3 U above the schedule over 4 hours from the same start. The parts cannot be compared. Today this counts as 8 U, and insulin on board takes the 5 U as given at once. How should it count?",
-          "header": "Dual split",
+          "question": "#6926, deleting a device status: a status at 10:00 says suspended and the next one, at 10:30, says delivering. Someone deletes the status of 10:00 over v1 or v3. The suspension from 10:00 to 10:30 stays, so at 0.9 U/h 0.45 U of basal stays withheld with no record behind it. v1 can also delete many statuses at once by date. Somebody may do that only to save space, not to correct anything. Which deletes should change the suspension?",
+          "header": "Status gone",
           "multiSelect": false,
           "options": [
             {
-              "label": "Split it with the temp (Recommended)",
-              "description": "3 U over 4 hours and the other 2 U at once, 5 U in all. The best picture of what was given. Only when the temp basal gives less than the whole bolus. Cost: the split is worked out, not reported."
+              "label": "Single deletes only (Recommended)",
+              "description": "Delete one status by its id, or upload it again marked as not valid, and the suspension is worked out again from the statuses left. A delete of many by date keeps the suspensions, so a cleanup does not change old basal totals."
             },
             {
-              "label": "Whole bolus at the start",
-              "description": "5 U in all, and the bolus part of the temp basal is left out. Simple, but insulin on board is too high at first and too low later: 0.16 U instead of 1.43 U after 4 hours. It still says that the split is not known."
+              "label": "Every delete",
+              "description": "One simple rule: no status, no suspension. But a cleanup of old statuses would also remove their suspensions. A past day with 2 hours suspended at 0.9 U/h then shows 1.8 U more basal."
             },
             {
-              "label": "Count both",
-              "description": "8 U, as today. Nothing is assumed, but this kind of bolus keeps counting twice."
+              "label": "No delete, as today",
+              "description": "Nothing to build. A wrong suspension needs a second delete, of the suspension itself. One that is still open keeps the pump shown as suspended for up to 24 hours, or until a delivery or resume."
             }
           ]
         },
         {
-          "question": "#6804, one extended bolus from two sources: when it counts once, the main chart still has two pictures of it. The bolus is a marker with \"3 U\" at its start and does not show how long it ran. The temp basal is a colored area at 1.55 U/h for 4 hours, named extended bolus. Together they look like 6 U. The lists and v1/v3 keep both records as uploaded in every option. What should the chart draw?",
-          "header": "On the chart",
+          "question": "#6926, suspensions left by earlier deletes: before the fix of 23 December 2026 (#6927), deleting a Pump Suspend event kept its suspension. New deletes are right, but the old suspensions are still stored. Example: a deleted suspend of 2 hours at 0.9 U/h still takes 1.8 U off the basal of that day. They can be found: the event is deleted and its suspension is not. How many there are is not known. What should happen to them?",
+          "header": "Leftovers",
           "multiSelect": false,
           "options": [
             {
-              "label": "Both, shown as one (Recommended)",
-              "description": "The marker says how much and the area says when. The details of each say that it is the same 3 U as the other. Cost: a new link in the chart data and new text in the details."
+              "label": "Remove them once (Recommended)",
+              "description": "A one-time job removes them and works out that time again from the records left. Past basal totals go up where they were too low. A suspension that a person edited stays, as far back as the change log goes."
             },
             {
-              "label": "Only the marker",
-              "description": "The area falls to the scheduled 0.80 U/h. Nothing looks double, and the picture agrees with how the numbers are counted. The chart no longer shows that the bolus ran for 4 hours."
+              "label": "Count them first",
+              "description": "Run a read-only count in production, then decide, as #5330 and #6521 do. No past number changes without a look, but the issue waits for that count."
             },
             {
-              "label": "Both, with no link",
-              "description": "No work on the chart. The totals are right, but a person who adds up what they see still gets 6 U."
+              "label": "Leave them",
+              "description": "No job to write. Past reports of those days keep too little basal, and each one has to be deleted by hand through the API."
+            }
+          ]
+        },
+        {
+          "question": "#6926, how much to build: the issue and its comment list 13 cases. One is already fixed (a connector no longer moves back an event whose time a person set). Three of the other 12 need something unusual: an uploader that gives a known suspend a new id and a new time, a v4 pump status sent again with no identifier, and a suspend and resume in the same second where the suspend is deleted and restored. In the last one the suspension can stay open too long. Which cases must be done before the issue closes?",
+          "header": "Rare cases",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "All but these three (Recommended)",
+              "description": "Covers the edits, deletes and restores that people, apps and connectors make. The three stay written down as known limits. Someone who hits one must correct the suspension by hand."
+            },
+            {
+              "label": "All 12 cases",
+              "description": "No known gap is left. It costs more rules and tests, for cases that were found by reading the code and not reported by a user."
+            },
+            {
+              "label": "All but the first two",
+              "description": "Also fixes the suspend and resume in the same second, because it can withhold basal for up to 24 hours after a restore, which puts insulin on board too low. The two cases that need an unusual uploader stay as known limits."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 5984,
+      "title": "Pump-mode spans: treat overlapping spans from different writers as copies of one event, shown by precedence",
+      "why_first": "Two sources of one pump suspension cut each other, so basal that the pump did not give is counted as given.",
+      "today": "The store ends an open pump suspension where the next one on its line starts, whichever source wrote it (StateSpanSuccessionRule.cs). Example: a Pump Suspend treatment at 10:00, a status \"suspended\" at 10:05, a status \"delivering\" at 10:35, a Pump Resume treatment at 10:40. Stored are 10:00 to 10:05 and 10:05 to 10:35, and the Pump Resume finds nothing to end. At 1.2 U/h, the 5 minutes to 10:40 count as 0.1 U of basal that was never given. Already agreed: both reports stay as sent, they form one group, and the group shows the pump's own log first, then an uploader's treatments, then device statuses.",
+      "blocks": [
+        7231
+      ],
+      "questions": [
+        {
+          "question": "#5984, device statuses from two devices: tablet B says \"suspended\" at 10:00 and then goes offline. Phone A says \"suspended\" at 10:02 and \"delivering\" at 10:30. Today all statuses are read as one pump, so the suspension is 10:00 to 10:30. The new rule lets a source end only its own suspensions, and the issue text says one source per device. Then B's suspension is the first one stored, so it is the one shown, and nothing from A ends it. Do all device statuses count as one source, or does each device count as its own?",
+          "header": "Statuses",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "One source for all (Recommended)",
+              "description": "Any device that says \"delivering\" ends the suspension, as today. If somebody runs two pumps on one account, one pump can still end the other's suspension. The least code to change."
+            },
+            {
+              "label": "One source per device",
+              "description": "Two pumps no longer end each other's suspension. In the example the pump reads as suspended until B reports again, a bolus or temp basal comes, or 24 hours pass, so insulin on board can read too low."
+            }
+          ]
+        },
+        {
+          "question": "#5984, a suspension whose own source never sends the resume: a treatment says suspended at 10:00 and no resume follows. Statuses say suspended at 10:05 and delivering at 10:35. Under the agreed order the treatment is shown, and it is open. Readers then hold back basal until the next bolus or temp basal, for at most 24 hours. With a bolus at 12:35 and 0.8 U/h, that is 1.6 U too little in the totals, and insulin on board reads too low. May the resume of a lower source end what readers see?",
+          "header": "No resume",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, until its own comes (Recommended)",
+              "description": "The pump reads as suspended from 10:00 to 10:35. If the treatment's own resume arrives later, that time replaces 10:35. More work: the shown copy must take an end from another copy."
+            },
+            {
+              "label": "No, keep the order strict",
+              "description": "One simple rule: the shown copy decides alone. The pump can read as suspended for hours after it resumed, and the pump-suspended alert can stay active."
+            }
+          ]
+        },
+        {
+          "question": "#5984, loop modes such as Automatic and Manual: these can last for days. Statuses say Automatic from Monday 08:00. Glooko then reports Manual on Tuesday from 14:00 to 15:00. Today that ends Automatic at 14:00, and nothing is shown after 15:00, because later statuses only repeat Automatic. With the agreed rule the two overlap, so only Glooko's hour would be shown and the days of Automatic would disappear. What should the mode line show when a better source covers only a part?",
+          "header": "Loop modes",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Fill the rest (Recommended)",
+              "description": "Automatic, then Manual from 14:00 to 15:00, then Automatic again. The better source wins only for the time it covers. Readers must cut the longer span, which is more work than hiding a whole one."
+            },
+            {
+              "label": "Only the better source",
+              "description": "As the issue text says: Manual for one hour, and nothing before or after it. Simple, but the chart loses days of known modes, and an alert on the mode Automatic no longer sees it."
+            },
+            {
+              "label": "Suspensions only for now",
+              "description": "This issue changes only pump suspensions. Loop modes keep today's rule, with the gap after 15:00. The smallest change, but the mode line needs its own issue later."
+            }
+          ]
+        },
+        {
+          "question": "#5984, suspensions already stored: today's rule has cut some, such as 10:00 to 10:05 instead of 10:00 to 10:40. Past insulin on board and daily totals are too high there. How many there are must be counted in production first. The existing rebuild tool can repair them, but it gives each span a new id and can lose a start or an end that a person corrected (#6521). If the count is not zero, what should happen to the old rows?",
+          "header": "Old data",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Correct only the ends (Recommended)",
+              "description": "A new job gives a cut suspension the end from its own source's stored resume. Ids stay, and rows a person changed are skipped and counted. Past totals change. Suspensions that were never stored stay missing."
+            },
+            {
+              "label": "Rebuild everything",
+              "description": "The existing tool folds all stored records again, so missing suspensions appear too. The loss of corrected times (#6521) must be solved first, so this comes later."
+            },
+            {
+              "label": "Leave old data",
+              "description": "No job. Only new uploads are right. Past days keep some basal that the pump did not give, and reports over those days stay as they are."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7231,
+      "title": "Pump: a late resume treatment does not cut a suspension that statuses ended, and the reverse",
+      "why_first": "A missed resume keeps basal out of the totals for hours, so insulin on board reads too low.",
+      "today": "A resume that arrives late shortens a suspension only when a record of its own kind gave the end (EndedByARecord in PumpSuspensionEnds.cs). The treatment side reads only stored treatments, and the status side only stored statuses. Example: a status says suspended at 08:00, and the next one that says delivering comes at 18:00. Then a Pump Resume treatment of 09:00 arrives late, and the suspension stays 08:00 to 18:00. At 0.8 U/h, 7.2 U of scheduled basal between 09:00 and 18:00 is missing from the totals.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7231, a late resume from another kind of record: statuses give a suspension from 08:00 to 18:00, then a Pump Resume treatment of 09:00 arrives. Today the end stays at 18:00. This issue wants every late resume to cut, in both directions. #5984 says that sources do not cut each other, and that a treatment counts before a status. There, a suspension from treatments of 10:00 to 10:40 must stay, although a status says delivering at 10:35. Which late resumes may shorten a suspension that already has an end?",
+          "header": "Late resume",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "The better source cuts (Recommended)",
+              "description": "The Pump Resume of 09:00 cuts the status suspension. A status does not cut one a treatment ended, so 10:40 stays. Fits #5984. If the treatment's resume is itself hours late, insulin on board still reads too low there."
+            },
+            {
+              "label": "Any resume cuts",
+              "description": "Both directions, as written here: 09:00, and also 10:35 instead of 10:40. The safer side: insulin on board can be a little too high, but not too low from a late resume. #5984 must then change its rule and its example."
+            },
+            {
+              "label": "Only expired ones",
+              "description": "A suspension that a record ended keeps its end, so 18:00 stays and the 7.2 U stay missing. Only one that expired after a day without a clear status is cut by the other kind. The smallest change."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6561,
+      "title": "A pump suspension fold gives a wrong time for a backlog and for an end it worked out",
+      "why_first": "The same pump statuses give different suspensions when they come in one upload, and a guessed end is read as if the pump had reported it.",
+      "today": "PumpModeFolder.cs folds all changes of an upload first and only then ends a suspension that the newest delivering statuses contradict. Example: a wrong suspension is open from 08:00, then come delivering 09:10, suspended 11:20, delivering 11:50 and 11:55. One by one this gives 08:00 to 09:10 and 11:20 to 11:50. In one upload it gives 08:00 to 11:50, which is 130 minutes too long and leaves out 1.7 U of basal at 0.8 U/h. The issue already says that both must give the first result. PumpSuspensions.cs also counts each stored end as reported by the pump, even when a rule worked it out; PR #7298 adds a mark for one of the two rules that do this.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6561, showing a worked out end: the pump says suspended at 08:00, then nothing for three days, then delivering. With PR #7298 the suspension is stored as 08:00 to 08:00 the next day. Nobody knows when the pump resumed, but the chart and the time spans page show that end like one that the pump reported. Should a person see that the end is an estimate?",
+          "header": "Estimate",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, in the details (Recommended)",
+              "description": "The chart and the time spans page say in the details that the end is estimated. Needs one field from the API, one new text and its translations. The drawing stays the same."
+            },
+            {
+              "label": "No, only in calculations",
+              "description": "Less work, nothing new on screen. A person who compares the chart with the pump history can find a resume time that the pump never reported, with no hint why."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7144,
+      "title": "Basal: two choices about a temp basal with no known rate, beside an open one and inside a suspension",
+      "why_first": "Decides how much basal counts in insulin on board and in the daily totals when one source does not say the rate.",
+      "today": "ClipOverlappingTempBasals in StatisticsService.cs decides which temp basal counts at each moment. A temp basal with no end stops at the next record of a source that ranks higher, also when that record has no rate. Example: source A says 1.0 U/h from 0:00 with no end, source B says a temp basal ran from 0:02 to 0:10 and gives no rate. Two minutes of A count (0.03 U), 0:02 to 0:10 is unknown, and from 0:10 the scheduled basal is assumed in the totals. In a pump suspension, a temp basal with no rate and no end leaves the time at 0 U/h, but one with an end makes its part of the suspension unknown.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7144, temp basal with no known rate, two sources: source A says 1.0 U/h from 0:00 and gives no end. Source B ranks higher (for example the loop itself) and says a temp basal ran from 0:02 to 0:10, but gives no rate. Today A stops at 0:02: only 0.03 U count, 0:02 to 0:10 is unknown, and A does not come back after 0:10. If B did give a rate, B's record would simply count. How long should A's 1.0 U/h count?",
+          "header": "Two sources",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Until B's record ends (Recommended)",
+              "description": "If B starts within 10 minutes of A, both are read as one temp basal: 1.0 U/h until 0:10, 0.17 U. If B has no end either, A runs on, 24 hours at most. A later B still stops A. Two different temp basals so close would be read as one."
+            },
+            {
+              "label": "Past the end of B",
+              "description": "The same 10 minute rule, but B's end is ignored. A runs on until a later record stops it, 24 hours at most. With no other record until 2:00, 2.0 U count. Insulin on board can be too high if the temp basal did end at 0:10."
+            },
+            {
+              "label": "Until a known rate comes",
+              "description": "No record without a rate stops A, however late it starts. This leaves the least unknown time. If the rate was changed and the new one is not known, the old 1.0 U/h can count for up to 24 hours too long."
+            },
+            {
+              "label": "Stop at 0:02, as today",
+              "description": "Any later record of B shows that the pump may have changed. No rate is assumed, but insulin on board misses what A gave above the schedule, and reports show unknown time even when B only repeats A's temp basal."
+            }
+          ]
+        },
+        {
+          "question": "#7144, temp basal with no known rate, during a suspension: a temp basal from 10:00 to 10:30 has a rate that could not be read. The pump was suspended from 10:10 to 10:40. Today 10:10 to 10:30 is unknown and only 10:30 to 10:40 is 0 U/h. The same record without an end gives 0 U/h for the whole suspension. With a scheduled 0.9 U/h, reading those 20 minutes as 0 U/h lowers the insulin counted by 0.3 U. If the pump did resume and that message was lost, this is too low. What should 10:10 to 10:30 be?",
+          "header": "Suspension",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "0 U/h, if begun before (Recommended)",
+              "description": "A temp basal that began before the suspension is 0 U/h during it, as here. One that begins during it stays unknown, because the pump may have resumed. If the resume was lost, the error stops at the end of that one temp basal."
+            },
+            {
+              "label": "0 U/h, if resume reported",
+              "description": "Safer when the resume was lost. But some stored ends were worked out by Nocturne and carry no mark (#6561), so they look reported. New ends need a mark first, and for older suspensions it often cannot be known."
+            },
+            {
+              "label": "Always unknown, as today",
+              "description": "No work. Insulin on board counts no missing basal for the 20 minutes, so it can be a little too high, and reports show them as time with unknown basal, also when the suspension is certain."
+            },
+            {
+              "label": "Always 0 U/h",
+              "description": "The simplest rule, and the same as for a record without an end. But if the resume was lost and new temp basals with no known rate keep coming, all of them count as 0 U/h, for up to 24 hours. Insulin on board is then too low."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 5128,
+      "title": "AAPS running mode never becomes a PumpMode span",
+      "why_first": "A pump suspension that AAPS reports sets off no pump-suspended alert, and AAPS loop modes are missing from the chart.",
+      "today": "AAPS sends its mode as text in the phone's language with every device status. Nocturne reads that text only as \"loop closed\" or \"not closed\" (OrefClosedLoop.cs, used by DeviceStatusDecomposer.cs) and opens no pump-mode span from it. Example: the text is \"Pump suspended\" from 10:00 to 10:40. The loop reads as not closed, but the pump-suspended alert sees no suspension. Newer AAPS versions also send each change of mode as an \"OpenAPS Offline\" treatment: a suspended loop, a suspended pump or a disconnected pump then shows as Off on the chart, still with no alert, and closed loop and open loop show nothing.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#5128, AAPS mode \"Pump disconnected\": a person takes the pump off for a shower from 19:00 to 19:30. Today no pump-suspended alert comes. The chart shows Off if AAPS sends the change as a treatment, and nothing if only the statuses arrive. Scheduled basal counts as given, unless AAPS also sends a temp basal of 0 U/h for this time. AAPS normally does that (from memory of AAPS, not checked here). What should a disconnected pump become?",
+          "header": "Disconnected",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Off, no alert (Recommended)",
+              "description": "No pump-suspended alert. Scheduled basal still counts as given if the temp basal of 0 U/h is missing: at 0.8 U/h, 0.4 U too much for this shower. The chart shows Off, also when only statuses arrive."
+            },
+            {
+              "label": "Suspended, with alert",
+              "description": "The pump-suspended alert fires, unless its rule waits longer than the shower. It can remind the person to connect again. Scheduled basal does not count, with or without the temp basal."
+            },
+            {
+              "label": "New Disconnected state",
+              "description": "No pump-suspended alert, and scheduled basal does not count. The chart shows its own name. The most work: the API, the chart, the alert editor and everything that reads suspensions must learn it."
+            }
+          ]
+        },
+        {
+          "question": "#5128, a mode text Nocturne does not know: AAPS sends the mode as translated text, and Nocturne compares it with a fixed list. Say the statuses read \"Closed loop\" until 12:00, and after an app update they send a new wording that is not on the list. The loop-mode code of today does nothing with an unknown mode, so the chart would go on showing Automatic for days, even if the person changed to open loop. What should the chart show from 12:00 on?",
+          "header": "Unknown text",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "No mode from there (Recommended)",
+              "description": "Automatic ends at 12:00 and the line is empty until a known text arrives. A status with no mode text at all changes nothing. The person sees that something is missing, and the list can be corrected."
+            },
+            {
+              "label": "Keep the last mode",
+              "description": "Automatic stays until a known text arrives. No gap when only the wording changed, but a wrong mode can stand for days and nobody notices."
+            }
+          ]
+        },
+        {
+          "question": "#5128, AAPS history: the mode text of old statuses is still stored, so past modes and pump suspensions can be worked out. The existing rebuild tool can do this, but it replaces the pump-mode spans that Nocturne made from statuses and treatments from its start date on. They get new ids, and a start or an end that a person corrected can be lost (#6521). Where a past pump suspension has no temp basal of 0 U/h, the daily totals of that day go down. What should happen with the history?",
+          "header": "History",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Only add what is missing (Recommended)",
+              "description": "A new job adds AAPS modes and suspensions where no pump mode is stored, and changes no stored span. Corrected times are safe. It is one more job to write and test."
+            },
+            {
+              "label": "Use the rebuild tool",
+              "description": "Old and new spans follow exactly the same rules, and the tool exists. Corrected times can be lost, so #6521 should be solved first."
+            },
+            {
+              "label": "Start from now",
+              "description": "No job. The mode line and past suspensions begin on the day of the update. Older days look as they do today, and past totals do not change."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6724,
+      "title": "Sending an open \"Pump Suspend\" again deletes the note on the suspension",
+      "why_first": "An upload can undo a person's correction of a running suspension, which changes insulin on board.",
+      "today": "The note part is done: since #6927 a note on an open suspension stays when its Pump Suspend is sent again. The start and the state do not: each v1 or v3 upload of the same event writes the open suspension again (MayMove in PumpSuspensionFold.cs) with the values of the upload. Example: suspend at 14:00, a person moves the start to 14:20, the app sends the event again and the start is 14:00 again, so at 0.9 U/h 0.3 U more is withheld. Reads from Nightscout and connectors already leave a start that a person set, even when the event has a new time. A suspension that has ended, or that a status opened, is not affected.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6724, a person's edit of a running suspension: a Pump Suspend at 14:00 opens a suspension, and a person moves its start to 14:20 through the API because the pump still delivered. The app sends the same event again, and the start is 14:00 again. At 0.9 U/h that withholds 0.3 U more from basal and insulin on board. A changed state is lost the same way. When should a start or state that a person set stay?",
+          "header": "Manual edit",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Always (Recommended)",
+              "description": "14:20 stays, also when the app sends the event with a new time. Reads from Nightscout and connectors already work so. A start nobody edited still follows the event. If the app later sends a better time, the person must edit again."
+            },
+            {
+              "label": "Unless the time changed",
+              "description": "14:20 stays when the same event comes again. If the app sends it with a new time, such as 14:05, the start becomes 14:05 and the edit is lost. Uploads then differ from Nightscout reads and connectors."
+            },
+            {
+              "label": "Never, upload wins",
+              "description": "As today: the next upload of the event puts 14:00 back. Nothing to build, but a person can only correct the start for good after the suspension has ended."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7087,
+      "title": "A repeat after a lost answer: history-limited members, repeats that overtake each other, tracker presets",
+      "why_first": "A dose that was stored is reported as failed, so a person can enter it a second time.",
+      "today": "#7102 is merged: the entry form gives a new record one id, and a second save after a lost answer writes the same record. SyncUpsertRepositoryBase.StoreOnceAsync looks for that id with the 24-hour limit of the member still on. Example: a limited member enters 4 U for a time 3 days ago, the answer is lost, and the second save gets a 409, although the 4 U are stored. A test pins this. All three boxes are still open on main.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7087, a second save by a member who sees only the last 24 hours: they enter 4 U for a time 3 days ago. The server stores it, but the answer is lost. They save again. The server cannot see the older record, so it refuses with \"A stored Bolus already holds id ...\". One dose is stored, but the form says that the save failed. If they close the form and enter the dose again, 4 U are stored twice. What should the second save do?",
+          "header": "24 h member",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Say that it is saved (Recommended)",
+              "description": "The server looks past the limit only to compare, and answers with what the person sent. If nothing changed, the save succeeds and nothing is written. If the dose was changed, it is refused with a text that says it can be stored already."
+            },
+            {
+              "label": "Refuse with a clear text",
+              "description": "The limit stays complete. The form says that the entry can be stored already and that somebody with full history should check. The person cannot check it alone, and a second entry stays possible."
+            },
+            {
+              "label": "Save changes as well",
+              "description": "A change from 4 U to 5 U is also written, as for other members. The server must first check in the audit log that the same person stored the record, or a limited member could change old records."
+            }
+          ]
+        },
+        {
+          "question": "#7087, two repeats that overtake each other: a person saves 4 U and the answer is lost. They change it to 5 U, and that answer is lost too. They change it to 6 U, and this save succeeds. If the server finishes the 5 U request after the 6 U request, the record holds 5 U and nobody is told. This needs two lost answers, two changes, and a request that hangs for seconds. What should be done?",
+          "header": "Overtaking",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Accept it (Recommended)",
+              "description": "No code is added. The box is closed, and the limit is written at the code. In this very rare case the stored dose is wrong until somebody looks: here 5 U in place of 6 U, so insulin on board reads too low."
+            },
+            {
+              "label": "Number each try",
+              "description": "The form counts its tries, and the server ignores a try older than the stored one. The last change always wins. The number must be stored for seven kinds of record (bolus, carbs, injection, BG check, note, device event, pump level)."
+            }
+          ]
+        },
+        {
+          "question": "#7087, a tracker preset that is applied twice: a person starts a tracker of the kind \"event\" (for example an appointment) from a preset, and the answer is lost. They press the button again. Each request starts a run at its own time, so two runs are active, and a start event that the tracker records is stored twice. A start by hand of such a tracker has the same gap. A tracker with a fixed length first asks why the last run ended. How should the server know that it is the same start?",
+          "header": "Preset twice",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "The page sends an id (Recommended)",
+              "description": "The page makes an id at the first press and uses it until a start succeeds, as the entry form does. The second press answers with the first run. After the page is loaded again, a press starts a new run."
+            },
+            {
+              "label": "Same start within 2 minutes",
+              "description": "The server takes a second start of the same event tracker within 2 minutes as the first one. This also covers a reload and other apps. Two real starts that close together are stored as one."
             }
           ]
         }
@@ -808,45 +866,172 @@
       ]
     },
     {
-      "n": 6917,
-      "title": "/pebble: battery, delta, count, raw values and IOB differ from Nightscout 15.0.9",
-      "why_first": "Watches and widgets read these values, and two of the open points change the trend a person sees.",
-      "today": "/pebble (PebbleController.cs) and /api/v2/properties take the change in glucose from the newest reading, also when its time is up to 5 minutes ahead of the server. Example, asked at 12:00: readings 12:03 = 70, 11:58 = 100, 11:53 = 105. Nocturne gives 70 with -30. By the issue (read in the code, not run), Nightscout takes the change from the newest reading that is not ahead: -5. A trend that Nocturne's own list lacks (CGM ERROR, TripleUp, TripleDown) is stored as no trend (EntryDecomposer.MapDirection), so every reader loses it and /pebble sends NONE. The other open points only need to match Nightscout.",
-      "blocks": [
-        7204
-      ],
+      "n": 7011,
+      "title": "write-back: a bolus that an upload takes back stays in Nightscout, and its carbs can then be sent twice",
+      "why_first": "A loop that reads Nightscout can count insulin that was taken back, and carbs twice.",
+      "today": "When an app uploads isValid: false for a bolus, TreatmentService calls only OnDeletedAsync, and in the write-back that method sends nothing. Example: Nightscout holds 2 U and 30 g in one document. The app takes back the 2 U, and the 30 g of another writer stay. A person changes them to 35 g, which goes out as a new document. Nightscout then counts 2 U and 65 g, where Nocturne has 0 U and 35 g.",
+      "blocks": [],
       "questions": [
         {
-          "question": "#6917, a reading dated up to 5 minutes ahead, for example from a phone clock that runs fast: at 12:00 the readings are 12:03 = 70, 11:58 = 100, 11:53 = 105. Nocturne shows 70 with a change of -30, in /pebble and in v2 properties. By the issue (code read, not run), Nightscout takes the change from the readings that are not ahead: /pebble would show 70 with -5, and v2 the older pair, 100 with -5. What should Nocturne send?",
-          "header": "Time ahead",
+          "question": "#7011, boluses that an app took back but that are still in Nightscout: Nocturne deletes such a bolus and sends nothing to Nightscout. The fix will do this for new cases. Documents from before the fix stay, for example 2 U and 30 g from last month. They no longer change insulin or carbs on board, but reports in Nightscout still count them. Nocturne still has the deleted rows, and since version 0.3.3 it marks the ones it sent. Should it also clean up the old documents?",
+          "header": "Old copies",
           "multiSelect": false,
           "options": [
             {
-              "label": "Keep 70 and -30 (Recommended)",
-              "description": "v2, /pebble and the app agree, and a watch or widget shows the low and the fast fall at once. It is an exception to the 1:1 rule for a reading dated ahead, written down as intended. No change of behavior."
+              "label": "Only new cases (Recommended)",
+              "description": "Nothing old is touched in Nightscout. Its reports keep the wrong doses of the past until somebody deletes them there. One small pull request."
             },
             {
-              "label": "v2 matches, /pebble keeps",
-              "description": "v2 gives 100 with -5: a matching pair, but up to 5 minutes behind the app, so it shows the low later. /pebble keeps 70 with -30. The exception to the 1:1 rule is then only in /pebble."
+              "label": "Clean up once",
+              "description": "A one-time job removes marked documents whose dose no source reports now. Reports in Nightscout become right. It deletes old data in a person's Nightscout without asking, and it needs its own tests and pull request."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7118,
+      "title": "Dedup: two sources whose doses or basal rates differ by exactly 0.05 match at some sizes and not at others",
+      "why_first": "The fix alone reaches new records only; what happens to doses that already count twice needs an answer.",
+      "today": "Two sources report one bolus within 30 seconds, and the amounts differ by one step of 0.05 U. DuplicateMatching.CriteriaMatch compares them as binary fractions, so 2.00 and 2.05 U are one dose, and 1.00 and 1.05 U are two doses, 2.05 U in all. Of the 299 pairs of neighbors up to 15 U, 140 stay apart. The regular background check reads only links made since its last run, so it does not look at an old pair again.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7118, doses from two sources that are 0.05 U apart: say a new pair such as 1.00 and 1.05 U becomes one dose. Pairs that are already stored stay apart and keep counting as 2.05 U, because the background check reads only new links. The button \"Deduplicate records\" in the settings reads the whole history again and would join them, but nobody knows that they need it. What should happen to the stored pairs?",
+          "header": "Old pairs",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Join them once for everybody (Recommended)",
+              "description": "After the update each site checks its stored boluses and temp basals once in the background, in small steps. Insulin totals of old days fall where a dose counted twice. Cost: a one-time job and some extra load."
             },
             {
-              "label": "Both match Nightscout",
-              "description": "No exception to the 1:1 rule. While a clock runs ahead, a watch shows the newest glucose beside the change of the reading before it, 70 with -5, and v2 shows 100 until the server's clock reaches 12:03."
+              "label": "Only with the button",
+              "description": "No extra job. Old days stay as they are until an admin starts \"Deduplicate records\". The release notes must say so. Reports that span the update mix both rules."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7333,
+      "title": "The box \"Basal insulin\" on a bolus is never saved",
+      "why_first": "Long-acting insulin entered as a bolus counts almost whole in insulin on board for hours, and the box that seems to prevent it does nothing.",
+      "today": "The bolus form (BolusFormFields.svelte) offers every current insulin, long-acting ones too. Choosing one ticks the box \"Basal insulin\", but no request has that field, so it is never saved. 20 U of Lantus entered there is stored as a bolus with its 24 hour action time, and after 2 hours about 19.3 U of it still count as insulin on board. Nocturne has a record of its own for this, \"Long-acting injection\", which does not count there.",
+      "blocks": [
+        7243
+      ],
+      "questions": [
+        {
+          "question": "#7333, the box \"Basal insulin\" on a bolus: it is never saved. If a person picks a long-acting insulin, the box ticks itself, but 20 U of Lantus is stored as a normal bolus, and after 2 hours about 19 U still count as insulin on board. A \"Long-acting injection\" entry already exists and does not count there. What should happen to the box?",
+          "header": "Basal box",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Remove and redirect (Recommended)",
+              "description": "The box goes. The bolus form no longer offers insulins used only as basal and names \"Long-acting injection\" instead. Boluses already stored keep their insulin; a wrong one must be deleted and entered again."
+            },
+            {
+              "label": "Remove the box only",
+              "description": "Smallest change, and nothing on the form is false any more. A long-acting insulin can still be picked, and then 20 U count as a bolus and as insulin on board."
+            },
+            {
+              "label": "Make the box work",
+              "description": "A ticked box saves a \"Long-acting injection\" instead of a bolus. A stored bolus can be corrected in one step, but it is replaced by a new record, and both dialogs and their tests get more complex."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7243,
+      "title": "Meal and report dialogs: a cleared dose is stored as 0 U, and the \"Automatic\" and \"Basal insulin\" boxes are not saved",
+      "why_first": "A dose of 4 U whose field was emptied is saved as 0 U, and then insulin on board is too low.",
+      "today": "In the bolus dialog of a meal and in the treatment log, emptying the amount of a 4 U bolus and saving stores 0 U and says it was saved. The meal dialog sends 0 itself (MealBolusDialog.svelte); the treatment log leaves the field out, and the server reads a missing amount as 0 (UpdateBolusRequest.cs). The entry dialog already refuses such a save, and these two dialogs will do the same. Clearing \"Automatic\" on an automatic bolus also reports success and changes nothing, because BolusController.cs keeps the stored kind.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7243, the box \"Automatic\" on a stored bolus: a person can tick it, and a manual bolus becomes automatic. If they clear it again, the page says \"saved\" but the bolus stays automatic, so a wrong tick cannot be undone. The loop reports count automatic and manual boluses apart. What should the box do?",
+          "header": "Automatic",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Let it be cleared (Recommended)",
+              "description": "A cleared box makes the bolus manual, and a later sync from a pump service keeps that. The API field may then be missing, and a request without it changes nothing. An app that always sends \"false\" would make the bolus manual."
+            },
+            {
+              "label": "Lock it once automatic",
+              "description": "The box is gray on an automatic bolus, with a line that says why, like the bolus type. No API change. A wrong tick can only be fixed by deleting the bolus and entering it again."
+            },
+            {
+              "label": "Show it, never edit it",
+              "description": "The dialogs show whether a bolus was automatic, and one entered by hand is always manual. No wrong tick can happen, but a bolus that an app marked wrongly cannot be corrected in Nocturne."
             }
           ]
         },
         {
-          "question": "#6917, trend arrows that Nocturne cannot store: v4 has no value for CGM ERROR, TripleUp or TripleDown, so a reading uploaded with one is stored with no trend. Example: a reading of 80 sent with TripleDown reads back from v1 with no direction, /pebble sends NONE, and the app shows no arrow. The app and Nocturne's Pebble watch app already have triple arrows to draw. Where should these three trends be kept?",
-          "header": "Lost trends",
+          "question": "#7243, a bolus or carb entry sent to the v4 API without an amount: the server reads a missing amount as 0. An update of a 4 U bolus that leaves out \"insulin\" stores 0 U and answers with success. Long-acting injections already refuse such a request. The two dialogs will stop sending it. Should the API also refuse it?",
+          "header": "API amount",
           "multiSelect": false,
           "options": [
             {
-              "label": "In v4, for every reader (Recommended)",
-              "description": "The app shows a very fast fall or a sensor error, a trend alert can use the arrow, and v1 to v3 and /pebble send what was uploaded. v4 clients get three new values and must accept them. Readings stored before the change keep no trend."
+              "label": "Yes, refuse it (Recommended)",
+              "description": "A create or update without the amount gets an error, and the 4 U stay. A stated 0 is still accepted. An app that leaves the field out today gets errors and must be corrected; one such record fails its whole bulk request."
             },
             {
-              "label": "Only for v1 to v3",
-              "description": "The uploaded text is kept beside the reading, so v1 to v3 and /pebble send it as Nightscout does. v4 does not change, and the app and alerts still get no trend from these readings. Readings stored before the change stay as they are."
+              "label": "Only on an update",
+              "description": "A stored 4 U cannot be lost, and an app that creates records without an amount keeps working. It still creates boluses of 0 U that nobody entered."
+            },
+            {
+              "label": "No, only the dialogs",
+              "description": "No app can break. Another app that leaves the field out can still turn a stored 4 U into 0 U with no error."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 4899,
+      "title": "No therapy settings: the therapy target range takes a default; separate it from the display range",
+      "why_first": "The target of a Tandem profile decides the suggested correction, the forecast and what an alert calls Low or High.",
+      "today": "A Tandem pump profile holds its own target (targetBg) in each time block, for example 110 mg/dL. TandemProfileMapper.cs does not store it: it stores the low and high CGM alert limits of the pump, for example 70 and 180, as the glucose target. With glucose 230, 1 U on board and a sensitivity of 50, the bolus wizard preview expects 180, finds that inside the target and suggests 0 U; with 110 it would suggest 1.4 U. The alert condition \"Glucose bucket\" reads the same target (SensorContextEnricher.cs); this issue already decides that it uses 70 and 180 when no target is stored, but not what a single target such as 110 means there. No issue is open for the Tandem question, so it is placed here.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#4899, the glucose target of a Tandem profile: the pump has a target in each time block, for example 110. Nocturne drops it and stores the pump's CGM alert limits, for example 70 to 180, as the target. With glucose 230, 1 U on board and sensitivity 50, the bolus wizard preview then suggests 0 U; with 110 it would suggest 1.4 U. Which value should Nocturne store as the target?",
+          "header": "Tandem goal",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "The pump's target (Recommended)",
+              "description": "Low and high both become 110 from the next sync. The preview and forecast follow the pump. Time in the personal range falls to almost 0%. Alert rules set to \"Target low\" then use 110. So do \"Glucose bucket\" rules, unless the next answer changes them."
+            },
+            {
+              "label": "The CGM alert limits",
+              "description": "Stays as now, 70 to 180, as the uploader tconnectsync does it. Reports and alerts do not change. The preview suggests less insulin than the pump's calculator, and a new alert limit on the pump moves the target."
+            },
+            {
+              "label": "No target from Tandem",
+              "description": "The preview stops until the person copies the profile and enters a target. So will the forecast once this issue is built. \"Glucose bucket\" alerts use 70 and 180. Rules set to \"Target low\" or \"Target high\" cannot act."
+            }
+          ]
+        },
+        {
+          "question": "#4899, the alert condition \"Glucose bucket\" (this question stands apart from the Tandem one): its Low and High follow the profile's target, and the guide says so. With a target of 80 to 160, Low starts below 80. With a single target of 110, which a profile from any pump or app can have, 109 is already Low and 141 is High. With no target they are 70 and 180. Which limits should this condition use?",
+          "header": "Alert range",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Standard for single targets (Recommended)",
+              "description": "A target whose low and high are equal gives 70 and 180, so 109 no longer alerts and High starts above 180, not 140. Nobody with a real range loses an alert. A narrow range, for example 100 to 110, still gives Low at 99."
+            },
+            {
+              "label": "Always the profile's target",
+              "description": "Stays as now and as the guide says. Anybody with a single target gets Low alerts just below it. If Tandem gives the pump's target, its users with such a rule get them too."
+            },
+            {
+              "label": "Always 70 and 180",
+              "description": "Low means the same in alerts and chart colors. But a target of 80 to 160 gives no Low alert at 75 any more, and one of 63 to 140, as in pregnancy, no High alert at 150. The guide and the release notes must say it."
             }
           ]
         }
@@ -939,228 +1124,69 @@
       ]
     },
     {
-      "n": 7011,
-      "title": "write-back: a bolus that an upload takes back stays in Nightscout, and its carbs can then be sent twice",
-      "why_first": "A loop that reads Nightscout can count insulin that was taken back, and carbs twice.",
-      "today": "When an app uploads isValid: false for a bolus, TreatmentService calls only OnDeletedAsync, and in the write-back that method sends nothing. Example: Nightscout holds 2 U and 30 g in one document. The app takes back the 2 U, and the 30 g of another writer stay. A person changes them to 35 g, which goes out as a new document. Nightscout then counts 2 U and 65 g, where Nocturne has 0 U and 35 g.",
-      "blocks": [],
+      "n": 6917,
+      "title": "/pebble: battery, delta, count, raw values and IOB differ from Nightscout 15.0.9",
+      "why_first": "Watches and widgets read these values, and two of the open points change the trend a person sees.",
+      "today": "/pebble (PebbleController.cs) and /api/v2/properties take the change in glucose from the newest reading, also when its time is up to 5 minutes ahead of the server. Example, asked at 12:00: readings 12:03 = 70, 11:58 = 100, 11:53 = 105. Nocturne gives 70 with -30. By the issue (read in the code, not run), Nightscout takes the change from the newest reading that is not ahead: -5. A trend that Nocturne's own list lacks (CGM ERROR, TripleUp, TripleDown) is stored as no trend (EntryDecomposer.MapDirection), so every reader loses it and /pebble sends NONE. The other open points only need to match Nightscout.",
+      "blocks": [
+        7204
+      ],
       "questions": [
         {
-          "question": "#7011, boluses that an app took back but that are still in Nightscout: Nocturne deletes such a bolus and sends nothing to Nightscout. The fix will do this for new cases. Documents from before the fix stay, for example 2 U and 30 g from last month. They no longer change insulin or carbs on board, but reports in Nightscout still count them. Nocturne still has the deleted rows, and since version 0.3.3 it marks the ones it sent. Should it also clean up the old documents?",
-          "header": "Old copies",
+          "question": "#6917, a reading dated up to 5 minutes ahead, for example from a phone clock that runs fast: at 12:00 the readings are 12:03 = 70, 11:58 = 100, 11:53 = 105. Nocturne shows 70 with a change of -30, in /pebble and in v2 properties. By the issue (code read, not run), Nightscout takes the change from the readings that are not ahead: /pebble would show 70 with -5, and v2 the older pair, 100 with -5. What should Nocturne send?",
+          "header": "Time ahead",
           "multiSelect": false,
           "options": [
             {
-              "label": "Only new cases (Recommended)",
-              "description": "Nothing old is touched in Nightscout. Its reports keep the wrong doses of the past until somebody deletes them there. One small pull request."
+              "label": "Keep 70 and -30 (Recommended)",
+              "description": "v2, /pebble and the app agree, and a watch or widget shows the low and the fast fall at once. It is an exception to the 1:1 rule for a reading dated ahead, written down as intended. No change of behavior."
             },
             {
-              "label": "Clean up once",
-              "description": "A one-time job removes marked documents whose dose no source reports now. Reports in Nightscout become right. It deletes old data in a person's Nightscout without asking, and it needs its own tests and pull request."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 7066,
-      "title": "The recommended insulin of a bolus calculation means something else for each source",
-      "why_first": "The bolus details can show 0.5 U as the recommended dose when the calculator recommended 3.5 U.",
-      "today": "A bolus calculation has three fields: the whole recommended dose, the part for carbs and the part for correction. An upload over v1 with 3 U for carbs and 0.5 U for correction is stored with a whole of 0.5 U (TreatmentDecomposer.cs), and the bolus details show \"Recommended 0.50 U\". MyLife stores its suggested meal bolus as the whole. In the other direction, a v4 record that names only a whole of 5 U is served over v1 as a correction of 5 U (LegacyTreatmentTables.cs). Tandem already stores all three correctly since #7068.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#7066, the recommended dose of a bolus calculation: v1 has one field for the carb part and one for the correction part, and none for the whole. When a v4 app stores only a whole of 5 U, v1 now says the correction was 5 U, also when the bolus was for a meal. What should v1 say for a record that does not name its correction part?",
-          "header": "v1 answer",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Leave the correction out (Recommended)",
-              "description": "An app that reads v1 sees no recommended correction instead of a wrong one. The whole dose stays visible in v4 and in Nocturne. An app that showed the 5 U shows nothing there."
+              "label": "v2 matches, /pebble keeps",
+              "description": "v2 gives 100 with -5: a matching pair, but up to 5 minutes behind the app, so it shows the low later. /pebble keeps 70 with -30. The exception to the 1:1 rule is then only in /pebble."
             },
             {
-              "label": "Whole minus carb part",
-              "description": "A whole of 5 U with 4 U for carbs is served as a correction of 1 U; with no carb part the field is left out. More records get a value, but it is one that no app stated."
-            },
-            {
-              "label": "The whole as correction",
-              "description": "Stays as now. No reader loses a number, but a meal dose of 5 U is still read as a correction of 5 U."
+              "label": "Both match Nightscout",
+              "description": "No exception to the 1:1 rule. While a clock runs ahead, a watch shows the newest glucose beside the change of the reading before it, 70 with -5, and v2 shows 100 until the server's clock reaches 12:03."
             }
           ]
         },
         {
-          "question": "#7066, the bolus details when the whole recommended dose is unknown: the details have one line, \"Recommended\". MyLife gives only a suggested meal bolus, for example 4 U. Once that is stored as the carb part, the whole is unknown and the line would disappear, although 4 U is known. What should the details show?",
-          "header": "Details page",
+          "question": "#6917, trend arrows that Nocturne cannot store: v4 has no value for CGM ERROR, TripleUp or TripleDown, so a reading uploaded with one is stored with no trend. Example: a reading of 80 sent with TripleDown reads back from v1 with no direction, /pebble sends NONE, and the app shows no arrow. The app and Nocturne's Pebble watch app already have triple arrows to draw. Where should these three trends be kept?",
+          "header": "Lost trends",
           "multiSelect": false,
           "options": [
             {
-              "label": "The known part, named (Recommended)",
-              "description": "A line such as \"Recommended for carbs 4.00 U\" stands in place of the whole. The person sees what the calculator said and cannot take it for the whole dose. Needs two new labels."
+              "label": "In v4, for every reader (Recommended)",
+              "description": "The app shows a very fast fall or a sensor error, a trend alert can use the arrow, and v1 to v3 and /pebble send what was uploaded. v4 clients get three new values and must accept them. Readings stored before the change keep no trend."
             },
             {
-              "label": "Always all known values",
-              "description": "The whole and each part have their own line, also when all are known: 3.50, 3.00 and 0.50 U. Most complete, but the details get up to two lines longer for every calculated bolus."
-            },
-            {
-              "label": "No line",
-              "description": "The line is left out when the whole is unknown, as the page does now for a missing value. No work on the page, but the 4 U can be seen only through the API."
+              "label": "Only for v1 to v3",
+              "description": "The uploaded text is kept beside the reading, so v1 to v3 and /pebble send it as Nightscout does. v4 does not change, and the app and alerts still get no trend from these readings. Readings stored before the change stay as they are."
             }
           ]
         }
       ]
     },
     {
-      "n": 7087,
-      "title": "A repeat after a lost answer: history-limited members, repeats that overtake each other, tracker presets",
-      "why_first": "A dose that was stored is reported as failed, so a person can enter it a second time.",
-      "today": "#7102 is merged: the entry form gives a new record one id, and a second save after a lost answer writes the same record. SyncUpsertRepositoryBase.StoreOnceAsync looks for that id with the 24-hour limit of the member still on. Example: a limited member enters 4 U for a time 3 days ago, the answer is lost, and the second save gets a 409, although the 4 U are stored. A test pins this. All three boxes are still open on main.",
+      "n": 6715,
+      "title": "Taking back one of two boluses in a correlation also deletes the carbs of the other",
+      "why_first": "Carbs of a meal can disappear, and carbs on board is then too low.",
+      "today": "Records with one correlation id form a group. Since #7155, carbs stored under the id of the other bolus stay (TreatmentDecomposer.LoadMealCarbsAsync, with a test). Carbs that name neither bolus go with any bolus that their sender takes back. Example: a group holds 3 U, 1.5 U and 30 g from one app. Reads show the 30 g with the 3 U, the larger bolus. The app takes back the 1.5 U, and the 30 g are deleted although the 3 U stay.",
       "blocks": [],
       "questions": [
         {
-          "question": "#7087, a second save by a member who sees only the last 24 hours: they enter 4 U for a time 3 days ago. The server stores it, but the answer is lost. They save again. The server cannot see the older record, so it refuses with \"A stored Bolus already holds id ...\". One dose is stored, but the form says that the save failed. If they close the form and enter the dose again, 4 U are stored twice. What should the second save do?",
-          "header": "24 h member",
+          "question": "#6715, carbs in a group with two boluses: one app stored 3 U, 1.5 U and 30 g as one group, and the carbs do not name a bolus. v1 and v3 show the 30 g together with the larger bolus, 3 U. If the app takes back the 1.5 U, Nocturne also deletes the 30 g, so carbs on board drop to 0 g. Carbs that name the other bolus already stay. When should carbs that name neither bolus go?",
+          "header": "Shared carbs",
           "multiSelect": false,
           "options": [
             {
-              "label": "Say that it is saved (Recommended)",
-              "description": "The server looks past the limit only to compare, and answers with what the person sent. If nothing changed, the save succeeds and nothing is written. If the dose was changed, it is refused with a text that says it can be stored already."
+              "label": "With the bolus shown (Recommended)",
+              "description": "Taking back the 1.5 U leaves the 30 g. Taking back the 3 U deletes them, because apps see both as one treatment. Edits of a dose already use this rule. The 30 g go even if they were eaten with the 1.5 U."
             },
             {
-              "label": "Refuse with a clear text",
-              "description": "The limit stays complete. The form says that the entry can be stored already and that somebody with full history should check. The person cannot check it alone, and a second entry stays possible."
-            },
-            {
-              "label": "Save changes as well",
-              "description": "A change from 4 U to 5 U is also written, as for other members. The server must first check in the audit log that the same person stored the record, or a limited member could change old records."
-            }
-          ]
-        },
-        {
-          "question": "#7087, two repeats that overtake each other: a person saves 4 U and the answer is lost. They change it to 5 U, and that answer is lost too. They change it to 6 U, and this save succeeds. If the server finishes the 5 U request after the 6 U request, the record holds 5 U and nobody is told. This needs two lost answers, two changes, and a request that hangs for seconds. What should be done?",
-          "header": "Overtaking",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Accept it (Recommended)",
-              "description": "No code is added. The box is closed, and the limit is written at the code. In this very rare case the stored dose is wrong until somebody looks: here 5 U in place of 6 U, so insulin on board reads too low."
-            },
-            {
-              "label": "Number each try",
-              "description": "The form counts its tries, and the server ignores a try older than the stored one. The last change always wins. The number must be stored for seven kinds of record (bolus, carbs, injection, BG check, note, device event, pump level)."
-            }
-          ]
-        },
-        {
-          "question": "#7087, a tracker preset that is applied twice: a person starts a tracker of the kind \"event\" (for example an appointment) from a preset, and the answer is lost. They press the button again. Each request starts a run at its own time, so two runs are active, and a start event that the tracker records is stored twice. A start by hand of such a tracker has the same gap. A tracker with a fixed length first asks why the last run ended. How should the server know that it is the same start?",
-          "header": "Preset twice",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "The page sends an id (Recommended)",
-              "description": "The page makes an id at the first press and uses it until a start succeeds, as the entry form does. The second press answers with the first run. After the page is loaded again, a press starts a new run."
-            },
-            {
-              "label": "Same start within 2 minutes",
-              "description": "The server takes a second start of the same event tracker within 2 minutes as the first one. This also covers a reload and other apps. Two real starts that close together are stored as one."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 7118,
-      "title": "Dedup: two sources whose doses or basal rates differ by exactly 0.05 match at some sizes and not at others",
-      "why_first": "The fix alone reaches new records only; what happens to doses that already count twice needs an answer.",
-      "today": "Two sources report one bolus within 30 seconds, and the amounts differ by one step of 0.05 U. DuplicateMatching.CriteriaMatch compares them as binary fractions, so 2.00 and 2.05 U are one dose, and 1.00 and 1.05 U are two doses, 2.05 U in all. Of the 299 pairs of neighbors up to 15 U, 140 stay apart. The regular background check reads only links made since its last run, so it does not look at an old pair again.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#7118, doses from two sources that are 0.05 U apart: with the fix, a new pair such as 1.00 and 1.05 U becomes one dose. Pairs that are already stored stay apart and keep counting as 2.05 U, because the background check reads only new links. The button \"Deduplicate records\" in the settings reads the whole history again and would join them, but nobody knows that they need it. What should happen to the stored pairs?",
-          "header": "Old pairs",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Join them once for everybody (Recommended)",
-              "description": "After the update each site checks its stored boluses and temp basals once in the background, in small steps. Insulin totals of old days fall where a dose counted twice. Cost: a one-time job and some extra load."
-            },
-            {
-              "label": "Only with the button",
-              "description": "No extra job. Old days stay as they are until an admin starts \"Deduplicate records\". The release notes must say so. Reports that span the update mix both rules."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 7231,
-      "title": "Pump: a late resume treatment does not cut a suspension that statuses ended, and the reverse",
-      "why_first": "A missed resume keeps basal out of the totals for hours, so insulin on board reads too low.",
-      "today": "A resume that arrives late shortens a suspension only when a record of its own kind gave the end (EndedByARecord in PumpSuspensionEnds.cs). The treatment side reads only stored treatments, and the status side only stored statuses. Example: a status says suspended at 08:00, and the next one that says delivering comes at 18:00. Then a Pump Resume treatment of 09:00 arrives late, and the suspension stays 08:00 to 18:00. At 0.8 U/h, 7.2 U of scheduled basal between 09:00 and 18:00 is missing from the totals.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#7231, a late resume from another kind of record: statuses give a suspension from 08:00 to 18:00, then a Pump Resume treatment of 09:00 arrives. Today the end stays at 18:00. This issue wants every late resume to cut, in both directions. #5984 says that sources do not cut each other, and that a treatment counts before a status. There, a suspension from treatments of 10:00 to 10:40 must stay, although a status says delivering at 10:35. Which late resumes may shorten a suspension that already has an end?",
-          "header": "Late resume",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "The better source cuts (Recommended)",
-              "description": "The Pump Resume of 09:00 cuts the status suspension. A status does not cut one a treatment ended, so 10:40 stays. Fits #5984. If the treatment's resume is itself hours late, insulin on board still reads too low there."
-            },
-            {
-              "label": "Any resume cuts",
-              "description": "Both directions, as written here: 09:00, and also 10:35 instead of 10:40. The safer side: insulin on board can be a little too high, but not too low from a late resume. #5984 must then change its rule and its example."
-            },
-            {
-              "label": "Only expired ones",
-              "description": "A suspension that a record ended keeps its end, so 18:00 stays and the 7.2 U stay missing. Only one that expired after a day without a clear status is cut by the other kind. The smallest change."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 7243,
-      "title": "Meal and report dialogs: a cleared dose is stored as 0 U, and the \"Automatic\" and \"Basal insulin\" boxes are not saved",
-      "why_first": "A dose of 4 U whose field was emptied is saved as 0 U, and then insulin on board is too low.",
-      "today": "In the bolus dialog of a meal and in the treatment log, emptying the amount of a 4 U bolus and saving stores 0 U and says it was saved. The meal dialog sends 0 itself (MealBolusDialog.svelte); the treatment log leaves the field out, and the server reads a missing amount as 0 (UpdateBolusRequest.cs). The entry dialog already refuses such a save, and these two dialogs will do the same. Clearing \"Automatic\" on an automatic bolus also reports success and changes nothing, because BolusController.cs keeps the stored kind.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#7243, the box \"Automatic\" on a stored bolus: a person can tick it, and a manual bolus becomes automatic. If they clear it again, the page says \"saved\" but the bolus stays automatic, so a wrong tick cannot be undone. The loop reports count automatic and manual boluses apart. What should the box do?",
-          "header": "Automatic",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Let it be cleared (Recommended)",
-              "description": "A cleared box makes the bolus manual, and a later sync from a pump service keeps that. The API field may then be missing, and a request without it changes nothing. An app that always sends \"false\" would make the bolus manual."
-            },
-            {
-              "label": "Lock it once automatic",
-              "description": "The box is gray on an automatic bolus, with a line that says why, like the bolus type. No API change. A wrong tick can only be fixed by deleting the bolus and entering it again."
-            },
-            {
-              "label": "Show it, never edit it",
-              "description": "The dialogs show whether a bolus was automatic, and one entered by hand is always manual. No wrong tick can happen, but a bolus that an app marked wrongly cannot be corrected in Nocturne."
-            }
-          ]
-        },
-        {
-          "question": "#7243, a bolus or carb entry sent to the v4 API without an amount: the server reads a missing amount as 0. An update of a 4 U bolus that leaves out \"insulin\" stores 0 U and answers with success. Long-acting injections already refuse such a request. The two dialogs will stop sending it. Should the API also refuse it?",
-          "header": "API amount",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Yes, refuse it (Recommended)",
-              "description": "A create or update without the amount gets an error, and the 4 U stay. A stated 0 is still accepted. An app that leaves the field out today gets errors and must be corrected; one such record fails its whole bulk request."
-            },
-            {
-              "label": "Only on an update",
-              "description": "A stored 4 U cannot be lost, and an app that creates records without an amount keeps working. It still creates boluses of 0 U that nobody entered."
-            },
-            {
-              "label": "No, only the dialogs",
-              "description": "No app can break. Another app that leaves the field out can still turn a stored 4 U into 0 U with no error."
+              "label": "With the last bolus",
+              "description": "The 30 g stay as long as one bolus of the group is left. No carbs are lost by mistake. If the 3 U meal was entered by mistake, its 30 g stay beside the 1.5 U, and carbs on board reads too high."
             }
           ]
         }
@@ -1229,30 +1255,28 @@
       ]
     },
     {
-      "n": 7333,
-      "title": "The box \"Basal insulin\" on a bolus is never saved",
-      "why_first": "Long-acting insulin entered as a bolus counts almost whole in insulin on board for hours, and the box that seems to prevent it does nothing.",
-      "today": "The bolus form (BolusFormFields.svelte) offers every current insulin, long-acting ones too. Choosing one ticks the box \"Basal insulin\", but no request has that field, so it is never saved. 20 U of Lantus entered there is stored as a bolus with its 24 hour action time, and after 2 hours about 19.3 U of it still count as insulin on board. Nocturne has a record of its own for this, \"Long-acting injection\", which does not count there.",
-      "blocks": [
-        7243
-      ],
+      "n": 5183,
+      "title": "Basal/bolus split of FAKE_EXTENDED temp basals differs by page, and between the owner and a share link",
+      "why_first": "The same insulin shows as bolus on one page and as basal on another, and a share link can show another split than the owner sees.",
+      "today": "AAPS can send an extended bolus as a temp basal marked FAKE_EXTENDED. The part above the scheduled rate is bolus, but AAPS sends no scheduled rate, so the server looks it up in the profile (InsulinDeliveryReader.FillMissingScheduledRatesAsync). Only the insulin delivery figures, the period comparison, the period statistics and the basal analysis do that lookup. Example: a FAKE_EXTENDED temp basal of 2 U/h runs for 2 hours over a 1 U/h schedule, 4 U in all. The insulin page counts 2 U as basal and 2 U as bolus; the daily ratios, the calendar and the report panels count 4 U as basal and 0 U as bolus. A share link cannot read the schedule, so it gets 4 U and 0 U on every page.",
+      "blocks": [],
       "questions": [
         {
-          "question": "#7333, the box \"Basal insulin\" on a bolus: it is never saved. If a person picks a long-acting insulin, the box ticks itself, but 20 U of Lantus is stored as a normal bolus, and after 2 hours about 19 U still count as insulin on board. A \"Long-acting injection\" entry already exists and does not count there. What should happen to the box?",
-          "header": "Basal box",
+          "question": "#5183, extended bolus sent as a temp basal: AAPS sends a FAKE_EXTENDED temp basal of 2 U/h for 2 hours over a 1 U/h schedule, 4 U in all. The insulin page counts 2 U as basal and 2 U as bolus. The daily ratio chart, the calendar and the report panels count all 4 U as basal, because they do not look up the scheduled rate. A share link shows 4 U basal on every page, because it may not read the schedule. How should all pages and all readers get the same numbers?",
+          "header": "Split source",
           "multiSelect": false,
           "options": [
             {
-              "label": "Remove and redirect (Recommended)",
-              "description": "The box goes. The bolus form no longer offers insulins used only as basal and names \"Long-acting injection\" instead. Boluses already stored keep their insulin; a wrong one must be deleted and entered again."
+              "label": "Save rate with the dose (Recommended)",
+              "description": "Every page and share link shows 2 U and 2 U. The rate is stored on each temp basal (#5131 plans this for AAPS), so a link that shows treatments can read it there. Needs a repair of old rows and an update after a profile change."
             },
             {
-              "label": "Remove the box only",
-              "description": "Smallest change, and nothing on the form is false any more. A long-acting insulin can still be picked, and then 20 U count as a bolus and as insulin on board."
+              "label": "Look it up each time",
+              "description": "Same 2 U and 2 U everywhere, and old data is right at once. The link gets only the split, but the server must read the hidden schedule for each link request, a new exception to the sharing rules."
             },
             {
-              "label": "Make the box work",
-              "description": "A ticked box saves a \"Long-acting injection\" instead of a bolus. A stored bolus can be corrected in one step, but it is replaced by a new record, and both dialogs and their tests get more complex."
+              "label": "No split without access",
+              "description": "The owner sees 2 U and 2 U on all pages. A reader with no access to therapy settings sees only the total, with no basal and bolus amounts, for a period with such a dose. Every page needs a text for the missing split."
             }
           ]
         }
@@ -1285,6 +1309,225 @@
           ]
         }
       ]
+    },
+    {
+      "n": 7280,
+      "title": "Temp basals of a few seconds: the chart scale and the highest rate follow their peak, and v1 serves them with no duration",
+      "why_first": "PR #7285 stores the right insulin for close CareLink deliveries, but with a very high rate for a few seconds.",
+      "today": "PR #7285 (open) keeps each automatic CareLink delivery at its true length: 0.3 U followed by the next delivery one second later becomes 1080 U/h for one second. Main today stores 18 U/h for that second, so nearly all of the 0.3 U is lost. BasalAxis.MaxRate takes the highest rate as the top of the basal lane, and CalculateBasalAnalysis in StatisticsService.cs shows it in \"Your basal rates ranged from ... to ...\". Treatment.DurationOnWire rounds the length to whole minutes, so v1 and v3 serve 1080 U/h with duration 0, which reads as the end of a temp basal.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7280, temp basals of a few seconds, chart and report: with PR #7285, 0.3 U from CareLink followed by the next delivery one second later is stored as 1080 U/h for one second. The insulin is right. But the top of the chart's basal lane and the highest rate in the Basal Analysis report become 1080 U/h, so a normal 1.2 U/h is a flat line. The usual gap between deliveries is five minutes. Which rate should the chart scale and the highest rate use?",
+          "header": "Highest rate",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Skip under 1 minute (Recommended)",
+              "description": "Records shorter than a minute do not set the scale or the highest rate. Their insulin still counts, and the bar is cut at the top of the lane. The number shown is always a stored rate. 0.3 U over 70 seconds still counts as 15.4 U/h."
+            },
+            {
+              "label": "Skip under 4 minutes",
+              "description": "Also removes the peaks of deliveries one to four minutes apart. But a real temp basal of 5 U/h that was cancelled after two minutes is then missing from the highest rate, and its bar can be cut off in the chart."
+            },
+            {
+              "label": "Highest 5 minute average",
+              "description": "Uses the most insulin given in any five minutes. No record is skipped: the example gives about 4.8 U/h if the next delivery is 0.1 U. But a short real temp basal shows lower than it was set, and the scale still moves a little."
+            }
+          ]
+        },
+        {
+          "question": "#7280, temp basals of a few seconds, v1 and v3: lengths are sent in whole minutes, because AAPS fails on a fraction. So 1080 U/h for one second goes out with duration 0. Nightscout apps read that as the end of a temp basal, and the 0.3 U is missing there. AAPS itself sends a temp basal of 4 seconds as duration 0 plus a second field, durationInMilliseconds, with 4250. Nocturne sends that field only if the uploader did. What should v1 and v3 send for such a record?",
+          "header": "v1 and v3",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "0 plus milliseconds (Recommended)",
+              "description": "Also send durationInMilliseconds: 1000. Apps that read this field get the right 0.3 U, with the rate of 1080 U/h. Apps that read only minutes miss it, as today. Whether Nightscout's own chart then counts it was not checked."
+            },
+            {
+              "label": "1 minute, rate lowered",
+              "description": "Send 18 U/h for 1 minute. An app that adds up each record gets 0.3 U. An app that stops it at the next record, one second later, still loses nearly all of it. The rate differs from the one Nocturne stores and shows."
+            },
+            {
+              "label": "Duration 0, as today",
+              "description": "No work. Every app that reads v1 or v3 misses the insulin of these records. Nocturne's own totals and insulin on board stay right. This should be rare, since deliveries normally come five minutes apart."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7066,
+      "title": "The recommended insulin of a bolus calculation means something else for each source",
+      "why_first": "The bolus details can show 0.5 U as the recommended dose when the calculator recommended 3.5 U.",
+      "today": "A bolus calculation has three fields: the whole recommended dose, the part for carbs and the part for correction. An upload over v1 with 3 U for carbs and 0.5 U for correction is stored with a whole of 0.5 U (TreatmentDecomposer.cs), and the bolus details show \"Recommended 0.50 U\". MyLife stores its suggested meal bolus as the whole. In the other direction, a v4 record that names only a whole of 5 U is served over v1 as a correction of 5 U (LegacyTreatmentTables.cs). Tandem already stores all three correctly since #7068.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7066, the recommended dose of a bolus calculation: v1 has one field for the carb part and one for the correction part, and none for the whole. When a v4 app stores only a whole of 5 U, v1 now says the correction was 5 U, also when the bolus was for a meal. What should v1 say for a record that does not name its correction part?",
+          "header": "v1 answer",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Leave the correction out (Recommended)",
+              "description": "An app that reads v1 sees no recommended correction instead of a wrong one. The whole dose stays visible in v4 and in Nocturne. An app that showed the 5 U shows nothing there."
+            },
+            {
+              "label": "Whole minus carb part",
+              "description": "A whole of 5 U with 4 U for carbs is served as a correction of 1 U; with no carb part the field is left out. More records get a value, but it is one that no app stated."
+            },
+            {
+              "label": "The whole as correction",
+              "description": "Stays as now. No reader loses a number, but a meal dose of 5 U is still read as a correction of 5 U."
+            }
+          ]
+        },
+        {
+          "question": "#7066, the bolus details when the whole recommended dose is unknown: the details have one line, \"Recommended\". MyLife gives only a suggested meal bolus, for example 4 U. Once that is stored as the carb part, the whole is unknown and the line would disappear, although 4 U is known. What should the details show?",
+          "header": "Details page",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "The known part, named (Recommended)",
+              "description": "A line such as \"Recommended for carbs 4.00 U\" stands in place of the whole. The person sees what the calculator said and cannot take it for the whole dose. Needs two new labels."
+            },
+            {
+              "label": "Always all known values",
+              "description": "The whole and each part have their own line, also when all are known: 3.50, 3.00 and 0.50 U. Most complete, but the details get up to two lines longer for every calculated bolus."
+            },
+            {
+              "label": "No line",
+              "description": "The line is left out when the whole is unknown, as the page does now for a missing value. No work on the page, but the 4 U can be seen only through the API."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6740,
+      "title": "An exercise with no stored end counts as running until now on the chart and in Loop Analysis",
+      "why_first": "Old exercise records with no length can take whole days out of Loop Analysis when exercise is left out.",
+      "today": "An exercise stored with no end runs until now, or to the end of the period you look at, in the chart, Loop Analysis and the exercise day filter (StateSpanIntervals.cs). Alerts stop counting it after 24 hours (StateSpanLongestRun.cs), and the issue asks for one limit in all of them. Since #6666 a new exercise activity uploaded with no length ends at its start, so it counts for no time, but older rows stayed open. Example: a walk logged on Monday at 18:00 with no length. Uploaded today it takes 0 minutes. Stored before #6666, it would take 24 hours with the limit: 288 loop cycles of 5 minutes, and both Monday and Tuesday count as exercise days.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6740, exercise uploaded with no length before #6666: a walk logged on Monday at 18:00 with no length is still stored as open. The same upload today ends at its start and counts for no time. With the 24-hour limit that alerts use, the old walk would count until Tuesday 18:00 on the chart, in Loop Analysis and in the exercise day filter. What should happen to these old uploaded rows?",
+          "header": "Old exercise",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "End them at their start (Recommended)",
+              "description": "A migration treats old uploads as new ones: no bar, no time left out. An upload still running then must be sent again with its length. Open pump and v4 exercises count for 24 hours. Illness, travel and overrides stay open."
+            },
+            {
+              "label": "Leave the rows",
+              "description": "No stored data changes. Each old upload with no length counts as 24 hours of exercise, one of today as none. Illness, travel and overrides stay open. The app has no screen to correct a row: it needs the API, or the upload sent again with a length."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6521,
+      "title": "fix(pump-mode): stored suspensions that closed days late keep their wrong end",
+      "why_first": "A limit set now means that the production count decides at once between a repair and closing the issue.",
+      "today": "Before #6481 a suspension could stay open while each new status said delivering, and the next real resume closed it. PumpSuspensions.cs keeps the stored end of such a suspension. Example: the pump resumed on Monday at 09:40, but the stored end is Thursday at 09:40. That is 72 hours too long and leaves out up to 57.6 U of basal at 0.8 U/h in the reports of these days, except where a temp basal was recorded. New uploads are right, and insulin on board of today no longer uses these old hours, and the query in the issue has not been run.",
+      "blocks": [
+        5330
+      ],
+      "questions": [
+        {
+          "question": "#6521, old suspensions that are too long: before #6481 the next real resume could close a suspension days late. One that should end on Monday and ends on Thursday, 72 hours later, leaves out up to 57.6 U of basal in old reports (0.8 U/h). New uploads are right, and insulin on board of today is not affected. The query in the issue gives the longest excess for each account. It can be wrong by the error of a pump clock. From which size is a repair worth it?",
+          "header": "Limit",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "1 hour too long (Recommended)",
+              "description": "Small pump clock errors do not start a repair. What stays wrong is less than 0.8 U for each suspension at 0.8 U/h. If no account reaches it, the issue is closed."
+            },
+            {
+              "label": "1 day too long",
+              "description": "Repairs only the cases that empty the basal of a whole day. An old suspension can stay almost 24 hours too long, which leaves out up to 19 U of basal at 0.8 U/h."
+            },
+            {
+              "label": "Any excess at all",
+              "description": "Old totals become as right as the statuses allow. A pump clock that is a few minutes off is enough to need the repair job."
+            },
+            {
+              "label": "Close now, no count",
+              "description": "No query and no job. Any old report that is wrong stays wrong, and nobody knows how many there are."
+            }
+          ]
+        },
+        {
+          "question": "#6521, who gets the repair: the count can be run on your own server, but not on the servers that other people run. The repair moves only the end of a suspension that was closed too late. It skips one that a person changed, or whose change history does not go back far enough. If your count reaches the limit you chose, how should the repair be done?",
+          "header": "Repair",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "A job in a release (Recommended)",
+              "description": "Each server repairs its own data once and logs how many it changed and skipped. Costs a job with tests for starts, ids and ends that a person set."
+            },
+            {
+              "label": "By hand on your server",
+              "description": "Quick when only a few are wrong, and no new code. Old reports on other people's servers stay wrong. Each row needs a look at its change history first."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 5330,
+      "title": "Pump-mode folds: spans stored before #6393 keep a wrong split; count them, then repair or not",
+      "why_first": "It waits only for a count that nobody has written a query for; one answer can close it.",
+      "today": "Before #6393, three rare orders of late data stored a wrong split of a suspension. PumpSuspensionFold.cs now handles them, but stored suspensions keep the old split. Example in minutes: suspended 0 to 40 is stored, and a suspend at 50 and a resume at 60 are stored too, but no suspension from 50 to 60. These 10 minutes count as 0.13 U of basal at 0.8 U/h that the pump did not give. The third case is the other way round: two stored suspensions overlap and cover too much time. The general rebuild (PumpModeSpanRefold.cs) can lose a start that a person set.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#5330, old suspensions with a wrong split: before #6393, three rare orders of late data stored a suspension wrongly. Example: a suspend at 10:50 and a resume at 11:00 are stored, but no suspension between them, so 0.13 U too much basal counts (0.8 U/h). Others can be longer. Only old charts and totals are affected, not insulin on board of today. The issue waits for a production count, and no query for it exists yet. What should happen?",
+          "header": "Old splits",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Close without a count (Recommended)",
+              "description": "New data is right, and no work goes into rare old cases. Some old suspensions stay a little wrong, and their number is not known."
+            },
+            {
+              "label": "Count with #6521",
+              "description": "Somebody writes three more queries, and you run them together with the one of #6521. Then the limit chosen there decides about a repair of only the affected suspensions."
+            },
+            {
+              "label": "Rebuild all without a count",
+              "description": "A job makes all old suspensions again from the stored records, on each server. Each gets a new id, and a start that a person set is lost unless the rebuild is changed first."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6431,
+      "title": "A suspended status whose span a person deleted can still end the suspension before it",
+      "why_first": "The records do not say which result is right, so the issue can only be closed or built after a decision.",
+      "today": "A person deletes a suspension that a pump status opened, and an app sends that status again. PumpSuspensionFold.cs does not write the deleted suspension, but the status still ends another suspension that was open before it. For Pump Suspend treatments this was changed in #6413, for statuses it was not. In the example of the issue the last upload adds nothing today, and before #6393 it added 90 minutes: at 0.9 U/h that is 1.35 U counted as delivered or as withheld. It needs a deleted suspension, the same status sent again and, in most cases, a pump clock that jumps.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6431, a status whose suspension a person deleted: when an app sends that status again, it can still end another suspension that began earlier. In the example of the issue, 90 minutes depend on this: today they count as delivered, which is 1.35 U at 0.9 U/h. A simple change was tried on 100,000 random histories: 407 changed, and 150 of those left a suspension open. Should the status still end the other suspension?",
+          "header": "Sent again",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, keep today (Recommended)",
+              "description": "Close the issue and write down that this result is accepted. In the rare case, insulin on board can read too high, which the code treats as the safer direction. No new read and no new risk."
+            },
+            {
+              "label": "No, it ends nothing",
+              "description": "The other suspension runs on, so more time counts as suspended. Resumes stored after the status must then be read too, or a suspension stays open. It costs one more read and a new run of the random histories."
+            }
+          ]
+        }
+      ]
     }
   ],
   "left_out": [
@@ -1301,6 +1544,14 @@
       "why": "No open choice left. The hourly chart on main already spreads an extended bolus over its hours (#7046), and the daily totals already count a bolus whole on the day it starts. What is left is an extended bolus with an unknown split, which the hourly chart puts in its first hour; the question about warnings in #6803 covers it."
     },
     {
+      "n": 6992,
+      "why": "No open choice left; can be built. The issue already says to count records and not pieces, to count a temp basal that two devices report once, and to use the matching of the daily profile (ExtendedBolusStarts). Only the number of insulin events and the temp basal counts change, no units. PR #7165 already counts the pieces of one extended bolus once, so it is best built after that merge."
+    },
+    {
+      "n": 7072,
+      "why": "No open choice left; can be built. The issue names the fix, and #6949, which had to come first, is merged."
+    },
+    {
       "n": 7180,
       "why": "No open choice left; can be built. The issue already says what must happen: wait for the longest insulin action time in play and never less than 8 hours, and let each dose count for its own action time when that is longer."
     },
@@ -1311,6 +1562,10 @@
     {
       "n": 7278,
       "why": "No open choice left; can be built. The issue gives the rule for each case: the same result as when the statuses arrive in order, or a remark in the code that says why not. PR #7298 changes the same code, so build after it is merged and check each case again."
+    },
+    {
+      "n": 7336,
+      "why": "No open choice left; can be built. The expected result is in the issue and in the remarks of PumpSuspensionFold: a suspend sent again whose suspension a person deleted ends no suspension that started before it."
     }
   ]
 }
