@@ -415,6 +415,12 @@ impl GlucoseState {
             applied.persist = true;
         }
 
+        // Only Prelude sends alerts, so an alert needs no source of its own.
+        if forgotten == Some(Source::Prelude) && self.alert.level != AlertLevel::None {
+            self.alert = GlucoseState::new().alert;
+            applied.redraw = true;
+        }
+
         if self.apply_reading(message, now) {
             applied.redraw = true;
             applied.persist = true;
@@ -624,6 +630,30 @@ mod tests {
 
         assert!(applied.persist);
         assert_eq!(state.reading.time, 2_000);
+    }
+
+    #[test]
+    fn forget_from_prelude_drops_its_alert_and_one_from_the_server_leaves_it() {
+        let alert = [
+            (Key::AlertLevel, Value::Int(3)),
+            (Key::AlertText, Value::Text(b"Urgent low")),
+        ];
+        let mut state = GlucoseState::new();
+        state.apply(&Fake(&alert), 1_000);
+
+        state.apply(&Fake(&[(Key::Forget, Value::Int(1))]), 1_000);
+        assert!(state.alert_showing(1_000));
+
+        let applied = state.apply(&Fake(&[(Key::Forget, Value::Int(2))]), 1_000);
+        assert!(applied.redraw && applied.buzz.is_none());
+        assert!(!state.alert_showing(1_000));
+        assert_eq!(state.alert, GlucoseState::new().alert);
+
+        let again = state.apply(&Fake(&[(Key::Forget, Value::Int(2))]), 1_000);
+        assert!(
+            !again.redraw,
+            "there is nothing left to take off the screen"
+        );
     }
 
     #[test]
