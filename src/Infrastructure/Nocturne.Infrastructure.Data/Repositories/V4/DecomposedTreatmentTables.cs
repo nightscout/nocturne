@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
@@ -198,6 +199,16 @@ public abstract class DecomposedTreatmentTable(Type model)
         WriteBackSentStamp stamp,
         IReadOnlyDictionary<Guid, WriteBackSentRecord> byCorrelation,
         CancellationToken ct);
+
+    /// <summary><see cref="WriteBackSentStamp.WriteDeletedAsync"/> for this table.</summary>
+    internal abstract Task StampDeletedAsync(
+        NocturneDbContext db, WriteBackSentStamp stamp, IReadOnlyDictionary<Guid, WriteBackSentRecord> records, CancellationToken ct);
+
+    /// <summary><see cref="WriteBackSendAcceptedQuery.DeletedSentKeysAsync"/> for this table's rows the Nightscout connector did not pull.</summary>
+    internal abstract Task<IEnumerable<string>> DeletedSentKeysAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct);
+
+    /// <summary>Whether one of <paramref name="rowIds"/> is a live row of this table.</summary>
+    internal abstract Task<bool> AnyLiveAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct);
 
     /// <summary>The ids of this table's live, or deleted, rows among <paramref name="rowIds"/> that hold a send upstream accepted.</summary>
     internal abstract Task<List<Guid>> SentRowsAsync(NocturneDbContext db, Guid[] rowIds, bool deleted, CancellationToken ct);
@@ -439,8 +450,18 @@ internal sealed class DecomposedTreatmentTable<T>(
                 sent.Add(new SentRow(row.Id, record, row.WriteBackSentFingerprint));
         }
 
-        await stamp.WriteAsync(rowsOf(db), sent, ct);
+        await stamp.WriteAsync(rowsOf(db).IncludingDeleted(), sent, ct);
     }
+
+    internal override Task StampDeletedAsync(
+        NocturneDbContext db, WriteBackSentStamp stamp, IReadOnlyDictionary<Guid, WriteBackSentRecord> records, CancellationToken ct)
+        => stamp.WriteDeletedAsync(rowsOf(db), records, ct);
+
+    internal override Task<IEnumerable<string>> DeletedSentKeysAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct)
+        => rowsOf(db).Where(e => e.DataSource != DataSources.NightscoutConnector).DeletedSentKeysAsync(rowIds, ct);
+
+    internal override Task<bool> AnyLiveAsync(NocturneDbContext db, Guid[] rowIds, CancellationToken ct)
+        => rowsOf(db).AnyAsync(e => rowIds.Contains(e.Id) && e.DeletedAt == null, ct);
 
     internal override Task<List<Guid>> SentRowsAsync(NocturneDbContext db, Guid[] rowIds, bool deleted, CancellationToken ct)
         => rowsOf(db).IncludingDeleted().AsNoTracking().WhereSendAccepted()

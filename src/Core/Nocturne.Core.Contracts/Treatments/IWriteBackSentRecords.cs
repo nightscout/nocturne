@@ -15,7 +15,8 @@ public interface IWriteBackSends
 {
     /// <summary>
     /// Stamps the live rows of each of <paramref name="records"/> with the documents upstream accepted
-    /// it as (<see cref="WriteBackFingerprint.Accepted"/>).
+    /// it as (<see cref="WriteBackFingerprint.Accepted"/>). A treatment deleted during its send, with no live
+    /// row left, is stamped on its own deleted row, so the copy upstream then holds can be removed.
     /// </summary>
     Task RecordSentAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default);
 
@@ -70,6 +71,17 @@ public interface IWriteBackSentRecords : IWriteBackSends
     /// mark of a person's change, so one is among them until upstream accepts a send of it.
     /// </summary>
     Task<IReadOnlySet<Guid>> GetConnectorsOwnRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
+
+    /// <summary>
+    /// The keys upstream holds the copies of <paramref name="rowIds"/> under that a send overlapping their delete left:
+    /// the legacy id, or else the uuid, of each row a person or a credential deleted that holds a send upstream accepted. A
+    /// key a live treatment row holds is left out, and so is a row the Nightscout connector pulled or the system deleted.
+    /// </summary>
+    /// <remarks>
+    /// None while one of <paramref name="rowIds"/> is live. The halves of a meal can hold different legacy ids and
+    /// still be sent as one document, so removing it under the id of a deleted bolus would remove live carbs.
+    /// </remarks>
+    Task<IReadOnlySet<string>> GetDeletedSentKeysAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
 
     /// <summary>
     /// The legacy id of a live copy the Nightscout connector pulled into the duplicate group of the stored

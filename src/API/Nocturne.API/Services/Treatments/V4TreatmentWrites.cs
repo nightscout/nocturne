@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -33,13 +34,18 @@ namespace Nocturne.API.Services.Treatments;
 /// here, whoever gave the other: the meal goes as the half a person or an app added. Once a connector's half went
 /// upstream, because someone changed it, it stays in its document.
 /// </para>
+/// <para>
+/// A write of <see cref="TreatmentService"/> does not wait for the gate. What one changes during the send is sent again,
+/// and the documents of what it deleted are removed (<see cref="OverlappingWrites"/>).
+/// </para>
 /// </remarks>
 internal sealed class V4TreatmentWrites(
     ITreatmentStore store,
     LegacyTreatmentRepositories repositories,
     IWriteBackSentRecords sentRecords,
     ITenantAccessor tenant,
-    ITreatmentUpstream? upstream = null)
+    ITreatmentUpstream? upstream = null,
+    OverlappingWrites? overlapping = null)
 {
     /// <summary>
     /// Held from the read of what was written until it is sent, one action at a time per tenant: the last send is then
@@ -70,7 +76,7 @@ internal sealed class V4TreatmentWrites(
         try
         {
             if (await upstream.IsReadyAsync(CancellationToken.None))
-                await SendKeptAsync(upstream, changes, CancellationToken.None);
+                await SendSettledAsync(upstream, changes, CancellationToken.None);
         }
         finally
         {
@@ -78,7 +84,28 @@ internal sealed class V4TreatmentWrites(
         }
     }
 
-    private async Task SendKeptAsync(ITreatmentUpstream to, V4TreatmentChanges changes, CancellationToken ct)
+    private async Task SendSettledAsync(ITreatmentUpstream to, V4TreatmentChanges changes, CancellationToken ct)
+    {
+        var since = overlapping?.Begin() ?? 0;
+        var sent = await SendKeptAsync(to, changes, ct);
+        while (overlapping?.TakeMoved([.. sent.SelectMany(document => document.Rows).Select(row => row.Id)], ref since) is { Count: > 0 })
+        {
+            // What was created is there now.
+            changes.Created.Clear();
+            var again = await SendKeptAsync(to, changes, ct);
+            var gone = sent.Where(document => again.All(other => other.Key != document.Key)).ToList();
+            foreach (var document in gone)
+            {
+                if (await sentRecords.GetDeletedSentKeysAsync([.. document.Rows.Select(row => row.Id)], ct) is { Count: > 0 } keys)
+                    await to.DeleteUpstreamAsync(document.Treatment, keys, ct);
+            }
+
+            sent = [.. again, .. gone];
+        }
+    }
+
+    /// <returns>The documents sent.</returns>
+    private async Task<List<Outgoing>> SendKeptAsync(ITreatmentUpstream to, V4TreatmentChanges changes, CancellationToken ct)
     {
         await ReadAgainAsync(changes, ct);
         var rows = await WithSiblingsAsync(changes, ct);
@@ -113,6 +140,8 @@ internal sealed class V4TreatmentWrites(
             await to.DeleteUpstreamAsync(
                 new Treatment { LegacyId = row.Key, RecordId = row.Id, Mills = row.Mills, DataSource = row.DataSource }, [row.Key], ct);
         }
+
+        return outgoing;
     }
 
     /// <summary>

@@ -1684,11 +1684,13 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             await UploadAsync(Resent(Dose(eventType, Pump), key));
         var writer = Writer(new Between(
             Enum.Parse<WriteStep>(step), () => Service.DeleteFromSourceAsync(Pump, new HashSet<string> { key }), LastModelOf(eventType)));
+        _writeBack.Clear();
 
         await writer.CreateTreatmentsAsync([Detailed(dose)]);
 
         (await ServedAsync()).Should().BeEmpty();
         await HoldsWhatReadsServeAsync();
+        _writeBack.Should().BeEmpty("the dose was gone before it was sent upstream");
     }
 
     /// <summary>Reads show the other source's copy in place of the deleted one, whose late event names the document of the deleted one.</summary>

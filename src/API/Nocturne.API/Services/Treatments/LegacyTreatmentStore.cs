@@ -354,6 +354,14 @@ internal sealed class LegacyTreatmentStore(
         (_, _, var served) => served?.DataSource,
     };
 
+    /// <summary>The legacy id of the record that names a treatment decomposed as <paramref name="result"/>, or none.</summary>
+    internal static string? LegacyIdOf(DecompositionResult result) => NamedBy(result) switch
+    {
+        ({ } tempBasal, _, _) => tempBasal.LegacyId,
+        (_, { } span, _) => span.OriginalId,
+        (_, _, var served) => served?.LegacyId,
+    };
+
     /// <summary>The row of the record that names a treatment decomposed as <paramref name="result"/>, or none.</summary>
     internal static StoredTreatmentRow? NamingRowOf(DecompositionResult result) => NamedBy(result) switch
     {
@@ -951,7 +959,8 @@ internal sealed class LegacyTreatmentStore(
     /// when an edit upstream refused left it holding the copy it was to replace.
     /// Neither does a tombstone or another table's row under the same legacy id, which may be an earlier
     /// record's, nor a row the Nightscout connector pulled. Each legacy id is judged on its own, so of a
-    /// meal whose halves hold different ones only the halves sent qualify. Asked before the delete.
+    /// meal whose halves hold different ones only the halves sent qualify. Asked before the delete; a send that
+    /// overlaps it is found afterwards (<see cref="IWriteBackSentRecords.GetDeletedSentKeysAsync"/>).
     /// </summary>
     private async Task<IReadOnlySet<string>> UpstreamCopiesMayBeDeletedAsync(
         IReadOnlyList<StoredRecord> records, CancellationToken ct)

@@ -405,7 +405,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
 
     /// <inheritdoc />
     public Task RecordSentAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
-        => StampAsync(records, WriteBackSentStamp.Accepted, ct);
+        => StampAsync(records, WriteBackSentStamp.Accepted, ct, deletedToo: true);
 
     /// <inheritdoc />
     public Task RecordAppliedAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
@@ -418,7 +418,8 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     private Task StampAsync(
         IReadOnlyList<WriteBackSentRecord> records,
         Func<string?, WriteBackSentRecord, DateTimeOffset, string?> next,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool deletedToo = false)
         => WriteBackSentStamp.RunAsync(contexts, time, records, next, async (db, stamp, token) =>
         {
             var byCorrelation = new Dictionary<Guid, WriteBackSentRecord>();
@@ -436,6 +437,13 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             foreach (var table in DecomposedTreatmentTables.All)
                 await table.StampSentAsync(db, stamp, byCorrelation, token);
             await stamp.WriteAsync(TreatmentSpans(db), token);
+
+            if (deletedToo && stamp.WithoutTheirRow() is { Count: > 0 } deleted)
+            {
+                foreach (var table in DecomposedTreatmentTables.All)
+                    await table.StampDeletedAsync(db, stamp, deleted, token);
+                await stamp.WriteDeletedAsync(TreatmentSpans(db), deleted, token);
+            }
         }, ct);
 
     /// <inheritdoc />
@@ -491,6 +499,48 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             .Where(s => ids.Contains(s.Id) && (s.DeletedAt != null) == deleted && s.Source != DataSources.NightscoutConnector)
             .Select(s => s.Id)
             .ToListAsync(ct));
+        return sent;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Answers nothing under a history clamp, which can hide a live row that holds the key: its copy would be removed.
+    /// </remarks>
+    public async Task<IReadOnlySet<string>> GetDeletedSentKeysAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+    {
+        var none = new HashSet<string>();
+        if (rowIds.Count == 0)
+            return none;
+
+        await using var db = await contexts.CreateAsync(ct);
+        if (db.HistoryClamped)
+            return none;
+
+        Guid[] ids = [.. rowIds];
+        var sent = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var table in DecomposedTreatmentTables.All)
+        {
+            if (await table.AnyLiveAsync(db, ids, ct))
+                return none;
+            sent.UnionWith(await table.DeletedSentKeysAsync(db, ids, ct));
+        }
+
+        if (await TreatmentSpans(db).AnyAsync(s => ids.Contains(s.Id) && s.DeletedAt == null, ct))
+            return none;
+        sent.UnionWith(await TreatmentSpans(db).Where(s => s.Source != DataSources.NightscoutConnector).DeletedSentKeysAsync(ids, ct));
+        if (sent.Count == 0)
+            return sent;
+
+        string[] keys = [.. sent];
+        var forms = LegacyIdCase.LookupForms(keys);
+        List<string> held = await TreatmentSpans(db).AsNoTracking()
+            .Where(s => s.LegacyId != null && forms.Contains(s.LegacyId))
+            .Select(s => s.LegacyId!)
+            .ToListAsync(ct);
+        foreach (var table in DecomposedTreatmentTables.All)
+            held.AddRange(await table.LiveLegacyIdsBesideAsync(db, keys, [], ct));
+        var live = held.Select(LegacyIdCase.Stored).ToHashSet();
+        sent.RemoveWhere(key => live.Contains(LegacyIdCase.Stored(key)));
         return sent;
     }
 

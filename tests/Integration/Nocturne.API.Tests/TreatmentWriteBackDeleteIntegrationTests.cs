@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.Integration.Infrastructure;
@@ -13,6 +14,7 @@ using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
@@ -20,6 +22,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
 using Xunit;
 using Xunit.Abstractions;
@@ -40,6 +43,9 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
 {
     private const string UpstreamUrl = "https://nightscout.example.com";
     private const string AnotherClient = "another-client";
+
+    /// <summary>One breaker for every request of a test, as the process holds one.</summary>
+    private readonly NightscoutCircuitBreaker _breaker = new(TimeProvider.System);
 
     /// <summary>A slot no other test writes a bolus into, since the fixture's tenant is shared.</summary>
     private static DateTimeOffset UniqueSlot() =>
@@ -72,7 +78,7 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
         var sink = new NightscoutTreatmentWriteBackSink(
             new HttpClient(upstream, disposeHandler: false),
             loader.Object,
-            new NightscoutCircuitBreaker(TimeProvider.System),
+            _breaker,
             Mock.Of<ITenantAccessor>(),
             scope.ServiceProvider.GetRequiredService<IWriteBackSentRecords>(),
             NullLogger<NightscoutTreatmentWriteBackSink>.Instance);
@@ -151,6 +157,193 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
 
     private Task<bool> DeleteAsync(FakeNightscoutTreatments upstream, string id) =>
         WithWriteBackAsync(upstream, s => s.DeleteTreatmentAsync(id));
+
+    /// <summary>A request of a credential that names no person, which is not the system's.</summary>
+    private Task<bool> DeleteAsACallerAsync(HttpMessageHandler upstream, string id) =>
+        WithWriteBackAsync(upstream, (service, services) =>
+        {
+            var audit = (AuditContext)services.GetRequiredService<IAuditContext>();
+            (audit.IsSystem, audit.AuthType) = (false, "ApiSecret");
+            return service.DeleteTreatmentAsync(id);
+        });
+
+    /// <summary>The V4 delete of one record, by a credential that names no person.</summary>
+    private async Task DeleteBolusAsACallerAsync(Guid id)
+    {
+        await using var scope = OpenTenantScope();
+        var audit = (AuditContext)scope.ServiceProvider.GetRequiredService<IAuditContext>();
+        (audit.IsSystem, audit.AuthType) = (false, "ApiSecret");
+        await scope.ServiceProvider.GetRequiredService<IBolusRepository>().DeleteAsync(id, WriteOrigin.Live);
+    }
+
+    private async Task EditAsync(HttpMessageHandler upstream, string legacyId, DateTimeOffset slot, double insulin)
+    {
+        var edit = Bolus(legacyId, slot);
+        edit.Insulin = insulin;
+        (await WithWriteBackAsync(upstream, s => s.UpdateTreatmentAsync(legacyId, edit))).Should().NotBeNull();
+    }
+
+    private async Task<List<double>> LiveInsulinAsync(string legacyId)
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        return await db.Boluses.Where(b => b.LegacyId == legacyId).Select(b => b.Insulin).ToListAsync();
+    }
+
+    /// <summary>
+    /// No send of the dose was accepted when the delete asked what upstream holds, so the delete removes nothing and
+    /// the upload removes what it left. A pull of the copy, read while upstream held it, does not store the dose again.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnUploadDeletedDuringItsSend_LeavesNoCopyUpstream_AndIsNotPulledBack(bool onceUpstreamHoldsIt)
+    {
+        var slot = UniqueSlot();
+        var legacyId = MongoObjectId.NewObjectId();
+        var upstream = Upstream(slot);
+
+        await CreateAsync(
+            new DuringTheFirstWrite(upstream, onceUpstreamHoldsIt, async () => (await DeleteAsACallerAsync(upstream, legacyId)).Should().BeTrue()),
+            Bolus(legacyId, slot));
+
+        Identifiers(upstream).Should().Equal(AnotherClient);
+        await PullAsync(upstream, new JsonObject
+        {
+            ["_id"] = legacyId,
+            ["identifier"] = legacyId,
+            ["eventType"] = "Correction Bolus",
+            ["insulin"] = 0.7,
+            ["created_at"] = At(slot),
+        });
+        (await LiveInsulinAsync(legacyId)).Should().BeEmpty();
+    }
+
+    /// <summary>The delete removes the copy, and the edit, which found it before that, then stores it again.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnEditDeletedDuringItsSend_LeavesNoCopyUpstream(bool onceUpstreamHoldsIt)
+    {
+        var slot = UniqueSlot();
+        var legacyId = MongoObjectId.NewObjectId();
+        var upstream = Upstream(slot);
+        await CreateAsync(upstream, Bolus(legacyId, slot));
+
+        await EditAsync(
+            new DuringTheFirstWrite(upstream, onceUpstreamHoldsIt, async () => (await DeleteAsACallerAsync(upstream, legacyId)).Should().BeTrue()),
+            legacyId, slot, 1.2);
+
+        Identifiers(upstream).Should().Equal(AnotherClient);
+    }
+
+    [Fact]
+    public async Task AnEditAnotherEditOvertakesDuringItsSend_LeavesUpstreamWithWhatIsStored()
+    {
+        var slot = UniqueSlot();
+        var legacyId = MongoObjectId.NewObjectId();
+        var upstream = Upstream(slot);
+        await CreateAsync(upstream, Bolus(legacyId, slot));
+
+        await EditAsync(
+            new DuringTheFirstWrite(upstream, onceUpstreamHoldsIt: false, () => EditAsync(upstream, legacyId, slot, 3)),
+            legacyId, slot, 1.2);
+
+        (await LiveInsulinAsync(legacyId)).Should().Equal(3);
+        upstream.Documents.Select(d => d.Document).Single(d => (string?)d["identifier"] == legacyId)["insulin"]!.GetValue<double>()
+            .Should().Be(3);
+    }
+
+    /// <summary>
+    /// The edit sent the meal as one document under its bolus's id. The carbs hold another id, so nothing is served
+    /// under that one once the bolus is deleted, but removing the document would remove them.
+    /// </summary>
+    [Fact]
+    public async Task AMealWhoseBolusIsDeletedDuringItsSend_KeepsItsCopyUpstream_WithTheCarbsStillStored()
+    {
+        var slot = UniqueSlot();
+        var (bolusId, carbsId) = (MongoObjectId.NewObjectId(), MongoObjectId.NewObjectId());
+        var bolus = await StoreMealAsync(slot, bolusId, carbsId);
+        var upstream = Upstream(slot);
+        var meal = Bolus(bolusId, slot);
+        (meal.EventType, meal.Insulin, meal.Carbs) = ("Meal Bolus", 2.5, 30);
+
+        await WithWriteBackAsync(
+            new DuringTheFirstWrite(upstream, onceUpstreamHoldsIt: false, () => DeleteBolusAsACallerAsync(bolus)),
+            s => s.UpdateTreatmentAsync(bolusId, meal));
+
+        (await LiveInsulinAsync(bolusId)).Should().BeEmpty();
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            (await db.CarbIntakes.CountAsync(c => c.LegacyId == carbsId)).Should().Be(1);
+        Deletes(upstream).Should().Be(0);
+        Identifiers(upstream).Should().BeEquivalentTo([bolusId, AnotherClient]);
+    }
+
+    /// <summary>A document sent with <c>isValid: false</c> is deleted by the system, whose deletes stay here.</summary>
+    [Fact]
+    public async Task AnUploadTheSystemDeletesDuringItsSend_KeepsItsCopyUpstream()
+    {
+        var slot = UniqueSlot();
+        var legacyId = MongoObjectId.NewObjectId();
+        var upstream = Upstream(slot);
+
+        await CreateAsync(
+            new DuringTheFirstWrite(upstream, onceUpstreamHoldsIt: true, async () =>
+            {
+                var invalid = Bolus(legacyId, slot);
+                invalid.IsValid = false;
+                await WithWriteBackAsync(upstream, s => s.UpdateTreatmentAsync(legacyId, invalid));
+            }),
+            Bolus(legacyId, slot));
+
+        (await LiveInsulinAsync(legacyId)).Should().BeEmpty();
+        Deletes(upstream).Should().Be(0);
+        Identifiers(upstream).Should().BeEquivalentTo([legacyId, AnotherClient]);
+    }
+
+    /// <summary>
+    /// The deleted row keeps the send, so a restore of it reads as a record that was sent: its edit is stored upstream
+    /// once, and its delete removes that copy.
+    /// </summary>
+    [Fact]
+    public async Task AnUploadDeletedDuringItsSend_ThenRestored_IsEditedAndDeletedUpstreamAsOneThatWasSent()
+    {
+        var slot = UniqueSlot();
+        var legacyId = MongoObjectId.NewObjectId();
+        var upstream = Upstream(slot);
+        await CreateAsync(
+            new DuringTheFirstWrite(upstream, onceUpstreamHoldsIt: true, () => DeleteAsACallerAsync(upstream, legacyId)),
+            Bolus(legacyId, slot));
+
+        await using (var scope = OpenTenantScope())
+        {
+            await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+            var id = await db.Boluses.IncludingDeleted().Where(b => b.LegacyId == legacyId).Select(b => b.Id).SingleAsync();
+            await scope.ServiceProvider.GetRequiredService<IBolusRepository>().RestoreAsync(id, WriteOrigin.Live);
+        }
+        WriteBackFingerprint.SendAccepted(await KeptAsync(legacyId)).Should().BeTrue();
+
+        await EditAsync(upstream, legacyId, slot, 1.2);
+        Identifiers(upstream).Should().BeEquivalentTo([legacyId, AnotherClient]);
+
+        (await DeleteAsACallerAsync(upstream, legacyId)).Should().BeTrue();
+        Identifiers(upstream).Should().Equal(AnotherClient);
+    }
+
+    /// <summary>The upstream accepts nothing, so nothing is kept and nothing is there to remove.</summary>
+    [Fact]
+    public async Task AnUploadRefusedUpstream_DeletedDuringItsSend_SendsNoDelete()
+    {
+        var slot = UniqueSlot();
+        var legacyId = MongoObjectId.NewObjectId();
+        var upstream = Upstream(slot);
+
+        await CreateAsync(
+            new DuringTheFirstWrite(new RefusingWrites(upstream), onceUpstreamHoldsIt: false, () => DeleteAsACallerAsync(upstream, legacyId)),
+            Bolus(legacyId, slot));
+
+        Deletes(upstream).Should().Be(0);
+        Identifiers(upstream).Should().Equal(AnotherClient);
+    }
 
     [Fact]
     public async Task ATreatmentUpstreamAccepted_DeletedByItsId_LosesItsCopyUpstream()
@@ -495,6 +688,28 @@ public class TreatmentWriteBackDeleteIntegrationTests(ApiIntegrationTestFixture 
 
         Deletes(upstream).Should().Be(accepted ? 1 : 0);
         Identifiers(upstream).Should().BeEquivalentTo(accepted ? [AnotherClient] : [legacyId, AnotherClient]);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="act"/>, what another request does, once: when the first write reaches
+    /// <paramref name="upstream"/>, before it is stored there or, with <paramref name="onceUpstreamHoldsIt"/>, after it
+    /// and before the answer.
+    /// </summary>
+    private sealed class DuringTheFirstWrite(HttpMessageHandler upstream, bool onceUpstreamHoldsIt, Func<Task> act) : DelegatingHandler(upstream)
+    {
+        private bool _done;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var first = !_done && request.Method != HttpMethod.Get;
+            _done |= first;
+            if (first && !onceUpstreamHoldsIt)
+                await act();
+            var response = await base.SendAsync(request, cancellationToken);
+            if (first && onceUpstreamHoldsIt)
+                await act();
+            return response;
+        }
     }
 
     /// <summary>Answers every find from <paramref name="upstream"/> and refuses every write.</summary>
