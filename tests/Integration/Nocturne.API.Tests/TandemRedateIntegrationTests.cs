@@ -788,6 +788,68 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             .Which.Should().Match<StoredRow>(row => row.PumpRecordId == "712" && !row.DeletedByUser);
     }
 
+    private static readonly string TwoMonthsPumperJson = TandemPumpLogJson.Pumper(
+        PumpAssignment, "2026-11-20T10:00:00", "2026-09-20T00:00:00", "2026-11-20T10:00:00");
+
+    private static readonly string TwoMonthsOfBasals = TandemPumpLogJson.PumpLogs(
+        [Logs.Basal(500, "2026-09-25T08:00:00"), Logs.Basal(501, "2026-10-25T08:00:00"), Logs.Basal(502, "2026-11-19T08:00:00")], []);
+
+    private static readonly DateOnly TwoMonthsFrom = new(2026, 9, 21);
+    private static readonly DateOnly TwoMonthsTo = new(2026, 11, 20);
+
+    [Fact]
+    public async Task A_range_with_an_unanswered_window_deletes_nothing_in_it_and_stretches_no_basal_over_it()
+    {
+        await SyncAsync(TwoMonthsOfBasals, TwoMonthsPumperJson, TwoMonthsFrom, TwoMonthsTo, AfterTheBlock);
+        var before = await RowsAsync("temp_basals");
+        before.Should().HaveCount(3);
+
+        await SyncAsync(
+            new TandemSource(TwoMonthsPumperJson, TwoMonthsOfBasals, refuses: "startDate=2026-10-18"), TwoMonthsFrom, TwoMonthsTo, AfterTheBlock);
+
+        (await RowsAsync("temp_basals")).Should().BeEquivalentTo(before);
+    }
+
+    [Fact]
+    public async Task An_apply_is_refused_while_a_window_was_not_answered_and_the_dry_run_names_it()
+    {
+        await SyncAsync(TwoMonthsOfBasals, TwoMonthsPumperJson, TwoMonthsFrom, TwoMonthsTo, AfterTheBlock);
+        await ExecuteAsync("UPDATE temp_basals SET start_timestamp = start_timestamp - interval '1 hour'");
+        var before = await AllRowsAsync();
+        Task<TandemRedateOutcome> RunAsync(bool apply) => RunRedateAsync(
+            new TandemRedateOptions(null, TwoMonthsFrom, TwoMonthsTo, apply, Rezone: true), clock: AfterTheBlock,
+            source: new TandemSource(TwoMonthsPumperJson, TwoMonthsOfBasals, refuses: "startDate=2026-10-19"));
+
+        var applied = await RunAsync(apply: true);
+
+        applied.Refused.Should().BeFalse();
+        applied.Problem.Should().Contain("did not answer").And.Contain("Nothing was written.");
+        (await AllRowsAsync()).Should().BeEquivalentTo(before);
+
+        var dry = await RunAsync(apply: false);
+        dry.Problem.Should().BeNull();
+        dry.Report!.Unanswered.Should().ContainSingle().Which.From.Should().Be(new DateTime(2026, 10, 19));
+    }
+
+    /// <summary>
+    /// The basal before one whose time cannot be read has no known end, so an apply that moves its start keeps its length.
+    /// </summary>
+    [Fact]
+    public async Task An_apply_keeps_the_length_of_a_basal_whose_end_the_log_does_not_say()
+    {
+        await SyncAsync(TwoMonthsOfBasals, TwoMonthsPumperJson, TwoMonthsFrom, TwoMonthsTo, AfterTheBlock);
+        var before = (await RowsAsync("temp_basals")).Single(row => row.PumpRecordId == "500");
+        await ExecuteAsync("UPDATE temp_basals SET start_timestamp = start_timestamp - interval '1 hour', end_timestamp = end_timestamp - interval '1 hour'");
+
+        var outcome = await RunRedateAsync(
+            new TandemRedateOptions(null, TwoMonthsFrom, TwoMonthsTo, Apply: true, Rezone: true),
+            TwoMonthsOfBasals.Replace("\"2026-10-25T08:00:00\"", "null"), TwoMonthsPumperJson, AfterTheBlock);
+
+        outcome.Problem.Should().BeNull();
+        (await RowsAsync("temp_basals")).Single(row => row.PumpRecordId == "500").Should().Match<StoredRow>(
+            row => row.At == before.At && row.End == before.End);
+    }
+
     private static TempBasal Span(string legacyId, DateTime start) => new()
     {
         LegacyId = legacyId,
@@ -1621,13 +1683,16 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             inner.GetLatestDeviceStatusTimestampAsync(source, notAfter, cancellationToken);
     }
 
-    private sealed class TandemSource(string pumper, string pumpLogs) : HttpMessageHandler
+    private sealed class TandemSource(string pumper, string pumpLogs, string? refuses = null) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Serve(request);
 
         public Task<HttpResponseMessage> Serve(HttpRequestMessage request)
         {
+            if (refuses is not null && request.RequestUri?.Query.Contains(refuses, StringComparison.Ordinal) == true)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+
             var path = request.RequestUri?.AbsolutePath ?? string.Empty;
             var body = path.Contains("/api/reports/bff/pumper/", StringComparison.OrdinalIgnoreCase) ? pumper
                 : path.Contains("/api/reports/bff/pump-logs/", StringComparison.OrdinalIgnoreCase) ? pumpLogs

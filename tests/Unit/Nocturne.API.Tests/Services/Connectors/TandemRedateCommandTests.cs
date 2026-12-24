@@ -6,6 +6,7 @@ using Nocturne.API.Services.Jobs;
 using Nocturne.API.Tests.Services.Jobs;
 using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Connectors.Tandem.EventParser;
+using Nocturne.Connectors.Tandem.Models;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Identity;
@@ -161,6 +162,21 @@ public class TandemRedateCommandTests
                 + "changes, so the clock is not read across it.",
             "Warning: the clock change at seq 371071, pump 2026-11-29 12:00:10, comes after the newest event read, so the "
                 + "events before it are read as if it had not been made. An apply is refused.");
+    }
+
+    [Fact]
+    public void A_run_warns_of_the_pump_dates_that_were_not_answered()
+    {
+        var report = new TandemRedateReport(
+            Applied: false, Stopped: false, Rezone: false, ZoneSkipped: 0, ZoneLeftDeleted: 0, "<serial>", "<assignment>", "America/New_York (TenantZone)",
+            [], [new TandemUnansweredWindow(new DateTime(2026, 3, 29), new DateTime(2026, 4, 25))], [], [], [], [],
+            new Dictionary<TandemClockReading, int>(), 0, [], 0, 0);
+        var output = new StringWriter();
+
+        TandemRedateCommand.Write(report, "site", output);
+
+        output.ToString().Split(Environment.NewLine).Should().Contain(
+            "Warning: Tandem Source did not answer for 2026-03-29 to 2026-04-25. An apply is refused.");
     }
 
     [Fact]
