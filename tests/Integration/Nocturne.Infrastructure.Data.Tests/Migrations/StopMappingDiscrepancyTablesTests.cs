@@ -59,7 +59,7 @@ public class StopMappingDiscrepancyTablesFixture : IAsyncLifetime
     internal async Task VerifyAsync()
     {
         await using var connection = new NpgsqlConnection(NewDatabase);
-        await DatabaseInitializationExtensions.VerifyRlsAsync(connection, Tables, NullLogger.Instance);
+        await DatabaseInitializationExtensions.VerifyRlsAsync(connection, Tables, "nocturne_migrator", NullLogger.Instance);
     }
 
     private static async Task SeedAsync(string migrator)
