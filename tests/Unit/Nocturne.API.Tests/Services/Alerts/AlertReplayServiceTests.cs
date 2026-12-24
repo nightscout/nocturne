@@ -1725,7 +1725,7 @@ public class AlertReplayServiceTests
             Of(libre, Reading(start.AddMinutes(23), 58)),
             Of(dexcom, Arriving(start.AddMinutes(26), 80, TimeSpan.FromMinutes(3))),
             Of(libre, Reading(start.AddMinutes(28), 57)),
-            Of(libre, Reading(start.AddMinutes(43), 61)),
+            Of(libre, Reading(start.AddMinutes(39), 61)),
         ];
         SetupReadings(canonical);
         _glucoseRepository.Setup(r => r.GetHiddenAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(),
