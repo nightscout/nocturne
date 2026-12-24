@@ -2,8 +2,12 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Moq;
+using Nocturne.API.Services.Treatments;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -192,6 +196,7 @@ public class RepeatedUploadBesideCopyIntegrationTests(ApiIntegrationTestFixture 
     [InlineData("bolus")]
     [InlineData("carbs")]
     [InlineData("tempBasal")]
+    [InlineData("target")]
     public async Task The_record_reads_show_is_changed_by_a_repeat_of_its_own_app_and_answered_with_its_own_id(string kind)
     {
         var (appId, pumpId, _) = await StoreBothAsync(kind);
@@ -208,6 +213,7 @@ public class RepeatedUploadBesideCopyIntegrationTests(ApiIntegrationTestFixture 
     [InlineData("bolus")]
     [InlineData("carbs")]
     [InlineData("tempBasal")]
+    [InlineData("target")]
     public async Task A_hidden_record_that_does_not_name_its_group_is_changed_by_its_repeat(string kind)
     {
         var (appId, pumpId) = (NewId(), NewId());
@@ -275,6 +281,9 @@ public class RepeatedUploadBesideCopyIntegrationTests(ApiIntegrationTestFixture 
     [InlineData("bolus", "v1 put")]
     [InlineData("bolus", "v1 post")]
     [InlineData("tempBasal", "dbUpdate")]
+    [InlineData("target", "dbUpdate")]
+    [InlineData("target", "v1 put")]
+    [InlineData("target", "v1 post")]
     public async Task A_hidden_record_that_does_not_name_its_group_can_be_taken_back(string kind, string write)
     {
         await PostV1Async(Document(kind, PumpAmount, NewId(), Pump, secondsLater: 5));
@@ -313,6 +322,99 @@ public class RepeatedUploadBesideCopyIntegrationTests(ApiIntegrationTestFixture 
         await PostV1Async(Document("bolus", AppAmount, appId, App));
 
         (await StoredAsync("bolus")).Should().Equal((Pump, PumpAmount));
+    }
+
+    /// <summary>The app stored its report twice, so what it takes back is not served from its second record.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_target_its_app_stored_twice_is_taken_back_whole(bool besideThePump)
+    {
+        var id = NewId();
+        await PostV1Async(Document("target", AppAmount, id, App));
+        await PostV1Async(Document("target", AppAmount, NewId(), App));
+        if (besideThePump)
+            await PostV1Async(Document("target", PumpAmount, NewId(), Pump, secondsLater: 5));
+        (await StoredAsync("target")).Should().HaveCount(besideThePump ? 3 : 2);
+        (await ServedAsync()).Should().ContainSingle();
+
+        await TakeBackAsync("target", "dbUpdate", id);
+
+        (await StoredAsync("target")).Should().Equal(besideThePump ? [(Pump, PumpAmount)] : []);
+        (await ServedAsync()).Should().HaveCount(besideThePump ? 1 : 0);
+    }
+
+    [Theory]
+    [InlineData(1, AppAmount)]
+    [InlineData(5, PumpAmount)]
+    public async Task A_dbAdd_sent_again_without_an_id_adds_no_dose_and_leaves_the_other_record(int secondsLater, double pump)
+    {
+        await AddAsync();
+        await PostV1Async(Document("bolus", pump, NewId(), Pump, secondsLater));
+        await ShouldShowAsync("bolus", pump);
+
+        await AddAsync();
+
+        (await StoredAsync("bolus")).Should().Equal((App, AppAmount), (Pump, pump));
+        (await ColumnAsync<DateTime>("SELECT timestamp FROM boluses WHERE data_source = @key AND deleted_at IS NULL", Pump))
+            .Should().ContainSingle().Which.Should().BeCloseTo(_at.UtcDateTime.AddSeconds(secondsLater), TimeSpan.FromMilliseconds(2));
+
+        Task AddAsync() => SendAsync(HttpMethod.Post, "/api/v4/legacy-socket", new JsonObject
+        {
+            ["event"] = "dbAdd",
+            ["message"] = new JsonObject { ["collection"] = "treatments", ["data"] = Document("bolus", AppAmount, id: null, App) },
+            ["authorized"] = true,
+        });
+    }
+
+    [Theory]
+    [InlineData("repeat")]
+    [InlineData("take back")]
+    public async Task A_group_of_three_changes_only_in_the_record_named(string write)
+    {
+        var (appId, _, _) = await StoreBothAsync("bolus");
+        await PostV1Async(Document("bolus", PumpAmount, NewId(), DataSources.AndroidAps, secondsLater: 8));
+        await ShouldShowAsync("bolus", PumpAmount);
+
+        if (write == "repeat")
+            await PostV3Async(Document("bolus", Changed, appId, App), HttpStatusCode.OK);
+        else
+            await TakeBackAsync("bolus", "dbUpdate", appId);
+
+        var others = (await StoredAsync("bolus")).Where(row => row.Source != App);
+        others.Should().BeEquivalentTo([(Pump, PumpAmount), (DataSources.AndroidAps, PumpAmount)]);
+        (await StoredAsync("bolus")).Where(row => row.Source == App).Should().HaveCount(write == "repeat" ? 1 : 0);
+        await ShouldShowAsync("bolus", PumpAmount);
+    }
+
+    /// <summary>
+    /// Other carbs of the meal are the ones served with its bolus, so these are served apart, while upstream holds them and
+    /// the bolus as one document. That document is not deleted with them.
+    /// </summary>
+    [Fact]
+    public async Task Carbs_served_apart_that_are_taken_back_leave_the_document_of_their_bolus_upstream()
+    {
+        var id = NewId();
+        var meal = Document("bolus", AppAmount, id, App);
+        (meal["eventType"], meal["carbs"]) = ("Meal Bolus", 20);
+        await PostV1Async(meal);
+        await ExecuteAsync(
+            """
+            INSERT INTO carb_intakes (id, tenant_id, legacy_id, data_source, correlation_id, carbs, "timestamp")
+            SELECT gen_random_uuid(), tenant_id, 'other-carbs', data_source, correlation_id, 50, "timestamp" FROM boluses WHERE legacy_id = @key
+            """, id);
+        await PostV1Async(Document("carbs", PumpAmount, NewId(), Pump, secondsLater: 5));
+        await ExecuteAsync("UPDATE carb_intakes SET write_back_sent_fingerprint = 'sent' WHERE legacy_id = @key", id);
+        await ExecuteAsync("UPDATE boluses SET write_back_sent_fingerprint = 'sent' WHERE legacy_id = @key", id);
+        var upstream = new Mock<ITreatmentUpstreamDeletion>();
+
+        var served = await IdAsync("carbs", id, "served");
+        (await WithTenantScopeAsync(sp =>
+            ActivatorUtilities.CreateInstance<TreatmentService>(sp, upstream.Object).TakeBackTreatmentAsync(served))).Should().BeTrue();
+
+        (await ColumnAsync<double>("SELECT carbs FROM carb_intakes WHERE legacy_id = @key AND deleted_at IS NULL", id)).Should().BeEmpty();
+        (await StoredAsync("bolus")).Should().Equal((App, AppAmount));
+        upstream.VerifyNoOtherCalls();
     }
 
     /// <summary>A delete is of the dose, and not of one source's report of it.</summary>
@@ -402,6 +504,22 @@ public class RepeatedUploadBesideCopyIntegrationTests(ApiIntegrationTestFixture 
 
         Task SendFirstAsync(JsonObject document) =>
             version == "v1" ? PostV1Async(document) : PostV3Async(document, HttpStatusCode.Created);
+    }
+
+    [Theory]
+    [InlineData("carbs")]
+    [InlineData("tempBasal")]
+    [InlineData("target")]
+    public async Task An_upload_of_another_kind_without_an_id_changes_the_record_of_its_app_alone(string kind)
+    {
+        await PostV3Async(Document(kind, AppAmount, id: null, App), HttpStatusCode.Created);
+        await PostV1Async(Document(kind, PumpAmount, NewId(), Pump, secondsLater: 5));
+        await ShouldShowAsync(kind, PumpAmount);
+
+        await PostV3Async(Document(kind, Changed, id: null, App), HttpStatusCode.OK);
+
+        (await StoredAsync(kind)).Should().Equal((App, Changed), (Pump, PumpAmount));
+        await ShouldShowAsync(kind, PumpAmount);
     }
 
     /// <summary>The pump's own upload names no record either, and is the one reads show, under the id of the other.</summary>

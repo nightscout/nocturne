@@ -541,8 +541,11 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
         var typed = treatment.ShallowCopy();
         typed.EventType = UntypedTreatment.TypeOf(treatment);
-        var own = (await _treatmentService.GetUploadsAtAsync(treatment.Mills, ct)).FirstOrDefault(
-            stored => TreatmentFallbackKey.IsSameApp(typed, stored) && TreatmentFallbackKey.IsSameV3Document(typed, stored));
+        var uploads = await _treatmentService.GetUploadsAtAsync(treatment.Mills, ct);
+        if (uploads.Count == 0)
+            return null;
+
+        var own = TreatmentFallbackKey.OfTheApp(typed, uploads).FirstOrDefault(stored => TreatmentFallbackKey.IsSameV3Document(typed, stored));
         return own ?? (await _treatmentService.GetTreatmentsByRangeAsync(treatment.Mills, treatment.Mills, ct))
             .Where(stored => TreatmentFallbackKey.IsSameV3Document(typed, stored))
             .OrderByDescending(stored => TreatmentFallbackKey.IsSameUploader(typed, stored))

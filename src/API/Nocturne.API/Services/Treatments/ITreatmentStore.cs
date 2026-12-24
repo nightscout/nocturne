@@ -62,10 +62,7 @@ internal interface ITreatmentStore
     /// </summary>
     /// <param name="id">The identifier as received from the client.</param>
     /// <param name="write">Writes the edit to the re-keyed treatment.</param>
-    /// <param name="mode">
-    /// <see cref="TreatmentWriteMode.Edit"/> for the treatment reads show under the id;
-    /// <see cref="TreatmentWriteMode.Upload"/> for the one <see cref="GetUploadAsync"/> answers.
-    /// </param>
+    /// <param name="mode">Which treatment the id reaches.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>What <paramref name="write"/> served, or <c>null</c> when nothing is stored under the id.</returns>
     Task<Treatment?> EditAsync(
@@ -259,6 +256,21 @@ internal sealed record TreatmentDeletion(Treatment? Served, IReadOnlyList<string
 
     /// <summary>The id of the treatment left of a meal whose carbs alone were deleted, or <c>null</c>.</summary>
     public string? LeftId { get; init; }
+}
+
+/// <param name="Row">The stored row.</param>
+/// <param name="Source">The data source that reported it.</param>
+/// <param name="LegacyId">The legacy id it is stored under.</param>
+internal sealed record GroupCopy(StoredTreatmentRow Row, string? Source, string? LegacyId);
+
+internal static class GroupCopies
+{
+    /// <summary>
+    /// <paramref name="key"/>, then the legacy ids of the other <paramref name="copies"/> of <paramref name="source"/>: an
+    /// app can store one dose twice, and a dose it takes back is not to be served from its second record.
+    /// </summary>
+    public static IReadOnlyList<string> OwnKeys(this IReadOnlyList<GroupCopy> copies, string? source, string key) =>
+        [key, .. copies.Where(copy => copy.Source == source && copy.LegacyId is { Length: > 0 }).Select(copy => copy.LegacyId!).Where(id => id != key).Distinct()];
 }
 
 /// <param name="Treatment">The treatment one upload stored, under its own id.</param>

@@ -100,7 +100,8 @@ public sealed class TreatmentSocketCollection(
     protected override void SetId(Treatment record, string id) => record.Id = id;
 
     /// <summary>
-    /// The stored treatment the new one has the same <c>NSCLIENT_ID</c> as, or else the same fallback
+    /// The upload of its own app that the new one repeats, also where reads show another source's copy for it; else the
+    /// stored treatment the new one has the same <c>NSCLIENT_ID</c> as, or else the same fallback
     /// key; else a similar one, whose time takes the new one's; else nothing when a treatment the user
     /// deleted matches either way, as the user's delete blocks it.
     /// </summary>
@@ -109,6 +110,10 @@ public sealed class TreatmentSocketCollection(
     {
         if (record.Mills <= 0)
             return null;
+
+        if (TreatmentFallbackKey.OfTheApp(record, await treatments.GetUploadsAtAsync(record.Mills, cancellationToken))
+                .FirstOrDefault(stored => IsExactMatch(record, stored)) is { } own)
+            return [Matched(own)];
 
         var window = (await treatments.GetTreatmentsByRangeAsync(
                 record.Mills - SimilarWindowMills, record.Mills + SimilarWindowMills, cancellationToken))

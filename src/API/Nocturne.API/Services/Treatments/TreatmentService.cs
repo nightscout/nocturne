@@ -204,23 +204,23 @@ internal class TreatmentService : ITreatmentService
 
         // Stryker disable once Conditional,Boolean : only HistoryClampedResendIntegrationTests reaches this path, whose PUT and POST cases pin each mode and the split
         var written = await CreateAsync(
-            [MealOver(treatment, stored, key)], splitPreBolus: true, WriteOrigin.Live,
+            [WrittenOver(treatment, stored, key)], splitPreBolus: true, WriteOrigin.Live,
             upload ? TreatmentWriteMode.Upload : TreatmentWriteMode.Edit, cancellationToken);
         // Stryker disable once Linq : only HistoryClampedResendIntegrationTests reaches this path, and a write of one meal lands one
         return HiddenMatchEcho(TreatmentEcho.InSubmittedOrder(written).FirstOrDefault());
     }
 
     /// <summary>
-    /// <paramref name="treatment"/> as the meal it replaces is written: under <paramref name="key"/>, keeping the
+    /// <paramref name="treatment"/> as it is written over a stored one: under <paramref name="key"/>, keeping the
     /// client ids <paramref name="stored"/> holds (<see cref="TreatmentClientId.KeepStored"/>).
     /// </summary>
-    private static Treatment MealOver(Treatment treatment, Treatment stored, string? key)
+    private static Treatment WrittenOver(Treatment treatment, Treatment stored, string? key)
     {
-        var meal = treatment.ShallowCopy();
-        meal.AdditionalProperties = treatment.AdditionalProperties is { } extra ? new(extra) : null;
-        TreatmentClientId.KeepStored(meal, stored);
-        meal.Id = key;
-        return meal;
+        var written = treatment.ShallowCopy();
+        written.AdditionalProperties = treatment.AdditionalProperties is { } extra ? new(extra) : null;
+        TreatmentClientId.KeepStored(written, stored);
+        written.Id = key;
+        return written;
     }
 
     /// <summary>The audit actor of the read that matches a re-sent meal to one the writer's history clamp hides.</summary>
@@ -239,14 +239,24 @@ internal class TreatmentService : ITreatmentService
     /// <paramref name="store"/> reads it.
     /// </summary>
     private static async Task<Treatment?> FindSameEventAsync(
-        Treatment treatment, ITreatmentStore store, bool upload, CancellationToken cancellationToken) =>
-        (upload
-            ? await FindSameEventAsync(
+        Treatment treatment, ITreatmentStore store, bool upload, CancellationToken cancellationToken)
+    {
+        var stored = !upload;
+        if (upload && await FindSameEventAsync(
                 treatment,
-                async (at, ct) => [.. (await store.GetUploadsAtAsync(at, ct)).Where(t => TreatmentFallbackKey.IsSameApp(treatment, t))],
-                cancellationToken)
-            : null)
-        ?? await FindSameEventAsync(treatment, (at, ct) => store.GetByRangeAsync(at, at, ct), cancellationToken);
+                async (at, ct) =>
+                {
+                    var uploads = await store.GetUploadsAtAsync(at, ct);
+                    stored |= uploads.Count > 0;
+                    return TreatmentFallbackKey.OfTheApp(treatment, uploads);
+                },
+                cancellationToken) is { } own)
+            return own;
+
+        return stored
+            ? await FindSameEventAsync(treatment, (at, ct) => store.GetByRangeAsync(at, at, ct), cancellationToken)
+            : null;
+    }
 
     /// <summary>The treatment of the same event among those <paramref name="storedAt"/> reads at an instant.</summary>
     private static async Task<Treatment?> FindSameEventAsync(
@@ -789,7 +799,7 @@ internal class TreatmentService : ITreatmentService
         string id, Treatment treatment, bool splitPreBolus, TreatmentWriteMode mode, CancellationToken cancellationToken) =>
         _store.EditAsync(id, async (stored, ct) =>
         {
-            var written = await CreateAsync([MealOver(treatment, stored, stored.Id)], splitPreBolus, WriteOrigin.Live, mode, ct);
+            var written = await CreateAsync([WrittenOver(treatment, stored, stored.Id)], splitPreBolus, WriteOrigin.Live, mode, ct);
             return !splitPreBolus && written.Rejected is [{ Reason: var reason }]
                 ? throw new TreatmentRefusedException(reason)
                 : new TreatmentEdit(TreatmentEcho.InSubmittedOrder(written).FirstOrDefault(), written.Rejected.Count == 0);

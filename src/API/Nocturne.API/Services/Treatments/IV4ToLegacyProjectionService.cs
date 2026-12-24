@@ -86,7 +86,7 @@ internal interface IV4ToLegacyProjectionService
     Task<bool> HoldsStateSpanTreatmentIdAsync(string id, CancellationToken ct = default);
 
     /// <summary>
-    /// For each of <paramref name="records"/> that a by-id read, update or delete naming it does not reach
+    /// For each of <paramref name="records"/> that a by-id read, edit or delete naming it does not reach
     /// itself, keyed by its id, the id of the record it reaches: the primary of the duplicate group served
     /// under its identity. One read per table.
     /// </summary>
@@ -130,12 +130,15 @@ internal interface IV4ToLegacyProjectionService
     Task<StoredUpload?> GetUploadAsync(
         IReadOnlyCollection<Nocturne.Core.Models.V4.IV4Record> records, CancellationToken ct = default);
 
-    /// <summary>Whether a live record of another source is linked to one of <paramref name="rows"/> as a copy.</summary>
-    Task<bool> HaveOtherCopiesAsync(IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct = default);
+    /// <summary>
+    /// The live records reads can serve of the duplicate groups <paramref name="rows"/> are in, those rows included. A row
+    /// linked with no other gives none.
+    /// </summary>
+    Task<IReadOnlyList<GroupCopy>> GetCopiesAsync(IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct = default);
 
     /// <summary>
-    /// The treatment the span that <paramref name="id"/> names was written from, under the id its duplicate group is
-    /// served by, or null when it was written from none or no span has the id.
+    /// The treatment the span that <paramref name="id"/> names was written from, under the id of that span. For a span
+    /// written from none, that of the span its duplicate group is shown as. Null when no span has the id.
     /// </summary>
     Task<Treatment?> GetUploadedStateSpanTreatmentAsync(string id, CancellationToken ct = default);
 

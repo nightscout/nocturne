@@ -869,7 +869,8 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { Meal("before") });
         await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[]
         {
-            Sourced(new { eventType = "Meal Bolus", insulin, created_at = Iso(at), enteredBy = "pump" }, DataSources.MyLifeConnector),
+            Sourced(
+                new { _id = NewLegacyId(), eventType = "Meal Bolus", insulin, created_at = Iso(at), enteredBy = "pump" }, DataSources.MyLifeConnector),
         });
         (await StoredAsync()).Should().Equal("mylife-connector|-|False", "tidepool-connector|before|True");
         using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");

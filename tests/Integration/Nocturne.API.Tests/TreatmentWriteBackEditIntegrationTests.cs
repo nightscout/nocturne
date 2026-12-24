@@ -667,18 +667,21 @@ public class TreatmentWriteBackEditIntegrationTests(ApiIntegrationTestFixture fi
             .Select(d => (d.Id, (double?)d.Document["insulin"])).Should().Equal((upstreamId, 3d));
     }
 
-    /// <summary>A v1 POST that sends a served id again updates the group, and lands on the document the connector pulled.</summary>
+    /// <summary>
+    /// A v1 POST that sends a served id again changes the record the id names. Upstream is sent what reads serve, on the
+    /// document the connector pulled: the pump's amount, unless the pump's record is the one named.
+    /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ARepostOfABolusGroupNightscoutRelayed_LandsOnTheDocumentTheConnectorPulled(bool relayFirst)
+    [InlineData(true, 2.45)]
+    [InlineData(false, 3)]
+    public async Task ARepostOfABolusGroupNightscoutRelayed_LandsOnTheDocumentTheConnectorPulled(bool relayFirst, double expected)
     {
         var (slot, upstreamId, upstream, servedId) = await SeedRelayedBolusGroupAsync(relayFirst);
 
         await WithWriteBackAsync(upstream, service => service.CreateV1TreatmentsAsync(
             [new Treatment { Id = servedId, EventType = "Correction Bolus", Insulin = 3, CreatedAt = At(slot) }]));
 
-        upstream.Documents.Select(d => (d.Id, (double?)d.Document["insulin"])).Should().Equal((upstreamId, 3d));
+        upstream.Documents.Select(d => (d.Id, (double?)d.Document["insulin"])).Should().Equal((upstreamId, expected));
     }
 
     /// <summary>

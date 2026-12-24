@@ -185,19 +185,26 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     }
 
     /// <inheritdoc />
-    public async Task<bool> HaveOtherCopiesAsync(IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct = default)
+    public async Task<IReadOnlyList<GroupCopy>> GetCopiesAsync(
+        IReadOnlyCollection<StoredTreatmentRow> rows, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
+        var copies = new List<GroupCopy>();
         foreach (var model in rows.GroupBy(row => row.Model))
         {
             foreach (var table in LegacyTreatmentTables.All.Where(table => table.Model == model.Key))
             {
-                if ((await table.CopiesAsync(db, [.. model.Select(row => row.Id)], new HashSet<Guid>(), ct)).Count > 0)
-                    return true;
+                var groups = await table.CopiesAsync(db, [.. model.Select(row => row.Id)], new HashSet<Guid>(), ct);
+                copies.AddRange(groups.SelectMany(group => group.Members).Select(member => member.Record switch
+                {
+                    IV4Record record => new GroupCopy(new(model.Key, record.Id), record.DataSource, record.LegacyId),
+                    StateSpanEntity span => new GroupCopy(new(model.Key, span.Id), span.Source, span.LegacyId),
+                    _ => throw new UnreachableException(),
+                }));
             }
         }
 
-        return false;
+        return copies;
     }
 
     /// <inheritdoc />
@@ -205,7 +212,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     {
         await using var db = await _contexts.CreateAsync(ct);
         return await FindStateSpanAsync(db, id, ct, uploaded: true) is { } row
-            ? (await AssembleAsync(db, [row], ct)).Single()
+            ? (await AssembleAsync(db, [row], ct, asStored: true)).Single()
             : null;
     }
 
@@ -1015,7 +1022,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     /// <see cref="LegacyStateSpanTable.ReachedAsync"/> reaches it: the id of any live member of a duplicate
     /// group reaches the span the group is shown as, which an edit or delete then writes through. Records
     /// differ (<see cref="Nocturne.Infrastructure.Data.Services.Deduplication.DuplicateGroupServing.ServedPrimaryIdsAsync{TEntity}"/> redirects only a group's
-    /// identity), because one batch of spans may name two members of one group, which must resolve to one
+    /// identity), because one batch of edits may name two members of one group, which must resolve to one
     /// span.
     /// </summary>
     /// <param name="db">The read's context.</param>

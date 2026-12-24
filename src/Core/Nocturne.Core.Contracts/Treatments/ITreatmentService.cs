@@ -109,7 +109,7 @@ public interface ITreatmentService
     /// <param name="treatment">The document sent without an id.</param>
     /// <param name="upload">
     /// Whether it is an upload (a POST), which is of the record its own app stored
-    /// (<see cref="TreatmentFallbackKey.IsSameApp"/>) before any other, or an edit (a PUT) of the one reads show.
+    /// (<see cref="TreatmentFallbackKey.OfTheApp"/>) before any other, or an edit (a PUT) of the one reads show.
     /// </param>
     /// <param name="cancellationToken">Cancels the read.</param>
     Task<string?> FindSameEventIdAsync(Treatment treatment, bool upload, CancellationToken cancellationToken = default);

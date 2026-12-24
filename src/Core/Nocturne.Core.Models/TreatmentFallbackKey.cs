@@ -80,12 +80,16 @@ public static class TreatmentFallbackKey
         DeviceOf(write) == DeviceOf(stored) && AppOf(write) == AppOf(stored);
 
     /// <summary>
-    /// Whether both name the same device, app and author, or name none: of two sources' reports of one dose, the one
-    /// <paramref name="write"/> repeats.
+    /// Those of <paramref name="uploads"/> that name the same device, app and author as <paramref name="write"/>, or name
+    /// none as it does: of two sources' reports of one dose, the ones it can repeat. Those of its data source come first.
     /// </summary>
-    public static bool IsSameApp(Treatment write, Treatment stored) =>
-        IsSameUploader(write, stored)
-        && TreatmentClientId.NonEmpty(write.EnteredBy) == TreatmentClientId.NonEmpty(stored.EnteredBy);
+    public static IReadOnlyList<Treatment> OfTheApp(Treatment write, IEnumerable<Treatment> uploads) =>
+    [
+        .. uploads
+            .Where(stored => IsSameUploader(write, stored)
+                && TreatmentClientId.NonEmpty(write.EnteredBy) == TreatmentClientId.NonEmpty(stored.EnteredBy))
+            .OrderByDescending(stored => stored.DataSource == write.DataSource),
+    ];
 
     private static string? DeviceOf(Treatment treatment) => ColumnText.DeviceOrApp(UploadedAppFields.DeviceOf(treatment));
 
