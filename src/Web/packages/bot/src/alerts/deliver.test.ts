@@ -808,7 +808,7 @@ describe("AlertDeliveryHandler on WhatsApp with an alert template", () => {
     await expect(window.sentAlert("platform-message-1")).resolves.toBeNull();
   });
 
-  it("fails the alert for the window, sending nothing, when it cannot tell whether the template was claimed", async () => {
+  it("fails the alert for the window, sending no template, when it cannot tell whether the template was claimed", async () => {
     await window.rememberEarlyFailure("platform-message-1", { reason: WINDOW_CLOSED_REASON, windowClosed: true });
     vi.spyOn(state, "setIfNotExists").mockRejectedValue(new Error("connect ECONNREFUSED"));
 

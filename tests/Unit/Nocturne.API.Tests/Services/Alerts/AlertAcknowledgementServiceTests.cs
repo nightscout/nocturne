@@ -433,7 +433,7 @@ public class AlertAcknowledgementServiceTests
             Times.Once);
     }
 
-    /// <summary>A device test fire is resolved as it is made, and History knows it by its status.</summary>
+    /// <summary>A device test fire is resolved as it is made.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

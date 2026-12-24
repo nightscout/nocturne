@@ -1215,7 +1215,7 @@ describe("how loud and how long a playback is", () => {
     p.stopAlarmSound();
   });
 
-  it("repeats a sound until it has lasted at least the time asked for", async () => {
+  it("repeats a sound for about the time asked for", async () => {
     const p = await loadPlayer();
     const ended = vi.fn();
     void p.playAlarmSound("alert", { ...WARNING, minDurationSeconds: 60 }).then(ended);
