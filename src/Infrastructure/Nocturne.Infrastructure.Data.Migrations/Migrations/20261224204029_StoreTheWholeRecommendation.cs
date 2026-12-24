@@ -14,9 +14,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
     /// <remarks>
     /// A row a v4 client wrote holds the whole it gave, and stays. It has no legacy id, or, after an edit over v1 or a pull
     /// of its own upstream copy, the id of a row (<see cref="Nocturne.Core.Models.MongoObjectId.IsStoredRowId"/>). A row of
-    /// the Nightscout or Nocturne Remote connector or of an import can have the id of another instance's row, and is converted. An uploaded
-    /// row that a client later gave a whole without its parts cannot be told from any other upload. A copy from another
-    /// Nocturne no longer says which source its row is of, so a recommendation without a correction is unknown there.
+    /// the Nightscout or Nocturne Remote connector or of an import can have the id of another instance's row, and is
+    /// converted. An uploaded row that a client later gave a whole without its parts cannot be told from any other upload.
+    /// A copy from another Nocturne no longer says which source its row is of, so a recommendation without a correction is
+    /// unknown there.
     /// Deleted rows change too, since a person can restore them. The rounding is that of
     /// <see cref="Nocturne.Core.Models.V4.BolusCalculation.WholeRecommendation"/>: <c>round</c> of a double takes a tie
     /// to the even neighbor. <c>sys_updated_at</c> is the paging key (<see cref="PagedTenantSql"/>), so it is left as it is.

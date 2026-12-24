@@ -24,7 +24,11 @@ public class StoreTheWholeRecommendationFixture : IAsyncLifetime
     internal sealed record Case(
         string? Source, Recommendation Stored, Recommendation Expected, string? LegacyId = Uploaded, bool Deleted = false);
 
-    internal const string Uploaded = "6a0000000000700080000001";
+    /// <summary>
+    /// The start of the id of an upload, with the digits of a version 7 uuid but the time of a MongoDB driver; the seed
+    /// adds a number of its own, since a tenant holds one live row under a legacy id.
+    /// </summary>
+    internal const string Uploaded = "6a00000000007000800";
 
     internal static readonly IReadOnlyDictionary<string, Case> Cases = new Dictionary<string, Case>
     {
@@ -78,12 +82,12 @@ public class StoreTheWholeRecommendationFixture : IAsyncLifetime
         foreach (var tenant in new[] { TenantA, TenantB })
         {
             await NpgsqlTestCommands.SeedTenantAsync(_migrator, tenant, $"calc-{tenant:N}", "calc");
-            await NpgsqlTestCommands.ExecuteAsTenantAsync(_migrator, tenant, string.Join('\n', Cases.Select(c => $"""
+            await NpgsqlTestCommands.ExecuteAsTenantAsync(_migrator, tenant, string.Join('\n', Cases.Select((c, i) => $"""
                 INSERT INTO bolus_calculations
                     (id, tenant_id, "timestamp", device, legacy_id, data_source, insulin_recommendation,
                      insulin_recommendation_for_carbs, insulin_recommendation_for_correction, insulin_programmed,
                      deleted_at, deleted_by_user)
-                VALUES (gen_random_uuid(), '{tenant}', now(), '{c.Key}', {(c.Value.LegacyId is { } id ? $"'{id}'" : "NULL")},
+                VALUES (gen_random_uuid(), '{tenant}', now(), '{c.Key}', {(c.Value.LegacyId is { } id ? $"'{(id == Uploaded ? $"{id}{i:d5}" : id)}'" : "NULL")},
                         {(c.Value.Source is { } source ? $"'{source}'" : "NULL")}, {Values(c.Value.Stored)}, 7,
                         {(c.Value.Deleted ? "now()" : "NULL")}, {c.Value.Deleted});
                 """)));
