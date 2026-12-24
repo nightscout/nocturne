@@ -15,6 +15,7 @@ using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
@@ -63,6 +64,27 @@ public class GlookoSsv2SyncTests
         // Final advanced cursor persisted exactly once.
         cursorStore.Vendor.Should().ContainKey("/api/v2/cgm/egvs")
             .WhoseValue.Deserialize<GlookoSsv2Cursor>().Should().Be(new GlookoSsv2Cursor("2026-06-03T00:00:00.000Z", "g3"));
+    }
+
+    /// <summary>A bulk upload gives many records one update time, so only the guid tells the pages apart.</summary>
+    [Fact]
+    public async Task Ssv2_ReadsOnAfterTheLastRecordOfAPage_AndKeepsTheLastRecordItWasNamed()
+    {
+        const string upload = "2026-06-01T00:00:00.000Z";
+        var published = new List<SensorGlucose>();
+        var state = new InMemoryConnectorStateStore();
+        var handler = new RoutingHandler(path => !path.Contains("/api/v2/cgm/egvs") ? Json("{\"lastPage\":true}")
+            : QueryValue(path, "lastGuid") switch
+            {
+                ZeroGuid => EgvPage(["e1"], upload, "g500", lastPage: false),
+                "g500" => EgvPage(["e2"], upload, "g900", lastPage: false),
+                _ => Json("{\"egvs\":[{\"guid\":\"e3\",\"displayTime\":\"2026-06-01T09:00:00.000Z\",\"glucoseValue\":10000}],\"lastPage\":true}"),
+            });
+
+        await BuildService(handler, state, CapturePublisher(published)).SyncDataAsync(GlucoseRequest(), Config(), CancellationToken.None);
+
+        published.Select(g => g.LegacyId).Should().Equal("glooko_egv_e1", "glooko_egv_e2", "glooko_egv_e3");
+        state.Vendor["/api/v2/cgm/egvs"].Deserialize<GlookoSsv2Cursor>().Should().Be(new GlookoSsv2Cursor(upload, "g900"));
     }
 
     /// <summary>
@@ -234,6 +256,7 @@ public class GlookoSsv2SyncTests
 
         result.Success.Should().BeFalse();
         result.Errors.Should().Contain("Failed to fetch Glucose");
+        result.Reason.Should().Be(ConnectorSyncReason.AnswerUnreadable);
     }
 
     [Fact]

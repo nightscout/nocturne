@@ -1,6 +1,9 @@
+using System.Net;
 using FluentAssertions;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Xunit;
 using static Nocturne.Connectors.Glooko.Tests.Services.GlookoAccount;
@@ -163,6 +166,150 @@ public class GlookoV3AccountSyncTests
         food.ConsumedAt.UtcDateTime.Should().Be(Utc("12:00", offset));
         (food.Carbs, food.Protein, food.Fat).Should().Be((60m, 20m, 5m));
         food.Food.Should().BeEquivalentTo(new { Name = "Rice", Carbs = 60m, Protein = 20m, Fat = 5m, Portion = 150m, Unit = "g" });
+    }
+
+    /// <summary>V3 gives no catalogue id of a food, and V2 gives it by the guid of the food.</summary>
+    [Fact]
+    public async Task A_food_takes_its_catalogue_id_and_brand_from_V2_and_its_own_when_V2_has_none()
+    {
+        var account = Account("Australia/Brisbane");
+        account.Answers[Histories] = """
+            {"histories":[{"type":"meals","guid":"m1","item":{"guid":"m1","timestamp":"2026-07-20T12:00:00.000Z","carbs":90,
+              "foods":[{"guid":"f1","name":"Rice","carbs":60,"brand":"Drawn","externalId":"drawn-1"},
+                       {"guid":"f2","name":"Rice","carbs":30,"brand":"Own","externalId":"own-2","servingQuantity":150,"servingUnit":"g","numberOfServings":2}]}}]}
+            """;
+        account.Answers[GlookoConstants.FoodsPath] = """{"foods":[{"guid":"f1","externalId":"nix-1","brand":"Acme"}]}""";
+
+        await account.SyncAsync();
+
+        account.Of<ConnectorFoodEntryImport>().Select(f => (f.Carbs, f.ExternalFoodId, f.Food!.BrandName)).Should()
+            .BeEquivalentTo([(60m, "nix-1", "Acme"), (30m, "own-2", "Own")]);
+        account.Of<ConnectorFoodEntryImport>().Single(f => f.Carbs == 30).ServingDescription.Should()
+            .Contain("150 g").And.Contain("2", "there are two servings");
+        foreach (var bound in new[] { "startDate", "endDate" })
+            account.Asked(GlookoConstants.FoodsPath, bound).Should().Equal(account.Asked(Graph, bound));
+    }
+
+    [Fact]
+    public async Task A_V2_answer_with_no_list_of_foods_leaves_the_foods_of_the_meal()
+    {
+        var account = Account("Australia/Brisbane");
+        account.Answers[GlookoConstants.FoodsPath] = """{"foods":null}""";
+
+        (await account.SyncAsync()).Success.Should().BeTrue();
+
+        account.Of<ConnectorFoodEntryImport>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task With_no_meal_in_the_window_the_foods_of_V2_are_not_needed()
+    {
+        var account = Account("Australia/Brisbane");
+        account.Answers[Histories] = """{"histories":[]}""";
+        account.Fails[GlookoConstants.FoodsPath] = HttpStatusCode.InternalServerError;
+
+        (await account.SyncAsync()).Success.Should().BeTrue();
+    }
+
+    /// <summary>The store knows a carb intake by its id, so another id for the same meal counts the meal twice.</summary>
+    [Fact]
+    public async Task A_meal_whose_carbs_a_person_corrects_at_Glooko_keeps_its_id()
+    {
+        var account = Account("Australia/Brisbane");
+        await account.SyncAsync(SyncDataType.CarbIntake);
+        account.Answers[Histories] = Meals.Replace("\"carbs\":60", "\"carbs\":35");
+        await account.SyncAsync(SyncDataType.CarbIntake);
+
+        var meal = account.Of<CarbIntake>().Where(c => c.Timestamp == Utc("12:00", 600)).ToList();
+        meal.Select(c => c.Carbs).Should().Equal(60, 35);
+        meal.Select(c => c.LegacyId).Distinct().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Two_meter_values_of_one_moment_have_an_id_each()
+    {
+        var account = Account("Australia/Brisbane");
+        account.Answers[Graph] = $$$"""
+            {"series":{"bgNormal":[{"x":{{{X("07:10")}}},"y":6.7,"value":12072,"id":"a"},{"x":{{{X("07:10")}}},"y":6.1,"value":10991,"id":"b"}]}}
+            """;
+
+        await account.SyncAsync(SyncDataType.ManualBG);
+
+        account.Of<BGCheck>().Select(g => g.LegacyId).Should().HaveCount(2).And.OnlyHaveUniqueItems();
+    }
+
+    /// <summary>A move only changes the hour of a stored row, and a reader finds the row whether or not its type is synced.</summary>
+    [Fact]
+    public async Task In_a_new_zone_the_stored_pump_and_pen_boluses_move_also_when_boluses_are_off()
+    {
+        var account = Account("Australia/Brisbane");
+        account.History.Clear();
+        account.ProfileZone = "Australia/Brisbane";
+        account.Config.SyncBoluses = false;
+
+        (await account.SyncAsync()).Success.Should().BeTrue();
+
+        account.Moved.OfType<Bolus>().Select(b => b.Timestamp).Should().Contain([Utc("08:00", 600), Utc("12:30", 600)]);
+        account.Of<Bolus>().Should().BeEmpty();
+    }
+
+    private static GlookoAccount WithoutAGlucoseUnit()
+    {
+        var account = Account("Australia/Brisbane");
+        account.Answers[Users] = """{"currentUser":{},"currentPatient":{}}""";
+        account.Answers[Graph] = $$$"""
+            {"series":{"cgmNormal":[{"x":{{{X("08:00")}}},"y":30,"value":3000}],
+                       "scheduledBasal":[{"x":{{{X("00:00")}}},"y":0.85,"duration":3600}],"temporaryBasal":[],"suspendBasal":[],"lgsPlgs":[]}}
+            """;
+        return account;
+    }
+
+    [Fact]
+    public async Task An_unknown_glucose_unit_fails_no_run_that_stores_no_glucose()
+    {
+        var account = WithoutAGlucoseUnit();
+        (await account.SyncAsync()).Reason.Should().Be(ConnectorSyncReason.GlookoGlucoseUnitUnknown);
+
+        account.Config.SyncGlucose = false;
+
+        (await account.SyncAsync()).Success.Should().BeTrue();
+    }
+
+    /// <summary>Missing insulin makes insulin on board too low, so the person is told of it first.</summary>
+    [Fact]
+    public async Task Insulin_that_is_held_back_is_named_before_an_unknown_glucose_unit()
+    {
+        var account = WithoutAGlucoseUnit();
+        account.History.Clear();
+        account.ProfileZone = "Australia/Brisbane";
+        account.Refuses = records => records[0] is TempBasal;
+
+        var result = await account.SyncAsync();
+
+        result.Errors.Should().Contain(error => error.Contains("glucose unit"));
+        result.Reason.Should().Be(ConnectorSyncReason.GlookoInsulinHeld);
+    }
+
+    [Fact]
+    public async Task Each_insulin_program_keeps_its_own_glucose_target()
+    {
+        var account = Account("Australia/Brisbane");
+        account.Answers[GlookoConstants.V3DeviceSettingsPath] = """
+            {"deviceSettings":{"pumps":{"pump-1":{"2026-07-20T05:00:00Z":{
+              "basalSettings":{"activeBasalProgram":"Weekday"},
+              "pumpProfilesBasal":[
+                {"segments":{"profileName":"Weekday","current":true,"data":[{"segmentStart":0,"duration":24,"value":0.8}]}},
+                {"segments":{"profileName":"Sport","data":[{"segmentStart":0,"duration":24,"value":0.5}]}}],
+              "profilesBolus":[
+                {"targetBgSegments":{"profileName":"Weekday","current":true,"data":[{"segmentStart":0,"duration":24,"value":100}]}},
+                {"targetBgSegments":{"profileName":"Sport","data":[{"segmentStart":0,"duration":24,"value":150}]}}]}}}}}
+            """;
+
+        await account.SyncAsync(SyncDataType.Profiles);
+
+        account.Of<Profile>().Should().ContainSingle().Which.Store
+            .Select(program => (program.Key, program.Value.TargetLow.Single().Value)).Should()
+            .BeEquivalentTo([("Weekday", 100.0), ("Sport", 150.0)]);
     }
 
     [Theory]

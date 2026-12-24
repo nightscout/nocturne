@@ -62,6 +62,12 @@ public enum ExpiredSessionAnswer
     /// <summary>A 200 carrying the sign-in page the redirect lands on.</summary>
     SignInPage,
 
+    /// <summary><see cref="SignInPage"/> that begins with a byte order mark.</summary>
+    SignInPageWithMark,
+
+    /// <summary><see cref="SignInPage"/> without a content type.</summary>
+    SignInPageWithoutType,
+
     /// <summary>A 401.</summary>
     Unauthorized,
 }
@@ -214,9 +220,12 @@ internal sealed class StaticGlookoTokenProvider : GlookoAuthTokenProvider
     private readonly TimeProvider _clock;
     private readonly bool _refuses;
     private readonly string? _region;
+    private readonly bool _withoutPatient;
 
     /// <param name="region">The region the session records it signed in on; null records none.</param>
-    public StaticGlookoTokenProvider(TimeProvider? clock = null, bool refuses = false, string? region = null)
+    /// <param name="withoutPatient">Whether the session records no patient code.</param>
+    public StaticGlookoTokenProvider(
+        TimeProvider? clock = null, bool refuses = false, string? region = null, bool withoutPatient = false)
         : base(
             new HttpClient(),
             new ConnectorTokenCache(clock ?? TimeProvider.System),
@@ -229,6 +238,7 @@ internal sealed class StaticGlookoTokenProvider : GlookoAuthTokenProvider
         _clock = clock ?? TimeProvider.System;
         _refuses = refuses;
         _region = region;
+        _withoutPatient = withoutPatient;
     }
 
     protected override Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
@@ -246,11 +256,9 @@ internal sealed class StaticGlookoTokenProvider : GlookoAuthTokenProvider
         var userData = JsonSerializer.Serialize(
             new GlookoUserData { User = new GlookoUserLogin { GlookoCode = GlookoSyncHarness.PatientCode } });
 
-        var metadata = new Dictionary<string, string>
-        {
-            ["SessionCookie"] = cookie,
-            ["UserData"] = userData,
-        };
+        var metadata = new Dictionary<string, string> { ["SessionCookie"] = cookie };
+        if (!_withoutPatient)
+            metadata["UserData"] = userData;
         if (_region is not null)
             metadata[RegionMetadataKey] = _region;
 
@@ -385,14 +393,16 @@ internal sealed class GlookoEndpointHandler(
             && cookies.Contains(StaticGlookoTokenProvider.CookieFor(1)))
         {
             lock (_gate) _expiredRequests++;
-            return Task.FromResult(answer == ExpiredSessionAnswer.Unauthorized
-                ? new HttpResponseMessage(HttpStatusCode.Unauthorized)
-                : new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new StringContent(
-                        "<!DOCTYPE html><html><head><title>Sign in | Glooko</title></head><body></body></html>",
-                        Encoding.UTF8, "text/html"),
-                });
+            if (answer == ExpiredSessionAnswer.Unauthorized)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+
+            var page = new StringContent(
+                (answer == ExpiredSessionAnswer.SignInPageWithMark ? "\uFEFF" : "")
+                + "<!DOCTYPE html><html><head><title>Sign in | Glooko</title></head><body></body></html>",
+                Encoding.UTF8, "text/html");
+            if (answer == ExpiredSessionAnswer.SignInPageWithoutType)
+                page.Headers.ContentType = null;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = page });
         }
 
         if (!healed && forbiddenPaths?.Any(forbidden => Matches(path, forbidden)) == true)

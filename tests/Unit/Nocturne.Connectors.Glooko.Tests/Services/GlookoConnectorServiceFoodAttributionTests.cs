@@ -109,17 +109,19 @@ public class GlookoConnectorServiceFoodAttributionTests
     }
 
     [Theory]
-    [InlineData(false, "null", 1)]
-    [InlineData(false, "0", 0)]
-    [InlineData(true, "null", 1)]
-    [InlineData(true, "0", 0)]
-    public async Task SyncDataAsync_CountsAFoodWithNoCarbsValue(bool useV3Api, string foodCarbs, int unreadable)
+    [InlineData(false, "null", SyncDataType.Food, 1)]
+    [InlineData(false, "null", SyncDataType.CarbIntake, 1)]
+    [InlineData(false, "null", SyncDataType.TempBasals, 0)]
+    [InlineData(false, "0", SyncDataType.Food, 0)]
+    [InlineData(true, "null", SyncDataType.Food, 1)]
+    [InlineData(true, "0", SyncDataType.Food, 0)]
+    public async Task SyncDataAsync_CountsAFoodWithNoCarbsValue(bool useV3Api, string foodCarbs, SyncDataType type, int unreadable)
     {
         var service = GlookoSyncHarness.Service(
             new GlookoEndpointHandler(withHistoryMeals: useV3Api, foodCarbs: foodCarbs), publisher: new Harness().Publisher);
 
         var result = await service.SyncDataAsync(
-            new SyncRequest { DataTypes = [SyncDataType.Food], From = DateTime.UtcNow.AddDays(-3) },
+            new SyncRequest { DataTypes = [type], From = DateTime.UtcNow.AddDays(-3) },
             GlookoSyncHarness.Config(useV3Api), CancellationToken.None);
 
         result.Success.Should().BeTrue();

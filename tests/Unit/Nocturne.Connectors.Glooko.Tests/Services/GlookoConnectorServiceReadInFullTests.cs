@@ -45,7 +45,7 @@ public class GlookoConnectorServiceReadInFullTests
 
     private static async Task<StoringConnectorPublisher> SyncAsync(
         FakeHttpHandler glooko, bool ssv2 = false, bool v3 = false, bool incremental = false,
-        SyncDataType type = SyncDataType.TempBasals)
+        SyncDataType type = SyncDataType.TempBasals, DateTime? to = null)
     {
         var store = new StoringConnectorPublisher();
         var service = new GlookoConnectorService(
@@ -60,7 +60,7 @@ public class GlookoConnectorServiceReadInFullTests
             {
                 DataTypes = [type],
                 From = incremental ? null : Day,
-                To = incremental ? null : Day.AddDays(1),
+                To = incremental ? null : to ?? Day.AddDays(1),
             },
             config, CancellationToken.None);
 
@@ -139,7 +139,7 @@ public class GlookoConnectorServiceReadInFullTests
             complete);
 
     [Fact]
-    public async Task A_windowed_request_asks_for_one_record_per_five_minutes()
+    public async Task A_windowed_request_asks_for_one_record_per_five_minutes_and_for_the_last_ones_it_starts()
     {
         var limits = new List<(double Minutes, int Limit)>();
         await SyncAsync(Glooko(Temporary, request =>
@@ -148,7 +148,7 @@ public class GlookoConnectorServiceReadInFullTests
                 (DateTimeOffset.Parse(Query(request, "endDate")) - DateTimeOffset.Parse(Query(request, "startDate"))).TotalMinutes,
                 int.Parse(Query(request, "limit"))));
             return FakeHttpHandler.Json(Page(Temporary, 1, Last));
-        }));
+        }), to: Day.AddMinutes(12));
 
         limits.Should().NotBeEmpty().And.OnlyContain(asked => asked.Limit == (int)Math.Ceiling(asked.Minutes / 5));
     }
