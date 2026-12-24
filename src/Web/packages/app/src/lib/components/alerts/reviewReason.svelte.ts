@@ -1,3 +1,5 @@
+import type { RulePart } from "./ruleReview";
+
 interface ReviewText {
   wrong: string;
   fix: string;
@@ -70,4 +72,22 @@ export function reviewReasonsMessage(
 /** Whether every one of `reasons` asks only for a check and a save. */
 export function reasonsNeedOnlyACheck(reasons: string[]): boolean {
   return reasons.every((reason) => reviewText(reason).onlyCheck === true);
+}
+
+/** Why Save is not available, by the parts of the rule that must change first. */
+export function partsToChangeMessage(parts: readonly RulePart[]): string {
+  return parts.map(partToChangeSentence).join(" ");
+}
+
+function partToChangeSentence(part: RulePart): string {
+  switch (part) {
+    case "conditions":
+      return "You cannot save this rule until you change its conditions, because the conditions on this page are possibly not the stored conditions.";
+    case "threshold":
+      return "You cannot save this rule until you change its glucose threshold.";
+    case "auto_resolve":
+      return "You cannot save this rule until you change its auto-resolve conditions, because the conditions on this page are possibly not the stored conditions.";
+    case "snooze":
+      return "You cannot save this rule until you change its smart snooze conditions, because the conditions on this page are possibly not the stored conditions.";
+  }
 }

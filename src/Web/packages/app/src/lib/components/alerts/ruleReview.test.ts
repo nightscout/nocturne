@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { AlertRuleResponse } from "@nocturne/api-client";
-import { reviewAllowsUnchangedSave, ruleReviewMessage } from "./ruleReview";
+import {
+  partIsChanged,
+  partsToChange,
+  partValues,
+  reviewAllowsUnchangedSave,
+  ruleReviewMessage,
+  type RulePart,
+} from "./ruleReview";
+import { parseRule } from "./types";
 
 type ReviewedRule = Pick<AlertRuleResponse, "reviewReasons" | "conditionIssues">;
 
@@ -61,5 +69,112 @@ describe("reviewAllowsUnchangedSave", () => {
 
   it("is false without a rule", () => {
     expect(reviewAllowsUnchangedSave(undefined)).toBe(false);
+  });
+});
+
+describe("partsToChange", () => {
+  const inScope = (scope: string, reason: string) => ({ path: scope, scope, reason });
+
+  it.each<[string, ReviewedRule, RulePart[]]>([
+    ["nothing to review", {}, []],
+    ["a reason to check", { reviewReasons: ["severity_unrecognized"] }, []],
+    [
+      "an unknown condition type",
+      { reviewReasons: ["condition_type_unrecognized"] },
+      ["conditions"],
+    ],
+    [
+      "a threshold that is not plausible",
+      { reviewReasons: ["legacy_threshold_implausible"] },
+      ["threshold"],
+    ],
+    [
+      "conditions in an old format",
+      { conditionIssues: [inScope("condition", "unsupported_schema")] },
+      ["conditions"],
+    ],
+    [
+      "auto-resolve in an old format",
+      { conditionIssues: [inScope("auto_resolve", "unsupported_schema")] },
+      ["auto_resolve"],
+    ],
+    [
+      "smart snooze in an old format",
+      { conditionIssues: [inScope("snooze", "unsupported_schema")] },
+      ["snooze"],
+    ],
+    [
+      "a setting the editor fills in",
+      { conditionIssues: [inScope("condition", "field_missing")] },
+      ["conditions"],
+    ],
+    ["a deleted rule", { conditionIssues: [inScope("condition", "not_found")] }, []],
+    ["repeat settings", { conditionIssues: [inScope("renotify", "out_of_range")] }, []],
+    [
+      "two parts, each named once",
+      {
+        reviewReasons: ["condition_type_unrecognized"],
+        conditionIssues: [
+          inScope("condition", "field_missing"),
+          inScope("snooze", "unsupported_schema"),
+        ],
+      },
+      ["conditions", "snooze"],
+    ],
+  ])("for %s", (_, rule, parts) => {
+    expect(partsToChange(rule)).toEqual(parts);
+  });
+
+  it("is empty without a rule", () => {
+    expect(partsToChange(undefined)).toEqual([]);
+  });
+});
+
+describe("partIsChanged", () => {
+  const low = (value: number) => ({ type: "threshold", threshold: { operator: "<", value } });
+  const composite = (...conditions: unknown[]) =>
+    partValues(
+      parseRule({
+        conditionType: "composite",
+        conditionParams: { operator: "or", conditions },
+      } as unknown as AlertRuleResponse)
+    );
+
+  it("does not count a second threshold beside the one that is not plausible", () => {
+    const loaded = composite(low(5), low(300));
+    expect(partIsChanged("threshold", loaded, composite(low(5), low(300), low(70)))).toBe(false);
+    expect(partIsChanged("conditions", loaded, composite(low(5), low(300), low(70)))).toBe(true);
+    expect(partIsChanged("threshold", loaded, composite(low(70), low(300)))).toBe(true);
+  });
+
+  it("finds a threshold inside a group, a not and a wait", () => {
+    const wrapped = (value: number) =>
+      composite({
+        type: "not",
+        not: { child: { type: "sustained", sustained: { minutes: 5, child: low(value) } } },
+      });
+    expect(partIsChanged("threshold", wrapped(5), wrapped(5))).toBe(false);
+    expect(partIsChanged("threshold", wrapped(5), wrapped(70))).toBe(true);
+  });
+
+  it("takes any edit of the conditions when they hold no threshold", () => {
+    const cob = (value: number) => composite({ type: "cob", cob: { operator: ">", value } });
+    expect(partIsChanged("threshold", cob(1), cob(1))).toBe(false);
+    expect(partIsChanged("threshold", cob(1), cob(2))).toBe(true);
+  });
+
+  it("reads auto-resolve switched off as a change of that part alone", () => {
+    const rule = (autoResolveEnabled: boolean) =>
+      partValues(
+        parseRule({
+          conditionType: "threshold",
+          conditionParams: { operator: "<", value: 70 },
+          autoResolveEnabled,
+          autoResolveParams: low(90),
+        } as unknown as AlertRuleResponse)
+      );
+    expect(partIsChanged("auto_resolve", rule(true), rule(false))).toBe(true);
+    expect(partIsChanged("conditions", rule(true), rule(false))).toBe(false);
+    expect(partIsChanged("snooze", rule(true), rule(false))).toBe(false);
   });
 });

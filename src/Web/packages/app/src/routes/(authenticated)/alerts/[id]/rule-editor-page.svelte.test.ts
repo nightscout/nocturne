@@ -500,6 +500,130 @@ describe("alert rule editor", () => {
       await expect.element(save()).toBeDisabled();
     });
 
+    const blocked = () => page.getByText(/You cannot save this rule until/);
+    const value = () =>
+      page.getByTestId("alert-condition-card").getByRole("spinbutton", { name: "Value" });
+
+    function storeStandIn() {
+      store(RULE_ID, {
+        conditionParams: { schema_version: 2, unknown: true },
+        reviewReasons: ["condition_type_unrecognized"],
+      });
+    }
+
+    it("cannot be saved with a stand-in condition after an edit of only the name", async () => {
+      storeStandIn();
+      const update = vi.fn(async (_input: unknown) => store(RULE_ID, {}));
+      refusal.update = update;
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      await page.getByLabelText("Name").fill("Night low");
+      await expect.element(page.getByRole("heading", { name: "Night low" })).toBeVisible();
+      await expect.element(save()).toBeDisabled();
+      await expect.element(blocked()).toBeVisible();
+      await expect
+        .element(save())
+        .toHaveAccessibleDescription(/^You cannot save this rule until you change its conditions,/);
+
+      await value().fill("80");
+      await expect.element(blocked()).not.toBeInTheDocument();
+      await save().click();
+      await vi.waitFor(() => expect(update).toHaveBeenCalledOnce());
+      expect(update.mock.calls[0][0]).toMatchObject({
+        request: { name: "Night low", conditionParams: { value: 80 } },
+      });
+      await expect.element(save()).toBeDisabled();
+    });
+
+    it("can be saved with the condition the form held after the person sets it again", async () => {
+      storeStandIn();
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      const field = value();
+      await expect.element(field).toBeVisible();
+      const held = (field.element() as HTMLInputElement).value;
+      await field.fill("90");
+      await field.fill(held);
+
+      await expect.element(save()).toBeEnabled();
+      expect(blocked().elements()).toHaveLength(0);
+    });
+
+    it("cannot be saved until the threshold that is not plausible differs", async () => {
+      store(RULE_ID, {
+        conditionParams: { operator: "<", value: 5 },
+        reviewReasons: ["legacy_threshold_implausible"],
+      });
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      await page.getByLabelText("Name").fill("Night low");
+      await expect.element(save()).toBeDisabled();
+      await expect
+        .element(blocked())
+        .toMatchTextContent("You cannot save this rule until you change its glucose threshold.");
+
+      await value().fill("70");
+      await expect.element(save()).toBeEnabled();
+      await value().fill("5");
+      await expect.element(save()).toBeDisabled();
+    });
+
+    it("cannot be saved with smart snooze conditions in an old format until they change", async () => {
+      store(RULE_ID, {
+        clientConfiguration: { snooze: { smartSnooze: true, conditions: "old" } },
+        conditionIssues: [{ scope: "snooze", path: "snooze", reason: "unsupported_schema" }],
+      } as unknown as Partial<AlertRuleResponse>);
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      await page.getByLabelText("Name").fill("Night low");
+      await value().fill("80");
+      await expect.element(save()).toBeDisabled();
+      await expect.element(blocked()).toMatchTextContent("smart snooze conditions");
+
+      await page.getByRole("switch", { name: "Enable smart snooze" }).click();
+      await expect.element(save()).toBeEnabled();
+    });
+
+    it("still cannot save a stand-in when another person repairs the rule meanwhile", async () => {
+      storeStandIn();
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      await page.getByLabelText("Name").fill("Night low");
+      await expect.element(save()).toBeDisabled();
+      store(RULE_ID, {});
+
+      await expect
+        .element(page.getByText(/does not know the condition type/))
+        .not.toBeInTheDocument();
+      await expect.element(blocked()).toBeVisible();
+      await expect.element(save()).toBeDisabled();
+    });
+
+    it("does not block another rule that has nothing to change", async () => {
+      storeStandIn();
+      openRule(RULE_ID);
+
+      render(RuleEditorPage, {});
+
+      await expect.element(blocked()).toBeVisible();
+      openRule(OTHER_RULE_ID);
+
+      await expect.element(page.getByLabelText("Name")).toHaveValue("Other rule");
+      expect(blocked().elements()).toHaveLength(0);
+      await page.getByLabelText("Name").fill("Day low");
+      await expect.element(save()).toBeEnabled();
+    });
+
     it("says every reason, and needs an edit when one of them does", async () => {
       store(RULE_ID, { reviewReasons: ["severity_unrecognized", "legacy_threshold_implausible"] });
       openRule(RULE_ID);
@@ -540,7 +664,7 @@ describe("alert rule editor", () => {
       render(RuleEditorPage, {});
 
       await expect.element(review()).toMatchTextContent("Nocturne converted it.");
-      await page.getByLabelText("Name").fill("Night low");
+      await value().fill("80");
       await save().click();
 
       await expect.element(review()).not.toMatchTextContent("Nocturne converted it.");

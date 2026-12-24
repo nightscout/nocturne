@@ -8,6 +8,7 @@
   import { beforeNavigate, goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { untrack } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import {
     getRule,
     getRules,
@@ -22,9 +23,14 @@
     conditionIssuesMessage,
     renotifyIntervalRefusal,
   } from "#lib/components/alerts/conditionIssues.svelte.js";
+  import { partsToChangeMessage } from "#lib/components/alerts/reviewReason.svelte.js";
   import {
+    partIsChanged,
+    partsToChange,
+    partValues,
     reviewAllowsUnchangedSave,
     ruleReviewMessage,
+    type RulePart,
   } from "#lib/components/alerts/ruleReview.js";
   import { holdFactLines, holdSinceText } from "#lib/components/alerts/holdText.svelte.js";
   import Hourglass from "@lucide/svelte/icons/hourglass";
@@ -150,7 +156,34 @@
     ruleQuery.current ?? rulesQuery.current?.find((r) => r.id === ruleId)
   );
   const review = $derived(ruleReviewMessage(storedRule, canChange, settingOptionsQuery.current));
-  const canSave = $derived(isDirty || reviewAllowsUnchangedSave(storedRule));
+  /**
+   * The parts that must change before a save, as the rule was when it filled the form: a later
+   * answer can say that the rule is repaired while the form still holds a stand-in.
+   */
+  let toChange = $state.raw<RulePart[]>([]);
+  let loadedValues = $state.raw<ReturnType<typeof partValues> | null>(null);
+  /**
+   * Stays once a part differed, so that a person who wants what the form held can set it again. A
+   * threshold that is not plausible is not in here: setting it again does not correct it.
+   */
+  const settled = new SvelteSet<RulePart>();
+  const changedParts = $derived.by(() => {
+    if (loadedValues === null || toChange.length === 0) return [];
+    const loaded = loadedValues;
+    const now = partValues(editor);
+    return toChange.filter((part) => partIsChanged(part, loaded, now));
+  });
+  const unchangedParts = $derived(
+    toChange.filter((part) => !changedParts.includes(part) && !settled.has(part))
+  );
+  $effect(() => {
+    for (const part of changedParts) if (part !== "threshold") settled.add(part);
+  });
+  const saveBlocked = $derived(canChange && !loading && unchangedParts.length > 0);
+  const canSave = $derived(
+    unchangedParts.length === 0 &&
+      (isDirty || toChange.length > 0 || reviewAllowsUnchangedSave(storedRule))
+  );
 
   // Replay dialog state — opened either by the "Test alert" button (no preset)
   // or by clicking a historic firing (preset to that day).
@@ -170,6 +203,9 @@
     untrack(() => {
       editor = parseRule(rule ?? null);
       savedBody = buildBody(editor);
+      toChange = partsToChange(rule ?? undefined);
+      loadedValues = partValues(editor);
+      settled.clear();
       savedEnabled = editor.isEnabled;
       seededId = ruleId;
       refusedInterval = null;
@@ -207,6 +243,7 @@
       markRenotifySaved(editor);
       savedBody = buildBody(editor);
       savedEnabled = editor.isEnabled;
+      toChange = [];
       toast.success("Alert saved");
     } catch (e) {
       const described = describeSubmitError(e, "Failed to save the alert rule. Try again.");
@@ -377,7 +414,12 @@
           {/if}
           Delete
         </Button>
-        <Button type="button" onclick={requestSave} disabled={saving || loading || !canSave}>
+        <Button
+          type="button"
+          onclick={requestSave}
+          disabled={saving || loading || !canSave}
+          aria-describedby={saveBlocked ? "rule-save-blocked" : undefined}
+        >
           {#if saving}
             <Loader2 class="h-4 w-4 mr-2 animate-spin" />
           {:else}
@@ -410,7 +452,7 @@
     </div>
   {/if}
 
-  {#if review}
+  {#if review || saveBlocked}
     <section
       class="mb-4 flex items-start gap-3 rounded-lg border px-4 py-3 {severity('warning', 'strip')}"
       aria-labelledby="rule-review-heading"
@@ -419,7 +461,10 @@
       <TriangleAlert class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       <div class="min-w-0 text-sm">
         <h2 id="rule-review-heading" class="font-medium">Needs review</h2>
-        <p>{review}</p>
+        {#if review}<p>{review}</p>{/if}
+        {#if saveBlocked}
+          <p id="rule-save-blocked" class="mt-1">{partsToChangeMessage(unchangedParts)}</p>
+        {/if}
       </div>
     </section>
   {/if}
