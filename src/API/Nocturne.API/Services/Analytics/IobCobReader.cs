@@ -110,17 +110,22 @@ public sealed class IobCobReader(
         var inputs = await ReadInputsAsync(at, ct);
         var iob = await iobCalculator.CalculateTotalAsync(
             inputs.Boluses, inputs.TempBasals, inputs.Suspensions, at, live: live, ct: ct);
-        var windowStart = at - DailyProfileCalculator.ActingMs;
-        var insulinInWindow = inputs.Boluses.Count > 0
-            || inputs.TempBasals.Any(t => t.EndMills is null || t.EndMills >= windowStart)
-            || inputs.Suspensions.Until(at).Any(s => s.EndMills >= windowStart);
         var (cob, cobMissingSettings) = await CobAsync(at, live, inputs, ct);
         return new IobCobReading(iob, cob, inputs)
         {
             At = at,
-            InsulinInWindow = insulinInWindow,
+            InsulinInWindow = IsInsulinInWindow(inputs, at),
             CobMissingSettings = cobMissingSettings,
         };
+    }
+
+    /// <summary><see cref="IobCobReading.InsulinInWindow"/> of <paramref name="inputs"/> read at <paramref name="at"/>.</summary>
+    internal static bool IsInsulinInWindow(IobCobInputs inputs, long at)
+    {
+        var windowStart = at - DailyProfileCalculator.ActingMs;
+        return inputs.Boluses.Count > 0
+            || inputs.TempBasals.Any(t => t.EndMills is null || t.EndMills >= windowStart)
+            || inputs.Suspensions.Until(at).Any(s => s.EndMills >= windowStart);
     }
 
     private async Task<(CobResult? Cob, IReadOnlyList<MissingTherapySetting>? Missing)> CobAsync(

@@ -201,6 +201,10 @@ in units.
 - **Settings:** a comparison and a number of units.
 - **Use it for:** "a low is coming and there is still a lot of insulin working",
   combined with a glucose or forecast condition.
+- **Good to know:** Nocturne does not know the insulin on board when no device
+  reports it and there is no bolus, temp basal or pump suspension in the last 8
+  hours. The status shows no value, and the condition is not counted as 0 U. The
+  rule then does what you set in **When data is missing**.
 
 ### Temp basal
 
@@ -243,6 +247,9 @@ Minutes since the last bolus Nocturne has on record.
 Carbs on board: how many grams your loop reports are still being absorbed.
 
 - **Settings:** a comparison and grams.
+- **Good to know:** when no device reports it and there is no carb entry in the
+  last 6 hours, the condition counts 0 g. Thus, a rule such as "low, unless
+  carbs are on board" also works at night.
 
 ### Carbs needed
 
