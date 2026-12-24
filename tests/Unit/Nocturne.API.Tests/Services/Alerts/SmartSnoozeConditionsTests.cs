@@ -15,6 +15,8 @@ public class SmartSnoozeConditionsTests
     [InlineData("{not json")]
     [InlineData("""{"snooze":{"conditions":"low"}}""")]
     [InlineData("""{"snooze":"off"}""")]
+    [InlineData("""[{"snooze":{"conditions":[]}}]""")]
+    [InlineData("\"off\"")]
     public void A_configuration_without_a_readable_list_stores_none(string? clientConfiguration)
     {
         SmartSnoozeConditions.StoredConditions(clientConfiguration).Should().BeNull();
@@ -49,10 +51,13 @@ public class SmartSnoozeConditionsTests
             """)).Should().BeTrue(body);
     }
 
-    [Fact]
-    public void A_condition_that_does_not_name_the_schema_leaves_the_composite_naming_none()
+    [Theory]
+    [InlineData("""{"type":"trend","trend":{"bucket":"rising"}}""")]
+    [InlineData("""{"schema_version":"2","type":"trend","trend":{"bucket":"rising"}}""")]
+    [InlineData("""{"schema_version":1,"type":"trend","trend":{"bucket":"rising"}}""")]
+    public void A_condition_that_does_not_name_the_schema_leaves_the_composite_naming_none(string unnamed)
     {
-        var conditions = List(Low, """{"type":"trend","trend":{"bucket":"rising"}}""");
+        var conditions = List(Low, unnamed);
 
         var body = JsonNode.Parse(SmartSnoozeConditions.AndBody(conditions))!.AsObject();
         var tree = JsonNode.Parse(SmartSnoozeConditions.ConditionTree(conditions).GetRawText())!.AsObject();

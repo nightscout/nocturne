@@ -268,6 +268,25 @@ public class LongGapPostgresTests(LongGapPostgresTests.Database database) : ICla
     }
 
     [NativeFact]
+    public async Task The_repeats_of_a_low_sent_again_after_a_gap_count_from_that_send()
+    {
+        var patient = await SeedAsync();
+        await using (var db = patient.Context())
+        {
+            (await db.AlertRules.SingleAsync()).Renotify = """{"interval_minutes":15}""";
+            await db.SaveChangesAsync();
+        }
+        await patient.ReadAsync(0);
+        (await patient.ExcursionAsync()).RenotifyFrom.Should().Be(T0);
+        await patient.AcknowledgeAsync(1);
+        await patient.ReadAsync(5);
+
+        await patient.ReadAsync(305);
+
+        (await patient.ExcursionAsync()).RenotifyFrom.Should().Be(T0.AddMinutes(305));
+    }
+
+    [NativeFact]
     public async Task It_can_be_acknowledged_again_and_the_timeline_keeps_both()
     {
         var patient = await AcknowledgedLowAsync();

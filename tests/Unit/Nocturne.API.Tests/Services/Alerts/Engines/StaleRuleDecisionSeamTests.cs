@@ -287,6 +287,22 @@ public class StaleRuleDecisionSeamTests
         state.Should().BeEquivalentTo(new { State = "hysteresis", NextChangeKnown = true, NextChangeAt = (DateTime?)T0.AddTicks(1) });
     }
 
+    /// <summary>The sweep leaves the rule alone until the recorded change, so a later one would delay the alert.</summary>
+    [NativeFact]
+    public async Task A_signal_loss_due_before_the_target_range_ends_is_the_next_change()
+    {
+        var rule = SignalLoss();
+        var time = StartedAt(T0);
+        var store = new InMemoryTrackerRepository([rule]);
+
+        await EngineTestHarness.BuildRustEngine(time, store).EvaluateRuleAsync(
+            Snapshot(rule), RecentReading() with { TargetRangeHoldsUntil = T0.AddHours(8) },
+            AlertEngineOptions.Default, CancellationToken.None);
+
+        var state = await store.GetTrackerStateAsync(RuleId);
+        state.Should().BeEquivalentTo(new { NextChangeKnown = true, NextChangeAt = (DateTime?)T0.AddMinutes(10) });
+    }
+
     [Theory]
     [InlineData(true, true)]
     [InlineData(false, false)]
@@ -375,6 +391,29 @@ public class StaleRuleDecisionSeamTests
     }
 
     /// <summary>
+    /// The other process read a newer reading and found the signal present, so the loss this one would
+    /// open on did not last from then.
+    /// </summary>
+    [NativeFact]
+    public async Task An_opening_whose_run_would_start_before_another_process_found_the_child_false_is_not_written()
+    {
+        var rule = LowFor10Minutes();
+        rule.ConditionParams =
+            """{"schema_version":2,"minutes":10,"child":{"type":"signal_loss","signal_loss":{"timeout_minutes":15}}}""";
+        var (engine, store, _) = await RunningAsync(
+            rule, RunPath, timers => timers.SetNotTrueAsync(RuleId, RunPath, T0.AddMinutes(-1), CancellationToken.None));
+        await store.Timers.SetNotTrueAsync(RuleId, RunPath, T0.AddMinutes(-30), CancellationToken.None);
+        var reading = Glucose(120) with { LatestTimestamp = T0.AddMinutes(-40), LastReadingAt = T0.AddMinutes(-40) };
+
+        var evaluation = await engine.EvaluateRuleAsync(
+            Snapshot(rule), reading, AlertEngineOptions.Default, CancellationToken.None);
+
+        evaluation.Transition.Type.Should().Be(ExcursionTransitionType.None);
+        (await store.Timers.GetAllForRuleAsync(RuleId, CancellationToken.None)).FirstTrue[RunPath]
+            .Should().BeOnOrAfter(T0.AddMinutes(-1));
+    }
+
+    /// <summary>
     /// Another process that only recorded a timer has not decided the rule, so the opening this one
     /// made is not lost with its stale read.
     /// </summary>
@@ -423,6 +462,19 @@ public class StaleRuleDecisionSeamTests
         locks.Taken.Should().Be(1);
     }
 
+    [NativeFact]
+    public async Task An_alert_opens_while_its_smart_snooze_has_a_run_stored()
+    {
+        var rule = LowFor10Minutes();
+        var (engine, store, _) = await RunningAsync(rule, RunPath, _ => Task.CompletedTask);
+        await store.Timers.SetFirstTrueAsync(RuleId, "snooze[0].sustained", T0.AddMinutes(-3), CancellationToken.None);
+
+        var evaluation = await engine.EvaluateRuleAsync(
+            Snapshot(rule), Glucose(60), AlertEngineOptions.Default, CancellationToken.None);
+
+        evaluation.Transition.Type.Should().Be(ExcursionTransitionType.ExcursionOpened);
+    }
+
     /// <summary>A rule whose timers never stand still is undecided, which the orchestrator reports as failed.</summary>
     [NativeFact]
     public async Task An_evaluation_whose_timers_move_every_time_fails_and_writes_nothing()
@@ -441,13 +493,15 @@ public class StaleRuleDecisionSeamTests
         (await store.GetTrackerStateAsync(RuleId)).Should().BeNull();
     }
 
-    [NativeFact]
-    public async Task A_sweep_auto_resolve_decided_from_a_run_another_process_ended_closes_nothing()
+    private static AlertRule ResolvedAfter10Minutes()
     {
         var rule = Rule();
         rule.AutoResolveParams = """{"schema_version":2,"type":"sustained","sustained":{"minutes":10,"child":{"type":"threshold","threshold":{"operator":"<","value":90}}}}""";
-        var (engine, store, _) = await RunningAsync(
-            rule, "auto_resolve", timers => timers.SetNotTrueAsync(RuleId, "auto_resolve", T0.AddMinutes(-1), CancellationToken.None));
+        return rule;
+    }
+
+    private static async Task<Guid> OpenAlertAsync(InMemoryTrackerRepository store, DateTime? nextChange = null)
+    {
         var excursion = await store.CreateExcursionAsync(RuleId, T0.AddMinutes(-5), null, null);
         await store.UpsertTrackerStateAsync(new AlertTrackerState
         {
@@ -455,12 +509,57 @@ public class StaleRuleDecisionSeamTests
             State = "active",
             ActiveExcursionId = excursion.Id,
             UpdatedAt = T0.AddMinutes(-5),
+            NextChangeKnown = nextChange is not null,
+            NextChangeAt = nextChange,
         });
+        return excursion.Id;
+    }
+
+    [NativeFact]
+    public async Task A_sweep_auto_resolve_decided_from_a_run_another_process_ended_closes_nothing()
+    {
+        var rule = ResolvedAfter10Minutes();
+        var (engine, store, _) = await RunningAsync(
+            rule, "auto_resolve", timers => timers.SetNotTrueAsync(RuleId, "auto_resolve", T0.AddMinutes(-1), CancellationToken.None));
+        var excursion = await OpenAlertAsync(store);
 
         var resolved = await engine.EvaluateAutoResolveAsync(Snapshot(rule), Glucose(60), CancellationToken.None);
 
         resolved.Type.Should().Be(ExcursionTransitionType.None);
-        (await store.GetExcursionAsync(excursion.Id))!.EndedAt.Should().BeNull();
+        (await store.GetExcursionAsync(excursion))!.EndedAt.Should().BeNull();
+    }
+
+    [NativeFact]
+    public async Task A_sweep_auto_resolve_whose_timers_moved_without_ending_the_run_still_closes()
+    {
+        var rule = ResolvedAfter10Minutes();
+        var (engine, store, _) = await RunningAsync(
+            rule, "auto_resolve", timers => timers.SetFirstTrueAsync(RuleId, "auto_resolve", T0.AddMinutes(-11), CancellationToken.None));
+        var excursion = await OpenAlertAsync(store);
+
+        var resolved = await engine.EvaluateAutoResolveAsync(Snapshot(rule), Glucose(60), CancellationToken.None);
+
+        resolved.Should().Be(new ExcursionTransition(
+            ExcursionTransitionType.ExcursionClosed, excursion, ExcursionCloseReason.AutoResolve, T0));
+    }
+
+    /// <summary>The recorded change was read from timers this pass moved, so the sweep evaluates the rule again.</summary>
+    [NativeFact]
+    public async Task A_sweep_auto_resolve_that_ends_a_run_leaves_the_next_change_unknown()
+    {
+        var rule = ResolvedAfter10Minutes();
+        var (engine, store, _) = await RunningAsync(rule, "auto_resolve", _ => Task.CompletedTask);
+        var excursion = await OpenAlertAsync(store, nextChange: T0.AddMinutes(30));
+
+        await engine.EvaluateAutoResolveAsync(Snapshot(rule), Glucose(120), CancellationToken.None);
+
+        (await store.GetTrackerStateAsync(RuleId)).Should().BeEquivalentTo(new
+        {
+            State = "active",
+            ActiveExcursionId = (Guid?)excursion,
+            NextChangeKnown = false,
+            NextChangeAt = (DateTime?)null,
+        });
     }
 
     [NativeFact]
@@ -544,6 +643,26 @@ public class StaleRuleDecisionSeamTests
         var state = await store.GetTrackerStateAsync(RuleId);
         state.Should().BeEquivalentTo(new { State = "active", ActiveExcursionId = evaluation.Transition.ExcursionId });
         locks.Taken.Should().Be(2, "the first decision was dropped and the second written");
+    }
+
+    /// <summary>
+    /// A run that starts ahead of the clock holds the rule with no fact to name, so only the start of the
+    /// hold says that the other process recorded it first.
+    /// </summary>
+    [NativeFact]
+    public async Task A_hold_another_process_recorded_first_keeps_its_start()
+    {
+        var rule = LowFor10Minutes();
+        var heldElsewhere = Tracked(held: true);
+        heldElsewhere.HeldFacts = null;
+        var (locks, store, time) = await WrittenElsewhereAsync(rule, Tracked(), heldElsewhere);
+        await store.Timers.SetFirstTrueAsync(RuleId, RunPath, T0.AddMinutes(30), CancellationToken.None);
+
+        var evaluation = await EngineTestHarness.BuildRustEngine(time, locks).EvaluateRuleAsync(
+            Snapshot(rule), Glucose(60), AlertEngineOptions.Default, CancellationToken.None);
+
+        evaluation.ConditionUnknown.Should().BeTrue();
+        (await store.GetTrackerStateAsync(RuleId))!.HeldSince.Should().Be(T0.AddMinutes(-1));
     }
 
     [NativeTheory]
