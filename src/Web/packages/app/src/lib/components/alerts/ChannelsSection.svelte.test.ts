@@ -315,7 +315,7 @@ describe("ChannelsSection", () => {
           .toMatchTextContent(/^\s*Member\s*$/);
       });
 
-      it("says that the member of an in-app channel is unavailable", async () => {
+      it("says that an in-app channel that cannot send has no recipient", async () => {
         await withheld({
           channelType: ChannelType.InApp,
           goesToCaller: false,
@@ -323,7 +323,7 @@ describe("ChannelsSection", () => {
         });
         await expect
           .element(page.getByTestId("in-app-recipient-trigger"))
-          .toMatchTextContent("Unavailable member");
+          .toMatchTextContent("No recipient");
       });
 
       it("does not name a URL field that is not shown beside a webhook's secret", async () => {

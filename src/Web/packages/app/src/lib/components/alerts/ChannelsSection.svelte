@@ -291,7 +291,7 @@
   }
 
   function recipientLabel(ch: ChannelDef): string {
-    if (cannotReceive(ch)) return ch.destination === "" ? "No recipient" : "Unavailable member";
+    if (cannotReceive(ch)) return ch.destination ? "Unavailable member" : "No recipient";
     if (isDestinationWithheld(ch)) return ch.goesToCaller ? "Me" : "Member";
     if (recipientValue(ch) === SAVER) return "Me";
     return (
