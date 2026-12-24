@@ -96,8 +96,10 @@ public class NutritionControllerTests
         _foodServiceMock.Verify(f => f.AddAsync(It.IsAny<TreatmentFood>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    [Fact]
-    public async Task AddCarbIntakeFood_CatalogFoodByPortions_StoresCarbsFromThePortionSize()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(20)]
+    public async Task AddCarbIntakeFood_CatalogFoodByPortions_StoresCarbsFromThePortionSize(int? carbs)
     {
         var carbId = Guid.NewGuid();
         var foodId = Guid.NewGuid();
@@ -112,7 +114,7 @@ public class NutritionControllerTests
             .ReturnsAsync((TreatmentFood e, CancellationToken _) => e);
 
         await CreateController().AddCarbIntakeFood(
-            carbId, new CarbIntakeFoodRequest { FoodId = foodId.ToString(), Portions = 2m });
+            carbId, new CarbIntakeFoodRequest { FoodId = foodId.ToString(), Portions = 2m, Carbs = carbs });
 
         added.Should().NotBeNull();
         added!.FoodId.Should().Be(foodId);
@@ -138,13 +140,16 @@ public class NutritionControllerTests
         _foodRepoMock.Verify(f => f.GetCatalogFoodAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    [Fact]
-    public async Task UpdateCarbIntakeFood_CarbsChangeOnACatalogFood_RecomputesPortionsFromTheExistingFood()
+    [Theory]
+    [InlineData(25, 2.5)]
+    [InlineData(2.5, 0.25)]
+    [InlineData(0.4, 0.04)]
+    public async Task UpdateCarbIntakeFood_CarbsChangeOnACatalogFood_RecomputesPortionsFromTheExistingFood(double carbs, double portions)
     {
         var carbId = Guid.NewGuid();
         var foodId = Guid.NewGuid();
         var entryId = Guid.NewGuid();
-        var existing = new TreatmentFood { Id = entryId, CarbIntakeId = carbId, FoodId = foodId, Portions = 1m, Carbs = 10m };
+        var existing = new TreatmentFood { Id = entryId, CarbIntakeId = carbId, FoodId = foodId, Portions = 1m, Carbs = 10m, TimeOffsetMinutes = 30 };
         _foodServiceMock
             .Setup(f => f.GetByCarbIntakeIdAsync(carbId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TreatmentFoodBreakdown { CarbIntakeId = carbId, Foods = [existing] });
@@ -158,10 +163,11 @@ public class NutritionControllerTests
             .ReturnsAsync((TreatmentFood e, CancellationToken _) => e);
 
         await CreateController().UpdateCarbIntakeFood(
-            carbId, entryId, new CarbIntakeFoodRequest { Carbs = 25m, InputMode = CarbIntakeFoodInputMode.Carbs });
+            carbId, entryId, new CarbIntakeFoodRequest { Carbs = carbs.ToDecimal(), InputMode = CarbIntakeFoodInputMode.Carbs });
 
         updated!.Id.Should().Be(entryId);
-        updated.Portions.Should().Be(2.5m);
-        updated.Carbs.Should().Be(25m);
+        updated.Portions.Should().Be(portions.ToDecimal());
+        updated.Carbs.Should().Be(carbs.ToDecimal());
+        updated.TimeOffsetMinutes.Should().Be(30);
     }
 }

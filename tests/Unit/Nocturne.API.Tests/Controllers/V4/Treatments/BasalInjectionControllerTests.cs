@@ -277,6 +277,24 @@ public class BasalInjectionControllerTests
         _repoMock.Verify(r => r.CreateAsync(It.IsAny<BasalInjection>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Theory]
+    [InlineData("2026-01-01T12:00:00Z")]
+    [InlineData("2026-06-15T12:00:00Z")]
+    [InlineData("2026-06-30T12:00:00Z")]
+    public async Task Create_accepts_an_injection_of_an_ended_insulin_dated_in_its_period(string timestamp)
+    {
+        var insulin = BasalInsulin(startDate: new DateOnly(2026, 1, 1), endDate: new DateOnly(2026, 6, 30));
+        _insulinRepoMock.Setup(r => r.GetByIdAsync(insulin.Id, It.IsAny<CancellationToken>())).ReturnsAsync(insulin);
+        BasalInjection? persisted = null;
+        SetupCreatePassthrough(b => persisted = b);
+
+        var result = await CreateController().Create(
+            new CreateBasalInjectionRequest { Timestamp = DateTimeOffset.Parse(timestamp), PatientInsulinId = insulin.Id, Units = 12 });
+
+        result.Result.Should().BeOfType<CreatedAtActionResult>();
+        persisted!.InsulinContext!.PatientInsulinId.Should().Be(insulin.Id);
+    }
+
     [Fact]
     public async Task Create_returns_existing_row_when_DataSource_and_SyncIdentifier_match_existing()
     {

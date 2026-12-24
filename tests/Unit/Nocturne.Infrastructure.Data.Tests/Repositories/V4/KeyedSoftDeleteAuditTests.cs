@@ -412,12 +412,14 @@ public class BolusRepositorySourceDeleteTests : KeyedSoftDeleteAuditTests<BolusE
 {
     private const string DataSource = "mylife-connector";
     private const string LegacyId = "event-42";
+    private const string OtherSourcesLegacyId = "event-43";
+    private const string SourcelessLegacyId = "event-44";
 
     private BolusRepository _repository = null!;
 
     protected override string AuditEntityType => "Bolus";
 
-    protected override string ExpectedScope => $"data_source={DataSource};legacy_id={LegacyId}";
+    protected override string ExpectedScope => $"data_source={DataSource};legacy_id={LegacyId},{OtherSourcesLegacyId},{SourcelessLegacyId}";
 
     protected override void CreateRepository(INocturneDbContextFactory contextFactory, IAuditContext auditContext) =>
         _repository = new BolusRepository(
@@ -438,14 +440,14 @@ public class BolusRepositorySourceDeleteTests : KeyedSoftDeleteAuditTests<BolusE
 
     protected override IReadOnlyList<Guid> SeedNearMisses() =>
     [
-        Add(NewRow("another-connector", LegacyId)),
-        Add(NewRow(null, LegacyId)),
-        Add(NewRow(DataSource, "event-43")),
+        Add(NewRow("another-connector", OtherSourcesLegacyId)),
+        Add(NewRow(null, SourcelessLegacyId)),
+        Add(NewRow(DataSource, "event-45")),
         Add(NewRow(DataSource, null)),
     ];
 
     protected override Task<int> DeleteAsync() =>
-        _repository.DeleteFromSourceAsync(DataSource, [LegacyId], WriteOrigin.Live);
+        _repository.DeleteFromSourceAsync(DataSource, [LegacyId, OtherSourcesLegacyId, SourcelessLegacyId], WriteOrigin.Live);
 
     protected override void AssertUserDeleteAuditRow(MutationAuditLogEntity log, Guid match)
     {

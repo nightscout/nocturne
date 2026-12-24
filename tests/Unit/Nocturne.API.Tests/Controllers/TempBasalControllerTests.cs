@@ -67,16 +67,18 @@ public class TempBasalControllerTests
             Origin = TempBasalOrigin.Algorithm,
         };
 
-    [Fact]
-    public async Task CreateBulk_MapsDurationToEndTimestamp()
+    [Theory]
+    [InlineData(30)]
+    [InlineData(0)]
+    public async Task CreateBulk_MapsDurationToEndTimestamp(double minutes)
     {
-        var result = await _controller.CreateBulk([Request(rate: 2.0, durationMinutes: 30)], CancellationToken.None);
+        var result = await _controller.CreateBulk([Request(rate: 2.0, durationMinutes: minutes)], CancellationToken.None);
 
         var created = ((ObjectResult)result.Result!).Value.Should().BeOfType<TempBasal[]>().Subject;
         created.Should().HaveCount(1);
         created[0].Rate.Should().Be(2.0);
         created[0].StartTimestamp.Should().Be(T0.UtcDateTime);
-        created[0].EndTimestamp.Should().Be(T0.UtcDateTime.AddMinutes(30));
+        created[0].EndTimestamp.Should().Be(T0.UtcDateTime.AddMinutes(minutes));
         created[0].Origin.Should().Be(TempBasalOrigin.Algorithm);
     }
 
@@ -468,6 +470,10 @@ public class TempBasalControllerTests
             PatientDeviceId = patientDeviceId,
             PumpRecordId = "pump-9",
             CorrelationId = correlationId,
+            InsulinContext = new TreatmentInsulinContext
+            {
+                PatientInsulinId = Guid.NewGuid(), InsulinName = "Rapid", Dia = 5, Peak = 55, Curve = "rapid-acting", Concentration = 100,
+            },
             Origin = TempBasalOrigin.Algorithm,
             OriginEvidence = TempBasalOriginEvidence.Reported,
             AdditionalProperties = new() { ["automatic"] = true },
@@ -488,6 +494,7 @@ public class TempBasalControllerTests
         written.PatientDeviceId.Should().Be(patientDeviceId);
         written.PumpRecordId.Should().Be("pump-9");
         written.CorrelationId.Should().Be(correlationId);
+        written.InsulinContext.Should().Be(existing.InsulinContext);
         written.Origin.Should().Be(TempBasalOrigin.Algorithm);
         written.OriginEvidence.Should().Be(TempBasalOriginEvidence.Reported);
         TempBasalAutomaticFlag.Of(written.AdditionalProperties).Should().BeTrue();
@@ -529,9 +536,10 @@ public class TempBasalControllerTests
             PatientDeviceId = Guid.NewGuid(),
         };
         var stored = SetupUpdate(id, existing);
+        // The real stamper leaves a record that already names a device as it is.
         _stamper.Setup(s => s.StampAsync(It.IsAny<IReadOnlyList<IDeviceAttributed>>(), DeviceAttributionCategories.TempBasal, "trio", It.IsAny<CancellationToken>()))
             .Callback<IReadOnlyList<IDeviceAttributed>, IReadOnlyList<DeviceCategory>, string?, CancellationToken>(
-                (records, _, _, _) => records[0].PatientDeviceId = newPatientDevice)
+                (records, _, _, _) => records[0].PatientDeviceId ??= newPatientDevice)
             .Returns(Task.CompletedTask);
 
         await _controller.Update(

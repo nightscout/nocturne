@@ -202,6 +202,24 @@ public class BolusControllerTests
     }
 
     [Fact]
+    public async Task Update_KeepsAnAutomaticBolusAutomatic_WhenRequestOmits()
+    {
+        var existing = new Bolus { Id = Guid.NewGuid(), Timestamp = DateTime.UtcNow, Insulin = 0.2, Kind = BolusKind.Algorithm };
+        _repoMock.Setup(r => r.GetByIdAsync(existing.Id, It.IsAny<CancellationToken>())).ReturnsAsync(existing);
+        _repoMock
+            .Setup(r => r.UpdateAsync(existing.Id, It.IsAny<Bolus>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid _, Bolus b, WriteOrigin _, CancellationToken _) => b);
+
+        var result = await CreateController().Update(
+            existing.Id, new UpdateBolusRequest { Timestamp = DateTimeOffset.UtcNow, Insulin = 0.3 });
+
+        var updated = result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<Bolus>().Subject;
+        updated.Insulin.Should().Be(0.3);
+        updated.Kind.Should().Be(BolusKind.Algorithm);
+        updated.Automatic.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Update_PreservesExistingPatientDeviceId()
     {
         var patientDeviceId = Guid.NewGuid();

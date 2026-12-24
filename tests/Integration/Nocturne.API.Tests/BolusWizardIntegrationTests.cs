@@ -189,6 +189,7 @@ public class BolusWizardIntegrationTests(ApiIntegrationTestFixture fixture, ITes
         var tombstone = changed.Single(t => t["isValid"]?.GetValue<bool>() == false);
         tombstone["identifier"]!.GetValue<string>().Should().Be(MongoObjectId.FromGuid(calculation));
         tombstone["carbs"].Should().BeNull();
+        dose["srvModified"]!.GetValue<long>().Should().BeGreaterThan(cursor);
     }
 
     [Fact]
@@ -208,6 +209,7 @@ public class BolusWizardIntegrationTests(ApiIntegrationTestFixture fixture, ITes
         var apart = changed.Single(t => t["isValid"]?.GetValue<bool>() != false);
         apart["identifier"]!.GetValue<string>().Should().Be(MongoObjectId.FromGuid(calculation));
         apart["CR"]!.GetValue<double>().Should().Be(9);
+        apart["srvModified"]!.GetValue<long>().Should().BeGreaterThan(cursor);
         (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Which["_id"]!.GetValue<string>().Should().Be(MongoObjectId.FromGuid(calculation));
     }
 

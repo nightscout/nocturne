@@ -230,6 +230,33 @@ public class EntryDecomposerRetypeTests
     }
 
     [Fact]
+    public async Task An_edit_by_a_uuid_updates_the_reading_stored_under_its_24_hex_prefix()
+    {
+        var uuid = Guid.NewGuid();
+        var prefix = MongoObjectId.FromGuid(uuid);
+        Serves(_sg, new SensorGlucose { Id = Guid.CreateVersion7(), LegacyId = prefix });
+
+        await _decomposer.DecomposeAsync(Sgv(uuid.ToString("N")), WriteOrigin.Live);
+
+        _sgWritten.Should().ContainSingle().Which.LegacyId.Should().Be(prefix);
+    }
+
+    [Fact]
+    public async Task An_edit_by_a_stored_24_hex_id_names_its_reading_before_a_uuid_legacy_id_it_prefixes()
+    {
+        var uuid = Guid.NewGuid();
+        var prefix = MongoObjectId.FromGuid(uuid);
+        Serves(
+            _sg,
+            new SensorGlucose { Id = Guid.CreateVersion7(), LegacyId = uuid.ToString() },
+            new SensorGlucose { Id = Guid.CreateVersion7(), LegacyId = prefix });
+
+        await _decomposer.DecomposeAsync(Sgv(prefix), WriteOrigin.Live);
+
+        _sgWritten.Should().ContainSingle().Which.LegacyId.Should().Be(prefix);
+    }
+
+    [Fact]
     public async Task An_edit_by_a_served_id_two_uuid_legacy_ids_share_names_the_first_row()
     {
         var uuid = Guid.NewGuid();

@@ -235,6 +235,59 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await HoldsWhatReadsServeAsync();
     }
 
+    /// <summary>The bolus and the carbs are documents clients already hold, so neither is a create, which a v1 client appends.</summary>
+    [Fact]
+    public async Task A_resent_meal_whose_hidden_bolus_changed_too_updates_both_documents()
+    {
+        var bolus = await UploadAsync(Dose("Correction Bolus", Pump));
+        var meal = Meal(OtherPump);
+        var key = meal.Id;
+        await UploadAsync(meal);
+        var carbs = _v1.Single(d => d.Id != bolus).Id;
+        Forget();
+
+        await UploadAsync(Resent(Detailed(Meal(OtherPump)), key, carbs: 30));
+
+        _sent.Should().BeEquivalentTo([("update", bolus), ("update", carbs)]);
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(insulin: 2.35, carbs: 30);
+    }
+
+    /// <summary>
+    /// Clients hold the carbs alone, and one write gives them a bolus and has another source's copy take their place.
+    /// </summary>
+    [Fact]
+    public async Task Carbs_that_gain_a_bolus_as_a_copy_takes_them_over_keep_their_document()
+    {
+        var carbs = Meal(Relay);
+        carbs.Insulin = null;
+        var key = carbs.Id;
+        var held = await UploadAsync(carbs);
+        Forget();
+
+        await _service.CreateTreatmentsAsync([Resent(Meal(Relay), key), Dose("Carb Correction", Pump)]);
+
+        _sent.Should().ContainSingle(s => s.Action == "update").Which.Id.Should().Be(held);
+        _sent.Should().ContainSingle(s => s.Action == "create");
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(insulin: 2.35, carbs: 24);
+    }
+
+    [Fact]
+    public async Task An_edit_written_with_a_new_copy_of_the_dose_updates_the_document_held()
+    {
+        var dose = Dose("Correction Bolus", Pump);
+        var key = dose.Id;
+        var held = await UploadAsync(dose);
+        Forget();
+
+        await _service.CreateTreatmentsAsync(
+            [Resent(Detailed(Dose("Correction Bolus", Pump)), key), Dose("Correction Bolus", OtherPump)]);
+
+        _sent.Should().Equal(("update", held));
+        await HoldsWhatReadsServeAsync(held);
+    }
+
     /// <summary>Reads serve the pump's bolus under the id of the relay's, so the re-sent meal reads back as that dose.</summary>
     [Fact]
     public async Task A_resent_meal_whose_bolus_was_taken_over_updates_its_carbs()
@@ -489,6 +542,46 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
         _sent.Should().BeEmpty();
         await HoldsWhatReadsServeAsync(shown);
+    }
+
+    /// <summary>The meal keeps both its records, and loses only the absorption time the copy lent it.</summary>
+    [Fact]
+    public async Task A_hidden_copy_taken_back_that_filled_the_carbs_of_a_meal_updates_the_meal()
+    {
+        var meal = await UploadAsync(Meal(Pump));
+        var copy = Detailed(Dose("Carb Correction", OtherPump));
+        var key = copy.Id!;
+        await UploadAsync(copy);
+        (await ServedAsync()).Should().ContainSingle().Which.AbsorptionTime.Should().Be(180);
+        Forget();
+
+        await _service.DeleteFromSourceAsync(OtherPump, new HashSet<string> { key });
+
+        _sent.Should().Equal(("update", meal));
+        (await ServedAsync()).Should().ContainSingle().Which.AbsorptionTime.Should().BeNull();
+        await HoldsWhatReadsServeAsync(meal);
+    }
+
+    [Fact]
+    public async Task A_dose_taken_back_by_its_sync_identifier_alone_is_deleted_under_the_id_clients_hold()
+    {
+        var held = await UploadAsync(Unnamed());
+        Forget();
+
+        await _service.CreateTreatmentsAsync([Invalid(Unnamed(), id: null)]);
+
+        _sent.Should().Equal(("delete", held));
+        _writeBack.Should().Equal(("delete", held));
+        await HoldsWhatReadsServeAsync();
+        _v1.Should().BeEmpty();
+
+        Treatment Unnamed()
+        {
+            var dose = Dose("Correction Bolus", Pump);
+            dose.Id = null;
+            dose.SyncIdentifier = "sync-1";
+            return dose;
+        }
     }
 
     /// <summary>The carbs of the meal are a copy of carbs served apart, so the document of its bolus does not change.</summary>

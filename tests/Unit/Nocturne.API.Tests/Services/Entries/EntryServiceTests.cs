@@ -408,6 +408,7 @@ public class EntryServiceTests
     [InlineData("sgv")]
     [InlineData("mbg")]
     [InlineData("cal")]
+    [InlineData("SGV")]
     public async Task CreateEntriesAsync_AcceptsValidEntryTypes(string type)
     {
         // Arrange
@@ -592,6 +593,24 @@ public class EntryServiceTests
         decomposedAs().Should().Be(identity);
         result!.Id.Should().Be(identity);
         result.Type.Should().Be("mbg");
+    }
+
+    /// <summary>The two are one stored value, so the edited sgv wins over an mgdl that repeats the old one.</summary>
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData("""{"sgv":120}""")]
+    [InlineData("""{"mgdl":120}""")]
+    [InlineData("""{"sgv":120,"mgdl":100}""")]
+    public async Task PatchEntryAsync_StoresTheEditedSgv(string patch)
+    {
+        const string id = "60a1b2c3d4e5f6789012345b";
+        _store.Setup(x => x.GetForEditAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EditedEntry(new Entry { Id = id, Type = "sgv", Sgv = 100, Mgdl = 100, Mills = 1234567890 }, null));
+
+        await _sut.PatchEntryAsync(id, System.Text.Json.JsonDocument.Parse(patch).RootElement, CancellationToken.None);
+
+        _decomposer.Verify(
+            x => x.DecomposeAsync(It.Is<Entry>(e => e.Sgv == 120), WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>A PATCH sanitizes the text fields it sets as the v1 write sanitizes them, and only those.</summary>

@@ -75,6 +75,39 @@ public class LegacyTreatmentTablesTests
     }
 
     [Fact]
+    public void AMealWhoseBolusHasNoKeyIsServedWithTheNotesOfItsCarbs()
+    {
+        var correlation = Guid.CreateVersion7();
+        const string key = "65f000000000000000000d01";
+
+        var meal = LegacyTreatmentTables.AssembleWritten(
+        [
+            new Bolus { Id = Guid.CreateVersion7(), CorrelationId = correlation, Insulin = 3 },
+            new CarbIntake { Id = Guid.CreateVersion7(), CorrelationId = correlation, LegacyId = key, Carbs = 30 },
+            new Note { Id = Guid.CreateVersion7(), LegacyId = key, Text = "pizza" },
+        ]).Should().ContainSingle().Subject;
+
+        (meal.Insulin, meal.Carbs, meal.Notes).Should().Be((3d, 30d, "pizza"));
+    }
+
+    [Fact]
+    public void ADoseKeepsTheComboAmountsAndPreBolusItWasUploadedWithBesideACalculation()
+    {
+        var correlation = Guid.CreateVersion7();
+        var uploaded = new Treatment { Insulin = 2, EnteredInsulin = 4, SplitNow = 50, SplitExt = 50, PreBolus = 15 };
+        var bolus = new Bolus
+        {
+            Id = Guid.CreateVersion7(), CorrelationId = correlation, Insulin = 2,
+            AdditionalProperties = TreatmentUploadedPreBolus.AddTo(BolusUploadedFields.Keep(null, uploaded), uploaded),
+        };
+        var calculation = new BolusCalculation { Id = Guid.CreateVersion7(), CorrelationId = correlation, PreBolus = 10 };
+
+        var served = LegacyTreatmentTables.AssembleWritten([bolus, calculation]).Should().ContainSingle().Subject;
+
+        (served.EnteredInsulin, served.SplitNow, served.SplitExt, served.PreBolus).Should().Be((4d, 50d, 50d, 15d));
+    }
+
+    [Fact]
     public void AModelNoKeyedTableReadsSortsAfterEveryKeyedTable()
     {
         LegacyTreatmentTables.CorrelationRank(typeof(StateSpan))

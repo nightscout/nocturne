@@ -226,6 +226,33 @@ public class TreatmentPageFromAStartPostgresTests(TreatmentPageFromAStartPostgre
         filtered.Starts.Should().ContainSingle().Which.Should().BeAfter(from);
     }
 
+    /// <summary>Its carbs lie before where the page would start, and only live halves are looked up apart.</summary>
+    [Fact]
+    public async Task APageWithDeletedTreatmentsServesADeletedMealWhole()
+    {
+        var tenant = await TenantAsync();
+        await SeedAsync(tenant, doses: 1500);
+        var (meal, bolus) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        await using (var db = Context(tenant))
+        {
+            db.Boluses.Add(new BolusEntity
+            {
+                Id = bolus, TenantId = tenant, Timestamp = Newest.AddMinutes(-10), Insulin = 2, CorrelationId = meal, DeletedAt = Newest,
+            });
+            db.CarbIntakes.Add(new CarbIntakeEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenant, Timestamp = Newest.AddDays(-10), Carbs = 30, CorrelationId = meal, DeletedAt = Newest,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var page = await Projection(tenant).GetProjectedTreatmentsAsync(
+            new LegacyTreatmentRange(null, null, 300, Descending: true, IncludeDeleted: true));
+
+        var deleted = page.Should().ContainSingle(t => t.IsValid == false).Subject;
+        (deleted.Id, deleted.Insulin, deleted.Carbs).Should().Be((bolus.ToString(), 2d, 30d));
+    }
+
     [Fact]
     public async Task TooFewDosesForAPageReadEveryTableToTheLimit()
     {

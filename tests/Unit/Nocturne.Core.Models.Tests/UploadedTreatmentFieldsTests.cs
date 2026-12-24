@@ -69,6 +69,16 @@ public class UploadedTreatmentFieldsTests
     }
 
     [Fact]
+    public void A_bolus_with_no_duration_has_no_uploaded_one()
+    {
+        var treatment = new Treatment { Insulin = 2 };
+
+        BolusUploadedFields.Restore(treatment, new Bolus { Insulin = 2 });
+
+        treatment.DurationIsUploaded.Should().BeFalse();
+    }
+
+    [Fact]
     public void A_bolus_that_disowns_its_duration_serves_it_whole()
     {
         var bolus = new Bolus

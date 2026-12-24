@@ -449,9 +449,10 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
     }
 
     [Theory]
-    [InlineData("Pump Suspend")]
-    [InlineData("Pump Resume")]
-    public async Task Restoring_a_deleted_event_brings_back_what_it_did(string eventType)
+    [InlineData("Pump Suspend", false)]
+    [InlineData("Pump Resume", false)]
+    [InlineData("Pump Suspend", true)]
+    public async Task Restoring_a_deleted_event_brings_back_what_it_did(string eventType, bool inBulk)
     {
         await SendAsync(PumpEvent("Pump Suspend", At(0)));
         await SendAsync(PumpEvent("Pump Resume", At(10)));
@@ -462,7 +463,9 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
         (await AuthenticatedClient.DeleteAsync($"/api/v4/observations/device-events/{id}")).EnsureSuccessStatusCode();
         (await SuspensionsAsync()).Should().Equal(eventType == "Pump Suspend" ? [] : [(At(0), (DateTime?)null)]);
 
-        (await AuthenticatedClient.PostAsync($"/api/v4/observations/device-events/{id}/restore", null)).EnsureSuccessStatusCode();
+        (inBulk
+            ? await AuthenticatedClient.PostAsJsonAsync("/api/v4/observations/device-events/restore", new[] { id })
+            : await AuthenticatedClient.PostAsync($"/api/v4/observations/device-events/{id}/restore", null)).EnsureSuccessStatusCode();
 
         (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(10))]);
     }

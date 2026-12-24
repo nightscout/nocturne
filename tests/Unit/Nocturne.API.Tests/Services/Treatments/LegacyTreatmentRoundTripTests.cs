@@ -444,6 +444,7 @@ public class LegacyTreatmentRoundTripTests : IDisposable
             (created.Id, (bool?)false),
             (noteId, (bool?)null),
         });
+        history.Should().OnlyContain(t => t.SrvModified > cursor, "a client resumes from the last stamp it was sent");
     }
 
     [Theory]
@@ -648,7 +649,32 @@ public class LegacyTreatmentRoundTripTests : IDisposable
         (await ReadAsync()).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("Correction Bolus", "\"insulin\":2", "\"notes\":\"after lunch\"")]
+    [InlineData("Bolus Wizard", "\"insulin\":1.1,\"carbs\":10", "\"CR\":9")]
+    public async Task ADeletedTreatment_IsListedOnce_WithEverythingItWasServedWith(string eventType, string own, string extra)
+    {
+        var created = await UploadAsync(UploadWith(eventType, own, extra));
+        var before = (await ReadAsync()).Should().ContainSingle().Subject;
+
+        (await _service.DeleteTreatmentAsync(created.Id!)).Should().BeTrue();
+
+        var deleted = (await ReadAsync("find[isValid]=false")).Should().ContainSingle().Subject;
+        (deleted.Id, deleted.EventType, deleted.Insulin, deleted.Carbs, deleted.Notes, deleted.CR)
+            .Should().Be((before.Id, eventType, before.Insulin, before.Carbs, before.Notes, before.CR));
+    }
+
     #endregion
+
+    /// <summary>Of a document from the v3 API or another server. A v1 upload takes its eventTime as its created_at first.</summary>
+    [Fact]
+    public async Task ATreatmentWithACreatedAtAndAnEventTime_IsStoredAtItsCreatedAt()
+    {
+        await UploadAsync(UploadWith("Correction Bolus", "\"insulin\":2", "\"eventTime\":\"2026-01-01T10:00:00.000Z\""));
+
+        var served = (await ReadAsync()).Should().ContainSingle().Subject;
+        served.Mills.Should().Be(DateTimeOffset.Parse(At).ToUnixTimeMilliseconds());
+    }
 
     #region The uploaded event type is served back (#2309)
 
@@ -661,6 +687,8 @@ public class LegacyTreatmentRoundTripTests : IDisposable
     [InlineData("Snack Bolus", 1.0, 15.0)]
     [InlineData("Carb Correction", 1.5, null)]
     [InlineData("Correction Bolus", null, 20.0)]
+    [InlineData("correction bolus", 1.5, null)]
+    [InlineData("carb correction", null, 20.0)]
     public async Task UploadedEventType_IsServedBack(string eventType, double? insulin, double? carbs)
     {
         await UploadAsync(Upload(eventType, insulin, carbs));
