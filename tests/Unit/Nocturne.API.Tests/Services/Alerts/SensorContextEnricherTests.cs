@@ -1,5 +1,4 @@
 using Nocturne.Core.Contracts.Repositories;
-using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;

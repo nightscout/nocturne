@@ -20,11 +20,11 @@ namespace Nocturne.API.Services.DeviceStatuses;
 internal static class UploadedExtras
 {
     private const string OpenApsKey = ApsStoredColumns.OpenApsExtrasKey;
-    private const string PumpKey = "uploaded:pump";
+    private const string PumpKey = PumpStoredColumns.PumpExtrasKey;
     private const string UploaderStringKey = "uploaded:uploader-string";
     private const string IobName = ApsStoredColumns.IobName;
     private const string BatteryName = "battery";
-    private const string StatusName = "status";
+    private const string StatusName = PumpStoredColumns.StatusName;
     private const string SerialName = "serial";
     private const string SuspendedName = PumpStatus.SuspendedKey;
     private const string ActivityName = ApsStoredColumns.ActivityName;
@@ -177,17 +177,6 @@ internal static class UploadedExtras
         iob[TimestampName] = rewritten;
         return new Dictionary<string, object?>(stored) { [PumpKey] = pump };
     }
-
-    /// <summary>
-    /// <c>pump.status.timestamp</c> of a status AAPS sent, which only AAPS sends with a <c>pump.extended</c>
-    /// object; null for any other. AAPS puts there when it last had data from the pump, and the time of the upload
-    /// in <c>pump.clock</c>. Other uploaders put the pump's own time in the clock.
-    /// </summary>
-    public static string? AapsPumpContact(Dictionary<string, object?>? stored) =>
-        stored?.Keys.Any(key => key != PumpKey) == true
-        && Unpack(stored, PumpKey, StatusName).Nested[StatusName] is { } status
-            ? TakeString(status, TimestampName)
-            : null;
 
     private static Dictionary<string, JsonElement>? With(
         Dictionary<string, JsonElement>? data,

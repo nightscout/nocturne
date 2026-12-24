@@ -13,8 +13,8 @@ public interface IIobCobReader
     const int CarbLookbackHours = 6;
 
     /// <summary>
-    /// Hours of insulin read for insulin on board, at one time and for a series. The insulin action time has no
-    /// upper limit, so this is longer than a profile commonly sets. Insulin older than this is not counted.
+    /// Hours of insulin read before a reading at one time, and before the first tick of a series. The insulin action
+    /// time has no upper limit, so this is longer than a profile commonly sets, and a longer one is cut short.
     /// </summary>
     const int InsulinLookbackHours = 24;
 

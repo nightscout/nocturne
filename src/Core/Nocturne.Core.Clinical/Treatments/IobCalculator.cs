@@ -296,7 +296,6 @@ public class IobCalculator(
             totalIob += contribution?.IobContrib;
             totalActivity += contribution?.ActivityContrib;
 
-            // Nightscout names the newest bolus that still acts.
             if (contribution is null or { IobContrib: > 0 } && (lastBolus == null || bolus.Mills > lastBolus.Mills))
             {
                 lastBolus = bolus;

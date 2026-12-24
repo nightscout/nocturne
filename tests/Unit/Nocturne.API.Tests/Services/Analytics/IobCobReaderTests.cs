@@ -1,7 +1,8 @@
 using System.Text.Json;
-using Nocturne.Core.Clinical.LoopAnalysis;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Analytics;
+using Nocturne.API.Services.ChartData;
+using Nocturne.API.Services.ChartData.Stages;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
@@ -579,6 +580,24 @@ public class IobCobReaderTests
         return (await reader.ReadTotalAsync(at, live: false), series.Ticks.Single());
     }
 
+    /// <summary>The IOB at the first point of a chart that starts at <paramref name="at"/>, over the boluses its window reads.</summary>
+    private async Task<double?> ChartIobAsync(long at)
+    {
+        NewReader(out var iob);
+        var context = new ChartDataContext { StartTime = at, EndTime = at + 5 * Minute, NowMills = at, IntervalMinutes = 5 };
+        var stage = new IobCobComputeStage(
+            iob, Mock.Of<ICobCalculator>(),
+            Mock.Of<IBasalSeriesBuilder>(b => b.BuildAsync(
+                It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<IReadOnlyList<ScaleFactorInterval>>(),
+                It.IsAny<CancellationToken>()) == Task.FromResult(new List<BasalPoint>())),
+            _timelines.Object, MockBasalSegments.Flat(1.0).Object, TestTenantCache.Create(), NullLogger<IobCobComputeStage>.Instance);
+        var boluses = await _boluses.Object.ReadActingAsync(
+            Utc(context.SeriesWindow.InsulinReadStart), Utc(context.SeriesWindow.ReadEnd), 500, descending: true, CancellationToken.None);
+
+        var chart = await stage.ExecuteAsync(context with { BolusList = boluses }, CancellationToken.None);
+        return chart.IobSeries[0].Value;
+    }
+
     /// <summary>
     /// 10 units, 9 hours into 10. On the iob.js curve that is minute 162 of 180, x = 17.4: 0.001323 x^2 - 0.054233 x + 0.55556
     /// leaves 0.0125 of the dose. The bolus's own DIA counts over a shorter one in the profile.
@@ -587,7 +606,7 @@ public class IobCobReaderTests
     [InlineData(10.0, null)]
     [InlineData(4.0, 10.0)]
     [InlineData(null, 10.0)]
-    public async Task ABolusNineHoursAgoUnderATenHourDia_CountsInTheReadingAndInTheSeries(double? profileDia, double? ownDia)
+    public async Task ABolusNineHoursAgoUnderATenHourDia_CountsInTheReadingTheSeriesAndTheChart(double? profileDia, double? ownDia)
     {
         _dia = profileDia;
         _storedBoluses.Add(new Bolus
@@ -601,6 +620,7 @@ public class IobCobReaderTests
 
         reading.Iob.Iob.Should().BeApproximately(0.125, 0.001);
         reading.HasIob.Should().BeTrue();
+        (await ChartIobAsync(SeriesFirstTick)).Should().Be(reading.Iob.Iob);
         tick.Iob.Should().Be(reading.Iob.Iob);
     }
 
