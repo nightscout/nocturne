@@ -140,10 +140,13 @@ public sealed class GoogleHealthConnectorService(
         var watermark = await LoadWatermarkAsync(ct);
         var from = watermark is { } lastSyncedTo
             ? new DateTimeOffset(DateTime.SpecifyKind(lastSyncedTo, DateTimeKind.Utc)).AddMinutes(-5)
-            : new DateTimeOffset(DateTime.SpecifyKind(now.UtcDateTime.Date, DateTimeKind.Utc));
+            : FirstLiveFrom(now);
         // Minute-based heart-rate IDs must be recomputed from the entire overlapping minute.
         return new DateTimeOffset(from.Ticks - from.Ticks % TimeSpan.TicksPerMinute, TimeSpan.Zero);
     }
+
+    /// <summary>Where the live sync starts with no resume point. The historical import covers the days before.</summary>
+    private static DateTimeOffset FirstLiveFrom(DateTimeOffset now) => new(now.UtcDateTime.Date, TimeSpan.Zero);
 
     /// <summary>
     /// Where a live sync reads food and fluid logs from. A person types a log, and can backdate, change or
@@ -201,16 +204,26 @@ public sealed class GoogleHealthConnectorService(
                 window.From, window.To, days);
     }
 
+    /// <summary>The resume point, or null when none is stored or the stored one is past <see cref="DeviceClockSkew.LatestCredible"/>.</summary>
     private async Task<DateTime?> LoadWatermarkAsync(CancellationToken ct) =>
-        AsOffset(await ResumeStampAsync(GoogleHealthState.LastSyncedTo, ct))?.UtcDateTime;
+        AsOffset(await ResumeStampAsync(GoogleHealthState.LastSyncedTo, ct))?.UtcDateTime is { } stored
+        && stored <= DeviceClockSkew.LatestCredible(Clock.GetUtcNow().UtcDateTime)
+            ? stored
+            : null;
 
-    private async Task PersistWatermarkAsync(DateTimeOffset to, CancellationToken ct)
+    /// <summary>
+    ///     Moves the resume point to the end of a window that was read, and no later than <paramref name="now"/>.
+    ///     It stays where it is for a window that ends before it, which would make every later live sync read
+    ///     again what lies between, and for one that starts after it, which leaves unread what lies between.
+    /// </summary>
+    private async Task PersistWatermarkAsync(
+        DateTimeOffset from, DateTimeOffset to, DateTimeOffset now, CancellationToken ct)
     {
-        // Never move the resume point backwards: a manual/admin resync of an older window must
-        // not widen every later periodic sync back into a re-crawl of everything since.
-        if (await LoadWatermarkAsync(ct) is { } existing && existing >= to.UtcDateTime)
+        var reached = TimeBounds.Earlier(to, now).UtcDateTime;
+        var existing = await LoadWatermarkAsync(ct);
+        if (existing >= reached || from.UtcDateTime > (existing ?? FirstLiveFrom(now).UtcDateTime))
             return;
-        await SetResumeStampAsync(GoogleHealthState.LastSyncedTo, to.UtcDateTime, ct);
+        await SetResumeStampAsync(GoogleHealthState.LastSyncedTo, reached, ct);
     }
 
     protected override async Task<SyncResult> PerformSyncInternalAsync(
@@ -265,7 +278,7 @@ public sealed class GoogleHealthConnectorService(
                 await ReadWithRefreshAsync(
                     config, session.AccessToken!, active, window.From, window.To, tenantId, result, WriteOrigin.Backfill, cancellationToken);
                 if (coversConfiguredTypes)
-                    await PersistWatermarkAsync(window.To, cancellationToken);
+                    await PersistWatermarkAsync(window.From, window.To, now, cancellationToken);
                 return await CompleteAsync(result, missingConsent, cancellationToken);
             }
 
@@ -278,7 +291,7 @@ public sealed class GoogleHealthConnectorService(
                 config, session.AccessToken!, active, liveFrom, now, tenantId, result, WriteOrigin.Live, cancellationToken,
                 logsFrom);
             if (coversConfiguredTypes)
-                await PersistWatermarkAsync(now, cancellationToken);
+                await PersistWatermarkAsync(liveFrom, now, now, cancellationToken);
 
             if (window.IsBackfillDay && window.From < window.To)
             {

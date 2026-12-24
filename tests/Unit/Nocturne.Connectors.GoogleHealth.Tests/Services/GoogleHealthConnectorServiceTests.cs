@@ -609,6 +609,62 @@ public class GoogleHealthConnectorServiceTests
         Assert.Null(fixture.LastSavedConfiguration);
     }
 
+    /// <summary>
+    /// A range moves the resume point only when nothing between the point and the range is left unread, and
+    /// never past now. With no point stored, the live sync starts at midnight UTC, so a range that starts
+    /// later leaves the hours before it unread.
+    /// </summary>
+    [Theory]
+    [InlineData("2026-10-01T04:00:00Z", "2026-10-19T04:00:00Z", "2026-10-20T04:00:00Z", "2026-10-01T04:00:00Z")]
+    [InlineData("2026-10-01T04:00:00Z", "2026-10-01T04:00:00Z", "2026-10-20T04:00:00Z", "2026-10-20T04:00:00Z")]
+    [InlineData("2026-10-01T04:00:00Z", "2026-09-30T04:00:00Z", "2026-10-20T04:00:00Z", "2026-10-20T04:00:00Z")]
+    [InlineData("2026-10-01T04:00:00Z", "2026-10-01T04:00:01Z", "2026-10-20T04:00:00Z", "2026-10-01T04:00:00Z")]
+    [InlineData("2026-10-01T04:00:00Z", "2026-09-30T04:00:00Z", "2026-10-31T04:00:00Z", "2026-10-21T04:24:59.999Z")]
+    [InlineData("2026-10-31T04:00:00Z", "2026-10-20T04:00:00Z", "2026-10-21T04:00:00Z", "2026-10-21T04:00:00Z")]
+    [InlineData(null, "2026-10-21T00:00:00Z", "2026-10-31T04:00:00Z", "2026-10-21T04:24:59.999Z")]
+    [InlineData(null, "2026-10-21T00:00:01Z", "2026-10-21T04:00:00Z", null)]
+    public async Task A_range_moves_the_watermark_only_over_what_was_read(
+        string? stored, string from, string to, string? expected)
+    {
+        var fixture = new Fixture(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/token" => Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"{{GoogleHealthClient.MetricsScope}}"}"""),
+            _ => Json("{\"dataPoints\":[]}"),
+        }, new FakeTimeProvider(Now));
+        if (stored is not null)
+            fixture.State.Resume[GoogleHealthState.LastSyncedTo] = Utc(stored);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { From = Utc(from), To = Utc(to) }, fixture.Configuration(), CancellationToken.None);
+
+        Assert.True(result.Success);
+        Assert.Equal(
+            expected is null ? (DateTime?)null : Utc(expected),
+            fixture.State.Resume.TryGetValue(GoogleHealthState.LastSyncedTo, out var at) ? at : null);
+    }
+
+    /// <summary>A point past now, as a range that ended in the future stored it, is read as absent and replaced.</summary>
+    [Theory]
+    [InlineData("2026-10-31T04:00:00Z", "2026-10-21T00:00:00Z", "2026-10-21T04:24:59.999Z")]
+    [InlineData("2026-10-21T04:30:30Z", "2026-10-21T00:00:00Z", "2026-10-21T04:24:59.999Z")]
+    [InlineData("2026-10-21T04:27:30Z", "2026-10-21T04:22:00Z", "2026-10-21T04:27:30Z")]
+    public async Task A_live_sync_ignores_a_watermark_that_is_past_now(string stored, string liveFrom, string storedAfter)
+    {
+        var requestedFrom = new List<DateTimeOffset>();
+        var fixture = new Fixture(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/token" => Json($$"""{"access_token":"access","refresh_token":"refresh","expires_in":3600,"token_type":"Bearer","scope":"{{GoogleHealthClient.MetricsScope}}"}"""),
+            _ => CaptureRange(request, requestedFrom.Add),
+        }, new FakeTimeProvider(Now));
+        fixture.State.Resume[GoogleHealthState.LastSyncedTo] = Utc(stored);
+
+        var result = await fixture.Service.SyncDataAsync(fixture.Configuration(), CancellationToken.None);
+
+        Assert.True(result.Success);
+        Assert.Equal(Utc(liveFrom), requestedFrom[0].UtcDateTime);
+        Assert.Equal(Utc(storedAfter), fixture.State.Resume[GoogleHealthState.LastSyncedTo]);
+    }
+
     [Fact]
     public async Task Partial_consent_reads_the_granted_types_and_advances_their_progress()
     {
