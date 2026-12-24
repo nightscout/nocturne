@@ -85,7 +85,7 @@ public class TreatmentRecordBroadcastIntegrationTests(ApiIntegrationTestFixture 
     [Fact]
     public async Task The_temp_basals_a_reconcile_deletes_are_told_of()
     {
-        var start = DateTime.UtcNow.AddHours(-3);
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(_at.AddHours(-3).ToUnixTimeMilliseconds()).UtcDateTime;
         List<TempBasal> Reported(string key) =>
             [.. Enumerable.Range(0, 3).Select(i => new TempBasal
             {

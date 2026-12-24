@@ -25,6 +25,7 @@ public class TempBasalRepositoryTests : IDisposable
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _context;
     private readonly TempBasalRepository _repository;
+    private readonly TestAuditActor _actor = new();
 
     public TempBasalRepositoryTests()
     {
@@ -35,7 +36,7 @@ public class TempBasalRepositoryTests : IDisposable
         _repository = new TempBasalRepository(
             new TestNocturneDbContextFactory(_context),
             new Mock<IDuplicateLinker>().Object,
-            new TestAuditActor(),
+            _actor,
             NullLogger<TempBasalRepository>.Instance);
     }
 
@@ -162,6 +163,8 @@ public class TempBasalRepositoryTests : IDisposable
         }
         await _context.SaveChangesAsync();
         IReadOnlySet<string> keep = new HashSet<string> { "kept" };
+
+        _actor.IsSystem = true;
 
         var absent = await _repository.GetAbsentLegacyIdsAsync("pump", from, from.AddHours(5), keep);
 

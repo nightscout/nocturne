@@ -167,9 +167,13 @@ public class StateSpanRepository : IStateSpanRepository
     /// <paramref name="moves"/> reads now hide, and the ones they show in their place.
     /// </summary>
     internal static async Task<RecordsChanged> ChangeOfLinkedAsync(NocturneDbContext db, CopyMoves moves, CancellationToken ct) =>
-        ChangeOf(
-            WriteOrigin.Live, moves: moves with { Joined = [] },
-            beside: await StoredAsync(db, moves.Hidden.Union(moves.Promoted).Union(moves.Joined), ct));
+        new(
+        [
+            .. ChangeOf(
+                WriteOrigin.Live, moves: moves with { Joined = [] },
+                beside: await StoredAsync(db, moves.Hidden.Union(moves.Promoted).Union(moves.Joined), ct))
+                .Changes.Select(change => change with { Reannounced = true }),
+        ]);
 
     /// <summary>The span <paramref name="row"/> is before an edit moves it to <paramref name="category"/>, or none when it stays.</summary>
     private static IReadOnlyList<StateSpan> VacatedBy(StateSpanEntity row, StateSpanCategory category) =>
