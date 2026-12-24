@@ -95,7 +95,9 @@ public class TreatmentServiceBulkDeleteTests
         TempBasal[] gone = everyCopy ? [new() { Id = row }, new() { Id = copy }] : [new() { Id = row }];
         var invalid = new Treatment
         {
-            Id = "served", RecordId = row, IsValid = false,
+            Id = "served",
+            RecordId = row,
+            IsValid = false,
             Copies = new TreatmentCopies("served", new Dictionary<Guid, string> { [copy] = "served", [row] = "own" }),
         };
         _store.Setup(s => s.UpdateAsync("own", It.IsAny<Treatment>(), It.IsAny<TreatmentWriteMode>(), It.IsAny<CancellationToken>()))

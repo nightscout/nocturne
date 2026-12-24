@@ -591,7 +591,11 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
     {
         StateSpanEntity Span() => new()
         {
-            Id = Guid.CreateVersion7(), Category = nameof(StateSpanCategory.Override), State = "Custom", StartTimestamp = Now.UtcDateTime, LegacyId = "span",
+            Id = Guid.CreateVersion7(),
+            Category = nameof(StateSpanCategory.Override),
+            State = "Custom",
+            StartTimestamp = Now.UtcDateTime,
+            LegacyId = "span",
         };
         var span = Span();
         await StoreAsync(span);
