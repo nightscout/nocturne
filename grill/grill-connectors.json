@@ -983,6 +983,125 @@
    ]
   },
   {
+   "n": 7272,
+   "title": "LibreLinkUp: let a person choose whom to read from the people that the account follows",
+   "why_first": "After #7289 merges, a LibreLinkUp account that follows several people stops until somebody finds an ID that only the server log links to a name.",
+   "today": "On main, LibreLinkUpConnectorService reads the first person in the list when no Patient ID is set, or when the one set is not in the list. Open pull request #7289 stops that: the run fails and the text says to set Patient ID. Example: an account follows Alex (101 mg/dL) and Sam (180 mg/dL). Today Alex is stored without a question; after #7289 nothing is stored until the ID is typed in, and the name that belongs to an ID is only in the server log. Eversense already refuses to choose between several people, and its setting takes an email address.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7272 (choose whom to read) builds on #7289, which is ready to merge. Today a LibreLinkUp account that follows Alex and Sam, with no Patient ID, stores the first in the list. After #7289 it stores nothing until an ID is set, and only the server log says which ID is Sam. When does #7289 merge?",
+     "header": "Order",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Now, list follows (Recommended)",
+       "description": "No wrong person is stored from now on. Accounts with several people and no ID stop, and their owners must ask the server's administrator until the list exists. Name it in the release notes."
+      },
+      {
+       "label": "Together with the list",
+       "description": "Nobody has to look in a server log. Until the list is built, another person's glucose can still be stored, and the Google Health fixes in #7289 wait too."
+      }
+     ]
+    },
+    {
+     "question": "#7272: today the settings form has a text field, Patient ID for LibreLinkUp and Patient username for Eversense. To get the names, Nocturne must sign in to the vendor with the password. The API can already sign in without saving anything, but only Glooko supports it and no page uses it. When does the list load?",
+     "header": "When to ask",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "On a button (Recommended)",
+       "description": "A button such as \"Show people\" signs in with the typed or saved password and lists the names. One extra sign-in, only when somebody asks. The text field stays as a fallback."
+      },
+      {
+       "label": "After each save",
+       "description": "The list opens by itself when the account follows several people. No button to find, but each save signs in, and a wrong password counts toward the vendor's lock."
+      },
+      {
+       "label": "Only after a failed sync",
+       "description": "The list shows only when a sync says that it does not know whom to read. Fewest sign-ins, but a new user must first wait for a failure."
+      }
+     ]
+    },
+    {
+     "question": "#7272: the issue says that names are not stored, since they belong to other people. Then only the choice is saved: an ID for LibreLinkUp, an email address for Eversense. If someone picks Sam and opens the settings a week later, the page knows only an ID such as 3f2a-91. What does the page show then?",
+     "header": "Later visits",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "ID, name on request (Recommended)",
+       "description": "The page shows the saved ID and the same button. A press signs in and shows which name it is. Nothing about other people is stored."
+      },
+      {
+       "label": "Store the chosen name",
+       "description": "The page always says Sam. One name of another person is then stored with the settings, which changes what the issue asks. It can also become out of date."
+      },
+      {
+       "label": "Look it up each visit",
+       "description": "The page always shows the name and stores nothing, but every visit signs in to the vendor and the page waits for the answer."
+      }
+     ]
+    },
+    {
+     "question": "#7272: when the choice changes from Alex to Sam, the glucose already stored stays. The chart then shows Alex until today and Sam from today, as one line, and averages mix both. The connector page can already delete all data of the connector. What happens when somebody picks a different person?",
+     "header": "Old readings",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Warn, link to delete (Recommended)",
+       "description": "A short text says that the stored readings belong to the person chosen before, and points to the delete action. The person decides. Small extra work."
+      },
+      {
+       "label": "Change without a word",
+       "description": "Nothing is added. Somebody who corrects a wrong choice can keep another person's readings in reports without knowing it."
+      },
+      {
+       "label": "Ask before saving",
+       "description": "The save waits for an answer: keep or delete. Nobody misses it, but it also stops a person whose ID only changed at the vendor."
+      }
+     ]
+    },
+    {
+     "question": "#7272 names LibreLinkUp and Eversense. Three more connectors can follow several people. mylife and CareLink have the same kind of text field. Twiist has no setting: with two people it stores nothing and says to use another account. Which connectors get the list in this issue?",
+     "header": "Connectors",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "LibreLinkUp and Eversense (Recommended)",
+       "description": "As the issue says. The list is built so that another connector can join later. Twiist accounts with two people still cannot be used."
+      },
+      {
+       "label": "Also mylife and CareLink",
+       "description": "All four with a text field work the same way. More to test, and nobody has checked what mylife sends for a caregiver account."
+      },
+      {
+       "label": "All five, with Twiist",
+       "description": "Twiist accounts with several people work for the first time. The largest change: Twiist needs a new setting, and it was never checked with a live account (#345)."
+      }
+     ]
+    },
+    {
+     "question": "#7272: Eversense history is asked for by a user ID. If the followed person comes without one, Nocturne stores only the newest reading at each sync. After an outage from 02:00 to 05:00, those three hours stay empty, the sync says success, and only the log has a warning. No such account is known. What do we do?",
+     "header": "No user ID",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Leave it for now (Recommended)",
+       "description": "No work until a real account shows it. Somebody who has the case sees gaps with no reason, and the server log names it."
+      },
+      {
+       "label": "Say it on the connector",
+       "description": "The connector says that this account gives no history. It needs a new text and a kind of note that does not count as a failed sync, for a case nobody has seen."
+      },
+      {
+       "label": "Count as failed sync",
+       "description": "Visible at once with the existing error display, but the connector looks broken while current readings arrive normally."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 7164,
    "title": "fix(connectors): every server variable the settings schema names is read",
    "why_first": "Finished code that waits only for you, and it now conflicts with main.",
@@ -1140,6 +1259,91 @@
    ]
   },
   {
+   "n": 4744,
+   "title": "Glooko: accounts with two-factor sign-in can't connect",
+   "why_first": "Today the app tells these people that the problem is temporary, which is not true, and a first step can be built without a Glooko account.",
+   "today": "With Glooko's web sign-in, an account with two-factor sign-in gets an answer that contains two_fa_required, and GlookoAuthTokenProvider does not read it. The sign-in then ends without a named cause. Example: a person enters the right password, and the connector shows \"Nocturne could not sign in to the service. This problem is usually temporary. The next sync will try again.\" It tries again on its schedule and never succeeds. A working session is kept for 24 hours in memory only, so a restart of the server needs a new sign-in.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#4744 (Glooko two-factor sign-in): today the connector says that the problem is usually temporary, and it never works. Reading Glooko's answer and naming the cause is small. Entering a code in Nocturne is large, and nobody knows how long Glooko keeps a session after a code. What do we build now?",
+     "header": "Build now",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Name the cause only (Recommended)",
+       "description": "The person learns at once that two-factor sign-in is the reason. The account still cannot connect. The code entry stays open until somebody with such an account can say how long a session lasts."
+      },
+      {
+       "label": "Cause and code entry",
+       "description": "Settings ask for the code, with a button to send a new one. Sessions must also be stored encrypted. If a session lasts one day, people need a code every day."
+      },
+      {
+       "label": "Name it, then close",
+       "description": "As the first, and the issue is closed with \"not supported\". Clear for everybody, but such accounts stay out for good."
+      }
+     ]
+    },
+    {
+     "question": "#4744: after a wrong password, Nocturne stops its scheduled sign-ins until a person acts. An account that needs a code is not a wrong password, so today Nocturne signs in again on every schedule. It is not known whether Glooko sends a code by email or text at each try. What should happen after such an answer?",
+     "header": "Keep trying",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Stop until a person acts (Recommended)",
+       "description": "No further tries, and no risk of a code message at every sync. After a change in Glooko, the person must save the settings or start a sync."
+      },
+      {
+       "label": "Try once a day",
+       "description": "If somebody turns two-factor sign-in off in Glooko, the connection returns by itself within a day. It can cost one code message a day, and needs a new kind of wait."
+      },
+      {
+       "label": "Keep the schedule",
+       "description": "No change to the schedule, and the connection returns soonest. The person can get a code message at each sync."
+      }
+     ]
+    },
+    {
+     "question": "#4744: the connector needs a text for an account with two-factor sign-in. Until Nocturne can take a code, the only way to connect such an account is to turn two-factor sign-in off in Glooko, which makes the Glooko account easier to break into. What does the text say?",
+     "header": "Text",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Cause and the trade (Recommended)",
+       "description": "It says that Nocturne cannot sign in to an account with two-factor sign-in, that turning it off in Glooko makes the connection work, and that the account is then less protected."
+      },
+      {
+       "label": "Cause only",
+       "description": "It says that Nocturne cannot use an account with two-factor sign-in. It gives no advice that weakens an account, but many people will ask what to do next."
+      },
+      {
+       "label": "Tell them to turn off",
+       "description": "Short and it works. It asks people to give up protection of health data and does not say so."
+      }
+     ]
+    },
+    {
+     "question": "#4744: the code entry is worth building only if a session lasts long enough. Nocturne assumes 24 hours for every Glooko session, and the real time after a code is unknown. Each time it ends, syncs stop until a person types a new code. From which session length do we build it?",
+     "header": "Threshold",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "30 days or more (Recommended)",
+       "description": "About one code a month. If a tester reports less, the issue is closed as not supported. Few people will forget the connection between two codes."
+      },
+      {
+       "label": "7 days or more",
+       "description": "A code each week. More accounts can connect, but a missed code means missing insulin and carbs in reports until somebody notices."
+      },
+      {
+       "label": "Any length",
+       "description": "Everybody who wants it can use it, even with a code each day. The most work for a connection that is often stopped."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 7258,
    "title": "mylife: check event 27, and what \"Consolidate meal carbs\" says when it is off",
    "why_first": "After the cloud ends nobody can capture an event 27 any more, so waiting has no end.",
@@ -1166,6 +1370,340 @@
       {
        "label": "Keep open for capture",
        "description": "Nothing changes until somebody sends one. Cost: once the cloud is gone, the issue can never be settled."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 2142,
+   "title": "Prevent cross-source double counting of health metrics from Google Health, xDrip and Glooko",
+   "why_first": "Step totals are wrong today for everybody whose tracker arrives by two routes, and the rule must be chosen before any code.",
+   "today": "Nocturne recognizes a repeated record only inside one source, so the same walk from two sources is stored and added twice. Example: Google Health sends 8,000 steps in short intervals and Glooko sends one record of 8,000 for the day; the steps report (HealthDatasets.cs) and the actogram show 16,000. For heart rate, the reports use one average per minute over all sources, so the source with more samples weighs more, and the dashboard draws every reading. Oura and Glooko store steps as one total per day, Google Health as intervals. For sleep, SleepReportCalculator already keeps one session per night.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#2142 (steps counted twice): a site gets 8,000 steps from Google Health and the same 8,000 from Glooko, and shows 16,000. The plan is that a person chooses one source for steps and one for heart rate. What does a site with two sources see before anybody has chosen?",
+     "header": "Before pick",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Same totals, a notice (Recommended)",
+       "description": "Totals stay as they are and a notice says that two sources overlap and asks for a choice. Nothing changes silently, but the total stays too high until somebody acts."
+      },
+      {
+       "label": "Nocturne picks one",
+       "description": "Totals are right at once, by a fixed order of sources. Old reports change without a question, and the pick can be the source that knows less."
+      },
+      {
+       "label": "Largest source per day",
+       "description": "For each day the source with the most steps counts, much like sleep picks the longest session. No setup, but the source can change from day to day."
+      }
+     ]
+    },
+    {
+     "question": "#2142: Google Health is chosen for steps, but the tracker did not sync on Tuesday, so Google Health has nothing that day. Glooko has 6,000 for it. Both stay stored. What does Tuesday show?",
+     "header": "Missing day",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "The other source (Recommended)",
+       "description": "Tuesday shows 6,000 from Glooko. A day never mixes two sources: one record of the chosen source is enough for it to own the day. A day with half its data stays low."
+      },
+      {
+       "label": "Nothing",
+       "description": "Only the chosen source ever counts. Easy to explain, but a change of tracker leaves all earlier days empty in reports."
+      },
+      {
+       "label": "Fill hour by hour",
+       "description": "Gaps inside a day are filled too. It does not work with Glooko and Oura, which send one total for the whole day, so steps could count twice again."
+      }
+     ]
+    },
+    {
+     "question": "#2142: two routes can bring the same heart rate, for example samples from xDrip+ and minute averages from Google Health. Reports average both per minute, and the dashboard draws both. Unlike steps, nothing is added up, so the error is small. Does heart rate follow the same rule as steps?",
+     "header": "Heart rate",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Same rule, own choice (Recommended)",
+       "description": "One rule to explain, with a separate choice for each: steps from Google Health, heart rate from xDrip+. The same day rule applies. Both are built together."
+      },
+      {
+       "label": "Steps first",
+       "description": "The wrong totals are fixed sooner and the change is smaller. Heart rate keeps mixing sources until a second change."
+      }
+     ]
+    },
+    {
+     "question": "#2142: the issue wants the choice next to the data types of a connector. But xDrip+ sends by itself and has no connector page, so a site with xDrip+ and Oura has no natural page for it. Where does a person choose the source for steps and for heart rate?",
+     "header": "Where to set",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Data quality page (Recommended)",
+       "description": "One place in settings lists every source that sent steps or heart rate, also uploaders. Connector pages show the source in use and link there."
+      },
+      {
+       "label": "Each connector page",
+       "description": "The choice is where people switch data types on. The same setting then shows on several pages, and xDrip+ needs an extra place."
+      },
+      {
+       "label": "Connections page",
+       "description": "The choice sits above the list of all sources, uploaders included. That page is about connections, so people who look at a wrong report may not find it."
+      }
+     ]
+    },
+    {
+     "question": "#2142 also asks for a short warning: if another route already sends your steps, switch one off. The Google Health page has such a warning for carbs, but none for steps, and Google Health imports steps by default. The warning does not need the new rule. How is the work split?",
+     "header": "Split",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Warning, rule, then page (Recommended)",
+       "description": "Three pull requests. The warning helps people before the rule exists. The rule comes next with its API, then the settings page. Until the page exists, nobody can choose in the app."
+      },
+      {
+       "label": "Warning, then all else",
+       "description": "Two pull requests. Rule and settings page arrive together, so nothing is half done. The second one is large to review."
+      },
+      {
+       "label": "Everything at once",
+       "description": "One pull request and no text that must be removed later, but people get no help until all of it is done."
+      }
+     ]
+    },
+    {
+     "question": "#2142 says to decide about weight and sleep before the rule grows. Weight from two sources, 80.1 and 80.3 kg on one day, is two records and is not added up. Sleep already keeps the longest session per night, with a fixed order of sources for a tie. Do they join the new choice?",
+     "header": "Weight/sleep",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Leave both alone (Recommended)",
+       "description": "The change stays with steps and heart rate. Two weights can still show for one day, and a person cannot choose the sleep source."
+      },
+      {
+       "label": "Add sleep",
+       "description": "A person who trusts Oura more can say so. Sleep reports can then change for them, and the longest session stays the rule without a choice."
+      },
+      {
+       "label": "Add weight and sleep",
+       "description": "One place for all four. The most work and the most tests, for two kinds of data that are not counted twice today."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 6661,
+   "title": "Keep a connector food that has no carbs value, with its carbs shown as unknown",
+   "why_first": "The pull request that it waited for (#7044) merged on 23 December, so it can start as soon as these are answered.",
+   "today": "A food that Glooko or MyFitnessPal sends with no carbs value is left out, and the sync result only counts it as not read. Example: a lunch has bread (45 g) and a soup with no value; the bread is stored and the soup is gone. Google Health does the opposite: GoogleHealthNutritionWriter stores the soup with 0 g. Missing protein, fat and energy become 0 in all three. A Glooko food in the older format (v2) sent with 0 g is dropped with no count.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#6661 (food with no carbs value): the Meals page lists carb entries, and a logged food shows only under one of them. A soup with unknown carbs makes no carb entry, so storing it is not enough: nobody would see it. The same is true for a food with 0 g. Where does such a food show?",
+     "header": "Where shown",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Own row in Meals (Recommended)",
+       "description": "The Meals page shows the soup at its time with \"carbs unknown\", or 0 g for a real zero. It adds no carbs. The page needs a new kind of row."
+      },
+      {
+       "label": "Only inside a meal",
+       "description": "It shows under a carb entry when it belongs to one, as in a Glooko meal with its own total. A soup logged alone stays invisible, but the change is much smaller."
+      },
+      {
+       "label": "Separate list",
+       "description": "A list of foods without carbs above the meals, where a person can deal with them. Easy to find, but the food is away from its place in the day."
+      }
+     ]
+    },
+    {
+     "question": "#6661: Nocturne suggests that a logged food belongs to a carb entry when time and carbs are close, for example 45 g logged at 12:05 and 48 g in the pump at 12:10. A food with unknown carbs has only a time. Does Nocturne still suggest a match for it?",
+     "header": "Matching",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Yes, by time only (Recommended)",
+       "description": "The suggestion says that the carbs are unknown. When accepted, the food is linked and none of the 48 g is assigned to it. More suggestions will be wrong, and a person must still accept each."
+      },
+      {
+       "label": "No suggestion",
+       "description": "No wrong guesses and the least work. The food is never linked to its meal unless the source itself says where it belongs."
+      }
+     ]
+    },
+    {
+     "question": "#6661: the food list (the foods people pick from, also served by the old Nightscout API) needs a number for carbs per portion. A soup with unknown carbs has none. A logged entry has no name of its own today; it takes the name from that list. What do we store?",
+     "header": "Food list",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Name on the entry (Recommended)",
+       "description": "The logged entry gets its own name field and the food list keeps only foods with known carbs. Old apps see no change. The soup cannot be picked from the list."
+      },
+      {
+       "label": "List allows unknown",
+       "description": "The soup is in the food list with unknown carbs. Every place that calculates a portion must handle it, and we must choose what old apps receive in place of a number."
+      },
+      {
+       "label": "List it with 0 g",
+       "description": "The smallest change, but the list then says 0 g for a soup that has carbs, and a person who picks it logs 0 g. This is the fault the issue describes."
+      }
+     ]
+    },
+    {
+     "question": "#6661: missing protein, fat and energy have the same fault. A food sent with 30 g carbs and no fat value shows \"Fat 0 g\" on the Meals page, from Glooko, MyFitnessPal and Google Health. They sit in the same table as the carbs. Do they change at the same time?",
+     "header": "Fat, protein",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Yes, all four (Recommended)",
+       "description": "One database change, and all four show as unknown in the same way. Rows stored before keep their 0, because nobody can tell them from a real zero."
+      },
+      {
+       "label": "Carbs only",
+       "description": "A smaller change with fewer tests. The Meals page then says \"unknown\" for carbs and a false 0 g for fat on the same card, and a second database change follows later."
+      }
+     ]
+    },
+    {
+     "question": "#6661 asks that a total with an unknown food says that it is a minimum: bread 45 g and soup unknown is \"at least 45 g\". A Glooko meal that has its own total is complete and needs no such text. Carb sums are also in reports. Where does \"at least\" show?",
+     "header": "At least",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Meals page only (Recommended)",
+       "description": "The meal and day totals of the Meals page say it. Reports keep the plain number, so a low day there has no explanation. A contained change."
+      },
+      {
+       "label": "Also day reports",
+       "description": "Daily carb totals in reports say it as well. People see it where they judge a day, but each report must learn which days have an unknown food."
+      },
+      {
+       "label": "Nowhere, food row only",
+       "description": "The soup says \"unknown\" and the totals stay plain. The least work, but the checklist of the issue must then change."
+      }
+     ]
+    },
+    {
+     "question": "#6661 touches three connectors, the database, the matching and the Meals page. If a connector stores unknown carbs before the page can show them, a person could see a false 0 g for some days. How is it delivered?",
+     "header": "Split",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Display first, connectors next (Recommended)",
+       "description": "First pull request: database, matching and page can hold and show unknown. Second: Glooko, MyFitnessPal and Google Health send it. Each is easier to review and no false 0 g shows between."
+      },
+      {
+       "label": "One pull request",
+       "description": "Everything changes on one day and no step is half done. It is large, and a problem in one connector holds back the others."
+      },
+      {
+       "label": "One connector at a time",
+       "description": "After the display, one pull request for each connector. Easy to check, but three more rounds of review, and the connectors differ in between."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 1356,
+   "title": "Feat: Show latest raw uploaded data",
+   "why_first": "You decided the feature on 25 October, but one part of that decision cannot be built as written, because Nocturne does not keep the original upload.",
+   "today": "The connections page shows a source's record counts and the time of its last record, but no records. The October decision says that each source shows its last stored records with the raw JSON that Nocturne kept. Nocturne keeps no copy of an accepted upload: it keeps the stored values, the fields it had no place for (additional_properties), and for loop status the loop's own JSON (ApsSnapshotEntity). Example: Loop uploads a reading of 142 mg/dL at 14:05. Nocturne can show 142, 14:05, the arrival time and any extra fields, but not the message as Loop sent it.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#1356 (show the last uploaded data): you decided that each record shows \"the raw legacy JSON Nocturne kept\". Nocturne keeps no copy of an accepted upload. For a reading of 142 from Loop it has the stored values, any extra fields it had no place for, and for loop status the loop's own JSON. What does the view show?",
+     "header": "Raw data",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Stored values, extra fields (Recommended)",
+       "description": "Built from what exists, for old records too. The page says that it is not the original upload. A value that Nocturne changed on arrival cannot be seen in its first form."
+      },
+      {
+       "label": "Also keep new uploads",
+       "description": "The original message is kept for a short time, so a change on arrival can be seen. It reverses \"no new request capture\" and stores health data twice."
+      },
+      {
+       "label": "Record list only",
+       "description": "Time, type, value and arrival time, without any JSON. It answers whether data arrived, but not what was in it."
+      }
+     ]
+    },
+    {
+     "question": "#1356: Loop was offline from 13:00 to 15:00 and then sent its old readings at 15:02. By the time of the reading, they sit in the middle of the list. By the time they arrived, they are at the top. Each record has both times. In which order does the view list the last records?",
+     "header": "Order",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "By arrival (Recommended)",
+       "description": "The top line answers \"what did Nocturne get last?\", which is the question in the issue. Both times show, so a late upload is easy to see. The database can need new indexes to do this fast."
+      },
+      {
+       "label": "By time of the record",
+       "description": "The same order as the charts, and fast with the indexes that exist. A late upload is hidden further down the list."
+      },
+      {
+       "label": "Let the person switch",
+       "description": "Both orders are possible. More to build and test, and most people need only one."
+      }
+     ]
+    },
+    {
+     "question": "#1356: you decided on the \"last N\" records of a source, with no number. Loop sends a reading and a status every 5 minutes but a bolus only now and then. In one list of 50, the only bolus of the morning is gone after about two hours. How many records does a source show?",
+     "header": "How many",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Last 20 per type (Recommended)",
+       "description": "Glucose, status, boluses and carbs each have their own short list, so a rare bolus stays visible. The page is longer and reads several tables."
+      },
+      {
+       "label": "Last 50 in one list",
+       "description": "One simple list in the order of arrival, good to see what came together. Frequent records push out the rare ones."
+      },
+      {
+       "label": "One list, type filter",
+       "description": "Starts with 50 of all types, and a filter shows 50 of one type. The most useful for a search, and the most to build."
+      }
+     ]
+    },
+    {
+     "question": "#1356: the person asks whether the fault is in Loop or in Nocturne. If Nocturne could not store a treatment, it is not among the stored records. It is on a separate list of rejected uploads, which only people who manage the site's settings can open. Does the new view point to it?",
+     "header": "Rejected",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Show a count and link (Recommended)",
+       "description": "The view says, for example, \"3 uploads from this app were not stored\" and links to that list, only for people who may open it. Matching a rejected upload to a source can be inexact."
+      },
+      {
+       "label": "Leave them separate",
+       "description": "The view shows only what was stored. Less work, but somebody can conclude that Loop sent nothing when Nocturne refused it."
+      },
+      {
+       "label": "Mix them in",
+       "description": "Stored and rejected records in one list, the full answer in one place. Two kinds of permission and two kinds of data in one list make it the largest option."
+      }
+     ]
+    },
+    {
+     "question": "#1356: you placed this in settings, at the data sources. A source opens today as a small window on the connections page, with its status, access and record counts. A list of records with JSON needs much more room, mainly on a phone. Where does it open?",
+     "header": "Where",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Own page, linked (Recommended)",
+       "description": "A link \"Latest records\" in the small window opens a full page for that source. It has its own address, so a helper can be sent there. One more page to maintain."
+      },
+      {
+       "label": "Inside the small window",
+       "description": "Everything about a source stays in one place, with nothing new to find. The JSON is hard to read there, and the window gets long."
       }
      ]
     }
