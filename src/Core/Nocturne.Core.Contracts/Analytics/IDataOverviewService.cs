@@ -22,7 +22,7 @@ public interface IDataOverviewService
     Task<DailySummaryResponse> GetDailySummaryAsync(int year, string[]? dataSources = null, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Get monthly GRI (Glycemic Risk Index) scores for a given year
+    /// Get monthly GRI (Glycemia Risk Index) scores for a given year
     /// </summary>
     /// <param name="year">The year to compute GRI timeline for</param>
     /// <param name="dataSources">Optional data source filters</param>

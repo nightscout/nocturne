@@ -163,7 +163,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     }
 
     /// <summary>
-    /// Calculate Glycemic Risk Index (GRI) - composite risk score from 0-100
+    /// Calculate Glycemia Risk Index (GRI) - composite risk score from 0-100
     /// Based on: Klonoff DC, et al. J Diabetes Sci Technol. 2023
     /// Hypo component = VLow% + (0.8 × Low%), Hyper component = VHigh% + (0.5 × High%)
     /// Formula: GRI = (3.0 × Hypo) + (1.6 × Hyper)

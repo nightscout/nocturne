@@ -488,7 +488,7 @@ public class StatisticsController : ControllerBase
     }
 
     /// <summary>
-    /// Calculate Glycemic Risk Index (GRI) from time in range metrics
+    /// Calculate Glycemia Risk Index (GRI) from time in range metrics
     /// </summary>
     /// <param name="timeInRange">Time in range metrics</param>
     /// <returns>GRI with score, zone, and interpretation</returns>

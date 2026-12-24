@@ -1497,7 +1497,7 @@ public class ExtendedGlucoseAnalytics : GlucoseAnalytics
     /// <summary>Glucose Management Indicator (modern replacement for eA1c)</summary>
     public GlucoseManagementIndicator GMI { get; set; } = new();
 
-    /// <summary>Glycemic Risk Index (composite risk score)</summary>
+    /// <summary>Glycemia Risk Index (composite risk score)</summary>
     public GlycemicRiskIndex GRI { get; set; } = new();
 
     public new ClinicalTargetAssessment ClinicalAssessment { get; set; } = new();

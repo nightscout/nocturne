@@ -374,8 +374,8 @@ public class RollingFiguresDatasetTests
         var asked = await dataset.RunAsync(
             Request(services, parameters, Now.AddDays(-14), Now, fields: [RollingFiguresDataset.TimeField, "timeInRangePercent", "gri"]), CancellationToken.None);
 
-        plain.Summary.Should().NotContain("Glycemic risk index");
-        asked.Summary.Should().Contain("Glycemic risk index ");
+        plain.Summary.Should().NotContain("Glycemia Risk Index");
+        asked.Summary.Should().Contain("Glycemia Risk Index ");
         asked.Summary.Should().NotContain(" ,").And.NotContain(" .", "a figure with no unit has no space after its value");
     }
 

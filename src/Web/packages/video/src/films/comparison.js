@@ -41,7 +41,7 @@ export default {
       selector: RISK_INDEX,
       fill: 0.98,
       heading: "What changed",
-      beats: [{ element: BAR, note: "Your Glycemic Risk Index rose from 21 to 24. A bar to the right means higher, and here lower is better." }],
+      beats: [{ element: BAR, note: "Your Glycemia Risk Index rose from 21 to 24. A bar to the right means higher, and here lower is better." }],
     },
     {
       selector: '.grid:has(> [data-testid="comparison-side"])',
