@@ -428,7 +428,7 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
     {
         var id = (await _repository.UpsertAsync([Unmeasured("unmeasured")])).Entries.Single().Id;
         var known = Import("soup", "with-carbs");
-        known.UnmeasuredEntryId = "unmeasured";
+        known.UnmeasuredEntryIds = ["never-stored", "unmeasured"];
 
         await _repository.UpsertAsync([known]);
         await _repository.UpsertAsync([known]);

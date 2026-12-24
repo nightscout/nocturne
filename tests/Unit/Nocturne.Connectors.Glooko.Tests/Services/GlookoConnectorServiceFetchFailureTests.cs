@@ -220,7 +220,7 @@ public class GlookoConnectorServiceFetchFailureTests
 
     private static (IConnectorPublisher Publisher, Mock<IMetadataPublisher> Metadata) BuildFoodPublisher()
     {
-        var metadata = new Mock<IMetadataPublisher>();
+        var metadata = GlookoSyncHarness.MetadataWithNoFoodLinks();
         metadata
             .Setup(m => m.PublishConnectorFoodEntriesAsync(
                 It.IsAny<IEnumerable<ConnectorFoodEntryImport>>(), It.IsAny<string>(),

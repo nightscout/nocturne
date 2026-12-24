@@ -41,7 +41,9 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
     /// <summary>
     /// The external entry id a V2 food with no guid is stored under while its carbs are unknown.
-    /// <paramref name="occurrence"/> is its rank among the foods with no guid, the same time and the same name.
+    /// <paramref name="occurrence"/> is its rank among the foods with no guid, the same time and the same name,
+    /// those with unknown carbs first. Nothing else tells such foods apart, so one that Glooko sends in another
+    /// answer than its twin can take the entry of the twin.
     /// </summary>
     public static string UnmeasuredFoodEntryExternalId(DateTime foodDate, string? foodName, int occurrence = 0) =>
         occurrence == 0
@@ -113,14 +115,13 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             string.CompareOrdinal(a.ServingUnit, b.ServingUnit));
 
     private readonly record struct MappableFood(
-        GlookoFood Food, DateTime FoodDate, DateTime CorrectedDate, double? CarbValue, int Occurrence, int NameOccurrence)
+        GlookoFood Food, DateTime FoodDate, DateTime CorrectedDate, double? CarbValue, int Occurrence, IReadOnlyList<string> UnmeasuredEntryIds)
     {
-        public string? UnmeasuredEntryId =>
-            string.IsNullOrEmpty(Food.Guid) ? UnmeasuredFoodEntryExternalId(FoodDate, Food.Name, NameOccurrence) : null;
+        public string? NameKey => string.IsNullOrEmpty(Food.Guid) ? UnmeasuredFoodEntryExternalId(FoodDate, Food.Name) : null;
 
         public string EntryId => CarbValue is { } carbs
             ? FoodEntryExternalId(Food.Guid, FoodDate, carbs, Occurrence)
-            : UnmeasuredEntryId ?? Food.Guid!;
+            : string.IsNullOrEmpty(Food.Guid) ? UnmeasuredEntryIds[0] : Food.Guid;
 
         /// <summary>Null for a food with no carbs to take in.</summary>
         public string? CarbIntakeLegacyId => CarbValue is > 0 and var carbs
@@ -150,7 +151,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
                 if (carbValue < 0) continue;
 
-                foods.Add(new MappableFood(food, foodDate, correctedDate, carbValue, 0, 0));
+                foods.Add(new MappableFood(food, foodDate, correctedDate, carbValue, 0, []));
             }
             catch (Exception ex) when (ConnectorFaults.IsMalformedRecord(ex))
             {
@@ -162,9 +163,22 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             foods,
             f => string.IsNullOrEmpty(f.Food.Guid) && f.CarbValue is { } carbs ? FoodCarbIntakeLegacyId(null, f.FoodDate, carbs) : null,
             (a, b) => TiebreakV2Foods(a.Food, b.Food));
-        var nameOccurrences = Occurrences(foods, f => f.UnmeasuredEntryId, (a, b) => TiebreakV2Foods(a.Food, b.Food));
+        var nameOccurrences = Occurrences(foods, f => f.NameKey, (a, b) => FirstDifference(
+            a.CarbValue.HasValue.CompareTo(b.CarbValue.HasValue), TiebreakV2Foods(a.Food, b.Food)));
+        var twins = foods.Where(f => f.NameKey is not null).ToLookup(f => f.NameKey, StringComparer.Ordinal);
 
-        return [.. foods.Select((f, i) => f with { Occurrence = occurrences[i], NameOccurrence = nameOccurrences[i] })];
+        return [.. foods.Select((f, i) => f with { Occurrence = occurrences[i], UnmeasuredEntryIds = UnmeasuredIds(f, nameOccurrences[i]) })];
+
+        // A food with known carbs can have been any of its twins that no food with unknown carbs is now.
+        IReadOnlyList<string> UnmeasuredIds(MappableFood food, int rank)
+        {
+            if (food.NameKey is null)
+                return [];
+            var ranks = food.CarbValue is null
+                ? [rank]
+                : Enumerable.Range(0, twins[food.NameKey].Count()).Skip(twins[food.NameKey].Count(t => t.CarbValue is null));
+            return [.. ranks.Select(r => UnmeasuredFoodEntryExternalId(food.FoodDate, food.Food.Name, r))];
+        }
     }
 
     /// <summary>The live boluses of <paramref name="batchData"/> with no known delivered amount, which <see cref="MapBatchData"/> leaves out.</summary>
@@ -485,7 +499,7 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
                     {
                         ConnectorSource = _connectorSource,
                         ExternalEntryId = mappable.EntryId,
-                        UnmeasuredEntryId = mappable.UnmeasuredEntryId,
+                        UnmeasuredEntryIds = mappable.UnmeasuredEntryIds,
                         ExternalFoodId = externalFoodId,
                         ConsumedAt = new DateTimeOffset(mappable.CorrectedDate, TimeSpan.Zero),
                         MealName = food.Description ?? food.Name ?? string.Empty,
@@ -793,6 +807,9 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 
         return carbs;
     }
+
+    public static bool HasMealFoods(GlookoV3HistoriesResponse historiesData) =>
+        ExtractMeals(historiesData).Any(meal => meal.Foods is { Length: > 0 });
 
     /// <summary>
     /// Maps V3 history meals to ConnectorFoodEntryImport records for the food catalog pipeline.

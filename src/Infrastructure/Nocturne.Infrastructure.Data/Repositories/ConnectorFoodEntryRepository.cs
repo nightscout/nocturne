@@ -241,7 +241,8 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             // import of one key would insert a second row. The first import's values stand, as a
             // caller that keys its own records by entry id keeps the first it sees.
             if (!batchEntryKeys.Add((connectorSource, externalEntryId))
-                || stored.HeldEntries.Contains(ExternalKey(connectorSource, externalEntryId)))
+                || import.UnmeasuredEntryIds.Append(externalEntryId)
+                    .Any(id => stored.HeldEntries.Contains(ExternalKey(connectorSource, id))))
             {
                 continue;
             }
@@ -476,7 +477,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             .GroupBy(i => i.ConnectorSource.Trim(), StringComparer.Ordinal)
             .SelectMany(bySource => bySource.Chunk(LookupChunk).Select(chunk => (
                 Source: bySource.Key,
-                EntryIds: chunk.SelectMany(i => new[] { i.ExternalEntryId.Trim(), i.UnmeasuredEntryId }).OfType<string>().Distinct(StringComparer.Ordinal).ToList(),
+                EntryIds: chunk.SelectMany(i => i.UnmeasuredEntryIds.Append(i.ExternalEntryId.Trim())).Distinct(StringComparer.Ordinal).ToList(),
                 FoodIds: chunk.Select(FoodIdOf).OfType<string>().Distinct(StringComparer.Ordinal).ToList())))
             .ToList();
         var longestList = chunks.Select(c => Math.Max(c.EntryIds.Count, c.FoodIds.Count)).DefaultIfEmpty().Max();
@@ -607,16 +608,19 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
     /// </summary>
     private static decimal? Reported(decimal? stored, decimal? sent) => sent ?? (stored == 0 ? stored : null);
 
-    /// <summary>The entry stored under <see cref="ConnectorFoodEntryImport.UnmeasuredEntryId"/>, now under <paramref name="externalEntryId"/>.</summary>
+    /// <summary>The entry stored under one of <see cref="ConnectorFoodEntryImport.UnmeasuredEntryIds"/>, now under <paramref name="externalEntryId"/>.</summary>
     private static ConnectorFoodEntryEntity? TakeUnmeasured(
         StoredBatch stored, ConnectorFoodEntryImport import, string connectorSource, string externalEntryId)
     {
-        if (import.UnmeasuredEntryId is not { } unmeasuredId
-            || !stored.Entries.Remove((connectorSource, unmeasuredId), out var entry))
-            return null;
+        foreach (var id in import.UnmeasuredEntryIds)
+        {
+            if (!stored.Entries.Remove((connectorSource, id), out var entry))
+                continue;
+            entry.ExternalEntryId = externalEntryId;
+            return entry;
+        }
 
-        entry.ExternalEntryId = externalEntryId;
-        return entry;
+        return null;
     }
 
     private static string? SentFoodName(ConnectorFoodEntryImport import) =>
@@ -732,6 +736,21 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             .Where(e => e.ConnectorSource == connectorSource && e.Status != ConnectorFoodEntryStatus.Deleted)
             .Select(e => new { e.ExternalEntryId, e.MealName, e.ConsumedAt })
             .ToDictionaryAsync(e => e.ExternalEntryId, e => new StoredFoodEntry(e.MealName, e.ConsumedAt), ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, string?>> GetLinkedCarbIntakesAsync(
+        string connectorSource, IReadOnlyCollection<string> externalEntryIds, CancellationToken ct = default)
+    {
+        if (externalEntryIds.Count == 0) return new Dictionary<string, string?>();
+        await using var db = await _contexts.CreateAsync(ct);
+        return await db.ReadPlannedForAsync(externalEntryIds.Count, token => db.ConnectorFoodEntries
+            .AsNoTracking()
+            .Where(e => e.ConnectorSource == connectorSource
+                        && externalEntryIds.Contains(e.ExternalEntryId)
+                        && e.Status == ConnectorFoodEntryStatus.Matched)
+            .Join(db.CarbIntakes, e => e.MatchedCarbIntakeId, c => c.Id, (e, c) => new { e.ExternalEntryId, c.LegacyId })
+            .ToDictionaryAsync(x => x.ExternalEntryId, x => x.LegacyId, token), ct);
     }
 
     /// <inheritdoc />

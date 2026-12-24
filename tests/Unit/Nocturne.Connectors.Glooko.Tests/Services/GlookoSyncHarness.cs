@@ -42,6 +42,17 @@ internal static class GlookoSyncHarness
         UseV3Api = useV3Api,
     };
 
+    /// <summary>A metadata publisher whose store has no food linked to a carb intake.</summary>
+    public static Mock<IMetadataPublisher> MetadataWithNoFoodLinks()
+    {
+        var metadata = new Mock<IMetadataPublisher>();
+        metadata
+            .Setup(m => m.GetLinkedCarbIntakesAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, string?>());
+        return metadata;
+    }
+
     public static RecordingGlookoConnectorService Service(
         GlookoEndpointHandler handler,
         PublishKind? rejected = null,
@@ -310,6 +321,7 @@ internal sealed class StaticGlookoTokenProvider : GlookoAuthTokenProvider
 ///     pen doses.
 /// </param>
 /// <param name="foodCarbs">The carbs of each food, as JSON: the V2 foods, and the food of the V3 history meal.</param>
+/// <param name="mealCarbs">The total of the V3 history meal, as JSON.</param>
 internal sealed class GlookoEndpointHandler(
     Func<int, int>? recordsPerWindow = null,
     IReadOnlyCollection<string>? failingPaths = null,
@@ -323,6 +335,7 @@ internal sealed class GlookoEndpointHandler(
     bool withGuidlessFoods = false,
     bool withoutLgsPlgs = false,
     string foodCarbs = "30.0",
+    string mealCarbs = "30.0",
     string v2BolusInsulin = "2.5",
     string v3BolusAmounts = "\"deliveredUnits\":2.5",
     string? v3PenAmounts = null) : HttpMessageHandler
@@ -421,7 +434,7 @@ internal sealed class GlookoEndpointHandler(
 
         if (Matches(path, GlookoConstants.V3HistoriesPath))
             return Json(withHistoryMeals
-                ? withGuidlessFoods ? GuidlessHistoryMealsPayload : HistoryMealsPayload(foodCarbs)
+                ? withGuidlessFoods ? GuidlessHistoryMealsPayload : HistoryMealsPayload(foodCarbs, mealCarbs)
                 : "{\"histories\":[]}");
 
         var window = ResolveWindow(request.RequestUri?.Query ?? string.Empty);
@@ -532,10 +545,10 @@ internal sealed class GlookoEndpointHandler(
     /// <summary>
     /// One meal of one food, which the V3 path maps to a single carb intake and a single food entry.
     /// </summary>
-    private static string HistoryMealsPayload(string foodCarbs) =>
+    private static string HistoryMealsPayload(string foodCarbs, string mealCarbs) =>
         $$$"""
         {"histories":[{"type":"meals","guid":"meal-1","item":{
-          "guid":"meal-1","timestamp":"2026-01-10T08:00:00Z","type":"breakfast","carbs":30.0,
+          "guid":"meal-1","timestamp":"2026-01-10T08:00:00Z","type":"breakfast","carbs":{{{mealCarbs}}},
           "foods":[{"guid":"food-1","name":"Toast","carbs":{{{foodCarbs}}}}]}}]}
         """;
 

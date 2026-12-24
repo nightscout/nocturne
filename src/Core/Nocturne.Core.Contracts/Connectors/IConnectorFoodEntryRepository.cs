@@ -125,6 +125,13 @@ public interface IConnectorFoodEntryRepository
     Task<IReadOnlyDictionary<string, StoredFoodEntry>> GetStoredEntriesAsync(
         string connectorSource, CancellationToken ct = default);
 
+    /// <summary>
+    /// The entries of <paramref name="connectorSource"/> among <paramref name="externalEntryIds"/> matched to a
+    /// carb intake that is not deleted, with the legacy id of that intake, null when it has none.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, string?>> GetLinkedCarbIntakesAsync(
+        string connectorSource, IReadOnlyCollection<string> externalEntryIds, CancellationToken ct = default);
+
     /// <summary>The matched entries that are food lines of the carb intakes in <paramref name="carbIntakeIds"/>, oldest first.</summary>
     Task<IReadOnlyList<ConnectorFoodEntry>> GetMatchedToAsync(
         IReadOnlyCollection<Guid> carbIntakeIds, CancellationToken ct = default);

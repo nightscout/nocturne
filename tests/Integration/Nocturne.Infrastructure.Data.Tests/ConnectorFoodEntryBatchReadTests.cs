@@ -159,6 +159,34 @@ public class ConnectorFoodEntryBatchReadTests(ConnectorFoodEntryBatchReadTests.D
         (await repository.GetUnlinkedWithoutCarbsAsync(from, to)).Select(e => e.FoodName).Should().Contain("linked");
     }
 
+    [Fact]
+    public async Task The_links_of_foods_name_only_live_carb_intakes()
+    {
+        var tenant = await SeedTenantAsync();
+        await using var context = Context(tenant);
+        var repository = Repository(context);
+        var ids = (await repository.UpsertAsync(Imports(4))).Entries.ToDictionary(e => e.ExternalEntryId, e => e.Id);
+        CarbIntakeEntity Intake(string? legacyId, bool deleted = false) => new()
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            Timestamp = DateTime.UtcNow,
+            Carbs = 48,
+            DataSource = "loop",
+            LegacyId = legacyId,
+            DeletedAt = deleted ? DateTime.UtcNow : null,
+        };
+        CarbIntakeEntity[] intakes = [Intake("pump-meal"), Intake(null), Intake("gone", deleted: true)];
+        context.CarbIntakes.AddRange(intakes);
+        await context.SaveChangesAsync();
+        for (var i = 0; i < intakes.Length; i++)
+            await repository.SetResolutionAsync([ids[$"entry-{i}"]], ConnectorFoodEntryStatus.Matched, intakes[i].Id);
+
+        (await repository.GetLinkedCarbIntakesAsync(Source, [.. ids.Keys]))
+            .Should().BeEquivalentTo(new Dictionary<string, string?> { ["entry-0"] = "pump-meal", ["entry-1"] = null });
+        (await repository.GetLinkedCarbIntakesAsync("glooko-connector", [.. ids.Keys])).Should().BeEmpty();
+    }
+
     private async Task<Guid> SeedTenantAsync()
     {
         var tenant = Guid.NewGuid();

@@ -181,12 +181,11 @@ public class ConnectorFoodEntryImport
     public string ExternalEntryId { get; set; } = string.Empty;
 
     /// <summary>
-    /// The id the entry is stored under while its carbs are unknown, when that is another one because
-    /// <see cref="ExternalEntryId"/> holds the carbs. An entry stored under it takes <see cref="ExternalEntryId"/>
-    /// once the carbs are known.
+    /// The ids the entry can be stored under from the time its carbs were unknown, when <see cref="ExternalEntryId"/>
+    /// holds the carbs. The first entry stored under one of them takes <see cref="ExternalEntryId"/>.
     /// </summary>
     [JsonIgnore]
-    public string? UnmeasuredEntryId { get; set; }
+    public IReadOnlyList<string> UnmeasuredEntryIds { get; set; } = [];
 
     /// <summary>ID of the food item in the external system's food database</summary>
     [JsonPropertyName("externalFoodId")]

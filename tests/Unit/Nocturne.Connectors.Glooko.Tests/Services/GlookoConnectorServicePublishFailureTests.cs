@@ -163,7 +163,7 @@ public class GlookoConnectorServicePublishFailureTests
             Carbs = 7m,
         };
 
-        var metadata = new Mock<IMetadataPublisher>();
+        var metadata = GlookoSyncHarness.MetadataWithNoFoodLinks();
         metadata
             .Setup(m => m.PublishConnectorFoodEntriesAsync(
                 It.IsAny<IEnumerable<ConnectorFoodEntryImport>>(), It.IsAny<string>(),
@@ -215,7 +215,7 @@ public class GlookoConnectorServicePublishFailureTests
     [Fact]
     public async Task SyncDataAsync_WhenThePublisherIsUnavailable_FailsTheFoodImportAndMatchesNothing()
     {
-        var metadata = new Mock<IMetadataPublisher>();
+        var metadata = GlookoSyncHarness.MetadataWithNoFoodLinks();
         var publisher = new Mock<IConnectorPublisher>();
         publisher.SetupGet(p => p.IsAvailable).Returns(false);
         publisher.SetupGet(p => p.Metadata).Returns(metadata.Object);
@@ -312,7 +312,7 @@ public class GlookoConnectorServicePublishFailureTests
     private static (IConnectorPublisher Publisher, Mock<IMetadataPublisher> Metadata) BuildFoodPublisher(
         IReadOnlyList<ConnectorFoodEntry>? imported)
     {
-        var metadata = new Mock<IMetadataPublisher>();
+        var metadata = GlookoSyncHarness.MetadataWithNoFoodLinks();
         metadata
             .Setup(m => m.PublishConnectorFoodEntriesAsync(
                 It.IsAny<IEnumerable<ConnectorFoodEntryImport>>(), It.IsAny<string>(),

@@ -804,6 +804,11 @@ public class GlookoConnectorService
             await PublishInsulinAsync(context,
                 () => PublishRecordTypeAsync(result, activeTypes, boluses, config, cancellationToken)));
 
+        var foodEntryImports = batchData.Foods is { Length: > 0 }
+            ? context.V4TreatmentMapper.MapFoodsToConnectorEntries(batchData) : [];
+        if (activeTypes.Contains(SyncDataType.CarbIntake))
+            landed &= await LeaveOutLinkedFoodsAsync(carbs, foodEntryImports, result, cancellationToken);
+
         landed &= Landed(activeTypes, SyncDataType.CarbIntake, carbs,
             await PublishRecordTypeAsync(result, activeTypes,
                 carbs, config, cancellationToken));
@@ -814,8 +819,6 @@ public class GlookoConnectorService
             GlookoV4TreatmentMapper.BolusesWithoutDose(batchData), "boluses");
 
         // After the carbs above, so a carb intake this batch inserts is stored when its foods are attributed.
-        var foodEntryImports = batchData.Foods is { Length: > 0 }
-            ? context.V4TreatmentMapper.MapFoodsToConnectorEntries(batchData) : [];
         landed &= await PublishFoodEntriesAndAttributeAsync(
             foodEntryImports, config, result, activeTypes, cancellationToken);
 
@@ -1139,14 +1142,14 @@ public class GlookoConnectorService
         else
         {
             GlookoFood[]? v2Foods = null;
-            if (historyMealCarbs.Count > 0 && activeTypes.Contains(SyncDataType.Food))
+            if (GlookoV4TreatmentMapper.HasMealFoods(v3Histories) && activeTypes.Contains(SyncDataType.Food))
             {
                 // V2 foods only enrich the entries with externalId/brand, so a failure here is
                 // sticky rather than fatal: the entries below still publish without that metadata.
                 v2Foods = await FetchV2FoodsAsync(context, fromDate, toDate, activeTypes, result);
             }
 
-            var foodEntryImports = historyMealCarbs.Count > 0 && v3Histories.Histories != null
+            var foodEntryImports = v3Histories.Histories != null
                 ? context.V4TreatmentMapper.MapV3HistoryMealsToConnectorEntries(v3Histories, v2Foods) : [];
 
             await PublishFoodEntriesAndAttributeAsync(
@@ -1223,6 +1226,47 @@ public class GlookoConnectorService
         result.DosesUnreadable += count;
         _logger.LogWarning(
             "[{ConnectorSource}] Left out {Count} {Doses} with no known amount", ConnectorSource, count, doses);
+    }
+
+    /// <summary>
+    ///     Takes out of <paramref name="carbs"/> the intake of each food that a person linked to another carb
+    ///     intake while its carbs were unknown: that intake counts the food already, and a second one would count
+    ///     it twice, also for a loop. When the links cannot be read, the intakes of all foods wait for the next sync.
+    /// </summary>
+    /// <returns>Whether the links were read.</returns>
+    private async Task<bool> LeaveOutLinkedFoodsAsync(
+        List<CarbIntake> carbs,
+        List<GlookoFoodEntryImport> foods,
+        SyncResult result,
+        CancellationToken cancellationToken)
+    {
+        var ofFoods = foods.Where(food => food.CarbIntakeLegacyId is not null).ToList();
+        if (ofFoods.Count == 0 || Publisher is not { IsAvailable: true } publisher)
+            return true;
+
+        try
+        {
+            var linked = await publisher.Metadata.GetLinkedCarbIntakesAsync(
+                [.. ofFoods.SelectMany(food => food.Entry.UnmeasuredEntryIds.Append(food.Entry.ExternalEntryId)).Distinct(StringComparer.Ordinal)],
+                ConnectorSource, cancellationToken);
+            var elsewhere = ofFoods
+                .Where(food => food.Entry.UnmeasuredEntryIds.Append(food.Entry.ExternalEntryId)
+                    .Any(id => linked.TryGetValue(id, out var legacyId) && legacyId != food.CarbIntakeLegacyId))
+                .Select(food => food.CarbIntakeLegacyId)
+                .ToHashSet();
+            carbs.RemoveAll(intake => elsewhere.Contains(intake.LegacyId));
+            return true;
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
+        {
+            _logger.LogWarning(ex,
+                "[{ConnectorSource}] Failed to read which foods are linked to a carb intake, so {Count} are not stored as carbs",
+                ConnectorSource, ofFoods.Count);
+            var waiting = ofFoods.Select(food => food.CarbIntakeLegacyId).ToHashSet();
+            carbs.RemoveAll(intake => waiting.Contains(intake.LegacyId));
+            RecordPublishOutcome(result, SyncDataType.CarbIntake, 0, success: false);
+            return false;
+        }
     }
 
     /// <summary>

@@ -137,14 +137,21 @@ public class GlookoFoodWithoutCarbsTests
     public void A_v2_food_with_no_guid_names_the_id_it_had_while_its_carbs_were_unknown()
     {
         var unknown = Guidless(("Jam", null), ("Soup", null), ("Jam", null));
+        string[] stored = [.. unknown.Select(e => e.ExternalEntryId)];
+        stored.Should().OnlyHaveUniqueItems();
 
-        unknown.Select(e => e.ExternalEntryId).Should().OnlyHaveUniqueItems()
-            .And.Equal(unknown.Select(e => e.UnmeasuredEntryId));
+        var known = Guidless(("Jam", 5), ("Soup", 7), ("Jam", 9));
 
-        var known = Guidless(("Jam", 5), ("Soup", 7), ("Jam", 5));
+        known.Select(e => e.ExternalEntryId).Should().OnlyHaveUniqueItems().And.NotIntersectWith(stored);
+        known[0].UnmeasuredEntryIds.Should().BeEquivalentTo([stored[0], stored[2]]);
+        known[1].UnmeasuredEntryIds.Should().Equal(stored[1]);
+    }
 
-        known.Select(e => e.UnmeasuredEntryId).Should().Equal(unknown.Select(e => e.ExternalEntryId));
-        known.Select(e => e.ExternalEntryId).Should().OnlyHaveUniqueItems()
-            .And.NotIntersectWith(unknown.Select(e => e.ExternalEntryId));
+    [Fact]
+    public void A_v2_food_with_no_guid_never_names_the_id_of_a_twin_whose_carbs_are_still_unknown()
+    {
+        var foods = Guidless(("Jam", 5), ("Jam", null));
+
+        foods[0].UnmeasuredEntryIds.Should().ContainSingle().Which.Should().NotBe(foods[1].ExternalEntryId);
     }
 }
