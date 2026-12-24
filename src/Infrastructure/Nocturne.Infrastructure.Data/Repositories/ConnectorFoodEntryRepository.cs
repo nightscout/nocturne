@@ -749,7 +749,8 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             .Where(e => e.ConnectorSource == connectorSource
                         && externalEntryIds.Contains(e.ExternalEntryId)
                         && e.Status == ConnectorFoodEntryStatus.Matched)
-            .Join(db.CarbIntakes, e => e.MatchedCarbIntakeId, c => c.Id, (e, c) => new { e.ExternalEntryId, c.LegacyId })
+            .Join(db.TreatmentFoods, e => e.Id, line => line.Id, (e, line) => new { e.ExternalEntryId, line.CarbIntakeId })
+            .Join(db.CarbIntakes, x => x.CarbIntakeId, c => c.Id, (x, c) => new { x.ExternalEntryId, c.LegacyId })
             .ToDictionaryAsync(x => x.ExternalEntryId, x => x.LegacyId, token), ct);
     }
 

@@ -416,6 +416,37 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
         (await IntakesAsync()).Should().ContainSingle().Which.Id.Should().Be(served);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_log_whose_carbs_become_known_gets_its_own_carb_entry_only_when_no_other_holds_it(bool stillLinked)
+    {
+        var writer = Writer();
+        await writer.WriteAsync([Unmeasured("soup", Morning, "Soup")], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+        var soup = (await EntriesAsync()).Single().Id;
+        var pump = new CarbIntakeEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = _db.TenantId,
+            Timestamp = Morning.UtcDateTime,
+            Carbs = 48,
+            DataSource = "loop",
+        };
+        _db.CarbIntakes.Add(pump);
+        if (stillLinked)
+            _db.TreatmentFoods.Add(new TreatmentFoodEntity { Id = soup, TenantId = _db.TenantId, CarbIntakeId = pump.Id, CarbsUnknown = true });
+        await _db.SaveChangesAsync();
+        await _db.ConnectorFoodEntries.ExecuteUpdateAsync(s => s
+            .SetProperty(e => e.Status, ConnectorFoodEntryStatus.Matched)
+            .SetProperty(e => e.MatchedCarbIntakeId, pump.Id));
+        _db.ChangeTracker.Clear();
+
+        await writer.WriteAsync([Log("soup", Morning, "LUNCH", "Soup", 12)], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
+
+        (await IntakesAsync()).Select(c => c.Carbs).Should().BeEquivalentTo(stillLinked ? new[] { 48d } : [48d, 12d]);
+        (await _db.TreatmentFoods.AsNoTracking().SingleAsync()).Carbs.Should().Be(12);
+    }
+
     [Fact]
     public async Task A_log_linked_to_the_carb_entry_of_another_log_never_changes_or_removes_it()
     {

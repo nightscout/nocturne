@@ -126,8 +126,9 @@ public interface IConnectorFoodEntryRepository
         string connectorSource, CancellationToken ct = default);
 
     /// <summary>
-    /// The entries of <paramref name="connectorSource"/> among <paramref name="externalEntryIds"/> matched to a
-    /// carb intake that is not deleted, with the legacy id of that intake, null when it has none.
+    /// The entries of <paramref name="connectorSource"/> among <paramref name="externalEntryIds"/> that are a
+    /// food line of a carb intake that is not deleted, with the legacy id of that intake, null when it has none. An
+    /// entry a person unlinked is not one.
     /// </summary>
     Task<IReadOnlyDictionary<string, string?>> GetLinkedCarbIntakesAsync(
         string connectorSource, IReadOnlyCollection<string> externalEntryIds, CancellationToken ct = default);

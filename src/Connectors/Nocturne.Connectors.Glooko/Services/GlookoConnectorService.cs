@@ -1105,6 +1105,10 @@ public class GlookoConnectorService
         else
             allCarbs.AddRange(context.V4TreatmentMapper.MapV3CarbAll(v3Data));
 
+        if (historyMealCarbs.Count > 0 && activeTypes.Contains(SyncDataType.CarbIntake))
+            await LeaveOutLinkedFoodsAsync(
+                allCarbs, context.V4TreatmentMapper.MapV3HistoryMealsToConnectorEntries(v3Histories!), result, cancellationToken);
+
         // Pen injections: gkInsulinBasal → BasalInjection, gkInsulinBolus → Bolus.
         var (manualBasalInjections, manualBoluses) = context.V4TreatmentMapper.MapV3ManualInsulin(v3Data);
         CountUnknownDoses(result, activeTypes, SyncDataType.BasalInjections,
@@ -1233,6 +1237,11 @@ public class GlookoConnectorService
     ///     intake while its carbs were unknown: that intake counts the food already, and a second one would count
     ///     it twice, also for a loop. When the links cannot be read, the intakes of all foods wait for the next sync.
     /// </summary>
+    /// <remarks>
+    ///     The intake of a meal is one total, so it goes only when every food of the meal is linked elsewhere. A food
+    ///     with no guid waits when any of its twins is linked, since carbs that come one sync late are safer than
+    ///     carbs counted twice.
+    /// </remarks>
     /// <returns>Whether the links were read.</returns>
     private async Task<bool> LeaveOutLinkedFoodsAsync(
         List<CarbIntake> carbs,
@@ -1250,9 +1259,10 @@ public class GlookoConnectorService
                 [.. ofFoods.SelectMany(food => food.Entry.UnmeasuredEntryIds.Append(food.Entry.ExternalEntryId)).Distinct(StringComparer.Ordinal)],
                 ConnectorSource, cancellationToken);
             var elsewhere = ofFoods
-                .Where(food => food.Entry.UnmeasuredEntryIds.Append(food.Entry.ExternalEntryId)
-                    .Any(id => linked.TryGetValue(id, out var legacyId) && legacyId != food.CarbIntakeLegacyId))
-                .Select(food => food.CarbIntakeLegacyId)
+                .GroupBy(food => food.CarbIntakeLegacyId)
+                .Where(intake => intake.All(food => food.Entry.UnmeasuredEntryIds.Append(food.Entry.ExternalEntryId)
+                    .Any(id => linked.TryGetValue(id, out var legacyId) && legacyId != food.CarbIntakeLegacyId)))
+                .Select(intake => intake.Key)
                 .ToHashSet();
             carbs.RemoveAll(intake => elsewhere.Contains(intake.LegacyId));
             return true;

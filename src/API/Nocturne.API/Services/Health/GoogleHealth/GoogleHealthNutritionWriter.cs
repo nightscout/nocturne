@@ -119,12 +119,18 @@ public sealed class GoogleHealthNutritionWriter(
             if (LinkedIntake(entry, linked) is { } intake)
             {
                 if (!WrittenFor(entry, intake))
-                    continue;
-                if (entry.Carbs is null)
-                    await ReleaseAsync(intake, entry, origin, ct);
+                {
+                    if (!await UnlinkedWhileUnknownAsync(intake, prior, ct))
+                        continue;
+                }
                 else
-                    await UpdateAsync(intake, prior, entry, log, origin, ct);
-                continue;
+                {
+                    if (entry.Carbs is null)
+                        await ReleaseAsync(intake, entry, origin, ct);
+                    else
+                        await UpdateAsync(intake, prior, entry, log, origin, ct);
+                    continue;
+                }
             }
 
             if (await CreateAsync(entry, prior, log, toLoops, origin, ct) && entry.Status == ConnectorFoodEntryStatus.Pending)
@@ -370,6 +376,14 @@ public sealed class GoogleHealthNutritionWriter(
         await treatmentFoods.CreateManyAsync([LineFor(entry, created.Id)], ct);
         return true;
     }
+
+    /// <summary>
+    /// Whether a person linked <paramref name="prior"/>, with its carbs unknown, to <paramref name="intake"/> and took
+    /// it off again, so no intake counts the carbs that become known.
+    /// </summary>
+    private async Task<bool> UnlinkedWhileUnknownAsync(CarbIntake intake, ConnectorFoodEntry? prior, CancellationToken ct) =>
+        prior is { Carbs: null }
+        && (await treatmentFoods.GetByCarbIntakeIdAsync(intake.Id, ct)).All(line => line.Id != prior.Id);
 
     /// <summary>Removes the intake of a log that lost its carbs value in Google, whose entry then waits for a match.</summary>
     private async Task ReleaseAsync(CarbIntake intake, ConnectorFoodEntry entry, WriteOrigin origin, CancellationToken ct)

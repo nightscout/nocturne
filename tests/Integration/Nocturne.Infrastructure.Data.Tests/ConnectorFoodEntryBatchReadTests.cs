@@ -160,13 +160,13 @@ public class ConnectorFoodEntryBatchReadTests(ConnectorFoodEntryBatchReadTests.D
     }
 
     [Fact]
-    public async Task The_links_of_foods_name_only_live_carb_intakes()
+    public async Task The_links_of_foods_name_only_live_carb_intakes_that_still_hold_the_food()
     {
         var tenant = await SeedTenantAsync();
         await using var context = Context(tenant);
         var repository = Repository(context);
-        var ids = (await repository.UpsertAsync(Imports(4))).Entries.ToDictionary(e => e.ExternalEntryId, e => e.Id);
-        CarbIntakeEntity Intake(string? legacyId, bool deleted = false) => new()
+        var ids = (await repository.UpsertAsync(Imports(5))).Entries.ToDictionary(e => e.ExternalEntryId, e => e.Id);
+        CarbIntakeEntity Intake(string? legacyId) => new()
         {
             Id = Guid.CreateVersion7(),
             TenantId = tenant,
@@ -174,13 +174,16 @@ public class ConnectorFoodEntryBatchReadTests(ConnectorFoodEntryBatchReadTests.D
             Carbs = 48,
             DataSource = "loop",
             LegacyId = legacyId,
-            DeletedAt = deleted ? DateTime.UtcNow : null,
         };
-        CarbIntakeEntity[] intakes = [Intake("pump-meal"), Intake(null), Intake("gone", deleted: true)];
+        CarbIntakeEntity[] intakes = [Intake("pump-meal"), Intake(null), Intake("gone"), Intake("unlinked")];
         context.CarbIntakes.AddRange(intakes);
         await context.SaveChangesAsync();
         for (var i = 0; i < intakes.Length; i++)
-            await repository.SetResolutionAsync([ids[$"entry-{i}"]], ConnectorFoodEntryStatus.Matched, intakes[i].Id);
+            await repository.AcceptMatchAsync(
+                ids[$"entry-{i}"], new TreatmentFood { Id = ids[$"entry-{i}"], CarbIntakeId = intakes[i].Id });
+        await new TreatmentFoodRepository(context.AsFactory()).DeleteAsync(ids["entry-3"]);
+        intakes[2].DeletedAt = DateTime.UtcNow;
+        await context.SaveChangesAsync();
 
         (await repository.GetLinkedCarbIntakesAsync(Source, [.. ids.Keys]))
             .Should().BeEquivalentTo(new Dictionary<string, string?> { ["entry-0"] = "pump-meal", ["entry-1"] = null });

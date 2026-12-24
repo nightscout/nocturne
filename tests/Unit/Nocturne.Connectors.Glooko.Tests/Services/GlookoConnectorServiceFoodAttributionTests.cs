@@ -150,16 +150,20 @@ public class GlookoConnectorServiceFoodAttributionTests
     }
 
     [Theory]
-    [InlineData("pump-meal", 0)]
-    [InlineData(null, 0)]
-    [InlineData("own", 1)]
-    public async Task SyncDataAsync_StoresNoSecondCarbIntakeForAFoodLinkedToAnother(string? linkedTo, int stored)
+    [InlineData(false, "pump-meal", 0)]
+    [InlineData(false, null, 0)]
+    [InlineData(false, "own", 1)]
+    [InlineData(true, "pump-meal", 0)]
+    [InlineData(true, "own", 1)]
+    public async Task SyncDataAsync_StoresNoSecondCarbIntakeForAFoodLinkedToAnother(bool useV3Api, string? linkedTo, int stored)
     {
-        var harness = new Harness();
+        var harness = new Harness(useV3Api);
         harness.Metadata
             .Setup(m => m.GetLinkedCarbIntakesAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<string> ids, string _, CancellationToken _) => ids.ToDictionary(
-                id => id, id => linkedTo == "own" ? GlookoV4TreatmentMapper.FoodCarbIntakeLegacyId(id, default, 0) : linkedTo));
+                id => id, id => linkedTo != "own" ? linkedTo
+                    : useV3Api ? GlookoV4TreatmentMapper.MealCarbIntakeLegacyId("meal-1", default, 0)
+                    : GlookoV4TreatmentMapper.FoodCarbIntakeLegacyId(id, default, 0)));
 
         var result = await harness.SyncAsync(harness.Service(), carbIntakes: true);
 
