@@ -749,6 +749,7 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { treatment });
         using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
         treatment.Remove("_id");
+        treatment[amount] = 1.75;
 
         if (put)
             (await clamped.PutAsJsonAsync("/api/v1/treatments", treatment)).StatusCode.Should().Be(HttpStatusCode.OK);
@@ -757,7 +758,44 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
 
         var served = await AuthenticatedClient.GetFromJsonAsync<JsonArray>(
             $"/api/v1/treatments?count=100&find[created_at][$eq]={Uri.EscapeDataString(Iso(at))}");
-        served!.Where(t => t!["syncIdentifier"]?.GetValue<string>() == sync).Should().ContainSingle();
+        served!.Where(t => t!["syncIdentifier"]?.GetValue<string>() == sync).Should().ContainSingle()
+            .Which![amount]!.GetValue<double>().Should().Be(1.75);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(15)]
+    public async Task A_resend_by_syncIdentifier_keeps_the_client_id_of_a_hidden_treatment_and_answers_it_to_no_clamped_writer(int? preBolus)
+    {
+        var at = ThreeDaysAgo();
+        var (sync, clientId) = ($"sync-{NewLegacyId()}", $"client-{NewLegacyId()}");
+        var treatment = new JsonObject
+        {
+            ["_id"] = NewLegacyId(),
+            ["eventType"] = "Meal Bolus",
+            ["created_at"] = Iso(at),
+            ["insulin"] = 1.5,
+            ["carbs"] = 20,
+            ["syncIdentifier"] = sync,
+            ["uuid"] = clientId,
+        };
+        if (preBolus is not null)
+            treatment["preBolus"] = preBolus;
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { treatment });
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var broadcasts = Broadcasts();
+        treatment.Remove("_id");
+        treatment.Remove("uuid");
+        treatment["insulin"] = 2.5;
+
+        var answer = await PostAsync(clamped, "/api/v1/treatments", new[] { treatment });
+
+        NeitherHolds(answer, broadcasts, Key(clientId));
+        var served = await AuthenticatedClient.GetFromJsonAsync<JsonArray>(
+            $"/api/v1/treatments?count=100&find[created_at][$eq]={Uri.EscapeDataString(Iso(at))}");
+        var stored = served!.Where(t => t!["syncIdentifier"]?.GetValue<string>() == sync).Should().ContainSingle().Subject!;
+        stored["insulin"]!.GetValue<double>().Should().Be(2.5);
+        stored["uuid"]!.GetValue<string>().Should().Be(clientId);
     }
 
     [Fact]

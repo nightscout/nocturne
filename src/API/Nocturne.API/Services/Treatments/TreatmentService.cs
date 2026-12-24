@@ -180,7 +180,7 @@ internal class TreatmentService : ITreatmentService
     {
         if (_services is null
             || !PreBolusSplit.Applies(treatment)
-            || _services.GetService<ICategoryReadContext>() is not { IsHistoryClamped: true })
+            || !WriterIsClamped)
             return null;
 
         Treatment? stored;
@@ -195,7 +195,7 @@ internal class TreatmentService : ITreatmentService
             [MealOver(treatment, stored, key)], splitPreBolus: true, WriteOrigin.Live,
             upload ? TreatmentWriteMode.Upload : TreatmentWriteMode.Edit, cancellationToken);
         // Stryker disable once Linq : only HistoryClampedResendIntegrationTests reaches this path, and a write of one meal lands one
-        return HiddenMatchEcho(TreatmentEcho.InSubmittedOrder(written).FirstOrDefault());
+        return HiddenMatchEcho(TreatmentEcho.InSubmittedOrder(written).FirstOrDefault(), treatment);
     }
 
     /// <summary>
@@ -220,7 +220,14 @@ internal class TreatmentService : ITreatmentService
     /// unclamped writer are answered. It is the one stored value a clamped writer is answered
     /// (<see cref="Infrastructure.Data.Extensions.HistoryClampLiftExtensions"/>).
     /// </summary>
-    private static Treatment? HiddenMatchEcho(Treatment? written) => written;
+    private static Treatment? HiddenMatchEcho(Treatment? written, Treatment sent)
+    {
+        if (written is not null)
+            TreatmentClientId.DropKept(written, TreatmentClientId.AllOf(sent));
+        return written;
+    }
+
+    private bool WriterIsClamped => _services?.GetService<ICategoryReadContext>() is { IsHistoryClamped: true };
 
     /// <summary>
     /// The stored treatment <see cref="ITreatmentService.FindSameEventIdAsync"/> names, as
@@ -378,9 +385,12 @@ internal class TreatmentService : ITreatmentService
         var treatmentList = treatments.ToList();
         _processing.PurifyDocuments(treatmentList);
 
+        IReadOnlyDictionary<Treatment, IReadOnlyList<string?>>? resent = null;
+        var clamped = WriterIsClamped;
         if (splitPreBolus)
         {
-            await _decomposer.SettleSyncIdentifiersAsync(treatmentList, cancellationToken);
+            var settled = await _decomposer.SettleSyncIdentifiersAsync(treatmentList, clamped, cancellationToken);
+            resent = clamped ? settled : null;
             treatmentList = await SplitPreBolusAsync(treatmentList, cancellationToken);
         }
 
@@ -401,6 +411,9 @@ internal class TreatmentService : ITreatmentService
         }
         finally
         {
+            foreach (var (treatment, sent) in resent ?? new Dictionary<Treatment, IReadOnlyList<string?>>())
+                TreatmentClientId.DropKept(treatment, sent);
+
             // Announce what committed, whatever ended the batch.
             if (origin == WriteOrigin.Live)
                 await AnnounceCreatedAsync(stored, began, WrittenCopies());

@@ -54,10 +54,15 @@ internal interface ITreatmentDecomposer
 
     /// <summary>
     /// Gives each treatment that names itself by its <c>syncIdentifier</c> alone, and that nothing is stored under that
-    /// name for, the id of the treatment it re-sends: one stored under an <c>_id</c>, or sent with both ids before it in
-    /// the batch, that <see cref="TreatmentFallbackKey"/> matches it to.
+    /// name for, the id of the stored treatment <see cref="TreatmentFallbackKey"/> matches it to, and the client ids that
+    /// one holds and it omits (<see cref="TreatmentClientId.KeepStored"/>).
     /// </summary>
-    Task SettleSyncIdentifiersAsync(IReadOnlyList<Treatment> treatments, CancellationToken ct = default);
+    /// <param name="treatments">The treatments of a create.</param>
+    /// <param name="clamped">Whether the writer's reads are limited to the last 24 hours.</param>
+    /// <param name="ct">Cancels the lookup.</param>
+    /// <returns>The treatments given an id, each with the client ids it was sent with (<see cref="TreatmentClientId.AllOf(Treatment)"/>).</returns>
+    Task<IReadOnlyDictionary<Treatment, IReadOnlyList<string?>>> SettleSyncIdentifiersAsync(
+        IReadOnlyList<Treatment> treatments, bool clamped, CancellationToken ct = default);
 
     /// <summary>
     /// Gives each of <paramref name="carbs"/>, split off a meal (<see cref="PreBolusSplit"/>), the id its

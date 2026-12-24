@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Helpers;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -119,6 +121,7 @@ public class V1SyncIdentifierResendIntegrationTests(ApiIntegrationTestFixture fi
         copied.Remove("notes");
         var sent = new Dictionary<string, object?>(copied);
         copied["_id"] = "aaaaaaaaaaaaaaaaaaaaaaaa";
+        sent["insulinType"] = "sent again";
 
         if (resend == Resend.PostInOneBatch)
         {
@@ -132,6 +135,40 @@ public class V1SyncIdentifierResendIntegrationTests(ApiIntegrationTestFixture fi
         }
 
         (await ServedAsync()).Should().ContainSingle().Which.GetProperty("insulin").GetDouble().Should().Be(2);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.Boluses.AsNoTracking().Select(b => new { b.LegacyId, b.InsulinType }).ToListAsync()).Should().BeEquivalentTo(
+            [new { LegacyId = "pump-bolus", InsulinType = (string?)null }, new { LegacyId = "aaaaaaaaaaaaaaaaaaaaaaaa", InsulinType = (string?)"sent again" }]);
+    }
+
+    [Fact]
+    public async Task A_refused_resend_in_the_batch_of_its_dose_leaves_the_dose()
+    {
+        var copied = Treatment("Correction Bolus", "copied");
+        copied["_id"] = "aaaaaaaaaaaaaaaaaaaaaaaa";
+        var refused = Treatment("Correction Bolus", "refused");
+        refused["data_source"] = new string('p', 400);
+
+        var response = await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new[] { copied, refused });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        (await response.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray()
+            .Select(t => t.TryGetProperty(TreatmentEcho.RefusalMember, out _)).Should().Equal(false, true);
+        (await ServedAsync()).Should().ContainSingle().Which.GetProperty("notes").GetString().Should().Be("copied");
+    }
+
+    [Fact]
+    public async Task An_override_a_connector_stored_with_the_same_syncIdentifier_is_not_written_over()
+    {
+        var connectors = Treatment("Temporary Override", "connector");
+        connectors["_id"] = "aaaaaaaaaaaaaaaaaaaaaaaa";
+        connectors["data_source"] = "nocturne-remote-connector";
+        await SendAsync(HttpMethod.Post, connectors);
+
+        await SendAsync(HttpMethod.Post, Treatment("Temporary Override", "sent again"));
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.StateSpans.AsNoTracking().Select(s => s.LegacyId).ToListAsync())
+            .Should().BeEquivalentTo("aaaaaaaaaaaaaaaaaaaaaaaa", "5e1f0c9a7d");
     }
 
     private async Task SendAsync(HttpMethod method, object body)

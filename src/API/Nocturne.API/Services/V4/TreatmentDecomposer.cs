@@ -222,54 +222,49 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <inheritdoc />
     /// <remarks>
     /// The stored rows are matched, not what reads serve: a hidden copy of another source's dose, or a row before the
-    /// caller's history window, is as much the treatment. A connector's own row is not, as a source of its own says what
-    /// it holds. Costs a fixed number of queries whatever the batch's size.
+    /// caller's history window, is as much the treatment. A connector's row is left alone: its next sync would write
+    /// its own values back. Costs a fixed number of queries whatever the batch's size.
     /// </remarks>
-    public async Task SettleSyncIdentifiersAsync(IReadOnlyList<Treatment> treatments, CancellationToken ct = default)
+    public async Task<IReadOnlyDictionary<Treatment, IReadOnlyList<string?>>> SettleSyncIdentifiersAsync(
+        IReadOnlyList<Treatment> treatments, bool clamped, CancellationToken ct = default)
     {
+        var settled = new Dictionary<Treatment, IReadOnlyList<string?>>(ReferenceEqualityComparer.Instance);
         var unnamed = treatments.Where(NamesOnlyItsSyncIdentifier).ToList();
         if (unnamed.Count == 0)
-            return;
+            return settled;
 
         var stored = await _keys.GetStoredAtAsync(
             [.. unnamed.SelectMany(PreBolusSplit.TimesOf).Distinct().Select(at => at.ToUtcDateTime())], ct);
-        var bySyncIdentifier = LegacyTreatmentTables.ProjectStored(stored)
-            .Where(t => !string.IsNullOrWhiteSpace(t.SyncIdentifier) && !V4TreatmentChanges.IsOfAConnector(t.DataSource))
-            .GroupBy(t => t.SyncIdentifier!, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
-        var sentUnderAnId = treatments
-            .Where(t => !NamesOnlyItsSyncIdentifier(t)).Select(t => t.SyncIdentifier).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        var candidates = unnamed.Select(t => t.SyncIdentifier!)
-            .Where(id => bySyncIdentifier.ContainsKey(id) || sentUnderAnId.Contains(id)).ToHashSet(StringComparer.Ordinal);
+        var bySyncIdentifier = LegacyTreatmentTables.ProjectStored(new StoredTreatmentRecords(
+                [.. stored.Records.Where(r => !V4TreatmentChanges.IsOfAConnector(r.DataSource))],
+                [.. stored.Spans.Where(s => !V4TreatmentChanges.IsOfAConnector(s.Source))]))
+            // A row with no legacy id is written over by its own, which a write finds only when the clamp shows the row.
+            .Where(t => !string.IsNullOrWhiteSpace(t.SyncIdentifier) && !(clamped && string.IsNullOrEmpty(t.LegacyId)))
+            .ToLookup(t => t.SyncIdentifier!, StringComparer.Ordinal);
+        var candidates = unnamed.Select(t => t.SyncIdentifier!).Where(bySyncIdentifier.Contains).ToHashSet(StringComparer.Ordinal);
         if (candidates.Count == 0)
-            return;
+            return settled;
 
         // What a syncIdentifier is stored under goes on being written under it, whatever its time.
         var keyed = (await _keys.GetHeldLegacyIdsAsync(candidates, ct)).Held.Select(LegacyIdCase.Stored).ToHashSet(StringComparer.Ordinal);
-        foreach (var treatment in treatments)
+        foreach (var treatment in unnamed.Where(t => candidates.Contains(t.SyncIdentifier!)))
         {
-            if (treatment.SyncIdentifier is not { } syncIdentifier || !candidates.Contains(syncIdentifier))
+            var key = LegacyIdCase.Stored(treatment.SyncIdentifier);
+            if (keyed.Contains(key))
                 continue;
 
-            var sameName = bySyncIdentifier.TryGetValue(syncIdentifier, out var known) ? known : bySyncIdentifier[syncIdentifier] = [];
-            if (NamesOnlyItsSyncIdentifier(treatment))
+            if (TreatmentService.SameEventAmong(treatment, [.. bySyncIdentifier[treatment.SyncIdentifier!]]) is not { } resent)
             {
-                if (keyed.Contains(LegacyIdCase.Stored(syncIdentifier)))
-                    continue;
-                if (TreatmentService.SameEventAmong(treatment, sameName) is not { } resent)
-                {
-                    keyed.Add(LegacyIdCase.Stored(syncIdentifier));
-                    continue;
-                }
-
-                TreatmentClientId.KeepStored(treatment, resent);
-                treatment.Id = resent.LegacyId ?? resent.Id;
+                keyed.Add(key);
+                continue;
             }
 
-            var sent = PreBolusSplit.AsStored(treatment).ShallowCopy();
-            sent.LegacyId = treatment.Id;
-            sameName.Insert(0, sent);
+            settled[treatment] = TreatmentClientId.AllOf(treatment);
+            TreatmentClientId.KeepStored(treatment, resent);
+            treatment.Id = resent.LegacyId ?? resent.Id;
         }
+
+        return settled;
     }
 
     private static bool NamesOnlyItsSyncIdentifier(Treatment treatment) =>
