@@ -1993,8 +1993,8 @@ internal static class LegacyTreatmentTables
             CarbsRecordId = carb.Id,
             AdditionalProperties = TreatmentClientId.ToTreatment(bolus.AdditionalProperties),
             RawTimestamp = TreatmentUploadedTimestamp.Of(bolus.AdditionalProperties),
-            EventType = TreatmentUploadedEventType.Of(bolus)
-                ?? TreatmentUploadedEventType.Of(carb.AdditionalProperties)
+            EventType = TreatmentUploadedEventType.For(bolus, bolus.AdditionalProperties)
+                ?? TreatmentUploadedEventType.For(bolus, carb.AdditionalProperties)
                 ?? TreatmentTypes.MealBolus,
             Mills = bolus.Mills,
             Insulin = bolus.Insulin,
@@ -2030,7 +2030,7 @@ internal static class LegacyTreatmentTables
             RecordId = bolus.Id,
             AdditionalProperties = TreatmentClientId.ToTreatment(bolus.AdditionalProperties),
             RawTimestamp = TreatmentUploadedTimestamp.Of(bolus.AdditionalProperties),
-            EventType = TreatmentUploadedEventType.Of(bolus) ?? TreatmentTypes.CorrectionBolus,
+            EventType = TreatmentUploadedEventType.For(bolus, bolus.AdditionalProperties) ?? TreatmentTypes.CorrectionBolus,
             Mills = bolus.Mills,
             Insulin = bolus.Insulin,
             Programmed = bolus.Programmed,

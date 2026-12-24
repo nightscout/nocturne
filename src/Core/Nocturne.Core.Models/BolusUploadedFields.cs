@@ -1,3 +1,4 @@
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Models;
@@ -48,5 +49,8 @@ public static class BolusUploadedFields
         treatment.Relative = KeptField.Double(bolus.AdditionalProperties, Relative);
         treatment.IsBasalInsulin = KeptField.Bool(bolus.AdditionalProperties, IsBasalInsulin);
         UploadedRest.Restore(treatment, bolus.AdditionalProperties, UploadedRest.DoseOf(bolus));
+        // A mark of an automatic bolus goes for the reason TreatmentUploadedEventType.For gives.
+        if (!bolus.Automatic && string.Equals(treatment.BolusType, TreatmentTypes.Smb, StringComparison.OrdinalIgnoreCase))
+            treatment.BolusType = null;
     }
 }

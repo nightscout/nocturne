@@ -35,12 +35,13 @@ public static class TreatmentUploadedEventType
     public static string? Of(IReadOnlyDictionary<string, object?>? record) => KeptField.String(record, Field);
 
     /// <summary>
-    /// The uploaded event type of a bolus, or null when it calls the bolus automatic and a person has since said that
-    /// it is not: a client that sends it back would make the bolus automatic again.
+    /// The uploaded event type that <paramref name="record"/>, <paramref name="bolus"/> or the carbs of its meal, holds.
+    /// Null when it calls the bolus automatic and a person has since said that it is not: a client that sends it back
+    /// would make the bolus automatic again.
     /// </summary>
-    public static string? Of(Bolus bolus)
+    public static string? For(Bolus bolus, IReadOnlyDictionary<string, object?>? record)
     {
-        var uploaded = Of(bolus.AdditionalProperties);
+        var uploaded = Of(record);
         return !bolus.Automatic
             && (string.Equals(uploaded, TreatmentTypes.Smb, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(uploaded, TreatmentTypes.AutomaticBolus, StringComparison.OrdinalIgnoreCase))
