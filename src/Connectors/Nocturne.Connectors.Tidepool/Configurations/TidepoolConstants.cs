@@ -17,6 +17,9 @@ public static class TidepoolConstants
     /// </summary>
     public static readonly TimeSpan LookBackInterval = TimeSpan.FromHours(3);
 
+    /// <summary>How long after a look-back read that failed the next one is made.</summary>
+    public static readonly TimeSpan LookBackRetryInterval = TimeSpan.FromHours(1);
+
     /// <summary>
     ///     How often a scheduled run reads the sensor glucose of the whole <see cref="LookBack"/>: about 8,600
     ///     readings in one answer for one sensor, so less often than <see cref="LookBackInterval"/>.
@@ -28,9 +31,6 @@ public static class TidepoolConstants
     ///     devices that follow one sensor send each of its values at slightly different times.
     /// </summary>
     public static readonly TimeSpan SameReadingWindow = TimeSpan.FromMinutes(5);
-
-    /// <summary>How long after a look-back read that failed the next one is made.</summary>
-    public static readonly TimeSpan LookBackRetryInterval = TimeSpan.FromHours(1);
 
     /// <summary>The resume-state key the last look-back read of <paramref name="type"/> that succeeded is kept under.</summary>
     public static string LookBackReadStamp(SyncDataType type) => $"lookback-read:{type}";

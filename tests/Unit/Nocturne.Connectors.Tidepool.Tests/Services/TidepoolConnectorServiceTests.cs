@@ -863,6 +863,29 @@ public class TidepoolConnectorServiceTests
         LookBackOf(handler).Should().NotContainKey("sensor", "the readings are saved");
     }
 
+    /// <summary>A reset that reads glucose again makes both look-backs of glucose due, and one of another type does not.</summary>
+    [Theory]
+    [InlineData(SyncDataType.Glucose, true)]
+    [InlineData(SyncDataType.Boluses, false)]
+    public async Task AReset_MakesTheGlucoseLookBacksDue(SyncDataType type, bool due)
+    {
+        var state = LookedBack(Noon);
+        string[] stamps =
+        [
+            TidepoolConstants.LookBackReadStamp(SyncDataType.Glucose), TidepoolConstants.LookBackAttemptStamp(SyncDataType.Glucose),
+            TidepoolConstants.SensorLookBackReadStamp, TidepoolConstants.SensorLookBackAttemptStamp,
+        ];
+        foreach (var stamp in stamps)
+            state.Resume[stamp] = Noon;
+        var fixture = new ServiceFixture(
+            new TidepoolFakeHandler(), withPublisher: true, clock: new FakeTimeProvider(Noon), state: state);
+
+        await fixture.Service.SyncDataAsync(
+            SyncRequest.Reset(Noon.AddDays(-1), Noon, [type]), fixture.Config, CancellationToken.None);
+
+        state.Resume.Keys.Intersect(stamps).Should().BeEquivalentTo(due ? [] : stamps);
+    }
+
     /// <summary>One look-back of glucose that fails does not stop the other.</summary>
     [Fact]
     public async Task AMeterLookBackThatFails_LeavesTheSensorLookBack()
