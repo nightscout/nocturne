@@ -28,10 +28,16 @@ const outsideTheShell = {};
 
 /** The scripts of a page, in document order. */
 function scriptsOf(html: string): { tag: string; source: string }[] {
-  return [...html.matchAll(/(<script\b[^>]*>)([\s\S]*?)<\/script>/g)].map(([, tag, source]) => ({
-    tag: tag!,
-    source: source!.trim(),
-  }));
+  return html
+    .split("<script")
+    .slice(1)
+    .map((rest) => {
+      const tagEnd = rest.indexOf(">") + 1;
+      return {
+        tag: `<script${rest.slice(0, tagEnd)}`,
+        source: rest.slice(tagEnd, rest.indexOf("</script>")).trim(),
+      };
+    });
 }
 
 /** The classes and color scheme the theme script gives a dark page on this device. */
