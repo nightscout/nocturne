@@ -66,6 +66,19 @@ function safeUri(value: unknown, documentOrigin: string | null): string {
   return redactShareHosts(url.origin);
 }
 
+const EXTENSION_SCHEME = /^(?:[a-z-]*-extension|webkit-masked-url):?$/i;
+
+/**
+ * Whose script broke the policy: the app's own origin (`self`), a browser extension or another
+ * site. Empty when the browser names no source, as it does for a script an extension injects
+ * inline.
+ */
+function sourceKind(value: unknown, documentOrigin: string | null): string {
+  const source = safeUri(value, documentOrigin);
+  if (source === "" || source === SAME_ORIGIN) return source;
+  return EXTENSION_SCHEME.test(source) ? "extension" : "other";
+}
+
 function originOf(value: unknown): string | null {
   try {
     return new URL(clampField(value)).origin;
@@ -82,6 +95,7 @@ function recordCspViolation(violation: CspViolationBody): void {
       "csp.blocked_uri": safeUri(violation["blocked-uri"], documentOrigin),
       "csp.violated_directive": clampField(violation["violated-directive"]),
       "csp.effective_directive": effectiveDirective,
+      "csp.source_kind": sourceKind(violation["source-file"], documentOrigin),
     },
   });
   span.end();
