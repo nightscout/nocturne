@@ -146,7 +146,7 @@ public class TreatmentDecomposerProfileActivationTests : IDisposable
     }
 
     [Fact]
-    public async Task AProfileSwitchWhoseDurationWasUploadedKeepsThatDurationOverItsMilliseconds()
+    public async Task AProfileSwitchLastsItsMillisecondsBeforeItsMinutes()
     {
         var uploaded = TemporarySwitch();
         uploaded.DurationOnWire = 45;
@@ -154,7 +154,7 @@ public class TreatmentDecomposerProfileActivationTests : IDisposable
 
         await _decomposer.DecomposeOneAsync(uploaded, WriteOrigin.Live);
 
-        ProfileActivationMapper.ToDomainModel(await StoredAsync("ps-1")).RequestedDurationMs.Should().Be(2_700_000);
+        ProfileActivationMapper.ToDomainModel(await StoredAsync("ps-1")).RequestedDurationMs.Should().Be(3_600_000);
     }
 
     [Fact]
