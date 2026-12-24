@@ -112,7 +112,7 @@ public static class ObservedCarbRatio
              i++)
         {
             if (!doses[i].Automatic && context.MealPairing.MealOf(doses[i]) == index)
-                return context.Series.IobAt(doses[i].Mills - 1);
+                return context.Series.IobBefore(doses[i].Mills);
         }
         return null;
     }
