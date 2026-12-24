@@ -11,9 +11,10 @@ namespace Nocturne.Core.Contracts.Auth;
 /// <remarks>
 /// Every method runs as the scope's reader on its tenant, except <see cref="DeleteExpiredCodesAsync"/>
 /// and <see cref="DeleteExpiredRefreshTokensAsync"/>, which pin the tenant they are given, and
-/// <see cref="RevokeRefreshTokensOfGrantsAsync"/>, which runs only on a caller's unit of work. A <c>Try</c> method is one conditional statement and
-/// returns whether this caller's statement changed the row; a lookup returns null for a row the
-/// reader cannot see; any other write returning <c>bool</c> says whether it found a row to change.
+/// <see cref="RevokeRefreshTokensOfGrantsAsync"/>, which runs only on a caller's unit of work. A
+/// <c>Try</c> method is one conditional statement and returns whether this caller's statement changed
+/// the row; a lookup returns null for a row the reader cannot see; any other write returning
+/// <c>bool</c> says whether it found a row to change.
 /// </remarks>
 public interface IOAuthTokenRepository
 {
@@ -131,6 +132,7 @@ public interface IOAuthTokenRepository
     /// <summary>
     /// Deletes up to <paramref name="batchSize"/> refresh tokens of <paramref name="tenantId"/> that
     /// expired before <paramref name="cutoff"/>, oldest first, in one transaction, and returns how many.
+    /// Tokens in use, with their direct successors, are left for a later call.
     /// </summary>
     /// <remarks>
     /// A rotated or revoked refresh token stays until it has expired too: until then, only its row tells

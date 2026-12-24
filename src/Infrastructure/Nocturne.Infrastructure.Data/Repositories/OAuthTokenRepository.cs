@@ -323,10 +323,9 @@ public class OAuthTokenRepository : IOAuthTokenRepository
     /// context: the two save together, so no token is revoked under a grant that stays live, and the
     /// grants' <c>RevokedAt</c>, unsaved at this point, cannot be in the predicate. The token's own
     /// <c>RevokedAt</c> is, so a rotation that won meanwhile keeps its stamp. An expired token is left
-    /// out, since <see cref="DeleteExpiredRefreshTokensAsync"/> may delete it before the save, which would fail the
-    /// revocation of the grant. Tracked rows rather
-    /// than a bulk update: the callers' tests run on the EF InMemory provider, which has no
-    /// <c>ExecuteUpdate</c>.
+    /// out, since <see cref="DeleteExpiredRefreshTokensAsync"/> may delete it before the save, which
+    /// would fail the revocation of the grant. Tracked rows rather than a bulk update: the callers'
+    /// tests run on the EF InMemory provider, which has no <c>ExecuteUpdate</c>.
     /// </remarks>
     public virtual async Task<int> RevokeRefreshTokensOfGrantsAsync(
         IReadOnlyCollection<Guid> grantIds, DateTime now, CancellationToken ct)
@@ -482,10 +481,9 @@ public class OAuthTokenRepository : IOAuthTokenRepository
 
     /// <inheritdoc/>
     /// <remarks>
-    /// Pinned as <see cref="DeleteExpiredCodesAsync"/> is. A token another transaction holds is skipped,
-    /// and so is its successor: the delete of a successor clears <c>replaced_by_id</c> of the token it
-    /// replaced, which would wait for the held row and then leave a rotated token that reads as signed
-    /// out, not as reused. So the statement waits for no other transaction.
+    /// Pinned as <see cref="DeleteExpiredCodesAsync"/> is. It waits for no other transaction: a token that one
+    /// holds is skipped, and so is its successor, whose delete would clear <c>replaced_by_id</c> of the held row.
+    /// A later token of the chain may still go, which unlinks the expired one before it.
     /// </remarks>
     public virtual async Task<int> DeleteExpiredRefreshTokensAsync(
         Guid tenantId, DateTime cutoff, int batchSize, CancellationToken ct)
