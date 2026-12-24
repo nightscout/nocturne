@@ -2103,7 +2103,7 @@
   {
    "n": 40,
    "title": "Your Week/Month In Review",
-   "why_first": "The channel, the period and the facts are the owner's open choices, and nothing can start before them; no safety risk, so it can wait behind the other two.",
+   "why_first": "Nothing can start before you say how large this should be; the web session asks for the channel, the period and the facts.",
    "today": "There is no weekly or monthly summary. The pieces exist: Week to week draws one glucose curve per weekday, the Comparison report has the preset \"Last 7 vs prior 7 days\" with about 30 figures and their change, Goals judges set goals every day, and Wrapped tells the story of a year in December and January. Example: Comparison shows 64% in range last week and 66% this week, change +2, but only to somebody who opens it. Notifications have an on/off switch per type for each member (NotificationBell.cs), and jobs can run per site on a schedule (GoalJudgingJob.cs).",
    "blocks": [],
    "questions": [
