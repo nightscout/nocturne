@@ -115,6 +115,7 @@ public class DDataService : IDDataService
         frame.Sgvs = [.. frame.Sgvs.OrderBy(e => e.Mills)];
         frame.Mbgs = [.. frame.Mbgs.OrderBy(e => e.Mills)];
         frame.Cals = [.. frame.Cals.OrderBy(e => e.Mills)];
+        frame.Activity = [.. frame.Activity.OrderBy(a => a.Mills)];
         frame.DeviceStatus = [.. frame.DeviceStatus.OrderBy(status => status.Mills)];
         frame.Treatments = OldestFirst(frame.Treatments);
         frame.ProfileTreatments = OldestFirst(frame.ProfileTreatments);

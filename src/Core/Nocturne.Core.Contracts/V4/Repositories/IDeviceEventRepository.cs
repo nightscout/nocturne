@@ -243,7 +243,8 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
 
     /// <summary>
     /// The number of <see cref="DeviceEvent"/> records of any of <paramref name="eventTypes"/> dated at or
-    /// after <paramref name="since"/>, counted as <see cref="GetLatestByEventTypesAsync"/> reads them.
+    /// after <paramref name="since"/>, counted as
+    /// <see cref="GetLatestByEventTypesAsync(DeviceEventType[], Guid?, CancellationToken)"/> reads them.
     /// </summary>
     Task<int> CountByEventTypesSinceAsync(
         DeviceEventType[] eventTypes,

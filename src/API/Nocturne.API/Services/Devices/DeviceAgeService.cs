@@ -49,6 +49,8 @@ public class DeviceAgeService : IDeviceAgeService
         _logger = logger;
     }
 
+    // NIGHTSCOUT-COMPAT: upstream takes no change dated after now. One within DeviceClockSkew counts here, since a
+    // phone whose clock runs ahead stamps a change made just now.
     private Task<DeviceEvent?> LatestAsync(DeviceEventType[] eventTypes, Guid? patientDeviceId, CancellationToken ct) =>
         _repository.GetLatestByEventTypesAsync(
             eventTypes, patientDeviceId, DeviceClockSkew.LatestCredible(_time.GetUtcNow().UtcDateTime), ct);

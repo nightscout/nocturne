@@ -105,6 +105,8 @@ internal static class UploaderBatteryProperty
         : reading.Battery > UrgentPercent ? WarnLevel
         : UrgentLevel;
 
+    // NIGHTSCOUT-COMPAT: upstream shows the symbol only for a status's own isCharging, not for the one Trio sends
+    // inside uploader. Both are stored as one value.
     private static string Display(BatteryReading reading) =>
         (reading.Battery == 0 && Volts(reading) is { } volts
             ? BatteryReading.FormatVoltage(volts)

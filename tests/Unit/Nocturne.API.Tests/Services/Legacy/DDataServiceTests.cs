@@ -166,7 +166,7 @@ public class DDataServiceTests
     }
 
     [Fact]
-    public async Task GetDDataFrameAsync_ServesTreatmentsAndDeviceStatusesOldestFirst()
+    public async Task GetDDataFrameAsync_ServesTreatmentsDeviceStatusesAndActivityOldestFirst()
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         Treatment Temp(long mills) => new() { Id = $"temp-{mills}", EventType = "Temp Basal", Mills = mills, Duration = 5, Absolute = 1 };
@@ -178,12 +178,16 @@ public class DDataServiceTests
                 It.IsAny<FindQuery>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>(),
                 It.IsAny<bool>(), It.IsAny<ReadSortField>()))
             .ReturnsAsync([new DeviceStatus { Mills = now - 60_000 }, new DeviceStatus { Mills = now - 600_000 }]);
+        _mockActivityService
+            .Setup(x => x.GetActivitiesAsync(It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new Activity { Mills = now - 60_000 }, new Activity { Mills = now - 600_000 }]);
 
         var frame = await _ddataService.GetDDataFrameAsync(now, CancellationToken.None);
 
         Assert.Equal([now - 900_000, now - 600_000, now - 60_000], frame.Treatments.Select(t => t.Mills));
         Assert.Equal([now - 900_000, now - 600_000, now - 60_000], frame.TempBasalTreatments.Select(t => t.Mills));
         Assert.Equal([now - 600_000, now - 60_000], frame.DeviceStatus.Select(status => status.Mills));
+        Assert.Equal([now - 600_000, now - 60_000], frame.Activity.Select(a => a.Mills));
     }
 
     [Fact]

@@ -169,7 +169,6 @@ public class AlexaService : IAlexaService
             "LaunchRequest" or "IntentRequest" => request.Request.Intent is { } intent
                 ? await HandleIntentRequestAsync(intent, locale, cancellationToken)
                 : await HandleLaunchRequestAsync(locale),
-            // Amazon accepts no speech in reply to any other type, such as System.ExceptionEncountered.
             _ => null,
         };
     }
