@@ -826,9 +826,11 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         var summary = snapshot.Summary;
         var current = summary.Current;
         var glucose = current is not null
-            ? GlucoseFormatHelper.FormatValue(current.Sgv, unit)
+            ? GlucoseFormatHelper.FormatReading(current, unit)
             : "---";
-        var direction = DirectionHelper.GetArrowText(current?.Direction.ToString());
+        var direction = current is null
+            ? DirectionHelper.UnknownArrow
+            : DirectionHelper.ShownDirection(current) is { } drawn ? DirectionHelper.GetArrowText(drawn) : "";
         var delta = GlucoseFormatHelper.FormatDelta(current?.Delta, unit);
 
         // Calculate staleness and relative time
@@ -847,8 +849,10 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
             ["glucose"] = glucose,
             ["direction"] = direction,
             ["delta"] = delta,
-            ["units"] = unit == GlucoseUnit.MmolL ? "mmol/L" : "mg/dL",
-            ["trendRate"] = rate is not null ? $"{GlucoseFormatHelper.FormatDelta(rate, unit)}/min" : "",
+            ["units"] = current is not null
+                ? GlucoseFormatHelper.FormatReadingUnit(current, unit)
+                : unit == GlucoseUnit.MmolL ? "mmol/L" : "mg/dL",
+            ["trendRate"] = rate is not null && direction.Length > 0 ? $"{GlucoseFormatHelper.FormatDelta(rate, unit)}/min" : "",
             ["lastUpdate"] = lastUpdate,
             ["stale"] = stale,
             ["refreshIcon"] = RefreshIcon.DataUri,

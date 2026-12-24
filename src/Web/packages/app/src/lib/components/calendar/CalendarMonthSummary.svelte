@@ -1,5 +1,6 @@
 <script lang="ts">
   import { bgText, onePlacePercent } from "#lib/utils/formatting.js";
+  import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
   import type { GlucoseUnits } from "#lib/utils/formatting.js";
   import type { PunchCardMonthSummary } from "#lib/api/index.js";
 
@@ -45,5 +46,6 @@
         <div class="text-sm text-muted-foreground">Avg TDD</div>
       </div>
     </div>
+    <SensorRangeNote share={monthSummary?.outsideSensorRange} class="mt-4 text-center" />
   </div>
 {/if}

@@ -58,8 +58,9 @@ public class DeviceStatusController : ControllerBase
     /// <param name="skip">Number of device status entries to skip for pagination (default: 0)</param>
     /// <param name="format">Output format: json (default), csv, tsv, or txt</param>
     /// <param name="cancellationToken">Cancellation token</param>
-    /// <returns>Array of device status entries ordered by most recent first</returns>
+    /// <returns>Array of device status entries ordered by most recent first, or as <c>sort</c> asks</returns>
     [HttpGet]
+    [LegacyQuery("devicestatus", Sorts = true)]
     [NightscoutEndpoint("/api/v1/devicestatus")]
     [ProducesResponseType(typeof(DeviceStatus[]), 200)]
     [ProducesResponseType(400)]
@@ -92,7 +93,8 @@ public class DeviceStatusController : ControllerBase
             _timeProvider.GetUtcNow()
         ));
         var deviceStatusEntries = await _deviceStatuses.GetDeviceStatusesAsync(
-            find, LegacyReadLimits.ClampMergedCount(pageSize), skip, cancellationToken
+            find, LegacyReadLimits.ClampMergedCount(pageSize), skip, cancellationToken,
+            descending: LegacyReadSort.Of(HttpContext?.Request, "devicestatus").Descending
         );
         var deviceStatusArray = deviceStatusEntries.ToArray();
 
@@ -175,6 +177,13 @@ public class DeviceStatusController : ControllerBase
                 {
                     deviceStatus.Id = MongoObjectId.NewObjectId();
                 }
+                // NIGHTSCOUT-COMPAT: 15.0.9 overwrites utcOffset with the offset of created_at, 0 for one
+                // in UTC. A client's own utcOffset is kept when its created_at names no offset.
+                if (UploaderTimestamp.TryParse(deviceStatus.CreatedAt, out var named, out var zone)
+                    && zone == TimestampZone.Offset)
+                {
+                    deviceStatus.UtcOffset = (int)named.Offset.TotalMinutes;
+                }
             }
 
             var createdArray = (await _deviceStatuses.CreateDeviceStatusesAsync(
@@ -202,6 +211,7 @@ public class DeviceStatusController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Success status</returns>
     [HttpDelete("{id}")]
+    [LegacyQuery("devicestatus")]
     [Authorize]
     [RequireScope(Scope.DevicesReadWrite)]
     [NightscoutEndpoint("/api/v1/devicestatus/:id")]
@@ -250,6 +260,7 @@ public class DeviceStatusController : ControllerBase
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Number of deleted entries</returns>
     [HttpDelete]
+    [LegacyQuery("devicestatus")]
     [Authorize]
     [RequireScope(Scope.FullAccess)]
     [NightscoutEndpoint("/api/v1/devicestatus")]

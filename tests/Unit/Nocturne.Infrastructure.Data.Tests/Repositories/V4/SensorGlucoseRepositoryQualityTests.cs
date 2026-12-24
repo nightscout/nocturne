@@ -204,4 +204,13 @@ public class SensorGlucoseRepositoryQualityTests : IDisposable
         DataSource = source,
         Quality = quality,
     };
+
+    [Fact]
+    public async Task AnAnalyticsRead_SaysWhichReadingsWerePastTheSensorsRange()
+    {
+        var at = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+        await _repo.CreateAsync(new SensorGlucose { Timestamp = at, Mgdl = 401, OutsideSensorRange = SensorRangeSide.Above }, WriteOrigin.Live);
+
+        (await _repo.GetForAnalyticsAsync(null, null, null, null)).Single().OutsideSensorRange.Should().Be(SensorRangeSide.Above);
+    }
 }
