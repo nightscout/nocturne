@@ -11,6 +11,7 @@ import {
   RelayChannelRequirement,
 } from "@nocturne/api-client";
 import type {
+  AlertRuleChannelResponse,
   ChannelStatusResponse,
   DeviceCapabilityCatalog,
   InAppRecipientResponse,
@@ -281,6 +282,55 @@ describe("ChannelsSection", () => {
         expect(page.getByText(/not linked/i).elements()).toHaveLength(0);
         unmount();
       }
+    });
+
+    describe("who was not sent the destination", () => {
+      const withheld = (channel: AlertRuleChannelResponse) =>
+        show(toChannelDef({ id: "channel-1", state: AlertChannelState.Active, ...channel }));
+
+      it("shows no address field and asks for no address, for any kind that has one", async () => {
+        for (const channelType of REQUIRES_DESTINATION) {
+          const channels = $state<ChannelDef[]>([
+            toChannelDef({ id: "channel-1", channelType, destinationLabel: "Family" }),
+          ]);
+          const { unmount } = await render(ChannelsSection, { channels, ruleId: "rule-1" });
+          await expect.element(page.getByLabelText("Label (optional)")).toHaveValue("Family");
+          expect(page.getByText(/is required/).elements()).toHaveLength(0);
+          expect(document.querySelector("#channel-dest-0")).toBeNull();
+          unmount();
+        }
+      });
+
+      it("says Me only for an in-app channel that goes to the reader", async () => {
+        await withheld({ channelType: ChannelType.InApp, goesToCaller: true });
+        await expect
+          .element(page.getByTestId("in-app-recipient-trigger"))
+          .toMatchTextContent(/^\s*Me\s*$/);
+      });
+
+      it("does not say Me for an in-app channel that goes to another member", async () => {
+        await withheld({ channelType: ChannelType.InApp, goesToCaller: false });
+        await expect
+          .element(page.getByTestId("in-app-recipient-trigger"))
+          .toMatchTextContent(/^\s*Member\s*$/);
+      });
+
+      it("says that the member of an in-app channel is unavailable", async () => {
+        await withheld({
+          channelType: ChannelType.InApp,
+          goesToCaller: false,
+          state: AlertChannelState.NoRecipient,
+        });
+        await expect
+          .element(page.getByTestId("in-app-recipient-trigger"))
+          .toMatchTextContent("Unavailable member");
+      });
+
+      it("does not name a URL field that is not shown beside a webhook's secret", async () => {
+        await withheld({ channelType: ChannelType.Webhook, hasSecret: true });
+        await expect.element(page.getByLabelText("Signing secret (optional)")).toBeVisible();
+        expect(page.getByText(/Changing the URL above/).elements()).toHaveLength(0);
+      });
     });
 
     it("does not say that a direct message goes to an account the reader linked", async () => {
