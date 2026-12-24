@@ -178,8 +178,8 @@ function redactAddress(address: string, depth: number): string | undefined {
  * and column stay.
  */
 export function redactCapabilityText(text: string): string {
-  const redacted = text.replace(/(?:(?:https?|wss?):\/)?\/[^\s"'`<>()]+/gi, (match) => {
-    const position = /(?::\d+){1,2}$/.exec(match)?.[0] ?? "";
+  const redacted = text.replace(/(?:(?:http|https|ws|wss):\/|)\/[^\s"'`<>()]+/gi, (match) => {
+    const position = /:\d+$|:\d+:\d+$/.exec(match)?.[0] ?? "";
     const address = match.slice(0, match.length - position.length);
     return (redactAddress(address, 0) ?? address) + position;
   });
