@@ -1,0 +1,464 @@
+{
+  "area": "alerts",
+  "issues": [
+    {
+      "n": 7063,
+      "title": "A snooze that runs out during Do Not Disturb",
+      "why_first": "A person asked to be told again and nobody ever is, although the alert is still open.",
+      "today": "When a snooze ends, AlertRenotifier.cs:75-92 checks Do Not Disturb; if it covers the rule, the snooze is cleared and nothing is sent. A mark that asks for a later send is written only for an alert that no channel ever had (AlertRepository.cs:1072-1080), and MutedAlertCheck.cs sends only marked alerts. Example: a high is sent at 21:30 and snoozed at 21:35 for one hour, quiet hours start at 22:00, the snooze ends at 22:35 without a send, and at 07:00 the glucose is still 262 mg/dL but nothing is sent. A rule with a repeat is sent after 07:00 by its repeat (AlertRepeatCheck.cs); Critical rules always pass Do Not Disturb. An alert that was sent before quiet hours still counts as sounding in them (EngineAlarmRelay.cs:279-290 does not read Do Not Disturb).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7063 A snooze that ends in quiet hours. A high (Warning, no repeat) is sent at 21:30. At 21:35 somebody snoozes it for 1 hour. Quiet hours start at 22:00. At 22:35 the snooze ends and nothing is sent. At 07:00 quiet hours end, glucose is still 262 mg/dL, and still nothing is sent. An alert that was never sent at all is sent then. The same gap exists when a higher alert that silenced this one closes in quiet hours, and when a data gap ended its acknowledgement in quiet hours. Which of these must be sent once when quiet hours end?",
+          "header": "Send after",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "All three (Recommended)",
+              "description": "One rule: what quiet hours held back comes once after them, if a recent reading shows that the high is still there and nobody has answered. Can mean one more message at 07:00. Needs a new stored mark."
+            },
+            {
+              "label": "Only the ended snooze",
+              "description": "The person asked to be told again, so only that is kept. The other two stay unsent unless the rule repeats. The same new mark is needed."
+            },
+            {
+              "label": "None, document it",
+              "description": "No message at 07:00. The user docs then say that a rule needs a repeat to be sent again after quiet hours."
+            }
+          ]
+        },
+        {
+          "question": "#7063 The hours in between. In the same example the snooze ends at 22:35 and quiet hours last until 07:00. No message is sent, but Nocturne counts the alert as sounding: an app that connects for alarms at 03:00 gets it at once, and widgets show it as not silenced. The same is true today for an alert that was sent before quiet hours and never snoozed. Only an alert that quiet hours held back from the start is quiet in both places. Which alerts must be quiet there until 07:00?",
+          "header": "Until 07:00",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "All that quiet hours cover (Recommended)",
+              "description": "One rule: in quiet hours no app that connects sounds the high, snoozed before or not. Critical rules still sound. The alert list says \"held by Do Not Disturb\". More work: the alarm must be raised again at 07:00."
+            },
+            {
+              "label": "Only after a snooze",
+              "description": "The smaller change, on the new mark of the first question. An app that connects at 03:00 still sounds a high that nobody snoozed."
+            },
+            {
+              "label": "None, as now",
+              "description": "No message goes out, but an app that connects at night can still sound the alert, in quiet hours that the person set."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7219,
+      "title": "Alert rules read 0 when insulin or carbs on board is not known",
+      "why_first": "The open pull request #7291 changes insulin and leaves carbs as they are; a wrong choice can keep a night low silent.",
+      "today": "On main a rule gets the calculator's number, which is 0 when there is nothing to count (SensorContextEnricher.cs:664-701, CobCalculator.cs:74), while the displays show no value (IIobCobReader.cs:81 and :98). Example: glucose is 65 at 03:00, last carbs at 19:00, no loop. The status pill shows no carbs on board, the rule reads 0 g, so 'below 70, unless carbs are on board' fires. The open pull request #7291 makes insulin unknown when none was recorded in the last 8 hours and none still acts, and leaves carbs at 0 g. By default a rule that cannot tell waits: it opens no alert, and the rules list shows 'Waiting'.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7219 Carbs on board in an alert rule, when nobody logged carbs for 6 hours and no loop reports a total. Example: glucose is 65 at 03:00, last meal logged at 19:00. The status pill shows no value, but the rule reads 0 g, so \"below 70, unless carbs are on board\" fires. If the rule read \"unknown\" like the pill, it would wait and the low would stay silent. The other side: with 0 g, \"above 250, and carbs on board below 5 g\" also fires for somebody who ate but did not log it. What should a rule read here?",
+          "header": "Carbs rule",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "0 g, and say so (Recommended)",
+              "description": "Night lows keep alerting and no rule changes. One new line under the carbs condition in the rule editor explains why the pill can show no value while the rule counts 0 g."
+            },
+            {
+              "label": "0 g, no new text",
+              "description": "Rules work as now. The difference from the status pill is explained only on the public help page, in the text that the open pull request adds."
+            },
+            {
+              "label": "Unknown, as the pill",
+              "description": "One answer everywhere. A low rule that mentions carbs waits on most nights, unless its owner sets \"When data is missing\" to count as true. That setting then also alerts when other data is missing."
+            }
+          ]
+        },
+        {
+          "question": "#7219 Insulin on board in an alert rule, when nothing is known: no bolus, temp basal or pump suspension in 8 hours, and no loop total. Example: glucose is 260, last injection logged 9 hours ago. Today \"above 250, and insulin on board below 0.5 U\" reads 0 U and fires. Open pull request #7291 makes it unknown, so the rule waits. That stops alerts based on a guess, for example when pump data is late. But a person who really forgot an injection no longer gets this alert. What should a rule read here?",
+          "header": "Insulin rule",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Unknown, and say so (Recommended)",
+              "description": "As in the pull request, plus one line under the insulin condition in the rule editor: with no insulin logged for 8 hours the rule waits, and where to change that. The rule matches the status pill."
+            },
+            {
+              "label": "Unknown, release note only",
+              "description": "As in the pull request. People who log little insulin find out from the release notes, or when they see \"Waiting\" in the rules list."
+            },
+            {
+              "label": "Keep 0 U",
+              "description": "The forgotten injection still alerts. So does a person whose pump data is only late, with a false \"no insulin\". The insulin part of the pull request is taken out."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6969,
+      "title": "A v2 alarm sounds while its group is silenced",
+      "why_first": "A person who silenced an alarm is woken by it again, and a second try to silence it does nothing.",
+      "today": "An acknowledgement stores a silence for one level and one group (LegacyAlarmSnoozeStore.cs, TrySnooze), but NotificationV2Service.cs (ProcessNotificationInternalAsync) sends every posted alarm without reading it. Example: a client silences level 2 of group default at 02:00 for 30 minutes; a script posts a level 2 alarm at 02:10 and it sounds. A second acknowledgement at 02:11 is refused as already silenced, so no clear is sent, and the client still gets OK (NotificationV1Service.cs:61-72, V1/NotificationsController.cs:96-98). Announcements written as treatments go out only from note records (AnnouncementRecordChangeSubscriber.cs:35) and always at level 0 (line 57).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6969 Alarms that a script posts (POST /api/v2/notifications). A person silences level 2 alarms of the group \"default\" from 02:00 to 02:30. At 02:10 a script posts \"Pump occlusion\", level 2, same group. Today it sounds at once; with the fix it is held back until 02:30. But the script posts it only one time, and Nocturne does not store posted alarms. The web app's own snooze already keeps the most urgent alarm that it held, and shows it when the snooze ends. What must the server do at 02:30?",
+          "header": "Held alarm",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Send the most urgent (Recommended)",
+              "description": "At 02:30 the occlusion sounds, 20 minutes late. If several were held, only the most urgent of that group sounds, or the newest of equals. A clear that comes first drops it. Held in memory, as the silence is, so a restart loses both."
+            },
+            {
+              "label": "Send all of them",
+              "description": "Nothing held is lost, but a script that posts each 5 minutes gives 4 or more alarms at the same moment."
+            },
+            {
+              "label": "Drop them",
+              "description": "The least work. The occlusion never sounds unless the script posts it again after 02:30, and nobody is told that it was held."
+            }
+          ]
+        },
+        {
+          "question": "#6969 Messages from a caregiver to the phone. Nightscout sends any new treatment with the flag isAnnouncement to alarm clients. Nocturne sends it only when it stores a note. Example: a \"BG Check\" with the flag and the text \"check again at 3\" is sent, because its text becomes a note. A \"Site Change\" with the same flag and text is stored as a device event, so no phone gets the message, and the flag is not stored. Which treatments with the flag must be sent?",
+          "header": "Which types",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Every type (Recommended)",
+              "description": "As Nightscout. A flagged Site Change or temporary target reaches the phone once, if less than 10 minutes old and not entered by a loop. Without text, the message is a dot, as today. The flag must then be stored and given back for these types too."
+            },
+            {
+              "label": "Only those with text",
+              "description": "A flagged Site Change with \"check again at 3\" is sent. One without text is not, so nobody gets a message that says nothing. A small difference from Nightscout."
+            },
+            {
+              "label": "Only notes, as now",
+              "description": "No work. A script or app that puts the flag on another type still reaches nobody, and the difference is documented."
+            }
+          ]
+        },
+        {
+          "question": "#6969 An announcement with a glucose value. A caregiver sends an Announcement \"Please check\" with glucose 45 mg/dL. Nightscout compares the value with its limits and sends it to alarm clients as an urgent alarm. Nocturne sends it as a plain announcement, level 0, whatever the number is. No alert rule looks at that number: rules read the sensor, not a value typed in an announcement. What must the phone get?",
+          "header": "With glucose",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Plain announcement (Recommended)",
+              "description": "As now: the message goes out, and alarms come only from posted alarms and from the alert rules that a person can see, change and snooze. A documented difference from Nightscout. The 45 does not sound as an alarm."
+            },
+            {
+              "label": "An alarm, as Nightscout",
+              "description": "45 sounds as an urgent alarm on alarm clients, as in Nightscout. It comes from no alert rule, so nobody can turn it off in the rules or find it in the alert history. It uses the limits that Nocturne already gives to Nightscout apps."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7031,
+      "title": "An answer given offline silences an alert that was sent again",
+      "why_first": "An old answer can stop an alert that came back after a time when nobody could see the readings.",
+      "today": "Acknowledge-all compares the time it was given only with the start of the alert (AlertAcknowledgementService.cs:99, AcknowledgementOrigin.cs:15). After more than 30 minutes without readings the server ends an acknowledgement and sends the alert again, but the alert keeps its start (engine-semantics.md 6.5.8). Example: a high of 02:00 is acknowledged, readings stop at 02:15, the person taps Acknowledge all offline at 03:00, the phone uploads at 03:25, the high is sent again, and then the answer of 03:00 arrives and silences it. The same tap made online at 03:00 changes nothing, because the first acknowledgement still stands (ExcursionLifecycle.cs, Store). An app must send the time of the tap for any of this; no app in this repository does so yet.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7031 \"Acknowledge all\" tapped offline. A high opens at 02:00 and is acknowledged. The phone that uploads the readings goes offline at 02:15. At 03:00 the person taps Acknowledge all, still offline. At 03:25 it connects: after more than 30 minutes without readings the server ends the first acknowledgement and sends the high again. Then the tap of 03:00 arrives and silences it. Had the person tapped online at 03:00, the first acknowledgement would still stand, the tap would change nothing, and the high would sound at 03:25. Must the late tap silence it?",
+          "header": "Late tap",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "No, leave it open (Recommended)",
+              "description": "The high sounds at 03:25 and needs one new tap, the same as online. An old answer cannot hide what happened in the gap. Only for apps that send the time of the tap. A normal repeat or an ended snooze does not count as such a gap."
+            },
+            {
+              "label": "Yes, as now",
+              "description": "Less noise: the person knew of this high at 03:00. But a tap from 03:00 that arrives at 08:00 also silences a low from 02:00 that was sent again at 07:50 after a gap."
+            }
+          ]
+        },
+        {
+          "question": "#7031 The same case with one alert. At 03:00 the person is offline and taps Acknowledge on this one high, not Acknowledge all. At 03:25 the server sends the high again because of the gap, then the tap arrives. Today an answer that names one alert always applies, however old it is. For a member who may only mute, it mutes the alert for that person. Must an answer to one named alert, given before the alert was sent again after a gap, still apply?",
+          "header": "Named alert",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "No, same rule for both (Recommended)",
+              "description": "Both taps act alike: the high needs one new tap or mute, and an old answer cannot keep a low quiet. It changes the documented rule that a named answer always applies, and the API needs a new result value to tell the app."
+            },
+            {
+              "label": "Yes, it still applies",
+              "description": "The person named this alert, so they are not woken for it a second time at 03:25. No change to the API. But a tap that arrives hours late still silences a named low that was sent again."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7317,
+      "title": "The alert replay works out the truth of rules again in the browser",
+      "why_first": "A person can trust a rule in the replay that would not have alerted.",
+      "today": "The server replays the rules with the real engine and sends the alerts, plus true, false or unknown for each bare condition (AlertReplayService.cs:191-219, LeafTransitionLog.cs). The browser combines these itself into the dot of each rule and row (leafEval.ts, RuleSidebar.svelte) and drops 'unknown'. Example: 'below 70 for 15 minutes' with glucose below 70 for 5 minutes: the row says true, because it ignores the time, and the dot of the rule is off. The list of alerts and the marks on the graph come from the server's engine and do not have this fault.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7317 Alert replay: who decides if a rule is true at the moment you scrub to? Today the server sends the alerts and the truth of each bare condition. The browser then works out \"not\", \"for 15 minutes\" and the whole rule with its own copy of the logic, and gets some wrong. Example: \"below 70 for 15 minutes\", glucose below 70 for only 5: the row says true, the dot of the rule is off. The list of alerts does not have this fault, it comes from the server. Where should the truth of rows and rules come from?",
+          "header": "Who decides",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "The server (Recommended)",
+              "description": "The engine sends the truth of every row and rule, and the browser copy is deleted. One place knows the rules, so the two cannot drift apart. Costs a change in the Rust engine and a somewhat larger answer."
+            },
+            {
+              "label": "Repair the browser copy",
+              "description": "Fix the six known cases in the web code only. Faster, no engine change. Each future rule type must be built twice, and the two can drift apart again."
+            },
+            {
+              "label": "Repair now, server later",
+              "description": "The wrong rows are gone sooner, and a second pull request moves the logic. The repair work is thrown away afterwards."
+            }
+          ]
+        },
+        {
+          "question": "#7317 Each rule beside the replay graph has an on/off switch, and the help page says it leaves the rule out of the replay. In fact, switching off \"Low\" only empties its dot, and makes \"Low is firing\" false in other rules. The alerts of \"Low\" stay in the list and on the graph, and a rule that \"Low\" kept silent stays silent. If the server works out the truth, the browser can no longer do its half. What should the switch do?",
+          "header": "Rule switch",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Replay without the rule (Recommended)",
+              "description": "List, graph, dots and dependent rules all show the day as if the rule was off, as the help page says. Each switch runs the replay again, so there is a short wait."
+            },
+            {
+              "label": "Only hide it",
+              "description": "Its alerts leave the list and the graph at once. Other rules keep the result they had with it on. No wait, but it does not answer \"what if this rule was off?\". The help page must change."
+            },
+            {
+              "label": "Remove the switch",
+              "description": "The replay always shows all rules that are on. Simplest. To see a day without a rule, switch the rule off for real and replay again."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7038,
+      "title": "LOW and HIGH readings: what Alexa says (this part only)",
+      "why_first": "Alexa says an exact number when the sensor only knows LOW or HIGH.",
+      "today": "Some sources say that a reading was past what the sensor can measure; Nocturne keeps a stand-in number (Tandem: 39 for LOW, 401 for HIGH, TandemCgmMapper.cs). Most screens show LOW or HIGH instead, no flat arrow and no change, and mark forecasts as estimates (SensorRangeSide.cs). Alexa reads out the stored number and trend. A Tandem reading has no trend, so she says '39 and NONE as of 2 minutes ago'; with a flat trend it is '39 and holding' (AlexaService.cs, SpeakBgAsync). After two HIGH readings the change is spoken as 0 (SpeakDeltaAsync), and forecasts have no warning. Readings whose source only sends 39 or 401 are not affected.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7038 Alexa, when the sensor says only LOW or HIGH. Nocturne then stores a stand-in number, for example 39 or 401, and most screens show the word, no change, and an estimate mark on forecasts. Alexa answers as Nightscout does. For LOW from a Tandem pump: \"39 and NONE as of 2 minutes ago\". After two HIGH readings: \"Your delta was 0\", although nobody knows the change. Her forecasts start from the 401 without a warning. Should Alexa differ from Nightscout for such readings?",
+          "header": "Alexa",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Same as the screens (Recommended)",
+              "description": "\"LOW, below what the sensor can measure, as of 2 minutes ago\". The change is \"unknown at the moment\", and a forecast ends with \"This is an estimate\". A real rise or fall is still said. Only such readings differ."
+            },
+            {
+              "label": "Only the reading",
+              "description": "\"LOW, below what the sensor can measure\" in place of the number. The change can still be spoken as 0, and forecasts have no warning. Smaller change."
+            },
+            {
+              "label": "Keep Nightscout's words",
+              "description": "No work, and the same answers as Nightscout. The listener hears an exact number that the sensor never measured, and it differs from the screen."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 3917,
+      "title": "Old Dexcom G4 error codes are stored as very low glucose",
+      "why_first": "A code such as 5 reads as 5 mg/dL and can fire a low alert; the quality mark it waited for (#3496) is now on main.",
+      "today": "Old Dexcom G4 receivers upload a code from 1 to 38 in the glucose field when they have no value, for example 5 for \"not calibrated\". Nocturne stores the code as the glucose value (src/API/Nocturne.API/Services/V4/EntryDecomposer.cs:794-811), so 5 becomes 5 mg/dL, a rule \"below 70\" fires, and averages count it. Nocturne can already mark a reading as invalid (src/Core/Nocturne.Core.Models/V4/SensorGlucoseQuality.cs:41): alerts and statistics then leave it out. Only the uploader's own mark sets this today.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#3917 old Dexcom G4 error codes: a G4 receiver sends a code from 1 to 38 as its glucose when it has no value. Nocturne stores 5 (\"not calibrated\") as 5 mg/dL, so a low alert can fire. The fix marks each such value in a Nightscout upload as invalid: alerts, averages and the chart line then leave it out. But Nocturne also hides every invalid reading from older apps that read it as a Nightscout server, while Nightscout itself shows them the 5. What should those apps get for a G4 code?",
+          "header": "Older apps",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Hide the code (Recommended)",
+              "description": "The same rule as for every other invalid reading, and no new code. A follower app that shows 5 today sees a gap there. It differs from Nightscout for these entries only."
+            },
+            {
+              "label": "Serve it as uploaded",
+              "description": "Exactly as Nightscout. Needs an exception for these codes in each old read path, and an app that does not know the codes can alarm on 5 mg/dL."
+            }
+          ]
+        },
+        {
+          "question": "#3917 old Dexcom G4 error codes, readings already stored: once the fix is in, new codes from 1 to 38 are marked invalid. Codes stored before, for example in years of history imported from Nightscout, still count as glucose. A day with ten codes of 5 among 288 readings of 120 mg/dL shows an average of about 116 and time below range that never happened. What should happen to the stored ones?",
+          "header": "Stored codes",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Mark them once (Recommended)",
+              "description": "One pass over old readings from Nightscout uploads marks 1 to 38 as invalid. Old averages and lows become right. Figures of past periods can change, and older apps no longer get these readings."
+            },
+            {
+              "label": "Leave them",
+              "description": "Only new readings are marked. Nothing in old reports changes, and false lows stay in them. The issue then says so."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6523,
+      "title": "A view-only person is not told which kind of device an alert channel targets",
+      "why_first": "A phone that raises alarms from its own copy of the rules may not see that a rule is meant for it.",
+      "today": "Since #7185 a person or app that can only view alerts gets no address for any alert channel (src/API/Nocturne.API/Services/Alerts/AlertRuleResponses.cs:37-57). For a device channel the address is only the kind of device, \"prelude\" or \"companion\". The server sends nothing to Prelude itself, because Prelude raises alarms from its own copy of the rules (src/API/Nocturne.API/Services/ClientDevices/ClientDeviceService.cs:243). Example: a low rule has a device channel for Prelude with the action \"notify\". A view-only Prelude reads the rule and the action, but not that the channel is for Prelude. The list of known apps gives Prelude no permission for alerts at all (src/Core/Nocturne.Core.Models/Authorization/KnownOAuthClients.cs:156-161), so this case may be rare.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6523 device alert channels: an app that may only view alerts no longer gets the address of a channel. For a device channel that is just the kind of device, \"prelude\" or \"companion\". The Prelude phone app raises alarms from its own copy of the rules; the server sends it none. If a view-only Prelude reads a low rule with a \"notify\" channel for Prelude, it cannot see that the channel is meant for it, and may stay quiet. Prelude's usual sign-in asks for no alert permission, and nobody has checked its code. Should view-only apps and people get the kind of device again?",
+          "header": "Device kind",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Send the kind (Recommended)",
+              "description": "A view-only app and the rule page show \"prelude\" or \"companion\" again. All real addresses stay hidden. A small change, and it is safe whatever Prelude does."
+            },
+            {
+              "label": "Check Prelude first",
+              "description": "Nothing changes until somebody has read Prelude's code. If it needs the kind, it is sent. Until then a view-only Prelude may miss alarms."
+            },
+            {
+              "label": "Keep it hidden",
+              "description": "One simple rule for all channels. Prelude must then have permission to change alerts, or not depend on the kind."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "left_out": [
+    {
+      "n": 3118,
+      "why": "Answered in its comment of 2026-12-24: a running run may move, and only steps due after the move are sent. It can be built."
+    },
+    {
+      "n": 3598,
+      "why": "Decided on 2026-11-22: a design note only, until an app exists that can feed device events."
+    },
+    {
+      "n": 3932,
+      "why": "No decision is open. It waits for a real CareLink upload."
+    },
+    {
+      "n": 4735,
+      "why": "Closed. Its last idea, a review period of the goal's own days, was not built and has a recommendation of no in the comments. It is no alert question."
+    },
+    {
+      "n": 4850,
+      "why": "Its work is described and waits for the link between servers (#4845)."
+    },
+    {
+      "n": 5376,
+      "why": "Decided in the issue on 2026-12-10. It can be built."
+    },
+    {
+      "n": 5785,
+      "why": "Waits for personal alert rules, which are not on main or on any branch in the repository. An answer would not let anybody start."
+    },
+    {
+      "n": 5788,
+      "why": "Same as #5785. Its open choice, whether a quiet period covers rules made later, is best asked when that code is there."
+    },
+    {
+      "n": 5789,
+      "why": "Same as #5785. Its open choice, who may make a personal rule, is best asked when that code is there."
+    },
+    {
+      "n": 5792,
+      "why": "Same as #5785."
+    },
+    {
+      "n": 5835,
+      "why": "Same as #5785: depends on LoopFollow code that is not in the repository."
+    },
+    {
+      "n": 5836,
+      "why": "Same as #5835."
+    },
+    {
+      "n": 6564,
+      "why": "The wanted behaviour is described in the issue. No decision is open."
+    },
+    {
+      "n": 6749,
+      "why": "The wanted behaviour is described in the issue. No decision is open."
+    },
+    {
+      "n": 6768,
+      "why": "Open pull request for the Pebble. It belongs to the session for pull requests."
+    },
+    {
+      "n": 6773,
+      "why": "Open pull request. It belongs to the session for pull requests."
+    },
+    {
+      "n": 6854,
+      "why": "Closed by #7040. Its open question about the relay is asked under #7035."
+    },
+    {
+      "n": 6917,
+      "why": "The values of /pebble against Nightscout 15.0.9 belong to the session for Nightscout compatibility."
+    },
+    {
+      "n": 7024,
+      "why": "A bug with a described fix. No decision is open."
+    },
+    {
+      "n": 7146,
+      "why": "A bug with a described fix. No decision is open."
+    },
+    {
+      "n": 7165,
+      "why": "Open pull request for #5140. The questions are under #5140."
+    },
+    {
+      "n": 7185,
+      "why": "Merged. Its open point about Prelude is asked under #6523."
+    },
+    {
+      "n": 7212,
+      "why": "Fixed by the open pull request #7291."
+    },
+    {
+      "n": 7213,
+      "why": "Fixed by the open pull request #7291."
+    },
+    {
+      "n": 7226,
+      "why": "Open pull request with choices for the owner. It belongs to the session for pull requests."
+    },
+    {
+      "n": 7250,
+      "why": "Fixed by the open pull request #7346."
+    },
+    {
+      "n": 7251,
+      "why": "Fixed by the open pull request #7346."
+    },
+    {
+      "n": 7283,
+      "why": "A bug with a described fix. No decision is open."
+    },
+    {
+      "n": 7288,
+      "why": "A bug with a described fix. No decision is open."
+    },
+    {
+      "n": 7343,
+      "why": "The arrow of an old reading on clock faces belongs to the session for the web app."
+    }
+  ]
+}
