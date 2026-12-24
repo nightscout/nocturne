@@ -4,6 +4,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Monitoring;
@@ -76,7 +77,7 @@ public interface ITrackerService
 
     /// <summary>
     /// The run a start of <paramref name="definitionId"/> at <paramref name="startedAt"/>, or now, would
-    /// complete (<see cref="TrackerSuccession.Replaces"/>).
+    /// complete (<see cref="TrackerSuccession.ReplacesAsync"/>).
     /// </summary>
     Task<TrackerReplacementPreview> PreviewReplacementAsync(Guid definitionId, DateTime? startedAt, CancellationToken ct);
 
@@ -320,10 +321,15 @@ public sealed class TrackerService(
         if (await repository.GetDefinitionByIdAsync(definitionId, ct) is not { } definition)
             return new TrackerReplacementPreview(null);
 
-        var running = await repository.GetActiveInstancesForDefinitionAsync(definitionId, ct);
+        var at = startedAt ?? UtcNow;
         return new TrackerReplacementPreview(
-            definition, TrackerSuccession.Replaces(definition, running, startedAt ?? UtcNow));
+            definition,
+            await TrackerSuccession.ReplacesAsync(repository, definition, at, StartEvent(definition, at), ct));
     }
+
+    /// <summary>The device event a start of <paramref name="definition"/> at <paramref name="startedAt"/> records, or null.</summary>
+    private static DeviceEvent? StartEvent(TrackerDefinition definition, DateTime startedAt) =>
+        TrackerDeviceEventWriter.Describe(definition.StartEventType, startedAt, notes: null, syncIdentifier: null);
 
     /// <inheritdoc />
     public async Task<TrackerStartResult?> ApplyPresetAsync(
@@ -396,12 +402,13 @@ public sealed class TrackerService(
                 var written = await deviceEvents.WriteAsync(
                     definition.StartEventType,
                     started.StartedAt,
-                    startNotes,
+                    started.StartNotes,
                     TrackerDeviceEventWriter.StartKey(started.Id),
                     CancellationToken.None);
                 return written is { } id ? await WithdrawCopiesRunsAsync(definition, succession, id) : succession;
             },
-            replaced: replaced
+            replaced: replaced,
+            records: StartEvent(definition, startedAt)
         );
     }
 

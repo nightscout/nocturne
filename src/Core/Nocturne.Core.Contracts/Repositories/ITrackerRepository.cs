@@ -1,4 +1,5 @@
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Contracts.Repositories;
 
@@ -169,6 +170,19 @@ public interface ITrackerRepository
     /// record of its duplicate group stands for it. Reads in the caller's unit, so a start can ask under its lock.
     /// </summary>
     Task<IReadOnlyList<Guid>?> GetDeviceEventCopiesAsync(Guid eventId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The stored records of the change <paramref name="unstored"/> would stand for once it is written; none when no
+    /// record describes the same change, or when one of them would still stand for it. Reads in the caller's unit.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> GetCopiesOfUnstoredAsync(DeviceEvent unstored, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The runs of <paramref name="definitionId"/> whose <see cref="TrackerInstance.CompleteTreatmentId"/> is
+    /// <paramref name="completeTreatmentId"/>: those that <see cref="RevertStartAsync"/> of the run it started reopens.
+    /// </summary>
+    Task<IReadOnlyList<TrackerInstance>> GetCompletedByAsync(
+        Guid definitionId, string completeTreatmentId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Whether a run of <paramref name="definitionId"/> was completed after <paramref name="at"/>, or one

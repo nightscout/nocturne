@@ -1960,37 +1960,54 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             ct);
 
     /// <summary>
-    /// Announces the rows <see cref="DeleteReplacedAsync"/> took, as the writer reads them, and those reads show in
-    /// their place once the records written over them are linked. Nothing reacts to it: those records are what the
-    /// domain follows. The write has committed, so a read that fails is logged.
+    /// The rows <see cref="DeleteReplacedAsync"/> took, as the writer reads them, and those reads show in their place.
     /// </summary>
-    private async Task AnnounceReplacedAsync(
+    private sealed record Replaced(IReadOnlyList<TModel> Deleted, IReadOnlyList<TModel> Shown);
+
+    /// <summary>
+    /// Reads what a live write replaced, null when it replaced nothing. Call it once the records written over the rows
+    /// are linked, since one of those can outrank a copy the delete promoted. The write has committed, so a read that
+    /// fails is logged.
+    /// </summary>
+    private async Task<Replaced?> ReadReplacedAsync(
         NocturneDbContext ctx, IReadOnlyList<AuditedSoftDeleteResult<Guid>> dropped, WriteOrigin origin)
     {
         Guid[] ids = [.. dropped.SelectMany(d => d.Entities)];
         if (origin != WriteOrigin.Live || ids.Length == 0)
-            return;
+            return null;
 
-        List<TEntity> deleted;
-        IReadOnlyList<TModel> shown;
         try
         {
-            deleted = await ctx.LookUpPlannedForAsync(
+            var deleted = await ctx.LookUpPlannedForAsync(
                 ids.Length, token => ctx.Set<TEntity>().IncludingDeleted().AsNoTracking().Where(e => ids.Contains(e.Id)).ToListAsync(token),
                 CancellationToken.None);
-            shown = await LoadAsync(
+            var shown = await LoadAsync(
                 ctx, [.. dropped.SelectMany(d => d.Promoted.Concat(d.Reidentified)).Except(ids).Distinct()], CancellationToken.None,
                 ReadVisibilityFilter.ExcludeDuplicatesWhereFlagged);
+            return new Replaced([.. deleted.Select(ToDomain)], shown);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
             Logger.LogWarning(ex, "The {Type} rows a write replaced could not be read", typeof(TModel).Name);
-            return;
+            return null;
         }
+    }
 
-        await PublishAsync(
-            [], shown, [.. deleted.Select(ToDomain)], hidden: [], joined: [], [.. dropped.SelectMany(d => d.Copies)], [], origin,
-            CancellationToken.None);
+    /// <summary>
+    /// Runs the type's reaction to the rows a live write replaced, before its reaction to the records written over them:
+    /// what a deleted row had started is undone first, or a record of the same change would come second to it.
+    /// </summary>
+    /// <returns>What the write replaced, to announce after the write itself.</returns>
+    private async Task<Replaced?> ReactToReplacedAsync(
+        NocturneDbContext ctx, IReadOnlyList<AuditedSoftDeleteResult<Guid>> dropped, WriteOrigin origin, CancellationToken ct)
+    {
+        var replaced = await ReadReplacedAsync(ctx, dropped, origin);
+        if (replaced is not null)
+        {
+            var promoted = dropped.SelectMany(d => d.Promoted).ToHashSet();
+            await RaiseLiveDeleteAsync(replaced.Deleted, [.. replaced.Shown.Where(r => promoted.Contains(r.Id))], origin, ct);
+        }
+        return replaced;
     }
 
     /// <summary>
@@ -2101,9 +2118,11 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
         try
         {
+            Replaced? gone;
             if (inserted.Count > 0 || upserts.UpdatedInPlace.Count > 0)
             {
                 var moves = await DedupCommittedAsync(inserted, upserts.MateriallyChanged, ct);
+                gone = await ReactToReplacedAsync(ctx, dropped, origin, ct);
                 if (regrouped.Count > 0)
                     await ReportWrittenAsync(regrouped);
                 await RaiseBroadcastAsync(
@@ -2122,12 +2141,17 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     [.. inserted.Select(e => e.Id), .. upserts.MateriallyChanged.Select(e => e.Id)],
                     origin, ct);
             }
-            else if (regrouped.Count > 0)
+            else
             {
-                await ReportWrittenAsync(regrouped);
+                gone = await ReactToReplacedAsync(ctx, dropped, origin, ct);
+                if (regrouped.Count > 0)
+                    await ReportWrittenAsync(regrouped);
             }
 
-            await AnnounceReplacedAsync(ctx, dropped, origin);
+            if (gone is not null)
+                await PublishAsync(
+                    [], gone.Shown, gone.Deleted, hidden: [], joined: [], [.. dropped.SelectMany(d => d.Copies)], [], origin,
+                    CancellationToken.None);
         }
         catch (Exception ex)
         {

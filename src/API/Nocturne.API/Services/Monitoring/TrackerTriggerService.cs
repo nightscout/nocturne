@@ -134,14 +134,22 @@ public class TrackerTriggerService : IDeviceEventReactor
     /// A run started at or after that moment is newer than the end, so it is left running; that also
     /// makes a re-published or backfilled end a no-op once the next run has started.
     /// </summary>
+    /// <remarks>
+    /// The duplicate group is read again under the lock, for the reason <see cref="AdvanceAsync"/> gives: a copy that
+    /// ended the run since the caller undid the copies' ends has its end undone here first.
+    /// </remarks>
     private async Task EndAsync(TrackerDefinition definition, DeviceEvent deviceEvent, CancellationToken ct)
     {
         var endedBy = deviceEvent.Id.ToString();
-        var ended = await _trackerRepository.ExecuteUnderDefinitionLockAsync(
+        var (reopened, ended) = await _trackerRepository.ExecuteUnderDefinitionLockAsync(
             definition.Id,
             async (tx, token) =>
             {
                 List<TrackerInstance> completed = [];
+                if (await CopiesOfAsync(tx, deviceEvent, token) is not { } copies)
+                    return (Reopened: (IReadOnlyList<TrackerInstance>)[], Completed: completed);
+
+                var resumed = await tx.ReopenCompletedByAsync(definition.Id, copies, token);
                 foreach (var run in await tx.GetActiveInstancesForDefinitionAsync(definition.Id, token))
                 {
                     if (run.StartedAt >= deviceEvent.Timestamp)
@@ -157,11 +165,12 @@ public class TrackerTriggerService : IDeviceEventReactor
                     if (won is not null)
                         completed.Add(won);
                 }
-                return completed;
+                return (Reopened: resumed, Completed: completed);
             },
-            standsWithoutCheck: completed => completed.Count == 0,
+            standsWithoutCheck: attempt => attempt.Reopened.Count == 0 && attempt.Completed.Count == 0,
             ct);
 
+        await ReportReopenedAsync(reopened);
         foreach (var instance in ended)
         {
             _logger.LogInformation(
@@ -253,15 +262,20 @@ public class TrackerTriggerService : IDeviceEventReactor
                 standsWithoutCheck: attempt => attempt.Count == 0,
                 ct);
 
-            foreach (var instance in reopened)
-            {
-                _logger.LogInformation(
-                    "Reopened tracker instance {InstanceId} for {DefinitionName}: the event that ended it was deleted or outranked",
-                    instance.Id,
-                    instance.Definition.Name);
-                await _broadcast.BroadcastTrackerUpdateAsync(
-                    TrackerRealtimeAction.Reopen, TrackerInstanceDto.From(instance, UtcNow));
-            }
+            await ReportReopenedAsync(reopened);
+        }
+    }
+
+    private async Task ReportReopenedAsync(IReadOnlyList<TrackerInstance> reopened)
+    {
+        foreach (var instance in reopened)
+        {
+            _logger.LogInformation(
+                "Reopened tracker instance {InstanceId} for {DefinitionName}: the event that ended it was deleted or outranked",
+                instance.Id,
+                instance.Definition.Name);
+            await _broadcast.BroadcastTrackerUpdateAsync(
+                TrackerRealtimeAction.Reopen, TrackerInstanceDto.From(instance, UtcNow));
         }
     }
 

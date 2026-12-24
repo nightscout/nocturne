@@ -2,11 +2,14 @@ using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Abstractions;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
+using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 
 namespace Nocturne.Infrastructure.Data.Repositories;
 
@@ -577,6 +580,34 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
         await using var lease = await OpenAsync(cancellationToken);
         return (await DuplicateGroupPrimaries.SurvivorsAsync(
             lease.Context, RecordType.DeviceEvent, [eventId], cancellationToken)).GetValueOrDefault(eventId);
+    }
+
+    /// <inheritdoc />
+    public virtual async Task<IReadOnlyList<Guid>> GetCopiesOfUnstoredAsync(
+        DeviceEvent unstored,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await using var lease = await OpenAsync(cancellationToken);
+        var row = DeviceEventMapper.ToEntity(unstored);
+        if (row.Id == Guid.Empty)
+            row.Id = Guid.CreateVersion7();
+        return await DuplicateLinker.CopiesOfUnstoredAsync(
+            lease.Context, RecordType.DeviceEvent, LinkedRecordTypes.InputsOf(RecordType.DeviceEvent, [row]).Single(),
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public virtual async Task<IReadOnlyList<TrackerInstance>> GetCompletedByAsync(
+        Guid definitionId,
+        string completeTreatmentId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await using var lease = await OpenAsync(cancellationToken);
+        return ToDomain(await Runs(lease.Context)
+            .Where(i => i.DefinitionId == definitionId && i.CompleteTreatmentId == completeTreatmentId)
+            .ToListAsync(cancellationToken));
     }
 
     /// <inheritdoc />
