@@ -202,6 +202,7 @@ public sealed record ScenarioContext
     [JsonPropertyName("tenant_time_zone_id")] public string? TenantTimeZoneId { get; init; }
     [JsonPropertyName("active_pump_modes")] public List<ScenarioPumpMode>? ActivePumpModes { get; init; }
     [JsonPropertyName("active_state_spans")] public List<ScenarioStateSpan>? ActiveStateSpans { get; init; }
+    [JsonPropertyName("unknown_state_spans")] public List<ScenarioStateSpanKey>? UnknownStateSpans { get; init; }
     [JsonPropertyName("active_trackers")] public List<ScenarioTrackerReference>? ActiveTrackers { get; init; }
     [JsonPropertyName("sleep_session_active")] public bool SleepSessionActive { get; init; }
     [JsonPropertyName("sensor_state")] public ScenarioSensorState? SensorState { get; init; }
@@ -259,6 +260,10 @@ public sealed record ScenarioStateSpan(
     [property: JsonPropertyName("category")] string Category,
     [property: JsonPropertyName("state")] string? State,
     [property: JsonPropertyName("started_at")] DateTime StartedAt);
+
+public sealed record ScenarioStateSpanKey(
+    [property: JsonPropertyName("category")] string Category,
+    [property: JsonPropertyName("state")] string? State);
 
 /// <summary>Active domain-tracker instance reference for the <c>tracker_age</c> leaf:
 /// start time for Duration trackers, scheduled time for Event trackers.</summary>

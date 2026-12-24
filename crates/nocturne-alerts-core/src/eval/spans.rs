@@ -102,9 +102,14 @@ pub(super) fn pump_state(p: &PumpStatePayload, ctx: &SensorContext) -> ClockLeaf
 /// Generic state-span leaf. The lookup key is the exact `(category, state)`
 /// pair; a null state means "any state of this category". A span of a
 /// category the crate cannot name is not in the map, and cannot be the
-/// category the leaf names.
+/// category the leaf names. With no span, a key the host lists as unknown is
+/// unknown for either `is_active`, whatever `for_minutes` says.
 pub(super) fn state_span_active(p: &StateSpanPayload, ctx: &SensorContext) -> ClockLeaf {
-    let span = ctx.active_state_spans.get(&(p.category, p.state.clone()));
+    let key = (p.category, p.state.clone());
+    let span = ctx.active_state_spans.get(&key);
+    if span.is_none() && ctx.unknown_state_spans.contains(&key) {
+        return ClockLeaf::Unknown(ContextFact::StateSpans, UnknownReason::Absent);
+    }
     active_for(
         p.is_active,
         p.for_minutes,

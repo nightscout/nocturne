@@ -128,6 +128,10 @@ public static class ScenarioConversions
                         s.State,
                         Utc(s.StartedAt)!.Value))
                 ?? new Dictionary<(StateSpanCategory, string?), StateSpanSnapshot>(),
+            UnknownStateSpans = ctx.UnknownStateSpans?
+                    .Select(s => (ParseWireEnum<StateSpanCategory>(s.Category)!.Value, s.State))
+                    .ToHashSet()
+                ?? [],
             ActiveTrackers = ctx.ActiveTrackers?.ToDictionary(
                     t => t.TrackerDefinitionId,
                     t => new ActiveTrackerReference(Utc(t.ReferenceAt)!.Value, Utc(t.RecordedAt), t.Scheduled))

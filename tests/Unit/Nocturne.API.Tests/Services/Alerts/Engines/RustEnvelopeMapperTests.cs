@@ -160,6 +160,26 @@ public class RustEnvelopeMapperTests
     }
 
     [Fact]
+    public void BuildContext_sends_the_keys_of_unknown_state_spans_only_when_there_are_some()
+    {
+        var keys = RustEnvelopeMapper.BuildContext(BuildContext() with
+        {
+            UnknownStateSpans = new HashSet<(StateSpanCategory, string?)>
+            {
+                (StateSpanCategory.PumpConnectivity, null),
+                (StateSpanCategory.Exercise, "Running"),
+            },
+        }).GetProperty("unknown_state_spans").EnumerateArray()
+            .Select(k => (
+                k.GetProperty("category").GetString(),
+                k.TryGetProperty("state", out var state) ? state.GetString() : null));
+
+        keys.Should().BeEquivalentTo(new (string?, string?)[] { ("PumpConnectivity", null), ("Exercise", "Running") });
+        RustEnvelopeMapper.BuildContext(BuildContext())
+            .TryGetProperty("unknown_state_spans", out _).Should().BeFalse();
+    }
+
+    [Fact]
     public void BuildContext_sends_a_windows_tenant_zone_as_iana()
     {
         var context = BuildContext() with { TenantTimeZoneId = "AUS Eastern Standard Time" };

@@ -1920,13 +1920,43 @@ public class StateSpanRepository : IStateSpanRepository
             return await RunningTargetAtAsync(db, state, at, cancellationToken);
 
         var categoryString = category.ToString();
-        var entity = await Readable(db)
+        var active = Readable(db)
             .Where(s => s.Category == categoryString && (state == null || s.State == state))
-            .ActiveAt(s => s.StartTimestamp, s => s.EndTimestamp, at)
+            .ActiveAt(s => s.StartTimestamp, s => s.EndTimestamp, at);
+        if (StateSpanLongestRun.Of(category) is { } longest)
+        {
+            var oldestOpen = at - longest;
+            active = active.Where(s => s.EndTimestamp != null || s.StartTimestamp >= oldestOpen);
+        }
+
+        var entity = await active
             .ExcludeDuplicates()
             .OrderByDescending(s => s.StartTimestamp)
             .FirstOrDefaultAsync(cancellationToken);
         return entity is null ? null : Served(db, entity);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> IsUnknownAtAsync(
+        StateSpanCategory category,
+        string? state,
+        DateTime at,
+        CancellationToken cancellationToken = default)
+    {
+        if (StateSpanLongestRun.Of(category) is not { } longest)
+            return false;
+
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var categoryString = category.ToString();
+        var oldestOpen = at - longest;
+        var started = Readable(db)
+            .Where(s => s.Category == categoryString && s.StartTimestamp <= at)
+            .ExcludeDuplicates();
+        return await started
+            .Where(s => s.StartTimestamp == started.Max(n => (DateTime?)n.StartTimestamp))
+            .AnyAsync(
+                s => s.EndTimestamp == null && s.StartTimestamp < oldestOpen && (state == null || s.State == state),
+                cancellationToken);
     }
 
     /// <summary>

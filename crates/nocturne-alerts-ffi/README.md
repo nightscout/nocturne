@@ -128,7 +128,13 @@ ignores them, as it ignores any context field it does not know, so an unnamed `p
 `predictions` on every engine. `active_pump_modes` is the list of every active pump-mode span,
 `[{ "mode": ..., "started_at": ... }]`: spans of different modes overlap, so a
 host sends all of them, never the one it prefers, and a `pump_state` leaf reads
-the entry for the mode it names (engine-semantics.md §3, §4). Timestamps are RFC 3339 UTC; the engine emits
+the entry for the mode it names (engine-semantics.md §3, §4). `active_state_spans` is
+`[{ "category": ..., "state": ..., "started_at": ... }]`, one entry per key a rule asks for, with
+`state` null or absent for any state of the category. `unknown_state_spans` is
+`[{ "category": ..., "state": ... }]`: the keys for which the host does not know whether a span
+runs, such as an exercise whose end never came. A `state_span_active` leaf on such a key, with no
+entry for it in `active_state_spans`, is unknown by `state_spans`, `absent`, for either
+`is_active`. An engine older than the member ignores it and reads the key as not active. Timestamps are RFC 3339 UTC; the engine emits
 whole-second instants without a fraction (`2026-01-05T12:00:00Z`) and
 preserves sub-second precision when present.
 

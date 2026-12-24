@@ -294,6 +294,13 @@ public record SensorContext
         = new Dictionary<(StateSpanCategory, string?), StateSpanSnapshot>();
 
     /// <summary>
+    /// The keys with no entry in <see cref="ActiveStateSpans"/> because it is not known whether such a span runs,
+    /// rather than because none does. The engine reads the first as unknown and the second as an answer.
+    /// </summary>
+    public IReadOnlySet<(StateSpanCategory Category, string? State)> UnknownStateSpans { get; init; }
+        = new HashSet<(StateSpanCategory, string?)>();
+
+    /// <summary>
     /// True when a sleep session (from the sleep_sessions tables) has
     /// <c>StartTime &lt;= now &lt;= EndTime</c> for the tenant. Populated by the enricher only
     /// when a rule references the <c>sleep_session_active</c> condition; false otherwise.

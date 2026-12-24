@@ -7,7 +7,7 @@
 //! forecast curve this crate cannot name is dropped, so every other leaf
 //! still evaluates.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
@@ -158,6 +158,9 @@ pub struct SensorContext {
     /// Keyed by `(category, state)`; a `None` state means "any state of this
     /// category".
     pub active_state_spans: HashMap<(StateSpanCategory, Option<String>), StateSpanSnapshot>,
+    /// Keys as in `active_state_spans`, with no entry there because the host
+    /// does not know whether such a span runs, so the absence is no answer.
+    pub unknown_state_spans: HashSet<(StateSpanCategory, Option<String>)>,
     /// The active tracker instance per tracker definition. Absent key = no
     /// active instance.
     pub active_trackers: HashMap<Uuid, TrackerReference>,
@@ -357,6 +360,8 @@ struct WireContext {
     #[serde(default)]
     active_state_spans: Option<Vec<WireStateSpan>>,
     #[serde(default)]
+    unknown_state_spans: Option<Vec<WireStateSpanKey>>,
+    #[serde(default)]
     active_trackers: Option<Vec<WireTrackerReference>>,
     #[serde(default)]
     sleep_session_active: bool,
@@ -477,6 +482,13 @@ struct WireStateSpan {
     #[serde(default)]
     state: Option<String>,
     started_at: DateTime<Utc>,
+}
+
+#[derive(Deserialize)]
+struct WireStateSpanKey {
+    category: String,
+    #[serde(default)]
+    state: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -603,6 +615,13 @@ impl SensorContext {
             }
         }
 
+        let mut unknown_state_spans = HashSet::new();
+        for s in w.unknown_state_spans.unwrap_or_default() {
+            if let Some(category) = StateSpanCategory::from_name(&s.category) {
+                unknown_state_spans.insert((category, s.state));
+            }
+        }
+
         Ok(SensorContext {
             latest_value: opt_dec(w.latest_value.as_ref(), "latest_value")?,
             latest_timestamp: opt_ts(w.latest_timestamp, "latest_timestamp")?,
@@ -692,6 +711,7 @@ impl SensorContext {
             tenant_time_zone_id: w.tenant_time_zone_id,
             active_pump_modes,
             active_state_spans,
+            unknown_state_spans,
             active_trackers,
             sleep_session_active: w.sleep_session_active,
             sensor_state: w

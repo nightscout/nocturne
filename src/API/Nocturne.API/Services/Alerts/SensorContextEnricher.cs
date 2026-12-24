@@ -288,6 +288,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         if (needs.ReferencedStateSpans.Count > 0)
         {
             var dict = new Dictionary<(StateSpanCategory, string?), StateSpanSnapshot>(needs.ReferencedStateSpans.Count);
+            var unknown = new HashSet<(StateSpanCategory, string?)>();
             foreach (var key in needs.ReferencedStateSpans)
             {
                 var startedAt = key.Category == StateSpanCategory.Profile
@@ -297,8 +298,12 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
                 {
                     dict[key] = new StateSpanSnapshot(key.Category, key.State, start);
                 }
+                else if (await _deps.StateSpans.IsUnknownAtAsync(key.Category, key.State, now, ct))
+                {
+                    unknown.Add(key);
+                }
             }
-            enriched = enriched with { ActiveStateSpans = dict };
+            enriched = enriched with { ActiveStateSpans = dict, UnknownStateSpans = unknown };
         }
 
         if (needs.NeedsSleepSession)

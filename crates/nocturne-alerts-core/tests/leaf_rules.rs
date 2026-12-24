@@ -1637,8 +1637,8 @@ family!(
     ]
 );
 
-fn recognised_spans(ctx: &Value) -> Vec<(String, Option<String>)> {
-    field(ctx, "active_state_spans")
+fn recognised_spans(ctx: &Value, member: &str) -> Vec<(String, Option<String>)> {
+    field(ctx, member)
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
@@ -1665,6 +1665,11 @@ fn state_span_model(c: &Case) -> Verdict {
                 && field(s, "state").map(|v| v.as_str().unwrap().to_owned()) == state
         })
         .map(|s| ago_of_instant(&s["started_at"]));
+    if started.is_none()
+        && recognised_spans(&c.ctx, "unknown_state_spans").contains(&(category, state))
+    {
+        return unknown("host does not know");
+    }
     active_for(c, started)
 }
 
@@ -1689,7 +1694,10 @@ fn state_span_case() -> BoxedStrategy<Case> {
     )
         .prop_map(
             |(ctx, random, from_context, is_active, for_minutes, index)| {
-                let present = recognised_spans(&ctx);
+                let mut present = recognised_spans(&ctx, "active_state_spans");
+                if present.is_empty() {
+                    present = recognised_spans(&ctx, "unknown_state_spans");
+                }
                 let (category, state) = if from_context && !present.is_empty() {
                     present[index.index(present.len())].clone()
                 } else {
@@ -1718,7 +1726,8 @@ family!(
         "false:lasting",
         "false:present, wanted absent",
         "true:absent",
-        "false:absent"
+        "false:absent",
+        "unknown:host does not know"
     ]
 );
 
@@ -2099,6 +2108,7 @@ fn presence(ctx: &SensorContext) -> Vec<(&'static str, bool)> {
         tenant_time_zone_id,
         active_pump_modes,
         active_state_spans,
+        unknown_state_spans,
         active_trackers,
         sleep_session_active,
         sensor_state,
@@ -2153,6 +2163,7 @@ fn presence(ctx: &SensorContext) -> Vec<(&'static str, bool)> {
         ("tenant_time_zone_id", tenant_time_zone_id.is_some()),
         ("active_pump_modes", !active_pump_modes.is_empty()),
         ("active_state_spans", !active_state_spans.is_empty()),
+        ("unknown_state_spans", !unknown_state_spans.is_empty()),
         ("active_trackers", !active_trackers.is_empty()),
         ("sleep_session_active", *sleep_session_active),
         ("sensor_state", sensor_state.is_some()),

@@ -207,16 +207,32 @@ pub(crate) fn pump_modes(min: usize) -> BoxedStrategy<Value> {
     .boxed()
 }
 
-fn state_spans() -> BoxedStrategy<Value> {
-    let categories: Vec<&'static str> = StateSpanCategory::ALL
+fn span_categories() -> Vec<&'static str> {
+    StateSpanCategory::ALL
         .iter()
         .filter(|c| **c != StateSpanCategory::PumpMode)
         .map(|c| c.name())
         .chain([UNRECOGNISED_CATEGORY])
-        .collect();
+        .collect()
+}
+
+/// Keys the host does not know the answer for, some of which a span of
+/// `state_spans` can also have.
+fn unknown_state_spans() -> BoxedStrategy<Value> {
+    let state = option::of(select(vec!["a", "b"]));
+    vec(
+        (select(span_categories()), state)
+            .prop_map(|(category, state)| json!({ "category": category, "state": state })),
+        1..=3,
+    )
+    .prop_map(Value::from)
+    .boxed()
+}
+
+fn state_spans() -> BoxedStrategy<Value> {
     vec(
         (
-            select(categories),
+            select(span_categories()),
             option::of(select(vec!["a", "b"])),
             age_in(60),
         )
@@ -331,6 +347,7 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
         half_present(started_at()),
         half_present(pump_modes(0)),
         half_present(state_spans()),
+        half_present(unknown_state_spans()),
         half_present(alerts()),
         half_present(trackers()),
     );
@@ -362,7 +379,16 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
                 (iob, cob, reservoir, lower_bound, upper_bound, floor, temp, carb, bolus, fluid),
                 (site, sensor, cycle, enacted, pump_battery, uploader_battery, sensitivity),
                 (voltage_a, voltage_b, resistance, days),
-                (suspension, override_, dnd, pump_modes, state_spans, alerts, trackers),
+                (
+                    suspension,
+                    override_,
+                    dnd,
+                    pump_modes,
+                    state_spans,
+                    unknown_spans,
+                    alerts,
+                    trackers,
+                ),
                 (
                     aps_cycled,
                     pump_snapshot,
@@ -425,6 +451,7 @@ pub(crate) fn full_context() -> BoxedStrategy<Value> {
                     ("tenant_time_zone_id", zone.map(Value::from)),
                     ("active_pump_modes", pump_modes),
                     ("active_state_spans", state_spans),
+                    ("unknown_state_spans", unknown_spans),
                     ("active_trackers", trackers),
                     ("sleep_session_active", Some(asleep.into())),
                     ("sensor_state", sensor_state),

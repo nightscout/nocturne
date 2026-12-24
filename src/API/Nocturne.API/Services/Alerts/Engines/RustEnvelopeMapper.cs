@@ -289,6 +289,11 @@ internal static class RustEnvelopeMapper
                     .Select(kv => new WireStateSpan(
                         WireEnum(kv.Key.Category), kv.Key.State, Utc(kv.Value.StartedAt)!.Value))
                     .ToList(),
+            UnknownStateSpans = ctx.UnknownStateSpans.Count == 0
+                ? null
+                : ctx.UnknownStateSpans
+                    .Select(key => new WireStateSpanKey(WireEnum(key.Category), key.State))
+                    .ToList(),
             ActiveTrackers = ctx.ActiveTrackers.Count == 0
                 ? null
                 : ctx.ActiveTrackers
@@ -468,6 +473,7 @@ internal static class RustEnvelopeMapper
         [JsonPropertyName("tenant_time_zone_id")] public string? TenantTimeZoneId { get; init; }
         [JsonPropertyName("active_pump_modes")] public List<WirePumpMode>? ActivePumpModes { get; init; }
         [JsonPropertyName("active_state_spans")] public List<WireStateSpan>? ActiveStateSpans { get; init; }
+        [JsonPropertyName("unknown_state_spans")] public List<WireStateSpanKey>? UnknownStateSpans { get; init; }
         [JsonPropertyName("active_trackers")] public List<WireTrackerReference>? ActiveTrackers { get; init; }
         [JsonPropertyName("sleep_session_active")] public bool SleepSessionActive { get; init; }
         [JsonPropertyName("sensor_state")] public WireSensorState? SensorState { get; init; }
@@ -522,6 +528,10 @@ internal static class RustEnvelopeMapper
         [property: JsonPropertyName("category")] string Category,
         [property: JsonPropertyName("state")] string? State,
         [property: JsonPropertyName("started_at")] DateTime StartedAt);
+
+    private sealed record WireStateSpanKey(
+        [property: JsonPropertyName("category")] string Category,
+        [property: JsonPropertyName("state")] string? State);
 
     private sealed record WireTrackerReference(
         [property: JsonPropertyName("tracker_definition_id")] Guid TrackerDefinitionId,
