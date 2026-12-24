@@ -66,6 +66,34 @@ public class NocturneRemotePatientRecordTests
     }
 
     [Fact]
+    public async Task ATempBasalRefersToTheCopiesOfItsInsulinAndPump()
+    {
+        (await SyncAsync(SyncDataType.TempBasals)).Success.Should().BeTrue();
+
+        var basal = Stored<TempBasal>().Should().ContainSingle().Subject;
+        basal.InsulinContext!.PatientInsulinId.Should().Be(StoringConnectorPublisher.CopyIdOf(Insulin));
+        basal.PatientDeviceId.Should().Be(StoringConnectorPublisher.CopyIdOf(Pump));
+    }
+
+    /// <summary>
+    /// The store can hold the change of a device whose records were not given to it yet, and compares only with what it
+    /// holds, so the next sync has to send the device as one not copied before.
+    /// </summary>
+    [Fact]
+    public async Task ADeviceWhosePublishFailedIsSentAsNewByTheNextSync()
+    {
+        await SyncAsync(SyncDataType.PatientDevices);
+        await SyncAsync(SyncDataType.PatientDevices);
+        _publisher.FailDevices = true;
+        (await SyncAsync(SyncDataType.PatientDevices)).Success.Should().BeFalse();
+        _publisher.FailDevices = false;
+        await SyncAsync(SyncDataType.PatientDevices);
+        await SyncAsync(SyncDataType.PatientDevices);
+
+        _publisher.DevicesCopiedBefore.Select(before => before.Contains(Pump)).Should().Equal(false, true, true, false, true);
+    }
+
+    [Fact]
     public async Task ADoseOfAPumpWithNoCopyRefersToNoneAndOneOfAnInsulinNotListedKeepsTheIdOfItsCopy()
     {
         _remote.Bolus = (Gone, Gone);
@@ -140,6 +168,7 @@ public class NocturneRemotePatientRecordTests
         var result = await SyncAsync(SyncDataType.Boluses, SyncDataType.BasalInjections, SyncDataType.Notes);
 
         result.Success.Should().BeFalse();
+        result.Errors.Should().Contain(e => e.StartsWith("Boluses wait")).And.Contain(e => e.StartsWith("BasalInjections wait"));
         _remote.Paths.Should().NotContain([NocturneRemoteConstants.Boluses, NocturneRemoteConstants.BasalInjections])
             .And.Contain(NocturneRemoteConstants.Notes);
 
@@ -167,6 +196,16 @@ public class NocturneRemotePatientRecordTests
     }
 
     [Fact]
+    public async Task ARowWithNoIdIsLeftOut()
+    {
+        _remote.InsulinId = Guid.Empty;
+
+        (await SyncAsync(SyncDataType.PatientInsulins)).Success.Should().BeTrue();
+
+        _publisher.CopiedInsulins.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ARemoteWithNoPatientRecordEndpointIsReadWithoutIt()
     {
         _remote.Answers[NocturneRemoteConstants.PatientInsulins] = (HttpStatusCode.NotFound, "");
@@ -177,6 +216,16 @@ public class NocturneRemotePatientRecordTests
         result.Success.Should().BeTrue();
         result.TypesNotPermitted.Should().BeEmpty();
         Stored<Bolus>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task ANotFoundPageOfAProxyIsAFailure()
+    {
+        _remote.Answers[NocturneRemoteConstants.PatientInsulins] = (HttpStatusCode.NotFound, "<html>No backend</html>");
+
+        (await SyncAsync(SyncDataType.Boluses)).Success.Should().BeFalse();
+
+        Stored<Bolus>().Should().BeEmpty();
     }
 
     [Theory]
@@ -259,6 +308,13 @@ public class NocturneRemotePatientRecordTests
                 NocturneRemoteConstants.PatientDevices =>
                     $$"""[{"id":"{{Pump}}","deviceCategory":"InsulinPump","manufacturer":"Tandem","model":"Mobi","isCurrent":true}]""",
                 NocturneRemoteConstants.HeartRate => "[]",
+                NocturneRemoteConstants.TempBasals =>
+                    $$"""
+                    {"data":[{"id":"0199aaaa-0000-7000-8000-0000000000fe","startTimestamp":"2026-01-03T09:00:00Z",
+                    "endTimestamp":"2026-01-03T09:30:00Z","rate":1.2,"patientDeviceId":"{{Pump}}",
+                    "insulinContext":{"patientInsulinId":"{{Insulin}}","insulinName":"Humalog","dia":4,"peak":75} }],
+                    "pagination":{"limit":500,"offset":0,"total":1} }
+                    """,
                 NocturneRemoteConstants.Boluses => JsonSerializer.Serialize(new
                 {
                     data = new[]

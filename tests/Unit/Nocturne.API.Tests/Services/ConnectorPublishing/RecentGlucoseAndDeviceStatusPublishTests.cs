@@ -107,13 +107,7 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
     {
         static Entry Calibration() => new()
         {
-            Id = "cal-edited",
-            Type = "cal",
-            Mills = 1700000000000,
-            Slope = 850,
-            Intercept = 32000,
-            Scale = 1,
-            DataSource = Source,
+            Id = "cal-edited", Type = "cal", Mills = 1700000000000, Slope = 850, Intercept = 32000, Scale = 1, DataSource = Source,
         };
         var publisher = RealGlucosePublisher();
         await publisher.PublishEntriesAsync([Calibration()], Source, WriteOrigin.Live);

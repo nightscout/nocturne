@@ -762,7 +762,9 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
                         return await DeserializeResponseAsync<T>(response, ct);
 
                     refusal = $"HTTP {(int)response.StatusCode} {response.StatusCode}";
-                    notFound = response.StatusCode == HttpStatusCode.NotFound;
+                    // A page a proxy answers with while the remote restarts is not the remote's own answer.
+                    notFound = response.StatusCode == HttpStatusCode.NotFound
+                        && (await response.Content.ReadAsStringAsync(ct)).TrimStart() is "" or ['{', ..];
                     if (response.StatusCode == HttpStatusCode.Forbidden && ReadScopeOf(operationName) is { } scope
                         && IsScopeRefusal(await response.Content.ReadAsStringAsync(ct), scope))
                         missingScope = scope;

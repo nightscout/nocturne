@@ -98,8 +98,7 @@ public class ConnectionServiceTests
 
     private static OAuthGrantRecord DeviceCredential(Guid maker, DateTime? stopsAt) =>
         Grant(OAuthGrantTypes.Direct, "Camp uploader", subject: Guid.NewGuid())
-            with
-        { CreatedBySubjectId = maker, ExpiresAt = stopsAt };
+            with { CreatedBySubjectId = maker, ExpiresAt = stopsAt };
 
     private void Named(Guid subjectId, string name) =>
         _members.Setup(m => m.ListPeopleAsync(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(
@@ -273,9 +272,7 @@ public class ConnectionServiceTests
         _ = typeof(OuraConnectorConfiguration);
         _importCounts["oura"] = new()
         {
-            [SourceDataTypes.HeartRate] = 500,
-            [SourceDataTypes.Steps] = 40,
-            [SleepType] = 12,
+            [SourceDataTypes.HeartRate] = 500, [SourceDataTypes.Steps] = 40, [SleepType] = 12,
         };
 
         var overview = await ListAsync();
@@ -306,10 +303,7 @@ public class ConnectionServiceTests
         _ = typeof(OuraConnectorConfiguration);
         _statuses.Add(new ConnectorStatusDto
         {
-            Id = "oura",
-            Name = "oura",
-            Status = ConnectionStatus.Active,
-            IsEnabled = true,
+            Id = "oura", Name = "oura", Status = ConnectionStatus.Active, IsEnabled = true,
             LastSuccessfulSync = Now.UtcDateTime.AddDays(-3),
         });
         _importCounts["oura"] = new() { [SourceDataTypes.HeartRate] = 500 };
@@ -386,10 +380,7 @@ public class ConnectionServiceTests
         _ = typeof(OuraConnectorConfiguration);
         _statuses.Add(new ConnectorStatusDto
         {
-            Id = "oura",
-            Name = "oura",
-            Status = ConnectionStatus.Disabled,
-            HasDatabaseConfig = true,
+            Id = "oura", Name = "oura", Status = ConnectionStatus.Disabled, HasDatabaseConfig = true,
         });
 
         var overview = await ListAsync();
@@ -575,12 +566,8 @@ public class ConnectionServiceTests
     {
         _statuses.Add(new ConnectorStatusDto
         {
-            Id = "glooko",
-            Name = "glooko",
-            Status = ConnectionStatus.Active,
-            IsEnabled = true,
-            HasDatabaseConfig = true,
-            LastSuccessfulSync = Now.UtcDateTime.AddMinutes(-1),
+            Id = "glooko", Name = "glooko", Status = ConnectionStatus.Active, IsEnabled = true,
+            HasDatabaseConfig = true, LastSuccessfulSync = Now.UtcDateTime.AddMinutes(-1),
         });
         _statuses.Add(new ConnectorStatusDto { Id = "dexcom", Name = "dexcom", Status = ConnectionStatus.Disabled });
         _buckets.AddRange(
@@ -611,12 +598,8 @@ public class ConnectionServiceTests
     {
         _statuses.Add(new ConnectorStatusDto
         {
-            Id = "tandem",
-            Name = "tandem",
-            Status = ConnectionStatus.Active,
-            IsEnabled = true,
-            HasDatabaseConfig = true,
-            LastSuccessfulSync = Now.UtcDateTime.AddMinutes(-1),
+            Id = "tandem", Name = "tandem", Status = ConnectionStatus.Active, IsEnabled = true,
+            HasDatabaseConfig = true, LastSuccessfulSync = Now.UtcDateTime.AddMinutes(-1),
         });
         _connectorState
             .Setup(c => c.VendorAsync(
@@ -639,12 +622,8 @@ public class ConnectionServiceTests
     {
         _statuses.Add(new ConnectorStatusDto
         {
-            Id = "nocturneremote",
-            Name = "nocturneremote",
-            Status = ConnectionStatus.Active,
-            IsEnabled = true,
-            HasDatabaseConfig = true,
-            LastSuccessfulSync = Now.UtcDateTime.AddMinutes(-1),
+            Id = "nocturneremote", Name = "nocturneremote", Status = ConnectionStatus.Active, IsEnabled = true,
+            HasDatabaseConfig = true, LastSuccessfulSync = Now.UtcDateTime.AddMinutes(-1),
         });
         _connectorState
             .Setup(c => c.VendorAsync(
@@ -661,12 +640,8 @@ public class ConnectionServiceTests
     {
         _statuses.Add(new ConnectorStatusDto
         {
-            Id = "tandem",
-            Name = "tandem",
-            Status = ConnectionStatus.Active,
-            IsEnabled = true,
-            HasDatabaseConfig = true,
-            LastSuccessfulSync = Now.UtcDateTime.AddMinutes(-1),
+            Id = "tandem", Name = "tandem", Status = ConnectionStatus.Active, IsEnabled = true,
+            HasDatabaseConfig = true, LastSuccessfulSync = Now.UtcDateTime.AddMinutes(-1),
         });
         _connectorState
             .Setup(c => c.VendorAsync(
@@ -683,12 +658,8 @@ public class ConnectionServiceTests
     {
         _statuses.Add(new ConnectorStatusDto
         {
-            Id = "retiredconnector",
-            Name = "retiredconnector",
-            Status = ConnectionStatus.Active,
-            IsEnabled = true,
-            HasDatabaseConfig = true,
-            LastSuccessfulSync = Now.UtcDateTime.AddMinutes(-1),
+            Id = "retiredconnector", Name = "retiredconnector", Status = ConnectionStatus.Active,
+            IsEnabled = true, HasDatabaseConfig = true, LastSuccessfulSync = Now.UtcDateTime.AddMinutes(-1),
         });
 
         var overview = await ListAsync();
@@ -703,10 +674,7 @@ public class ConnectionServiceTests
     {
         _statuses.Add(new ConnectorStatusDto
         {
-            Id = "myfitnesspal",
-            Name = "myfitnesspal",
-            Status = ConnectionStatus.Error,
-            IsEnabled = true,
+            Id = "myfitnesspal", Name = "myfitnesspal", Status = ConnectionStatus.Error, IsEnabled = true,
             HasDatabaseConfig = true,
             StateReason = ConnectorSyncReason.SignInFailed,
         });
@@ -723,10 +691,7 @@ public class ConnectionServiceTests
     {
         _statuses.Add(new ConnectorStatusDto
         {
-            Id = "dexcom",
-            Name = "dexcom",
-            Status = ConnectionStatus.Stopped,
-            IsEnabled = true,
+            Id = "dexcom", Name = "dexcom", Status = ConnectionStatus.Stopped, IsEnabled = true,
             HasDatabaseConfig = true,
             StateReason = ConnectorSyncReason.Stalled,
         });

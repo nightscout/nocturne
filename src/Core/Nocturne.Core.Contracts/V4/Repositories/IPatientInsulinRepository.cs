@@ -34,8 +34,8 @@ public interface IPatientInsulinRepository
 
     /// <summary>
     /// Copies <paramref name="insulins"/>, the insulins of an instance this tenant mirrors, by the rule of
-    /// <see cref="MirroredRows"/>, in one write. A copy is not primary while a current insulin the person added here is
-    /// primary for its role, and the copy of an insulin that is gone there gives the place to the one that has it now.
+    /// <see cref="MirroredRows"/>, in one write. A copy is not primary while a current insulin added here, by the
+    /// person or by the publish of a dose that named it, is primary for its role, and the copy of an insulin that is gone there gives the place to the one that has it now.
     /// </summary>
     /// <param name="insulins">Every insulin of the other instance, each with the id it has there.</param>
     /// <param name="copiedBefore">The ids an earlier sync copied.</param>

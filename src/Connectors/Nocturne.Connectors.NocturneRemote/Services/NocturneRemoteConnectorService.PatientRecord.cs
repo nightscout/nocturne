@@ -47,6 +47,8 @@ public partial class NocturneRemoteConnectorService
     /// <remarks>
     ///     A tenant copies the insulins only while it has none, and the first dose stored adds one. So when the remote
     ///     does not say which insulins it has to a tenant with none, the doses wait for the sync in which it does.
+    ///     They wait too while this run cannot tell which insulins are copies: a dose of a person's own insulin,
+    ///     which no name links to, would add it a second time. Temp basals add no insulin and do not wait.
     /// </remarks>
     private async Task<(PatientLinks Links, IReadOnlySet<SyncDataType> Held)> CopyPatientRecordAsync(
         HashSet<SyncDataType> activeTypes, ReadAccess access, NocturneRemoteConnectorConfiguration config,
@@ -56,14 +58,20 @@ public partial class NocturneRemoteConnectorService
         var insulins = MirroredRows.None;
         if (activeTypes.Contains(SyncDataType.PatientInsulins) || activeTypes.Overlaps(ReferToInsulins))
         {
-            var (rows, failed) = await CopyRowsAsync<PatientInsulin>(
+            var (rows, unknown) = await CopyRowsAsync<PatientInsulin>(
                 SyncDataType.PatientInsulins, NocturneRemoteConstants.PatientInsulins, CopiedInsulinsKey, row => row.Id,
                 (publisher, sent, before) => publisher.Treatments.MirrorPatientInsulinsAsync(sent, before, ConnectorSource, ct),
                 access, config, result, ct);
             insulins = rows;
-            if (failed && !rows.Follows && Publisher is { IsAvailable: true } publisher
-                && !await publisher.Treatments.HasPatientInsulinsAsync(ct))
+            if (unknown is CopiesUnknown.Lost
+                || (unknown is CopiesUnknown.NotRead && Publisher is { IsAvailable: true } publisher
+                    && !await publisher.Treatments.HasPatientInsulinsAsync(ct)))
+            {
                 held = AddInsulins;
+                foreach (var type in AddInsulins)
+                    RecordFetchFailure(
+                        result, type, activeTypes, $"{type} wait until the insulins of the remote are known");
+            }
         }
 
         var devices = MirroredRows.None;
@@ -71,36 +79,59 @@ public partial class NocturneRemoteConnectorService
             (devices, _) = await CopyRowsAsync<PatientDevice>(
                 SyncDataType.PatientDevices, NocturneRemoteConstants.PatientDevices, CopiedDevicesKey, row => row.Id,
                 (publisher, sent, before) => publisher.Device.MirrorPatientDevicesAsync(sent, before, ConnectorSource, ct),
-                access, config, result, ct);
+                access, config, result, ct, redoAfterFailure: true);
 
         return (new PatientLinks(devices, insulins), held);
     }
 
+    private enum CopiesUnknown
+    {
+        /// <summary>The copies are known. A token without the right to read the remote's rows changes nothing about them.</summary>
+        No,
+
+        /// <summary>The remote or the store failed, and no earlier sync copied a row.</summary>
+        NotRead,
+
+        /// <summary>There can be copies, and this run cannot tell which rows they are.</summary>
+        Lost,
+    }
+
+    /// <param name="redoAfterFailure">
+    ///     Whether a publish that fails can have stored the rows and left out work that depends on their change. The
+    ///     rows are then no longer kept as copied, so the next sync does that work for each as for a new one.
+    /// </param>
     /// <returns>
-    ///     What the tenant holds, which is what earlier syncs copied when this one could read or store nothing, and
-    ///     whether it failed. A token without the right to read is no failure.
+    ///     What the tenant holds, which is what earlier syncs copied when this one could read or store nothing.
     /// </returns>
-    private async Task<(MirroredRows Rows, bool Failed)> CopyRowsAsync<T>(
+    private async Task<(MirroredRows Rows, CopiesUnknown Unknown)> CopyRowsAsync<T>(
         SyncDataType type, string endpoint, string copiedKey, Func<T, Guid> idOf,
         Func<IConnectorPublisher, IReadOnlyList<T>, IReadOnlyCollection<Guid>, Task<MirroredRows?>> mirror,
-        ReadAccess access, NocturneRemoteConnectorConfiguration config, SyncResult result, CancellationToken ct)
+        ReadAccess access, NocturneRemoteConnectorConfiguration config, SyncResult result, CancellationToken ct,
+        bool redoAfterFailure = false)
         where T : class
     {
-        if (Publisher is not { IsAvailable: true } publisher)
-        {
-            RecordPublishOutcome(result, type, 0, success: false);
-            return (MirroredRows.None, true);
-        }
-
-        List<Guid> before = [];
+        var publisher = Publisher is { IsAvailable: true } available ? available : null;
+        List<Guid>? before = null;
+        T[] unfinished = [];
         var failed = false;
         try
         {
             before = await VendorStateAsync<List<Guid>>(copiedKey, ct) ?? [];
-            var sent = await FetchOrFailAsync<T[]>(endpoint, endpoint, config, ct, whenNotFound: []);
+            // A copy of a row with no id cannot be recognized, so every sync would add another.
+            T[] sent =
+            [
+                .. (await FetchOrFailAsync<T[]>(endpoint, endpoint, config, ct, whenNotFound: []))
+                    .Where(row => idOf(row) != Guid.Empty),
+            ];
             access.Read.Add(type);
+            unfinished = sent;
 
-            var rows = await mirror(publisher, sent, before);
+            // As for every other type, an empty answer publishes nothing and so cannot fail to.
+            var rows = publisher is not null ? await mirror(publisher, sent, before)
+                : sent.Length == 0 ? MirroredRows.None
+                : null;
+            if (rows is not null)
+                unfinished = [];
             if (rows is { Follows: true })
             {
                 RecordPublishOutcome(result, type, sent.Length, success: true);
@@ -112,7 +143,7 @@ public partial class NocturneRemoteConnectorService
             }
 
             if (rows is not null)
-                return (rows, false);
+                return (rows, CopiesUnknown.No);
 
             RecordPublishOutcome(result, type, 0, success: false);
             failed = true;
@@ -126,8 +157,23 @@ public partial class NocturneRemoteConnectorService
             RecordTypeSyncError(result, type.ToString(), ex);
             failed = true;
         }
+        finally
+        {
+            if (redoAfterFailure && before is not null && before.Intersect(unfinished.Select(idOf)).Any())
+                await WriteStateBestEffortAsync(
+                    $"record which {type} to copy again",
+                    () => SetVendorStateAsync<List<Guid>>(
+                        copiedKey, [.. before.Except(unfinished.Select(idOf))], CancellationToken.None),
+                    CancellationToken.None);
+        }
 
-        return (before.Count == 0 ? MirroredRows.None : await mirror(publisher, [], before) ?? MirroredRows.None, failed);
+        if (before is null)
+            return (MirroredRows.None, CopiesUnknown.Lost);
+
+        var held = publisher is not null && before.Count > 0 ? await mirror(publisher, [], before) : null;
+        return held is not null ? (held, CopiesUnknown.No)
+            : before.Count > 0 ? (MirroredRows.None, CopiesUnknown.Lost)
+            : (MirroredRows.None, failed ? CopiesUnknown.NotRead : CopiesUnknown.No);
     }
 
     /// <summary>Which types a run read, and which its token has no right to read.</summary>

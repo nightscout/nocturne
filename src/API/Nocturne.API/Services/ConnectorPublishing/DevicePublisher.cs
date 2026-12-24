@@ -146,7 +146,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
     /// <inheritdoc />
     /// <remarks>
     /// A device not in <paramref name="copiedBefore"/> counts as new although its copy is stored: the publish that
-    /// stored it did not finish, so the records it explains may still wait for it.
+    /// last wrote it did not finish, so the records it explains may still wait for it.
     /// </remarks>
     public async Task<MirroredRows?> MirrorPatientDevicesAsync(
         IReadOnlyList<PatientDevice> devices,
