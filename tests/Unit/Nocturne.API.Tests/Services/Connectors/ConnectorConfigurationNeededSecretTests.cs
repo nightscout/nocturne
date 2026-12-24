@@ -89,6 +89,10 @@ public class ConnectorConfigurationNeededSecretTests : IDisposable
         var properties = schema.RootElement.GetProperty("properties");
         properties.GetProperty("patientId").GetProperty("x-listsPeople").GetBoolean().Should().BeTrue();
         properties.GetProperty("username").TryGetProperty("x-listsPeople", out _).Should().BeFalse();
+        properties.EnumerateObject()
+            .Where(p => p.Value.TryGetProperty("x-signsIn", out var signsIn) && signsIn.GetBoolean())
+            .Select(p => p.Name)
+            .Should().BeEquivalentTo("username", "password", "region");
     }
 
     [Fact]

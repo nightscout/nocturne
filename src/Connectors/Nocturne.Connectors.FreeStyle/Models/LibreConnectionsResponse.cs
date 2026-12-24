@@ -8,7 +8,7 @@ internal class LibreConnectionsResponse
 
 internal class LibreUserConnection
 {
-    public required string PatientId { get; set; }
+    public string? PatientId { get; set; }
     public string? FirstName { get; set; }
     public string? LastName { get; set; }
 }

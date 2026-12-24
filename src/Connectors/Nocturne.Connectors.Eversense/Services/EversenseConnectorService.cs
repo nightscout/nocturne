@@ -120,12 +120,11 @@ public class EversenseConnectorService
                 result.Reason = configured
                     ? ConnectorSyncReason.EversensePersonNotFollowed
                     : ConnectorSyncReason.EversenseFollowsSeveral;
+                // The detail is stored and logged, so it does not name the people: EversensePeopleReader does.
                 result.Errors.Add(
                     (configured
-                        ? "This Eversense account does not follow the configured patient username. It follows "
-                        : "This Eversense account follows multiple people (") +
-                    string.Join(", ", patients.Select(p => p.UserName)) +
-                    (configured ? "." : ").") +
+                        ? "This Eversense account does not follow the configured patient username."
+                        : "This Eversense account follows multiple people.") +
                     " Set the patient username to the one you want to sync, then sync again.");
                 return result;
             }

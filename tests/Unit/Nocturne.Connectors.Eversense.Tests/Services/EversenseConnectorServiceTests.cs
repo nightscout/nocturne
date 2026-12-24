@@ -350,7 +350,7 @@ public class EversenseConnectorServiceTests
     [InlineData(null, ConnectorSyncReason.EversenseFollowsSeveral)]
     [InlineData("  ", ConnectorSyncReason.EversenseFollowsSeveral)]
     [InlineData("someone-else@example.com", ConnectorSyncReason.EversensePersonNotFollowed)]
-    public async Task SyncDataAsync_MultiplePatientsWithNoneNamed_ReportsUnhealthyWithNames(
+    public async Task SyncDataAsync_MultiplePatientsWithNoneNamed_ReportsUnhealthyAndNamesNobody(
         string? patientUsername, ConnectorSyncReason expected)
     {
         // Arrange
@@ -391,11 +391,10 @@ public class EversenseConnectorServiceTests
         // Act
         var result = await fixture.Service.SyncDataAsync(request, fixture.Config, CancellationToken.None);
 
-        // Assert — ambiguous selection is surfaced as unhealthy, naming the available patients
-        // so the user knows which username to configure.
+        // Assert: the error is stored, so it holds no address of a person the account follows.
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle()
-            .Which.Should().Contain("alice@example.com").And.Contain("bob@example.com");
+            .Which.Should().NotContainAny("alice", "bob");
         result.Reason.Should().Be(expected);
 
         publisherMock.Verify(p => p.Glucose.PublishSensorGlucoseAsync(

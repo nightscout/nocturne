@@ -15,10 +15,7 @@
   interface Props {
     /** The id in the form's field, typed or chosen. */
     value: string;
-    /**
-     * What the form signs in with now, without the person. The list belongs to it, and is hidden
-     * when it changes.
-     */
+    /** What the form signs in with now. The list belongs to it, and is hidden when it changes. */
     signIn: VerifyConnectorCredentialsRequest;
     onList: (signIn: VerifyConnectorCredentialsRequest) => Promise<ConnectorPeopleResult>;
     onChoose: (id: string) => void;
@@ -76,7 +73,11 @@
   </p>
 
   <div aria-live="polite">
-    {#if shown?.failure}
+    {#if answer && !shown}
+      <p class="text-sm" data-testid="people-hidden">
+        To see the list for these sign-in details, select Show people again.
+      </p>
+    {:else if shown?.failure}
       <p class="text-sm text-destructive" data-testid="people-failure">{shown.failure}</p>
     {:else if shown && shown.people.length === 0}
       <p class="text-sm" data-testid="people-none">This account does not follow anyone.</p>

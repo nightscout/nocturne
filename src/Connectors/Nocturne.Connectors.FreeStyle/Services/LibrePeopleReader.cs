@@ -46,7 +46,7 @@ public class LibrePeopleReader(
         return
         [
             .. ConnectorFaults.NonNullRecords(followed, Logger, DataSources.LibreConnector, "LibreLinkUp connection")
-                .Select(c => ConnectorPerson.Named(c.PatientId, c.FirstName, c.LastName)),
+                .Select(c => ConnectorPerson.Named(c.PatientId ?? string.Empty, c.FirstName, c.LastName)),
         ];
     }
 }

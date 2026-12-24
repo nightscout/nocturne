@@ -33,6 +33,8 @@ public class LibrePeopleReaderTests
           {"patientId":"patient-2","firstName":" ","lastName":null},
           null,
           {"patientId":" ","firstName":"No","lastName":"Id"},
+          {"firstName":"No","lastName":"Property"},
+          {"patientId":"PATIENT-1","firstName":"Ada","lastName":"Again"},
           {"patientId":"patient-3","lastName":"Three"}]}
         """;
 

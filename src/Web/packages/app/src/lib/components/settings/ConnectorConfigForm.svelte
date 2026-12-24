@@ -92,7 +92,10 @@
      * required field) as one flat list, for a form that sits inside a setup or migration step.
      */
     variant?: "settings" | "setup";
-    /** Whether the connector has stored data, which stays when another person is chosen. */
+    /**
+     * Whether the connector has stored data, which stays when another person is chosen. Undefined
+     * while that is not known.
+     */
     hasStoredData?: boolean;
     /** Lists the people the account follows. Without it the form offers no list. */
     onListPeople?: (request: VerifyConnectorCredentialsRequest) => Promise<ConnectorPeopleResult>;
@@ -115,7 +118,7 @@
     storedConfiguration,
     fieldErrors = {},
     variant = "settings",
-    hasStoredData = false,
+    hasStoredData,
     onListPeople,
     onSave,
   }: Props = $props();
@@ -190,16 +193,24 @@
 
   let initialConfiguration = $state<Record<string, unknown>>(untrack(() => ({ ...configuration })));
 
-  /** Not replaced by a save: the stored data is still that of the person the form opened with. */
-  const openedConfiguration = untrack(() => ({ ...configuration }));
+  /**
+   * The configuration whose person the stored data belongs to. A save does not replace it while
+   * there is data, which is still that of the person before.
+   */
+  let dataConfiguration = $state.raw<Record<string, unknown>>(
+    untrack(() => ({ ...configuration }))
+  );
+  $effect(() => {
+    if (hasStoredData === false) dataConfiguration = initialConfiguration;
+  });
 
-  function openedPerson(propName: string): string {
-    return String(openedConfiguration[propName] ?? effectiveConfig?.[propName] ?? "").trim();
+  function dataPerson(propName: string): string {
+    return String(dataConfiguration[propName] ?? effectiveConfig?.[propName] ?? "").trim();
   }
 
   function isOtherPerson(propName: string): boolean {
     return (
-      openedPerson(propName).toLowerCase() !==
+      dataPerson(propName).toLowerCase() !==
       String(getPropertyValue(propName) ?? "")
         .trim()
         .toLowerCase()
@@ -207,12 +218,13 @@
   }
 
   /** What the form signs in with now: each typed secret, and the stored one of each left blank. */
-  function signInRequest(personProperty: string): VerifyConnectorCredentialsRequest {
-    const { [personProperty]: _, ...rest } = sentConfiguration();
+  function signInRequest(): VerifyConnectorCredentialsRequest {
     const names = schema.secrets ?? [];
     const typed = names.filter((name) => getSecretValue(name).trim());
     return {
-      configuration: rest,
+      configuration: Object.fromEntries(
+        Object.entries(sentConfiguration()).filter(([key]) => schema.properties[key]?.["x-signsIn"])
+      ),
       secrets: Object.fromEntries(typed.map((name) => [name, getSecretValue(name)])),
       storedSecrets: names.filter(
         (name) =>
@@ -632,35 +644,40 @@
   {#if onListPeople}
     <ConnectorPeoplePicker
       value={String(getPropertyValue(propName) ?? "")}
-      signIn={signInRequest(propName)}
+      signIn={signInRequest()}
       onList={onListPeople}
       onChoose={(id) => setPropertyValue(propName, id)}
     />
   {/if}
-  {#if hasStoredData && isOtherPerson(propName)}
-    <div class="space-y-1 text-sm text-warning" role="status" data-testid="other-person-{propName}">
-      <p>
-        {#if openedPerson(propName)}
-          The data that this connector stored belongs to the person chosen before. Nocturne does not
-          delete it.
-        {:else}
-          The data that this connector stored can belong to a different person. Nocturne does not
-          delete it.
-        {/if}
-      </p>
-      {#if connectorId && !setup}
+  <div role="status" class="text-sm text-warning">
+    {#if hasStoredData && isOtherPerson(propName)}
+      <div class="space-y-1" data-testid="other-person-{propName}">
         <p>
-          To remove that data, save this change first. Then go to
-          <a
-            class="underline"
-            href={resolve(`/settings/connectors/${connectorId}#connector-danger-zone`)}
-          >
-            Delete synced data
-          </a>.
+          {#if dataPerson(propName)}
+            The data that this connector stored belongs to the person chosen before. Nocturne does
+            not delete it.
+          {:else}
+            The data that this connector stored can belong to a different person. Nocturne does not
+            delete it.
+          {/if}
         </p>
-      {/if}
-    </div>
-  {/if}
+        {#if connectorId && !setup}
+          {#if hasUnsavedChanges(propName)}
+            <p>Save this change before you delete that data.</p>
+          {/if}
+          <p>
+            To remove that data, go to
+            <a
+              class="underline"
+              href={resolve(`/settings/connectors/${connectorId}#connector-danger-zone`)}
+            >
+              Delete synced data
+            </a>.
+          </p>
+        {/if}
+      </div>
+    {/if}
+  </div>
 {/snippet}
 
 {#snippet propertyField(propName: string, propSchema: JsonSchemaProperty)}

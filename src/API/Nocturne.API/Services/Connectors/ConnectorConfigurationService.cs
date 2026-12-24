@@ -897,6 +897,11 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             schema["x-needsSecret"] = ToCamelCase(connectorAttr.NeedsSecret);
         }
 
+        if (ConnectorSignInHold.SignInKeys.Contains(connectorAttr.Key))
+        {
+            schema["x-signsIn"] = true;
+        }
+
         if (connectorAttr.ListsPeople)
         {
             schema["x-listsPeople"] = true;

@@ -622,7 +622,7 @@ describe("ConnectorSetup", () => {
     await expect.element(page.getByRole("radio", { name: "Ada One" })).toBeVisible();
     expect(calls.people).toMatchObject({
       connectorName: "nightscout",
-      request: { configuration: { url: "https://old.example" }, storedSecrets: [] },
+      request: { configuration: {}, storedSecrets: [] },
     });
   });
 

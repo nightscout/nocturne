@@ -533,7 +533,7 @@
             {storedConfiguration}
             {fieldErrors}
             {variant}
-            hasStoredData={hasData ?? false}
+            hasStoredData={dataSummary ? (dataSummary.total ?? 0) > 0 : undefined}
             onListPeople={(request) => getConnectorPeople({ connectorName: activeId!, request })}
             onSave={handleSave}
           />

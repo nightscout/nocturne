@@ -13,7 +13,7 @@ namespace Nocturne.Connectors.Core.Interfaces;
 /// </remarks>
 public interface IConnectorPeopleReader
 {
-    /// <summary>The connector ID used for dispatch (lowercase, e.g., "libre").</summary>
+    /// <summary>The connector ID used for dispatch (lowercase, e.g., "librelinkup").</summary>
     string ConnectorId { get; }
 
     /// <summary>

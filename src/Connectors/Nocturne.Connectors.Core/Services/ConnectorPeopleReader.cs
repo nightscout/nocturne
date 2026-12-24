@@ -52,13 +52,17 @@ public abstract class ConnectorPeopleReader<TConfig, TTokenProvider>(
         {
             using var client = clients.CreateClient(CredentialVerificationTokenProvider<TTokenProvider>.ClientName);
             var people = await ReadPeopleAsync(client, config, token, ct);
-            var chosen = people.Where(person => !string.IsNullOrWhiteSpace(person.Id)).ToList();
-            if (chosen.Count < people.Count)
+            var withoutId = people.Count(person => string.IsNullOrWhiteSpace(person.Id));
+            if (withoutId > 0)
                 Logger.LogWarning(
                     "{ConnectorId} listed {Count} followed people without an id, who cannot be chosen",
-                    ConnectorId, people.Count - chosen.Count);
+                    ConnectorId, withoutId);
 
-            return ConnectorPeopleResult.Of(chosen);
+            return ConnectorPeopleResult.Of(
+            [
+                .. people.Where(person => !string.IsNullOrWhiteSpace(person.Id))
+                    .DistinctBy(person => person.Id, StringComparer.OrdinalIgnoreCase),
+            ]);
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct))
         {

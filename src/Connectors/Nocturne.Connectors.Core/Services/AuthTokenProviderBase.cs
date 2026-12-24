@@ -224,13 +224,13 @@ public abstract class AuthTokenProviderBase<TConfig>(
         }
         catch (OutboundRefusedException ex) when (ex.IsFinal)
         {
-            _logger.LogWarning("Credential verification for {ProviderName} was not sent: {Reason}", GetType().Name, ex.Message);
+            _logger.LogWarning("Sign-in with submitted credentials for {ProviderName} was not sent: {Reason}", GetType().Name, ex.Message);
             EndLoginOnRefusal();
             return (null, SignInFailureReason);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
-            _logger.LogWarning(ex, "Credential verification failed for {ProviderName}", GetType().Name);
+            _logger.LogWarning(ex, "Sign-in with submitted credentials failed for {ProviderName}", GetType().Name);
             return (null, SignInFailureReason);
         }
     }

@@ -785,9 +785,10 @@ describe("ConnectorConfigForm", () => {
     const peopleSchema = {
       type: "object",
       properties: {
-        username: { type: "string" },
-        password: { type: "string" },
+        username: { type: "string", "x-signsIn": true },
+        password: { type: "string", "x-signsIn": true },
         patientId: { type: "string", "x-listsPeople": true },
+        syncGlucose: { type: "boolean", default: true },
       },
       required: ["username", "password"],
       secrets: ["password"],
@@ -804,7 +805,7 @@ describe("ConnectorConfigForm", () => {
     async function renderForm(extra: Record<string, unknown> = {}) {
       const onListPeople = vi.fn().mockResolvedValue(followed);
       const onSave = vi.fn().mockResolvedValue(true);
-      await render(ConnectorConfigForm, {
+      const screen = await render(ConnectorConfigForm, {
         props: {
           connectorId: "librelinkup",
           storedConfiguration: {},
@@ -815,7 +816,7 @@ describe("ConnectorConfigForm", () => {
           ...extra,
         },
       });
-      return { onListPeople, onSave };
+      return { onListPeople, onSave, rerender: screen.rerender };
     }
 
     const showPeople = page.getByRole("button", { name: "Show people" });
@@ -892,6 +893,33 @@ describe("ConnectorConfigForm", () => {
       await page.getByRole("textbox").first().fill("other@example.com");
 
       await expect.element(page.getByRole("radio", { name: "Ada One" })).not.toBeInTheDocument();
+      await expect.element(page.getByTestId("people-hidden")).toBeVisible();
+    });
+
+    it("keeps the list when a setting changes that has no part in the sign-in", async () => {
+      const { onListPeople } = await renderForm();
+      await showPeople.click();
+      await expect.element(page.getByRole("radio", { name: "Ada One" })).toBeVisible();
+
+      await page.getByRole("switch").click();
+
+      await expect.element(page.getByText("You have unsaved changes")).toBeVisible();
+      await expect.element(page.getByRole("radio", { name: "Ada One" })).toBeVisible();
+      expect(onListPeople).toHaveBeenCalledOnce();
+    });
+
+    it("does not show an answer for sign-in details that changed while it was on its way", async () => {
+      let answer: (value: unknown) => void = () => {};
+      await renderForm({
+        onListPeople: vi.fn(() => new Promise((resolve) => (answer = resolve))),
+      });
+      await showPeople.click();
+
+      await page.getByRole("textbox").first().fill("other@example.com");
+      answer(followed);
+
+      await expect.element(page.getByTestId("people-hidden")).toBeVisible();
+      await expect.element(page.getByRole("radio", { name: "Ada One" })).not.toBeInTheDocument();
     });
 
     it("says that an account follows nobody", async () => {
@@ -947,12 +975,50 @@ describe("ConnectorConfigForm", () => {
       await page.getByRole("radio", { name: "Bo Two" }).click();
 
       await expect.element(otherPerson).toMatchTextContent(/belongs to the person chosen before/);
+      await expect.element(otherPerson).toMatchTextContent(/Save this change before/);
       await expect
         .element(otherPerson.getByRole("link", { name: "Delete synced data" }))
         .toHaveAttribute("href", "/settings/connectors/librelinkup#connector-danger-zone");
 
       await page.getByRole("button", { name: "Save" }).click();
       await expect.element(page.getByText("You have unsaved changes")).not.toBeInTheDocument();
+      await expect.element(otherPerson).toBeVisible();
+      await expect.element(otherPerson).not.toMatchTextContent(/Save this change before/);
+    });
+
+    it("does not call new data that of the person before once the old data is deleted", async () => {
+      const { rerender } = await renderForm({
+        configuration: { username: "me@example.com", patientId: "patient-1" },
+        hasStoredData: true,
+      });
+      await patientField().fill("patient-2");
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect.element(otherPerson).toBeVisible();
+
+      // The parent binds the configuration, so it hands back the one that was saved.
+      const configuration = { username: "me@example.com", patientId: "patient-2" };
+      await rerender({ configuration, hasStoredData: false });
+      await expect.element(otherPerson).not.toBeInTheDocument();
+      await rerender({ configuration, hasStoredData: true });
+
+      await expect.element(otherPerson).not.toBeInTheDocument();
+      await patientField().fill("patient-1");
+      await expect.element(otherPerson).toBeVisible();
+    });
+
+    it("does not take a save made before the data is known as the owner of that data", async () => {
+      const { rerender } = await renderForm({
+        configuration: { username: "me@example.com", patientId: "patient-1" },
+      });
+      await patientField().fill("patient-2");
+      await page.getByRole("button", { name: "Save" }).click();
+      await expect.element(page.getByText("You have unsaved changes")).not.toBeInTheDocument();
+
+      await rerender({
+        configuration: { username: "me@example.com", patientId: "patient-2" },
+        hasStoredData: true,
+      });
+
       await expect.element(otherPerson).toBeVisible();
     });
 
@@ -964,8 +1030,11 @@ describe("ConnectorConfigForm", () => {
       await expect.element(otherPerson).toMatchTextContent(/can belong to a different person/);
     });
 
-    it("does not warn when there is no stored data, or the person stays the same", async () => {
-      await renderForm({ configuration: { username: "me@example.com", patientId: "patient-1" } });
+    it("does not warn when there is no stored data", async () => {
+      await renderForm({
+        configuration: { username: "me@example.com", patientId: "patient-1" },
+        hasStoredData: false,
+      });
       await patientField().fill("patient-2");
       await expect.element(page.getByText("You have unsaved changes")).toBeVisible();
       await expect.element(otherPerson).not.toBeInTheDocument();
