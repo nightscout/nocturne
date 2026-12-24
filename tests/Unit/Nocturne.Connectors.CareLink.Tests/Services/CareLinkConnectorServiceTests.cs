@@ -1637,8 +1637,8 @@ public partial class CareLinkConnectorServiceTests
                     .ReturnsAsync(true);
                 treatments
                     .Setup(p => p.RedateTempBasalsAsync(
-                        It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<DateTime?>()))
-                    .Callback<IEnumerable<TempBasal>, string, CancellationToken, DateTime?>(
+                        It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<IReadOnlySet<string>?>()))
+                    .Callback<IEnumerable<TempBasal>, string, CancellationToken, IReadOnlySet<string>?>(
                         (batch, _, _, _) => RedatedTempBasals.AddRange(batch))
                     .ReturnsAsync(true);
                 treatments
