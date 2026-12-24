@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import {
   ARRIVAL_LIMIT_MS,
   arrivesWithDocument,
@@ -54,7 +54,7 @@ describe("arrivesWithDocument", () => {
 
   describe("while the document beats", () => {
     let open: ReturnType<typeof openDocument>;
-    let settled: ReturnType<typeof vi.fn>;
+    let settled: Mock<(value: string | null) => void>;
     let arrive: (value: string) => void;
     beforeEach(() => {
       open = openDocument();
