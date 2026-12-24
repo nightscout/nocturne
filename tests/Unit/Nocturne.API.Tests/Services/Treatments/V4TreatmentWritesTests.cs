@@ -38,6 +38,8 @@ public class V4TreatmentWritesTests
     /// <summary>What another write does while the first document is on its way.</summary>
     private Action? _duringTheSend;
     private Guid? _moved;
+    private Func<V4TreatmentWrites> _sender = null!;
+    private Task _waiting = Task.CompletedTask;
 
     private readonly Bolus _bolus = new() { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 4, CorrelationId = Guid.CreateVersion7() };
 
@@ -55,7 +57,7 @@ public class V4TreatmentWritesTests
         _store.Setup(s => s.ReadBackAsync(It.IsAny<IReadOnlyList<StoredTreatment>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<StoredTreatment> rows, CancellationToken _) => new TreatmentReadBack(
                 [
-                    .. rows.Select(_ => new Treatment
+                    .. rows.Select(row => _deleted || (_carbsGone && row.Created.Id == carbs.Id.ToString()) ? null : new Treatment
                     {
                         Id = _bolus.Id.ToString(), LegacyId = _bolus.LegacyId, RecordId = _bolus.Id, Mills = _bolus.Mills, EventType = TreatmentTypes.MealBolus,
                         Insulin = _bolus.Insulin, Carbs = _carbsGone ? null : carbs.Carbs,
@@ -80,7 +82,7 @@ public class V4TreatmentWritesTests
                 Writes().Note([_moved ?? _bolus.Id]);
             });
 
-        await new V4TreatmentWrites(
+        _sender = () => new V4TreatmentWrites(
             _store.Object,
             new LegacyTreatmentRepositories(
                 _boluses.Object, _carbs.Object, Mock.Of<IBGCheckRepository>(), Mock.Of<INoteRepository>(), Mock.Of<IDeviceEventRepository>(),
@@ -89,7 +91,9 @@ public class V4TreatmentWritesTests
             _sent.Object,
             _tenant,
             _upstream.Object,
-            Writes()).SendAsync(changes);
+            Writes());
+        await _sender().SendAsync(changes);
+        await _waiting;
     }
 
     private static V4TreatmentChanges Collecting(IReadOnlySet<Guid>? touched = null)
@@ -154,6 +158,65 @@ public class V4TreatmentWritesTests
             It.IsAny<CancellationToken>()), Times.Exactly(named ? 1 : 0));
     }
 
+    [Fact]
+    public async Task ARowAWaitingActionWrote_IsSentByThatActionAlone()
+    {
+        _duringTheSend = () =>
+        {
+            _bolus.Insulin = 6;
+            _waiting = _sender().SendAsync(Edited(6));
+        };
+
+        await SendAsync(Carbs(DataSources.NightscoutConnector), Edited(4));
+
+        _updates.Select(t => t.Insulin).Should().Equal(4, 6);
+    }
+
+    /// <summary>The waiting action finds nothing of its row to send.</summary>
+    [Fact]
+    public async Task ARowAWaitingActionWrote_ThatIsDeletedSince_LeavesNoCopy()
+    {
+        var key = _bolus.Id.ToString();
+        _duringTheSend = () =>
+        {
+            _waiting = _sender().SendAsync(Edited(6));
+            _deleted = true;
+        };
+        _sent.Setup(s => s.GetDeletedSentKeysAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<string> { key });
+
+        await SendAsync(Carbs(DataSources.NightscoutConnector), Edited(4));
+
+        _upstream.Verify(u => u.DeleteUpstreamAsync(
+            It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<string>>(keys => keys.Single() == key), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CarbsAWaitingActionWrote_ThatAreTakenOutSince_LeaveTheMeal()
+    {
+        var carbs = Carbs("phone");
+        carbs.LegacyId = _bolus.LegacyId = "meal";
+        _moved = carbs.Id;
+        _carbs.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => _carbsGone ? [] : [carbs]);
+        _duringTheSend = () =>
+        {
+            _waiting = _sender().SendAsync(EditedCarbs(carbs));
+            _carbsGone = true;
+        };
+
+        await SendAsync(carbs, EditedCarbs(carbs));
+
+        _updates.Select(t => (t.Insulin, t.Carbs)).Should().Equal((4d, 25d), (4d, null));
+    }
+
+    private static V4TreatmentChanges EditedCarbs(CarbIntake carbs)
+    {
+        var changes = Collecting();
+        changes.Regrouped(carbs, null);
+        return changes;
+    }
+
     /// <summary>The edit was of the carbs alone, and the write that dropped them names no copy to remove: the bolus holds the document.</summary>
     [Fact]
     public async Task AMealThatLosesItsCarbsDuringItsSend_IsSentAgainWithoutThem()
@@ -164,10 +227,8 @@ public class V4TreatmentWritesTests
         _duringTheSend = () => _carbsGone = true;
         _carbs.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _carbsGone ? [] : [carbs]);
-        var changes = Collecting();
-        changes.Regrouped(carbs, null);
 
-        await SendAsync(carbs, changes);
+        await SendAsync(carbs, EditedCarbs(carbs));
 
         _updates.Select(t => (t.Insulin, t.Carbs)).Should().Equal((4d, 25d), (4d, null));
     }

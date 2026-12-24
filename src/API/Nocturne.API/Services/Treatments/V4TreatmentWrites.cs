@@ -117,13 +117,24 @@ internal sealed class V4TreatmentWrites(
 
             // What was created is there now.
             changes.Created.Clear();
-            moved = [.. (overlapping?.TakeMoved(sent.Keys, ref since) ?? []).Where(id => !IsLeftToAWaitingAction(id))];
+            moved = await NotLeftToAWaitingActionAsync(overlapping?.TakeMoved(sent.Keys, ref since) ?? [], sent, ct);
         } while (moved.Count > 0);
     }
 
-    private bool IsLeftToAWaitingAction(Guid row) =>
-        Waiting.Any(waiting => waiting.Value == tenant.TenantId
-            && (waiting.Key.Written.ContainsKey(row) || waiting.Key.Deleted.ContainsKey(row)));
+    /// <summary>
+    /// <paramref name="moved"/> without the rows a waiting action sends itself: those it deleted, and those it wrote that
+    /// are still served. It drops one that a third write deleted since, so that one is not left to it.
+    /// </summary>
+    private async Task<IReadOnlyCollection<Guid>> NotLeftToAWaitingActionAsync(
+        IReadOnlyCollection<Guid> moved, IReadOnlyDictionary<Guid, Outgoing> sent, CancellationToken ct)
+    {
+        var waiting = Waiting.Where(action => action.Value == tenant.TenantId).Select(action => action.Key).ToList();
+        var own = moved.Where(id => !waiting.Any(action => action.Deleted.ContainsKey(id))).ToList();
+        List<Row> written = [.. own.Where(id => waiting.Any(action => action.Written.ContainsKey(id))).Select(id => sent[id].Rows.First(row => row.Id == id))];
+        var served = await ServedAsync(written, ct);
+        var left = written.Zip(served).Where(row => row.Second is not null).Select(row => row.First.Id).ToHashSet();
+        return [.. own.Where(id => !left.Contains(id))];
+    }
 
     /// <returns>The documents sent.</returns>
     private async Task<List<Outgoing>> SendKeptAsync(ITreatmentUpstream to, V4TreatmentChanges changes, CancellationToken ct)
