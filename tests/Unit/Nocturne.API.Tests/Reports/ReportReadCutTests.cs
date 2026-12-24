@@ -71,6 +71,7 @@ public class ReportReadCutTests
         var whole = await new BasalDeliveryDataset().RunAsync(Request(new BasalDeliveryParameters(), services, TimeSpan.FromDays(14), whole: true), CancellationToken.None);
 
         sampled.Rows.Should().HaveCountLessThan(series.Count, "past the budget a sampled read keeps the first change of each slot");
+        sampled.Resolution!.Downsampled.Should().BeTrue();
         whole.Rows.Should().HaveCount(series.Count);
         whole.Resolution!.Downsampled.Should().BeFalse();
     }

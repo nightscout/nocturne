@@ -268,6 +268,19 @@ public class CanonicalAlertEvaluatorTests
         _watermark.TryClaim(Guid.Empty, Latest(Reading)).Should().BeTrue("no claim is kept under no tenant");
     }
 
+    [Fact]
+    public void Release_OfAnOlderReadingLeavesTheClaimOnANewerOne()
+    {
+        var older = Latest(Reading);
+        var newer = Latest(Reading.AddMinutes(5));
+        _watermark.TryClaim(Tenant, older);
+        _watermark.TryClaim(Tenant, newer);
+
+        _watermark.Release(Tenant, older);
+
+        _watermark.TryClaim(Tenant, newer).Should().BeFalse("the pass that failed is not the one on the newer reading");
+    }
+
     /// <summary>
     /// A newest reading with no value is evaluated: it is the reading, the sensor's state says it
     /// has no value, and signal loss reads from the last reading with one
@@ -623,7 +636,8 @@ public class CanonicalAlertEvaluatorTests
 
     /// <summary>
     /// The context names the newest reading and its stream, which its recent readings are read from
-    /// leaving out the reading's own duplicate copies.
+    /// leaving out the reading's own duplicate copies. A reading with no value names them too: its
+    /// stream's report says what the sensor's state is.
     /// </summary>
     [Fact]
     public void ContextFor_NamesTheNewestReadingAndItsStream()
@@ -633,8 +647,10 @@ public class CanonicalAlertEvaluatorTests
         latest.Device = "CareLink MiniMed 780G";
         latest.PatientDeviceId = Guid.NewGuid();
 
-        CanonicalAlertEvaluator.ContextFor(latest, default).LatestSource.Should().Be(
-            new ReadingSource("carelink-connector", "CareLink MiniMed 780G", latest.PatientDeviceId, latest.Id));
+        var source = new ReadingSource("carelink-connector", "CareLink MiniMed 780G", latest.PatientDeviceId, latest.Id);
+        CanonicalAlertEvaluator.ContextFor(latest, default).LatestSource.Should().Be(source);
+        CanonicalAlertEvaluator.ContextForValueless(latest, new UsableLookBack(Usable: null, At: Reading, ValuelessSince: Reading))
+            .LatestSource.Should().Be(source);
     }
 
     [NativeFact]
@@ -748,11 +764,13 @@ public class CanonicalAlertEvaluatorTests
     }
 
     [NativeFact]
-    public async Task EvaluateAsync_ASavedRuleWithNoReadingEvaluatesNothing()
+    public async Task EvaluateAsync_WithNoReadingASavedRuleAndAWriteEvaluateNothing()
     {
         LatestIs((SensorGlucose?)null);
+        RulesAre(LowRule, ReservoirRule);
 
-        await Evaluator(Tenant).EvaluateAsync(MovedFacts.Saved([LowRule.Id]));
+        (await Evaluator(Tenant).EvaluateAsync(MovedFacts.Saved([LowRule.Id]))).Should().BeFalse("no pass ran");
+        (await Evaluator(Tenant).EvaluateAsync(Moved(ContextFactWrites.Pump))).Should().BeFalse("no pass ran");
 
         VerifyPasses(0);
     }

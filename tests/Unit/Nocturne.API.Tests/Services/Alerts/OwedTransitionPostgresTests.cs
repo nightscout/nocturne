@@ -861,13 +861,16 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
     [InlineData(DndScope.Highs, 1)]
     public async Task A_muted_low_waits_only_for_a_scope_that_covers_it(DndScope scope, int sends)
     {
-        var (tenant, _) = await MutedAsync();
+        var (tenant, excursion) = await MutedAsync(renotifyFrom: Opened);
         tenant.Dnd = new HashSet<DndScope> { scope };
         tenant.ReadAt(DndEnded, 50);
 
         await tenant.CheckMutedAsync(tenant.Process());
 
         tenant.Sends.Should().Be(sends);
+        await using var db = tenant.Context();
+        (await db.AlertExcursions.AsNoTracking().SingleAsync(e => e.Id == excursion)).RenotifyFrom
+            .Should().Be(sends == 0 ? Opened : DndEnded, "the repeats count from the send, and a covered alert has none");
     }
 
     [Theory]
@@ -953,6 +956,38 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
 
         tenant.Sends.Should().Be(0);
         (await tenant.OwedAsync(excursion)).Opened.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_muted_alert_that_ends_once_its_opening_is_owed_is_not_sent()
+    {
+        var (tenant, excursion) = await MutedAsync();
+        tenant.ReadAt(DndEnded, 50);
+        var checking = tenant.Hooked();
+        checking.AfterOweMuted = () => tenant.CloseAsync(DndEnded);
+
+        await tenant.CheckMutedAsync(tenant.Process(checking));
+
+        tenant.Sends.Should().Be(0);
+        (await tenant.InstancesAsync(excursion)).Should().ContainSingle().Which.Status.Should().Be("resolved");
+        (await tenant.OwedAsync(excursion)).Should().Be((null, null));
+    }
+
+    [Fact]
+    public async Task A_close_that_lands_while_a_muted_alert_is_sent_leaves_nothing_standing()
+    {
+        var (tenant, excursion) = await MutedAsync();
+        var events = await RecordAlarmsAndNotificationsAsync(tenant);
+        tenant.ReadAt(DndEnded, 50);
+        var process = tenant.Process();
+        CloseAtTheDispatch(tenant, process);
+
+        await tenant.CheckMutedAsync(process);
+
+        events.Should().Contain("notified", "the send went on after the close");
+        events.Last(e => e is "raised" or "cleared").Should().Be("cleared");
+        events.Last(e => e is "notified" or "archived").Should().Be("archived");
+        (await tenant.OwedAsync(excursion)).Should().Be((null, null));
     }
 
     [Fact]
@@ -1866,6 +1901,35 @@ public class OwedTransitionPostgresTests(OwedTransitionPostgresTests.Database da
 
         tenant.Sends.Should().Be(0);
         (await tenant.InstancesAsync(excursion)).Should().BeEmpty("no instance is raised that its close would never resolve");
+        (await tenant.OwedAsync(excursion)).Should().Be((null, null));
+    }
+
+    /// <summary>
+    /// The evaluation outlasted its lease: the sweep has taken its opening up when it sends through a close
+    /// and dies.
+    /// </summary>
+    [Fact]
+    public async Task A_late_opening_that_finds_its_excursion_ended_clears_what_the_run_before_it_left_standing()
+    {
+        var tenant = await SeedAsync();
+        var events = await RecordAlarmsAndNotificationsAsync(tenant);
+        var excursion = await tenant.OpenAsync();
+        var dying = tenant.Hooked();
+        dying.BeforeOweClose = () => throw new NpgsqlException("the process dies after the sends");
+        var evaluating = tenant.Process(dying);
+        CloseAtTheDispatch(tenant, evaluating);
+        var sweeping = tenant.Hooked();
+        sweeping.BeforeEnsure = async () =>
+        {
+            sweeping.BeforeEnsure = null;
+            await tenant.Invoking(t => t.HandleOpenedAsync(evaluating, excursion)).Should().ThrowAsync<NpgsqlException>();
+            events.Last(e => e is "notified" or "archived").Should().Be("notified", "the run died with its notification standing");
+        };
+
+        await tenant.SweepAsync(tenant.Process(sweeping), AfterLease);
+
+        events.Last(e => e is "raised" or "cleared").Should().Be("cleared");
+        events.Last(e => e is "notified" or "archived").Should().Be("archived");
         (await tenant.OwedAsync(excursion)).Should().Be((null, null));
     }
 

@@ -124,11 +124,12 @@ public sealed class NativeProfileSwitchesTests : IDisposable
         ProfileActivationOrigin origin,
         ProfileActivationPhase phase = ProfileActivationPhase.Requested,
         string? legacyId = null,
-        string? dataSource = null)
+        string? dataSource = null,
+        double startHours = -1)
     {
         var activation = new ProfileActivation
         {
-            StartTimestamp = T0.AddHours(-1),
+            StartTimestamp = T0.AddHours(startHours),
             Phase = phase,
             Origin = origin,
             BaseProfileName = "Rhys",
@@ -324,6 +325,28 @@ public sealed class NativeProfileSwitchesTests : IDisposable
         status.RecordedSwitchesApply.Should().BeFalse();
     }
 
+    /// <summary>AAPS reports what its pump runs from 10:00 on, so a request of 11:00 that it never reported does not apply.</summary>
+    [Fact]
+    public async Task ASourcesRequests_StopApplyingAtItsFirstReport_NotItsNewest()
+    {
+        var before = await StoreAsync(ProfileActivationOrigin.Uploader, legacyId: "6500000000000000000000d1", startHours: 1);
+        var first = await StoreAsync(
+            ProfileActivationOrigin.Uploader, ProfileActivationPhase.Effective, legacyId: "6500000000000000000000d2", startHours: 2);
+        await StoreAsync(ProfileActivationOrigin.Uploader, legacyId: "6500000000000000000000d3", startHours: 3);
+        await StoreAsync(ProfileActivationOrigin.Uploader, ProfileActivationPhase.Effective, legacyId: "6500000000000000000000d4", startHours: 4);
+
+        (await AppliesAtAsync(T0.AddHours(1.5))).Should().Be(before.Id);
+        (await AppliesAtAsync(T0.AddHours(3.5))).Should().Be(first.Id);
+    }
+
+    [Fact]
+    public async Task WhatAnAidSystemReports_IsNotARecordedSwitchToEnd()
+    {
+        await StoreAsync(ProfileActivationOrigin.Uploader, ProfileActivationPhase.Effective, legacyId: "6500000000000000000000c2");
+
+        (await _native.GetStatusAsync(default)).Recorded.Should().BeNull();
+    }
+
     [Fact]
     public async Task WithNothingReportingARecordedSwitchApplies()
     {
@@ -421,6 +444,17 @@ public sealed class NativeProfileSwitchesTests : IDisposable
         ProfileActivationSelection.EndOf(renewed).Should().Be(Mills(T0.AddMinutes(120)));
         renewed.TimeshiftMs.Should().Be(3_600_000);
         (await ReadAsync(recorded.Id)).EndTimestamp.Should().Be(T0.AddMinutes(45));
+    }
+
+    [Fact]
+    public async Task ATemporarySwitchThatRanOut_IsNotStartedAgain()
+    {
+        var recorded = await CreateAsync(Request(percentage: 80, minutes: 120));
+        _time.Advance(TimeSpan.FromMinutes(120));
+
+        (await _native.RenewAsync(recorded.Id, default)).Outcome.Should().Be(NativeProfileSwitchOutcome.AlreadyEnded);
+
+        (await AppliesAtAsync(T0.AddMinutes(121))).Should().BeNull("80% would otherwise go on without an end");
     }
 
     [Fact]
