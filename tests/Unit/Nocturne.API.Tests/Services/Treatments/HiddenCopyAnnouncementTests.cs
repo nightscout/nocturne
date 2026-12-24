@@ -92,14 +92,17 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     /// <summary>The service of a request of its own.</summary>
     private ITreatmentService Service => Writer();
 
+    private OverlappingWrites Scope() =>
+        new(_recent, SettableTenantAccessor.Resolved(TenantId), NullLogger<OverlappingWrites>.Instance);
+
     /// <summary>A request's treatment service, in which <paramref name="between"/> runs once at the step it names.</summary>
-    private ITreatmentService Writer(Between? between = null)
+    private ITreatmentService Writer(Between? between = null, OverlappingWrites? scope = null)
     {
         var contexts = _contexts;
         var linker = new InterruptedLinker(DeduplicationModules.Linker(contexts), between);
         var audit = new AuditContext { AuthType = nameof(AuthType.ApiKey), TokenId = Credential };
         var hiddenCopies = new HiddenTreatmentCopies();
-        var overlapping = new OverlappingWrites(_recent, SettableTenantAccessor.Resolved(TenantId), NullLogger<OverlappingWrites>.Instance);
+        var overlapping = scope ?? Scope();
         var changes = new SubscribersPublisher(
             hiddenCopies, new InterruptedAnnouncement(between),
             new SignalRRecordChangeSubscriber(_broadcast, new StoredRecordCorrections(overlapping, contexts)));
@@ -1295,7 +1298,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await HoldsWhatReadsServeAsync();
     }
 
-    /// <summary>A V4 delete of one part tells no legacy client, so the late event is the one to tell of what is left.</summary>
+    /// <summary>The V4 repositories tell no legacy client, so the late event is the one to tell of what is left.</summary>
     [Theory]
     [InlineData("Meal Bolus", true)]
     [InlineData("Meal Bolus", false)]
@@ -1447,7 +1450,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await HoldsWhatReadsServeAsync();
     }
 
-    /// <summary>A V4 withdrawal tells no legacy client, so the late event is the one to create the copy reads show.</summary>
+    /// <summary>The V4 repositories tell no legacy client, so the late event is the one to create the copy reads show.</summary>
     [Fact]
     public async Task A_copy_shown_after_a_v4_withdrawal_overlaps_an_edit_is_created()
     {
@@ -1490,15 +1493,129 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         }
     }
 
-    private BolusRepository V4Boluses() => new(
-        _contexts, DeduplicationModules.Linker(_contexts), new AuditContext(), NullLogger<BolusRepository>.Instance, V4Publisher());
+    public enum Overlap
+    {
+        /// <summary>The delete is made and told while the other write has sent no treatment event.</summary>
+        DeleteInWrite,
+
+        /// <summary>The other write is made and told while the delete is at its send.</summary>
+        WriteInDelete,
+    }
+
+    public static TheoryData<Overlap, string, string?> DeletesThroughTheV4Api
+    {
+        get
+        {
+            var data = new TheoryData<Overlap, string, string?>();
+            foreach (var overlap in Enum.GetValues<Overlap>())
+            {
+                data.Add(overlap, Pump, null);
+                data.Add(overlap, Pump, OtherPump);
+                data.Add(overlap, OtherPump, Pump);
+                data.Add(overlap, Relay, Pump);
+            }
+
+            return data;
+        }
+    }
+
+    /// <summary>The V4 API tells legacy clients of its deletes (<see cref="ServedRowChanges"/>), and so does the edit.</summary>
+    [Theory]
+    [MemberData(nameof(DeletesThroughTheV4Api))]
+    public async Task A_v4_delete_that_overlaps_an_edit_of_the_dose_leaves_what_reads_serve(Overlap overlap, string source, string? copy)
+    {
+        var dose = Dose("Correction Bolus", source);
+        var key = dose.Id!;
+        await UploadAsync(dose);
+        if (copy is not null)
+            await UploadAsync(Dose("Correction Bolus", copy));
+        var row = await BolusOfAsync(source);
+
+        await OverlapAsync(overlap, row, writer => writer.CreateTreatmentsAsync([Detailed(Resent(Dose("Correction Bolus", source), key))]));
+
+        await HoldsWhatReadsServeAsync();
+    }
+
+    /// <summary>The upload joins the group of the dose that goes, so both tell of the document it leaves or takes over.</summary>
+    [Theory]
+    [InlineData(Overlap.DeleteInWrite, Pump, ThirdPump)]
+    [InlineData(Overlap.DeleteInWrite, Pump, OtherPump)]
+    [InlineData(Overlap.DeleteInWrite, OtherPump, Pump)]
+    [InlineData(Overlap.WriteInDelete, Pump, ThirdPump)]
+    [InlineData(Overlap.WriteInDelete, Pump, OtherPump)]
+    [InlineData(Overlap.WriteInDelete, OtherPump, Pump)]
+    [InlineData(Overlap.WriteInDelete, Relay, Pump)]
+    public async Task A_v4_delete_that_overlaps_the_upload_of_a_copy_leaves_what_reads_serve(Overlap overlap, string source, string copy)
+    {
+        await UploadAsync(Dose("Correction Bolus", source));
+        var row = await BolusOfAsync(source);
+
+        await OverlapAsync(overlap, row, writer => writer.CreateTreatmentsAsync([Dose("Correction Bolus", copy)]), WriteStep.AfterTheReadBack);
+
+        await HoldsWhatReadsServeAsync();
+    }
+
+    [Theory]
+    [InlineData(Overlap.DeleteInWrite)]
+    [InlineData(Overlap.WriteInDelete)]
+    public async Task A_v4_delete_of_the_bolus_of_a_meal_that_an_edit_overlaps_leaves_its_carbs(Overlap overlap)
+    {
+        var meal = Meal(Pump);
+        await UploadAsync(meal);
+        var row = await BolusOfAsync(Pump);
+
+        await OverlapAsync(overlap, row, writer => writer.PatchTreatmentAsync(meal.Id!, JsonSerializer.SerializeToElement(new { notes = "lunch" })));
+
+        await HoldsWhatReadsServeAsync();
+    }
+
+    private async Task OverlapAsync(
+        Overlap overlap, Guid bolus, Func<ITreatmentService, Task> write, WriteStep step = WriteStep.BeforeTheSend)
+    {
+        var overlapped = false;
+        if (overlap == Overlap.DeleteInWrite)
+            await write(Writer(new Between(step, () => Overlapping(DeleteThroughV4Async(bolus)))));
+        else
+            await DeleteThroughV4Async(bolus, new Between(WriteStep.BeforeTheSend, () => Overlapping(write(Service))));
+
+        overlapped.Should().BeTrue();
+
+        Task Overlapping(Task other)
+        {
+            overlapped = true;
+            return other;
+        }
+    }
+
+    /// <summary>What a V4 delete route does in its request.</summary>
+    private Task<bool> DeleteThroughV4Async(Guid bolus, Between? between = null)
+    {
+        var scope = Scope();
+        return Writer(between, scope).AnnouncingRowsAsync(
+            typeof(Bolus),
+            () => Task.FromResult<IReadOnlyCollection<Guid>>([bolus]),
+            async () =>
+            {
+                await V4Boluses(scope).DeleteAsync(bolus, WriteOrigin.Live);
+                return true;
+            });
+    }
+
+    private async Task<Guid> BolusOfAsync(string source)
+    {
+        await using var db = _db.CreateContext(TenantId);
+        return (await db.Boluses.AsNoTracking().SingleAsync(b => b.DataSource == source)).Id;
+    }
+
+    private BolusRepository V4Boluses(OverlappingWrites? scope = null) => new(
+        _contexts, DeduplicationModules.Linker(_contexts), new AuditContext(), NullLogger<BolusRepository>.Instance, V4Publisher(scope));
 
     private CarbIntakeRepository V4Carbs() => new(
         _contexts, DeduplicationModules.Linker(_contexts), new AuditContext(), NullLogger<CarbIntakeRepository>.Instance, V4Publisher());
 
     /// <summary>What a V4 request publishes to: it sends no event of a treatment.</summary>
-    private SubscribersPublisher V4Publisher() => new(new SignalRRecordChangeSubscriber(_broadcast, new StoredRecordCorrections(
-        new OverlappingWrites(_recent, SettableTenantAccessor.Resolved(TenantId), NullLogger<OverlappingWrites>.Instance), _contexts)));
+    private SubscribersPublisher V4Publisher(OverlappingWrites? scope = null) =>
+        new(new SignalRRecordChangeSubscriber(_broadcast, new StoredRecordCorrections(scope ?? Scope(), _contexts)));
 
     private static Type? LastModelOf(string eventType) => eventType == "Meal Bolus" ? typeof(CarbIntake) : null;
 

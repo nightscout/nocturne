@@ -32,7 +32,7 @@ public sealed class SettledSpanTreatmentsTests
             .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) =>
                 ids.ToDictionary(id => id, id => new Treatment { Id = id, RecordId = Guid.Parse(id), Duration = stored }));
         projection.Setup(p => p.GetServedRowsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyCollection<Guid> _, CancellationToken _) => new ServedRows(
+            .ReturnsAsync((IReadOnlyCollection<Guid> _, CancellationToken _) => new RowsServedNow(
                 meanwhile == "delete" ? [] : [new Treatment { Id = SpanId.ToString(), RecordId = SpanId, Duration = stored }],
                 [], meanwhile == "delete" ? new HashSet<string> { SpanId.ToString() } : new HashSet<string>(),
                 new Dictionary<Guid, IReadOnlySet<string>>(), new HashSet<Guid>()));

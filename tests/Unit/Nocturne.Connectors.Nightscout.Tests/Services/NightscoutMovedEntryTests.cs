@@ -389,6 +389,29 @@ public class NightscoutMovedEntryTests
         harness.Republished.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// 15.0.8 finds a 24-hex string <c>_id</c> by no find, and the ids beside this one are all ObjectIds, so only the
+    /// full page shows that the read may have left it out.
+    /// </summary>
+    [Fact]
+    public async Task A_reading_stays_while_a_full_page_around_its_time_can_have_left_it_out()
+    {
+        var harness = new Harness("sgv") { PageSize = 100 };
+        harness.AddBoth(Subject, asObjectId: false);
+        harness.Move(Subject, StoredAt.AddDays(-10));
+        for (var minute = -55; minute <= 55; minute++)
+        {
+            var id = $"cccccccccccccccccccc{minute + 100:x4}";
+            harness.Upstream.Add(id, StoredAt.AddMinutes(minute), harness.Fill);
+            harness.Store[id] = StoredAt.UtcDateTime.AddMinutes(minute);
+        }
+
+        (await harness.SyncAsync()).Success.Should().BeTrue();
+
+        harness.Upstream.IdReads.Should().Contain(q => q.EndsWith($"find[_id]={Subject}", StringComparison.Ordinal));
+        harness.Deleted.Should().BeEmpty();
+    }
+
     /// <summary>The row stays at its old time until the store takes the new one, which the next sync offers again.</summary>
     [Theory]
     [InlineData("sgv")]
@@ -454,6 +477,8 @@ public class NightscoutMovedEntryTests
 
         /// <summary>The source each record that changed a stored time was published with.</summary>
         public List<string?> Sources { get; } = [];
+
+        public int PageSize { init => _config.MaxCount = value; }
 
         /// <summary>The id of the record the store refuses.</summary>
         public string? Refuses { get; set; }

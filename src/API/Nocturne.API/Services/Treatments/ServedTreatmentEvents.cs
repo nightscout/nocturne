@@ -12,7 +12,7 @@ namespace Nocturne.API.Services.Treatments;
 /// <param name="overlapping">The writes that overlap this scope's; none in tests of one write.</param>
 /// <param name="read">What reads serve some rows as now.</param>
 internal sealed class ServedTreatmentEvents(
-    IDataEventSink<Treatment> events, OverlappingWrites? overlapping, Func<IReadOnlyCollection<Guid>, Task<ServedRows>> read)
+    IDataEventSink<Treatment> events, OverlappingWrites? overlapping, Func<IReadOnlyCollection<Guid>, Task<RowsServedNow>> read)
 {
     /// <param name="told">What to tell.</param>
     /// <param name="rows">The rows the write inserted, wrote over or deleted.</param>

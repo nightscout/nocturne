@@ -113,6 +113,27 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         var deviceRead = await InScopeAsync(s => s.GetRequiredService<IEntryService>().GetEntryByIdAsync(DeviceLegacyId));
         deviceRead!.Type.Should().Be("sgv");
         deviceRead.Sgv.Should().Be(device.Mgdl);
+
+        await SettleHistoryAsync();
+        var history = await InScopeAsync(s => s.GetRequiredService<IEntryService>().GetEntriesModifiedSinceAsync(0, 100));
+        var held = new Dictionary<string, Entry> { [RelayLegacyId] = new() { Id = RelayLegacyId, Type = "sgv" } };
+        var sgvs = new HashSet<string> { RelayLegacyId };
+        foreach (var record in history.Records)
+        {
+            if (record.IsValid == false)
+            {
+                held.Remove(record.Id!);
+                sgvs.Remove(record.Id!);
+                continue;
+            }
+
+            held[record.Id!] = record;
+            if (record.Type == "sgv")
+                sgvs.Add(record.Id!);
+        }
+
+        held.Values.Select(e => (e.Id, e.Type)).Should().BeEquivalentTo([(RelayLegacyId, "mbg"), (DeviceLegacyId, "sgv")]);
+        sgvs.Should().Equal([DeviceLegacyId], "a follower that keeps only sgvs, as AAPS does, holds one at this time");
     }
 
     [Fact]
@@ -419,6 +440,26 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         history.Should().ContainSingle(t => t.Id == servedId).Which.IsValid.Should().NotBe(false,
             "a delete under the group's id would take a live group from the client");
         history.Should().ContainSingle(t => t.IsValid == false).Which.Id.Should().Be(device.Id.ToString());
+    }
+
+    [Fact]
+    public async Task The_last_delete_of_a_temporary_target_names_the_id_it_had_after_its_first_copy_was_deleted()
+    {
+        var (relay, device) = await SeedSpansAsync();
+        await DeleteSpanAloneAsync(relay);
+        (await ServedSpansAsync()).Should().ContainSingle().Which.Id.Should().Be(device.Id.ToString());
+
+        await DeleteSpanAloneAsync(device);
+
+        (await InScopeAsync(s => s.GetRequiredService<ITreatmentService>().GetTreatmentsModifiedSinceAsync(0)))
+            .Should().Contain(t => t.Id == device.Id.ToString() && t.IsValid == false,
+                "a client that holds the target under this id must be told that it ended");
+    }
+
+    private async Task DeleteSpanAloneAsync(StateSpanEntity span)
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        (await db.AuditedSoftDeleteAsync(db.StateSpans.Where(s => s.Id == span.Id), auditContext: null, "test")).Should().Be(1);
     }
 
     /// <summary>

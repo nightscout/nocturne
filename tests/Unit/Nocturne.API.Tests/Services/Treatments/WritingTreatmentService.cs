@@ -72,12 +72,16 @@ internal static class WritingTreatmentService
             new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
 
+        events ??= Mock.Of<IDataEventSink<Treatment>>();
         return new TreatmentService(
-            store, decomposer, Mock.Of<ITreatmentCache>(), events ?? Mock.Of<IDataEventSink<Treatment>>(),
+            store, decomposer, Mock.Of<ITreatmentCache>(), events,
             NullLogger<TreatmentService>.Instance,
             new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
             hiddenCopies: hiddenCopies,
-            overlapping: overlapping);
+            overlapping: overlapping,
+            rowChanges: contexts is null
+                ? null
+                : new ServedRowChanges(projection, events, Mock.Of<IServiceProvider>(), NullLogger<ServedRowChanges>.Instance, overlapping));
     }
 
     /// <summary>The store, in which <paramref name="between"/> runs before a create and after its read-back.</summary>

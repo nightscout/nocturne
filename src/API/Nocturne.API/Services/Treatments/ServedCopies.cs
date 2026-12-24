@@ -17,6 +17,13 @@ internal sealed record CopyWrite(
 /// <summary>A stored row and the model it holds.</summary>
 internal readonly record struct StoredTreatmentRow(Type Model, Guid Id);
 
+/// <summary>
+/// The <paramref name="Treatments"/> reads serve from <paramref name="Around"/>, the rows a write of
+/// <paramref name="Written"/> can change the serving of.
+/// </summary>
+internal sealed record ServedRows(
+    IReadOnlyCollection<StoredTreatmentRow> Written, IReadOnlyCollection<StoredTreatmentRow> Around, IReadOnlyList<Treatment> Treatments);
+
 /// <summary>A treatment as reads serve it after a write, and whether a client that held what reads served before holds none under its id.</summary>
 internal sealed record ServedChange(Treatment Served, bool Created);
 
@@ -62,7 +69,7 @@ internal sealed record ServedCopies(
 /// can have been served under.
 /// </param>
 /// <param name="Folded">The carb intakes and Notes among the rows that are served in the treatment of another record.</param>
-internal sealed record ServedRows(
+internal sealed record RowsServedNow(
     IReadOnlyList<Treatment> Served, IReadOnlyList<IReadOnlyList<Guid>> Groups, IReadOnlySet<string> Gone,
     IReadOnlyDictionary<Guid, IReadOnlySet<string>> InPlaceOf, IReadOnlySet<Guid> Folded);
 
