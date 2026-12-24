@@ -272,8 +272,8 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
 
         var leavesActivityOut = LeavesActivityOut(activeTypes, config);
 
-        // Activity first: what other crawls store moves its resume point.
-        foreach (var type in activeTypes.OrderByDescending(type => type == SyncDataType.Activity))
+        // After activity, or a run that ends between them would move the activity point past what it did not read.
+        foreach (var type in activeTypes.OrderBy(MovesActivityPoint.Contains))
         {
             cancellationToken.ThrowIfCancellationRequested();
 

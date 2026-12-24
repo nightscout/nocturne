@@ -30,7 +30,8 @@ public partial class TandemConnectorService
     /// <remarks>
     /// A piece that is not answered fails no run, which has stored the new records, and is given up as a window of the
     /// main read is (<see cref="TandemFailedSyncs"/>), or the days below it would never be read. A piece the store does
-    /// not take fails the run and stays owed. A piece starts and asks only within the run's backfill budget.
+    /// not take fails the run and stays owed. A piece asks only within the run's
+    /// backfill budget, and starts only with half of it left, so that a slow main read is not counted against it.
     /// </remarks>
     /// <returns>What the piece has to say about a span it could not close, or <c>null</c>.</returns>
     private async Task<string?> ReadOwedHistoryAsync(
@@ -50,7 +51,7 @@ public partial class TandemConnectorService
         string? unclosed = null;
 
         var owed = main.CompleteFrom is { } from && (request.To is null || request.To >= stored.To) ? stored.Below(from) : stored;
-        if (owed is not null && request.Resume.Scheduled && main.CompleteFrom is not null && !BackfillBudgetSpent)
+        if (owed is not null && request.Resume.Scheduled && main.CompleteFrom is not null && BackfillBudgetLeft >= BackfillBudget / 2)
             owed = await ReadPieceAsync(owed);
 
         if (owed != stored)

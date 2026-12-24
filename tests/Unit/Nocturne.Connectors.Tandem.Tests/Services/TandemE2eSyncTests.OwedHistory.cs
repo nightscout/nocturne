@@ -174,17 +174,17 @@ public partial class TandemE2eSyncTests
     }
 
     /// <summary>
-    /// The window of the owed days would be answered, but later than the run has time for. When the main read used up
-    /// that time, they are not asked for, and no failed sync is counted.
+    /// The window of the owed days would be answered, but later than the run has time for. When the main read used
+    /// half of that time, they are not asked for, and no failed sync is counted.
     /// </summary>
     [Theory]
-    [InlineData("startDate=2026-04-14", 2, 1)]
-    [InlineData("startDate=2026-05-15", 1, null)]
-    public async Task Owed_days_get_only_the_time_the_backfill_budget_leaves(string slow, int requests, int? unanswered)
+    [InlineData("startDate=2026-04-14", 100, 2, 1)]
+    [InlineData("startDate=2026-05-15", 50, 1, null)]
+    public async Task Owed_days_get_only_the_time_the_backfill_budget_leaves(string slow, int seconds, int requests, int? unanswered)
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(SyncedAt));
         var fixture = ReadingsSinceJanuary(
-            Utc(2026, 1, 1, 12, 0, 0), clock, leavesUnanswered: slow, beforeAnswer: () => clock.Advance(TimeSpan.FromMinutes(2)));
+            Utc(2026, 1, 1, 12, 0, 0), clock, leavesUnanswered: slow, beforeAnswer: () => clock.Advance(TimeSpan.FromSeconds(seconds)));
         await fixture.RunAsync(FromMayTenth);
         fixture.Requests.Clear();
 

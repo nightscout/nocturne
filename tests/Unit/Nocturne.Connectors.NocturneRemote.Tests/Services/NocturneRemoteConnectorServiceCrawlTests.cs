@@ -91,6 +91,27 @@ public class NocturneRemoteConnectorServiceCrawlTests
     }
 
     /// <summary>
+    /// The backfill budget is spent in the order of the crawls, so glucose comes first, and the crawls whose records
+    /// move the activity point come after activity.
+    /// </summary>
+    [Fact]
+    public async Task SyncDataAsync_CrawlsGlucoseFirst_AndActivityBeforeWhatMovesItsPoint()
+    {
+        var handler = new RemoteFakeHandler();
+        var config = NewConfig();
+        config.SyncHeartRate = true;
+        config.SyncActivity = true;
+
+        await new ServiceFixture(handler, config).Service.SyncDataAsync(config, CancellationToken.None);
+
+        int FirstRead(string endpoint) => handler.Requests.ToList().FindIndex(1, url => url.Contains(endpoint));
+        FirstRead(NocturneRemoteConstants.SensorGlucose).Should().Be(1, "only the sign-in check comes before it");
+        FirstRead(NocturneRemoteConstants.Activity).Should().BeGreaterThan(0)
+            .And.BeLessThan(FirstRead(NocturneRemoteConstants.HeartRate))
+            .And.BeLessThan(FirstRead(NocturneRemoteConstants.StateSpans));
+    }
+
+    /// <summary>
     /// The activity point reads the heart rates and the activity spans of every crawl, so a range of those alone
     /// records the activity it did not ask for, up to its end.
     /// </summary>

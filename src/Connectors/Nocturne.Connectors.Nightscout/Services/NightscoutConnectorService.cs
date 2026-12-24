@@ -190,17 +190,9 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             yield return ResumeFamily.Treatments;
         if (activeTypes.Contains(SyncDataType.DeviceStatus))
             yield return ResumeFamily.DeviceStatus;
-        if (activeTypes.Contains(SyncDataType.Activity) || LeavesActivityOut(activeTypes, config))
+        if (activeTypes.Contains(SyncDataType.Activity))
             yield return ResumeFamily.Activity;
     }
-
-    /// <summary>
-    ///     Whether the run crawls treatments and not activity though it is switched on. An exercise among the treatments
-    ///     is stored as a span that the activity point reads.
-    /// </summary>
-    private bool LeavesActivityOut(HashSet<SyncDataType> activeTypes, TConfig config) =>
-        activeTypes.Overlaps(TreatmentTypes) && !activeTypes.Contains(SyncDataType.Activity)
-        && EnabledTypes(config).Contains(SyncDataType.Activity);
 
     protected override async Task<SyncResult> PerformSyncInternalAsync(
         SyncRequest request,
@@ -257,10 +249,6 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             {
                 using var finds = new RecordFindAllowance(_logger, ConnectorSource);
                 using var served = ServedRecords.Open((record, ct) => ServesRecordAsync(record, finds, ct));
-
-                if (LeavesActivityOut(activeTypes, config))
-                    await OweUnreadAsync(
-                        request, "Activity", request.Resume.Point(ResumeFamily.Activity), cancellationToken);
 
                 // The treatment cursor resolves to a bound rather than to an absent resume point:
                 // with none stored it is this connector's own open first-sync start.

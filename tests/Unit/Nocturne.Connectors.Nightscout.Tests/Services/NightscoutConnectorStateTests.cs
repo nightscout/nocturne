@@ -172,27 +172,6 @@ public class NightscoutConnectorStateTests
         state.Resume.Keys.Should().NotContain(key => key.Contains(".Gap"));
     }
 
-    /// <summary>An exercise among the treatments moves the activity point, so a range of treatments alone owes the activity.</summary>
-    [Theory]
-    [InlineData(SyncDataType.CarbIntake, true, true)]
-    [InlineData(SyncDataType.CarbIntake, false, false)]
-    [InlineData(SyncDataType.Glucose, true, false)]
-    public async Task A_range_of_treatments_alone_owes_the_activity_up_to_its_end(SyncDataType type, bool activityOn, bool owes)
-    {
-        var store = new StoringConnectorPublisher();
-        var config = Config();
-        config.SyncActivity = activityOn;
-
-        await Service(Source(), store).SyncDataAsync(
-            new SyncRequest { From = Now.UtcDateTime.AddDays(-2), To = Now.UtcDateTime, DataTypes = [type] },
-            config, CancellationToken.None);
-
-        var marks = ((InMemoryConnectorStateStore)store.State).Resume;
-        marks.ContainsKey("Activity").Should().Be(owes);
-        if (owes)
-            marks["Activity"].Should().Be(Now.UtcDateTime);
-    }
-
     /// <summary>
     /// After a first run, an uploader whose clock ran ahead sends an entry and a treatment dated 40
     /// days out. The catch-up fetch has no upper bound, so both are published, but both families'
