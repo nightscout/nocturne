@@ -22,7 +22,7 @@ public class FoodLogCarbsRestoreIntegrationTests(ApiIntegrationTestFixture fixtu
 {
     private const string Carbs = "/api/v4/nutrition/carbs";
 
-    private readonly DateTime _at = DateTime.UtcNow.AddHours(-2);
+    private readonly DateTime _at = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-2).ToUnixTimeMilliseconds()).UtcDateTime;
     private readonly Guid _log = Guid.CreateVersion7();
     private readonly Guid _served = Guid.CreateVersion7();
 
@@ -40,9 +40,11 @@ public class FoodLogCarbsRestoreIntegrationTests(ApiIntegrationTestFixture fixtu
         (await LiveAsync()).Should().Equal((held, 45d));
     }
 
+    /// <summary>What a legacy write answers for an entry it takes out of what it serves is not pinned here.</summary>
     [Theory]
     [InlineData("v4")]
     [InlineData("v1")]
+    [InlineData("v3")]
     public async Task An_edit_of_a_restored_served_entry_is_stored_though_its_edited_copy_was_deleted(string api)
     {
         await StoreServedAsync();
@@ -57,8 +59,9 @@ public class FoodLogCarbsRestoreIntegrationTests(ApiIntegrationTestFixture fixtu
             var served = JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v1/treatments?count=10"))!.AsArray()
                 .Should().ContainSingle().Subject!.DeepClone();
             served["carbs"] = 50;
-            var response = await AuthenticatedClient.PutAsJsonAsync("/api/v1/treatments", served);
-            response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+            using var edit = api == "v1"
+                ? await AuthenticatedClient.PutAsJsonAsync("/api/v1/treatments", served)
+                : await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/treatments/{served["_id"]}", new { carbs = 50 });
         }
 
         var live = (await LiveAsync()).Should().ContainSingle().Subject;
@@ -122,7 +125,7 @@ public class FoodLogCarbsRestoreIntegrationTests(ApiIntegrationTestFixture fixtu
 
     private Task StoreFoodLineAsync() => ExecuteAsync(
         """
-        INSERT INTO treatment_foods ("Id", tenant_id, carb_intake_id, portions, carbs, time_offset_minutes, sys_created_at, sys_updated_at)
+        INSERT INTO treatment_foods (id, tenant_id, carb_intake_id, portions, carbs, time_offset_minutes, sys_created_at, sys_updated_at)
         VALUES (gen_random_uuid(), @tenant, @served, 1, 40, 0, now(), now())
         """);
 

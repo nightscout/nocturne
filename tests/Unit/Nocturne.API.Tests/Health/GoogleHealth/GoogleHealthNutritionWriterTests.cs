@@ -545,7 +545,7 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
     /// A served entry a person edited, whose held copy they then deleted, and restored in the form loops read: the
     /// log is live again under one form, and deleted by a person under the other.
     /// </summary>
-    private async Task<(CarbIntake Restored, Guid Entry)> RestoredServedEntryAsync(GoogleHealthNutritionWriter writer)
+    private async Task<(Guid Restored, Guid Entry)> RestoredServedEntryAsync(GoogleHealthNutritionWriter writer)
     {
         _time.Now = Morning.AddMinutes(5);
         await writer.WriteAsync(Day[..1], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
@@ -556,10 +556,10 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
         _db.ChangeTracker.Clear();
         await Intakes().DeleteAsync(held.Id, WriteOrigin.Live);
         _db.ChangeTracker.Clear();
-        var restored = await Intakes().RestoreAsync(served.Id, WriteOrigin.Live);
+        await Intakes().RestoreAsync(served.Id, WriteOrigin.Live);
         _db.ChangeTracker.Clear();
         (await IntakesAsync()).Select(c => c.Id).Should().Equal(served.Id);
-        return (restored, (await EntriesAsync()).Single().Id);
+        return (served.Id, (await EntriesAsync()).Single().Id);
     }
 
     [Fact]
@@ -571,7 +571,7 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
         await writer.WriteAsync([Log("a", Morning, "BREAKFAST", "Porridge", 50)], asCarbs: true, toLoops: true, WriteOrigin.Live, default);
 
         var held = (await IntakesAsync()).Should().ContainSingle().Subject;
-        (held.Id == restored.Id, held.SyncIdentifier, held.Carbs).Should().Be((false, FoodLogCarbs.Held(entry), 50d));
+        (held.Id == restored, held.SyncIdentifier, held.Carbs).Should().Be((false, FoodLogCarbs.Held(entry), 50d));
         (await EntriesAsync()).Single().MatchedCarbIntakeId.Should().Be(held.Id);
     }
 
