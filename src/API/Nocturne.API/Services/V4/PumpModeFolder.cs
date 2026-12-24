@@ -471,7 +471,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         private readonly Dictionary<PumpTransition.Suspend, PumpModeSpanClock.Transition> _storedResumes = [];
 
         public IReadOnlyCollection<PumpModeSpanClock.Transition> Resumes { get; } =
-            [.. reported.Snapshots.Where(p => p.Suspended == false).Select(p => ResumeOf(p, reported.SuspendedBefore(p.Timestamp))), .. expiries];
+            [.. reported.Snapshots.Where(p => p.Suspended == false).Select(TransitionOf), .. expiries];
 
         public IReadOnlyCollection<DateTime> Suspends { get; } = [.. reported.Suspends().Select(p => TransitionOf(p).At)];
 
