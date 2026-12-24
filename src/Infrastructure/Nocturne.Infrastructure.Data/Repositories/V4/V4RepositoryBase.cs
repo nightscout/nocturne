@@ -1999,13 +1999,13 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// </summary>
     /// <returns>What the write replaced, to announce after the write itself.</returns>
     private async Task<Replaced?> ReactToReplacedAsync(
-        NocturneDbContext ctx, IReadOnlyList<AuditedSoftDeleteResult<Guid>> dropped, WriteOrigin origin, CancellationToken ct)
+        NocturneDbContext ctx, IReadOnlyList<AuditedSoftDeleteResult<Guid>> dropped, WriteOrigin origin)
     {
         var replaced = await ReadReplacedAsync(ctx, dropped, origin);
         if (replaced is not null)
         {
             var promoted = dropped.SelectMany(d => d.Promoted).ToHashSet();
-            await RaiseLiveDeleteAsync(replaced.Deleted, [.. replaced.Shown.Where(r => promoted.Contains(r.Id))], origin, ct);
+            await RaiseLiveDeleteAsync(replaced.Deleted, [.. replaced.Shown.Where(r => promoted.Contains(r.Id))], origin, CancellationToken.None);
         }
         return replaced;
     }
@@ -2122,7 +2122,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             if (inserted.Count > 0 || upserts.UpdatedInPlace.Count > 0)
             {
                 var moves = await DedupCommittedAsync(inserted, upserts.MateriallyChanged, ct);
-                gone = await ReactToReplacedAsync(ctx, dropped, origin, ct);
+                gone = await ReactToReplacedAsync(ctx, dropped, origin);
                 if (regrouped.Count > 0)
                     await ReportWrittenAsync(regrouped);
                 await RaiseBroadcastAsync(
@@ -2143,7 +2143,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             }
             else
             {
-                gone = await ReactToReplacedAsync(ctx, dropped, origin, ct);
+                gone = await ReactToReplacedAsync(ctx, dropped, origin);
                 if (regrouped.Count > 0)
                     await ReportWrittenAsync(regrouped);
             }

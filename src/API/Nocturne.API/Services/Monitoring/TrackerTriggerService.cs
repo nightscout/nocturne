@@ -100,20 +100,26 @@ public class TrackerTriggerService : IDeviceEventReactor
                 if (!MatchesNotesFilter(definition, deviceEvent))
                     continue;
 
-                // What a person noted on a copy's run is about the change, so the run that takes its place keeps it.
-                var startNotes = await UndoAsync(copyIds, definition.Id, ct);
+                var undone = await UndoAsync(copyIds, definition.Id, ct);
                 if (!starting)
                 {
                     await EndAsync(definition, deviceEvent, ct);
                     continue;
                 }
 
+                // What a person noted on a run is about the change, so the run that takes its place keeps it.
+                var deletedRun = _deletedRuns.FindLast(run => run.DefinitionId == definition.Id
+                    && (run.StartedAt - deviceEvent.Timestamp).Duration() <= InferredDeviceChanges.Reach);
+                var startNotes = NotesOf(undone) ?? deletedRun?.StartNotes;
+                TrackerSuccessionOutcome outcome;
                 for (var attempt = 1;
-                     await AdvanceAsync(definition, deviceEvent, startNotes, replay, ct) == TrackerSuccessionOutcome.CopyRunning
+                     (outcome = await AdvanceAsync(definition, deviceEvent, startNotes, replay, ct)) == TrackerSuccessionOutcome.CopyRunning
                          && attempt < MaxAttempts;
                      attempt++)
-                    startNotes = await UndoAsync(
-                        await CopiesOfAsync(_trackerRepository, deviceEvent, ct) ?? copyIds, definition.Id, ct) ?? startNotes;
+                    startNotes = NotesOf(await UndoAsync(
+                        await CopiesOfAsync(_trackerRepository, deviceEvent, ct) ?? copyIds, definition.Id, ct)) ?? startNotes;
+                if (deletedRun is not null && outcome == TrackerSuccessionOutcome.Started)
+                    _deletedRuns.Remove(deletedRun);
             }
         }
     }
@@ -191,20 +197,31 @@ public class TrackerTriggerService : IDeviceEventReactor
     /// deleted too. The run is found by the event's id alone, so it is undone even when its
     /// definition no longer follows that kind of event.
     /// </remarks>
-    public Task OnDeletedAsync(IReadOnlyList<DeviceEvent> deleted, CancellationToken ct = default) =>
-        UndoAsync(deleted.Select(e => e.Id.ToString()).ToHashSet(), definitionId: null, ct);
+    public async Task OnDeletedAsync(IReadOnlyList<DeviceEvent> deleted, CancellationToken ct = default) =>
+        _deletedRuns.AddRange(
+            (await UndoAsync(deleted.Select(e => e.Id.ToString()).ToHashSet(), definitionId: null, ct))
+                .Where(run => run.StartNotes is not null));
+
+    /// <summary>
+    /// The noted runs undone for a deleted event. A write that replaces an event, and a delete that promotes its copy,
+    /// tell of the delete first and then, in the same scope, of the record that stands for the change now.
+    /// </summary>
+    private readonly List<TrackerInstance> _deletedRuns = [];
+
+    private static string? NotesOf(IEnumerable<TrackerInstance> runs) =>
+        runs.Select(run => run.StartNotes).FirstOrDefault(notes => notes is not null);
 
     /// <summary>
     /// Undoes what the events <paramref name="deletedIds"/> did to the trackers, as <see cref="OnDeletedAsync"/>
     /// describes: to every tracker, or to the tracker <paramref name="definitionId"/> alone.
     /// </summary>
-    /// <returns>The start notes of the newest run undone that had any.</returns>
-    private async Task<string?> UndoAsync(IReadOnlySet<string> deletedIds, Guid? definitionId, CancellationToken ct)
+    /// <returns>The runs undone, newest first.</returns>
+    private async Task<IReadOnlyList<TrackerInstance>> UndoAsync(IReadOnlySet<string> deletedIds, Guid? definitionId, CancellationToken ct)
     {
         if (deletedIds.Count == 0)
-            return null;
+            return [];
 
-        string? startNotes = null;
+        List<TrackerInstance> undone = [];
 
         // Newest first, so of a chain of deleted changes each undo exposes the run the next one started.
         var pending = new Stack<TrackerInstance>(
@@ -222,7 +239,7 @@ public class TrackerTriggerService : IDeviceEventReactor
             if (revert is null)
                 continue;
 
-            startNotes ??= revert.Removed.StartNotes;
+            undone.Add(revert.Removed);
 
             _logger.LogInformation(
                 "Undid tracker instance {InstanceId} for {DefinitionName}: the change that started it was deleted or outranked",
@@ -241,7 +258,7 @@ public class TrackerTriggerService : IDeviceEventReactor
         }
 
         await ReopenEndedAsync(deletedIds, definitionId, ct);
-        return startNotes;
+        return undone;
     }
 
     /// <summary>
@@ -391,7 +408,7 @@ public class TrackerTriggerService : IDeviceEventReactor
             deviceEvent.Timestamp,
             completionNotes: $"Auto-completed by {deviceEvent.EventType}",
             completeTreatmentId: startTreatmentId,
-            (tx, token) => tx.StartInstanceAsync(
+            (tx, _, token) => tx.StartInstanceAsync(
                 definition.Id,
                 definition.CreatedBy,
                 startNotes: startNotes,

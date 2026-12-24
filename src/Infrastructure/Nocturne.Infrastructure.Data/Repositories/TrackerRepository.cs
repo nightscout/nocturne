@@ -605,9 +605,12 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
     )
     {
         await using var lease = await OpenAsync(cancellationToken);
-        return ToDomain(await Runs(lease.Context)
-            .Where(i => i.DefinitionId == definitionId && i.CompleteTreatmentId == completeTreatmentId)
-            .ToListAsync(cancellationToken));
+        var db = lease.Context;
+        return await db.WriteWithHistoryClampLiftedAsync(
+            async token => ToDomain(await Runs(db)
+                .Where(i => i.DefinitionId == definitionId && i.CompleteTreatmentId == completeTreatmentId)
+                .ToListAsync(token)),
+            cancellationToken);
     }
 
     /// <inheritdoc />
@@ -651,9 +654,13 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
         entry.State = EntityState.Deleted;
         await db.AuditAppliedAsync(entry, cancellationToken);
 
-        var reopened = await ReopenAsync(
-            db,
-            db.TrackerInstances.Where(i => i.DefinitionId == definitionId && i.CompleteTreatmentId == startTreatmentId),
+        // Lifted, or a run that ended before a clamped member's window would stay ended by a start that is gone. The
+        // runs it gives back are running, which the clamp shows.
+        var reopened = await db.WriteWithHistoryClampLiftedAsync(
+            token => ReopenAsync(
+                db,
+                db.TrackerInstances.Where(i => i.DefinitionId == definitionId && i.CompleteTreatmentId == startTreatmentId),
+                token),
             cancellationToken);
         await lease.WroteAsync(_changes, typeof(TrackerInstance));
         return new TrackerStartRevert(TrackerMapper.ToDomain(removed), reopened);

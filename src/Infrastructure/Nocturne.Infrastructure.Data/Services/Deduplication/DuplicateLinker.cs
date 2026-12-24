@@ -112,30 +112,21 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         List<LinkedRecordEntity> NewLinks, HashSet<Guid> Repick, Dictionary<Guid, bool> AlreadyLinked,
         List<Guid> Joined, HashSet<Guid> Untold, int RestoredLinks, int GroupsCreated, int DuplicateGroups);
 
-    /// <summary>
-    /// The other records of the group <paramref name="unstored"/> would survive if it were stored and linked now;
-    /// none when it would start a group of its own or another record would stand for its event.
-    /// </summary>
+    /// <summary>The records of the group <paramref name="unstored"/> would join if it were stored and linked now.</summary>
+    /// <remarks>Not for use inside a write, whose <see cref="UntoldGroups"/> planning a link notes.</remarks>
     internal static async Task<IReadOnlyList<Guid>> CopiesOfUnstoredAsync(
         NocturneDbContext db, RecordType recordType, DeduplicationInput unstored, CancellationToken ct)
     {
-        var plan = await PlanLinksAsync(db, recordType, [unstored], [], NullLogger.Instance, ct);
-        var link = plan.NewLinks.Single(l => l.RecordId == unstored.RecordId);
-        if (!plan.Repick.Contains(link.CanonicalId))
-            return [];
-
-        var others = await db.LinkedRecords.AsNoTracking()
-            .Where(lr => lr.RecordType == link.RecordType && lr.CanonicalId == link.CanonicalId)
+        var links = (await PlanLinksAsync(db, recordType, [unstored], [], NullLogger.Instance, ct)).NewLinks;
+        var group = links.Single(l => l.RecordId == unstored.RecordId);
+        var stored = await db.LinkedRecords.AsNoTracking()
+            .Where(lr => lr.RecordType == group.RecordType && lr.CanonicalId == group.CanonicalId)
+            .Select(lr => lr.RecordId)
             .ToListAsync(ct);
-        others.AddRange(plan.NewLinks.Where(l => l != link));
-        var info = await LinkedRecordTypes.LoadRecordInfoAsync(db, recordType, [.. others.Select(l => l.RecordId)], ct);
-        info[unstored.RecordId] = new RecordInfo(unstored.Criteria, IsDeleted: false);
-        return PickSurvivor(recordType, [.. others, link], info).RecordId == unstored.RecordId
-            ? [.. others.Select(l => l.RecordId)]
-            : [];
+        return [.. stored, .. links.Where(l => l != group).Select(l => l.RecordId)];
     }
 
-    /// <summary>Which group each of <paramref name="records"/> joins or starts. It stores nothing.</summary>
+    /// <summary>Which group each of <paramref name="records"/> joins or starts. It writes nothing to the store.</summary>
     private static async Task<LinkPlan> PlanLinksAsync(
         NocturneDbContext db,
         RecordType recordType,

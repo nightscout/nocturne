@@ -22,7 +22,8 @@ public static class TrackerSuccession
 {
     /// <summary>
     /// Completes every running instance of a Duration <paramref name="definition"/> at
-    /// <paramref name="startedAt"/> and starts the new run with <paramref name="start"/>, in one
+    /// <paramref name="startedAt"/> and starts the new run with <paramref name="start"/>, which is handed the start
+    /// notes of a run taken back below, in one
     /// transaction. Starts nothing, completing nothing, when a running instance started at or after
     /// that moment: the start is then history rather than a replacement, and completing the newer
     /// run would rewind the tracker. A run that a copy of the start's own change began is no such instance:
@@ -66,7 +67,7 @@ public static class TrackerSuccession
         DateTime startedAt,
         string? completionNotes,
         string? completeTreatmentId,
-        Func<ITrackerRepository, CancellationToken, Task<TrackerInstance>> start,
+        Func<ITrackerRepository, string?, CancellationToken, Task<TrackerInstance>> start,
         CancellationToken ct,
         Func<IReadOnlyList<TrackerInstance>, DateTime, bool>? alreadyStarted = null,
         bool replay = false,
@@ -101,12 +102,9 @@ public static class TrackerSuccession
 
                     foreach (var copy in copies)
                     {
-                        if (await tx.RevertStartAsync(definition.Id, copy.StartTreatmentId!, cancellationToken: token) is not { } revert)
-                            return new TrackerSuccessionResult(TrackerSuccessionOutcome.CompletedElsewhere, null, completed)
-                            {
-                                TakenBack = takenBack,
-                            };
-                        takenBack.Add(revert.Removed);
+                        // Null when a person ended or deleted it meanwhile, which then stands.
+                        if (await tx.RevertStartAsync(definition.Id, copy.StartTreatmentId!, cancellationToken: token) is { } revert)
+                            takenBack.Add(revert.Removed);
                     }
                     if (copies.Count > 0)
                         running = await tx.GetActiveInstancesForDefinitionAsync(definition.Id, token);
@@ -130,11 +128,9 @@ public static class TrackerSuccession
                     }
                 }
 
-                var started = await start(tx, token);
-                // What a person noted on a copy's run is about the change, so the run that takes its place keeps it.
-                if (started.StartNotes is null && takenBack.Select(run => run.StartNotes).FirstOrDefault(n => n is not null) is { } notes)
-                    started = await tx.CorrectInstanceAsync(started.Id, definition.Id, null, definition.Id, notes, null, token) ?? started;
-                return attempted = new TrackerSuccessionResult(TrackerSuccessionOutcome.Started, started, completed)
+                var copysNotes = takenBack.Select(run => run.StartNotes).FirstOrDefault(notes => notes is not null);
+                return attempted = new TrackerSuccessionResult(
+                    TrackerSuccessionOutcome.Started, await start(tx, copysNotes, token), completed)
                 {
                     TakenBack = takenBack,
                 };
@@ -200,7 +196,11 @@ public static class TrackerSuccession
         startedAt = NocturneDbContext.AtStoredPrecision(startedAt);
         var running = await repository.GetActiveInstancesForDefinitionAsync(definition.Id, ct);
         var (succeeded, _) = await SucceededAsync(repository, definition, running, startedAt, records, ct);
-        return succeeded.Count > 0 && !AnyStartedSince(succeeded, startedAt)
+        if (succeeded.Count == 0 || AnyStartedSince(succeeded, startedAt))
+            return null;
+
+        // The run a copy had replaced can be one the reader's history clamp hides, which the start still completes.
+        return succeeded[0].IsActive || await repository.GetInstanceByIdAsync(succeeded[0].Id, ct) is not null
             ? new ReplacedRun(succeeded[0], ReasonFor(definition, succeeded[0], startedAt))
             : null;
     }

@@ -172,14 +172,15 @@ public interface ITrackerRepository
     Task<IReadOnlyList<Guid>?> GetDeviceEventCopiesAsync(Guid eventId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// The stored records of the change <paramref name="unstored"/> would stand for once it is written; none when no
-    /// record describes the same change, or when one of them would still stand for it. Reads in the caller's unit.
+    /// The stored records that would describe the same change as <paramref name="unstored"/> once it is written. Reads
+    /// in the caller's unit.
     /// </summary>
     Task<IReadOnlyList<Guid>> GetCopiesOfUnstoredAsync(DeviceEvent unstored, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The runs of <paramref name="definitionId"/> whose <see cref="TrackerInstance.CompleteTreatmentId"/> is
     /// <paramref name="completeTreatmentId"/>: those that <see cref="RevertStartAsync"/> of the run it started reopens.
+    /// It returns runs the caller's history clamp hides, for a decision and never for an answer.
     /// </summary>
     Task<IReadOnlyList<TrackerInstance>> GetCompletedByAsync(
         Guid definitionId, string completeTreatmentId, CancellationToken cancellationToken = default);

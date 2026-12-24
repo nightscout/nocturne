@@ -78,7 +78,7 @@ public class TrackerSuccessionTests
             T0,
             completionNotes: null,
             completeTreatmentId: null,
-            (_, _) => Task.FromResult(started),
+            (_, _, _) => Task.FromResult(started),
             CancellationToken.None);
 
     [Fact]

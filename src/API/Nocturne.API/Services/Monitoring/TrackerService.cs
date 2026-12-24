@@ -385,10 +385,10 @@ public sealed class TrackerService(
             startedAt,
             completionNotes: null,
             completeTreatmentId: null,
-            (tx, token) => tx.StartInstanceAsync(
+            (tx, copysNotes, token) => tx.StartInstanceAsync(
                 definition.Id,
                 userId,
-                startNotes,
+                string.IsNullOrWhiteSpace(startNotes) ? copysNotes ?? startNotes : startNotes,
                 startTreatmentId,
                 startedAt,
                 scheduledAt,
@@ -433,6 +433,7 @@ public sealed class TrackerService(
             var copies = (await repository.GetDeviceEventCopiesAsync(startEventId, CancellationToken.None) ?? [])
                 .Select(id => id.ToString()).ToHashSet();
             var completed = new List<TrackerInstance>();
+            string? copysNotes = null;
             foreach (var run in succession.Completed)
             {
                 if (run.StartTreatmentId is not { } startedBy || !copies.Contains(startedBy)
@@ -448,9 +449,19 @@ public sealed class TrackerService(
                 await broadcast.BroadcastTrackerUpdateAsync(
                     TrackerRealtimeAction.Delete, TrackerInstanceDto.From(run, UtcNow));
                 completed.AddRange(endedInstead);
+                copysNotes ??= run.StartNotes;
             }
 
-            return succession with { Completed = completed };
+            succession = succession with { Completed = completed };
+            return copysNotes is not null && string.IsNullOrWhiteSpace(succession.Started!.StartNotes)
+                && await repository.ExecuteUnderDefinitionLockAsync(
+                    definition.Id,
+                    (tx, token) => tx.CorrectInstanceAsync(
+                        succession.Started.Id, definition.Id, null, definition.Id, copysNotes, null, token),
+                    standsWithoutCheck: attempt => attempt is null,
+                    CancellationToken.None) is { } noted
+                ? succession with { Started = noted }
+                : succession;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
