@@ -18,7 +18,7 @@ using Nocturne.Tests.Shared.Infrastructure;
 namespace Nocturne.API.Tests.Services.V4;
 
 /// <summary>
-/// Pump statuses that arrive after a suspension expired (<see cref="ReportedSuspensions"/>), through the real store. A
+/// Pump statuses that arrive after a suspension expired (<see cref="ExpiredSuspensions"/>), through the real store. A
 /// status is its letter, <c>S</c> for suspended, <c>D</c> for delivering and <c>U</c> for one that does not say, and the
 /// hour its source sent it, with the pump clock after an <c>@</c> when that is another. Uploads are separated by a bar,
 /// each with the hour it arrives.
@@ -40,7 +40,7 @@ public class LateStatusesOfAnExpiredSuspensionTests
     [InlineData($"{Expired} | 40 S40 | 41 S11 | 41:01 S20 | 41:02 S30 | 41:03 S39", "0-10 11-40 40-open")]
     // The status that gave the end was sent after it, so the end counts it.
     [InlineData($"{Expired} | 26 S5", "0-10")]
-    [InlineData("0 S0 | 5 S5 | 5:02 S5:02 | 5:05 U5:05@4:50 | 29:10 D29:10 | 30 S5", "0-4:50")]
+    [InlineData("0 S0 | 5 S5 | 5:02 S5:02 | 5:05 U5:05@4:50 | 29:10 D29:10 | 30 S5", "0-29:10")]
     [InlineData("0 S0 | 5 S5 | 5:02 S5:02 | 5:05 U5:05@4:50 | 29:10 U29:10 | 30 S5", "0-4:50")]
     // The pump clock of the status that gave the end is behind, or ahead.
     [InlineData("0 S0 | 10 U10@9:50 | 25 U25 | 25:01 S9:55 | 25:02 S10:05 | 26 S26 | 27 D27", "0-9:50 10:05-27")]
@@ -61,7 +61,7 @@ public class LateStatusesOfAnExpiredSuspensionTests
     [InlineData("0 S0 | 5 S5 | 10 S10 | 15 S15 | 20 S20 | 44:05 U44:05 | 45 D1", "0-1 5-24")]
     [InlineData("0 S0 | 5 S5 | 10 S10 | 15 S15 | 20 S20 | 44:05 U44:05 | 45 D21", "0-21")]
     [InlineData("0 S0 | 5 S5 | 9 S9 | 10 U10 | 34 U34 | 35 D6", "0-6 9-10")]
-    [InlineData("0 S0 | 15 S15 | 30 S30 | 54:05 U54:05 | 55 D16", "0-16 30-30")]
+    [InlineData("0 S0 | 15 S15 | 30 S30 | 54:05 U54:05 | 55 D16", "0-16 30-54")]
     public async Task LateStatuses_GiveTheseSuspensions(string uploads, string expected)
     {
         using var pump = new Pump();
@@ -255,6 +255,7 @@ public class LateStatusesOfAnExpiredSuspensionTests
         /// </summary>
         public async Task<string> RebuiltAsync()
         {
+            await _context.StateSpans.ExecuteUpdateAsync(set => set.SetProperty(s => s.SupersededById, (Guid?)null));
             await _context.StateSpans.ExecuteDeleteAsync();
             _context.ChangeTracker.Clear();
             var stored = await _context.PumpSnapshots.AsNoTracking()

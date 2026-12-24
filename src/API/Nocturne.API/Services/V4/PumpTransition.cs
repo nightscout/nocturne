@@ -50,6 +50,12 @@ internal abstract class PumpTransition(PumpModeSpanClock.Transition clock)
         /// (<see cref="PumpSuspensionEnds.CoveredByACut"/>), its span starts inside the cut too.
         /// </summary>
         public bool FoldedAgain { get; init; }
+
+        /// <summary>
+        /// Of a record that repeats a suspension that expired, that one. It opens only while that one is the latest before
+        /// it (<see cref="ExpiredSuspensions"/>).
+        /// </summary>
+        public StateSpan? After { get; init; }
     }
 
     /// <summary>A record that says the pump delivers.</summary>

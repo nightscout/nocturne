@@ -199,7 +199,7 @@ internal sealed class PumpSuspensionFold
             spanDeleted ?? inCuts.SpanDeleted, priorCorrected, records.StoredResumeOf, inCuts.Moved.Concat(moved));
     }
 
-    private static bool IsInside(PumpTransition transition, StateSpan span) =>
+    public static bool IsInside(PumpTransition transition, StateSpan span) =>
         span.StartTimestamp < transition.At && span.EndTimestamp > transition.At;
 
     /// <summary>
@@ -256,6 +256,8 @@ internal sealed class PumpSuspensionFold
     {
         var transition = suspend.Clock;
         if (suspend.OnlyInsideACut && _ends.CarriedEnd(transition.At) is null)
+            return new(suspend, []);
+        if (suspend.After is { } expired && ExpiredSuspensions.LatestBefore(transition, _pumpModes, _openerOf) != expired)
             return new(suspend, []);
 
         // Writing a span its suspend already opened again would reopen a suspension a later resume ended.

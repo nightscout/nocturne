@@ -274,6 +274,7 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
         }
 
         var changes = new HashSet<Guid>();
+        var newestStored = new PriorityQueue<Guid, long>();
         var dated = new List<SnapshotState>();
         var (at, id) = (first, Guid.Empty);
         while (true)
@@ -295,13 +296,22 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
         }
 
         Pass();
+        if (newestStored.Count > 0 && await all.Where(e => e.Timestamp > last).MinAsync(e => (DateTime?)e.SysCreatedAt, ct) is { } storedFirst)
+            TakeStoredAfter(storedFirst);
         return changes;
 
         void Pass()
         {
-            changes.UnionWith(dated
-                .Where(e => e.StoredAt <= storedThrough && !(e.StoredAt <= storedAfter) && MayChange(e))
-                .Select(e => e.Id));
+            if (dated.Count > 0)
+                TakeStoredAfter(dated.Min(e => e.StoredAt));
+            foreach (var e in dated.Where(e => e.StoredAt <= storedThrough && !(e.StoredAt <= storedAfter)))
+            {
+                if (MayChange(e))
+                    changes.Add(e.Id);
+                else if (e.Suspended == true)
+                    newestStored.Enqueue(e.Id, -e.StoredAt.Ticks);
+            }
+
             expired |= dated.Any(Expires);
             before = dated;
             if (dated.Where(e => e.Suspended is not null).ToList() is { Count: > 0 } saying)
@@ -309,12 +319,23 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
             dated = [];
         }
 
+        // Of the suspended snapshots passed, those stored after one dated later arrived late.
+        void TakeStoredAfter(DateTime later)
+        {
+            while (newestStored.TryPeek(out var id, out var stored) && -stored > later.Ticks)
+            {
+                changes.Add(id);
+                newestStored.Dequeue();
+            }
+        }
+
         bool MayChange(SnapshotState e) =>
             before.Count == 0
             || before.Any(p => p.StoredAt > e.StoredAt || (e.PumpMode is not null && p.PumpMode != e.PumpMode))
             || reported.Any(p => p.StoredAt > e.StoredAt)
             || (e.Suspended is { } suspended
-                ? reported.Count == 0 ? suspended : reported.Any(p => p.Suspended != suspended) || (suspended && expired)
+                ? reported.Count == 0 ? suspended : reported.Any(p => p.Suspended != suspended)
+                    || (suspended && (expired || before[0].At != reported[0].At))
                 : reported.Any(p => p.Suspended == true) && (before[0].At == reported[0].At || (!expired && Expires(e))));
 
         bool Expires(SnapshotState e) =>

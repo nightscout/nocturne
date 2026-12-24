@@ -129,7 +129,8 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>,
     /// date before theirs that was stored after them or whose pump mode, where theirs is set, is not theirs. For
     /// the suspension each is compared with the snapshots at the latest date before it that say whether the pump
     /// is suspended, whichever device sent them: it is among these when one of those was stored after it, when it
-    /// says something else, and when they say suspended and it says suspended after they expired. One that does
+    /// says something else, and when they say suspended and it says suspended after they expired, after one that does not
+    /// say, or stored after a snapshot dated later: a suspension that expired can then open again. One that does
     /// not say is among these when they say suspended and it is the first after them, or the first dated and
     /// stored more than <paramref name="expiry"/> after them, which expires them.
     /// </summary>
