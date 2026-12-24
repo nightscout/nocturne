@@ -45,7 +45,8 @@ public interface IChartDataService
 
     /// <summary>
     /// <see cref="GetBasalSeriesAsync"/> with the upper limit of the axis it is drawn on, the one
-    /// <see cref="DashboardChartData.MaxBasalRate"/> holds.
+    /// <see cref="DashboardChartData.MaxBasalRate"/> holds. As on the dashboard chart, there is no point when no rate
+    /// is known and nothing shows that the person is on a pump.
     /// </summary>
     Task<BasalSeriesResponse> GetBasalSeriesWithAxisAsync(
         long startTime,

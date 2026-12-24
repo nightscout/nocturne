@@ -8,23 +8,13 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using Moq;
-using Nocturne.API.Configuration;
 using Nocturne.API.Extensions;
-using Nocturne.API.Models.Compatibility;
 using Nocturne.API.Services.BackgroundServices;
-using Nocturne.API.Services.Compatibility;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Nightscout;
-using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
-using Nocturne.Connectors.Nightscout.Services.WriteBack;
-using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Outbound;
 using OpenTelemetry.Trace;
 
@@ -32,9 +22,8 @@ namespace Nocturne.API.Tests.Migration;
 
 /// <summary>
 /// A Nightscout site's path can be its credential, so the span the HTTP client instrumentation
-/// records for a request through the import's client, any client of the Nightscout connector, the
-/// real-time listener, or the compatibility proxy's clients that reach a Nightscout shows the origin,
-/// <c>/…</c> for what the site's path holds, and the Nightscout route, as registered for the running
+/// records for a request through the import's client, any client of the Nightscout connector or the
+/// real-time listener shows the origin, <c>/…</c> for what the site's path holds, and the Nightscout route, as registered for the running
 /// API with the service defaults' tracing.
 /// </summary>
 public class NightscoutClientSpanTests
@@ -81,57 +70,6 @@ public class NightscoutClientSpanTests
 
         var span = spans.Should().ContainSingle().Subject;
         span.GetTagItem("url.full").Should().Be($"http://127.0.0.1:{port}/api/v1/status.json");
-        HoldsNoCredential(span);
-    }
-
-    [Fact]
-    public async Task A_credential_route_is_not_forwarded_so_it_has_no_span()
-    {
-        const string accessToken = "readable-1a2b3c4d5e6f7a8b";
-        await using var site = await StartSiteAsync(context => context.Response.WriteAsync("{}"));
-
-        var (spans, port) = await ObserveAsync(site, async (services, port) =>
-        {
-            var service = new RequestForwardingService(
-                services.GetRequiredService<IHttpClientFactory>(),
-                new NightscoutConnectorConfiguration { Url = $"http://127.0.0.1:{port}/{ShortSecret}?token={Token}" },
-                new NightscoutCircuitBreaker(TimeProvider.System),
-                Mock.Of<ITenantAccessor>(),
-                Mock.Of<ICorrelationService>(),
-                CredentialRouteRedactor.Create(),
-                NullLogger<RequestForwardingService>.Instance);
-
-            var response = await service.ForwardToNightscoutAsync(
-                new ClonedRequest { Method = "GET", Path = $"/api/v2/authorization/request/{accessToken}" });
-            response!.Failure.Should().Be(ForwardingFailure.CredentialRoute);
-        });
-
-        spans.Should().BeEmpty();
-    }
-
-    [Theory]
-    [InlineData("api/v2/" + ShortSecret, "…")]
-    [InlineData(ShortSecret, "…")]
-    [InlineData("", "")]
-    public async Task The_span_of_the_health_probe_shows_the_base_marked_however_it_is_shaped(
-        string basePath, string shownPath)
-    {
-        await using var site = await StartSiteAsync(context => context.Response.WriteAsync("{}"));
-
-        var (spans, port) = await ObserveAsync(site, async (services, port) =>
-        {
-            var healthCheck = new CompatibilityProxyHealthCheck(
-                Options.Create(new CompatibilityProxyConfiguration()),
-                services.GetRequiredService<IHttpClientFactory>(),
-                NullLogger<CompatibilityProxyHealthCheck>.Instance,
-                new NightscoutConnectorConfiguration { Url = $"http://127.0.0.1:{port}/{basePath}?token={Token}" });
-
-            var result = await healthCheck.CheckHealthAsync(new HealthCheckContext());
-            result.Data["nightscout"].Should().Be("healthy");
-        });
-
-        var span = spans.Should().ContainSingle().Subject;
-        span.GetTagItem("url.full").Should().Be($"http://127.0.0.1:{port}/{shownPath}".TrimEnd('/'));
         HoldsNoCredential(span);
     }
 
@@ -277,7 +215,6 @@ public class NightscoutClientSpanTests
         });
         builder.AddServiceDefaults();
         builder.Services.AddMigrationServices();
-        builder.Services.AddCompatibilityProxyServices(builder.Configuration);
         new NightscoutConnectorInstaller().Install(builder.Services, builder.Configuration);
         builder.Services.AddHttpClient(ControlClient).ConfigureConnectorClient(baseUrl: null);
         using var host = builder.Build();

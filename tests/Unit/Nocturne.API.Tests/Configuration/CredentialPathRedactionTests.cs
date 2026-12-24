@@ -66,23 +66,6 @@ public partial class CredentialPathRedactionTests
     }
 
     [Theory]
-    [InlineData("/api/v1/entries.json", "/api/v1/entries.json")]
-    [InlineData("/api/v1/entries.json?count=1", "/api/v1/entries.json?count=1")]
-    [InlineData("/api/v1/entries.json?count=1&token=caller", "/api/v1/entries.json?count=1")]
-    [InlineData("/api/v1/entries.json?token=caller&count=1", "/api/v1/entries.json?count=1")]
-    [InlineData("/api/v1/entries.json?count=1&secret=caller", "/api/v1/entries.json?count=1")]
-    [InlineData("/api/v1/entries.json?access_token=caller&count=1&find%5Btype%5D=sgv", "/api/v1/entries.json?count=1&find%5Btype%5D=sgv")]
-    [InlineData("/api/v1/entries.json?TOKEN=caller&to%6Ben=caller2&count=1", "/api/v1/entries.json?count=1")]
-    [InlineData("/api/v1/entries.json?token=caller", "/api/v1/entries.json")]
-    [InlineData("/api/v1/entries.json?token&secret=", "/api/v1/entries.json")]
-    [InlineData("/api/v1/entries.json?tokens=kept&mytoken=kept", "/api/v1/entries.json?tokens=kept&mytoken=kept")]
-    [InlineData("/api/v1/entries.json?code=kept&state=kept&user_code=kept&token=caller", "/api/v1/entries.json?code=kept&state=kept&user_code=kept")]
-    public void Only_the_callers_credential_parameters_are_dropped(string path, string expected)
-    {
-        CredentialPathRedactor.WithoutCredentialQuery(path).Should().Be(expected);
-    }
-
-    [Theory]
     [InlineData("GET", "/api/v2/authorization/request/{0}", "/api/v2/authorization/request/{accessToken}")]
     [InlineData("GET", "/api/v4/member-invites/{0}/info", "/api/v4/member-invites/{token}/info")]
     [InlineData("POST", "/api/v4/member-invites/{0}/accept", "/api/v4/member-invites/{token}/accept")]
@@ -381,8 +364,7 @@ public partial class CredentialPathRedactionTests
     }
 
     /// <summary>
-    /// An outbound span, such as the compatibility proxy forwarding the token exchange upstream,
-    /// records the absolute URL rather than a path.
+    /// An outbound span records the absolute URL rather than a path.
     /// </summary>
     [Fact]
     public void ClientSpan_AbsoluteUrl_HasItsCredentialPathRedacted()
@@ -425,7 +407,6 @@ public partial class CredentialPathRedactionTests
 
         redactor.TryRedact(input, out var redacted).Should().BeTrue();
         redacted.Should().Be(expected);
-        redactor.CarriesCredentialRoute(input).Should().BeTrue();
     }
 
     [Theory]
@@ -455,16 +436,6 @@ public partial class CredentialPathRedactionTests
     public void A_path_below_a_credential_is_redacted_where_no_route_answers_it(string input, string expected)
     {
         _factory.Services.GetRequiredService<CredentialPathRedactor>().Redact(input).Should().Be(expected);
-    }
-
-    [Theory]
-    [InlineData("/api/v4/clockfaces/sample", true)]
-    [InlineData("/api/v4/clockfaces/sample/no/route", false)]
-    [InlineData("/clock/bgclock", false)]
-    [InlineData("/guest/sample", false)]
-    public void Only_an_api_credential_route_keeps_a_request_from_another_host(string path, bool carries)
-    {
-        _factory.Services.GetRequiredService<CredentialPathRedactor>().CarriesCredentialRoute(path).Should().Be(carries);
     }
 
     [Theory]

@@ -17,6 +17,9 @@ internal sealed class NothingSentRecords : IWriteBackSentRecords
     public Task<IReadOnlySet<Guid>> GetSentDeletedRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
         GetSentRowsAsync(rowIds, ct);
 
+    public Task<IReadOnlySet<Guid>> GetConnectorsOwnRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
+        GetSentRowsAsync(rowIds, ct);
+
     public Task<string?> GetPulledCopyLegacyIdAsync(Guid recordId, CancellationToken ct = default) =>
         Task.FromResult<string?>(null);
 }

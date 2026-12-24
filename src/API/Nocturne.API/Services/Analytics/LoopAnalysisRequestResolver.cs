@@ -160,6 +160,7 @@ internal sealed class LoopAnalysisRequestResolver(TenantClockResolver tenantCloc
         };
 
         var readProfileNames = !LoopAnalysisReadScopeGuard.WithheldEnvelope(granted).Contains(LoopAnalysisSeries.ProfileNames);
+        var readLoopSuspensions = LoopAnalysisReadScopeGuard.ReadsLoopSuspensions(granted);
         var filter = primary.To <= primary.From ? null : new LoopAnalysisFilter
         {
             From = primary.From,
@@ -169,12 +170,19 @@ internal sealed class LoopAnalysisRequestResolver(TenantClockResolver tenantCloc
             Now = now,
             Masks = masks,
             ReadProfileNames = readProfileNames,
+            ReadLoopSuspensions = readLoopSuspensions,
             HistoryVisibleFrom = visibleFrom,
         };
         var windowFilter = visibleFrom is { } edge
             ? new LoopAnalysisFilter
             {
-                From = edge, To = now, Now = now, Masks = masks, ReadProfileNames = readProfileNames, HistoryVisibleFrom = edge,
+                From = edge,
+                To = now,
+                Now = now,
+                Masks = masks,
+                ReadProfileNames = readProfileNames,
+                ReadLoopSuspensions = readLoopSuspensions,
+                HistoryVisibleFrom = edge,
             }
             : null;
         return new LoopAnalysisRequest(filter, zone, null, primary, comparison, masks, ignored, unavailable, clamped, outside, narrower)

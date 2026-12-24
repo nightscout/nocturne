@@ -1,9 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V4.TenantAdmin;
-using Nocturne.API.Services.Compatibility;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
@@ -30,8 +26,7 @@ public class NightscoutTransitionWriteBackBreakerTests
 
     private readonly Mock<IConnectorConfigurationLoader<NightscoutConnectorConfiguration>> _loader = new();
 
-    private NightscoutTransitionController Controller(
-        NightscoutConnectorConfiguration? config, bool synced, double? compatibilityScore = null, int totalRequests = 100)
+    private NightscoutTransitionController Controller(NightscoutConnectorConfiguration? config, bool synced)
     {
         if (config is not null)
             _loader.Setup(l => l.LoadForTenantAsync(It.IsAny<CancellationToken>())).ReturnsAsync(config);
@@ -40,41 +35,28 @@ public class NightscoutTransitionWriteBackBreakerTests
             .ReturnsAsync(new ConnectorHealthStateDto { LastSuccessfulSync = synced ? DateTime.UtcNow : null });
         var tenant = new Mock<ITenantAccessor>();
         tenant.SetupGet(t => t.TenantId).Returns(Tenant);
-        var persistence = new Mock<IDiscrepancyPersistenceService>();
-        persistence
-            .Setup(p => p.GetCompatibilityMetricsAsync(
-                It.IsAny<DateTimeOffset?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CompatibilityMetrics
-            {
-                TotalRequests = totalRequests,
-                CompatibilityScore = compatibilityScore ?? 100,
-            });
         return new NightscoutTransitionController(
             _connectors.Object,
-            Options.Create(new CompatibilityProxyConfiguration { Enabled = compatibilityScore is not null }),
-            NullLogger<NightscoutTransitionController>.Instance,
             tenant.Object,
             [_breaker],
             _breaker,
-            config is null ? null : _loader.Object,
-            persistence.Object);
+            config is null ? null : _loader.Object);
     }
 
-    private async Task<NightscoutTransitionStatus> StatusAsync(
-        NightscoutConnectorConfiguration? config, bool synced = true, double? compatibilityScore = null, int totalRequests = 100) =>
-        ((await Controller(config, synced, compatibilityScore, totalRequests).GetTransitionStatus()).Result as OkObjectResult)!.Value
+    private async Task<NightscoutTransitionStatus> StatusAsync(NightscoutConnectorConfiguration? config, bool synced = true) =>
+        ((await Controller(config, synced).GetTransitionStatus()).Result as OkObjectResult)!.Value
             .Should().BeOfType<NightscoutTransitionStatus>().Subject;
 
-    private void Fail(Guid tenant, NightscoutBreakerTraffic traffic)
+    private void Fail(Guid tenant)
     {
         for (var i = 0; i < 5; i++)
-            _breaker.RecordFailure(tenant, traffic);
+            _breaker.RecordFailure(tenant);
     }
 
     [Fact]
     public async Task TheTenantsOpenWriteBackBreaker_IsReportedAndBlocksDisconnect()
     {
-        Fail(Tenant, NightscoutBreakerTraffic.WriteBack);
+        Fail(Tenant);
 
         var status = await StatusAsync(WriteBackOn);
 
@@ -84,10 +66,9 @@ public class NightscoutTransitionWriteBackBreakerTests
     }
 
     [Fact]
-    public async Task AnotherTenantsBreaker_AndTheTenantsProxyBreaker_AreNotReported()
+    public async Task AnotherTenantsBreaker_IsNotReported()
     {
-        Fail(OtherTenant, NightscoutBreakerTraffic.WriteBack);
-        Fail(Tenant, NightscoutBreakerTraffic.CompatibilityProxy);
+        Fail(OtherTenant);
 
         var status = await StatusAsync(WriteBackOn);
 
@@ -118,7 +99,7 @@ public class NightscoutTransitionWriteBackBreakerTests
     [Fact]
     public async Task AWriteBackTurnedOffWhileItsBreakerIsOpen_IsReportedAsOff()
     {
-        Fail(Tenant, NightscoutBreakerTraffic.WriteBack);
+        Fail(Tenant);
 
         var status = await StatusAsync(new NightscoutConnectorConfiguration());
 
@@ -161,35 +142,6 @@ public class NightscoutTransitionWriteBackBreakerTests
         var status = await StatusAsync(WriteBackOn);
 
         status.WriteBack.Pause.Should().BeNull();
-        status.Recommendation.Status.Should().Be("safe");
-        status.Recommendation.Blockers.Should().BeEmpty();
-    }
-
-    [Theory]
-    [InlineData(0, CompatibilityBand.Critical, true)]
-    [InlineData(84.9, CompatibilityBand.Fair, true)]
-    [InlineData(94.9, CompatibilityBand.Good, true)]
-    [InlineData(95.0, CompatibilityBand.Excellent, false)]
-    [InlineData(100, CompatibilityBand.Excellent, false)]
-    public async Task ACompatibilityBandBelowExcellent_BlocksDisconnect(
-        double score, CompatibilityBand band, bool blocked)
-    {
-        var status = await StatusAsync(WriteBackOn, compatibilityScore: score);
-
-        status.Compatibility!.CompatibilityScore.Should().Be(score);
-        status.Compatibility.Band.Should().Be(band);
-        status.Recommendation.Status.Should().Be(blocked ? "almost-ready" : "safe");
-        status.Recommendation.Blockers.Should().Equal(
-            blocked ? [DisconnectBlocker.CompatibilityBelowThreshold] : []);
-    }
-
-    [Fact]
-    public async Task AProxyWithNoComparisons_HasNoDataAndDoesNotBlockDisconnect()
-    {
-        var status = await StatusAsync(WriteBackOn, compatibilityScore: 0, totalRequests: 0);
-
-        status.Compatibility!.Band.Should().Be(CompatibilityBand.NoData);
-        status.Compatibility.CompatibilityScore.Should().BeNull();
         status.Recommendation.Status.Should().Be("safe");
         status.Recommendation.Blockers.Should().BeEmpty();
     }

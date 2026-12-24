@@ -82,9 +82,8 @@ const UNEXPECTED_ERROR = "Nocturne could not do this. Try again.";
  * How long the access token must still live once a page's session check is done. A page can send
  * reads after its response is made, when a rotation's cookies no longer reach the browser and the
  * token family would go on without it. The API judges the token as a read starts, so this has to
- * cover the time to the last start, not to the last answer. It stays well under the API's 60 second
- * rotation grace: a browser that never gets the renewed cookies first presents the old refresh
- * token when its access token ends, and that has to fall inside the grace.
+ * cover the time to the last start, not to the last answer. A browser that never gets the renewed
+ * cookies presents the old refresh token once its access token ends, and the API redeems it again.
  */
 const PAGE_TOKEN_LIFE_MS = 20_000;
 
