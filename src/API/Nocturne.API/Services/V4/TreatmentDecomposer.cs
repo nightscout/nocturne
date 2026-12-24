@@ -683,9 +683,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         Category = StateSpanCategory.Override,
         State = OverrideState.Custom.ToString(),
         StartTimestamp = treatment.Mills.ToUtcDateTime(),
-        EndTimestamp = treatment.LengthInMilliseconds is > 0 and var length
-            ? (treatment.Mills + length).ToUtcDateTime()
-            : null,
+        EndTimestamp = treatment.LengthInMilliseconds > 0 ? SentDuration.EndOf(treatment) : null,
         Source = treatment.DataSource,
         OriginalId = treatment.Id,
         Metadata = BuildOverrideMetadata(treatment)
@@ -698,7 +696,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         StartTimestamp = treatment.Mills.ToUtcDateTime(),
         // With no duration it ends where it starts: an open span would run, in every later window, as
         // exercise that never stopped.
-        EndTimestamp = (treatment.Mills + treatment.LengthInMilliseconds).ToUtcDateTime(),
+        EndTimestamp = SentDuration.EndOf(treatment),
         Source = treatment.DataSource,
         OriginalId = treatment.Id,
         Metadata = BuildExerciseMetadata(treatment)
@@ -719,8 +717,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     private static StateSpan BuildTemporaryTargetSpan(Treatment treatment)
     {
-        var length = treatment.LengthInMilliseconds;
-        var isCancelled = length == 0
+        var isCancelled = treatment.LengthInMilliseconds == 0
             || string.Equals(treatment.EventType, TreatmentTypes.TemporaryTargetCancel, StringComparison.OrdinalIgnoreCase);
 
         return new StateSpan
@@ -730,7 +727,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 ? TemporaryTargetState.Cancelled.ToString()
                 : TemporaryTargetState.Active.ToString(),
             StartTimestamp = treatment.Mills.ToUtcDateTime(),
-            EndTimestamp = isCancelled ? null : (treatment.Mills + length).ToUtcDateTime(),
+            EndTimestamp = isCancelled ? null : SentDuration.EndOf(treatment),
             Source = treatment.DataSource,
             OriginalId = treatment.Id,
             Metadata = BuildTemporaryTargetMetadata(treatment)
@@ -4599,15 +4596,22 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var writesNote = c.Writes<V4Models.Note>() && !(carbs is not null && MealCarbsApartScope.Of(id) is not null);
         var note = Added(writesNote ? Mapped(() => MapToNote(treatment, correlationId, c.IsAnnouncement)) : null);
         var calculation = Added(c.Writes<V4Models.BolusCalculation>() ? Mapped(() => MapToBolusCalculation(treatment, correlationId)) : null);
-        if (calculation is not null && treatment.UnreadDoses.HasFlag(UnreadDoses.Carbs))
-            calculation.CarbInput = StoredUnder(stored.Of<V4Models.BolusCalculation>(), id)?.CarbInput;
-        // v1 has no field for the whole recommendation, so a client that sends its parts back as served did not change it.
-        if (calculation is not null && StoredUnder(stored.Of<V4Models.BolusCalculation>(), id) is { } held
-            && treatment.InsulinRecommendationForCarbs == held.InsulinRecommendationForCarbs
-            && treatment.InsulinRecommendationForCorrection == LegacyTreatmentTables.RecommendedCorrection(held))
+        if (calculation is not null)
         {
-            calculation.InsulinRecommendation = held.InsulinRecommendation;
-            calculation.InsulinRecommendationForCorrection = held.InsulinRecommendationForCorrection;
+            var carbsAreUnread = treatment.UnreadDoses.HasFlag(UnreadDoses.Carbs);
+            var held = StoredUnder(stored.Of<V4Models.BolusCalculation>(), id);
+            if (carbsAreUnread || (treatment.CarbsAreTakenAway && treatment.Carbs is null))
+                calculation.CarbInput = held?.CarbInput;
+            if (!c.Writes<V4Models.CarbIntake>() && (treatment.Carbs is > 0 || (carbsAreUnread && held is not null && CalculationCarbs.AreItsOwn(held))))
+                CalculationCarbs.Mark(calculation);
+            // v1 has no field for the whole recommendation, so a client that sends its parts back as served did not change it.
+            if (held is not null
+                && treatment.InsulinRecommendationForCarbs == held.InsulinRecommendationForCarbs
+                && treatment.InsulinRecommendationForCorrection == LegacyTreatmentTables.RecommendedCorrection(held))
+            {
+                calculation.InsulinRecommendation = held.InsulinRecommendation;
+                calculation.InsulinRecommendationForCorrection = held.InsulinRecommendationForCorrection;
+            }
         }
         // It holds insulin and carbs, so only a record of the treatments category keeps it, one per treatment.
         if (new V4Models.IV4Record?[] { calculation, bolus, carbs }.FirstOrDefault(r => r is not null) is { } keeper)

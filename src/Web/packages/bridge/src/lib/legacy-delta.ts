@@ -216,11 +216,64 @@ export function deltaEntry(eventType: StorageEventType, event: Payload): DeltaEn
  */
 export const LEGACY_DELTA_WINDOW_MS = 1_000;
 
+/** What the events of one id come to, in the order they arrived. */
+interface FoldedDocument {
+  removal?: Payload;
+  /** The last content, without an `action`; absent when the last event removed it. */
+  doc?: Payload;
+  /** Whether a client is to add `doc` rather than replace the one it holds. */
+  created: boolean;
+}
+
+/** The documents of one delta key: those a client merges by `_id` folded, every other as it came. */
+interface PendingDocuments {
+  asSent: Payload[];
+  byId: Map<string, FoldedDocument>;
+}
+
 interface PendingDelta {
   tenantSlug: string;
   family: LegacyFamily;
-  records: Partial<Record<DeltaKey, Payload[]>>;
+  records: Partial<Record<DeltaKey, PendingDocuments>>;
   timer: ReturnType<typeof setTimeout>;
+}
+
+function gather(pending: PendingDocuments, key: DeltaKey, doc: Payload): void {
+  const id = MERGED_BY_ID[key] ? stringField(doc, "_id") : undefined;
+  if (!id) {
+    pending.asSent.push(doc);
+    return;
+  }
+
+  const { action, ...content } = doc;
+  const folded = pending.byId.get(id) ?? { created: false };
+  pending.byId.set(id, folded);
+  if (action === "remove") {
+    folded.removal = doc;
+    folded.doc = undefined;
+    folded.created = false;
+    return;
+  }
+
+  // As a client does with an update of a document it no longer holds.
+  if (action === "update" && folded.removal && !folded.doc) return;
+
+  folded.doc = action === "update" ? content : doc;
+  folded.created ||= action !== "update";
+}
+
+/**
+ * The documents oldest first, one per id. An id that was removed and sent again has two, and all
+ * such removals come first, as a client applies a delta in order.
+ */
+function deltaDocuments({ asSent, byId }: PendingDocuments): Payload[] {
+  const replaced: Payload[] = [];
+  const documents = [...asSent];
+  for (const { removal, doc, created } of byId.values()) {
+    if (removal) (doc ? replaced : documents).push(removal);
+    if (doc) documents.push(created ? doc : { ...doc, action: "update" });
+  }
+  return [...replaced, ...documents.sort(byMills)];
 }
 
 /** Gathers storage events into one classic delta per tenant and v1 collection. */
@@ -245,8 +298,8 @@ export class LegacyDeltaBuffer {
       this.pending.set(id, pending);
     }
 
-    const records = (pending.records[entry.key] ??= []);
-    if (entry.doc) records.push(entry.doc);
+    const records = (pending.records[entry.key] ??= { asSent: [], byId: new Map() });
+    if (entry.doc) gather(records, entry.key, entry.doc);
   }
 
   /** Drops what is gathered without emitting it. */
@@ -262,7 +315,7 @@ export class LegacyDeltaBuffer {
 
     const delta: Payload = { delta: true };
     for (const [key, records] of Object.entries(pending.records)) {
-      delta[key] = records.sort(byMills);
+      delta[key] = deltaDocuments(records);
     }
     this.emit(pending.tenantSlug, pending.family, delta);
   }

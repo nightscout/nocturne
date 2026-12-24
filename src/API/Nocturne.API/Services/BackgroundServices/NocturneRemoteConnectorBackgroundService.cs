@@ -93,6 +93,7 @@ public class NocturneRemoteConnectorBackgroundService
                 }
 
                 var baseUrl = config.Enabled && !string.IsNullOrWhiteSpace(config.Url)
+                    && !await IsHeldAsync(tenantScope.ServiceProvider, config, cancellationToken)
                     ? ResolveListenerBaseUrl(config.Url, tenant.Slug)
                     : null;
                 var token = baseUrl is null ? null : ConfiguredOriginToken.For(new Uri(baseUrl), config.AccessToken);

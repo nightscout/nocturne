@@ -75,6 +75,26 @@ public class MealCarbsOwnerIntegrationTests(ApiIntegrationTestFixture fixture, I
     }
 
     [Fact]
+    public async Task A_wizard_sent_again_onto_the_carbs_that_stayed_loses_them_when_a_person_deletes_both()
+    {
+        var bolus = await UploadBolusAsync(AuthenticatedClient);
+        await StoreCarbsAsync(bolus, AnotherGrant);
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", Bolus(bolus, isValid: false));
+        var wizard = Bolus(bolus, carbs: 30);
+        wizard["eventType"] = "Bolus Wizard";
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", wizard);
+        (await ServedAsync()).Should().ContainSingle().Which!["carbs"]!.GetValue<double>().Should().Be(30);
+
+        foreach (var route in new[] { "insulin/boluses", "nutrition/carbs" })
+        {
+            var rows = JsonNode.Parse(await AuthenticatedClient.GetStringAsync($"/api/v4/{route}"))!["data"]!.AsArray();
+            (await AuthenticatedClient.DeleteAsync($"/api/v4/{route}/{rows.Single()!["id"]}")).IsSuccessStatusCode.Should().BeTrue();
+        }
+
+        (await ServedAsync()).Should().ContainSingle().Which!["carbs"].Should().BeNull();
+    }
+
+    [Fact]
     public async Task A_meal_taken_back_and_sent_again_by_its_served_id_counts_the_carbs_that_stayed_once()
     {
         var bolus = await UploadBolusAsync(AuthenticatedClient);

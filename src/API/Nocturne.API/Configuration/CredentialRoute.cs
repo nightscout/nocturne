@@ -62,11 +62,6 @@ public sealed record CredentialRoute(string?[] Segments, string?[] CredentialNam
         && StartsWith(segments, PrefixLength)
         && !Except.Contains(segments[LastCredential], StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Whether the path is this route's, in every segment.</summary>
-    /// <param name="segments"><inheritdoc cref="HoldsCredential" path="/param[@name='segments']"/></param>
-    public bool Matches(string[] segments) =>
-        segments.Length == Segments.Length && StartsWith(segments, segments.Length);
-
     private bool StartsWith(string[] segments, int count)
     {
         for (var i = 0; i < count; i++)
