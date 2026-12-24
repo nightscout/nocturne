@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Infrastructure;
@@ -23,17 +22,13 @@ namespace Nocturne.Infrastructure.Data.Services.Deduplication;
 /// </para>
 /// <para>
 /// Each batch is one transaction holding the tenant's dedup write lock, which the linker takes too, and
-/// planned for its arrays (<see cref="ArrayFilterPlans"/>). Groups are walked by canonical id from
-/// <see cref="JobCursor.Id"/> within the type at <see cref="JobCursor.Page"/> of
-/// <see cref="LinkedRecordTypes.TypePhases"/>; a moved group no longer has a relay primary, so a run
+/// planned for its arrays (<see cref="ArrayFilterPlans"/>). Groups are walked by <see cref="DuplicateGroupWalk"/>;
+/// a moved group no longer has a relay primary, so a run
 /// started again from the beginning moves nothing twice.
 /// </para>
 /// </remarks>
 internal static class RelayPrimaryRepick
 {
-    /// <summary>Groups one batch reads and moves.</summary>
-    internal const int BatchSize = 1000;
-
     /// <summary>The audit action of the row each slice writes.</summary>
     internal const string AuditAction = "repick";
 
@@ -65,14 +60,11 @@ internal static class RelayPrimaryRepick
             // Stryker disable once Statement,Boolean : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
             await db.ExecuteInTransactionAsync(token => GlucoseStreamFlags.RequestHistoryAsync(db, stamp: false, token), ct: ct);
 
-        var slice = Stopwatch.StartNew();
         try
         {
-            var after = from?.Id;
-            for (var index = from?.Page ?? 0; index < LinkedRecordTypes.TypePhases.Length; index++, after = null)
-            {
-                var recordType = LinkedRecordTypes.TypePhases[index].RecordType;
-                while (await NextBatchAsync(db, recordType, after, ct) is { Length: > 0 } batch)
+            return await DuplicateGroupWalk.RunAsync(
+                from, sliceLength, _ => true, (recordType, after) => NextBatchAsync(db, recordType, after, ct),
+                async (recordType, batch) =>
                 {
                     var repicked = await LinkedRecordTypes.UnderWriteLockAsync(db, async token =>
                     {
@@ -84,14 +76,7 @@ internal static class RelayPrimaryRepick
                         moved[recordType] = moved.GetValueOrDefault(recordType) + repicked.Live.Count;
                     if (recordType == RecordType.DeviceEvent)
                         outrankedEvents.AddRange(repicked.Demoted);
-
-                    after = batch[^1];
-                    if (slice.Elapsed >= sliceLength)
-                        return new JobCursor(Id: after, Page: index);
-                }
-            }
-
-            return null;
+                });
         }
         finally
         {
@@ -100,7 +85,7 @@ internal static class RelayPrimaryRepick
     }
 
     /// <summary>
-    /// The next <see cref="BatchSize"/> groups of <paramref name="recordType"/> after <paramref name="after"/>
+    /// The next <see cref="DuplicateGroupWalk.BatchSize"/> groups of <paramref name="recordType"/> after <paramref name="after"/>
     /// whose primary is a relay's copy (<see cref="DuplicateMatching.RelaysOf"/>) and that hold a link from
     /// another source.
     /// </summary>
@@ -118,7 +103,7 @@ internal static class RelayPrimaryRepick
                 m.RecordType == key && m.CanonicalId == lr.CanonicalId && !relays.Contains(m.DataSource.ToLower())))
             .OrderBy(lr => lr.CanonicalId)
             .Select(lr => lr.CanonicalId)
-            .Take(BatchSize)
+            .Take(DuplicateGroupWalk.BatchSize)
             .ToArrayAsync(ct);
     }
 

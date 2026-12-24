@@ -23,6 +23,7 @@ public abstract class V4TimeSeriesEntityBase
         IAuditable,
         ISoftDeletable,
         IV4TimeSeriesEntity,
+        IUploadedByApp,
         ISystemTimestamped,
         IWriterStamped
 {

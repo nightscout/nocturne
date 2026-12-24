@@ -78,6 +78,7 @@ public partial class DuplicateFlagWriterGuardTests
         $"{Data}/Services/Deduplication/DeduplicationAdmin.cs",
         $"{Data}/Services/Deduplication/DuplicateGroupServing.cs",
         $"{Data}/Services/Deduplication/RelayPrimaryRepick.cs",
+        $"{Data}/Services/Deduplication/HiddenDoseSplit.cs",
         $"{Data}/Extensions/DuplicateGroupPrimaries.cs",
     ];
 

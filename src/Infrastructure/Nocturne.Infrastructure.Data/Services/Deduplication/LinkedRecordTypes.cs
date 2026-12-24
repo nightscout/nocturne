@@ -154,17 +154,17 @@ public static class LinkedRecordTypes
     }
 
     /// <summary>
-    /// Every requested row of one entity type, soft-deleted included, as <paramref name="info"/> reads it.
+    /// Every requested row of one entity type, soft-deleted included, as <paramref name="read"/> reads it.
     /// </summary>
-    internal static async Task<Dictionary<Guid, RecordInfo>> LoadAsync<TEntity>(
+    internal static async Task<Dictionary<Guid, TRow>> LoadAsync<TEntity, TRow>(
         NocturneDbContext db,
-        Func<TEntity, RecordInfo> info, HashSet<Guid> ids, CancellationToken ct)
+        Func<TEntity, TRow> read, HashSet<Guid> ids, CancellationToken ct)
         where TEntity : class, ITenantScoped, ISoftDeletable, IIdentified
     {
         var records = await db.Set<TEntity>().AsNoTracking()
             .IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey, NocturneDbContext.InferredSensorSessionFilterKey])
             .Where(e => ids.Contains(e.Id)).ToListAsync(ct);
-        return records.ToDictionary(e => e.Id, info);
+        return records.ToDictionary(e => e.Id, read);
     }
 
     /// <summary>Rows <see cref="TypePhase.Pages"/> reads per page.</summary>

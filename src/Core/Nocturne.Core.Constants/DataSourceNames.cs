@@ -54,6 +54,24 @@ public static class DataSourceNames
         [DataSources.XDrip4iOS] = ["xdrip4ios", "xdripswift"],
     }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// The source id of the app whose signature (<see cref="AppSignatures"/>) <paramref name="signed"/>, the
+    /// <c>app</c> or <c>enteredBy</c> of a record, starts with, or null when it is no app's.
+    /// </summary>
+    public static string? AppSigned(string? signed)
+    {
+        if (string.IsNullOrWhiteSpace(signed))
+            return null;
+
+        var text = signed.TrimStart();
+        return AppSignatures
+            .SelectMany(app => app.Value, (app, signature) => (App: app.Key, Signature: signature))
+            .Where(s => text.StartsWith(s.Signature, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(s => s.Signature.Length)
+            .Select(s => s.App)
+            .FirstOrDefault();
+    }
+
     /// <summary>The kinds of the sources that have no brand.</summary>
     public static readonly FrozenDictionary<string, DataSourceKind> Kinds = new Dictionary<string, DataSourceKind>(
         StringComparer.OrdinalIgnoreCase

@@ -990,6 +990,10 @@ internal abstract class DeduplicatedTable(RecordType recordType)
     public abstract Task<Dictionary<Guid, RecordInfo>> RecordInfoAsync(
         NocturneDbContext db, HashSet<Guid> ids, CancellationToken ct);
 
+    /// <summary>Each of <paramref name="ids"/>, soft-deleted rows included, as <see cref="HiddenDoseSplit"/> reads it.</summary>
+    public abstract Task<Dictionary<Guid, HiddenDoseSplit.Row>> SplitRowsAsync(
+        NocturneDbContext db, HashSet<Guid> ids, CancellationToken ct);
+
     public abstract Task<int> DeriveFlagsAsync(NocturneDbContext ctx, Guid[] ids, CancellationToken ct);
 
     public abstract IAsyncEnumerable<DisagreeingRow[]> DisagreeingPagesAsync(
@@ -1042,12 +1046,27 @@ internal sealed class DeduplicatedTable<T>(
 
     public override Task<Dictionary<Guid, RecordInfo>> RecordInfoAsync(
         NocturneDbContext db, HashSet<Guid> ids, CancellationToken ct) =>
-        LinkedRecordTypes.LoadAsync<T>(
+        LinkedRecordTypes.LoadAsync<T, RecordInfo>(db, InfoOf, ids, ct);
+
+    private RecordInfo InfoOf(T e) => new(
+        criteria(e), e.DeletedAt != null, spanEnd?.Invoke(e) ?? default, e.LegacyId,
+        (e as ISyncDedupable)?.SyncIdentifier, (e as IUpstreamFingerprinted)?.UpstreamFingerprint,
+        NeverServed?.Invoke(e) == true);
+
+    public override Task<Dictionary<Guid, HiddenDoseSplit.Row>> SplitRowsAsync(
+        NocturneDbContext db, HashSet<Guid> ids, CancellationToken ct) =>
+        LinkedRecordTypes.LoadAsync<T, HiddenDoseSplit.Row>(
             db,
-            e => new RecordInfo(
-                criteria(e), e.DeletedAt != null, spanEnd?.Invoke(e) ?? default, e.LegacyId,
-                (e as ISyncDedupable)?.SyncIdentifier, (e as IUpstreamFingerprinted)?.UpstreamFingerprint,
-                NeverServed?.Invoke(e) == true),
+            e => new HiddenDoseSplit.Row(
+                InfoOf(e),
+                e is IUploadedByApp uploaded ? HiddenDoseSplit.SenderOf(uploaded, e.LegacyId) : null,
+                e switch
+                {
+                    BolusEntity bolus => bolus.PumpRecordId,
+                    TempBasalEntity tempBasal => tempBasal.PumpRecordId,
+                    _ => null,
+                },
+                (e as IPersonEditedEntity)?.EditedFields is { Length: > 0 }),
             ids, ct);
 
     public override Task<int> DeriveFlagsAsync(NocturneDbContext ctx, Guid[] ids, CancellationToken ct) =>
