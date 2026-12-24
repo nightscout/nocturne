@@ -259,24 +259,30 @@ describe("dashboard page load", () => {
     expect(await data.statistics).toMatchObject({ lastDay: { entryCount: 288 } });
   });
 
-  it("sends a pulse until the chart and the statistics behind the page are both read", async () => {
-    let answerStatistics: (value: typeof periods) => void = () => {};
-    let answerChart: (data: object) => void = () => {};
-    getMultiPeriodStatistics.mockImplementationOnce(
-      () => new Promise((resolve) => (answerStatistics = resolve))
-    );
-    const data = await runLoad(vi.fn(() => new Promise((resolve) => (answerChart = resolve))));
-    const ended = vi.fn();
-    void data.pulse?.next.then(ended);
+  it.each(["chart", "statistics"] as const)(
+    "sends a pulse until all that is read behind the page is, the %s last",
+    async (last) => {
+      const answer: Record<"chart" | "statistics", () => void> = {
+        chart: () => {},
+        statistics: () => {},
+      };
+      getMultiPeriodStatistics.mockImplementationOnce(
+        () => new Promise((resolve) => (answer.statistics = () => resolve(periods)))
+      );
+      const data = await runLoad(
+        vi.fn(() => new Promise((resolve) => (answer.chart = () => resolve({}))))
+      );
+      const ended = vi.fn();
+      void data.pulse?.next.then(ended);
 
-    answerChart({});
-    await data.streamedChartData;
-    await new Promise((resolve) => setTimeout(resolve));
-    expect(ended).not.toHaveBeenCalled();
+      answer[last === "chart" ? "statistics" : "chart"]();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(ended).not.toHaveBeenCalled();
 
-    answerStatistics(periods);
-    await vi.waitFor(() => expect(ended).toHaveBeenCalledExactlyOnceWith(null));
-  });
+      answer[last]();
+      await vi.waitFor(() => expect(ended).toHaveBeenCalledExactlyOnceWith(null));
+    }
+  );
 
   it("sends no pulse with a document that brings all of it", async () => {
     expect((await runLoad(vi.fn().mockResolvedValue({}))).pulse).toBeNull();

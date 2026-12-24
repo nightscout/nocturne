@@ -63,12 +63,17 @@ describe("TreatmentsDataTable", () => {
 
   describe("with a selected bolus and carb entry", () => {
     const carbs: LogRecord = { kind: "carbs", data: { id: "carbs-1", carbs: 45, mills: start } };
+    const unselected: LogRecord = {
+      kind: "carbs",
+      data: { id: "carbs-2", carbs: 12, mills: start },
+    };
     const deleteSelected = page.getByRole("button", { name: "Delete selected" });
 
     async function selectBoth() {
       const onBulkDelete = vi.fn();
-      await render(TreatmentsDataTable, { rows: [bolus, carbs], onBulkDelete });
-      await page.getByRole("checkbox", { name: "Select all" }).click();
+      await render(TreatmentsDataTable, { rows: [bolus, carbs, unselected], onBulkDelete });
+      await rowOf("3U").getByRole("checkbox").click();
+      await rowOf("45g").getByRole("checkbox").click();
       await expect.element(page.getByText("2 records selected")).toBeVisible();
       return onBulkDelete;
     }
@@ -91,7 +96,7 @@ describe("TreatmentsDataTable", () => {
       await apply();
 
       await expect.element(page.getByText("1 record selected")).toBeVisible();
-      await expect.element(page.getByText("1 of 1 row(s) selected")).toBeVisible();
+      await expect.element(page.getByText("1 of 2 row(s) selected")).toBeVisible();
       await deleteSelected.click();
       expect(onBulkDelete.mock.calls).toEqual([[[carbs]]]);
     });
