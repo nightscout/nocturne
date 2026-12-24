@@ -166,6 +166,24 @@ public class TreatmentServiceTests
             It.Is<IReadOnlyList<Treatment>>(announced => announced.Single() == created), It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Fact]
+    public async Task CreateTreatmentsAsync_WhenTheReadBackFails_AnnouncesACopyUnderTheIdClientsHoldAndAnswersItsOwn()
+    {
+        var created = new Treatment { Id = "own" };
+        _mockStore.Setup(x => x.CreateAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<ICollection<StoredTreatment>?>(), It.IsAny<TreatmentWriteMode>()))
+            .Callback<IReadOnlyList<Treatment>, WriteOrigin, CancellationToken, ICollection<StoredTreatment>?, TreatmentWriteMode>(
+                (_, _, _, landed, _) => landed!.Add(new StoredTreatment.Named(created, 0) { ServedId = "held" }))
+            .ReturnsAsync(new BulkWrite<Treatment>([created], 0));
+        _mockStore.Setup(x => x.ReadBackAsync(It.IsAny<IReadOnlyList<StoredTreatment>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Microsoft.EntityFrameworkCore.DbUpdateException("read"));
+
+        var answered = await _treatmentService.CreateTreatmentsAsync([new Treatment()]);
+
+        answered.Single().Id.Should().Be("own");
+        _mockEvents.Verify(x => x.OnCreatedAsync(
+            It.Is<IReadOnlyList<Treatment>>(announced => announced.Single().Id == "held"), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Theory]
     [InlineData(typeof(NullReferenceException))]
     [InlineData(typeof(OperationCanceledException))]

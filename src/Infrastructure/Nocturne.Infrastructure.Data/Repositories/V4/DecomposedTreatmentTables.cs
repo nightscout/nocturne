@@ -123,6 +123,10 @@ public abstract class DecomposedTreatmentTable(Type model)
         NocturneDbContext db, string[] legacyIds, string? source, IAuditContext audit, string scope,
         DuplicateDelete duplicates, IReadOnlyCollection<Guid> kept, CancellationToken ct);
 
+    /// <summary>Soft-deletes the live rows among <paramref name="ids"/>, and nothing else stored under their legacy ids.</summary>
+    public abstract Task<AuditedSoftDeleteResult<Guid>> SoftDeleteRowsAsync(
+        NocturneDbContext db, Guid[] ids, IAuditContext audit, string scope, DuplicateDelete duplicates, CancellationToken ct);
+
     /// <summary>
     /// The copies a soft delete of the rows under <paramref name="legacyIds"/>, and of <paramref name="rowIds"/>, takes
     /// with them when it takes every copy and leaves <paramref name="kept"/>.
@@ -253,6 +257,10 @@ internal sealed class DecomposedTreatmentTable<T>(
                 Copies = [.. deletes.SelectMany(d => d.Copies)],
             };
     }
+
+    public override Task<AuditedSoftDeleteResult<Guid>> SoftDeleteRowsAsync(
+        NocturneDbContext db, Guid[] ids, IAuditContext audit, string scope, DuplicateDelete duplicates, CancellationToken ct) =>
+        db.AuditedSoftDeleteWithIdsAsync(rowsOf(db).Where(e => ids.Contains(e.Id)), audit, scope, duplicates, ct: ct);
 
     public override async Task<IReadOnlyList<IV4Record>> RecordsAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct) =>
         [.. (await db.LookUpPlannedForAsync(

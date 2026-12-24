@@ -1124,7 +1124,7 @@ internal sealed class LegacyTreatmentStore(
             var named = NamedOf(own, together);
             var copies = await Store._projection.GetCopiesAsync(
                 [.. named.Select(r => new StoredTreatmentRow(r.Table.Model, r.Record.Id))], ct);
-            if (copies.All(copy => copy.Source == Named.DataSource))
+            if (copies.All(copy => copy.IsOf(Named.DataSource)))
                 return await DeleteAsync(findUpstreamCopies: true, ct);
 
             var served = await Store.ProjectDeletedAsync(Invalidated(), ct) ?? await Store.ProjectDeletedAsync(own, ct);
@@ -1133,11 +1133,13 @@ internal sealed class LegacyTreatmentStore(
             var leftId = apart is var (_, bolus) ? bolus.ToString()
                 : named.Count < together.Count ? together[0].Record.Id.ToString()
                 : await Store.MealOfItsCarbsAsync(named, ct);
+            // An app can store one dose twice, and one it takes back is not to be served from its second record.
+            List<StoredTreatmentRow> second =
+                [.. copies.Where(copy => copy.IsOf(Named.DataSource) && named.All(r => r.Record.Id != copy.Row.Id)).Select(copy => copy.Row)];
             var deleted = 0;
             await Store.KeyedAsync(own, withInsulin: false, async key =>
             {
-                foreach (var ownKey in copies.OwnKeys(Named.DataSource, key, [.. named.Select(r => r.Record.Id)]))
-                    deleted += await Store._decomposer.TakeBackAsync(ownKey, WriteOrigin.Live, ct);
+                deleted = await Store._decomposer.TakeBackAsync(key, second, WriteOrigin.Live, ct);
                 return true;
             }, ct);
             return deleted > 0 ? new TreatmentDeletion(served, [.. upstream]) { LeftId = leftId } : null;
@@ -1240,14 +1242,12 @@ internal sealed class LegacyTreatmentStore(
 
             var copies = await Store._projection.GetCopiesAsync([new StoredTreatmentRow(typeof(StateSpan), row)], ct);
             var source = copies.FirstOrDefault(copy => copy.Row.Id == row)?.Source;
-            if (copies.All(copy => copy.Source == source))
+            if (copies.All(copy => copy.IsOf(source)))
                 return await DeleteAsync(findUpstreamCopies: true, ct);
 
             var sent = (await Store._sentRecords.GetSentRowsAsync([row], ct)).Contains(row);
-            var deleted = 0;
-            foreach (var ownKey in copies.OwnKeys(source, key, [row]))
-                deleted += await Store._decomposer.TakeBackAsync(ownKey, WriteOrigin.Live, ct);
-            return deleted > 0 ? new TreatmentDeletion(own.Served, sent ? [key] : []) : null;
+            List<StoredTreatmentRow> second = [.. copies.Where(copy => copy.IsOf(source) && copy.Row.Id != row).Select(copy => copy.Row)];
+            return await Store._decomposer.TakeBackAsync(key, second, WriteOrigin.Live, ct) > 0 ? new TreatmentDeletion(own.Served, sent ? [key] : []) : null;
         }
 
         internal override Task<TreatmentDeletion?> DeleteAsync(bool findUpstreamCopies, CancellationToken ct) =>

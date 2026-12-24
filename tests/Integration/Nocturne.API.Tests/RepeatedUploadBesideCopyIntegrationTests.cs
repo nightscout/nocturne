@@ -344,6 +344,45 @@ public class RepeatedUploadBesideCopyIntegrationTests(ApiIntegrationTestFixture 
         (await ServedAsync()).Should().HaveCount(besideThePump ? 1 : 0);
     }
 
+    /// <summary>The second record of the carbs was sent with a bolus, whose legacy id it has.</summary>
+    [Fact]
+    public async Task Carbs_taken_back_leave_the_bolus_their_second_record_was_sent_with()
+    {
+        var (id, second) = (NewId(), NewId());
+        await PostV1Async(Document("carbs", AppAmount, id, App));
+        var meal = Document("bolus", AppAmount, second, App, secondsLater: 2);
+        (meal["eventType"], meal["carbs"]) = ("Meal Bolus", 20);
+        await PostV1Async(meal);
+        await PostV1Async(Document("carbs", PumpAmount, NewId(), Pump, secondsLater: 5));
+        (await ColumnAsync<Guid>(
+            "SELECT DISTINCT canonical_id FROM linked_records WHERE tenant_id = @key AND record_type = 'carbintake'", Fixture.TenantId))
+            .Should().ContainSingle("the three records are one group");
+
+        await TakeBackAsync("carbs", "dbUpdate", id);
+
+        (await StoredAsync("carbs")).Should().Equal((Pump, PumpAmount));
+        (await StoredAsync("bolus")).Should().Equal((App, AppAmount));
+    }
+
+    [Theory]
+    [InlineData("bolus")]
+    [InlineData("carbs")]
+    [InlineData("tempBasal")]
+    [InlineData("target")]
+    public async Task A_shown_record_sent_again_through_v1_without_an_id_is_answered_with_its_own_id(string kind)
+    {
+        await PostV1Async(Document(kind, AppAmount, NewId(), App));
+        var first = await PostV1Async(Document(kind, PumpAmount, id: null, Pump, secondsLater: 5));
+        await ShouldShowAsync(kind, PumpAmount);
+        var again = Document(kind, PumpAmount, id: null, Pump, secondsLater: 5);
+        again["notes"] = "sent again";
+
+        var answer = await PostV1Async(again);
+
+        answer[0]!["_id"]!.GetValue<string>().Should().Be(first[0]!["_id"]!.GetValue<string>());
+        (await StoredAsync(kind)).Should().Equal((App, AppAmount), (Pump, PumpAmount));
+    }
+
     [Theory]
     [InlineData(1, AppAmount)]
     [InlineData(5, PumpAmount)]

@@ -467,7 +467,7 @@ internal class TreatmentService : ITreatmentService
                 _logger.LogWarning("Created treatment {Id} did not read back", created.Id);
 
             var read = readBack?.Served[i];
-            var announced = read ?? created;
+            var announced = read ?? UnderHeldId(stored[i]);
             // A state span reads back with no data source, and a treatment not read back has the upload's.
             announced.DataSource = read?.DataSource ?? stored[i].Source;
             served.Add(announced);
@@ -696,6 +696,17 @@ internal class TreatmentService : ITreatmentService
                 : Guid.TryParse(change.Served.Id, out var held) && held != row.Id && !insertedRows.Contains(held));
     }
 
+    /// <summary>What the create answered, under the id reads serve it by when that is another than its app was given.</summary>
+    private static Treatment UnderHeldId(StoredTreatment stored)
+    {
+        if (stored is not StoredTreatment.Named { ServedId: { } held } || held == stored.Created.Id)
+            return stored.Created;
+
+        var served = stored.Created.ShallowCopy();
+        served.Id = held;
+        return served;
+    }
+
     /// <returns><c>null</c> when the read failed.</returns>
     /// <remarks>The write has committed, so a failed read-back announces the treatments as written.</remarks>
     private async Task<TreatmentReadBack?> ReadBackAsync(IReadOnlyList<StoredTreatment> stored)
@@ -788,8 +799,16 @@ internal class TreatmentService : ITreatmentService
     private async Task<Treatment?> ReplaceAsync(
         string id, Treatment treatment, bool splitPreBolus, CancellationToken cancellationToken)
     {
-        if (!splitPreBolus && await _store.GetUploadAsync(id, cancellationToken) is not { IsCopy: true })
-            return await UpdateAsync(id, treatment, TreatmentWriteMode.Upload, cancellationToken);
+        if (!splitPreBolus && await _store.GetUploadAsync(id, cancellationToken) is var stored and not { IsCopy: true })
+        {
+            var updated = await UpdateAsync(id, treatment, TreatmentWriteMode.Upload, cancellationToken);
+            // Clients were told of it under the id its duplicate group is served by; its app holds it under its own.
+            if (updated?.RecordId is not { } row || row != stored?.Treatment.RecordId || updated.Id == stored.Treatment.Id)
+                return updated;
+            var answered = updated.ShallowCopy();
+            answered.Id = stored.Treatment.Id;
+            return answered;
+        }
 
         return await WriteOverAsync(id, treatment, splitPreBolus, TreatmentWriteMode.Upload, cancellationToken);
     }

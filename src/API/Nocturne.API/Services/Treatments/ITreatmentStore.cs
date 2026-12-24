@@ -260,27 +260,9 @@ internal sealed record TreatmentDeletion(Treatment? Served, IReadOnlyList<string
 
 /// <param name="Row">The stored row.</param>
 /// <param name="Source">The data source that reported it.</param>
-/// <param name="LegacyId">The legacy id it is stored under.</param>
-internal sealed record GroupCopy(StoredTreatmentRow Row, string? Source, string? LegacyId);
-
-internal static class GroupCopies
+internal sealed record GroupCopy(StoredTreatmentRow Row, string? Source)
 {
-    /// <summary>
-    /// <paramref name="key"/>, which takes the rows <paramref name="taken"/>, then the legacy ids of the other
-    /// <paramref name="copies"/> of <paramref name="source"/>: an app can store one dose twice, and a dose it takes back is
-    /// not to be served from its second record. The legacy id of a row taken is left out, as carbs can share that of a
-    /// bolus that stays.
-    /// </summary>
-    public static IReadOnlyList<string> OwnKeys(
-        this IReadOnlyList<GroupCopy> copies, string? source, string key, IReadOnlyCollection<Guid> taken) =>
-    [
-        key,
-        .. copies.Where(copy => copy.Source == source && !taken.Contains(copy.Row.Id))
-            .Select(copy => copy.LegacyId)
-            .OfType<string>()
-            .Where(id => id.Length > 0 && id != key)
-            .Distinct(),
-    ];
+    public bool IsOf(string? source) => string.Equals(Source, source, StringComparison.OrdinalIgnoreCase);
 }
 
 /// <param name="Treatment">The treatment one upload stored, under its own id.</param>

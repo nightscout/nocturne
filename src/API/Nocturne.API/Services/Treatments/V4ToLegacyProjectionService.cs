@@ -197,8 +197,8 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 var groups = await table.CopiesAsync(db, [.. model.Select(row => row.Id)], new HashSet<Guid>(), ct);
                 copies.AddRange(groups.SelectMany(group => group.Members).Select(member => member.Record switch
                 {
-                    IV4Record record => new GroupCopy(new(model.Key, record.Id), record.DataSource, record.LegacyId),
-                    StateSpanEntity span => new GroupCopy(new(model.Key, span.Id), span.Source, span.LegacyId),
+                    IV4Record record => new GroupCopy(new(model.Key, record.Id), record.DataSource),
+                    StateSpanEntity span => new GroupCopy(new(model.Key, span.Id), span.Source),
                     _ => throw new UnreachableException(),
                 }));
             }
