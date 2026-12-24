@@ -17,9 +17,9 @@ vi.mock("#lib/api/reports.remote.js", () => ({
 }));
 
 vi.mock("#lib/api/chart-data.remote.js", () => ({
-  // One query for one window, as the framework caches it.
+  // One query for one window, as the framework caches it, and not asked yet.
   getChartData: ({ endTime }: { endTime: number }) =>
-    (hoisted.charts[endTime] ??= remoteQuery(() => "asked")),
+    (hoisted.charts[endTime] ??= remoteQuery(() => "asked", { ready: () => false })),
 }));
 
 vi.mock("#lib/hooks/date-params.svelte.js", () => ({
