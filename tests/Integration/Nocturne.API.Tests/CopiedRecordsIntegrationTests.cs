@@ -1,5 +1,4 @@
 using FluentAssertions;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.Integration.Infrastructure;
@@ -7,7 +6,6 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Multitenancy;
-using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -159,31 +157,6 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
         await InScopeAsync(tenant, async services =>
             (await services.GetRequiredService<IConnectorPublisher>().Copied.GetNewestAsync<T>(Source, null, 10))
                 .Select(r => r.LegacyId).Should().Equal(reappearing, edited));
-    }
-
-    /// <summary>A loop would go on withholding basal for a suspend that the remote no longer has.</summary>
-    [Fact]
-    public async Task A_deleted_suspend_takes_the_suspension_it_opened()
-    {
-        var tenant = await NewTenantAsync();
-        var suspend = Record<DeviceEvent>(Guid.CreateVersion7().ToString(), 0);
-        suspend.EventType = DeviceEventType.PumpSuspend;
-        async Task<int> SuspensionsAsync()
-        {
-            var count = 0;
-            await InScopeAsync(tenant, async services => count = (await services.GetRequiredService<IStateSpanRepository>()
-                .GetStateSpansAsync(category: StateSpanCategory.PumpMode)).Count());
-            return count;
-        }
-
-        await InScopeAsync(tenant, services => services.GetRequiredService<IConnectorPublisher>().Device
-            .PublishDeviceEventsAsync([suspend], Source, WriteOrigin.Live));
-        (await SuspensionsAsync()).Should().Be(1);
-
-        await InScopeAsync(tenant, async services => (await services.GetRequiredService<IConnectorPublisher>().Copied
-            .DeleteAsync<DeviceEvent>(Source, [suspend.LegacyId!])).Should().Be(1));
-
-        (await SuspensionsAsync()).Should().Be(0);
     }
 
     [Fact]

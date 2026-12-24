@@ -10,11 +10,15 @@ using Nocturne.Core.Models.V4;
 namespace Nocturne.API.Services.ConnectorPublishing;
 
 /// <inheritdoc cref="ICopiedRecords"/>
+/// <remarks>
+/// The pump events of a mirror open no suspensions (<see cref="PumpSuspensionEvents.MirroredSource"/>), so none has to
+/// follow a delete here. A source whose events do has to settle them
+/// (<see cref="ITreatmentService.SettleDeletedPumpEventsAsync"/>).
+/// </remarks>
 internal sealed class CopiedRecords(
     LegacyTreatmentRepositories repositories,
     IBasalInjectionRepository basalInjections,
     ISensorGlucoseRepository sensorGlucose,
-    ITreatmentService treatments,
     IAuditContext auditContext) : ICopiedRecords
 {
     private readonly object[] _repositories =
@@ -33,26 +37,12 @@ internal sealed class CopiedRecords(
         where T : class, IV4Record =>
         RepositoryOf<T>().GetHeldLegacyIdsAsync(legacyIds, cancellationToken);
 
-    /// <inheritdoc />
-    /// <remarks>
-    /// The pump suspensions follow deleted pump events, as after a delete through the API
-    /// (<see cref="ITreatmentService.SettleDeletedPumpEventsAsync"/>).
-    /// </remarks>
     public async Task<int> DeleteAsync<T>(
         string source, IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default)
         where T : class, IV4Record
     {
-        var repository = RepositoryOf<T>();
         using (SystemAuditScope.Push(auditContext))
-        {
-            Guid[] pumpEvents = typeof(T) == typeof(DeviceEvent)
-                ? [.. (await repository.GetByLegacyIdsAsync(legacyIds, cancellationToken)).Where(e => e.DataSource == source).Select(e => e.Id)]
-                : [];
-            var deleted = await repository.DeleteUneditedFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken);
-            if (deleted > 0 && pumpEvents.Length > 0)
-                await treatments.SettleDeletedPumpEventsAsync(pumpEvents);
-            return deleted;
-        }
+            return await RepositoryOf<T>().DeleteUneditedFromSourceAsync(source, legacyIds, WriteOrigin.Live, cancellationToken);
     }
 
     private ILegacyKeyedRepository<T> RepositoryOf<T>() where T : class, IV4Record =>

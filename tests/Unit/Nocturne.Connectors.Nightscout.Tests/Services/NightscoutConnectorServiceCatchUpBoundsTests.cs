@@ -318,12 +318,12 @@ public class NightscoutConnectorServiceCatchUpBoundsTests
     {
         var data = new TheoryData<string, SyncDataType, string>();
         foreach (var shape in new[] { NoLowerBound.Reset, NoLowerBound.RangedSync })
-        foreach (var (type, collection) in new[]
-                 {
+            foreach (var (type, collection) in new[]
+                     {
                      (SyncDataType.Glucose, "entries"), (SyncDataType.Boluses, "treatments"),
                      (SyncDataType.DeviceStatus, "devicestatus"), (SyncDataType.Activity, "activity"),
                  })
-            data.Add(shape, type, collection);
+                data.Add(shape, type, collection);
         return data;
     }
 
@@ -370,11 +370,11 @@ public class NightscoutConnectorServiceCatchUpBoundsTests
 
     private static NightscoutConnectorConfiguration NewConfig(
         int historyDays = NightscoutConnectorConfiguration.WholeHistory) => new()
-    {
-        Url = "https://ns.example",
-        ApiSecret = "secret",
-        HistoryDays = historyDays,
-    };
+        {
+            Url = "https://ns.example",
+            ApiSecret = "secret",
+            HistoryDays = historyDays,
+        };
 
     private static NightscoutConnectorService NewService(
         CollectingHandler handler,

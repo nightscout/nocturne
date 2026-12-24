@@ -83,10 +83,12 @@ public class WriteBackMaySendTests : IDisposable
     public async Task A_record_may_have_been_sent_when_it_keeps_a_send_or_another_uploader_wrote_it_live(
         string source, bool live, string? sent, bool maySend)
     {
-        await StoreAsync(Reading("record", source, live, sent), Span("record", source, live, sent));
+        var reading = Reading("record", source, live, sent);
+        await StoreAsync(reading, Span("record", source, live, sent));
 
         WriteBackSendable[] expected = maySend ? [new("record", source, sent, true)] : [];
-        (await Readings().GetLegacyIdsWriteBackMaySendAsync(["record"], Connector)).Should().Equal(expected);
+        (await Readings().GetLegacyIdsWriteBackMaySendAsync(["record"], Connector))
+            .Should().Equal(expected.Select(e => e with { Row = new StoredAt(reading.Id, reading.Timestamp) }));
         (await Activities().GetLegacyIdsWriteBackMaySendAsync(["record"], Connector)).Should().Equal(expected);
     }
 
@@ -100,7 +102,8 @@ public class WriteBackMaySendTests : IDisposable
         await StoreAsync(reading, span);
 
         (await Readings().FindUnkeyedOwnIdsAsync([reading.Id.ToString()], Connector))
-            .Should().Equal(new UnkeyedOwnId(reading.Id.ToString(), maySend, source, sent, true));
+            .Should().Equal(new UnkeyedOwnId(
+                reading.Id.ToString(), maySend, source, sent, true, new StoredAt(reading.Id, reading.Timestamp)));
         (await Activities().FindUnkeyedOwnIdsAsync([span.Id.ToString(), "no-uuid"], Connector))
             .Should().Equal(new UnkeyedOwnId(span.Id.ToString(), maySend, source, sent, true));
     }

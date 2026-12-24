@@ -119,19 +119,19 @@ public class ConnectorStoreFailuresTests
     {
         var checkedMethods = 0;
         foreach (var store in Stores)
-        foreach (var failure in StoreFailures)
-        {
-            var translated = Translated(store, FailingStore(store, failure));
-            foreach (var method in store.GetMethods())
+            foreach (var failure in StoreFailures)
             {
-                var raised = await Raised(translated, method);
+                var translated = Translated(store, FailingStore(store, failure));
+                foreach (var method in store.GetMethods())
+                {
+                    var raised = await Raised(translated, method);
 
-                raised.Should().BeOfType<ConnectorStoreUnavailableException>($"{store.Name}.{method.Name} raised a store failure");
-                raised!.InnerException.Should().BeSameAs(failure);
-                raised.Message.Should().Be(failure.Message);
-                checkedMethods++;
+                    raised.Should().BeOfType<ConnectorStoreUnavailableException>($"{store.Name}.{method.Name} raised a store failure");
+                    raised!.InnerException.Should().BeSameAs(failure);
+                    raised.Message.Should().Be(failure.Message);
+                    checkedMethods++;
+                }
             }
-        }
 
         checkedMethods.Should().BeGreaterThan(Stores.Length * StoreFailures.Length);
     }
@@ -140,12 +140,12 @@ public class ConnectorStoreFailuresTests
     public async Task A_defect_passes_through_unchanged_from_every_method_of_every_store()
     {
         foreach (var store in Stores)
-        foreach (var defect in Defects)
-        {
-            var translated = Translated(store, FailingStore(store, defect));
-            foreach (var method in store.GetMethods())
-                (await Raised(translated, method)).Should().BeSameAs(defect, $"{store.Name}.{method.Name} raised a defect");
-        }
+            foreach (var defect in Defects)
+            {
+                var translated = Translated(store, FailingStore(store, defect));
+                foreach (var method in store.GetMethods())
+                    (await Raised(translated, method)).Should().BeSameAs(defect, $"{store.Name}.{method.Name} raised a defect");
+            }
     }
 
     [Fact]
@@ -208,13 +208,13 @@ public class ConnectorStoreFailuresTests
         };
 
         foreach (var (store, held) in handed)
-        foreach (var method in store.GetMethods())
-        {
-            var raised = await Raised(held, method.IsGenericMethodDefinition ? method.MakeGenericMethod(typeof(Bolus)) : method);
+            foreach (var method in store.GetMethods())
+            {
+                var raised = await Raised(held, method.IsGenericMethodDefinition ? method.MakeGenericMethod(typeof(Bolus)) : method);
 
-            raised.Should().BeOfType<ConnectorStoreUnavailableException>($"{store.Name}.{method.Name} is held by the connector");
-            raised!.InnerException.Should().BeSameAs(failure);
-        }
+                raised.Should().BeOfType<ConnectorStoreUnavailableException>($"{store.Name}.{method.Name} is held by the connector");
+                raised!.InnerException.Should().BeSameAs(failure);
+            }
     }
 
     [Fact]

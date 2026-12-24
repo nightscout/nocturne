@@ -532,12 +532,19 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
 
     private static JsonObject CarbsDocument(string id, DateTimeOffset at, string key, double carbs) => new()
     {
-        ["_id"] = id, ["eventType"] = "Carb Correction", ["carbs"] = carbs, ["created_at"] = At(at), ["syncIdentifier"] = key,
+        ["_id"] = id,
+        ["eventType"] = "Carb Correction",
+        ["carbs"] = carbs,
+        ["created_at"] = At(at),
+        ["syncIdentifier"] = key,
     };
 
     private static JsonObject NoteDocument(string id, DateTimeOffset at) => new()
     {
-        ["_id"] = id, ["eventType"] = "Note", ["notes"] = "re-typed", ["created_at"] = At(at),
+        ["_id"] = id,
+        ["eventType"] = "Note",
+        ["notes"] = "re-typed",
+        ["created_at"] = At(at),
     };
 
     private async Task<List<(Guid Id, string Table, string? LegacyId)>> RowsAsync(params string[] legacyIds)
@@ -2175,10 +2182,10 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     {
         var data = new TheoryData<string, string, bool, bool>();
         foreach (var eventType in new[] { "Correction Bolus", "Temp Basal", "Carb Correction", "Temporary Target" })
-        foreach (var servedAs in new[] { CrawledEcho, RecentEcho, Unchanged, AnotherSources })
-        foreach (var copyFirst in new[] { false, true })
-        foreach (var copyLed in new[] { false, true })
-            data.Add(eventType, servedAs, copyFirst, copyLed);
+            foreach (var servedAs in new[] { CrawledEcho, RecentEcho, Unchanged, AnotherSources })
+                foreach (var copyFirst in new[] { false, true })
+                    foreach (var copyLed in new[] { false, true })
+                        data.Add(eventType, servedAs, copyFirst, copyLed);
         return data;
     }
 
@@ -2186,12 +2193,12 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     [MemberData(nameof(LeftOutOfAPull))]
     public Task ARecordThePullServesAndLeavesOut_StaysAndLeads_WhenThePullRetypesItsCopy(
         string eventType, string servedAs, bool copyFirst, bool copyLed) => eventType switch
-    {
-        "Correction Bolus" => StaysAndLeadsAsync<BolusEntity>(RecordType.Bolus, eventType, servedAs, copyFirst, copyLed),
-        "Temp Basal" => StaysAndLeadsAsync<TempBasalEntity>(RecordType.TempBasal, eventType, servedAs, copyFirst, copyLed),
-        "Carb Correction" => StaysAndLeadsAsync<CarbIntakeEntity>(RecordType.CarbIntake, eventType, servedAs, copyFirst, copyLed),
-        _ => StaysAndLeadsAsync<StateSpanEntity>(RecordType.StateSpan, eventType, servedAs, copyFirst, copyLed),
-    };
+        {
+            "Correction Bolus" => StaysAndLeadsAsync<BolusEntity>(RecordType.Bolus, eventType, servedAs, copyFirst, copyLed),
+            "Temp Basal" => StaysAndLeadsAsync<TempBasalEntity>(RecordType.TempBasal, eventType, servedAs, copyFirst, copyLed),
+            "Carb Correction" => StaysAndLeadsAsync<CarbIntakeEntity>(RecordType.CarbIntake, eventType, servedAs, copyFirst, copyLed),
+            _ => StaysAndLeadsAsync<StateSpanEntity>(RecordType.StateSpan, eventType, servedAs, copyFirst, copyLed),
+        };
 
     private async Task StaysAndLeadsAsync<TEntity>(
         RecordType type, string eventType, string servedAs, bool copyFirst, bool copyLed)
