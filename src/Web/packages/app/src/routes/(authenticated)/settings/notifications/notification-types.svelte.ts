@@ -105,6 +105,11 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
       description:
         "The keys that protect secrets on this server are not encrypted in the database.",
     },
+    [InAppNotificationType.ConnectorInsulinUnread]: {
+      name: "Dose or basal program not read",
+      description:
+        "A connector could not read a dose of the last 24 hours, or the active basal program.",
+    },
     [InAppNotificationType.DataRejectedUploads]: {
       name: "Uploads not stored",
       description: "An uploader sent a record that Nocturne could not store.",

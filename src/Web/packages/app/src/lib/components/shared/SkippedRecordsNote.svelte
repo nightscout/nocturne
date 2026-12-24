@@ -106,7 +106,14 @@
 {/if}
 {#each unreadableBasalPrograms as program, i (i)}
   <p class={className}>
-    {#if program.keepsEarlierVersion}
+    {#if program.isActive && program.keepsEarlierVersion}
+      Nocturne could not read a rate in the active basal program "{program.name}" and did not update
+      it. The last version that Nocturne could read stays in use, and the pump possibly runs other
+      rates.
+    {:else if program.isActive}
+      Nocturne could not read a rate in the active basal program "{program.name}" and has no earlier
+      version of it. There is no basal rate for this program.
+    {:else if program.keepsEarlierVersion}
       Nocturne could not read a rate in the basal program "{program.name}" and did not update it.
       The last version that Nocturne could read stays in use.
     {:else}

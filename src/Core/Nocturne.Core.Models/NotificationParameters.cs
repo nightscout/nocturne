@@ -26,8 +26,8 @@ public static class NotificationParameters
     /// <summary>The minutes from an alert's start to its end, for <see cref="NotificationLabel.AlertResolvedAfterSubtitle"/>.</summary>
     public const string ResolvedAfterMinutes = "resolvedAfterMinutes";
 
-    /// <summary>The id of the connector, for a <see cref="InAppNotificationType.ConnectorInsulinUnread"/> notice.</summary>
-    public const string Connector = "connector";
+    /// <summary>The brand name of the connector, for a <see cref="InAppNotificationType.ConnectorInsulinUnread"/> notice.</summary>
+    public const string ConnectorName = "connectorName";
 
     /// <summary>The number of doses left out, for <see cref="NotificationLabel.DosesUnread"/>.</summary>
     public const string UnreadCount = "unreadCount";

@@ -62,6 +62,10 @@ public class ShareDataCategoriesGuardTests
         // evaluation that wrote it read in full, so it is not history.
         "alert_evaluated_readings", "dedup_reconcile_state", "google_health_work",
 
+        // Which records a connector could not read: their keys and times, no values. The sync that ends a note runs
+        // as the tenant, and connector status shows every reader of it the same.
+        "connector_unread_records",
+
         // The identities an erased record leaves to stop its re-creation: keys and provenance, no readings.
         "recreation_blocks",
 

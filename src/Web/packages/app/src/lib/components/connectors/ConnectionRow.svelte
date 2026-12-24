@@ -12,10 +12,12 @@
     ConnectionKind,
     ConnectionStatus,
     type Connection,
+    type ConnectorUnreadRecordsDto,
   } from "@nocturne/api-client";
   import { Item } from "#lib/components/ui/item/index.js";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import { formatNumber } from "#lib/utils/formatting.js";
+  import { plural } from "#lib/utils/plural.js";
   import ConnectionLogo from "./ConnectionLogo.svelte";
   import ConnectionStatusLabel from "./ConnectionStatusLabel.svelte";
   import ConnectionTime from "./ConnectionTime.svelte";
@@ -24,11 +26,14 @@
     connection,
     windowDays,
     syncing = false,
+    unread,
     onclick,
   }: {
     connection: Connection;
     windowDays: number | undefined;
     syncing?: boolean;
+    /** What the connector could not read, when it has such a note. */
+    unread?: ConnectorUnreadRecordsDto;
     onclick: () => void;
   } = $props();
 
@@ -85,6 +90,20 @@
       {#if connection.status === ConnectionStatus.Error}
         <span class="block text-sm text-destructive">
           {syncReasonText(connection.errorReason)}
+        </span>
+      {/if}
+      {#if unread}
+        <span class="block text-sm text-warning">
+          {#if (unread.doses ?? 0) > 0}
+            {plural(unread.doses ?? 0, [
+              "Nocturne could not read # dose.",
+              "Nocturne could not read # doses.",
+            ])}
+          {:else if (unread.basalPrograms ?? []).length > 0}
+            Nocturne could not read a basal program.
+          {:else}
+            Nocturne could not read some records.
+          {/if}
         </span>
       {/if}
     </span>

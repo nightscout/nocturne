@@ -156,7 +156,8 @@ public sealed class ConnectorUnreadRecords(
     {
         var metadata = new Dictionary<string, object>
         {
-            [NotificationParameters.Connector] = connector,
+            [NotificationParameters.ConnectorName] =
+                ConnectorMetadataService.GetRegistrationByConnectorId(connector)?.DisplayName ?? connector,
             [NotificationParameters.UnreadCount] = about.Count,
         };
         if (about.MaxBy(r => r.FirstLeftOutAt)!.Record is { Kind: UnreadRecordKind.BasalProgram } program)
