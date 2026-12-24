@@ -1,6 +1,7 @@
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
+import { tick } from "svelte";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 let favoriteFoods: unknown[] = [];
@@ -93,6 +94,29 @@ describe("TreatmentFoodSelectorDialog", () => {
     await expect.element(reason).not.toBeInTheDocument();
     await add.click();
     expect(onSubmit.mock.calls[0]).toEqual([expect.objectContaining({ carbs: 30 }), "Toast", 30]);
+  });
+
+  it("takes a number that Scale puts in a field the browser could not read", async () => {
+    recentFoods = [toast];
+    allFoods = [toast];
+    await renderDialog();
+    await page.getByRole("option", { name: /Toast/ }).click();
+    const carbs = page.getByLabelText("Carbs (g)");
+    const reason = page.getByText("Nocturne cannot read the number in Carbs (g). Enter it again.");
+    await carbs.fill("");
+    await carbs.click();
+    // Key by key: a value bound between two keys sent at once would replace the text.
+    for (const key of "2e") {
+      await userEvent.keyboard(key);
+      await tick();
+    }
+    await userEvent.tab();
+    await expect.element(reason).toBeVisible();
+
+    await page.getByRole("button", { name: "Scale to fill remaining 30g" }).click();
+    await expect.element(carbs).toHaveValue(30);
+    await expect.element(reason).not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Add food" })).toBeEnabled();
   });
 
   it("adds under one id until it opens again, so that an add sent twice is one entry", async () => {

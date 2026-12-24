@@ -143,9 +143,10 @@ vi.mock("#lib/api/generated/basalInjections.generated.remote.js", async (importO
     ),
   };
 });
+const insulins = vi.hoisted(() => ({ current: [] as unknown[] }));
 vi.mock("#lib/api/generated/patientRecords.generated.remote.js", async () => {
   const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
-  return { getInsulins: () => remoteQuery(() => []) };
+  return { getInsulins: () => remoteQuery(() => insulins.current) };
 });
 
 // Closing the dialog steps browser history back, which in the test runner leaves the test page.
@@ -1472,6 +1473,22 @@ describe("EntryEditDialog saves", () => {
       expect(received("bolus.update")).toMatchObject({ request: { insulin: 3 } });
       expect(received("bolus.update")).not.toHaveProperty("request.duration");
     });
+  });
+
+  it("offers for an injection the insulins of its own day", async () => {
+    insulins.current = [
+      { id: id(8), name: "Lantus", role: "Basal", isCurrent: false, endDate: "2026-03-10" },
+    ];
+    try {
+      const data = { id: id(6), units: 10, mills: Date.parse("2026-03-10T12:00:00Z") };
+      const entry: EntryRecord = { kind: "basalInjection", data };
+      await render(EntryEditDialog, { open: true, entry, onClose: () => {} });
+
+      await page.getByText("Select insulin...").click();
+      await expect.element(page.getByRole("option", { name: "Lantus" })).toBeVisible();
+    } finally {
+      insulins.current = [];
+    }
   });
 
   it("starts a new BG check in the unit the person reads", async () => {

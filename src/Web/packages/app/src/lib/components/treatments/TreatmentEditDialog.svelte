@@ -501,51 +501,47 @@
         />
       </div>
 
-      <!-- Kind-specific form fields, new for each record: a field keeps text that it cannot read. -->
-      {#key `${activeRecord.kind}:${activeRecord.data.id}`}
-        {#if activeRecord.kind === "bolus"}
-          <BolusFormFields
-            bind:form={bolusForm}
-            {patientInsulins}
-            typeLocked={!isCreate}
-            onAddInsulin={() => {
-              addInsulinSubmission.clear();
-              showAddInsulin = !showAddInsulin;
-            }}
-          />
-        {:else if activeRecord.kind === "carbs"}
-          <CarbsFormFields bind:form={carbsForm} />
-        {:else if activeRecord.kind === "bgCheck"}
-          <BGCheckFormFields bind:form={bgCheckForm} />
-        {:else if activeRecord.kind === "note"}
-          <NoteFormFields bind:form={noteForm} />
-        {:else if activeRecord.kind === "deviceEvent"}
-          {#if activeRecord.data.isInferred}
-            <div
-              data-testid="inferred-device-event"
-              class="flex gap-2 rounded-lg border border-dashed p-3 text-sm text-muted-foreground"
-            >
-              <WandSparkles class="mt-0.5 h-4 w-4 shrink-0" />
-              <div class="space-y-1">
-                <Badge variant="outline">Inferred</Badge>
-                <p>{inferredDeviceEventText(activeRecord.data.eventType)}</p>
-              </div>
+      {#if activeRecord.kind === "bolus"}
+        <BolusFormFields
+          bind:form={bolusForm}
+          {patientInsulins}
+          storedInsulinId={activeRecord.data.insulinContext?.patientInsulinId}
+          typeLocked={!isCreate}
+          onAddInsulin={() => {
+            addInsulinSubmission.clear();
+            showAddInsulin = !showAddInsulin;
+          }}
+        />
+      {:else if activeRecord.kind === "carbs"}
+        <CarbsFormFields bind:form={carbsForm} />
+      {:else if activeRecord.kind === "bgCheck"}
+        <BGCheckFormFields bind:form={bgCheckForm} />
+      {:else if activeRecord.kind === "note"}
+        <NoteFormFields bind:form={noteForm} />
+      {:else if activeRecord.kind === "deviceEvent"}
+        {#if activeRecord.data.isInferred}
+          <div
+            data-testid="inferred-device-event"
+            class="flex gap-2 rounded-lg border border-dashed p-3 text-sm text-muted-foreground"
+          >
+            <WandSparkles class="mt-0.5 h-4 w-4 shrink-0" />
+            <div class="space-y-1">
+              <Badge variant="outline">Inferred</Badge>
+              <p>{inferredDeviceEventText(activeRecord.data.eventType)}</p>
             </div>
-          {/if}
-          <DeviceEventFormFields bind:form={deviceEventForm} />
-        {:else if activeRecord.kind === "basalInjection"}
-          <BasalInjectionFormFields
-            bind:value={basalInjectionForm}
-            basalInsulins={basalEligibleInsulins}
-            linkedName={
-              insulinContextFor(
-                basalInjectionForm.patientInsulinId,
-                activeRecord.data.insulinContext
-              )?.insulinName
-            }
-          />
+          </div>
         {/if}
-      {/key}
+        <DeviceEventFormFields bind:form={deviceEventForm} />
+      {:else if activeRecord.kind === "basalInjection"}
+        <BasalInjectionFormFields
+          bind:value={basalInjectionForm}
+          basalInsulins={basalEligibleInsulins}
+          linkedName={
+            insulinContextFor(basalInjectionForm.patientInsulinId, activeRecord.data.insulinContext)
+              ?.insulinName
+          }
+        />
+      {/if}
 
       <!-- An alert is announced each time it appears, so it waits until the field is left. -->
       <FormError issues={fieldState?.typing ? undefined : heldReasons} />
@@ -594,7 +590,8 @@
           await addInsulinSubmission.run(submit, () => {
             if (addInsulinForm.result) {
               const created: PatientInsulin = addInsulinForm.result;
-              if (created?.id) {
+              // One used only as basal is given as a long-acting injection, not as a bolus.
+              if (created?.id && created.role !== InsulinRole.Basal) {
                 bolusForm.patientInsulinId = created.id;
                 bolusForm.insulinType = created.name ?? "";
               }

@@ -358,7 +358,12 @@
       {/if}
     {:else}
       <div class="space-y-4" {@attach numberFields((fields) => (fieldState = fields))}>
-        <BolusFormFields bind:form={editForm} {patientInsulins} typeLocked={editingBolus != null} />
+        <BolusFormFields
+          bind:form={editForm}
+          {patientInsulins}
+          storedInsulinId={editingBolus?.insulinContext?.patientInsulinId}
+          typeLocked={editingBolus != null}
+        />
         <!-- An alert is announced each time it appears, so it waits until the field is left. -->
         <FormError issues={fieldState?.typing ? undefined : heldReasons} />
       </div>

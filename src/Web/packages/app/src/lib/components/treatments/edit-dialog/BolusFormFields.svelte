@@ -1,6 +1,6 @@
 <script lang="ts">
   import { enumValue } from "#lib/components/ui/enum-value.js";
-  import { BolusType, type PatientInsulin } from "#lib/api/index.js";
+  import { BolusType, InsulinRole, type PatientInsulin } from "#lib/api/index.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
@@ -21,6 +21,8 @@
       patientInsulinId: string | undefined;
     };
     patientInsulins?: PatientInsulin[];
+    /** The insulin the bolus is stored with, which it keeps also when that is used only as basal. */
+    storedInsulinId?: string;
     /** Set for a stored bolus: its update request has no type. */
     typeLocked?: boolean;
     onAddInsulin?: () => void;
@@ -29,16 +31,21 @@
   let {
     form = $bindable(),
     patientInsulins = [],
+    storedInsulinId,
     typeLocked = false,
     onAddInsulin,
   }: Props = $props();
 
   const bolusTypeOptions: BolusType[] = [BolusType.Normal, BolusType.Square, BolusType.Dual];
 
-  const roleOrder: Record<string, number> = { Bolus: 0, Basal: 1, Both: 2 };
+  const currentInsulins = $derived((patientInsulins ?? []).filter((i) => i.isCurrent));
+  const isBasalOnly = (insulin: PatientInsulin) => insulin.role === InsulinRole.Basal;
+  const hasBasalOnly = $derived(currentInsulins.some(isBasalOnly));
+
+  const roleOrder: Record<string, number> = { Bolus: 0, Both: 1, Basal: 2 };
   let sortedInsulins = $derived(
-    (patientInsulins ?? [])
-      .filter((i) => i.isCurrent)
+    currentInsulins
+      .filter((i) => !isBasalOnly(i) || i.id === storedInsulinId)
       .sort((a, b) => (roleOrder[a.role ?? ""] ?? 3) - (roleOrder[b.role ?? ""] ?? 3))
   );
 
@@ -175,6 +182,11 @@
       </Select.Item>
     </Select.Content>
   </Select.Root>
+  {#if hasBasalOnly}
+    <p class="text-sm text-muted-foreground">
+      Record a dose of basal insulin as a "Long-acting injection", not as a bolus.
+    </p>
+  {/if}
 </div>
 
 <div class="flex items-center gap-2">

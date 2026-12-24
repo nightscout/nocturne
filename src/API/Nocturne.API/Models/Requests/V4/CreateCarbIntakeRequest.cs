@@ -47,7 +47,7 @@ public class CreateCarbIntakeRequest : IBulkUpsertRequest, IRepeatableCreateRequ
     /// <summary>
     /// Amount of carbohydrates consumed in grams.
     /// </summary>
-    public double Carbs { get; set; }
+    public required double Carbs { get; set; }
 
     /// <summary>
     /// Upstream sync identifier for deduplication, paired with <see cref="DataSource"/>.

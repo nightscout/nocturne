@@ -26,7 +26,10 @@ import TreatmentEditDialog from "./TreatmentEditDialog.svelte";
 import { BolusType, GlucoseUnit } from "#lib/api/index.js";
 import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
-import { toUpdateEntryInput } from "#routes/(authenticated)/reports/treatments/entry-request.js";
+import {
+  toCreateEntryInput,
+  toUpdateEntryInput,
+} from "#routes/(authenticated)/reports/treatments/entry-request.js";
 
 async function openWith(record: EntryRecord | null, onSave = vi.fn()) {
   await renderDialog(TreatmentEditDialog, {
@@ -301,6 +304,58 @@ describe("TreatmentEditDialog", () => {
 
       await page.getByRole("button", { name: "Save changes" }).click();
       expect(onSave.mock.calls[0][0].data.units).toBeUndefined();
+    });
+  });
+
+  describe("an insulin used only as basal", () => {
+    const lantus = { id: "ins-lantus", name: "Lantus", isCurrent: true, role: "Basal" };
+    const premix = { id: "ins-premix", name: "Premix 30", isCurrent: true, role: "Both" };
+    const hint = page.getByText("Record a dose of basal insulin", { exact: false });
+
+    it("is not offered for a bolus, which names the long-acting injection instead", async () => {
+      insulinsCurrent = [lantus, premix, humalog];
+      await openWith({ kind: "bolus", data: { mills } });
+      await expect.element(hint).toMatchTextContent(/Long-acting injection/);
+
+      await page.getByText("Select insulin...").click();
+      await expect.element(page.getByRole("option", { name: "Humalog" })).toBeVisible();
+      await expect.element(page.getByRole("option", { name: "Premix 30" })).toBeVisible();
+      expect(page.getByRole("option", { name: "Lantus" }).elements()).toHaveLength(0);
+    });
+
+    it("stays on a bolus that is stored with it", async () => {
+      insulinsCurrent = [lantus, humalog];
+      const onSave = await openWith({
+        kind: "bolus",
+        data: { id: "b1", mills, insulin: 2, insulinContext: { patientInsulinId: "ins-lantus" } },
+      });
+      await expect.element(page.getByText("Lantus", { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Save changes" }).click();
+
+      expect(toUpdateEntryInput(onSave.mock.calls[0][0]).data).toMatchObject({
+        patientInsulinId: "ins-lantus",
+      });
+    });
+
+    it("is not linked to the bolus it was added from", async () => {
+      createInsulin.mockResolvedValueOnce(lantus);
+      const onSave = await openWith({ kind: "bolus", data: { mills } });
+      await page.getByLabelText("Insulin (U)").fill("2");
+      await page.getByText("Select insulin...").click();
+      await page.getByRole("option", { name: "Add new insulin..." }).click();
+      await page.getByText("Select category").click();
+      await page
+        .getByRole("option", { name: /Long acting/ })
+        .first()
+        .click();
+      await page.getByLabelText("Brand / name").fill("Lantus");
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await expect.element(page.getByText("Add new insulin")).not.toBeInTheDocument();
+      await page.getByRole("button", { name: "Create record" }).click();
+
+      expect(toCreateEntryInput(onSave.mock.calls[0][0]).data).not.toMatchObject({
+        insulinType: "Lantus",
+      });
     });
   });
 

@@ -49,7 +49,7 @@ public class UpsertBGCheckRequest : IBulkUpsertRequest, IRepeatableCreateRequest
     /// <summary>
     /// Blood glucose reading value (validated 0-10,000).
     /// </summary>
-    public double Glucose { get; set; }
+    public required double Glucose { get; set; }
 
     /// <summary>
     /// Unit of the glucose reading (mg/dL or mmol/L).

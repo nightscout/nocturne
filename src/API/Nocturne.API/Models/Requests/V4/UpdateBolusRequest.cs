@@ -47,7 +47,7 @@ public class UpdateBolusRequest : IV4RecordHeader
     /// <summary>
     /// Total insulin amount in units.
     /// </summary>
-    public double Insulin { get; set; }
+    public required double Insulin { get; set; }
 
     /// <summary>
     /// Programmed insulin amount in units.

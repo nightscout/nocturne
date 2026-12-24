@@ -42,9 +42,17 @@ export const NOT_SENT = {
   basalInjection: ["correlationId"],
 } as const satisfies { [K in EntryCategoryId]: readonly (keyof Requests[K])[] };
 
+/**
+ * The amounts the API refuses a request without. Here they can be missing: a dialog renders the
+ * form of a record whose save it holds for that.
+ */
+type HeldAmount = "insulin" | "carbs" | "glucose";
+
 /** The other fields, none optional: one added to a request does not compile until it is mapped. */
 type UpdateRequest<K extends EntryCategoryId> = {
-  [F in Exclude<keyof Requests[K], (typeof NOT_SENT)[K][number]>]: Requests[K][F];
+  [F in Exclude<keyof Requests[K], (typeof NOT_SENT)[K][number]>]:
+    | Requests[K][F]
+    | (F extends HeldAmount ? undefined : never);
 };
 
 function header(data: EntryRecord["data"]) {
