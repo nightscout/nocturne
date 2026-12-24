@@ -165,11 +165,11 @@ public sealed class NotificationActionAccess(
 
     private static NotificationActionDto Served(
         NotificationActionDto action, string label, NotificationDestination? destination) => new()
-    {
-        ActionId = action.ActionId,
-        Label = label,
-        Destination = destination,
-        Icon = action.Icon,
-        Variant = action.Variant,
-    };
+        {
+            ActionId = action.ActionId,
+            Label = label,
+            Destination = destination,
+            Icon = action.Icon,
+            Variant = action.Variant,
+        };
 }

@@ -284,10 +284,10 @@ public sealed class ExternalNotificationService(
     /// </summary>
     internal static (NotificationCategory Category, NotificationUrgency Urgency) Presentation(
         ExternalNotificationUrgency urgency) => urgency switch
-    {
-        ExternalNotificationUrgency.Warn => (NotificationCategory.Reminder, NotificationUrgency.Warn),
-        _ => (NotificationCategory.Informational, NotificationUrgency.Info),
-    };
+        {
+            ExternalNotificationUrgency.Warn => (NotificationCategory.Reminder, NotificationUrgency.Warn),
+            _ => (NotificationCategory.Informational, NotificationUrgency.Info),
+        };
 
     private static List<NotificationActionDto> Actions(ExternalNotificationLink? link, string? language)
     {

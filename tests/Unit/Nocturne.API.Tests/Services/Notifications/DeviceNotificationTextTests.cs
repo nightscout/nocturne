@@ -34,15 +34,15 @@ public class DeviceNotificationTextTests
     /// <summary>Metadata as a stored row reads back: every value a <see cref="JsonElement"/>.</summary>
     private static InAppNotificationDto Notice(
         InAppNotificationType type, NotificationLabel title, string? subtitle, object? metadata) => new()
-    {
-        Type = type.ToWireString(),
-        Category = NotificationCategory.ActionRequired,
-        Title = title.ToWireString(),
-        Subtitle = subtitle,
-        Metadata = metadata is null
+        {
+            Type = type.ToWireString(),
+            Category = NotificationCategory.ActionRequired,
+            Title = title.ToWireString(),
+            Subtitle = subtitle,
+            Metadata = metadata is null
             ? null
             : JsonSerializer.Deserialize<Dictionary<string, object>>(JsonSerializer.Serialize(metadata)),
-    };
+        };
 
     private static InAppNotificationDto Meal(object? metadata) => Notice(
         InAppNotificationType.MealMatchingSuggestedMatch,

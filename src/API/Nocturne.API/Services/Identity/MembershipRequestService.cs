@@ -188,7 +188,8 @@ public class MembershipRequestService : IMembershipRequestService
 
                     return new NewTenantMember(
                         tenantId, request.SubjectId, roleIds, Username: username, LimitTo24Hours: limitTo24Hours,
-                        AccessEndsAt: accessEndsAt) { How = MembershipJoinHow.Request, By = decidedBySubjectId };
+                        AccessEndsAt: accessEndsAt)
+                    { How = MembershipJoinHow.Request, By = decidedBySubjectId };
                 },
                 async (writers, token) =>
                 {

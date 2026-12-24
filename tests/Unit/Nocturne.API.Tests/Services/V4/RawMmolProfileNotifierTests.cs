@@ -84,7 +84,9 @@ public class RawMmolProfileNotifierTests : IDisposable
 
     private static RawMmolSchedule Schedule() => new()
     {
-        Kind = RawMmolScheduleKind.TargetRange, Id = Guid.CreateVersion7(), ProfileName = "Default",
+        Kind = RawMmolScheduleKind.TargetRange,
+        Id = Guid.CreateVersion7(),
+        ProfileName = "Default",
         Reason = RawMmolReason.TargetInMmolBand,
     };
 
