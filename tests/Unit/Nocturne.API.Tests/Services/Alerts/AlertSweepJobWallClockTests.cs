@@ -375,6 +375,18 @@ public class AlertSweepJobWallClockTests
         fixture.InstancesCreated.Should().Be(1);
     }
 
+    [NativeFact]
+    public async Task With_every_reading_deleted_signal_loss_counts_from_the_last_one_the_tenant_had()
+    {
+        var fixture = new Fixture(AlertConditionType.SignalLoss, SignalLoss15) { LastReadingAt = T0, ReadingsDeleted = true };
+
+        await fixture.SweepAt(T0.AddMinutes(14));
+        fixture.InstancesCreated.Should().Be(0);
+
+        await fixture.SweepAt(T0.AddMinutes(15.5));
+        fixture.InstancesCreated.Should().Be(1);
+    }
+
     /// <summary>
     /// A reading-driven body is swept once an enabled auto-resolve tree holds a wall-clock kind
     /// (docs/alerts/engine-semantics.md §5.1), and the sweep's kept verdict follows the edit, of the
@@ -1381,6 +1393,10 @@ public class AlertSweepJobWallClockTests
         public ListLogger<AlertOrchestrator> OrchestratorLogger { get; } = new();
         public InMemoryTrackerRepository TrackerRepo { get; }
         public DateTime? LastReadingAt { get; set; }
+
+        /// <summary>No reading is stored any more, and <see cref="LastReadingAt"/> is what the tenant row keeps.</summary>
+        public bool ReadingsDeleted { get; init; }
+
         public double? LatestMgdl { get; set; }
         public DateTime? LastApsCycleAt { get; set; }
         public DateTime? LastSiteChangeAt { get; set; }
@@ -1578,7 +1594,7 @@ public class AlertSweepJobWallClockTests
                 .Setup(x => x.GetLatestAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => Readings.Count > 0
                     ? Stored(Readings.MaxBy(r => r.Timestamp)!)
-                    : LastReadingAt is { } at
+                    : LastReadingAt is { } at && !ReadingsDeleted
                         ? new SensorGlucose { Timestamp = at, CreatedAt = at, Mgdl = LatestMgdl ?? 120 }
                         : null);
             canonical
