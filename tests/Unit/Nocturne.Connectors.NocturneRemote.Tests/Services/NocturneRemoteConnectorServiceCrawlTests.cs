@@ -1661,7 +1661,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
         windows.Min(w => w.From).Should().Be(gapFrom);
         windows.Zip(windows.Skip(1)).Should().OnlyContain(pair => pair.Second.To < pair.First.From,
             "a record on a boundary is read in one window only");
-        fixture.Marks.Keys.Should().NotContain(k => k.StartsWith("Boluses."));
+        fixture.Marks.Should().BeEmpty();
     }
 
     private static string Query(string url, string name) =>

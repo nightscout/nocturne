@@ -247,7 +247,7 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
         var result = new SyncResult { Success = true };
 
         var activeTypes = ResolveActiveTypes(request, config);
-        var crawledTypes = new List<SyncDataType>();
+        var crawledTypes = new List<CrawledType>();
 
         // Glucose resolves its bound through GlucoseFromAsync, and every other type through
         // ResumeFrom from the request and its own resume point, because each is fetched from its
@@ -280,11 +280,10 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
             Crawled(type, from, crawled);
         }
 
-        // A first sync has stored nothing the remote could have deleted since.
         void Crawled(SyncDataType type, DateTime? from, PagedCrawlOutcome outcome)
         {
-            if (outcome.Success && (from is not null || request.To is not null))
-                crawledTypes.Add(type);
+            if (outcome.Success)
+                crawledTypes.Add(new CrawledType(type, IsFirst: from is null && request.To is null));
         }
 
         async Task CrawlTempBasalsAsync(DateTime? from) =>

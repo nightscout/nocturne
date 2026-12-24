@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Web;
@@ -7,6 +8,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
+using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
@@ -276,6 +278,67 @@ public class NocturneRemoteFollowsDeletesTests
             mirror.Deleted.Should().BeEmpty();
     }
 
+    /// <summary>The copy shown of a dose is the nearest one. A second dose beside it is not its copy.</summary>
+    [Fact]
+    public async Task ADoseWhoseCopyIsNotHere_Stays_ThoughAnotherDoseIsNear()
+    {
+        var mirror = new Mirror(Boluses);
+        mirror.Both(Now.AddDays(-99));
+        mirror.Hidden(Now.AddDays(-90).AddSeconds(-30));
+        mirror.OnlyThere(Now.AddDays(-90).AddSeconds(30));
+        mirror.Both(Now.AddDays(-90).AddMinutes(-5));
+        mirror.Both(Now.AddDays(-1));
+
+        await mirror.SyncAsync(SyncDataType.Boluses, new SyncRequest
+        {
+            DataTypes = [SyncDataType.Boluses], From = Now.AddDays(-100), To = Now.AddDays(-90),
+        });
+
+        mirror.Deleted.Should().BeEmpty();
+    }
+
+    /// <summary>The mirror already holds the copy the remote shows, so a late dose near it is a dose of its own.</summary>
+    [Fact]
+    public async Task ALateDoseNearOneAPersonDeleted_IsStored_WhenTheCopyOfThatIsHere()
+    {
+        var mirror = new Mirror(Boluses);
+        mirror.Both(Now.AddDays(-3));
+        var at = Now.AddDays(-2);
+        var deleted = mirror.OnlyThere(at);
+        mirror.Remote.Hidden.Add(deleted);
+        mirror.DeletedHere(at, deleted);
+        mirror.Both(at.AddMinutes(1));
+        var late = mirror.OnlyThere(at.AddMinutes(8));
+        mirror.Both(Now.AddMinutes(-5));
+
+        await mirror.SyncAsync(SyncDataType.Boluses);
+
+        mirror.Log.Should().Contain($"publish {late}");
+    }
+
+    /// <summary>What stands for a dose may be left out for a third record in doubt. The dose then stays, and counts once.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ADoseStays_WhileItsCopyIsLeftOut(bool hidden)
+    {
+        var mirror = new Mirror(Boluses);
+        mirror.Both(Now.AddDays(-3));
+        var at = Now.AddDays(-2);
+        var dose = hidden ? mirror.Hidden(at) : mirror.OnlyHere(at);
+        var copy = mirror.OnlyThere(hidden ? at.AddMinutes(1) : at);
+        mirror.Remote.Failing[mirror.OnlyHere(at.AddMinutes(9))] = HttpStatusCode.InternalServerError;
+        mirror.Both(Now.AddMinutes(-5));
+
+        await mirror.SyncAsync(SyncDataType.Boluses);
+        mirror.Log.Should().NotContain($"publish {copy}").And.NotContain($"delete {dose}");
+
+        mirror.Remote.Failing.Clear();
+        mirror.Time.Advance(TimeSpan.FromHours(1));
+        await mirror.SyncAsync(SyncDataType.Boluses);
+        mirror.Log.Should().ContainInOrder($"delete {dose}", $"publish {copy}");
+    }
+
     /// <summary>One record the remote cannot answer for keeps only itself and what may stand in its place.</summary>
     [Fact]
     public async Task ALookupThatFails_LeavesTheOtherRecordsToBeSettled()
@@ -442,7 +505,8 @@ public class NocturneRemoteFollowsDeletesTests
         mirror.Both(Now.AddHours(-23));
         var missing = Enumerable.Range(0, NocturneRemoteConnectorService.MaxDeletes + 1)
             .Select(i => mirror.OnlyHere(Now.AddMinutes(-10 * i - 1))).ToList();
-        var replacement = mirror.OnlyThere(Now.AddHours(-20));
+        var replacement = mirror.OnlyThere(Now.AddMinutes(-15));
+        var late = mirror.OnlyThere(Now.AddHours(-20));
 
         for (var i = 0; i < 2; i++)
         {
@@ -453,7 +517,7 @@ public class NocturneRemoteFollowsDeletesTests
 
         mirror.Deleted.Should().BeEmpty();
         mirror.Remote.Lookups.Should().BeEmpty();
-        mirror.Log.Should().NotContain($"publish {replacement}");
+        mirror.Log.Should().NotContain($"publish {replacement}").And.Contain($"publish {late}");
 
         mirror.Remote.Records[missing[0]] = Now.AddMinutes(-1);
         mirror.Time.Advance(TimeSpan.FromDays(1));
@@ -479,6 +543,89 @@ public class NocturneRemoteFollowsDeletesTests
         }
 
         mirror.Deleted.Should().BeEmpty();
+    }
+
+    /// <summary>The type left out can be the one that lacks them.</summary>
+    [Fact]
+    public async Task AMonthThatDidNotCompareEveryType_EndsNoHold()
+    {
+        var mirror = new Mirror(Boluses) { AlsoOn = [SyncDataType.Notes] };
+        mirror.Both(Now.AddDays(-29));
+        var gone = mirror.OnlyHere(Now.AddDays(-1));
+        mirror.Both(Now.AddHours(-2));
+        mirror.Holds("DeletesHeldMonth");
+        mirror.Remote.FailingLists.Add(NocturneRemoteConstants.Notes);
+
+        await mirror.SyncAsync(SyncDataType.Boluses);
+        mirror.IsHeld("DeletesHeldMonth").Should().BeTrue();
+
+        mirror.Remote.FailingLists.Clear();
+        mirror.Time.Advance(TimeSpan.FromDays(1));
+        (await mirror.SyncAsync(SyncDataType.Boluses)).Success.Should().BeTrue();
+        mirror.Deleted.Should().Equal(gone);
+    }
+
+    /// <summary>The limit and the hold are for all types together, so a run for some of them neither deletes nor ends a hold.</summary>
+    [Fact]
+    public async Task ARunForSomeOfTheTypes_ComparesNothing()
+    {
+        var mirror = new Mirror(Boluses) { AlsoOn = [SyncDataType.Notes] };
+        mirror.Both(Now.AddHours(-9));
+        mirror.OnlyHere(Now.AddHours(-5));
+
+        await mirror.SyncAsync(SyncDataType.Boluses, new SyncRequest { DataTypes = [SyncDataType.Boluses] });
+
+        mirror.Deleted.Should().BeEmpty();
+    }
+
+    /// <summary>A type the remote refuses, such as for a missing permission, does not hold up the others for good.</summary>
+    [Fact]
+    public async Task AHistory_WaitsADayForATypeThatFails_AndGoesOnWithoutIt()
+    {
+        var mirror = new Mirror(Boluses) { AlsoOn = [SyncDataType.Notes] };
+        mirror.Both(Now.AddDays(-60));
+        var old = mirror.OnlyHere(Now.AddDays(-50));
+        mirror.Both(Now.AddDays(-1));
+        mirror.Remote.FailingLists.Add(NocturneRemoteConstants.Notes);
+
+        for (var hour = 0; hour < 20; hour++)
+        {
+            await mirror.SyncAsync(SyncDataType.Boluses);
+            mirror.Time.Advance(TimeSpan.FromHours(1));
+        }
+
+        mirror.Deleted.Should().BeEmpty();
+        for (var hour = 0; hour < 10; hour++)
+        {
+            await mirror.SyncAsync(SyncDataType.Boluses);
+            mirror.Time.Advance(TimeSpan.FromHours(1));
+        }
+
+        mirror.Deleted.Should().Equal(old);
+    }
+
+    /// <summary>The history is compared once, so a record the remote does not answer for is asked for again before that ends.</summary>
+    [Theory]
+    [InlineData(5, true)]
+    [InlineData(40, false)]
+    public async Task AHistory_AsksAgainForADay_WhenTheRemoteDoesNotAnswer(int hoursFailing, bool deleted)
+    {
+        var mirror = new Mirror(Boluses);
+        mirror.Both(Now.AddDays(-60));
+        var old = mirror.OnlyHere(Now.AddDays(-50));
+        mirror.Both(Now.AddDays(-1));
+        mirror.Remote.Failing[old] = HttpStatusCode.BadGateway;
+
+        for (var hour = 0; hour < 50; hour++)
+        {
+            if (hour == hoursFailing)
+                mirror.Remote.Failing.Clear();
+            await mirror.SyncAsync(SyncDataType.Boluses);
+            mirror.Time.Advance(TimeSpan.FromHours(1));
+        }
+
+        mirror.Deleted.Should().BeEquivalentTo(deleted ? [old] : Array.Empty<string>());
+        mirror.IsHeld("BolusesHistoryCompared").Should().BeTrue();
     }
 
     /// <summary>What was deleted before the mirror compared is found once, a stretch a sync, and not looked for again.</summary>
@@ -550,20 +697,19 @@ public class NocturneRemoteFollowsDeletesTests
     [Fact]
     public async Task AHistory_IsCountedForEveryType_BeforeAnyDelete()
     {
-        var mirror = new Mirror(Boluses);
+        var mirror = new Mirror(Boluses) { AlsoOn = [SyncDataType.Notes] };
         mirror.Both(Now.AddDays(-300));
         for (var i = 0; i <= NocturneRemoteConnectorService.MaxDeletes; i++)
             mirror.OnlyHere(Now.AddDays(-40 - i));
         mirror.Both(Now.AddDays(-1));
-        var both = new SyncRequest { DataTypes = [SyncDataType.Notes, SyncDataType.Boluses] };
 
         mirror.Remote.Unavailable = true;
         for (var i = 0; i < 4; i++)
-            await mirror.SyncAsync(SyncDataType.Boluses, both);
+            await mirror.SyncAsync(SyncDataType.Boluses);
         mirror.Remote.Unavailable = false;
         SyncResult last = new();
         for (var i = 0; i < 12; i++)
-            last = await mirror.SyncAsync(SyncDataType.Boluses, both);
+            last = await mirror.SyncAsync(SyncDataType.Boluses);
 
         last.Reason.Should().Be(ConnectorSyncReason.RemoteDeletesHeld);
         mirror.Deleted.Should().BeEmpty();
@@ -605,11 +751,26 @@ public class NocturneRemoteFollowsDeletesTests
         private readonly Dictionary<string, DateTime> _deletedByPerson = [];
         private readonly InMemoryConnectorStateStore _state = new();
         private readonly RecordLookups _lookups = new();
-        private readonly string _endpoint;
+        private readonly Type _held;
+
+        /// <summary>The types switched on beside the one synced. The mirror holds nothing of them.</summary>
+        public SyncDataType[] AlsoOn { get; init; } = [];
 
         public Mirror(string endpoint)
         {
-            _endpoint = endpoint;
+            _held = endpoint switch
+            {
+                NocturneRemoteConstants.SensorGlucose => typeof(SensorGlucose),
+                NocturneRemoteConstants.BGChecks => typeof(BGCheck),
+                NocturneRemoteConstants.Boluses => typeof(Bolus),
+                NocturneRemoteConstants.TempBasals => typeof(TempBasal),
+                NocturneRemoteConstants.BasalInjections => typeof(BasalInjection),
+                NocturneRemoteConstants.CarbIntake => typeof(CarbIntake),
+                NocturneRemoteConstants.BolusCalculations => typeof(BolusCalculation),
+                NocturneRemoteConstants.Notes => typeof(Note),
+                NocturneRemoteConstants.DeviceEvents => typeof(DeviceEvent),
+                _ => throw new ArgumentOutOfRangeException(nameof(endpoint)),
+            };
             Remote = new FakeRemote(endpoint);
         }
 
@@ -646,6 +807,8 @@ public class NocturneRemoteFollowsDeletesTests
 
         public void Holds(string key) => _state.Resume[key] = Time.GetUtcNow().UtcDateTime;
 
+        public bool IsHeld(string key) => _state.Resume.ContainsKey(key);
+
         public IReadOnlyDictionary<string, CopiedRecord> Stored => _stored;
 
         /// <summary>A record both have, which the remote finds by id and does not list.</summary>
@@ -662,7 +825,7 @@ public class NocturneRemoteFollowsDeletesTests
         public Task<IReadOnlyList<CopiedRecord>> GetNewestAsync<T>(
             string source, DateTime? notAfter, int limit, CancellationToken cancellationToken = default)
             where T : class, IV4Record =>
-            Task.FromResult<IReadOnlyList<CopiedRecord>>(
+            Task.FromResult<IReadOnlyList<CopiedRecord>>(typeof(T) != _held ? [] :
                 [.. _stored.Values.Where(r => notAfter is null || r.At <= notAfter).OrderByDescending(r => r.At).Take(limit)]);
 
         public Task<IReadOnlyDictionary<string, DateTime>> GetChangedByPersonAsync<T>(
@@ -728,7 +891,8 @@ public class NocturneRemoteFollowsDeletesTests
 
             var treatments = new Mock<ITreatmentPublisher>();
             treatments.Setup(p => p.GetLatestTreatmentTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(newest);
-            treatments.Setup(p => p.GetLatestTreatmentTimestampAsync(It.IsAny<SyncDataType>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(newest);
+            treatments.Setup(p => p.GetLatestTreatmentTimestampAsync(It.IsAny<SyncDataType>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((SyncDataType asked, string _, DateTime _, CancellationToken _) => asked == type ? newest : null);
             treatments.Setup(p => p.PublishBolusesAsync(It.IsAny<IEnumerable<Bolus>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
                 .Returns((IEnumerable<Bolus> records, string _, WriteOrigin _, CancellationToken _) => StoreAsync(records));
             treatments.Setup(p => p.PublishCarbIntakesAsync(It.IsAny<IEnumerable<CarbIntake>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
@@ -770,10 +934,15 @@ public class NocturneRemoteFollowsDeletesTests
                 Mock.Of<ITenantAccessor>(),
                 Time,
                 publisher.Object);
-            return service.SyncDataAsync(
-                request ?? new SyncRequest { DataTypes = [type] },
-                new NocturneRemoteConnectorConfiguration { Url = "https://remote.example", AccessToken = "token", MaxCount = PageSize },
-                CancellationToken.None);
+            var config = new NocturneRemoteConnectorConfiguration { Url = "https://remote.example", AccessToken = "token", MaxCount = PageSize };
+            foreach (var property in config.GetType().GetProperties())
+            {
+                if (property.GetCustomAttribute<ConnectorPropertyAttribute>() is { } toggle
+                    && ConnectorSyncToggles.ByPropertyKey.TryGetValue(toggle.Key, out var toggled))
+                    property.SetValue(config, toggled == type || AlsoOn.Contains(toggled));
+            }
+
+            return service.SyncDataAsync(request ?? new SyncRequest(), config, CancellationToken.None);
         }
     }
 
@@ -791,6 +960,9 @@ public class NocturneRemoteFollowsDeletesTests
 
         /// <summary>Whether the list fails.</summary>
         public bool Unavailable { get; set; }
+
+        /// <summary>Other lists that fail.</summary>
+        public HashSet<string> FailingLists { get; } = [];
 
         /// <summary>Has again every record the mirror holds.</summary>
         public void Restore(Mirror mirror)
@@ -818,7 +990,7 @@ public class NocturneRemoteFollowsDeletesTests
                 });
             }
 
-            if (Unavailable && uri.AbsolutePath == endpoint)
+            if ((Unavailable && uri.AbsolutePath == endpoint) || FailingLists.Contains(uri.AbsolutePath))
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
 
             var query = HttpUtility.ParseQueryString(uri.Query);
