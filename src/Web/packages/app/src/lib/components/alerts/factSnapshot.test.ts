@@ -56,6 +56,38 @@ describe("leafFactText reservoir", () => {
   });
 });
 
+describe("leafFactText", () => {
+  const log = new FactSnapshotLog(
+    Object.fromEntries(
+      Object.entries({
+        iob: 1.25,
+        cob: 30,
+        time_since_last_carb_minutes: 200,
+        time_since_last_bolus_minutes: 45,
+        pump_battery_percent: 80,
+        uploader_battery_percent: 35,
+        loop_stale_minutes: 4,
+        loop_enaction_stale_minutes: 25,
+        temp_basal_rate: 0.45,
+      }).map(([key, value]) => [key, [{ atMs: 0, value }]])
+    )
+  );
+
+  it.each<[string, ConditionNode]>([
+    ["1.25 U", { type: "iob" }],
+    ["30.0 g", { type: "cob" }],
+    ["3h 20m", { type: "time_since_last_carb" }],
+    ["45m", { type: "time_since_last_bolus" }],
+    ["80%", { type: "pump_battery" }],
+    ["35%", { type: "uploader_battery" }],
+    ["4m", { type: "loop_stale" }],
+    ["25m", { type: "loop_enaction_stale" }],
+    ["0.45 U/h", { type: "temp_basal", temp_basal: { metric: "rate", operator: ">", value: 1 } }],
+  ])("shows %s to the condition on that fact, and to no other", (text, node) => {
+    expect(leafFactText(node, log, 0)).toBe(text);
+  });
+});
+
 describe("leafFactBinding unit suffixes", () => {
   const format = (type: ConditionNode["type"]) =>
     leafFactBinding({ type } as ConditionNode)!.format;

@@ -37,7 +37,7 @@ const lastCover = {
 } as unknown as AlertRuleResponse;
 const rules = [original];
 let settingOptions = ALERT_SETTING_OPTIONS;
-const history = { items: [], totalCount: 0 };
+let history = { items: [] as unknown[], totalCount: 0 };
 
 const refusal = vi.hoisted(() => ({
   error: new Error("network down") as unknown,
@@ -46,6 +46,10 @@ const refusal = vi.hoisted(() => ({
   /** The channels the answer says the test alert did not go to. */
   notSent: [] as unknown[],
   search: null as unknown,
+  /** What each history check asked. */
+  searched: [] as unknown[],
+  /** What each replay asked. */
+  replayed: [] as unknown[],
   update: (_input: unknown): Promise<unknown> => Promise.reject(refusal.error),
   remove: (): Promise<unknown> => Promise.reject(refusal.error),
 }));
@@ -75,10 +79,14 @@ vi.mock("#lib/api/generated/alerts.generated.remote.js", () => ({
 
 vi.mock("#lib/api/generated/alertReplays.generated.remote.js", () => ({
   replay: remoteCommand(() => Promise.reject(refusal.error)),
-  replayDryRun: remoteCommand(() => Promise.reject(refusal.error)),
-  findFirings: remoteCommand(() =>
-    refusal.search ? Promise.resolve(refusal.search) : Promise.reject(refusal.error)
-  ),
+  replayDryRun: remoteCommand((request) => {
+    refusal.replayed.push(request);
+    return Promise.reject(refusal.error);
+  }),
+  findFirings: remoteCommand((request) => {
+    refusal.searched.push(request);
+    return refusal.search ? Promise.resolve(refusal.search) : Promise.reject(refusal.error);
+  }),
 }));
 
 vi.mock("#lib/api/generated/linkedPlatforms.generated.remote.js", () => ({
@@ -116,6 +124,9 @@ describe("alert rule editor", () => {
     refusal.testSends = false;
     refusal.notSent = [];
     refusal.search = null;
+    refusal.searched.length = 0;
+    refusal.replayed.length = 0;
+    history = { items: [], totalCount: 0 };
     refusal.update = () => Promise.reject(refusal.error);
     refusal.remove = () => Promise.reject(refusal.error);
     rule = original;
@@ -246,6 +257,64 @@ describe("alert rule editor", () => {
       .element(page.getByTestId("alert-history-count"))
       .toMatchTextContent("This alert would have started 2 times in the last 14 days.");
   });
+
+  it("checks the history again when the closing condition changes", async () => {
+    rule = {
+      ...original,
+      autoResolveEnabled: true,
+      autoResolveParams: { type: "threshold", threshold: { operator: ">", value: 80 } },
+    } as unknown as AlertRuleResponse;
+    openRule(RULE_ID);
+
+    await render(RuleEditorPage, {});
+    await expect.poll(() => refusal.searched).toHaveLength(1);
+    await page
+      .getByTestId("alert-auto-resolve-card")
+      .getByRole("spinbutton", { name: "Value" })
+      .fill("90");
+
+    await expect.poll(() => refusal.searched, { timeout: 5000 }).toHaveLength(2);
+    expect(refusal.searched[1]).toMatchObject({
+      rule: {
+        autoResolveEnabled: true,
+        autoResolveParams: JSON.stringify({
+          schema_version: 2,
+          type: "threshold",
+          threshold: { operator: ">", value: 90 },
+        }),
+      },
+    });
+  });
+
+  it("replays the day of the past alert that is selected", async () => {
+    history = { items: [{ id: "h1", startedAt: "2026-04-28T12:00:00Z" }], totalCount: 1 };
+    openRule(RULE_ID);
+
+    await render(RuleEditorPage, {});
+    await page.getByTitle("Replay this day").click();
+
+    await expect.poll(() => refusal.replayed).toHaveLength(1);
+    expect(refusal.replayed[0]).toMatchObject({ date: "2026-04-28" });
+  });
+
+  it.each([
+    ["info", 1],
+    ["warning", 1],
+    ["critical", 0],
+  ])(
+    "offers the choice to pass Do Not Disturb to info and warning alerts only: %s",
+    async (severity, offered) => {
+      rule = { ...original, severity } as unknown as AlertRuleResponse;
+      openRule(RULE_ID);
+
+      await render(RuleEditorPage, {});
+
+      await expect.element(page.getByLabelText("Severity")).toBeVisible();
+      expect(
+        page.getByRole("checkbox", { name: "Also alert during Do Not Disturb" }).elements()
+      ).toHaveLength(offered);
+    }
+  );
 
   // A seeded condition replaced the engine's own rule (extend only while glucose moves back
   // toward range) with one the person did not choose: a low alert kept snoozing while falling.

@@ -1,7 +1,7 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, beforeEach, describe, it, expect } from "vitest";
 import { TrackerCategory, TrackerMode, type TrackerDefinitionDto } from "@nocturne/api-client";
 import { ALERT_PRESETS } from "#lib/test-stubs/alert-presets.js";
-import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
+import { glucoseUnits, timeFormat } from "#lib/stores/appearance-store.svelte.js";
 import { buildBody, parseRule } from "../types";
 import {
   offeredTemplates as offeredFrom,
@@ -77,6 +77,37 @@ describe("a tracker's lifespan", () => {
     [36, "36 hours"],
   ])("writes %i hours as %s", (hours, text) => {
     expect(lifespanText(hours)).toBe(text);
+  });
+});
+
+describe("the hours of an alert made in New York", () => {
+  const originalTimezone = process.env.TZ;
+
+  beforeEach(() => {
+    process.env.TZ = "America/New_York";
+    timeFormat.current = "24";
+  });
+
+  afterEach(() => {
+    if (originalTimezone === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTimezone;
+    timeFormat.current = "12";
+  });
+
+  it("are saved with the zone they were typed in, and named as typed", () => {
+    const draft = newDraft("low");
+    draft.hours = { enabled: true, from: "22:00", to: "07:00" };
+
+    expect(bodyOf(draft).conditionParams).toMatchObject({
+      conditions: [
+        { type: "threshold" },
+        {
+          type: "time_of_day",
+          time_of_day: { from: "22:00", to: "07:00", timezone: "America/New_York" },
+        },
+      ],
+    });
+    expect(suggestName(draft)).toBe("Low: below 70 mg/dL, 22:00 to 07:00");
   });
 });
 
@@ -169,6 +200,13 @@ describe("alert wizard templates", () => {
     });
   });
 
+  it("reads no age from an appointment, whatever its category", () => {
+    const visit = { ...sensorTracker, mode: TrackerMode.Event };
+
+    expect(templateTrackers("sensor_change_due", [visit])).toEqual([]);
+    expect(bodyOf(newDraft("sensor_change_due", [visit])).conditionType).toBe("sensor_age");
+  });
+
   it("alerts at the type's own age on a tracker that has no lifespan", () => {
     const draft = newDraft("sensor_change_due", [{ ...sensorTracker, lifespanHours: undefined }]);
     expect(draft.leaf?.tracker_age?.minutes).toBe(10 * 24 * 60);
@@ -232,6 +270,9 @@ describe("alert wizard templates", () => {
     expect(suggestName(newDraft("low"))).toBe("Low: below 70 mg/dL");
     expect(suggestName(newDraft("no_readings"))).toBe("No readings for 20 minutes");
     expect(suggestName(newDraft("site_change_due"))).toBe("Site change due: 3 days");
+    expect(suggestName(newDraft("urgent_low_soon"))).toBe(
+      "Urgent low soon: below 54 mg/dL in 20 minutes"
+    );
   });
 
   it("names a rate alert with the fraction of its rate in either unit", () => {
@@ -290,6 +331,10 @@ describe("alert wizard templates", () => {
     expect(draftIssue(draft)).toContain("between 40 and 400 mg/dL");
     draft.leaf!.threshold!.value = 500;
     expect(draftIssue(draft)).toContain("between 40 and 400 mg/dL");
+
+    const soon = newDraft("urgent_low_soon");
+    soon.leaf!.predicted!.value = 5;
+    expect(draftIssue(soon)).toContain("between 40 and 400 mg/dL");
   });
 
   it("refuses hours that start and end at the same time", () => {

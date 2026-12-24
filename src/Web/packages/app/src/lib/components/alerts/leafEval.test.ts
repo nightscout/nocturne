@@ -458,6 +458,24 @@ describe("composeRuleTruth", () => {
     expect(compose(r, log, queryAt)).toBe(true);
   });
 
+  it("sustained-of-composite: false until the group has been true for the time", () => {
+    const r = rule("rsoc2", and(sustained(5, and(leaf("threshold"), leaf("trend")))));
+    const minute = 60_000;
+    const log = logFrom([
+      { ruleId: "rsoc2", leafId: 0, points: [[0, true]] },
+      {
+        ruleId: "rsoc2",
+        leafId: 1,
+        points: [
+          [0, false],
+          [20 * minute, true],
+        ],
+      },
+    ]);
+    expect(compose(r, log, 23 * minute)).toBe(false);
+    expect(compose(r, log, 25 * minute)).toBe(true);
+  });
+
   it("alert_state acknowledged/unacknowledged falls back to firing semantics", () => {
     const xLeaf = leaf("threshold");
     const x = rule("Xa", and(xLeaf));

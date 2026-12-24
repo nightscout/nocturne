@@ -1,23 +1,42 @@
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cdp, page } from "vitest/browser";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AlertRuleResponse, ReplayRuleDefinition } from "@nocturne/api-client";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const replayFailure: { error: unknown } = vi.hoisted(() => ({ error: null }));
+const asked: { requests: unknown[]; result: unknown } = vi.hoisted(() => ({
+  requests: [],
+  result: null,
+}));
+let savedRules: AlertRuleResponse[] = [];
+
+const answer = vi.hoisted(() => (request: unknown) => {
+  asked.requests.push(request);
+  return asked.result ? Promise.resolve(asked.result) : Promise.reject(replayFailure.error);
+});
 
 vi.mock("#lib/api/generated/alertReplays.generated.remote.js", () => ({
-  replay: () => Promise.reject(replayFailure.error),
-  replayDryRun: () => Promise.reject(replayFailure.error),
+  replay: answer,
+  replayDryRun: answer,
 }));
 vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
-  getRules: () => remoteQuery(() => []),
+  getRules: () => remoteQuery(() => savedRules),
+}));
+// The chart draws the glucose of the window; which rules and window are replayed is under test.
+vi.mock("./ReplayChartPlot.svelte", async () => ({
+  default: (await import("#lib/test-stubs/Empty.test-stub.svelte")).default,
 }));
 
+import { AlertConditionType } from "@nocturne/api-client";
 import ReplayPanel from "./ReplayPanel.svelte";
 
 describe("ReplayPanel", () => {
   beforeEach(() => {
     replayFailure.error = new Error("network down");
+    asked.requests.length = 0;
+    asked.result = null;
+    savedRules = [];
   });
 
   it("asks the user to try again when the replay fails for no stated reason", async () => {
@@ -36,5 +55,73 @@ describe("ReplayPanel", () => {
     await expect
       .element(page.getByRole("alert"))
       .toMatchTextContent("The window is longer than 7 days.");
+  });
+
+  const nightLow: ReplayRuleDefinition = {
+    id: "R1",
+    name: "Night low",
+    conditionType: "threshold",
+    conditionParams: JSON.stringify({ operator: "<", value: 70 }),
+  };
+
+  it("lists a rule under test once when it is a saved one", async () => {
+    asked.result = {
+      windowStart: "2026-03-04T05:00:00Z",
+      windowEnd: "2026-03-05T05:00:00Z",
+      events: [],
+    };
+    savedRules = [
+      {
+        id: "R1",
+        name: "Night low",
+        conditionType: AlertConditionType.Threshold,
+        conditionParams: { operator: "<", value: 70 },
+      },
+    ];
+
+    await render(ReplayPanel, { rule: nightLow });
+
+    await expect.element(page.getByRole("switch", { name: "Disable Night low" })).toBeVisible();
+    expect(page.getByRole("switch", { name: "Disable Night low" }).elements()).toHaveLength(1);
+  });
+
+  describe("for a person in New York", () => {
+    beforeEach(() =>
+      cdp().send("Emulation.setTimezoneOverride", { timezoneId: "America/New_York" })
+    );
+    afterEach(() => cdp().send("Emulation.setTimezoneOverride", { timezoneId: "" }));
+
+    it.each([
+      ["the saved rules", undefined],
+      ["a rule under test", nightLow],
+    ])("replays %s on the picked day, cut in the person's zone", async (_which, rule) => {
+      await render(ReplayPanel, { initialCustomDate: "2026-03-04", rule });
+
+      await expect.element(page.getByRole("button", { name: "Mar 4, 2026" })).toBeVisible();
+      await expect.poll(() => asked.requests).toHaveLength(1);
+      expect(asked.requests[0]).toEqual({
+        date: "2026-03-04",
+        timezone: "America/New_York",
+        from: undefined,
+        to: undefined,
+        ...(rule && { rule }),
+      });
+    });
+
+    it("replays the night, once both of its hours are set, when the end is before the start", async () => {
+      await render(ReplayPanel, { initialCustomDate: "2026-03-04" });
+      await expect.element(page.getByRole("alert")).toBeVisible();
+
+      await page.getByLabelText("From").fill("22:00");
+      await page.getByLabelText("To", { exact: true }).fill("06:00");
+
+      await expect.poll(() => asked.requests).toHaveLength(2);
+      expect(asked.requests[1]).toEqual({
+        date: undefined,
+        timezone: "America/New_York",
+        from: "2026-03-05T03:00:00.000Z",
+        to: "2026-03-05T11:00:00.000Z",
+      });
+    });
   });
 });

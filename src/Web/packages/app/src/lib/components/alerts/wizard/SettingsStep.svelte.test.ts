@@ -97,6 +97,19 @@ describe("SettingsStep rate input", () => {
   });
 });
 
+describe("SettingsStep wait", () => {
+  it.each([
+    [0, "The alert starts with the first reading that matches."],
+    [10, "The alert starts only if glucose stays like this for the full time."],
+  ])("says when an alert that waits %i minutes starts", async (minutes, says) => {
+    const draft = draftFor("low");
+    draft.waitMinutes = minutes;
+    await renderStep(draft);
+
+    await expect.element(page.getByText(says)).toBeVisible();
+  });
+});
+
 describe("SettingsStep age input", () => {
   it("edits a site age in days and stores whole minutes", async () => {
     const draft = draftFor("site_change_due");

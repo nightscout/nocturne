@@ -42,6 +42,21 @@ describe("FiringChart", () => {
     expect(skeleton()).toBeNull();
   });
 
+  it("marks the alert on the line at the time it started", async () => {
+    const read = deferredQuery<ReturnType<typeof answer>>();
+    vi.mocked(getChartData).mockReturnValue(read.query as never);
+    await render(Harness, props(new Date(Date.now() - 6 * HOUR)));
+    read.settle(answer());
+
+    const chart = page.getByTestId("alert-firing-chart");
+    const center = (selector: string) => {
+      const box = chart.element().querySelector(selector)?.getBoundingClientRect();
+      return box ? box.left + box.width / 2 : NaN;
+    };
+    await expect.poll(() => center('circle[r="4"]')).toBeGreaterThan(0);
+    expect(center('circle[r="4"]')).toBeCloseTo(center(String.raw`line.stroke-foreground\/80`), 0);
+  });
+
   it("keeps the skeleton until the read for a new time settles", async () => {
     const first = deferredQuery<ReturnType<typeof answer>>();
     vi.mocked(getChartData).mockReturnValue(first.query as never);

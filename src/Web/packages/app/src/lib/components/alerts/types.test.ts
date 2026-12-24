@@ -99,6 +99,11 @@ describe("defaultPayload", () => {
     });
   });
 
+  it("starts the levels that run out as at most their limit", () => {
+    expect(defaultPayload("reservoir").reservoir).toEqual({ operator: "<=", value: 10 });
+    expect(defaultPayload("pump_battery").pump_battery).toEqual({ operator: "<=", value: 20 });
+  });
+
   it("composite default has a single threshold child", () => {
     const node = defaultPayload("composite");
     expect(node.composite?.operator).toBe("and");
@@ -197,6 +202,19 @@ describe("a limit from a fact", () => {
     expect(p.value_from).toBeUndefined();
     expect(p.value).toBe(70);
     expect(limitSource(p)).toBe("value");
+  });
+});
+
+describe("a changed limit", () => {
+  it("keeps the offset entered when another fact takes the place of the first", () => {
+    const p: ThresholdCondition = {
+      operator: "<",
+      value_from: { fact: AlertLimitFact.TargetLow, offset: 10 },
+    };
+
+    setLimitSource(p, AlertLimitFact.TargetHigh, 70);
+
+    expect(p.value_from).toEqual({ fact: "target_high", offset: 10 });
   });
 });
 
@@ -1311,6 +1329,12 @@ describe("the missing-data settings in a save", () => {
     expect(toReplayRule(state, "id", 11).glucoseFreshnessMinutes).toBe(11);
   });
 
+  it.each([true, false])("tells a replay whether the rule passes Do Not Disturb: %s", (passes) => {
+    const state = parseRule({ name: "Low", allowThroughDnd: passes });
+
+    expect(toReplayRule(state, "id", undefined).allowThroughDnd).toBe(passes);
+  });
+
   it("knows whether the rule loaded with a bound of its own", () => {
     expect(parseRule({ name: "Low", glucoseFreshnessMinutes: 20 }).hasStoredFreshnessBound).toBe(
       true
@@ -1328,6 +1352,8 @@ describe("the missing-data settings in a save", () => {
     expect(freshnessIssue(state, options)).toBeNull();
     state.glucoseFreshnessMinutes = max + 1;
     expect(freshnessIssue(state, options)).toBe(`Enter a whole number from ${min} to ${max}.`);
+    state.glucoseFreshnessMinutes = min;
+    expect(freshnessIssue(state, options)).toBeNull();
     state.glucoseFreshnessMinutes = min - 1;
     expect(freshnessIssue(state, options)).not.toBeNull();
     state.glucoseFreshnessMinutes = 2.5;

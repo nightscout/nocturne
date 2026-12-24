@@ -8,7 +8,7 @@ vi.mock("#lib/api/predictions.remote.js", async () => {
 });
 
 const api = vi.hoisted(() => ({
-  overlaps: (_autoResolve: string): boolean => false,
+  overlaps: (_autoResolve: string): boolean | Promise<boolean> => false,
   asked: [] as unknown[],
   suggestion: null as unknown,
 }));
@@ -16,11 +16,11 @@ const api = vi.hoisted(() => ({
 vi.mock("#lib/api/generated/alertRules.generated.remote.js", async () => {
   const { remoteCommand } = await import("#lib/test-stubs/remote-resource.js");
   return {
-    suggestAutoResolve: remoteCommand(() => ({ condition: api.suggestion })),
-    checkAutoResolveOverlap: remoteCommand((request) => {
+    suggestAutoResolve: remoteCommand(async () => ({ condition: await api.suggestion })),
+    checkAutoResolveOverlap: remoteCommand(async (request) => {
       api.asked.push(request);
       const { autoResolve } = request as { autoResolve: unknown };
-      return { overlaps: api.overlaps(JSON.stringify(autoResolve)) };
+      return { overlaps: await api.overlaps(JSON.stringify(autoResolve)) };
     }),
     classifyForecastUse: remoteCommand(() => ({ forecastUse: "none" })),
   };
@@ -56,15 +56,78 @@ describe("AutoResolveSection with no condition", () => {
   });
 });
 
+const limit = (operator: string, value: number): ConditionNode => ({
+  type: "threshold",
+  threshold: { operator, value },
+});
+const group = (child: ConditionNode): ConditionNode => ({
+  type: "composite",
+  composite: { operator: "and", conditions: [child] },
+});
+
+describe("AutoResolveSection suggestion", () => {
+  const suggest = () => page.getByRole("button", { name: "Suggest" });
+  const on = () => page.getByRole("switch", { name: /Close the alert automatically/ });
+  const value = () => page.getByRole("spinbutton", { name: "Value" });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    api.suggestion = null;
+  });
+
+  it("switches closing on and shows the suggested condition", async () => {
+    api.suggestion = limit(">", 85);
+    await render(AutoResolveSection, {
+      enabled: false,
+      condition: null,
+      firingCondition: group(limit("<", 85)),
+      canEdit: true,
+    });
+
+    await suggest().click();
+
+    await expect.element(on()).toBeChecked();
+    await expect.element(value()).toHaveValue(85);
+  });
+
+  it("keeps the closing conditions the person does not want to replace", async () => {
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+    api.suggestion = limit(">", 85);
+    await render(AutoResolveSection, {
+      enabled: true,
+      condition: group(limit(">", 100)),
+      firingCondition: group(limit("<", 85)),
+      canEdit: true,
+    });
+
+    await suggest().click();
+
+    expect(ask).toHaveBeenCalledWith("Replace the conditions with the suggestion?");
+    await expect.element(value()).toHaveValue(100);
+  });
+
+  it("drops a suggestion for conditions that changed while it was on its way", async () => {
+    let answer: (opposite: ConditionNode) => void = () => {};
+    api.suggestion = new Promise((resolve) => (answer = resolve));
+    const { rerender } = await render(AutoResolveSection, {
+      enabled: false,
+      condition: null,
+      firingCondition: group(limit("<", 85)),
+      canEdit: true,
+    });
+    await suggest().click();
+    await expect.element(suggest()).toBeDisabled();
+
+    await rerender({ firingCondition: group(limit("<", 60)) });
+    answer(limit(">", 85));
+
+    await expect.element(suggest()).toBeEnabled();
+    await expect.element(on()).not.toBeChecked();
+    expect(value().elements()).toHaveLength(0);
+  });
+});
+
 describe("AutoResolveSection with a closing condition that overlaps", () => {
-  const limit = (operator: string, value: number): ConditionNode => ({
-    type: "threshold",
-    threshold: { operator, value },
-  });
-  const group = (child: ConditionNode): ConditionNode => ({
-    type: "composite",
-    composite: { operator: "and", conditions: [child] },
-  });
   const warning = () => page.getByTestId("auto-resolve-overlap");
 
   const showPair = (canEdit = true) =>
@@ -108,6 +171,22 @@ describe("AutoResolveSection with a closing condition that overlaps", () => {
 
     await expect.poll(() => api.asked.length).toBe(1);
     expect(warning().elements()).toHaveLength(0);
+  });
+
+  it("keeps the warning of the current conditions when the answer for older ones comes late", async () => {
+    const answers: ((overlaps: boolean) => void)[] = [];
+    api.overlaps = () => new Promise((resolve) => answers.push(resolve));
+    const { rerender } = await showPair();
+    await expect.poll(() => answers).toHaveLength(1);
+    await rerender({ firingCondition: group(limit("<", 90)) });
+    await expect.poll(() => answers, { timeout: 5000 }).toHaveLength(2);
+    answers[1](true);
+    await expect.element(warning()).toBeVisible();
+
+    answers[0](false);
+    await new Promise((settled) => setTimeout(settled));
+
+    await expect.element(warning()).toBeVisible();
   });
 
   it("does not ask for a reader who cannot change the rule", async () => {

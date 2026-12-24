@@ -1,5 +1,5 @@
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
+import { cdp, page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { flushSync } from "svelte";
 import { page as pageState } from "$app/state";
@@ -66,6 +66,22 @@ describe("AlertBanner", () => {
       .element(page.getByText("Seen by Public link and Grandma (guest link)"))
       .toBeVisible();
     await expect.element(page.getByRole("button", { name: "Acknowledge" })).toBeVisible();
+  });
+
+  it("says when the snooze of an alert ends", async () => {
+    await cdp().send("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
+    try {
+      pageState.data = { hasAccount: true, effectivePermissions: ["alerts.readwrite"] };
+      activeAlerts = [
+        { ...firing, startedAt: "2026-04-28T03:15:00Z", snoozedUntil: "2026-04-28T04:45:00Z" },
+      ];
+
+      await render(AlertBanner);
+
+      await expect.element(page.getByText(/Snoozed until 0?4:45/)).toBeVisible();
+    } finally {
+      await cdp().send("Emulation.setTimezoneOverride", { timezoneId: "" });
+    }
   });
 
   it("labels the press Mute for me when the server says it mutes for the caller only", async () => {

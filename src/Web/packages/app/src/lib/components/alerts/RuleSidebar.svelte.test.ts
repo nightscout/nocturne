@@ -1,4 +1,5 @@
 import { render } from "vitest-browser-svelte";
+import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach } from "vitest";
 import RuleSidebar from "./RuleSidebar.svelte";
 
@@ -150,6 +151,54 @@ describe("RuleSidebar", () => {
     });
     const pip = document.querySelector('[data-testid="rule-status-pip"]');
     expect(pip?.getAttribute("data-truth")).toBe("false");
+  });
+
+  it.each([
+    [true, "Not true:", "false"],
+    [false, "True:", "true"],
+  ])("says of a NOT condition, while its inner one is %s: %s", async (inner, says, truth) => {
+    const tree = and("g", { type: "not", _uid: "n", not: { child: leaf("a") } });
+
+    await render(RuleSidebar, {
+      rules: [makeRule("R1", "Rule One", tree)],
+      editingRuleId: "R1",
+      treeByRule: new Map([["R1", tree]]),
+      leafIdsByRule: new Map([["R1", assignLeafIds(tree)]]),
+      leafLog: new LeafTransitionLog({
+        R1: [{ leafId: 0, points: [{ atMs: 0, value: inner }] }],
+      }),
+      currentTimeMs: 100,
+      disabledRuleIds: new Set<string>(),
+      availableRules: [],
+    });
+
+    await expect.element(page.getByTestId("rule-leaf")).toMatchTextContent(says);
+    await expect.element(page.getByTestId("rule-status-pip")).toHaveAttribute("data-truth", truth);
+  });
+
+  it("leaves a rule out once it is switched off, and takes it back", async () => {
+    const tree = and("g", leaf("a"));
+    await render(RuleSidebar, {
+      rules: [makeRule("R1", "Rule One", tree)],
+      editingRuleId: "R1",
+      treeByRule: new Map([["R1", tree]]),
+      leafIdsByRule: new Map([["R1", assignLeafIds(tree)]]),
+      leafLog: new LeafTransitionLog({
+        R1: [{ leafId: 0, points: [{ atMs: 0, value: true }] }],
+      }),
+      currentTimeMs: 100,
+      disabledRuleIds: new Set<string>(),
+      availableRules: [],
+    });
+    const pip = page.getByTestId("rule-status-pip");
+    await expect.element(pip).toHaveAttribute("data-truth", "true");
+
+    await page.getByRole("switch", { name: "Disable Rule One" }).click();
+    await expect.element(page.getByText("Off", { exact: true })).toBeVisible();
+    await expect.element(pip).toHaveAttribute("data-truth", "false");
+
+    await page.getByRole("switch", { name: "Enable Rule One" }).click();
+    await expect.element(pip).toHaveAttribute("data-truth", "true");
   });
 
   it("sets the alert under edit apart from the saved ones", async () => {

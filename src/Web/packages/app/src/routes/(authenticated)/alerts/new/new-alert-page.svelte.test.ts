@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cdp, page } from "vitest/browser";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import { AlertReplayEventKind, type AlertFiringSearchResult } from "@nocturne/api-client";
 import { ALERT_PRESETS } from "#lib/test-stubs/alert-presets.js";
@@ -14,6 +14,7 @@ const calls = vi.hoisted(() => ({
   created: [] as unknown[],
   searched: [] as unknown[],
   tested: [] as unknown[],
+  replayed: [] as unknown[],
   createError: null as unknown,
   dryRun: { success: true } as unknown,
   search: null as unknown,
@@ -57,7 +58,10 @@ vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
 
 vi.mock("#lib/api/generated/alertReplays.generated.remote.js", () => ({
   replay: remoteCommand(() => Promise.reject(new Error("not under test"))),
-  replayDryRun: remoteCommand(() => Promise.reject(new Error("not under test"))),
+  replayDryRun: remoteCommand((request: unknown) => {
+    calls.replayed.push(request);
+    return Promise.reject(new Error("not under test"));
+  }),
   findFirings: remoteCommand((request: unknown) => {
     calls.searched.push(request);
     return Promise.resolve(calls.search);
@@ -123,6 +127,7 @@ describe("new alert wizard", () => {
     calls.opposites.length = 0;
     calls.searched.length = 0;
     calls.tested.length = 0;
+    calls.replayed.length = 0;
     calls.createError = null;
     calls.dryRun = { success: true };
     calls.search = noFirings;
@@ -293,6 +298,28 @@ describe("new alert wizard", () => {
         conditionType: "threshold",
         conditionParams: JSON.stringify({ schema_version: 2, operator: "<", value: 70 }),
       },
+    });
+  });
+
+  describe("for a person in New York", () => {
+    beforeEach(() =>
+      cdp().send("Emulation.setTimezoneOverride", { timezoneId: "America/New_York" })
+    );
+    afterEach(() => cdp().send("Emulation.setTimezoneOverride", { timezoneId: "" }));
+
+    it("replays the local day of a time the alert would have started", async () => {
+      calls.search = {
+        ...noFirings,
+        total: 1,
+        firings: [{ at: "2026-04-28T03:20:00Z", kind: AlertReplayEventKind.Fired }],
+      } satisfies AlertFiringSearchResult;
+      await render(NewAlertPage, {});
+
+      await toCheckStep();
+      await page.getByRole("button", { name: "Replay this day" }).click();
+
+      await expect.poll(() => calls.replayed).toHaveLength(1);
+      expect(calls.replayed[0]).toMatchObject({ date: "2026-04-27" });
     });
   });
 
