@@ -153,7 +153,9 @@ public partial class StatisticsControllerTests
         SetupGlucose([]);
         MockStateSpans.Hold(_stateSpanRepoMock, new StateSpan
         {
-            Category = StateSpanCategory.DataExclusion, StartTimestamp = noon.AddHours(-1), EndTimestamp = noon.AddHours(1),
+            Category = StateSpanCategory.DataExclusion,
+            StartTimestamp = noon.AddHours(-1),
+            EndTimestamp = noon.AddHours(1),
         });
         _glucoseRepoMock
             .Setup(r => r.GetTrustedTimesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
