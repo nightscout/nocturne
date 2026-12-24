@@ -3,7 +3,8 @@
   import WidgetStatSkeleton from "./WidgetStatSkeleton.svelte";
   import { tileStatistics } from "../tile-statistics.svelte";
   import StatisticsReadFailed from "./StatisticsReadFailed.svelte";
-  import { GlycemicVariabilityStatus } from "#lib/api/index.js";
+  import { NotAvailable } from "#lib/components/shared/index.js";
+  import { GlycemicVariabilityStatus, StatisticsPart } from "#lib/api/index.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { getUnitLabel, bgText, wholePercent } from "#lib/utils/formatting.js";
   import TrendingUp from "@lucide/svelte/icons/trending-up";
@@ -44,7 +45,9 @@
     {:then stats}
       {@const day = stats?.lastDay}
       {@const basic = day?.analytics?.basicStats}
-      {#if basic && (basic.count ?? 0) > 0}
+      {#if day?.withheldParts?.includes(StatisticsPart.Glucose)}
+        <NotAvailable />
+      {:else if basic && (basic.count ?? 0) > 0}
         {@const gv = day?.analytics?.glycemicVariability}
         {@const status = gv?.coefficientOfVariationStatus
           ? variability[gv.coefficientOfVariationStatus]

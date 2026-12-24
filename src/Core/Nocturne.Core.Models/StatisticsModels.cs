@@ -848,9 +848,38 @@ public class PeriodStatistics
     /// </summary>
     public StatisticReliability? Reliability { get; set; }
 
-    public int EntryCount { get; set; }
+    /// <summary>Glucose readings in the period; null when <see cref="StatisticsPart.Glucose"/> is withheld.</summary>
+    public int? EntryCount { get; set; }
 
     public int? TreatmentCount { get; set; }
+
+    /// <summary>
+    /// What the caller's access left out of this period. A part that is absent or 0 and not listed
+    /// here was looked for and not found. It is decided by the caller's access and by the records
+    /// the caller may read, so it does not tell whether a part that is not shared holds data.
+    /// </summary>
+    public List<StatisticsPart> WithheldParts { get; set; } = [];
+}
+
+/// <summary>A part of <see cref="PeriodStatistics"/> that the caller's access can leave out.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<StatisticsPart>))]
+public enum StatisticsPart
+{
+    /// <summary>The readings and every figure computed from them.</summary>
+    Glucose,
+
+    /// <summary>The insulin and carbs, and the count of treatments.</summary>
+    Treatments,
+
+    /// <summary>
+    /// The basal schedule, for time a pump reported nothing. The basal figures and the totals that
+    /// include basal, such as <see cref="InsulinDeliveryStatistics.Tdd"/>, are then lower than what
+    /// was delivered.
+    /// </summary>
+    Basal,
+
+    /// <summary><see cref="DataQuality.SensorWarmups"/>.</summary>
+    SensorWarmups,
 }
 
 /// <summary>

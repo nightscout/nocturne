@@ -380,6 +380,8 @@ export interface DisplayedGlucose {
    * with no value says the readings did not load rather than that there is no reading.
    */
   readonly readFailed: boolean;
+  /** Whether the viewer may not read the readings, so a surface with no value says that. */
+  readonly readRefused: boolean;
 }
 
 interface GlucoseSource {
@@ -387,6 +389,7 @@ interface GlucoseSource {
   readonly currentBG: number;
   readonly direction: string;
   readFailed(list: "glucose"): boolean;
+  readRefused(list: "glucose"): boolean;
 }
 
 /**
@@ -400,7 +403,7 @@ interface GlucoseSource {
  */
 export function displayedGlucose(store: GlucoseSource | null | undefined): DisplayedGlucose {
   let lastPaired = $state.raw<
-    Omit<DisplayedGlucose, "status" | "value" | "readFailed"> & {
+    Omit<DisplayedGlucose, "status" | "value" | "readFailed" | "readRefused"> & {
       key: string;
       mills: number;
       status: GlucoseStatus;
@@ -516,6 +519,11 @@ export function displayedGlucose(store: GlucoseSource | null | undefined): Displ
     get readFailed() {
       // Stryker disable next-line LogicalOperator,OptionalChaining,StringLiteral,BooleanLiteral: only browser tests mount displayedGlucose; the two readFailed tests in displayed-glucose.svelte.test.ts fail on each
       return store?.readFailed("glucose") ?? false;
+    },
+    // Stryker disable next-line BlockStatement: only browser tests mount displayedGlucose; displayed-glucose.svelte.test.ts "says the viewer may not read the readings while the store's glucose read is refused" fails on it
+    get readRefused() {
+      // Stryker disable next-line LogicalOperator,OptionalChaining,StringLiteral,BooleanLiteral: only browser tests mount displayedGlucose; the two readRefused tests in displayed-glucose.svelte.test.ts fail on each
+      return store?.readRefused("glucose") ?? false;
     },
   };
 }

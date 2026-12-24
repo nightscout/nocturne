@@ -9,6 +9,7 @@
   } from "#lib/components/ui/card/index.js";
   import {
     EmptyState,
+    NotAvailable,
     ReadFailed,
     ReadGapNote,
     ReadPending,
@@ -93,6 +94,8 @@
           </li>
         {/each}
       </ul>
+    {:else if !entries && realtimeStore.readRefused("glucose")}
+      <NotAvailable />
     {:else if !entries && realtimeStore.readFailed("glucose")}
       <ReadFailed compact message="Could not load the glucose readings." />
     {:else if !entries && realtimeStore.awaitsFirstRead("glucose")}
