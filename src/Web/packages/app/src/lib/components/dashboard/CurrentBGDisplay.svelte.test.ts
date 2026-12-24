@@ -13,10 +13,15 @@ const { now, store, settings } = vi.hoisted(() => {
     now,
     store: {
       currentBG: 123,
-      currentEntry: { mills: now, sgv: 123 },
-      lastUpdated: now,
+      currentEntry: { mills: now, sgv: 123 } as {
+        mills: number;
+        sgv: number;
+        outsideSensorRange?: string;
+      },
+      lastUpdated: now as number | null,
       now,
       isConnected: true,
+      connectionUnavailable: false,
       entries: [{ mills: now, sgv: 123 }],
       currentReadingLoaded: true,
       direction: "Flat",
@@ -81,6 +86,8 @@ describe("CurrentBGDisplay", () => {
     store.trackerDefinitions = [];
     store.currentBG = 123;
     store.currentEntry = { mills: now, sgv: 123 };
+    store.lastUpdated = now;
+    store.connectionUnavailable = false;
     store.glucoseFailed = false;
     settings.features.trackerPills.enabled = false;
     summary.current = undefined;
@@ -123,6 +130,56 @@ describe("CurrentBGDisplay", () => {
       expect(page.getByText(label, { exact: true }).elements()).toHaveLength(0);
     }
   );
+
+  it.each([
+    ["Below", 39, "LOW"],
+    ["Above", 401, "HIGH"],
+  ])(
+    "shows a reading %s the range of the sensor as the word, not the number",
+    async (outsideSensorRange, sgv, word) => {
+      await page.viewport(1280, 900);
+      dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
+      store.currentBG = sgv;
+      store.currentEntry = { mills: now, sgv, outsideSensorRange };
+      await render(CurrentBGDisplay, { showPills: false });
+
+      await expect.element(page.getByText(word, { exact: true })).toBeVisible();
+      expect(page.getByText(String(sgv)).elements()).toHaveLength(0);
+    }
+  );
+
+  it("shows a stale reading with no range color, and does not speak it", async () => {
+    await page.viewport(1280, 900);
+    dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
+    summary.current = { mills: now, sgv: 123, status: GlucoseStatus.High };
+    store.lastUpdated = now - 13 * 60_000;
+    await render(CurrentBGDisplay, { showPills: false });
+
+    await expect.element(page.getByText("13m ago")).toBeVisible();
+    await expect.element(page.getByText("123", { exact: true })).toHaveClass("bg-muted");
+    await expect.element(page.getByRole("status")).toMatchTextContent("");
+  });
+
+  it("says that the connection is lost, in place of the age of the reading", async () => {
+    await page.viewport(1280, 900);
+    dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
+    store.connectionUnavailable = true;
+    await render(CurrentBGDisplay, { showPills: false });
+
+    await expect.element(page.getByText("Connection error")).toBeVisible();
+  });
+
+  it("gives no age when there is no reading", async () => {
+    await page.viewport(1280, 900);
+    dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
+    store.currentBG = 0;
+    store.currentEntry = null as never;
+    store.lastUpdated = null;
+    await render(CurrentBGDisplay, { showPills: false });
+
+    await expect.element(page.getByText("Unknown", { exact: true })).toBeVisible();
+    expect(page.getByText("now", { exact: true }).elements()).toHaveLength(0);
+  });
 
   it("shows the reading a document came with, and speaks none until the page has read it", async () => {
     await page.viewport(1280, 900);

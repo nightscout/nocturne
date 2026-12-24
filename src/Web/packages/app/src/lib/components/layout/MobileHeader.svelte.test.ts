@@ -1,32 +1,38 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { flushSync } from "svelte";
 import { GlucoseStatus } from "@nocturne/api-client";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
-const store = vi.hoisted(() => {
-  const now = Date.now();
-  return {
-    currentBG: 123,
-    currentEntry: { mills: now, sgv: 123 },
-    direction: "Flat",
-    lastUpdated: now,
-    now,
-    connectionUnavailable: false,
-    glucoseFailed: false,
-    readFailed(...lists: string[]) {
-      return this.glucoseFailed && lists.includes("glucose");
-    },
-  };
-});
+const mocked = vi.hoisted(() => ({ store: undefined as unknown }));
 
 vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
-  getRealtimeStore: () => store,
-  tryGetRealtimeStore: () => store,
+  getRealtimeStore: () => mocked.store,
+  tryGetRealtimeStore: () => mocked.store,
 }));
 
+const now = Date.now();
+const store = $state({
+  currentBG: 123,
+  currentEntry: { mills: now, sgv: 123 } as {
+    mills: number;
+    sgv: number;
+    outsideSensorRange?: string;
+  },
+  direction: "Flat",
+  lastUpdated: now,
+  now,
+  connectionUnavailable: false,
+  glucoseFailed: false,
+  readFailed(...lists: string[]) {
+    return this.glucoseFailed && lists.includes("glucose");
+  },
+});
+mocked.store = store;
+
 const summary = vi.hoisted(() => ({
-  current: undefined as { mills: number; sgv: number; status: string } | undefined,
+  current: undefined as { mills: number; sgv: number; status: string; delta?: number } | undefined,
 }));
 
 vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
@@ -43,8 +49,16 @@ describe("MobileHeader", () => {
     store.glucoseFailed = false;
     store.currentBG = 123;
     store.currentEntry = { mills: store.now, sgv: 123 };
+    store.direction = "Flat";
+    store.lastUpdated = store.now;
     summary.current = undefined;
   });
+
+  /** The arrows drawn beside the tile, by the name of their icon. */
+  const arrows = () =>
+    Array.from(document.querySelectorAll("header .first-reading svg")).map(
+      (icon) => icon.getAttribute("class")?.match(/lucide-(arrow-[a-z-]+)/)?.[1]
+    );
 
   it("says the readings did not load, not that there is no reading, when their read failed", async () => {
     store.currentBG = 0;
@@ -94,6 +108,58 @@ describe("MobileHeader", () => {
       expect(page.getByText(label, { exact: true }).elements()).toHaveLength(0);
     }
   );
+
+  it.each([
+    ["Below", 39, "LOW"],
+    ["Above", 401, "HIGH"],
+  ])(
+    "shows a reading %s the range of the sensor as the word, not the number",
+    async (outsideSensorRange, sgv, word) => {
+      store.currentBG = sgv;
+      store.currentEntry = { mills: store.now, sgv, outsideSensorRange };
+
+      await render(Harness);
+
+      await expect.element(page.getByText(word, { exact: true })).toBeVisible();
+      expect(page.getByText(String(sgv)).elements()).toHaveLength(0);
+    }
+  );
+
+  it("shows the arrow and the change of a current reading", async () => {
+    summary.current = { ...store.currentEntry, status: GlucoseStatus.High, delta: 4 };
+
+    await render(Harness);
+
+    await expect.element(page.getByText("+4", { exact: true })).toBeVisible();
+    expect(arrows()).toEqual(["arrow-right"]);
+  });
+
+  it("shows a stale reading with no range color, arrow or change, and does not speak it", async () => {
+    summary.current = { ...store.currentEntry, status: GlucoseStatus.High, delta: 4 };
+    store.lastUpdated = store.now - 13 * 60_000;
+
+    await render(Harness);
+
+    await expect.element(page.getByText("13m ago")).toBeVisible();
+    await expect.element(page.getByText("123", { exact: true })).toHaveClass("bg-muted");
+    expect(page.getByText("+4", { exact: true }).elements()).toHaveLength(0);
+    expect(arrows()).toEqual([]);
+    await expect.element(page.getByRole("status")).toMatchTextContent("");
+  });
+
+  it("keeps the arrow with the reading it belongs to while the next one waits for its status", async () => {
+    summary.current = { ...store.currentEntry, status: GlucoseStatus.InRange };
+    await render(Harness);
+    await expect.element(page.getByText("123", { exact: true })).toBeVisible();
+
+    store.currentEntry = { mills: store.now + 60_000, sgv: 180 };
+    store.currentBG = 180;
+    store.direction = "DoubleUp";
+    flushSync();
+
+    await expect.element(page.getByText("123", { exact: true })).toBeVisible();
+    expect(arrows()).toEqual(["arrow-right"]);
+  });
 
   it("says the connection failed in place of the reading age", async () => {
     store.connectionUnavailable = true;

@@ -1,6 +1,13 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+
+const server = vi.hoisted(() => ({ aheadMs: 0 }));
+vi.mock("#lib/stores/current-glucose-status.svelte.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#lib/stores/current-glucose-status.svelte.js")>()),
+  serverTime: (now: number) => now + server.aheadMs,
+}));
+
 import ReservoirPill from "./ReservoirPill.svelte";
 
 const NOW = Date.UTC(2026, 5, 14, 9, 30);
@@ -11,7 +18,10 @@ const pillValue = () =>
 
 describe("ReservoirPill", () => {
   beforeEach(() => vi.useFakeTimers({ now: NOW, toFake: ["Date", "setInterval"] }));
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    server.aheadMs = 0;
+    vi.useRealTimers();
+  });
 
   it("renders reservoir units to one decimal with a U suffix", async () => {
     const { container } = await render(ReservoirPill, { reservoir: 42.34, atMills: NOW });
@@ -37,6 +47,18 @@ describe("ReservoirPill", () => {
 
     await vi.waitFor(() => expect(pillValue()).toBe("60.0 U · 11m ago (not current)"));
   });
+
+  it.each([
+    ["slow", 30, 0, "60.0 U · 30m ago (not current)"],
+    ["fast", -30, -30, "60.0 U"],
+  ])(
+    "takes the age from the server's clock on a device whose clock is %s",
+    async (_name, serverAhead, reported, shown) => {
+      server.aheadMs = serverAhead * MINUTE;
+      await render(ReservoirPill, { reservoir: 60, atMills: NOW + reported * MINUTE });
+      expect(pillValue()).toBe(shown);
+    }
+  );
 
   it("does not show a value of unknown age as current", async () => {
     await render(ReservoirPill, { reservoir: 60, atMills: null });

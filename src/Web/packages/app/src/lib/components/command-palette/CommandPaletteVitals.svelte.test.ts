@@ -6,7 +6,11 @@ const store = vi.hoisted(() => {
   const now = Date.now();
   return {
     currentBG: 123,
-    currentEntry: { mills: now, sgv: 123 },
+    currentEntry: { mills: now, sgv: 123 } as {
+      mills: number;
+      sgv: number;
+      outsideSensorRange?: string;
+    },
     direction: "Flat",
     lastUpdated: now,
     now,
@@ -33,6 +37,8 @@ import CommandPaletteVitals from "./CommandPaletteVitals.svelte";
 describe("CommandPaletteVitals", () => {
   beforeEach(() => {
     store.currentBG = 123;
+    store.currentEntry = { mills: store.now, sgv: 123 };
+    store.lastUpdated = store.now;
     store.connectionUnavailable = false;
     store.glucoseFailed = false;
     store.glucosePending = false;
@@ -43,6 +49,35 @@ describe("CommandPaletteVitals", () => {
 
     await expect.element(page.getByText("123")).toBeVisible();
     await expect.element(page.getByText("2m ago")).toBeVisible();
+  });
+
+  it.each([
+    ["Below", 39, "LOW"],
+    ["Above", 401, "HIGH"],
+  ])(
+    "shows a reading %s the range of the sensor as the word, not the number",
+    async (outsideSensorRange, sgv, word) => {
+      store.currentBG = sgv;
+      store.currentEntry = { mills: store.now, sgv, outsideSensorRange };
+
+      await render(CommandPaletteVitals);
+
+      await expect.element(page.getByText(word, { exact: true })).toBeVisible();
+      expect(page.getByText(String(sgv)).elements()).toHaveLength(0);
+    }
+  );
+
+  it.each([
+    [12, "1"],
+    [13, "0.5"],
+  ])("shows a reading %i minutes old at opacity %s", async (minutes, opacity) => {
+    store.lastUpdated = store.now - minutes * 60_000;
+
+    await render(CommandPaletteVitals);
+
+    const value = page.getByText("123");
+    await expect.element(value).toBeVisible();
+    expect(getComputedStyle(value.element().parentElement!).opacity).toBe(opacity);
   });
 
   it("says the connection failed in place of the reading age", async () => {

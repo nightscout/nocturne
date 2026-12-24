@@ -1,14 +1,32 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
+import { setGlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { awaitFirstReads, setListRead } from "#lib/test-stubs/test-realtime-store.js";
 import Harness from "./RecentEntriesCardHarness.test.svelte";
 
 const FAILED = "Could not load the glucose readings.";
 
 describe("RecentEntriesCard", () => {
+  // The units persist to localStorage, which later test files in the browser run share.
+  afterEach(() => setGlucoseUnits("mg/dl"));
+
+  it.each([
+    ["mg/dl", /180\s+mg\/dL/, "+18"],
+    ["mmol", /10\.0\s+mmol\/L/, "+1.0"],
+  ] as const)("lists each value and its change in %s", async (units, value, change) => {
+    setGlucoseUnits(units);
+    await render(Harness, {
+      entries: [{ _id: "a", type: "sgv", sgv: 180, delta: 18, mills: Date.now() }],
+    });
+
+    const row = page.getByRole("listitem");
+    await expect.element(row).toMatchTextContent(value);
+    await expect.element(row.getByText(change, { exact: true })).toBeVisible();
+  });
+
   it("shows an error, not the empty state, when the first read of the readings failed", async () => {
     await render(Harness, { failed: true });
 

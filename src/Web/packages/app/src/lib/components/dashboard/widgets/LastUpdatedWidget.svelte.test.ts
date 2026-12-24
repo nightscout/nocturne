@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { reactiveFields } from "#lib/test-stubs/reactive-fields.svelte.js";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { time } from "#lib/utils/formatting.js";
@@ -19,6 +19,10 @@ describe("LastUpdatedWidget", () => {
     store.lastUpdated = null;
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("shows an unknown time, not the current one, with no reading", async () => {
     await render(LastUpdatedWidget);
 
@@ -32,5 +36,17 @@ describe("LastUpdatedWidget", () => {
 
     await expect.element(page.getByText(time(store.lastUpdated), { exact: true })).toBeVisible();
     expect(page.getByText("Unknown").elements()).toHaveLength(0);
+  });
+
+  it("counts the age of the reading up while no new one comes", async () => {
+    const now = Date.UTC(2026, 5, 14, 9, 30);
+    vi.useFakeTimers({ now, toFake: ["Date", "setInterval", "clearInterval"] });
+    store.lastUpdated = now - 5 * 60_000;
+    await render(LastUpdatedWidget);
+    await expect.element(page.getByText("5m ago", { exact: true })).toBeVisible();
+
+    vi.advanceTimersByTime(20 * 60_000);
+
+    await expect.element(page.getByText("25m ago", { exact: true })).toBeVisible();
   });
 });

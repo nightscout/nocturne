@@ -1,5 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
+import { flushSync } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const profiles = vi.hoisted(() => ({ edit: vi.fn(), refresh: vi.fn() }));
@@ -185,6 +186,25 @@ describe("ProfileScheduleCard", () => {
     await page.getByRole("button").click();
 
     await expect.element(page.getByText(text)).toBeVisible();
+  });
+
+  it("keeps the unit the values were typed in when the preference changes meanwhile", async () => {
+    await render(ProfileScheduleCard, {
+      kind: "sensitivity",
+      profileName: "Mine",
+      entries: [],
+      versionId: "v1",
+    });
+    await page.getByRole("button", { name: "Set the insulin sensitivity" }).click();
+    await type("Insulin sensitivity (ISF) from 00:00", "3");
+    await expect.element(page.getByText("mmol/L/U").first()).toBeVisible();
+
+    glucoseUnits.current = "mg/dl";
+    flushSync();
+
+    await expect.element(page.getByText("mmol/L/U").first()).toBeVisible();
+    expect(page.getByText("mg/dL").elements()).toHaveLength(0);
+    await expect.element(field("Insulin sensitivity (ISF) from 00:00")).toHaveValue(3);
   });
 
   it("flags a value that reads as the other unit", async () => {
