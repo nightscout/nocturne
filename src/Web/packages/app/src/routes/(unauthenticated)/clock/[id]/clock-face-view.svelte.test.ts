@@ -230,12 +230,17 @@ describe("clock face view", () => {
     face.settings = { showAlerts: true };
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     vi.setSystemTime(new Date("2026-11-30T10:02:00Z"));
-    store.alerts = [
-      { id: "a", ruleName: "Low", severity: "critical", startedAt: "2026-11-30T10:00:00Z" },
-    ];
+    const alarm = {
+      id: "a",
+      ruleName: "Low",
+      severity: "critical",
+      startedAt: "2026-11-30T10:00:00Z",
+    };
+    store.alerts = [alarm];
     await render(ClockFaceView);
     await expect.element(browserPage.getByText("2m ago", { exact: true })).toBeVisible();
 
+    store.alerts = [{ ...alarm }];
     await vi.advanceTimersByTimeAsync(60_000);
 
     await expect.element(browserPage.getByText("3m ago", { exact: true })).toBeVisible();

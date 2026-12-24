@@ -562,8 +562,13 @@ describe("PublicClockStore when its face cannot be found", () => {
       expect(store.chart?.glucoseData.map((p) => p.sgv)).toEqual([120]);
 
       getClockFaceData.mockResolvedValue({ iob: 0.9, trackers: [] });
-      await vi.advanceTimersByTimeAsync(60_000);
+      getClockFaceChart.mockResolvedValue({
+        chart: { glucoseData: [{ time: MILLS, sgv: 125 }] },
+        predictions: null,
+      });
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
       expect(store.data).toEqual({ iob: 0.9, trackers: [] });
+      expect(store.chart?.glucoseData.map((p) => p.sgv)).toEqual([125]);
     } finally {
       store.stop();
       vi.useRealTimers();

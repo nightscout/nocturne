@@ -91,7 +91,6 @@ describe("AutoResolveSection suggestion", () => {
   });
 
   it("keeps the closing conditions the person does not want to replace", async () => {
-    const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
     api.suggestion = limit(">", 85);
     await render(AutoResolveSection, {
       enabled: true,
@@ -101,8 +100,12 @@ describe("AutoResolveSection suggestion", () => {
     });
 
     await suggest().click();
+    const question = page.getByRole("alertdialog", {
+      name: "Replace the conditions with the suggestion?",
+    });
+    await question.getByRole("button", { name: "Cancel" }).click();
 
-    expect(ask).toHaveBeenCalledWith("Replace the conditions with the suggestion?");
+    await expect.element(question).not.toBeInTheDocument();
     await expect.element(value()).toHaveValue(100);
   });
 

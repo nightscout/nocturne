@@ -567,8 +567,8 @@ describe("authenticated layout", () => {
     }
 
     it.each([
-      ["Below", 39, GlucoseStatus.Low, "Nocturne - LOW →"],
-      ["Above", 401, GlucoseStatus.High, "Nocturne - HIGH →"],
+      ["Below", 39, GlucoseStatus.Low, "Nocturne - LOW"],
+      ["Above", 401, GlucoseStatus.High, "Nocturne - HIGH"],
     ])(
       "shows a reading %s the range of the sensor as the word",
       async (outsideSensorRange, sgv, status, title) => {

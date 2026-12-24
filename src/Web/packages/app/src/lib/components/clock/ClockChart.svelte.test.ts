@@ -201,10 +201,10 @@ describe("ClockChart", () => {
   });
 
   it.each([
-    ["only boluses on", { showBolus: true }, 1],
-    ["only carbs on", { showCarbs: true }, 1],
-    ["none of boluses, carbs, IOB and COB on", {}, 0],
-  ])("draws the track that holds the doses %s", async (_name, on, tracks) => {
+    ["boluses alone draw one track of doses", { showBolus: true }, 1],
+    ["carbs alone draw one track of doses", { showCarbs: true }, 1],
+    ["no boluses, carbs, IOB or COB draw no track of doses", {}, 0],
+  ])("%s", async (_name, on, tracks) => {
     await renderWith({
       showBolus: false,
       showCarbs: false,
