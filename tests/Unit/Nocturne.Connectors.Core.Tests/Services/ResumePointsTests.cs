@@ -119,6 +119,34 @@ public class ResumePointsTests
             "a family resumes from its own records, not from where glucose resumes");
     }
 
+    [Fact]
+    public async Task ScheduledRun_WithEveryTreatmentMovedByAPerson_StartsAtTheEstimateAndNotAtTheInitialFloor()
+    {
+        var moved = Now.UtcDateTime.AddDays(-2);
+        var publisher = Publisher();
+        publisher.Setup(p => p.Treatments.GetMovedTreatmentPointAsync(null, "probe-connector", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(moved);
+        var probe = new ProbeConnector(publisher.Object) { Families = [ResumeFamily.Treatments] };
+
+        await probe.SyncDataAsync(new TestConfig(), CancellationToken.None);
+
+        probe.Starts[ResumeFamily.Treatments].Should().Be(moved.AddMinutes(-5));
+    }
+
+    [Fact]
+    public async Task ScheduledRun_WithATreatmentNobodyMoved_StartsAtItWhateverTheEstimate()
+    {
+        var stored = Now.UtcDateTime.AddDays(-3);
+        var publisher = Publisher(treatments: stored);
+        publisher.Setup(p => p.Treatments.GetMovedTreatmentPointAsync(null, "probe-connector", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Now.UtcDateTime.AddDays(-2));
+        var probe = new ProbeConnector(publisher.Object) { Families = [ResumeFamily.Treatments] };
+
+        await probe.SyncDataAsync(new TestConfig(), CancellationToken.None);
+
+        probe.Starts[ResumeFamily.Treatments].Should().Be(stored.AddMinutes(-5));
+    }
+
     /// <summary>
     ///     A record a clock stamped after now and the tolerance does not move any family's start: the
     ///     store is asked for its newest record at or before that bound, which is the real one below.
