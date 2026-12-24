@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Controllers.V4.Platform;
+using Nocturne.API.Models.Relay;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Relay;
 using Nocturne.Core.Models.Alerts;
@@ -114,5 +115,33 @@ public sealed class RelayPlatformsTests : IAsyncLifetime
         health.Delivers.Should().BeFalse();
         health.IsRelayed(ChannelType.DiscordDm).Should().BeTrue();
         health.IsRelayed(ChannelType.TelegramDm).Should().BeFalse();
+    }
+
+    /// <summary>The judgement is kept for a while, so a counted send has to drop it.</summary>
+    [Fact]
+    public async Task The_third_failed_send_in_a_row_holds_the_relay_for_the_very_next_send()
+    {
+        await _rig.ConnectAsync();
+        var replica = Replica();
+        for (var failed = 1; failed < RelayHealth.FailedSendsDown; failed++)
+            await replica.RecordSendAsync(delivered: false, CancellationToken.None);
+        (await replica.CurrentAsync(CancellationToken.None)).Hold.Should().NotBe(RelayHold.SendsFailing);
+
+        await replica.RecordSendAsync(delivered: false, CancellationToken.None);
+
+        (await replica.CurrentAsync(CancellationToken.None)).Hold.Should().Be(RelayHold.SendsFailing);
+    }
+
+    [Fact]
+    public async Task A_send_that_cannot_be_counted_does_not_stop_its_caller()
+    {
+        var store = new Moq.Mock<IRelayRegistrationStore>();
+        store.Setup(s => s.RecordSendAsync(Moq.It.IsAny<bool>(), Moq.It.IsAny<DateTimeOffset>(), Moq.It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new StoreDown());
+        var replica = new RelayHealthService(store.Object, _rig.Entitlements, _rig.Time, NullLogger<RelayHealthService>.Instance);
+
+        var count = () => replica.RecordSendAsync(delivered: false, CancellationToken.None);
+
+        await count.Should().NotThrowAsync("the fallback of the alert comes after the count");
     }
 }
