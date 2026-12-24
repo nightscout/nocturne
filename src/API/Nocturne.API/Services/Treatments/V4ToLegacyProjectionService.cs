@@ -1129,7 +1129,8 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             calculations = new PageCalculations(
                 [.. calculations.Stored.Where(c => given.Contains(c.Id))],
                 rows.Where(r => r.Record is Bolus or CarbIntake).Select(r => ((IV4Record)r.Record).CorrelationId).OfType<Guid>().ToHashSet(),
-                calculations.DeletedOnPage);
+                calculations.DeletedOnPage,
+                calculations.CarbsTakenAway);
         }
 
         if (calculations.Stored.Count > 0)
@@ -1189,8 +1190,8 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         var foods = await LoadCarbFoodsAsync(rows, ct);
         var sites = await LoadSitesAsync(rows, ct);
         var treatments = pairedWithin is null
-            ? LegacyTreatmentTables.Assemble(rows, foods, notes, deletedNotes, sites, calculations.Stored)
-            : [.. rows.GroupBy(pairedWithin).SelectMany(group => LegacyTreatmentTables.Assemble([.. group], foods, notes, deletedNotes, sites, calculations.Stored))];
+            ? LegacyTreatmentTables.Assemble(rows, foods, notes, deletedNotes, sites, calculations.Stored, calculations.CarbsTakenAway)
+            : [.. rows.GroupBy(pairedWithin).SelectMany(group => LegacyTreatmentTables.Assemble([.. group], foods, notes, deletedNotes, sites, calculations.Stored, calculations.CarbsTakenAway))];
         if (folded.Count > 0)
             treatments = [.. treatments.Select(t => t.Id is { } id && folded.TryGetValue(id, out var eventType) ? BareTombstone(t, eventType) : t)];
         if (historyCursor is not null)
@@ -1216,8 +1217,9 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     /// <param name="Stored">The calculations.</param>
     /// <param name="Held">The correlations that hold a live dose.</param>
     /// <param name="DeletedOnPage">The correlations of the page's deleted doses.</param>
+    /// <param name="CarbsTakenAway">The correlations of the carbs a person deleted (<see cref="LegacyTreatmentTables.CorrelationsOfCarbsTakenAway"/>).</param>
     private sealed record PageCalculations(
-        IReadOnlyList<FetchedRecord> Stored, IReadOnlySet<Guid> Held, IReadOnlySet<Guid> DeletedOnPage)
+        IReadOnlyList<FetchedRecord> Stored, IReadOnlySet<Guid> Held, IReadOnlySet<Guid> DeletedOnPage, IReadOnlySet<Guid> CarbsTakenAway)
     {
         private readonly Dictionary<Guid, DateTime> _stamps = Stored
             .GroupBy(c => ((BolusCalculation)c.Record).CorrelationId!.Value)
@@ -1242,7 +1244,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         var correlations = rows.Where(r => r.Record is Bolus or CarbIntake or BolusCalculation)
             .Select(r => ((IV4Record)r.Record).CorrelationId).OfType<Guid>().Distinct().Select(id => (Guid?)id).ToList();
         if (correlations.Count == 0)
-            return new PageCalculations([], new HashSet<Guid>(), new HashSet<Guid>());
+            return new PageCalculations([], new HashSet<Guid>(), new HashSet<Guid>(), new HashSet<Guid>());
 
         return await db.LookUpPlannedForAsync(correlations.Count, async token =>
         {
@@ -1254,6 +1256,10 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             var held = calculated.Count == 0
                 ? []
                 : await LegacyTreatmentTables.CorrelationsOfDoses(db).Where(id => calculated.Contains(id)).Distinct().ToListAsync(token);
+            List<Guid?> apart = [.. calculated.Except(held)];
+            var takenAway = apart.Count == 0
+                ? []
+                : await LegacyTreatmentTables.CorrelationsOfCarbsTakenAway(db).Where(id => apart.Contains(id)).Distinct().ToListAsync(token);
             return new PageCalculations(
                 [
                     .. stored.Select(c => new FetchedRecord(
@@ -1261,7 +1267,8 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 ],
                 held.OfType<Guid>().ToHashSet(),
                 rows.Where(r => r.Deleted && r.Record is Bolus or CarbIntake)
-                    .Select(r => ((IV4Record)r.Record).CorrelationId).OfType<Guid>().ToHashSet());
+                    .Select(r => ((IV4Record)r.Record).CorrelationId).OfType<Guid>().ToHashSet(),
+                takenAway.OfType<Guid>().ToHashSet());
         }, ct);
     }
 

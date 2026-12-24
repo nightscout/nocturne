@@ -1023,6 +1023,13 @@ public class Treatment : ProcessableDocumentBase
     public bool KeepsUploadedRest { get; set; }
 
     /// <summary>
+    /// True when <see cref="Carbs"/> is left out because a person deleted the carbs, while the calculation this is read
+    /// from still holds the amount it was given, so an edit that states none does not erase it there.
+    /// </summary>
+    [JsonIgnore]
+    public bool CarbsAreTakenAway { get; set; }
+
+    /// <summary>
     /// Whether it is served from a bolus and carbs that are not one record of one writer: they have ids of their own,
     /// or a connector other than the Nightscout one stored either.
     /// </summary>

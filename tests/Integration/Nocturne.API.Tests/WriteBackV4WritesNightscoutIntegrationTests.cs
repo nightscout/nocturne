@@ -270,7 +270,9 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         await DeleteAsync($"/api/v4/{Boluses}/{bolus["id"]}");
         await DeleteAsync($"/api/v4/{Carbs}/{carbs["id"]}");
         await SetRatioAsync(await OneV4Async("insulin/calculations"), 12);
-        ((string?)(await TreatmentUpstreamAsync())["eventType"]).Should().Be("Bolus Wizard");
+        var apart = await TreatmentUpstreamAsync();
+        ((string?)apart["eventType"]).Should().Be("Bolus Wizard");
+        (Number(apart, "carbs") ?? 0).Should().Be(0);
 
         await V4Async(HttpMethod.Post, $"{Carbs}/{carbs["id"]}/restore", new JsonObject());
         await V4Async(HttpMethod.Post, $"{Boluses}/{bolus["id"]}/restore", new JsonObject());
@@ -296,6 +298,38 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
             await DeleteAsync(half);
 
         (await TreatmentsUpstreamAsync()).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AWizardWhoseDosesAreDeleted_LosesItsInsulinAndCarbsUpstream_UntilTheyAreRestored(bool bolusFirst)
+    {
+        var wizard = And(Dated(_at), d =>
+        {
+            d["eventType"] = "Bolus Wizard";
+            d["insulin"] = 2;
+            d["carbs"] = 20;
+            d["CR"] = 9;
+        });
+        await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(wizard));
+        string[] doses = [$"{Boluses}/{(await OneV4Async(Boluses))["id"]}", $"{Carbs}/{(await OneV4Async(Carbs))["id"]}"];
+        if (!bolusFirst)
+            Array.Reverse(doses);
+
+        foreach (var dose in doses)
+            await DeleteAsync($"/api/v4/{dose}");
+
+        var left = await TreatmentUpstreamAsync();
+        (Number(left, "insulin") ?? 0, Number(left, "carbs") ?? 0, Number(left, "CR")).Should().Be((0, 0, 9));
+        await AssertPullsBackAsEchoAsync();
+
+        foreach (var dose in doses)
+            await V4Async(HttpMethod.Post, $"{dose}/restore", new JsonObject());
+
+        var restored = await TreatmentUpstreamAsync();
+        (Number(restored, "insulin"), Number(restored, "carbs"), Number(restored, "CR")).Should().Be((2, 20, 9));
+        await AssertPullsBackAsEchoAsync();
     }
 
     [Fact]
