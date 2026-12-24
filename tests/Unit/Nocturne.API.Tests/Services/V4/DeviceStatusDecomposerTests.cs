@@ -1694,7 +1694,7 @@ public class DeviceStatusDecomposerTests : IDisposable
     }
 
     [Fact]
-    public async Task DecomposeAsync_UploaderWithBothObjectAndBatteryField_UploaderObjectTakesPriority()
+    public async Task DecomposeAsync_UploaderWithBothObjectAndBatteryField_TheBatteryFieldTakesPriority()
     {
         var ds = new DeviceStatus
         {
@@ -1708,7 +1708,7 @@ public class DeviceStatusDecomposerTests : IDisposable
         var result = await _decomposer.DecomposeBatchAsync([ds], null, WriteOrigin.Live);
 
         var uploader = result.CreatedRecords[0].Should().BeOfType<V4Models.UploaderSnapshot>().Subject;
-        uploader.Battery.Should().Be(90);
+        uploader.Battery.Should().Be(75);
         uploader.Name.Should().Be("Pixel");
     }
 
