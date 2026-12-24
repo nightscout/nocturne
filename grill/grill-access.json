@@ -2,719 +2,28 @@
  "area": "access: sign-in, members, roles, sharing, guests, tokens, admin pages, privacy and audit",
  "issues": [
   {
-   "n": 6898,
-   "title": "v1 status answers 200 to a wrong token or secret, so clients report a working connection",
-   "why_first": "LoopFollow checks a new address and token with this call, so a typing mistake looks like a working setup until every read fails.",
-   "today": "GET /api/v1/status.json is open to everyone (StatusController has AllowAnonymous). AuthenticationMiddleware turns a refused credential into an ordinary visitor and does not pass on that something was refused. So status.json?token=phone-0123456789abcdef with a wrong token gets 200 and the normal status without a filled-in 'authorized', and GET /api/v1/entries.json with the same token gets 401. The v3 status already answers 401. The web app reads the v4 status, so it does not depend on this route.",
+   "n": 6523,
+   "title": "Only a person who can change alerts gets the address of an alert channel",
+   "why_first": "Safety: if the Prelude phone app reads alert rules with view-only access, it may no longer know which alarms are meant for it.",
+   "today": "A caller with only alerts.read gets each channel's type, label, state and, for a device channel, the actions, but no destination (AlertRuleResponses.ChannelFor, #7185, merged 2026-12-24, in no release yet). For a device channel the destination is only the word prelude or companion. The server sends Prelude no push, because the comments here say that it raises alarms from its own synced rules (DeviceActionProvider). Example: a rule \"Low, 70 mg/dL\" has two device channels with the action \"notify\", one for Prelude and one for the desktop app. A clinician's phone gets both without the word. Any other action gives the kind away, because only one of the two apps has it. The list of permissions Prelude is known to ask for has none for alerts, so it is not certain that it reads the rules this way.",
    "blocks": [],
    "questions": [
     {
-     "question": "#6898, checking a login on v1 status. A person sets up LoopFollow and mistypes the token. LoopFollow calls /api/v1/status.json, which answers 200 to everybody, so the setup looks fine and then every read fails with 401. Nightscout answers 401 to a wrong secret always, and to a wrong or missing token when the site is closed to visitors, as every Nocturne site is. When should v1 status answer 401?",
-     "header": "v1 status",
+     "question": "#6523, the word \"prelude\" or \"companion\" on a device alert channel. You settled that a person who can only view alerts gets no address, for any channel type. This word is no address, but #7185 hides it too (not released yet). The code here says that the Prelude phone app raises alarms from its synced rules, so the server sends it no push. If a channel's only action is \"notify\", nothing then says which app it is for. Prelude's code was not read: it may not read rules with view-only access, or not need the word. Send the word again?",
+     "header": "Device kind",
      "multiSelect": false,
      "options": [
       {
-       "label": "Only a refused credential (Recommended)",
-       "description": "A wrong token, secret or Bearer token gets 401, so LoopFollow says the token is invalid. No credential still gets 200. LoopFollow still does not say when a token is missing. The tests that pin 200 for a wrong token change."
+       "label": "Send that word (Recommended)",
+       "description": "A viewer sees \"prelude\" or \"companion\" again, on the rule page too. Addresses stay hidden: the API accepts only these two words there. A small API change, and the tests that expect nothing for every channel type change with it."
       },
       {
-       "label": "Also with no credential",
-       "description": "As a closed Nightscout. LoopFollow also says when a token is missing. The install scripts wait for a 200 from this address without a login, our install guide has the same check, and people's uptime checks may use it. All of them must move."
+       "label": "Check Prelude first",
+       "description": "You, or a session that may read Prelude's code, looks if it needs the word. Nothing changes until then. If it does need it and the next release comes first, the phone of a person with view-only access might not sound."
       },
       {
-       "label": "Keep 200 for all",
-       "description": "No code changes. The difference is written into ParityDivergences, our list of known differences from Nightscout. A mistyped token still looks like a working one."
-      }
-     ]
-    },
-    {
-     "question": "#6898, the canRead answer of v1 verifyauth. A token made with Nightscout's 'readable' role reads entries and treatments here, but /api/v1/verifyauth answers canRead: false for it. Nightscout answers true. Our check also asks for alerts, reports and identity, which the stored 'readable' role does not list. Classic socket clients get the same false as their read answer. We know no client that is hurt. What should change?",
-     "header": "canRead",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Ask only Nightscout's data (Recommended)",
-       "description": "canRead and the socket's read answer become true when the token reads everything Nightscout has data for. No token gets more access. The meaning of 'reads everything' gets a second, smaller list to keep up."
-      },
-      {
-       "label": "Widen the readable role",
-       "description": "New 'readable' tokens also read alerts, reports and identity, so canRead becomes true. This gives real extra access, on every site of the server, because the role is shared. Tokens made before still answer false."
-      },
-      {
-       "label": "Leave it, write it down",
-       "description": "verifyauth keeps false and ParityDivergences, our list of known differences, says why. No work, but a client that trusts canRead can call a working token useless."
-      }
-     ]
-    },
-    {
-     "question": "#6898, the text sent with a 401 on v1. Reading /api/v1/entries.json with no credential answers 401 in both systems. Nightscout's body is {\"status\":401,\"message\":\"Unauthorized\",\"description\":\"Invalid/Missing\"}. Ours is the general web error format, with 'status' and 'title' but no 'message'. v3 already sends Nightscout's v3 body. We know no client that reads the v1 body. Which body should a v1 401 have?",
-     "header": "401 body",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Nightscout's body on v1 (Recommended)",
-       "description": "Every v1 401 gets the three Nightscout fields. Small change in the handler that already does this for v3. v2 keeps the general web error format, a difference that goes into ParityDivergences."
-      },
-      {
-       "label": "Nightscout's body on v1, v2",
-       "description": "v2 changes too, with the same small change. We did not measure what Nightscout's v2 sends. Our own web app reads the v2 summary, so its error handling must be checked first."
-      },
-      {
-       "label": "Keep today's body",
-       "description": "No work. The difference goes into ParityDivergences, our list of known differences. A script that shows 'message' to its user shows nothing."
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "n": 6920,
-   "title": "v1 adminnotifies: failed sign-ins are not reported, and no credential reads the notices",
-   "why_first": "When an uploader stops because its secret changed, nothing in Nocturne tells the owner why the data stopped.",
-   "today": "For a refused api-secret or token the server writes only a debug log line, which the owner does not see (ApiKeyHandler, DirectGrantTokenHandler). So a phone that sends an old secret every 5 minutes from 203.0.113.7 gets 401 all day and the owner sees no reason. Nightscout keeps one notice for each address in its admin list. Nocturne has that list too (LegacyNotificationStore: in memory, at most 500 per site, 9 hours), but nothing in our web app shows it. The audit log page shows changes and reads, not sign-ins, so the owner has nowhere to look.",
-   "blocks": [],
-   "questions": [
-    {
-     "question": "#6920, telling somebody about refused uploads. An owner changes the API secret and forgets one phone. The phone gets 401 every 5 minutes and nothing in Nocturne says so. Nightscout puts 'Failed authentication' in its admin list, /api/v1/adminnotifies. We have that route, but our own app does not show it, and no page of the app shows failed sign-ins from the log. Where should a refused secret or token be reported?",
-     "header": "Where shown",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "App bell and v1 list (Recommended)",
-       "description": "Every owner sees it in the app's notifications, and Nightscout tools that read the admin list see it too. Needs a new notice type with translated text, and a memory of recent refusals."
-      },
-      {
-       "label": "Only the v1 list",
-       "description": "Same as Nightscout and the least work. A person who uses only the Nocturne app never sees it, so the forgotten phone stays a riddle for most owners."
-      },
-      {
-       "label": "Only a sign-in log",
-       "description": "Each refusal, grouped so it cannot fill the table, goes to the sign-in log in the database. Nobody is told, and the app needs a new page before an owner can look."
-      }
-     ]
-    },
-    {
-     "question": "#6920, how refused uploads are grouped if the app's notifications show them. The issue suggests one notice for each address, as in Nightscout's list. But a phone on mobile data changes address often: one forgotten phone can be 203.0.113.7 in the morning and 198.51.100.20 at noon, which makes two notices for one problem. How should the app group them?",
-     "header": "Grouping",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "One notice per site (Recommended)",
-       "description": "One notice with a count and the latest addresses, at most 10. It goes 8 hours after the last refusal. If dismissed while refusals go on, it comes back after 8 hours. A second broken device only adds a line to it."
-      },
-      {
-       "label": "One notice per address",
-       "description": "As the issue suggests. Each address has its own count, 8 hours and dismissal, so a second broken device stands out. One phone on mobile data can make several notices a day, and an upper limit for each site is needed."
-      }
-     ]
-    },
-    {
-     "question": "#6920, which refusals are reported. A person who mistypes a key once fixes it a minute later. A forgotten phone sends its old key every 5 minutes. Some apps, such as AAPS, trade their token for a pass that lasts 1 hour, and a pass that has run out is refused too, although nothing is wrong with the token. Which refusals should be reported?",
-     "header": "What counts",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Wrong keys, after 3 tries (Recommended)",
-       "description": "Wrong, revoked or expired secrets and tokens, once a site has refused 3 in one hour. The forgotten phone is reported after about 10 minutes, a typing mistake is not. An app that tries only once an hour is never reported."
-      },
-      {
-       "label": "Wrong keys, first try",
-       "description": "The same keys, reported at once. Simplest to build, and it also finds an app that tries rarely. Each typing mistake during a setup is reported too."
-      },
-      {
-       "label": "Also passes that ran out",
-       "description": "Every refusal at the first try. It also finds an app that never renews its pass, but an app that works well can be reported each time its pass runs out."
-      },
-      {
-       "label": "Only keys that once worked",
-       "description": "Only a key this site accepted before and that was revoked or ran out. Almost no false reports, but a new phone with a mistyped secret is not reported."
-      }
-     ]
-    },
-    {
-     "question": "#6920, what the app says about a refused upload. Nightscout names only the address: 'A device at IP address 203.0.113.7 attempted authenticating...'. We also get the program name an app sends with each request, which can be missing, general or faked. We keep revoked keys, so for an old key we can find the label its owner gave it. What should the app show?",
-     "header": "Notice text",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Address, app and old key (Recommended)",
-       "description": "For example: 'Refused 12 times: 203.0.113.7, xDrip+, revoked key Kitchen tablet.' The label tells the owner which device to fix. Needs a second lookup when a key is refused. The sent secret is never shown."
-      },
-      {
-       "label": "Address and app",
-       "description": "For example: 'Refused 12 times: 203.0.113.7, xDrip+.' No extra lookup. With two phones on the same app, the owner must work out which one it is."
-      },
-      {
-       "label": "Address only",
-       "description": "The same as Nightscout. The least to build, but most people cannot match an address to a device."
-      }
-     ]
-    },
-    {
-     "question": "#6920, reading the admin list without a login. GET /api/v1/adminnotifies with no credential answers 200 in Nightscout, with an empty list and only the number of notices, for example notifyCount: 2. Nocturne answers 401, as for its other data. We know no client that needs the 200. What should we do?",
-     "header": "No login",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Keep 401, write it down (Recommended)",
-       "description": "No code change except a line in ParityDivergences, our list of known differences from Nightscout. A client that polls this without a login keeps getting 401."
-      },
-      {
-       "label": "Answer 200 with a count",
-       "description": "Exactly as Nightscout. The texts stay hidden, but anybody who knows the address can read how many notices the site has."
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "n": 7085,
-   "title": "Legacy uploads: a `secret` or `token` sent in the body is stored and served with the record",
-   "why_first": "A site's key can sit in ordinary records and be read by everybody who may read those records.",
-   "today": "Nightscout also takes the API secret from the body of an upload and removes it before it stores the document. Nocturne looks only at the header and the address line. A treatment {\"eventType\":\"Note\",\"notes\":\"walk\",\"secret\":\"made-up-secret-123\"} sent with a valid header is stored, and GET /api/v1/treatments.json gives the secret back. The unknown fields land in the extra-fields part of treatments, device statuses, activities, profiles and v3 settings. DocumentProcessingService cleans HTML from the text on the way in but removes no field.",
-   "blocks": [],
-   "questions": [
-    {
-     "question": "#7085, a secret inside an uploaded record. Nightscout reads 'secret' and 'token' from the body when the header and address have none, signs the request in with them, and removes them. Nocturne does not read them there: such an upload gets 401, and with a valid header the field is stored. We will remove both fields. Should a secret in the body also sign the request in?",
-     "header": "Body login",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "No, only remove it (Recommended)",
-       "description": "An old script that sends its secret only in the body still gets 401 and must move it to the api-secret header. Nothing new to protect. The difference is written into ParityDivergences, our list of known differences."
-      },
-      {
-       "label": "Yes, as Nightscout",
-       "description": "Such old scripts work without a change. Every v1 upload must then be read before the login check, also from strangers, which is a larger change to the sign-in code. We know no current app that needs it."
-      }
-     ]
-    },
-    {
-     "question": "#7085, 'secret' and 'token' in v3 settings documents. The issue lists settings among the five collections to clean, after a check of AAPS. AAPS keeps remote control documents there, with a key inside. In our tests that key is one level down (key.secret), but nobody has read the AAPS source for this. Nightscout's v3 stores these documents whole. In the other four, only the top level is cleaned. What about v3 settings?",
-     "header": "v3 settings",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Leave settings alone (Recommended)",
-       "description": "AAPS remote control cannot break, now or later, and it matches Nightscout's v3. The settings box of the issue closes as an exception with a test. A script that puts its secret there still has it stored and served. We know no such script."
-      },
-      {
-       "label": "Remove, except from AAPS",
-       "description": "Documents whose 'app' field is AAPS stay whole, all others lose both names. Closes the gap for scripts. Needs a special case, and a look at which 'app' names AAPS and its follower app send."
-      },
-      {
-       "label": "Remove from all",
-       "description": "One rule for all five, as the issue lists. Somebody must first read the AAPS source. If a later AAPS uses one of these names at the top level, its remote control stops without an error."
-      }
-     ]
-    },
-    {
-     "question": "#7085, records that already hold a secret. The fix only stops new ones. A treatment from March with \"secret\":\"made-up-secret-123\" is still given to everybody who may read treatments. What should happen to records stored before the fix?",
-     "header": "Old records",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "One-time clean-up, own PR (Recommended)",
-       "description": "First the fix, then a second pull request that removes both names from stored records. The rest of a record stays. It cannot be undone, and it does not reach backups or data that apps already fetched."
-      },
-      {
-       "label": "Hide them on read",
-       "description": "Old rows stay as they are and the two names are left out when a record is served. Nothing is rewritten, but the secret stays in the database and each new read route must remember the rule."
-      },
-      {
-       "label": "Leave old records",
-       "description": "No work and no risk for old data. A secret that was stored once stays readable until its owner replaces it, and nobody tells them."
-      }
-     ]
-    },
-    {
-     "question": "#7085, telling owners about a secret that was stored. Whatever happens to the old records, somebody may have read the secret before. Only a new secret helps against that. A search of the old records can find the sites that have one, and can test whether the found value still opens the site. Should owners be told?",
-     "header": "Tell owners",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Notice when still valid (Recommended)",
-       "description": "Owners get an app notice only when a found secret or token still opens their site, with a link to replace it. The search must run as a job in the app, not as a plain database script, and needs a new translated text."
-      },
-      {
-       "label": "Notice for every find",
-       "description": "Owners get a notice also for a value that no longer works or was never a key. Simpler, but some people change a good secret on every device for nothing."
-      },
-      {
-       "label": "Release notes only",
-       "description": "One line in the release notes. No search and no code. Most owners will not read it, so an exposed secret stays in use."
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "n": 7095,
-   "title": "auth: activity and treatment uploads can write a state span of a category they have no scope for",
-   "why_first": "An app that may only write treatments can put glucose back into the statistics that a person left out.",
-   "today": "A state span is a stored period, such as an exercise or a data exclusion (glucose that statistics leave out). Uploads through v1 and v3 find a stored span by its id and write it whole, category included; only the scope of what is sent is checked (StateSpanRepository.UpsertBatchAsync, ActivityWriteScopeGuard). Example: the exercise 18:00 to 19:00 was turned into a data exclusion. An app with only the treatments scope sends that activity again under the same id: the span is exercise again and its 12 readings count again. The case is narrow: no page of the web app changes the category of a span, only a program that uses the v4 API can. An exclusion marked in the app is a new span with no upload id, so an upload cannot reach it. The v4 state span POST already answers 403 (#7116). The v4 activity POST in the issue's list is not affected, because it carries no id. You ruled on #6101 that v1 and v3 uploads overwrite as Nightscout 15.0.9 does and never get an error.",
-   "blocks": [],
-   "questions": [
-    {
-     "question": "#7095, an upload over a span its app may not write. The exercise 18:00 to 19:00 was turned into a data exclusion through the v4 API, so statistics leave out its glucose. An app with only the treatments scope sends the exercise again through v1 or v3, now 18:00 to 18:30. Today the span becomes exercise again and all its glucose counts. You ruled on #6101 that v1 and v3 uploads overwrite and never get an error; an app that also holds the glucose scope keeps doing so. What happens for an app without that scope?",
-     "header": "No scope",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Leave the span, answer OK (Recommended)",
-       "description": "The exclusion stays 18:00 to 19:00. The app gets back what it sent, as if stored, and other records in the upload are stored. Cost: an exception to \"uploads overwrite\" in #6101, and the app believes in a change that was not made."
-      },
-      {
-       "label": "Keep category, write times",
-       "description": "The span stays an exclusion but becomes 18:00 to 18:30, so half an hour of glucose counts again. The app gets no error. Cost: an app without the glucose scope still changes the statistics."
-      },
-      {
-       "label": "Refuse with 403",
-       "description": "The app learns that it may not write this. Cost: the other records in the upload are refused too, and an app that retries after an error can send it again without end. This changes \"never get an error\" in #6101."
-      }
-     ]
-    },
-    {
-     "question": "#7095, telling the owner. If Nocturne leaves a span alone but answers the app as if it was stored, nobody sees the difference. Today a v1 upload of a treatment that a person deleted is skipped with only a server log line. An upload with a value that cannot be stored goes to the Rejected uploads page, with one notification to the owner. Which of the two should an upload over a span that the app may not write follow?",
-     "header": "Tell owner",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Server log only (Recommended)",
-       "description": "Same as for a deleted treatment: somebody with the right scope changed the span on purpose, so the skip is what they want. Cost: to learn why an app's change is missing, somebody must read the server log."
-      },
-      {
-       "label": "Rejected uploads page",
-       "description": "The owner gets one notification, and a resend only raises a count. Cost: a notification about something that works as intended. For an activity the page keeps the reason, the app and a count, not the activity itself."
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "n": 7079,
-   "title": "The patient record, timezone and weight pages offer write actions to a member who can only read",
-   "why_first": "The built-in Caretaker and Clinician roles meet save and delete buttons that always end in an error.",
-   "today": "The three pages open with therapy.read, which Caretaker and Clinician have. Except for the target group card, none of their forms or lists checks the write scope, so a clinician can type a weight of 72.5 kg, press Save changes, and gets an error; nothing is stored. The profile page and that card were fixed in #7078: their buttons are gone, and the target group shows as plain text. In the patient form, a record without a timezone shows the timezone of the reader's own browser, with a hint to save it (state.svelte.ts). The device list needs its own scopes, devices.read and devices.readwrite; the rest needs therapy. Already settled by the issue: actions go, values stay. A card that holds only an action, such as Add an entry, then has nothing left to show.",
-   "blocks": [],
-   "questions": [
-    {
-     "question": "#7079, the patient form for a member who can only read. A clinician opens the patient record and sees eight fields (diabetes type, birth date, weight and so on) that can be typed in, and Save changes ends in an error. The button goes away. If the record has no timezone, the field shows the clinician's own browser timezone, with a hint to save it. How should the fields, and the one in the \"Carbs absorbed per hour\" card, look for this reader?",
-     "header": "Fields",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Plain text (Recommended)",
-       "description": "Each value is a label with text, and an empty one says \"Not set\", as on the profile page. It is easy to read and copy, and an empty timezone is shown as empty. Cost: a second, simple layout of the form to maintain."
-      },
-      {
-       "label": "Disabled fields",
-       "description": "The same form, grayed out, without the save button. Less code. Cost: gray text is harder to read, keyboard users skip the fields, and the browser timezone must be kept out separately."
-      }
-     ]
-    },
-    {
-     "question": "#7079, saying why nothing can be changed. When the buttons are gone, a caretaker sees the patient record, timezone history and weight history with no way to add anything. The profile page, fixed in #7078, gives no reason either. A person can think that the page is broken, or look for a button that a helper has on their screen. Should the pages say why?",
-     "header": "Say why",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "One line per page (Recommended)",
-       "description": "At the top, for example: \"You can see this page but not change it.\" If a role may change only some cards, the line is in the locked cards instead. Cost: a new text to translate. The profile page gets it too, so that all four match."
-      },
-      {
-       "label": "No line",
-       "description": "The same as the profile page today: the buttons are just not there. Nothing new to translate. A caretaker has to ask the owner why they cannot add a weight."
-      }
-     ]
-    },
-    {
-     "question": "#7079, the device list for a member who may not see devices. A custom role can hold therapy.read without devices.read. The API then refuses the list. From reading the code (not tried), the page shows \"No devices added yet. Add your first device to get started.\", even if the patient has a pump and a sensor. The built-in Caretaker and Clinician roles hold both scopes. What should this member see?",
-     "header": "Devices",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Hide the devices card (Recommended)",
-       "description": "The page shows only what the member may read and makes no false statement. The page also stops asking the API for a list it refuses. Cost: the member does not learn that the card exists."
-      },
-      {
-       "label": "Card with a reason",
-       "description": "The card stays and says that this member has no access to devices. It is clear what is missing and what to ask the owner for. Cost: one more text to translate."
-      },
-      {
-       "label": "Leave for another issue",
-       "description": "This pull request removes only the write actions. A member with such a role goes on reading that the patient has no devices."
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "n": 6899,
-   "title": "v2 authorization: LoopFollow cannot create its read-only token, and subjects and roles differ from Nightscout",
-   "why_first": "LoopFollow's setup ends without an error but with a token that does not work, and AAPS pairing (#7209) waits for the token in the list.",
-   "today": "In Nightscout a \"subject\" is a named access token with roles. Nocturne stores it as an API token (AuthorizationService.CreateSubjectAsync). Example: LoopFollow sends the API secret and creates {name: \"LoopFollow\", roles: [\"readable\"]}. Nocturne makes a random token noc_..., stores only its hash and shows it once, in the answer to the create. According to the issue, LoopFollow ignores the token in that answer and calculates loopfollow-3f9a1c0b7d2e4456 from the secret and the new id. Nocturne does not know that token. The list then shows accessToken \"\", the role as permission strings such as api:entries:read, and no notes.",
-   "blocks": [
-    7209
-   ],
-   "questions": [
-    {
-     "question": "#6899, the token LoopFollow calculates. Nightscout picks no random token: it calculates one from the API secret's hash and the subject's id, for example loopfollow-3f9a1c0b7d2e4456. According to the issue, LoopFollow does the same calculation. Nocturne makes a random token, so LoopFollow saves one that Nocturne does not know. Nocturne already accepts calculated tokens for subjects imported from Nightscout. Should a subject created with the API secret get Nightscout's calculated token?",
-     "header": "LoopFollow",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Yes, use Nightscout's token (Recommended)",
-       "description": "LoopFollow works as it is. Cost: whoever has the secret's hash and the id can calculate the token. While the secret is valid, its hash gives full access anyway; the next question is about later. An older subject must be deleted and made again."
-      },
-      {
-       "label": "Ask LoopFollow to change",
-       "description": "Tokens stay random. LoopFollow must learn to use the token in the create answer. Its setup stays broken until people install that version."
-      },
-      {
-       "label": "Record as a difference",
-       "description": "No code for the token. People make an API token in Nocturne and paste it into LoopFollow, and the guide says so. LoopFollow's own button still gives a token that does not work."
-      }
-     ]
-    },
-    {
-     "question": "#6899, when the API secret is revoked. In Nightscout a new secret changes every calculated token, so all old ones stop. In Nocturne a token ends with its secret only if the secret has an end date. Revoke the secret in July, and a token made with it in March still reads data. Nocturne does not record which secret made a token, only which member. Whoever copied the secret can still calculate tokens whose ids they saw. If calculated tokens are accepted, should they stop with the secret?",
-     "header": "Revoked key",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "No, revoke each token (Recommended)",
-       "description": "Same rule as Nocturne's other tokens: followers keep getting data when the secret is replaced, which Nocturne advises for an imported secret. After a leak, a person must also revoke its tokens, and Nocturne cannot show which ones those are."
-      },
-      {
-       "label": "Yes, stop them together",
-       "description": "As in Nightscout, one revoke ends them all. Each follower phone then gets no data until it is set up again. Needs a new column that links a token to its secret, and only calculated tokens follow this rule."
-      },
-      {
-       "label": "Ask at the revoke",
-       "description": "The revoke dialog lists the tokens made with this secret and lets the person end them too. Good after a leak and for a normal change. Needs the same new column, plus a dialog. Tokens made before it are not listed."
-      }
-     ]
-    },
-    {
-     "question": "#6899, the token in the subject list. Nightscout's list shows every subject's accessToken each time. Nocturne shows a token once, stores only hashes of it, and sends accessToken \"\" in the list. According to the issues, apps read that \"\" as a real token. LoopFollow can manage without the field, but AAPS (#7209) reads the token only from the list. If the list shows it, anyone with full access can read these tokens later. What should the list show?",
-     "header": "Token list",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Token, stored like imports (Recommended)",
-       "description": "AAPS pairing becomes possible. Uses the column that already holds imported Nightscout tokens, so no database change. Cost: a copy of the database holds tokens that work. The list leaves the field out for older tokens, which have only a hash."
-      },
-      {
-       "label": "Token, stored encrypted",
-       "description": "The list looks the same. Needs a new column, encrypted with the instance key, and a hash to check the token. After a change of the instance key, the list cannot show the older tokens. Older tokens still have only a hash."
-      },
-      {
-       "label": "No accessToken field",
-       "description": "Nocturne keeps its rule that a token is shown once. Apps see that there is no token instead of saving an empty one. AAPS cannot pair a second phone through these calls."
-      }
-     ]
-    },
-    {
-     "question": "#6899, role names in the list. Create a subject with roles [\"readable\"] and notes \"Dad's phone\". Nightscout lists both back. Nocturne stores only what the role allows, so the list shows strings such as api:entries:read, and the notes are lost. According to #7209, AAPS finds its own tokens by role name, so it would not find one to delete it. Where should the list get role names and notes?",
-     "header": "Role names",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Store names and notes (Recommended)",
-       "description": "The list shows what was sent. Needs two new columns. A token made before the change still shows permission strings. If somebody changes a role later, the list shows its name but the token keeps the old permissions, as today."
-      },
-      {
-       "label": "Work names out from permissions",
-       "description": "No new column, and older tokens get a name too. But \"readable\" and \"public\" allow the same things, so the name can be wrong. Notes stay lost."
-      },
-      {
-       "label": "Store names, not notes",
-       "description": "One new column, enough for AAPS. Notes are accepted and dropped, recorded as a known difference. No app was found that reads them."
-      }
-     ]
-    },
-    {
-     "question": "#6899, Nightscout roles that give no data. Nocturne has no roles devicestatus-upload, activity and status-only, and refuses them with 400. The first two map to permissions Nocturne has, so the fix adds them. But status-only (read the server status) and denied give no Nocturne permission. Nightscout answers 200 with a token that reads no records. Nocturne answers 400 on purpose, so nobody gets a token that fails everywhere. What should those two do?",
-     "header": "Empty roles",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Keep 400 for these two (Recommended)",
-       "description": "A script that creates such a subject still stops, with the reason in the answer. Recorded as a known difference. The import from Nightscout already skips subjects with no permission."
-      },
-      {
-       "label": "Answer 200 like Nightscout",
-       "description": "The script goes on and the subject is in the list. Its token signs in but reads no records. Nocturne must then allow tokens with no permission, which today's create refuses."
-      },
-      {
-       "label": "200 for status-only",
-       "description": "denied stays 400, because it means no access. status-only gets a token that can only pass the status check. Also needs tokens with no permission."
-      }
-     ]
-    },
-    {
-     "question": "#6899, how to split the work. One part decides who can get in: the calculated token and the token in the list. The other part is the shape of answers: role names, notes, the two added roles, and Nightscout's status codes (200 where Nocturne sends 201 or 204, and 200 with {} for deleting an unknown subject). The first part needs your careful review; the second does not. One pull request or two?",
-     "header": "Split",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Two, token first (Recommended)",
-       "description": "LoopFollow is fixed first, and you review a small change about access. The answers follow in a second pull request. AAPS pairing waits for both."
-      },
-      {
-       "label": "Two, answers first",
-       "description": "The easy part lands quickly. LoopFollow stays broken until the token part is reviewed."
-      },
-      {
-       "label": "One pull request",
-       "description": "One test run and one merge. The access part is mixed with the rest, so the review is longer and LoopFollow waits for all of it."
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "n": 7209,
-   "title": "v2 authorization: AAPS cannot pair a second phone by QR code",
-   "why_first": "AAPS stops at the first step and blames the phone's token, which is not the cause. It waits for the token and the role names in #6899.",
-   "today": "To add a second phone, the main AAPS phone makes a role named aaps-client, makes a subject with that role, then reads the token from the subject list and puts it in a QR code. Example on an instance with two tenants: the create of the role gets 403, because roles are shared by all tenants (RequireInstanceStanding on AuthorizationController.CreateRole). With one tenant the role is made, but the list has accessToken \"\". Nocturne has its own way: the AAPS dialog in Connectors draws a QR code that a second phone scans (AapsClientSetupCode.svelte). Pairing by PIN afterwards was never tested on real phones.",
-   "blocks": [],
-   "questions": [
-    {
-     "question": "#7209, support for pairing from AAPS. According to the issue, the main AAPS phone creates a role aaps-client, then a token, and shows a QR code. With two or more tenants, Nocturne refuses the role with 403, since all tenants share the roles. Nocturne's own AAPS dialog can also draw a QR code for a second phone. The way that starts in AAPS also needs the token and the role name in the subject list, both asked in #6899. Should it work too?",
-     "header": "AAPS pairing",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Yes, built-in aaps-client role (Recommended)",
-       "description": "Every instance has the role at startup, so AAPS finds it and creates none. The rule about shared roles stays. If #6899 leaves the token out of the list, this does not work and the next option applies."
-      },
-      {
-       "label": "No, use Nocturne's QR code",
-       "description": "No server code. The AAPS guide says to make the QR code in Nocturne. With no accessToken field in the list, AAPS can fail with a clear message instead of a QR code with an empty token."
-      },
-      {
-       "label": "Let each tenant add roles",
-       "description": "AAPS creates the role itself, on any instance. Roles made by one tenant must then be kept apart from the others, which is a much larger change to storage and access checks."
-      }
-     ]
-    },
-    {
-     "question": "#7209, what the second phone may do. AAPS asks for a role that reads everything, silences alarms, writes settings and lists all settings. In Nocturne, writing settings also allows changing treatment profiles, and listing settings also shows the pairing keys of other paired phones. Nocturne's own QR code never gives the listing right. What should the built-in aaps-client role allow?",
-     "header": "Client role",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Exactly what AAPS asks (Recommended)",
-       "description": "Same as Nightscout, so the phone should get every answer from the main phone. Cost: a second phone can read the pairing keys of the others and change profiles. The AAPS guide, which gives the listing right only to the main phone, must change."
-      },
-      {
-       "label": "Leave out listing settings",
-       "description": "The phone cannot see the pairing keys of other phones, as with Nocturne's own QR code. It gets no live settings updates, so it may miss the main phone's answer to a command, and a person could send it twice. Not tested."
-      },
-      {
-       "label": "Read data only",
-       "description": "The phone shows data but cannot send commands, so AAPS cannot finish the pairing. Safest, but it is not what people start this for."
-      }
-     ]
-    },
-    {
-     "question": "#7209, the key on the main phone. Creating a role or token over these calls needs a key with \"All permissions\". Nightscout wants an admin token too. Nocturne's AAPS guide says never to give an app such a key. So a person who followed the guide gets 403 at the first step, even with the role built in. Which key should be able to pair a second phone?",
-     "header": "Main phone",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Full access only, explain it (Recommended)",
-       "description": "No change to access checks. The guide shows Nocturne's QR code first. For pairing from AAPS it says to use a full-access key, then put the narrow key back. Removing a phone in AAPS needs the full key again."
-      },
-      {
-       "label": "Also a key with settings",
-       "description": "A main phone with the guide's key plus \"Nightscout settings: Full access\" may create, list and delete aaps-client tokens only. Easier, but a narrow key can then make a token that reads more than itself."
-      }
-     ]
-    },
-    {
-     "question": "#7209, when it counts as done. The rows in the issue were found by sending AAPS's requests to both servers, not by running AAPS. Nocturne's own QR code for AAPS also went out without a scan by a real phone. A test can send the whole order: find the role, create the token, read it from the list, sign in, delete it. Is that enough to close the issue?",
-     "header": "Done when",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "The request test is enough (Recommended)",
-       "description": "The issue closes when the test passes. The pull request says that no real phone was used, and a problem on a phone becomes a new issue."
-      },
-      {
-       "label": "Two real phones must pair",
-       "description": "The issue stays open until somebody pairs two phones, sends a command and removes the second phone. Sure to work, but it waits for a person with both phones."
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "n": 7103,
-   "title": "Auth: the claim mappings of an OpenID Connect provider are stored but no sign-in reads them",
-   "why_first": "The public docs offer this setting, but it does nothing.",
-   "today": "A claim is one named fact a sign-in provider sends, such as email. OidcProviderAdminController takes a table that renames claims, OidcProviderService stores it, and no OpenID Connect sign-in reads it. Example: a provider sends the address as upn, the admin stores upn to email over the API, and the sign-in still finds no email. The admin dialog does not offer the table and server configuration cannot set it, but the portal page authentication/oidc says it works. Plain OAuth2 providers such as GitHub have their own table, which works and stays.",
-   "blocks": [],
-   "questions": [
-    {
-     "question": "#7103, renaming the facts a sign-in provider sends. An admin can store a table such as \"upn means email\" for an OpenID Connect provider (Keycloak, Entra ID), but only over the API. No sign-in reads it, so a person whose provider sends upn still has no email in Nocturne. The portal docs say the table works. GitHub and other plain OAuth2 providers have a separate table that works and stays. What should happen to the table that does nothing?",
-     "header": "Claim table",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Remove it (Recommended)",
-       "description": "The field leaves the API, the database and the docs in one change, and stored tables are deleted. No sign-in changes. An old version cannot run beside the new one, but the next release already needs that for other changes."
-      },
-      {
-       "label": "Make sign-ins read it",
-       "description": "A provider with unusual names then works. It needs fields in the admin dialog, tests, and care with email: a wrong entry could match a person to the wrong account."
-      },
-      {
-       "label": "Remove, plan group roles",
-       "description": "Same removal, plus a new issue: groups at the provider choose the role in Nocturne. This table could not do that. Today each new account gets the provider's default roles."
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "n": 7070,
-   "title": "28 generated commands on access and credential controllers have no caller: review them",
-   "why_first": "28 addresses on the web server that no page uses, all in access and credential code.",
-   "today": "A [RemoteCommand] mark on an API action makes the build write a function that pages can call, and that function is also an address on the web server. The guard test remote-invalidation-guard.test.ts lists 28 of these on access and credential controllers that no page calls and fails if a listed one gets a caller, so the list is current. Example: the public clock snoozes an alarm through the API client, so the generated snoozeClockAlert beside it is never used. The 24 uncalled read functions of the same kind of controllers were reviewed in #6542 and have lost their mark.",
-   "blocks": [],
-   "questions": [
-    {
-     "question": "#7070, 28 functions of the web server that change or start something and that no page calls. Example: a clock snoozes an alarm by calling the API directly, so the generated snooze function beside it is unused. The matching unused read functions were already removed after #6542. Seven of the 28 are operator actions on other Nocturne servers (suspend, block a key), and #4874 plans pages for them. They do not yet say which lists to reload, so that work must edit them anyway. The API itself stays in each case. What should go?",
-     "header": "Commands",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Remove all 28 (Recommended)",
-       "description": "The web server loses 28 unused addresses. People notice nothing, and the API checks access as before. A page built later, such as those of #4874, adds one line back for each action it uses."
-      },
-      {
-       "label": "Keep the 7 server actions",
-       "description": "21 go. The other seven stay as unused addresses until #4874 is built, and the guard test names that issue as the reason."
-      },
-      {
-       "label": "Keep all, write reasons",
-       "description": "Nothing changes in the app. Each of the 28 gets a written reason in the guard test, and all stay reachable on the web server."
-      }
-     ]
-    },
-    {
-     "question": "#7070, unused functions that point at things the app cannot do. (1) A person with an account on this server who wants to ask to join another site there gets a second account with a new passkey. Only an invite link lets them keep one account. The API can take the request from the existing account. (2) The API can test a Glooko login, but the setup page only saves, so a wrong password shows up later. (3) The API can delete a site, but the operator has no button for it. Which should get its own issue?",
-     "header": "New issues",
-     "multiSelect": true,
-     "options": [
-      {
-       "label": "Join with existing account (Recommended)",
-       "description": "A signed-in person asks to join and keeps one account. A sign-in by a non-member is refused and leaves no session, so the new page must handle that. It needs a review of the access rules."
-      },
-      {
-       "label": "Test a connector login",
-       "description": "A Test button in connector setup. Only Glooko can be tested today, so each other connector needs its own check first."
-      },
-      {
-       "label": "Delete a site",
-       "description": "A button for the operator on the admin page that lists all sites. It removes all data of that site for good, so it needs a strong confirmation."
-      },
-      {
-       "label": "None",
-       "description": "No new issue. The API actions stay, unused by the app, and somebody can ask for them later."
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "n": 5040,
-   "title": "Permission views restate backend scope rules: the role editor misses covering scopes, two level helpers, a frontend implication table",
-   "why_first": "The role editor says No access for things a role can really do.",
-   "today": "Some permissions include others: Site settings includes Data sources, and managing alerts includes Silence alarms (Scope.Satisfies). PermissionCategorySelector.svelte looks only at the permissions a row names itself. Example: View on the Administrator role says No access for Data sources and Silence alarms although administrators can do both, and View on Owner says No access on every row. The same editor is used for invites, members and access requests. The token page already gets this right with a table from the API, and authorization/scopes.ts holds a hand-written copy of the same rules.",
-   "blocks": [],
-   "questions": [
-    {
-     "question": "#5040, which permissions include others. Site settings includes Data sources, for example. The backend knows these rules, and the web app has hand-written copies that can fall behind. The API read that the token page uses leaves out Site settings and needs a signed-in person, but the invite page shows permissions to people who are signed out. How should the web app get the rules?",
-     "header": "Rules source",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Generated at build time (Recommended)",
-       "description": "The build writes the backend's rules into a file for the web app, as it does for the known apps list. No request and no loading state, and it works signed out. Both parts of one release always match."
-      },
-      {
-       "label": "New API read",
-       "description": "Each permission view asks the API first. It adds a request and a loading state to every view, and the read must be open to people who are signed out. Menus use the rules too, so they would wait."
-      }
-     ]
-    },
-    {
-     "question": "#5040, a row that another permission already covers. A role with Site settings can always manage Data sources, but the editor says No access there. An admin can even pick Read, and the role still has Read & write. The token page shows the real level with \"Covered by\" and the name of the other row, and blocks lower levels. What should the role editor show?",
-     "header": "Covered row",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Same as token page (Recommended)",
-       "description": "Data sources says Read & write, with \"Covered by Site settings\". Lower levels cannot be picked until Site settings is off. Both pages then work the same way."
-      },
-      {
-       "label": "Real level, still editable",
-       "description": "The row shows Read & write and the reason, but Read can still be picked. That choice has an effect only after Site settings is turned off, which can confuse."
-      },
-      {
-       "label": "Own level plus a note",
-       "description": "The row keeps No access, with the note \"Covered by Site settings\". Smallest change, but the level and the note then say different things."
-      }
-     ]
-    },
-    {
-     "question": "#5040, the short list of permissions on the invite page and under the role editor. It names only what a role lists itself. A person invited as Administrator does not see Data sources or Silence alarms there, though they get both. For audit it does the opposite on purpose: Manage audit settings hides the View audit logs line it includes, and a test holds that. What should the short list show?",
-     "header": "Short list",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Every permission held (Recommended)",
-       "description": "The list and the editor always agree, and an invited person sees all they get. Administrator gains two lines, and the audit line comes back, so that test changes. Owner stays one line."
-      },
-      {
-       "label": "Leave out covered ones",
-       "description": "Shorter, and the audit line stays hidden. The invite page does not say that Site settings also gives control of data sources, unless its text is changed to say so."
-      },
-      {
-       "label": "Covered ones as a note",
-       "description": "One line for each main permission, with \"includes Data sources\" under it. Complete and grouped, but it is a new layout to design and translate."
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "n": 7187,
-   "title": "The OIDC sign-in callbacks write their error codes as literals, and AuthErrorCode lacks half of them",
-   "why_first": "A failed sign-in with a known cause shows a general text and no code to report.",
-   "today": "When a provider sign-in fails, OidcAuthService or OidcController sends the browser to /auth/error with a short code. The page words only codes in the AuthErrorCode list and hides any other code, so that a link cannot put its own text there. Example: an admin types the client secret of Keycloak wrong, Nocturne sends token_exchange_failed, and the person reads \"The sign-in did not finish\" with no code. Ten codes are missing from the list. One of them has its own text on the page, and one (subject_not_found) belongs to first setup, which never opens this page, so eight get the general text.",
-   "blocks": [],
-   "questions": [
-    {
-     "question": "#7187, the page a person sees when a provider sign-in fails. For eight codes it says only \"The sign-in did not finish\" and shows no code. Example: the admin typed the client secret of Keycloak wrong. The cause is in the server log, but the person has nothing to tell the admin. The work adds these codes to the list the page knows. What should the page then say?",
-     "header": "Error texts",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Grouped texts plus code (Recommended)",
-       "description": "Three or four texts: the request expired, the provider is not available here, the provider setup is wrong (tell your administrator), or a general text. The exact code is shown below."
-      },
-      {
-       "label": "One text per cause",
-       "description": "Eight new texts to write and translate. The most exact, but causes such as a wrong issuer or a wrong nonce mean nothing to most people."
-      },
-      {
-       "label": "General text plus code",
-       "description": "No new wording. The person reads the same sentence as today, and can now pass a code such as token_exchange_failed to the admin."
+       "label": "Keep it hidden",
+       "description": "No change: one rule for every channel type, as #6523 was written. Safe if you know that Prelude does not need the word. If it does, a local alarm might not sound for people who can only view alerts."
       }
      ]
     }
@@ -859,334 +168,209 @@
    ]
   },
   {
-   "n": 756,
-   "title": "Instance administration has no home on a tenantless host",
-   "why_first": "On a server with several sites, the pages that manage the whole server open only from the address of one site. The first two steps in the issue need no answer; the last step waits for the first two questions here.",
-   "today": "A server with several sites has a main address that belongs to no site, for example example.com beside mia.example.com. There the menu, the search palette and the page guard allow only a short list (TENANTLESS_NAV_HREFS), so every Platform page goes back to the start page. A server with one site is not affected: its main address is that site. Some API routes already work with no site, including the ones for site invites, so that page can move early too. Sign-in providers, account requests, jobs and connector cursors cannot move yet, because their API still needs a site.",
+   "n": 6920,
+   "title": "v1 adminnotifies: failed sign-ins are not reported, and no credential reads the notices",
+   "why_first": "When an uploader stops because its secret changed, nothing in Nocturne tells the owner why the data stopped.",
+   "today": "For a refused api-secret or token the server writes only a debug log line, which the owner does not see (ApiKeyHandler, DirectGrantTokenHandler). So a phone that sends an old secret every 5 minutes from 203.0.113.7 gets 401 all day and the owner sees no reason. Nightscout keeps one notice for each address in its admin list. Nocturne has that list too (LegacyNotificationStore: in memory, at most 500 per site, 9 hours), but nothing in our web app shows it. The audit log page shows changes and reads, not sign-ins, so the owner has nowhere to look.",
    "blocks": [],
    "questions": [
     {
-     "question": "#756, \"Default roles\" of a sign-in provider. In the provider dialog this is free text, for example \"readable\", and says that new users get these roles. The code stores them as server-wide roles, but on a site only the member's own site roles count, so they change nothing that the person can see or do there. A new person also gets an account only through an invite link, and a site invite already carries its roles. What happens to the field?",
-     "header": "Roles field",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Remove the field (Recommended)",
-       "description": "This departs from the issue, which keeps the field: it does nothing on a site, even with a better text. Cost: it also goes from the API and the server config; roles already stored stay, unused."
-      },
-      {
-       "label": "Keep, explain the text",
-       "description": "The dialog says that these are server-wide roles and give no access to a site. This is the issue's suggestion and the smallest change. Admins keep a setting with no visible effect."
-      },
-      {
-       "label": "Make them per site",
-       "description": "Each site sets the roles that a new person from this provider gets. Cost: large. It also has no moment to act today, because nobody new gets into a site without an invite that already sets roles."
-      }
-     ]
-    },
-    {
-     "question": "#756, approving an account request. A visitor who has no account asks on one site, for example Lee on mia.example.com, and the request is stored with that site. Its member managers can approve it in their member list. A platform admin can also approve it on the page Access requests, which must move to the main address. An approval needs roles, and roles belong to a site, but the main address has no site: a request with no site is approved there with a role that is then not given. How does approval work on the main address?",
-     "header": "Requests",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Use the requested site (Recommended)",
-       "description": "The list shows \"Lee, asked for Mia's site\" and that site's roles. Only an old request that names no site needs a pick. Differs from the issue. Cost: requests read across sites, and a rule for which roles an admin with no access to that site may give."
-      },
-      {
-       "label": "Admin picks the site",
-       "description": "The admin picks any site, then its roles. This is the issue's suggestion. The admin must know which site Lee meant. Cost: the same rule about roles, and a site picker."
-      },
-      {
-       "label": "Approve the account only",
-       "description": "No site and no roles. Lee can sign in but sees nothing until a site's member manager also approves. Two approvals for each person."
-      },
-      {
-       "label": "Remove the platform page",
-       "description": "Only the site's own member managers decide, as they already can. Cost: server admins lose the overview, and an old request that names no site can no longer be decided."
-      }
-     ]
-    },
-    {
-     "question": "#756, Platform pages at a site's address. On a server with several sites, a platform admin now opens them from any site, for example mia.example.com/settings/admin. After this work they also open from the main address. They manage the whole server, not Mia's site. A server with one site keeps them where they are. Do they also stay at the site addresses?",
-     "header": "Old address",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Keep them in both (Recommended)",
-       "description": "Old bookmarks and links go on working, and an admin does not have to change address. Cost: each page must work with and without a site, and must never use the open site by accident."
-      },
-      {
-       "label": "Main address only",
-       "description": "At a site, the Platform group becomes one link to the main address, so it is clear that these pages are not about Mia. Cost: redirects for old links, and it can only switch when all five pages have moved."
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "n": 3914,
-   "title": "Deactivating a subject revokes its sessions and grants in the same transaction",
-   "why_first": "The issue describes a rule for a feature that no screen or API uses. One answer either closes it with a small removal or turns it into a real feature.",
-   "today": "SubjectService.DeactivateSubjectAsync switches a whole account off on the server, on all its sites. Nothing calls it, and nothing calls its partner ActivateSubjectAsync. If it ran, the account's API keys and new sign-ins would be refused at once, but a web session already open would go on for up to 15 minutes, and its stored sessions and keys would not be deleted. The inactive state itself is in use: a person who asks for an account is inactive until somebody approves them.",
-   "blocks": [],
-   "questions": [
-    {
-     "question": "#3914, switching off a whole account. The code has a method that deactivates a person's account on every site of the server, but no screen or API call uses it. The issue only says what must happen if somebody uses it one day: sessions, sign-in tokens and API keys end in the same step. Example: Sam's laptop is stolen. Today Sam can end his own sessions, and each site can remove him, but no server admin can switch his account off. What do you want?",
-     "header": "Deactivate",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Remove the unused methods (Recommended)",
-       "description": "The deactivate and activate methods go, and this issue closes. Accounts that wait for approval stay inactive as today. Nobody notices a change. If you want the feature later, it starts from a new issue with this rule in it."
-      },
-      {
-       "label": "Build it for admins",
-       "description": "A platform admin can switch an account off and on. Sessions and keys end at once, except a token already issued, which lasts up to 1 hour. Keys do not come back, so Sam sets up his apps again. Cost: a screen, an API and an account list."
-      },
-      {
-       "label": "Keep code, wait",
-       "description": "Nothing changes, and the issue stays open as a note for later. Cost: unused code stays that looks ready to use but leaves sessions and keys stored."
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "n": 7169,
-   "title": "Enforce the web app's script-src Content-Security-Policy",
-   "why_first": "Until this is enforced, a script that gets injected into a page still runs.",
-   "today": "The web app sends its page policy as report-only (KIT_CSP in src/Web/packages/app/src/lib/server/content-security-policy.ts). Example: a page gets an injected inline script; the browser runs it and sends a report to /api/otel/errors. The app's own pages were cleaned in #7186, merged on 2026-12-24, so the latest release (v0.4.1, 2026-12-12) does not hold that fix. #7186 opened 118 pages in Chromium with no violation; Firefox and Safari were not tried. You decided on 2026-11-17 to enforce when the reports are clean.",
-   "blocks": [],
-   "questions": [
-    {
-     "question": "#7169, when to enforce the page policy. You decided to enforce it when the reports are clean, but not what counts as clean. No release holds the cleanup of #7186 yet. A report says only what was refused, for example \"inline\", not on which page or by which script, so one from a browser extension looks like one from the app. By default a self-hosted server sends its reports nowhere. What must be true before a refused script really stops?",
-     "header": "When",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "After one release (Recommended)",
-       "description": "The next release still only reports, and a report also names the kind of script source where the browser tells it. After 7 days with none from the app, the release after it enforces. Slowest. Needs a server whose telemetry you check."
-      },
-      {
-       "label": "After three browsers",
-       "description": "The main pages of a production build are opened in Chromium, Firefox and Safari's engine. If all are clean, the next release enforces. Faster, but no real server or proxy has tried it, and reports from real use are not looked at first."
-      },
-      {
-       "label": "In the next release",
-       "description": "Enforce on the evidence of #7186: 118 pages in Chromium. Protection comes first here. A page that breaks only in Safari or Firefox is found by the people who use it."
-      }
-     ]
-    },
-    {
-     "question": "#7169, if the enforced policy breaks a page. Some servers sit behind a proxy that adds its own scripts to each page. Example: such a script loads the app's code, the browser refuses it, and the dashboard stays empty. The policy is built into the web image, so the person who runs the server could only go back to an older image, or remove the header in a proxy they control. Should there be a setting that puts the policy back to report-only?",
-     "header": "Off switch",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Yes, a server setting (Recommended)",
-       "description": "One environment variable for the web app, off by default. The dashboard is back after a restart, without a new image. Costs a small code path, a test and a line in the docs. A server that uses it is not protected."
-      },
-      {
-       "label": "No setting",
-       "description": "Every server is protected in the same way and there is less to maintain. A person with a broken page must go back to an older image, or change their proxy, until a fix is released."
-      }
-     ]
-    },
-    {
-     "question": "#7169, the public Wrapped pages (a shared yearly review on its own host). Today that host sends no page policy at all: it was report-only, and those pages send the app no report of any kind, so the header is removed. An enforced policy would protect them, but could report a refused script only if that rule changes. What should these pages send?",
-     "header": "Wrapped host",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Enforce, no reports (Recommended)",
-       "description": "An injected script is refused and the pages still send nothing about their viewers. A script that is refused by mistake shows up only when somebody tells you or a test opens the page, so one page test is added."
-      },
-      {
-       "label": "Enforce, with reports",
-       "description": "The same protection, and you see refused scripts. The browser of a viewer who only opened a shared link then sends a report to the server, which these pages avoid today."
-      },
-      {
-       "label": "Leave without policy",
-       "description": "Nothing changes there. An injected script on a shared Wrapped page would still run. The host serves no account pages, so less can be reached from it."
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "n": 6523,
-   "title": "Only a person who can change alerts gets the address of an alert channel",
-   "why_first": "Safety: if the Prelude phone app reads alert rules with view-only access, it may no longer know which alarms are meant for it.",
-   "today": "A caller with only alerts.read gets each channel's type, label, state and, for a device channel, the actions, but no destination (AlertRuleResponses.ChannelFor, #7185, merged 2026-12-24, in no release yet). For a device channel the destination is only the word prelude or companion. The server sends Prelude no push, because the comments here say that it raises alarms from its own synced rules (DeviceActionProvider). Example: a rule \"Low, 70 mg/dL\" has two device channels with the action \"notify\", one for Prelude and one for the desktop app. A clinician's phone gets both without the word. Any other action gives the kind away, because only one of the two apps has it. The list of permissions Prelude is known to ask for has none for alerts, so it is not certain that it reads the rules this way.",
-   "blocks": [],
-   "questions": [
-    {
-     "question": "#6523, the word \"prelude\" or \"companion\" on a device alert channel. You settled that a person who can only view alerts gets no address, for any channel type. This word is no address, but #7185 hides it too (not released yet). The code here says that the Prelude phone app raises alarms from its synced rules, so the server sends it no push. If a channel's only action is \"notify\", nothing then says which app it is for. Prelude's code was not read: it may not read rules with view-only access, or not need the word. Send the word again?",
-     "header": "Device kind",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Send that word (Recommended)",
-       "description": "A viewer sees \"prelude\" or \"companion\" again, on the rule page too. Addresses stay hidden: the API accepts only these two words there. A small API change, and the tests that expect nothing for every channel type change with it."
-      },
-      {
-       "label": "Check Prelude first",
-       "description": "You, or a session that may read Prelude's code, looks if it needs the word. Nothing changes until then. If it does need it and the next release comes first, the phone of a person with view-only access might not sound."
-      },
-      {
-       "label": "Keep it hidden",
-       "description": "No change: one rule for every channel type, as #6523 was written. Safe if you know that Prelude does not need the word. If it does, a local alarm might not sound for people who can only view alerts."
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "n": 7086,
-   "title": "The app asks its own questions in place of the browser's confirm()",
-   "why_first": "Merged with a note that asks you to look at the wording; these words decide if somebody locks out members by mistake.",
-   "today": "Settings > Administration asks 'Delete provider \"Keycloak\"?' with no further text. If members would be locked out, a second dialog says 'Continue anyway?' with 'Some members sign in only through \"Keycloak\". They will be locked out until an administrator gives them a recovery code.' and the button Continue (lockout-override.svelte.ts). The same second dialog comes when you disable a provider, or save it with Enabled off. The API sends the number of people, counted over all sites of the server (affectedUserCount), but the web app drops it before it reaches the page. #5302 already settles the order for a delete: a provider in use is refused and the page offers Disable, so that is not asked here.",
-   "blocks": [],
-   "questions": [
-    {
-     "question": "#7086, the question when members would be locked out. You disable the sign-in provider \"Keycloak\", and 2 people have no other way in. Today the dialog has the title \"Continue anyway?\", the text \"Some members sign in only through \"Keycloak\". They will be locked out until an administrator gives them a recovery code.\" and the button Continue. The API sends the number (over all sites of the server), but the page does not get it. The questions about Nocturne Relay show such a number. Which wording?",
-     "header": "Lockout text",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Name action and number (Recommended)",
-       "description": "Title: Disable \"Keycloak\"? Text: People who can sign in only through it: 2. They cannot sign in until you enable it again or an administrator gives them a recovery code. Button: Disable. Costs new translations and passing the number to the page."
-      },
-      {
-       "label": "Only add the number",
-       "description": "Title and button stay \"Continue anyway?\" and Continue. The text says how many people it is. The number must still be passed to the page, and the title still does not say what you are about to do."
-      },
-      {
-       "label": "Keep the words",
-       "description": "Nothing to build. The warning is correct today, but you cannot tell if it is 1 person or 40."
-      }
-     ]
-    },
-    {
-     "question": "#7086, the question before a sign-in provider is deleted. Today it is only the title 'Delete provider \"Keycloak\"?' with Delete and Cancel. Removing the credentials of a chat platform on the same page adds \"This cannot be undone.\" After #5302 only a provider that no account uses can be deleted, so what is lost is its setup, with the client secret, which the page never shows again after it is saved. Should the dialog say so?",
-     "header": "Delete text",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Say what is lost (Recommended)",
-       "description": "Adds: Its settings, including the client secret, are also deleted. This cannot be undone. The reader knows to have their own copy first. New text to translate. It is built together with #5302."
-      },
-      {
-       "label": "Only \"cannot be undone\"",
-       "description": "Adds the sentence the page already uses for chat platforms. Already translated. Does not say what is lost."
-      },
-      {
-       "label": "Keep the title only",
-       "description": "Nothing to build. Shortest dialog, but it is the only deletion on that page with no warning text."
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "n": 4885,
-   "title": "OAuth: a missing authorize or device-info parameter gets the MVC validation 400, not an OAuth error",
-   "why_first": "App makers get two different error formats from the same sign-in endpoints.",
-   "today": "OAuthController answers its own refusals as {\"error\":\"invalid_request\",\"error_description\":\"...\"}. A parameter that is missing is refused earlier, by ASP.NET, as a general validation answer with title and errors. Example: /api/oauth/authorize without scope gets {\"title\":\"One or more validation errors occurred.\",\"errors\":{\"scope\":[...]}}, but an unknown scope gets {\"error\":\"invalid_scope\"}. The same happens for client_id on /device and token on /revoke and /introspect. For the v3 API, NightscoutV3Errors already replaces that ASP.NET answer for a whole group of addresses.",
-   "blocks": [],
-   "questions": [
-    {
-     "question": "#4885, sign-in for apps (OAuth): a missing parameter. An app that starts a device sign-in without client_id gets the web framework's general answer {\"title\":\"One or more validation errors occurred.\"}. With an unknown client_id it gets the OAuth answer {\"error\":\"invalid_client\"}. Both are status 400, but an OAuth library looks for \"error\". The issue names two endpoints, authorize and device-info; starting a device sign-in, revoking and checking a token do the same. What should a missing parameter get?",
-     "header": "Error format",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "OAuth error, all endpoints (Recommended)",
-       "description": "One place turns the ASP.NET answer into invalid_request for every OAuth endpoint that apps call, as is done for v3. The API document still marks the parameters as required. An app that reads the old format would notice; none is known."
-      },
-      {
-       "label": "OAuth error, two endpoints",
-       "description": "Only authorize and device-info, by making their parameters optional in code. The API document then calls them optional, although they are not, and the other endpoints keep the ASP.NET answer."
-      },
-      {
-       "label": "Keep and document",
-       "description": "No change in behavior. The API document says that a missing parameter gets the ASP.NET format. App makers must handle two formats."
-      }
-     ]
-    },
-    {
-     "question": "#4885, who sees a faulty sign-in request. An app opens /api/oauth/authorize in the browser with, for example, an unknown scope. Today the person sees raw text such as {\"error\":\"invalid_scope\"} and the app hears nothing. The OAuth standard says to send the error back to the app when the app and its return address are known. But anybody can register an app here without an account, so such a link could send a person to any https site before they sign in or agree. What should happen?",
+     "question": "#6920, telling somebody about refused uploads. An owner changes the API secret and forgets one phone. The phone gets 401 every 5 minutes and nothing in Nocturne says so. Nightscout puts 'Failed authentication' in its admin list, /api/v1/adminnotifies. We have that route, but our own app does not show it, and no page of the app shows failed sign-ins from the log. Where should a refused secret or token be reported?",
      "header": "Where shown",
      "multiSelect": false,
      "options": [
       {
-       "label": "Keep it in the browser (Recommended)",
-       "description": "Nothing changes and nobody is sent on before they sign in. The person sees raw text, and the app waits until it gives up. Mostly app makers meet this while they build."
+       "label": "App bell and v1 list (Recommended)",
+       "description": "Every owner sees it in the app's notifications, and Nightscout tools that read the admin list see it too. Needs a new notice type with translated text, and a memory of recent refusals."
       },
       {
-       "label": "Show a readable page",
-       "description": "The browser shows a page that says the app asked in a wrong way, with the error code. The person understands it and is not sent on. Costs a web page and its translations; the app still hears nothing."
+       "label": "Only the v1 list",
+       "description": "Same as Nightscout and the least work. A person who uses only the Nocturne app never sees it, so the forgotten phone stays a riddle for most owners."
       },
       {
-       "label": "Send it to the app",
-       "description": "As the standard says: the app can show its own message. The checks must change order, and a crafted link can pass a person through your site to another one."
+       "label": "Only a sign-in log",
+       "description": "Each refusal, grouped so it cannot fill the table, goes to the sign-in log in the database. Nobody is told, and the app needs a new page before an owner can look."
+      }
+     ]
+    },
+    {
+     "question": "#6920, how refused uploads are grouped if the app's notifications show them. The issue suggests one notice for each address, as in Nightscout's list. But a phone on mobile data changes address often: one forgotten phone can be 203.0.113.7 in the morning and 198.51.100.20 at noon, which makes two notices for one problem. How should the app group them?",
+     "header": "Grouping",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "One notice per site (Recommended)",
+       "description": "One notice with a count and the latest addresses, at most 10. It goes 8 hours after the last refusal. If dismissed while refusals go on, it comes back after 8 hours. A second broken device only adds a line to it."
+      },
+      {
+       "label": "One notice per address",
+       "description": "As the issue suggests. Each address has its own count, 8 hours and dismissal, so a second broken device stands out. One phone on mobile data can make several notices a day, and an upper limit for each site is needed."
+      }
+     ]
+    },
+    {
+     "question": "#6920, which refusals are reported. A person who mistypes a key once fixes it a minute later. A forgotten phone sends its old key every 5 minutes. Some apps, such as AAPS, trade their token for a pass that lasts 1 hour, and a pass that has run out is refused too, although nothing is wrong with the token. Which refusals should be reported?",
+     "header": "What counts",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Wrong keys, after 3 tries (Recommended)",
+       "description": "Wrong, revoked or expired secrets and tokens, once a site has refused 3 in one hour. The forgotten phone is reported after about 10 minutes, a typing mistake is not. An app that tries only once an hour is never reported."
+      },
+      {
+       "label": "Wrong keys, first try",
+       "description": "The same keys, reported at once. Simplest to build, and it also finds an app that tries rarely. Each typing mistake during a setup is reported too."
+      },
+      {
+       "label": "Also passes that ran out",
+       "description": "Every refusal at the first try. It also finds an app that never renews its pass, but an app that works well can be reported each time its pass runs out."
+      },
+      {
+       "label": "Only keys that once worked",
+       "description": "Only a key this site accepted before and that was revoked or ran out. Almost no false reports, but a new phone with a mistyped secret is not reported."
+      }
+     ]
+    },
+    {
+     "question": "#6920, what the app says about a refused upload. Nightscout names only the address: 'A device at IP address 203.0.113.7 attempted authenticating...'. We also get the program name an app sends with each request, which can be missing, general or faked. We keep revoked keys, so for an old key we can find the label its owner gave it. What should the app show?",
+     "header": "Notice text",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Address, app and old key (Recommended)",
+       "description": "For example: 'Refused 12 times: 203.0.113.7, xDrip+, revoked key Kitchen tablet.' The label tells the owner which device to fix. Needs a second lookup when a key is refused. The sent secret is never shown."
+      },
+      {
+       "label": "Address and app",
+       "description": "For example: 'Refused 12 times: 203.0.113.7, xDrip+.' No extra lookup. With two phones on the same app, the owner must work out which one it is."
+      },
+      {
+       "label": "Address only",
+       "description": "The same as Nightscout. The least to build, but most people cannot match an address to a device."
+      }
+     ]
+    },
+    {
+     "question": "#6920, reading the admin list without a login. GET /api/v1/adminnotifies with no credential answers 200 in Nightscout, with an empty list and only the number of notices, for example notifyCount: 2. Nocturne answers 401, as for its other data. We know no client that needs the 200. What should we do?",
+     "header": "No login",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep 401, write it down (Recommended)",
+       "description": "No code change except a line in ParityDivergences, our list of known differences from Nightscout. A client that polls this without a login keeps getting 401."
+      },
+      {
+       "label": "Answer 200 with a count",
+       "description": "Exactly as Nightscout. The texts stay hidden, but anybody who knows the address can read how many notices the site has."
       }
      ]
     }
    ]
   },
   {
-   "n": 7167,
-   "title": "Log lines name a credential directly: device user codes, webhook addresses",
-   "why_first": "Anybody who reads the server's log can read a live device code or a webhook address that lets them send messages.",
-   "today": "WebhookRequestSender writes the full address when a webhook is refused, fails or times out. Example: \"Webhook delivery failed for https://chat.example.com/hooks/T01/abc123 with status NotFound\"; the last part is the secret. One alert channel can hold several addresses, separated by commas. The next log line gives the alert's id and how many failed, not which. Device codes and the CareLink address have a clear fix in the issue, so they are not asked here.",
+   "n": 6898,
+   "title": "v1 status answers 200 to a wrong token or secret, so clients report a working connection",
+   "why_first": "LoopFollow checks a new address and token with this call, so a typing mistake looks like a working setup until every read fails.",
+   "today": "GET /api/v1/status.json is open to everyone (StatusController has AllowAnonymous). AuthenticationMiddleware turns a refused credential into an ordinary visitor and does not pass on that something was refused. So status.json?token=phone-0123456789abcdef with a wrong token gets 200 and the normal status without a filled-in 'authorized', and GET /api/v1/entries.json with the same token gets 401. The v3 status already answers 401. The web app reads the v4 status, so it does not depend on this route.",
    "blocks": [],
    "questions": [
     {
-     "question": "#7167, webhook addresses in the server log. When a webhook fails, the log holds its full address, for example https://chat.example.com/hooks/T01/abc123. For many services that address is the secret. The issue suggests to log only https://chat.example.com. But one alert channel can hold several addresses, and with two on the same host the log would not say which one failed. What should the line hold?",
-     "header": "Webhook log",
+     "question": "#6898, checking a login on v1 status. A person sets up LoopFollow and mistypes the token. LoopFollow calls /api/v1/status.json, which answers 200 to everybody, so the setup looks fine and then every read fails with 401. Nightscout answers 401 to a wrong secret always, and to a wrong or missing token when the site is closed to visitors, as every Nocturne site is. When should v1 status answer 401?",
+     "header": "v1 status",
      "multiSelect": false,
      "options": [
       {
-       "label": "Host and position (Recommended)",
-       "description": "For example: https://chat.example.com, address 2 of 3, status NotFound. The person who runs the server finds the right one on the rule page. No part of the secret is logged."
+       "label": "Only a refused credential (Recommended)",
+       "description": "A wrong token, secret or Bearer token gets 401, so LoopFollow says the token is invalid. No credential still gets 200. LoopFollow still does not say when a token is missing. The tests that pin 200 for a wrong token change."
       },
       {
-       "label": "Host only",
-       "description": "As the issue suggests, and the smallest change. With two addresses on one host you must test each one to find the broken one."
+       "label": "Also with no credential",
+       "description": "As a closed Nightscout. LoopFollow also says when a token is missing. The install scripts wait for a 200 from this address without a login, our install guide has the same check, and people's uptime checks may use it. All of them must move."
       },
       {
-       "label": "Host and last characters",
-       "description": "For example: https://chat.example.com/...c123. Easy to match to what you typed, but a part of the secret stays in the log, and a short secret is shown almost whole."
+       "label": "Keep 200 for all",
+       "description": "No code changes. The difference is written into ParityDivergences, our list of known differences from Nightscout. A mistyped token still looks like a working one."
+      }
+     ]
+    },
+    {
+     "question": "#6898, the canRead answer of v1 verifyauth. A token made with Nightscout's 'readable' role reads entries and treatments here, but /api/v1/verifyauth answers canRead: false for it. Nightscout answers true. Our check also asks for alerts, reports and identity, which the stored 'readable' role does not list. Classic socket clients get the same false as their read answer. We know no client that is hurt. What should change?",
+     "header": "canRead",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Ask only Nightscout's data (Recommended)",
+       "description": "canRead and the socket's read answer become true when the token reads everything Nightscout has data for. No token gets more access. The meaning of 'reads everything' gets a second, smaller list to keep up."
+      },
+      {
+       "label": "Widen the readable role",
+       "description": "New 'readable' tokens also read alerts, reports and identity, so canRead becomes true. This gives real extra access, on every site of the server, because the role is shared. Tokens made before still answer false."
+      },
+      {
+       "label": "Leave it, write it down",
+       "description": "verifyauth keeps false and ParityDivergences, our list of known differences, says why. No work, but a client that trusts canRead can call a working token useless."
+      }
+     ]
+    },
+    {
+     "question": "#6898, the text sent with a 401 on v1. Reading /api/v1/entries.json with no credential answers 401 in both systems. Nightscout's body is {\"status\":401,\"message\":\"Unauthorized\",\"description\":\"Invalid/Missing\"}. Ours is the general web error format, with 'status' and 'title' but no 'message'. v3 already sends Nightscout's v3 body. We know no client that reads the v1 body. Which body should a v1 401 have?",
+     "header": "401 body",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Nightscout's body on v1 (Recommended)",
+       "description": "Every v1 401 gets the three Nightscout fields. Small change in the handler that already does this for v3. v2 keeps the general web error format, a difference that goes into ParityDivergences."
+      },
+      {
+       "label": "Nightscout's body on v1, v2",
+       "description": "v2 changes too, with the same small change. We did not measure what Nightscout's v2 sends. Our own web app reads the v2 summary, so its error handling must be checked first."
+      },
+      {
+       "label": "Keep today's body",
+       "description": "No work. The difference goes into ParityDivergences, our list of known differences. A script that shows 'message' to its user shows nothing."
       }
      ]
     }
    ]
   },
   {
-   "n": 7176,
-   "title": "Log redaction misses credentials nested in query values and a few rare record shapes",
-   "why_first": "Decides if this list is work to do or a known limit to write down.",
-   "today": "The API replaces credentials in log text, for example ?token=abc becomes ?token={token}. The first item, return addresses, was fixed by #7191. Five are left. Two are text: a query whose & is written as \\u0026, as in logged JSON, and a path in a list after a quoted query. Two are unusual ways to log: a plain text as a log scope, and a list of addresses that are not text. The last hides too much: src/clock/readme.md becomes src/clock/{id}. The issue knows of no code that logs the last three.",
+   "n": 7095,
+   "title": "auth: activity and treatment uploads can write a state span of a category they have no scope for",
+   "why_first": "An app that may only write treatments can put glucose back into the statistics that a person left out.",
+   "today": "A state span is a stored period, such as an exercise or a data exclusion (glucose that statistics leave out). Uploads through v1 and v3 find a stored span by its id and write it whole, category included; only the scope of what is sent is checked (StateSpanRepository.UpsertBatchAsync, ActivityWriteScopeGuard). Example: the exercise 18:00 to 19:00 was turned into a data exclusion. An app with only the treatments scope sends that activity again under the same id: the span is exercise again and its 12 readings count again. The case is narrow: no page of the web app changes the category of a span, only a program that uses the v4 API can. An exclusion marked in the app is a new span with no upload id, so an upload cannot reach it. The v4 state span POST already answers 403 (#7116). The v4 activity POST in the issue's list is not affected, because it carries no id. You ruled on #6101 that v1 and v3 uploads overwrite as Nightscout 15.0.9 does and never get an error.",
    "blocks": [],
    "questions": [
     {
-     "question": "#7176, rare shapes in which a credential stays in the log. Example: a logged JSON text with \"?count=1\\u0026token=abc\" keeps abc, because the & is written as \\u0026. Five shapes are left. Two are plain text that a library or an error message could hold. For the other three (a plain text as a log scope, a list of non-text addresses, and a file name that is hidden too much) no code here is known to log them. How far should this go?",
-     "header": "How far",
+     "question": "#7095, an upload over a span its app may not write. The exercise 18:00 to 19:00 was turned into a data exclusion through the v4 API, so statistics leave out its glucose. An app with only the treatments scope sends the exercise again through v1 or v3, now 18:00 to 18:30. Today the span becomes exercise again and all its glucose counts. You ruled on #6101 that v1 and v3 uploads overwrite and never get an error; an app that also holds the glucose scope keeps doing so. What happens for an app without that scope?",
+     "header": "No scope",
      "multiSelect": false,
      "options": [
       {
-       "label": "The two text shapes (Recommended)",
-       "description": "Fix the escaped & and the path in a list, each with a test. Write the other three at the redaction code as known limits, then close. Every log line passes this code, so less is added to it."
+       "label": "Leave the span, answer OK (Recommended)",
+       "description": "The exclusion stays 18:00 to 19:00. The app gets back what it sent, as if stored, and other records in the upload are stored. Cost: an exception to \"uploads overwrite\" in #6101, and the app believes in a change that was not made."
       },
       {
-       "label": "All five",
-       "description": "Nothing on the list stays open. More code runs for each log line, for shapes nobody is known to log. Letting src/clock/readme.md through also risks letting a real address through."
+       "label": "Keep category, write times",
+       "description": "The span stays an exclusion but becomes 18:00 to 18:30, so half an hour of glucose counts again. The app gets no error. Cost: an app without the glucose scope still changes the statistics."
       },
       {
-       "label": "None, close it",
-       "description": "Write all five down as known limits. No work, but the escaped & can come up as soon as somebody logs a JSON text with an address in it."
+       "label": "Refuse with 403",
+       "description": "The app learns that it may not write this. Cost: the other records in the upload are refused too, and an app that retries after an error can send it again without end. This changes \"never get an error\" in #6101."
+      }
+     ]
+    },
+    {
+     "question": "#7095, telling the owner. If Nocturne leaves a span alone but answers the app as if it was stored, nobody sees the difference. Today a v1 upload of a treatment that a person deleted is skipped with only a server log line. An upload with a value that cannot be stored goes to the Rejected uploads page, with one notification to the owner. Which of the two should an upload over a span that the app may not write follow?",
+     "header": "Tell owner",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Server log only (Recommended)",
+       "description": "Same as for a deleted treatment: somebody with the right scope changed the span on purpose, so the skip is what they want. Cost: to learn why an app's change is missing, somebody must read the server log."
+      },
+      {
+       "label": "Rejected uploads page",
+       "description": "The owner gets one notification, and a resend only raises a count. Cost: a notification about something that works as intended. For an activity the page keeps the reason, the app and a count, not the activity itself."
       }
      ]
     }
@@ -1332,34 +516,6 @@
    ]
   },
   {
-   "n": 4847,
-   "title": "Cross-server following: open a person on their own server with a peer sign-in",
-   "why_first": "The issue lists where the other server reads the key as undecided, and the sign-in cannot be built without it.",
-   "today": "A server publishes its public key at /.well-known/nocturne-peer, and other servers store it. The usual OpenID page (/.well-known/openid-configuration) describes something else: the server that gives apps access to one site. It names the issuer in every access token and a shared-secret signature that no other server can check. Example: a nurse signed in at clinic.example.org opens a person on home.example.net, which must check a signed statement about who the nurse is.",
-   "blocks": [],
-   "questions": [
-    {
-     "question": "#4847, checking the sign-in from another server. A nurse at clinic.example.org opens a person on home.example.net, which must check that the clinic's server signed the statement about her. It already stores the clinic's key from linking. The usual OpenID page describes app access to one site, and its issuer is in every access token, so changing it affects all apps. Where does it read the key and the issuer?",
-     "header": "Sign-in key",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Keys stored at linking (Recommended)",
-       "description": "The issuer is the server's address, the key is the stored one. A blocked or suspended server fails here too. Cost: our own check instead of the ready-made OpenID one, and a key changed without notice fails until it is read again (#4874)."
-      },
-      {
-       "label": "A separate OpenID page",
-       "description": "A new page only for other servers, so the ready-made OpenID code can be used. Cost: a second place that states keys, which must also obey blocks and suspensions."
-      },
-      {
-       "label": "Change the usual OpenID page",
-       "description": "One standard page for all. Cost: the issuer in every access token changes, so apps that compare it can break and tokens in use must be handled."
-      }
-     ]
-    }
-   ]
-  },
-  {
    "n": 4851,
    "title": "Cross-server following: a caregiver follows a person on another server",
    "why_first": "The issue says that direct access has no lease and needs one, with the same rules as a clinic. A home server that is off for a night matters more to a parent than to a clinic.",
@@ -1386,6 +542,34 @@
       {
        "label": "Same as a clinic",
        "description": "One rule for all, as the issue says. Cost: a parent loses pages and alerts a few hours after their own server fails."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 4847,
+   "title": "Cross-server following: open a person on their own server with a peer sign-in",
+   "why_first": "The issue lists where the other server reads the key as undecided, and the sign-in cannot be built without it.",
+   "today": "A server publishes its public key at /.well-known/nocturne-peer, and other servers store it. The usual OpenID page (/.well-known/openid-configuration) describes something else: the server that gives apps access to one site. It names the issuer in every access token and a shared-secret signature that no other server can check. Example: a nurse signed in at clinic.example.org opens a person on home.example.net, which must check a signed statement about who the nurse is.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#4847, checking the sign-in from another server. A nurse at clinic.example.org opens a person on home.example.net, which must check that the clinic's server signed the statement about her. It already stores the clinic's key from linking. The usual OpenID page describes app access to one site, and its issuer is in every access token, so changing it affects all apps. Where does it read the key and the issuer?",
+     "header": "Sign-in key",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keys stored at linking (Recommended)",
+       "description": "The issuer is the server's address, the key is the stored one. A blocked or suspended server fails here too. Cost: our own check instead of the ready-made OpenID one, and a key changed without notice fails until it is read again (#4874)."
+      },
+      {
+       "label": "A separate OpenID page",
+       "description": "A new page only for other servers, so the ready-made OpenID code can be used. Cost: a second place that states keys, which must also obey blocks and suspensions."
+      },
+      {
+       "label": "Change the usual OpenID page",
+       "description": "One standard page for all. Cost: the issuer in every access token changes, so apps that compare it can break and tokens in use must be handled."
       }
      ]
     }
@@ -1441,24 +625,652 @@
    ]
   },
   {
-   "n": 4910,
-   "title": "Cross-server following: follow-ups from the last review of the server identity slice",
-   "why_first": "Items 1 to 4 can start now. Item 5 asks for a decision.",
-   "today": "When an operator blocks a stolen key, every key that the stolen key announced is blocked too. Your server keeps one parent for each key. If another server's document says that new key F was announced by both good key A and blocked key B, only the first statement in the list is read. A server that wants to avoid the block can also leave out the statement and show F with no parent.",
-   "blocks": [],
+   "n": 6899,
+   "title": "v2 authorization: LoopFollow cannot create its read-only token, and subjects and roles differ from Nightscout",
+   "why_first": "LoopFollow's setup ends without an error but with a token that does not work, and AAPS pairing (#7209) waits for the token in the list.",
+   "today": "In Nightscout a \"subject\" is a named access token with roles. Nocturne stores it as an API token (AuthorizationService.CreateSubjectAsync). Example: LoopFollow sends the API secret and creates {name: \"LoopFollow\", roles: [\"readable\"]}. Nocturne makes a random token noc_..., stores only its hash and shows it once, in the answer to the create. According to the issue, LoopFollow ignores the token in that answer and calculates loopfollow-3f9a1c0b7d2e4456 from the secret and the new id. Nocturne does not know that token. The list then shows accessToken \"\", the role as permission strings such as api:entries:read, and no notes.",
+   "blocks": [
+    7209
+   ],
    "questions": [
     {
-     "question": "#4910 item 5, a new key with two parents. If you block stolen key B, every key that B announced is blocked too. A server can list new key F twice: announced by good key A, and by blocked key B. Your server reads only the first statement, so F passes if A comes first. The issue notes that this gives nothing beyond showing a fresh key with no parent at all. Should any blocked parent be enough to refuse F?",
-     "header": "Two parents",
+     "question": "#6899, how a token that the subject list shows is stored. Nightscout's list shows every subject's accessToken each time. Nocturne stores only hashes and sends accessToken \"\". If you choose that LoopFollow and AAPS get Nightscout's kind of token and see it in the list (the questions on Nightscout compatibility ask that), the server must be able to show it again. Tokens made before the change have only a hash, so the list leaves the field out for them. How should the new ones be stored?",
+     "header": "Token list",
      "multiSelect": false,
      "options": [
       {
-       "label": "Keep the first parent (Recommended)",
-       "description": "No code change, only a comment that says why. A server that hides its past can do so anyway, and the operator can block its address."
+       "label": "Like imported tokens (Recommended)",
+       "description": "Uses the column that already holds tokens imported from Nightscout, so no database change, and sign-in already checks it. Cost: a copy of the database holds these tokens in a form that works."
       },
       {
-       "label": "Any blocked parent refuses",
-       "description": "The rule is easier to state: a key that a blocked key announced is never accepted. Cost: several parents stored per key, a migration, and new tests of blocking and reinstating."
+       "label": "Encrypted, new column",
+       "description": "A copy of the database alone shows no token. Needs a new column, encrypted with the instance key, and a hash to check the token. After a change of the instance key, the list cannot show the tokens made before it."
+      }
+     ]
+    },
+    {
+     "question": "#6899, role names in the list. Create a subject with roles [\"readable\"] and notes \"Dad's phone\". Nightscout lists both back. Nocturne stores only what the role allows, so the list shows strings such as api:entries:read, and the notes are lost. According to #7209, AAPS finds its own tokens by role name, so it would not find one to delete it. Where should the list get role names and notes?",
+     "header": "Role names",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Store names and notes (Recommended)",
+       "description": "The list shows what was sent. Needs two new columns. A token made before the change still shows permission strings. If somebody changes a role later, the list shows its name but the token keeps the old permissions, as today."
+      },
+      {
+       "label": "Work names out from permissions",
+       "description": "No new column, and older tokens get a name too. But \"readable\" and \"public\" allow the same things, so the name can be wrong. Notes stay lost."
+      },
+      {
+       "label": "Store names, not notes",
+       "description": "One new column, enough for AAPS. Notes are accepted and dropped, recorded as a known difference. No app was found that reads them."
+      }
+     ]
+    },
+    {
+     "question": "#6899, Nightscout roles that give no data. Nocturne has no roles devicestatus-upload, activity and status-only, and refuses them with 400. The first two map to permissions Nocturne has, so the fix adds them. But status-only (read the server status) and denied give no Nocturne permission. Nightscout answers 200 with a token that reads no records. Nocturne answers 400 on purpose, so nobody gets a token that fails everywhere. What should those two do?",
+     "header": "Empty roles",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep 400 for these two (Recommended)",
+       "description": "A script that creates such a subject still stops, with the reason in the answer. Recorded as a known difference. The import from Nightscout already skips subjects with no permission."
+      },
+      {
+       "label": "Answer 200 like Nightscout",
+       "description": "The script goes on and the subject is in the list. Its token signs in but reads no records. Nocturne must then allow tokens with no permission, which today's create refuses."
+      },
+      {
+       "label": "200 for status-only",
+       "description": "denied stays 400, because it means no access. status-only gets a token that can only pass the status check. Also needs tokens with no permission."
+      }
+     ]
+    },
+    {
+     "question": "#6899, how to split the work. One part decides who can get in: the calculated token and the token in the list. The other part is the shape of answers: role names, notes, the two added roles, and Nightscout's status codes (200 where Nocturne sends 201 or 204, and 200 with {} for deleting an unknown subject). The first part needs your careful review; the second does not. One pull request or two?",
+     "header": "Split",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Two, token first (Recommended)",
+       "description": "LoopFollow is fixed first, and you review a small change about access. The answers follow in a second pull request. AAPS pairing waits for both."
+      },
+      {
+       "label": "Two, answers first",
+       "description": "The easy part lands quickly. LoopFollow stays broken until the token part is reviewed."
+      },
+      {
+       "label": "One pull request",
+       "description": "One test run and one merge. The access part is mixed with the rest, so the review is longer and LoopFollow waits for all of it."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7209,
+   "title": "v2 authorization: AAPS cannot pair a second phone by QR code",
+   "why_first": "AAPS stops at the first step and blames the phone's token, which is not the cause. It waits for the token and the role names in #6899.",
+   "today": "To add a second phone, the main AAPS phone makes a role named aaps-client, makes a subject with that role, then reads the token from the subject list and puts it in a QR code. Example on an instance with two tenants: the create of the role gets 403, because roles are shared by all tenants (RequireInstanceStanding on AuthorizationController.CreateRole). With one tenant the role is made, but the list has accessToken \"\". Nocturne has its own way: the AAPS dialog in Connectors draws a QR code that a second phone scans (AapsClientSetupCode.svelte). Pairing by PIN afterwards was never tested on real phones.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7209, what the second phone may do. AAPS asks for a role that reads everything, silences alarms, writes settings and lists all settings. In Nocturne, writing settings also allows changing treatment profiles, and listing settings also shows the pairing keys of other paired phones. Nocturne's own QR code never gives the listing right. What should the built-in aaps-client role allow?",
+     "header": "Client role",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Exactly what AAPS asks (Recommended)",
+       "description": "Same as Nightscout, so the phone should get every answer from the main phone. Cost: a second phone can read the pairing keys of the others and change profiles. The AAPS guide, which gives the listing right only to the main phone, must change."
+      },
+      {
+       "label": "Leave out listing settings",
+       "description": "The phone cannot see the pairing keys of other phones, as with Nocturne's own QR code. It gets no live settings updates, so it may miss the main phone's answer to a command, and a person could send it twice. Not tested."
+      },
+      {
+       "label": "Read data only",
+       "description": "The phone shows data but cannot send commands, so AAPS cannot finish the pairing. Safest, but it is not what people start this for."
+      }
+     ]
+    },
+    {
+     "question": "#7209, the key on the main phone. Creating a role or token over these calls needs a key with \"All permissions\". Nightscout wants an admin token too. Nocturne's AAPS guide says never to give an app such a key. So a person who followed the guide gets 403 at the first step, even with the role built in. Which key should be able to pair a second phone?",
+     "header": "Main phone",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Full access only, explain it (Recommended)",
+       "description": "No change to access checks. The guide shows Nocturne's QR code first. For pairing from AAPS it says to use a full-access key, then put the narrow key back. Removing a phone in AAPS needs the full key again."
+      },
+      {
+       "label": "Also a key with settings",
+       "description": "A main phone with the guide's key plus \"Nightscout settings: Full access\" may create, list and delete aaps-client tokens only. Easier, but a narrow key can then make a token that reads more than itself."
+      }
+     ]
+    },
+    {
+     "question": "#7209, when it counts as done. The rows in the issue were found by sending AAPS's requests to both servers, not by running AAPS. Nocturne's own QR code for AAPS also went out without a scan by a real phone. A test can send the whole order: find the role, create the token, read it from the list, sign in, delete it. Is that enough to close the issue?",
+     "header": "Done when",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "The request test is enough (Recommended)",
+       "description": "The issue closes when the test passes. The pull request says that no real phone was used, and a problem on a phone becomes a new issue."
+      },
+      {
+       "label": "Two real phones must pair",
+       "description": "The issue stays open until somebody pairs two phones, sends a command and removes the second phone. Sure to work, but it waits for a person with both phones."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7085,
+   "title": "Legacy uploads: a `secret` or `token` sent in the body is stored and served with the record",
+   "why_first": "A site's key can sit in ordinary records and be read by everybody who may read those records.",
+   "today": "Nightscout also takes the API secret from the body of an upload and removes it before it stores the document. Nocturne looks only at the header and the address line. A treatment {\"eventType\":\"Note\",\"notes\":\"walk\",\"secret\":\"made-up-secret-123\"} sent with a valid header is stored, and GET /api/v1/treatments.json gives the secret back. The unknown fields land in the extra-fields part of treatments, device statuses, activities, profiles and v3 settings. DocumentProcessingService cleans HTML from the text on the way in but removes no field.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7085, a secret inside an uploaded record. Nightscout reads 'secret' and 'token' from the body when the header and address have none, signs the request in with them, and removes them. Nocturne does not read them there: such an upload gets 401, and with a valid header the field is stored. We will remove both fields. Should a secret in the body also sign the request in?",
+     "header": "Body login",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "No, only remove it (Recommended)",
+       "description": "An old script that sends its secret only in the body still gets 401 and must move it to the api-secret header. Nothing new to protect. The difference is written into ParityDivergences, our list of known differences."
+      },
+      {
+       "label": "Yes, as Nightscout",
+       "description": "Such old scripts work without a change. Every v1 upload must then be read before the login check, also from strangers, which is a larger change to the sign-in code. We know no current app that needs it."
+      }
+     ]
+    },
+    {
+     "question": "#7085, 'secret' and 'token' in v3 settings documents. The issue lists settings among the five collections to clean, after a check of AAPS. AAPS keeps remote control documents there, with a key inside. In our tests that key is one level down (key.secret), but nobody has read the AAPS source for this. Nightscout's v3 stores these documents whole. In the other four, only the top level is cleaned. What about v3 settings?",
+     "header": "v3 settings",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Leave settings alone (Recommended)",
+       "description": "AAPS remote control cannot break, now or later, and it matches Nightscout's v3. The settings box of the issue closes as an exception with a test. A script that puts its secret there still has it stored and served. We know no such script."
+      },
+      {
+       "label": "Remove, except from AAPS",
+       "description": "Documents whose 'app' field is AAPS stay whole, all others lose both names. Closes the gap for scripts. Needs a special case, and a look at which 'app' names AAPS and its follower app send."
+      },
+      {
+       "label": "Remove from all",
+       "description": "One rule for all five, as the issue lists. Somebody must first read the AAPS source. If a later AAPS uses one of these names at the top level, its remote control stops without an error."
+      }
+     ]
+    },
+    {
+     "question": "#7085, records that already hold a secret. The fix only stops new ones. A treatment from March with \"secret\":\"made-up-secret-123\" is still given to everybody who may read treatments. What should happen to records stored before the fix?",
+     "header": "Old records",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "One-time clean-up, own PR (Recommended)",
+       "description": "First the fix, then a second pull request that removes both names from stored records. The rest of a record stays. It cannot be undone, and it does not reach backups or data that apps already fetched."
+      },
+      {
+       "label": "Hide them on read",
+       "description": "Old rows stay as they are and the two names are left out when a record is served. Nothing is rewritten, but the secret stays in the database and each new read route must remember the rule."
+      },
+      {
+       "label": "Leave old records",
+       "description": "No work and no risk for old data. A secret that was stored once stays readable until its owner replaces it, and nobody tells them."
+      }
+     ]
+    },
+    {
+     "question": "#7085, telling owners about a secret that was stored. Whatever happens to the old records, somebody may have read the secret before. Only a new secret helps against that. A search of the old records can find the sites that have one, and can test whether the found value still opens the site. Should owners be told?",
+     "header": "Tell owners",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Notice when still valid (Recommended)",
+       "description": "Owners get an app notice only when a found secret or token still opens their site, with a link to replace it. The search must run as a job in the app, not as a plain database script, and needs a new translated text."
+      },
+      {
+       "label": "Notice for every find",
+       "description": "Owners get a notice also for a value that no longer works or was never a key. Simpler, but some people change a good secret on every device for nothing."
+      },
+      {
+       "label": "Release notes only",
+       "description": "One line in the release notes. No search and no code. Most owners will not read it, so an exposed secret stays in use."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7169,
+   "title": "Enforce the web app's script-src Content-Security-Policy",
+   "why_first": "Until this is enforced, a script that gets injected into a page still runs.",
+   "today": "The web app sends its page policy as report-only (KIT_CSP in src/Web/packages/app/src/lib/server/content-security-policy.ts). Example: a page gets an injected inline script; the browser runs it and sends a report to /api/otel/errors. The app's own pages were cleaned in #7186, merged on 2026-12-24, so the latest release (v0.4.1, 2026-12-12) does not hold that fix. #7186 opened 118 pages in Chromium with no violation; Firefox and Safari were not tried. You decided on 2026-11-17 to enforce when the reports are clean.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7169, when to enforce the page policy. You decided to enforce it when the reports are clean, but not what counts as clean. No release holds the cleanup of #7186 yet. A report says only what was refused, for example \"inline\", not on which page or by which script, so one from a browser extension looks like one from the app. By default a self-hosted server sends its reports nowhere. What must be true before a refused script really stops?",
+     "header": "When",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "After one release (Recommended)",
+       "description": "The next release still only reports, and a report also names the kind of script source where the browser tells it. After 7 days with none from the app, the release after it enforces. Slowest. Needs a server whose telemetry you check."
+      },
+      {
+       "label": "After three browsers",
+       "description": "The main pages of a production build are opened in Chromium, Firefox and Safari's engine. If all are clean, the next release enforces. Faster, but no real server or proxy has tried it, and reports from real use are not looked at first."
+      },
+      {
+       "label": "In the next release",
+       "description": "Enforce on the evidence of #7186: 118 pages in Chromium. Protection comes first here. A page that breaks only in Safari or Firefox is found by the people who use it."
+      }
+     ]
+    },
+    {
+     "question": "#7169, if the enforced policy breaks a page. Some servers sit behind a proxy that adds its own scripts to each page. Example: such a script loads the app's code, the browser refuses it, and the dashboard stays empty. The policy is built into the web image, so the person who runs the server could only go back to an older image, or remove the header in a proxy they control. Should there be a setting that puts the policy back to report-only?",
+     "header": "Off switch",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Yes, a server setting (Recommended)",
+       "description": "One environment variable for the web app, off by default. The dashboard is back after a restart, without a new image. Costs a small code path, a test and a line in the docs. A server that uses it is not protected."
+      },
+      {
+       "label": "No setting",
+       "description": "Every server is protected in the same way and there is less to maintain. A person with a broken page must go back to an older image, or change their proxy, until a fix is released."
+      }
+     ]
+    },
+    {
+     "question": "#7169, the public Wrapped pages (a shared yearly review on its own host). Today that host sends no page policy at all: it was report-only, and those pages send the app no report of any kind, so the header is removed. An enforced policy would protect them, but could report a refused script only if that rule changes. What should these pages send?",
+     "header": "Wrapped host",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Enforce, no reports (Recommended)",
+       "description": "An injected script is refused and the pages still send nothing about their viewers. A script that is refused by mistake shows up only when somebody tells you or a test opens the page, so one page test is added."
+      },
+      {
+       "label": "Enforce, with reports",
+       "description": "The same protection, and you see refused scripts. The browser of a viewer who only opened a shared link then sends a report to the server, which these pages avoid today."
+      },
+      {
+       "label": "Leave without policy",
+       "description": "Nothing changes there. An injected script on a shared Wrapped page would still run. The host serves no account pages, so less can be reached from it."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7167,
+   "title": "Log lines name a credential directly: device user codes, webhook addresses",
+   "why_first": "Anybody who reads the server's log can read a live device code or a webhook address that lets them send messages.",
+   "today": "WebhookRequestSender writes the full address when a webhook is refused, fails or times out. Example: \"Webhook delivery failed for https://chat.example.com/hooks/T01/abc123 with status NotFound\"; the last part is the secret. One alert channel can hold several addresses, separated by commas. The next log line gives the alert's id and how many failed, not which. Device codes and the CareLink address have a clear fix in the issue, so they are not asked here.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7167, webhook addresses in the server log. When a webhook fails, the log holds its full address, for example https://chat.example.com/hooks/T01/abc123. For many services that address is the secret. The issue suggests to log only https://chat.example.com. But one alert channel can hold several addresses, and with two on the same host the log would not say which one failed. What should the line hold?",
+     "header": "Webhook log",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Host and position (Recommended)",
+       "description": "For example: https://chat.example.com, address 2 of 3, status NotFound. The person who runs the server finds the right one on the rule page. No part of the secret is logged."
+      },
+      {
+       "label": "Host only",
+       "description": "As the issue suggests, and the smallest change. With two addresses on one host you must test each one to find the broken one."
+      },
+      {
+       "label": "Host and last characters",
+       "description": "For example: https://chat.example.com/...c123. Easy to match to what you typed, but a part of the secret stays in the log, and a short secret is shown almost whole."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 756,
+   "title": "Instance administration has no home on a tenantless host",
+   "why_first": "On a server with several sites, the pages that manage the whole server open only from the address of one site. The first two steps in the issue need no answer; the last step waits for the first two questions here.",
+   "today": "A server with several sites has a main address that belongs to no site, for example example.com beside mia.example.com. There the menu, the search palette and the page guard allow only a short list (TENANTLESS_NAV_HREFS), so every Platform page goes back to the start page. A server with one site is not affected: its main address is that site. Some API routes already work with no site, including the ones for site invites, so that page can move early too. Sign-in providers, account requests, jobs and connector cursors cannot move yet, because their API still needs a site.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#756, \"Default roles\" of a sign-in provider. In the provider dialog this is free text, for example \"readable\", and says that new users get these roles. The code stores them as server-wide roles, but on a site only the member's own site roles count, so they change nothing that the person can see or do there. A new person also gets an account only through an invite link, and a site invite already carries its roles. What happens to the field?",
+     "header": "Roles field",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Remove the field (Recommended)",
+       "description": "This departs from the issue, which keeps the field: it does nothing on a site, even with a better text. Cost: it also goes from the API and the server config; roles already stored stay, unused."
+      },
+      {
+       "label": "Keep, explain the text",
+       "description": "The dialog says that these are server-wide roles and give no access to a site. This is the issue's suggestion and the smallest change. Admins keep a setting with no visible effect."
+      },
+      {
+       "label": "Make them per site",
+       "description": "Each site sets the roles that a new person from this provider gets. Cost: large. It also has no moment to act today, because nobody new gets into a site without an invite that already sets roles."
+      }
+     ]
+    },
+    {
+     "question": "#756, approving an account request. A visitor who has no account asks on one site, for example Lee on mia.example.com, and the request is stored with that site. Its member managers can approve it in their member list. A platform admin can also approve it on the page Access requests, which must move to the main address. An approval needs roles, and roles belong to a site, but the main address has no site: a request with no site is approved there with a role that is then not given. How does approval work on the main address?",
+     "header": "Requests",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Use the requested site (Recommended)",
+       "description": "The list shows \"Lee, asked for Mia's site\" and that site's roles. Only an old request that names no site needs a pick. Differs from the issue. Cost: requests read across sites, and a rule for which roles an admin with no access to that site may give."
+      },
+      {
+       "label": "Admin picks the site",
+       "description": "The admin picks any site, then its roles. This is the issue's suggestion. The admin must know which site Lee meant. Cost: the same rule about roles, and a site picker."
+      },
+      {
+       "label": "Approve the account only",
+       "description": "No site and no roles. Lee can sign in but sees nothing until a site's member manager also approves. Two approvals for each person."
+      },
+      {
+       "label": "Remove the platform page",
+       "description": "Only the site's own member managers decide, as they already can. Cost: server admins lose the overview, and an old request that names no site can no longer be decided."
+      }
+     ]
+    },
+    {
+     "question": "#756, Platform pages at a site's address. On a server with several sites, a platform admin now opens them from any site, for example mia.example.com/settings/admin. After this work they also open from the main address. They manage the whole server, not Mia's site. A server with one site keeps them where they are. Do they also stay at the site addresses?",
+     "header": "Old address",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep them in both (Recommended)",
+       "description": "Old bookmarks and links go on working, and an admin does not have to change address. Cost: each page must work with and without a site, and must never use the open site by accident."
+      },
+      {
+       "label": "Main address only",
+       "description": "At a site, the Platform group becomes one link to the main address, so it is clear that these pages are not about Mia. Cost: redirects for old links, and it can only switch when all five pages have moved."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 5040,
+   "title": "Permission views restate backend scope rules: the role editor misses covering scopes, two level helpers, a frontend implication table",
+   "why_first": "The role editor says No access for things a role can really do.",
+   "today": "Some permissions include others: Site settings includes Data sources, and managing alerts includes Silence alarms (Scope.Satisfies). PermissionCategorySelector.svelte looks only at the permissions a row names itself. Example: View on the Administrator role says No access for Data sources and Silence alarms although administrators can do both, and View on Owner says No access on every row. The same editor is used for invites, members and access requests. The token page already gets this right with a table from the API, and authorization/scopes.ts holds a hand-written copy of the same rules.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#5040, which permissions include others. Site settings includes Data sources, for example. The backend knows these rules, and the web app has hand-written copies that can fall behind. The API read that the token page uses leaves out Site settings and needs a signed-in person, but the invite page shows permissions to people who are signed out. How should the web app get the rules?",
+     "header": "Rules source",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Generated at build time (Recommended)",
+       "description": "The build writes the backend's rules into a file for the web app, as it does for the known apps list. No request and no loading state, and it works signed out. Both parts of one release always match."
+      },
+      {
+       "label": "New API read",
+       "description": "Each permission view asks the API first. It adds a request and a loading state to every view, and the read must be open to people who are signed out. Menus use the rules too, so they would wait."
+      }
+     ]
+    },
+    {
+     "question": "#5040, a row that another permission already covers. A role with Site settings can always manage Data sources, but the editor says No access there. An admin can even pick Read, and the role still has Read & write. The token page shows the real level with \"Covered by\" and the name of the other row, and blocks lower levels. What should the role editor show?",
+     "header": "Covered row",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Same as token page (Recommended)",
+       "description": "Data sources says Read & write, with \"Covered by Site settings\". Lower levels cannot be picked until Site settings is off. Both pages then work the same way."
+      },
+      {
+       "label": "Real level, still editable",
+       "description": "The row shows Read & write and the reason, but Read can still be picked. That choice has an effect only after Site settings is turned off, which can confuse."
+      },
+      {
+       "label": "Own level plus a note",
+       "description": "The row keeps No access, with the note \"Covered by Site settings\". Smallest change, but the level and the note then say different things."
+      }
+     ]
+    },
+    {
+     "question": "#5040, the short list of permissions on the invite page and under the role editor. It names only what a role lists itself. A person invited as Administrator does not see Data sources or Silence alarms there, though they get both. For audit it does the opposite on purpose: Manage audit settings hides the View audit logs line it includes, and a test holds that. What should the short list show?",
+     "header": "Short list",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Every permission held (Recommended)",
+       "description": "The list and the editor always agree, and an invited person sees all they get. Administrator gains two lines, and the audit line comes back, so that test changes. Owner stays one line."
+      },
+      {
+       "label": "Leave out covered ones",
+       "description": "Shorter, and the audit line stays hidden. The invite page does not say that Site settings also gives control of data sources, unless its text is changed to say so."
+      },
+      {
+       "label": "Covered ones as a note",
+       "description": "One line for each main permission, with \"includes Data sources\" under it. Complete and grouped, but it is a new layout to design and translate."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7079,
+   "title": "The patient record, timezone and weight pages offer write actions to a member who can only read",
+   "why_first": "The built-in Caretaker and Clinician roles meet save and delete buttons that always end in an error.",
+   "today": "The three pages open with therapy.read, which Caretaker and Clinician have. Except for the target group card, none of their forms or lists checks the write scope, so a clinician can type a weight of 72.5 kg, press Save changes, and gets an error; nothing is stored. The profile page and that card were fixed in #7078: their buttons are gone, and the target group shows as plain text. In the patient form, a record without a timezone shows the timezone of the reader's own browser, with a hint to save it (state.svelte.ts). The device list needs its own scopes, devices.read and devices.readwrite; the rest needs therapy. Already settled by the issue: actions go, values stay. A card that holds only an action, such as Add an entry, then has nothing left to show.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7079, the patient form for a member who can only read. A clinician opens the patient record and sees eight fields (diabetes type, birth date, weight and so on) that can be typed in, and Save changes ends in an error. The button goes away. If the record has no timezone, the field shows the clinician's own browser timezone, with a hint to save it. How should the fields, and the one in the \"Carbs absorbed per hour\" card, look for this reader?",
+     "header": "Fields",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Plain text (Recommended)",
+       "description": "Each value is a label with text, and an empty one says \"Not set\", as on the profile page. It is easy to read and copy, and an empty timezone is shown as empty. Cost: a second, simple layout of the form to maintain."
+      },
+      {
+       "label": "Disabled fields",
+       "description": "The same form, grayed out, without the save button. Less code. Cost: gray text is harder to read, keyboard users skip the fields, and the browser timezone must be kept out separately."
+      }
+     ]
+    },
+    {
+     "question": "#7079, saying why nothing can be changed. When the buttons are gone, a caretaker sees the patient record, timezone history and weight history with no way to add anything. The profile page, fixed in #7078, gives no reason either. A person can think that the page is broken, or look for a button that a helper has on their screen. Should the pages say why?",
+     "header": "Say why",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "One line per page (Recommended)",
+       "description": "At the top, for example: \"You can see this page but not change it.\" If a role may change only some cards, the line is in the locked cards instead. Cost: a new text to translate. The profile page gets it too, so that all four match."
+      },
+      {
+       "label": "No line",
+       "description": "The same as the profile page today: the buttons are just not there. Nothing new to translate. A caretaker has to ask the owner why they cannot add a weight."
+      }
+     ]
+    },
+    {
+     "question": "#7079, the device list for a member who may not see devices. A custom role can hold therapy.read without devices.read. The API then refuses the list. From reading the code (not tried), the page shows \"No devices added yet. Add your first device to get started.\", even if the patient has a pump and a sensor. The built-in Caretaker and Clinician roles hold both scopes. What should this member see?",
+     "header": "Devices",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Hide the devices card (Recommended)",
+       "description": "The page shows only what the member may read and makes no false statement. The page also stops asking the API for a list it refuses. Cost: the member does not learn that the card exists."
+      },
+      {
+       "label": "Card with a reason",
+       "description": "The card stays and says that this member has no access to devices. It is clear what is missing and what to ask the owner for. Cost: one more text to translate."
+      },
+      {
+       "label": "Leave for another issue",
+       "description": "This pull request removes only the write actions. A member with such a role goes on reading that the patient has no devices."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7086,
+   "title": "The app asks its own questions in place of the browser's confirm()",
+   "why_first": "Merged with a note that asks you to look at the wording; these words decide if somebody locks out members by mistake.",
+   "today": "Settings > Administration asks 'Delete provider \"Keycloak\"?' with no further text. If members would be locked out, a second dialog says 'Continue anyway?' with 'Some members sign in only through \"Keycloak\". They will be locked out until an administrator gives them a recovery code.' and the button Continue (lockout-override.svelte.ts). The same second dialog comes when you disable a provider, or save it with Enabled off. The API sends the number of people, counted over all sites of the server (affectedUserCount), but the web app drops it before it reaches the page. #5302 already settles the order for a delete: a provider in use is refused and the page offers Disable, so that is not asked here.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7086, the question when members would be locked out. You disable the sign-in provider \"Keycloak\", and 2 people have no other way in. Today the dialog has the title \"Continue anyway?\", the text \"Some members sign in only through \"Keycloak\". They will be locked out until an administrator gives them a recovery code.\" and the button Continue. The API sends the number (over all sites of the server), but the page does not get it. The questions about Nocturne Relay show such a number. Which wording?",
+     "header": "Lockout text",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Name action and number (Recommended)",
+       "description": "Title: Disable \"Keycloak\"? Text: People who can sign in only through it: 2. They cannot sign in until you enable it again or an administrator gives them a recovery code. Button: Disable. Costs new translations and passing the number to the page."
+      },
+      {
+       "label": "Only add the number",
+       "description": "Title and button stay \"Continue anyway?\" and Continue. The text says how many people it is. The number must still be passed to the page, and the title still does not say what you are about to do."
+      },
+      {
+       "label": "Keep the words",
+       "description": "Nothing to build. The warning is correct today, but you cannot tell if it is 1 person or 40."
+      }
+     ]
+    },
+    {
+     "question": "#7086, the question before a sign-in provider is deleted. Today it is only the title 'Delete provider \"Keycloak\"?' with Delete and Cancel. Removing the credentials of a chat platform on the same page adds \"This cannot be undone.\" After #5302 only a provider that no account uses can be deleted, so what is lost is its setup, with the client secret, which the page never shows again after it is saved. Should the dialog say so?",
+     "header": "Delete text",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Say what is lost (Recommended)",
+       "description": "Adds: Its settings, including the client secret, are also deleted. This cannot be undone. The reader knows to have their own copy first. New text to translate. It is built together with #5302."
+      },
+      {
+       "label": "Only \"cannot be undone\"",
+       "description": "Adds the sentence the page already uses for chat platforms. Already translated. Does not say what is lost."
+      },
+      {
+       "label": "Keep the title only",
+       "description": "Nothing to build. Shortest dialog, but it is the only deletion on that page with no warning text."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7103,
+   "title": "Auth: the claim mappings of an OpenID Connect provider are stored but no sign-in reads them",
+   "why_first": "The public docs offer this setting, but it does nothing.",
+   "today": "A claim is one named fact a sign-in provider sends, such as email. OidcProviderAdminController takes a table that renames claims, OidcProviderService stores it, and no OpenID Connect sign-in reads it. Example: a provider sends the address as upn, the admin stores upn to email over the API, and the sign-in still finds no email. The admin dialog does not offer the table and server configuration cannot set it, but the portal page authentication/oidc says it works. Plain OAuth2 providers such as GitHub have their own table, which works and stays.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7103, renaming the facts a sign-in provider sends. An admin can store a table such as \"upn means email\" for an OpenID Connect provider (Keycloak, Entra ID), but only over the API. No sign-in reads it, so a person whose provider sends upn still has no email in Nocturne. The portal docs say the table works. GitHub and other plain OAuth2 providers have a separate table that works and stays. What should happen to the table that does nothing?",
+     "header": "Claim table",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Remove it (Recommended)",
+       "description": "The field leaves the API, the database and the docs in one change, and stored tables are deleted. No sign-in changes. An old version cannot run beside the new one, but the next release already needs that for other changes."
+      },
+      {
+       "label": "Make sign-ins read it",
+       "description": "A provider with unusual names then works. It needs fields in the admin dialog, tests, and care with email: a wrong entry could match a person to the wrong account."
+      },
+      {
+       "label": "Remove, plan group roles",
+       "description": "Same removal, plus a new issue: groups at the provider choose the role in Nocturne. This table could not do that. Today each new account gets the provider's default roles."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7187,
+   "title": "The OIDC sign-in callbacks write their error codes as literals, and AuthErrorCode lacks half of them",
+   "why_first": "A failed sign-in with a known cause shows a general text and no code to report.",
+   "today": "When a provider sign-in fails, OidcAuthService or OidcController sends the browser to /auth/error with a short code. The page words only codes in the AuthErrorCode list and hides any other code, so that a link cannot put its own text there. Example: an admin types the client secret of Keycloak wrong, Nocturne sends token_exchange_failed, and the person reads \"The sign-in did not finish\" with no code. Ten codes are missing from the list. One of them has its own text on the page, and one (subject_not_found) belongs to first setup, which never opens this page, so eight get the general text.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7187, the page a person sees when a provider sign-in fails. For eight codes it says only \"The sign-in did not finish\" and shows no code. Example: the admin typed the client secret of Keycloak wrong. The cause is in the server log, but the person has nothing to tell the admin. The work adds these codes to the list the page knows. What should the page then say?",
+     "header": "Error texts",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Grouped texts plus code (Recommended)",
+       "description": "Three or four texts: the request expired, the provider is not available here, the provider setup is wrong (tell your administrator), or a general text. The exact code is shown below."
+      },
+      {
+       "label": "One text per cause",
+       "description": "Eight new texts to write and translate. The most exact, but causes such as a wrong issuer or a wrong nonce mean nothing to most people."
+      },
+      {
+       "label": "General text plus code",
+       "description": "No new wording. The person reads the same sentence as today, and can now pass a code such as token_exchange_failed to the admin."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7070,
+   "title": "28 generated commands on access and credential controllers have no caller: review them",
+   "why_first": "28 addresses on the web server that no page uses, all in access and credential code.",
+   "today": "A [RemoteCommand] mark on an API action makes the build write a function that pages can call, and that function is also an address on the web server. The guard test remote-invalidation-guard.test.ts lists 28 of these on access and credential controllers that no page calls and fails if a listed one gets a caller, so the list is current. Example: the public clock snoozes an alarm through the API client, so the generated snoozeClockAlert beside it is never used. The 24 uncalled read functions of the same kind of controllers were reviewed in #6542 and have lost their mark.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7070, 28 functions of the web server that change or start something and that no page calls. Example: a clock snoozes an alarm by calling the API directly, so the generated snooze function beside it is unused. The matching unused read functions were already removed after #6542. Seven of the 28 are operator actions on other Nocturne servers (suspend, block a key), and #4874 plans pages for them. They do not yet say which lists to reload, so that work must edit them anyway. The API itself stays in each case. What should go?",
+     "header": "Commands",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Remove all 28 (Recommended)",
+       "description": "The web server loses 28 unused addresses. People notice nothing, and the API checks access as before. A page built later, such as those of #4874, adds one line back for each action it uses."
+      },
+      {
+       "label": "Keep the 7 server actions",
+       "description": "21 go. The other seven stay as unused addresses until #4874 is built, and the guard test names that issue as the reason."
+      },
+      {
+       "label": "Keep all, write reasons",
+       "description": "Nothing changes in the app. Each of the 28 gets a written reason in the guard test, and all stay reachable on the web server."
+      }
+     ]
+    },
+    {
+     "question": "#7070, unused functions that point at things the app cannot do. (1) A person with an account on this server who wants to ask to join another site there gets a second account with a new passkey. Only an invite link lets them keep one account. The API can take the request from the existing account. (2) The API can test a Glooko login, but the setup page only saves, so a wrong password shows up later. (3) The API can delete a site, but the operator has no button for it. Which should get its own issue?",
+     "header": "New issues",
+     "multiSelect": true,
+     "options": [
+      {
+       "label": "Join with existing account (Recommended)",
+       "description": "A signed-in person asks to join and keeps one account. A sign-in by a non-member is refused and leaves no session, so the new page must handle that. It needs a review of the access rules."
+      },
+      {
+       "label": "Test a connector login",
+       "description": "A Test button in connector setup. Only Glooko can be tested today, so each other connector needs its own check first."
+      },
+      {
+       "label": "Delete a site",
+       "description": "A button for the operator on the admin page that lists all sites. It removes all data of that site for good, so it needs a strong confirmation."
+      },
+      {
+       "label": "None",
+       "description": "No new issue. The API actions stay, unused by the app, and somebody can ask for them later."
       }
      ]
     }
@@ -1485,6 +1297,133 @@
       {
        "label": "Keep it, protected",
        "description": "As #4250 does now. Guessing then also needs the instance key. Cost: code and a stored value that nothing uses."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 4885,
+   "title": "OAuth: a missing authorize or device-info parameter gets the MVC validation 400, not an OAuth error",
+   "why_first": "App makers get two different error formats from the same sign-in endpoints.",
+   "today": "OAuthController answers its own refusals as {\"error\":\"invalid_request\",\"error_description\":\"...\"}. A parameter that is missing is refused earlier, by ASP.NET, as a general validation answer with title and errors. Example: /api/oauth/authorize without scope gets {\"title\":\"One or more validation errors occurred.\",\"errors\":{\"scope\":[...]}}, but an unknown scope gets {\"error\":\"invalid_scope\"}. The same happens for client_id on /device and token on /revoke and /introspect. For the v3 API, NightscoutV3Errors already replaces that ASP.NET answer for a whole group of addresses.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#4885, sign-in for apps (OAuth): a missing parameter. An app that starts a device sign-in without client_id gets the web framework's general answer {\"title\":\"One or more validation errors occurred.\"}. With an unknown client_id it gets the OAuth answer {\"error\":\"invalid_client\"}. Both are status 400, but an OAuth library looks for \"error\". The issue names two endpoints, authorize and device-info; starting a device sign-in, revoking and checking a token do the same. What should a missing parameter get?",
+     "header": "Error format",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "OAuth error, all endpoints (Recommended)",
+       "description": "One place turns the ASP.NET answer into invalid_request for every OAuth endpoint that apps call, as is done for v3. The API document still marks the parameters as required. An app that reads the old format would notice; none is known."
+      },
+      {
+       "label": "OAuth error, two endpoints",
+       "description": "Only authorize and device-info, by making their parameters optional in code. The API document then calls them optional, although they are not, and the other endpoints keep the ASP.NET answer."
+      },
+      {
+       "label": "Keep and document",
+       "description": "No change in behavior. The API document says that a missing parameter gets the ASP.NET format. App makers must handle two formats."
+      }
+     ]
+    },
+    {
+     "question": "#4885, who sees a faulty sign-in request. An app opens /api/oauth/authorize in the browser with, for example, an unknown scope. Today the person sees raw text such as {\"error\":\"invalid_scope\"} and the app hears nothing. The OAuth standard says to send the error back to the app when the app and its return address are known. But anybody can register an app here without an account, so such a link could send a person to any https site before they sign in or agree. What should happen?",
+     "header": "Where shown",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep it in the browser (Recommended)",
+       "description": "Nothing changes and nobody is sent on before they sign in. The person sees raw text, and the app waits until it gives up. Mostly app makers meet this while they build."
+      },
+      {
+       "label": "Show a readable page",
+       "description": "The browser shows a page that says the app asked in a wrong way, with the error code. The person understands it and is not sent on. Costs a web page and its translations; the app still hears nothing."
+      },
+      {
+       "label": "Send it to the app",
+       "description": "As the standard says: the app can show its own message. The checks must change order, and a crafted link can pass a person through your site to another one."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 3914,
+   "title": "Deactivating a subject revokes its sessions and grants in the same transaction",
+   "why_first": "The issue describes a rule for a feature that no screen or API uses. One answer either closes it with a small removal or turns it into a real feature.",
+   "today": "SubjectService.DeactivateSubjectAsync switches a whole account off on the server, on all its sites. Nothing calls it, and nothing calls its partner ActivateSubjectAsync. If it ran, the account's API keys and new sign-ins would be refused at once, but a web session already open would go on for up to 15 minutes, and its stored sessions and keys would not be deleted. The inactive state itself is in use: a person who asks for an account is inactive until somebody approves them.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#3914, switching off a whole account. The code has a method that deactivates a person's account on every site of the server, but no screen or API call uses it. The issue only says what must happen if somebody uses it one day: sessions, sign-in tokens and API keys end in the same step. Example: Sam's laptop is stolen. Today Sam can end his own sessions, and each site can remove him, but no server admin can switch his account off. What do you want?",
+     "header": "Deactivate",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Remove the unused methods (Recommended)",
+       "description": "The deactivate and activate methods go, and this issue closes. Accounts that wait for approval stay inactive as today. Nobody notices a change. If you want the feature later, it starts from a new issue with this rule in it."
+      },
+      {
+       "label": "Build it for admins",
+       "description": "A platform admin can switch an account off and on. Sessions and keys end at once, except a token already issued, which lasts up to 1 hour. Keys do not come back, so Sam sets up his apps again. Cost: a screen, an API and an account list."
+      },
+      {
+       "label": "Keep code, wait",
+       "description": "Nothing changes, and the issue stays open as a note for later. Cost: unused code stays that looks ready to use but leaves sessions and keys stored."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7176,
+   "title": "Log redaction misses credentials nested in query values and a few rare record shapes",
+   "why_first": "Decides if this list is work to do or a known limit to write down.",
+   "today": "The API replaces credentials in log text, for example ?token=abc becomes ?token={token}. The first item, return addresses, was fixed by #7191. Five are left. Two are text: a query whose & is written as \\u0026, as in logged JSON, and a path in a list after a quoted query. Two are unusual ways to log: a plain text as a log scope, and a list of addresses that are not text. The last hides too much: src/clock/readme.md becomes src/clock/{id}. The issue knows of no code that logs the last three.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7176, rare shapes in which a credential stays in the log. Example: a logged JSON text with \"?count=1\\u0026token=abc\" keeps abc, because the & is written as \\u0026. Five shapes are left. Two are plain text that a library or an error message could hold. For the other three (a plain text as a log scope, a list of non-text addresses, and a file name that is hidden too much) no code here is known to log them. How far should this go?",
+     "header": "How far",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "The two text shapes (Recommended)",
+       "description": "Fix the escaped & and the path in a list, each with a test. Write the other three at the redaction code as known limits, then close. Every log line passes this code, so less is added to it."
+      },
+      {
+       "label": "All five",
+       "description": "Nothing on the list stays open. More code runs for each log line, for shapes nobody is known to log. Letting src/clock/readme.md through also risks letting a real address through."
+      },
+      {
+       "label": "None, close it",
+       "description": "Write all five down as known limits. No work, but the escaped & can come up as soon as somebody logs a JSON text with an address in it."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 4910,
+   "title": "Cross-server following: follow-ups from the last review of the server identity slice",
+   "why_first": "Items 1 to 4 can start now. Item 5 asks for a decision.",
+   "today": "When an operator blocks a stolen key, every key that the stolen key announced is blocked too. Your server keeps one parent for each key. If another server's document says that new key F was announced by both good key A and blocked key B, only the first statement in the list is read. A server that wants to avoid the block can also leave out the statement and show F with no parent.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#4910 item 5, a new key with two parents. If you block stolen key B, every key that B announced is blocked too. A server can list new key F twice: announced by good key A, and by blocked key B. Your server reads only the first statement, so F passes if A comes first. The issue notes that this gives nothing beyond showing a fresh key with no parent at all. Should any blocked parent be enough to refuse F?",
+     "header": "Two parents",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep the first parent (Recommended)",
+       "description": "No code change, only a comment that says why. A server that hides its past can do so anyway, and the operator can block its address."
+      },
+      {
+       "label": "Any blocked parent refuses",
+       "description": "The rule is easier to state: a key that a blocked key announced is never accepted. Cost: several parents stored per key, a migration, and new tests of blocking and reinstating."
       }
      ]
     }
