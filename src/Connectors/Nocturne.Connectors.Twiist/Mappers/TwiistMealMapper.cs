@@ -66,7 +66,7 @@ public class TwiistMealMapper(ILogger logger)
     /// Otherwise nothing says which row it was, so it takes an id that is free.
     /// </summary>
     /// <remarks>
-    /// Carbs a person changed match no meal, so their row goes first to one that is left, which the store then does not
+    /// Carbs a person changed match no meal. When the counts differ, their row goes first to one that is left, which the store then does not
     /// write over them. Added beside them, the meal would count twice. A gap in the ids is a meal that a person
     /// deleted, which must not come back in the row of another.
     /// </remarks>
@@ -87,8 +87,7 @@ public class TwiistMealMapper(ILogger logger)
                 rows.Remove(held);
             }
 
-        var ofPerson = rows.Where(id => HasCarbsOfPerson(stored[id])).ToList();
-        var left = new Queue<string>([.. ofPerson, .. sameCount ? rows.Except(ofPerson) : free]);
+        var left = new Queue<string>(sameCount ? rows : [.. rows.Where(id => HasCarbsOfPerson(stored[id])), .. free]);
         foreach (var meal in meals.Where(meal => !ids.ContainsKey(meal)))
             if (left.TryDequeue(out var id))
                 ids[meal] = id;

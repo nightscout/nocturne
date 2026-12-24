@@ -79,6 +79,26 @@ public class TwiistDoseAndMealMapperTests
             .Select(meal => (meal.LegacyId, meal.Carbs)).Should().BeEquivalentTo([(ids[0], 30.0), (ids[1], 15.0)]);
     }
 
+    /// <summary>A person changed the second meal from 45 g to 30 g, and twiist the first from 15 g to 25 g.</summary>
+    [Fact]
+    public void MapMeals_AsManyStoredAsSent_KeepTheirOrderBesideAChangeOfAPerson()
+    {
+        List<TwiistMeal> meals =
+        [
+            new() { StartDate = At, AddedDate = At, Grams = 25m },
+            new() { StartDate = At, AddedDate = At.AddMinutes(1), Grams = 45m },
+        ];
+        var mapper = new TwiistMealMapper(NullLogger.Instance);
+        var ids = mapper.StoredIds(meals);
+
+        mapper.MapMeals(meals, new Dictionary<string, CarbIntake>
+            {
+                [ids[0]] = new() { Carbs = 15 },
+                [ids[1]] = new() { Carbs = 30, EditedFields = [nameof(CarbIntake.Carbs)] },
+            })
+            .Select(meal => (meal.LegacyId, meal.Carbs)).Should().BeEquivalentTo([(ids[0], 25.0), (ids[1], 45.0)]);
+    }
+
     /// <summary>A person changed the first stored meal from 45 g to 30 g, and the second is one of 15 g or none.</summary>
     [Theory]
     [InlineData(new[] { 45 }, true, "1:45")]
