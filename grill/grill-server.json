@@ -667,6 +667,53 @@
    ]
   },
   {
+   "n": 2130,
+   "title": "Replace the legacy event sinks with record-change subscribers and a write-back outbox",
+   "why_first": "Two points of the plan are still open: how long an unsent dose is tried again, and if an alert on active insulin fires on time without new data.",
+   "today": "After a record is saved, one message tells the caches, the live updates and the alerts. Beside it, an older path still handles each v1 document: it sends the live updates of entries and treatments, and copies the record to the connected Nightscout (src/Core/Nocturne.Core.Contracts/Events/CompositeDataEventSink.cs:10). A copy that fails is not tried again. Example: Nightscout is down from 12:00 to 12:20, and a bolus of 4.2 U is saved at 12:10. Nocturne has it, Nightscout never gets it unless somebody edits it later (src/API/Nocturne.API/Services/Treatments/V4TreatmentChanges.cs:19). After 5 failures in a row nothing is sent for 60 seconds (src/Connectors/Nocturne.Connectors.Nightscout/Services/WriteBack/NightscoutCircuitBreaker.cs:26). The planned outbox is a table in which each copy waits until Nightscout has accepted it.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#2130, copies to Nightscout, giving up: it is decided that a failed copy waits in a list, is tried again, is set aside after a number of failures, and is then shown in the connector status. The number is open. Example: a Nightscout site is down from Friday to Monday. With a reading every 5 minutes, about 860 readings and all doses wait. How long does Nocturne keep trying?",
+     "header": "Giving up",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "7 days, then set aside (Recommended)",
+       "description": "Survives a long weekend. After that the status shows how many were not sent, with a button to send them again. Tries get rarer over time, so a dead site is not flooded."
+      },
+      {
+       "label": "Until it works",
+       "description": "Nothing is ever given up while the connector is on. A site that is gone for good leaves a list that keeps growing until the person turns copying off."
+      },
+      {
+       "label": "1 day, then set aside",
+       "description": "A short list and an early hint to the person. An outage over a weekend needs a click afterwards."
+      }
+     ]
+    },
+    {
+     "question": "#2130, alert rules on active insulin: insulin on board (IOB), carbs on board and a temp basal change with time alone. Such a rule is checked when a reading or a related record arrives. Example: the sensor fails at 02:00 with 0.9 U on board. The rule 'IOB below 0.5 U' becomes true at 02:40, but fires only when new data arrives. In October you chose a check every 30 seconds; it was not built. The automatic end of an alert already works that way. Is it still wanted?",
+     "header": "IOB rules",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Yes, every 30 seconds (Recommended)",
+       "description": "Such a rule fires on time, also without a sensor. It can then also wake somebody at a time when it is silent today. Costs one calculation of IOB every 30 seconds, only on sites with such a rule."
+      },
+      {
+       "label": "Yes, every 5 minutes",
+       "description": "At most 5 minutes late, for a tenth of the calculations. Adds a second rhythm beside the 30 seconds that all other timed rules use."
+      },
+      {
+       "label": "No, keep it as is",
+       "description": "No extra work for the server. The rule stays silent without new data, and the documentation should say so."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 6993,
    "title": "Windows widgets drop the whole summary when it holds an enum value they do not know",
    "why_first": "One new word from the server stops the glucose on every older widget, so it limits what the server may send.",
@@ -933,6 +980,102 @@
       {
        "label": "Remove after a year",
        "description": "Old meals are rarely edited, so the risk shrinks with time. Someone has to remember it, so a dated issue replaces this item."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7305,
+   "title": "CI: a browser test file can hang until the job limit, and the merge queue drops the pull request",
+   "why_first": "Hung jobs remove finished pull requests from the merge queue, and this issue and #7349 need the same rule.",
+   "today": "When a test job stops moving, only the job limit of 20 minutes ends it (.github/workflows/tests.yml:911 for the browser tests, :806 for the database tests), and nothing names the test. The browser tests hung in a merge queue run on 24 December after 137 of 138 files, and the database tests hung on the same day after their first line (#7349). They normally take about 4 and 7 minutes. In both cases the pull request was very likely not the cause. A second problem looks the same from outside: in seven browser jobs on 23 and 24 December the step before the tests, which downloads fonts and system libraries (.github/actions/setup-playwright/action.yml:31), took 14 to 20 minutes, and six of them were stopped at the limit. The branch sweep/ci-hangs already removes that download. It is not merged yet, and it has no guard for hung tests.",
+   "blocks": [
+    7349
+   ],
+   "questions": [
+    {
+     "question": "#7305 and #7349, test jobs that hang, what happens then: today a hung test runs until the limit of 20 minutes, the log does not name it, and the pull request falls out of the merge queue. A guard can stop the run when, for example, no test finished for 5 minutes, and print the name of the test or file. In the two hangs seen so far, the pull request was very likely not the cause. What should the guard do next?",
+     "header": "After a hang",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Fail and name it (Recommended)",
+       "description": "The job turns red after a few minutes, with the name. The pull request still leaves the queue and must be added again. No hang can stay hidden."
+      },
+      {
+       "label": "Try once more, with warning",
+       "description": "The tests run a second time. If they pass, the pull request stays in the queue and the run shows a warning with the name. The database job needs a longer limit for this. If nobody reads the warnings, a real hang in the product stays unnoticed."
+      },
+      {
+       "label": "Try once more, then report",
+       "description": "The same, but each hang also opens or updates an issue with the name. Nothing gets lost and the queue keeps moving. Needs a job that may write issues, and the longer limit."
+      }
+     ]
+    },
+    {
+     "question": "#7305 and #7349, test jobs that hang, when they are done: both issues also ask to find the cause. That may take long. The browser hang was not reproduced, the file PeopleProfile was only found by elimination, and for the database tests the test is not known at all. With the guard, the next hang gives its name. When can the two issues be closed?",
+     "header": "Done when",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "When the guard works (Recommended)",
+       "description": "Both close once a test that hangs on purpose is stopped and named. Each later hang gets its own issue with its name. No open issue without a next step."
+      },
+      {
+       "label": "When the cause is fixed",
+       "description": "Both stay open until the hanging tests are found and repaired. Nothing is forgotten, but they may wait for weeks for the next hang."
+      },
+      {
+       "label": "After one quiet month",
+       "description": "They stay open for a month after the guard. If nothing hangs in that time, they close without a cause. Somebody has to remember the date."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 3377,
+   "title": "Persistence still in the API host after the first six slices: treatment delete paths, activity upserts, data overview, audit config",
+   "why_first": "Two of its six parts wait for a decision; the other four can start at any time.",
+   "today": "This is a cleanup that moves database code out of the API project, one part for each pull request. Two parts change what people see. First, a v1 app that sends an update (PUT) for an activity that the person deleted is refused (src/API/Nocturne.API/Controllers/V1/ActivityController.cs:358). One check counts a deleted sleep session from any source (src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/ActivityRecordRepository.cs:57), and the check for connectors counts only sleep that came in as an activity (DecomposedActivityKeys.cs:40 in the same folder). Second, a change to a person's insulin list is written to the change log, but a change to the person's profile is not (src/Infrastructure/Nocturne.Infrastructure.Data/Entities/V4/PatientRecordEntity.cs:15). So if the birth date changes from 1990-04-12 to 1991-04-12, nobody can see who did it.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#3377, a deleted sleep session and old apps: v1 apps see sleep from every source, for example a ring, as an activity with an id. The person deletes that sleep. If an app then sends an update that makes it an exercise under the same id, it is refused. A connector that brings such an activity is not, because its check counts only sleep that came in as an activity. Which rule should both checks use?",
+     "header": "Sleep rule",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Only sleep from an activity (Recommended)",
+       "description": "As the issue proposes. The app can save the exercise. Sleep sent again under the id stays refused while the deleted record is kept. After its final cleanup, an app that still sends the ring sleep could bring it back, unless that is guarded."
+      },
+      {
+       "label": "Deleted sleep of any source",
+       "description": "Connectors become as strict as app updates. An id that the person deleted never comes back as anything. A connector could skip an activity that only shares the id, which should be very rare."
+      },
+      {
+       "label": "Keep the two rules",
+       "description": "Nothing changes for anybody. The difference is explained in a comment, and this part of the issue is closed without it."
+      }
+     ]
+    },
+    {
+     "question": "#3377, changes to the person's profile: the profile holds the diabetes type, birth date, sex, name and time zone. The change log records who edited an insulin or a device, but not who edited the profile. For example, a caregiver changes the time zone, and alerts with a time of day move by hours, with no trace. The log can also record a change and show its values as '[redacted]'. Should profile changes be logged?",
+     "header": "Profile log",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Yes, hide the personal values (Recommended)",
+       "description": "The log says who changed the birth date and when, but not the dates. The time zone and similar settings show old and new. A person who may read the log learns nothing personal from it."
+      },
+      {
+       "label": "Yes, with all values",
+       "description": "As for insulins and devices today. The old value can be read and put back. Birth date and diabetes type then also stand in the log until its entries are deleted."
+      },
+      {
+       "label": "No, do not log it",
+       "description": "No change. Wrong edits of the profile stay without a trace, and the exception is written down in the code."
       }
      ]
     }
@@ -2153,6 +2296,175 @@
       {
        "label": "Title only",
        "description": "For example \"Set DATA_PROTECTION_KEY on the server\". Very short. But a rule notice has the rule's own name as its title, so \"Night low\" alone could look like a real alert."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 6021,
+   "title": "Anonymous usage metrics a server can opt in to share with the project; today's usage analytics collects nothing",
+   "why_first": "Nothing may be built before the design is settled, and the endpoint in today's API looks as if it works although it keeps nothing.",
+   "today": "The server has two usage features. The first, /api/v4/analytics, keeps its counters in an object that is created again for each request (src/API/Nocturne.API/Extensions/ServiceRegistrationExtensions.cs:521), so 40 requests leave a count of 0. The second counts page views, is off by default and stays in the server's own database: one row says for example 2026-11-27, AGP report, 140 (src/API/Nocturne.API/Services/Telemetry/PageViewCounter.cs). An operator can also read a usage summary of each site, with its connectors and its number of alert rules (src/Core/Nocturne.Core.Models/Identity/TenantUsageSummary.cs). Nothing is sent to the project. The privacy page in the app promises that any such feature will be opt in, off by default and clearly explained (src/Web/packages/app/src/routes/(legal)/privacy/+page.svelte:143).",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#6021, anonymous usage reports, contents: today the project learns nothing from a server. For its own operator, a server can already list which connectors each site uses and how many alert rules it has. Health values, names, addresses and free text will never be in a report to the project. If a server opts in, which of these may a report hold (pick all that you want)?",
+     "header": "Contents",
+     "multiSelect": true,
+     "options": [
+      {
+       "label": "Version and install type (Recommended)",
+       "description": "Says how many servers run which version, on Docker, Helm or Home Assistant. Tells you when an old version can be dropped. It says nothing about people. Each kind of install must report its own name."
+      },
+      {
+       "label": "Connectors in use",
+       "description": "For example Dexcom and Glooko, and whether each one syncs or fails. Shows which connector broke at a vendor. A rare device can point at one person, so the next questions matter more."
+      },
+      {
+       "label": "Features that are set up",
+       "description": "Yes or no for alerts, sharing, trackers, clock faces and chat. Shows what to work on. Most of it can be read from today's usage summary."
+      },
+      {
+       "label": "Page counts",
+       "description": "For example AGP report opened 140 times. This is behavior and not setup, and works only where the operator also turned page counts on."
+      }
+     ]
+    },
+    {
+     "question": "#6021, anonymous usage reports, who says yes: one server can hold many sites. For example, one operator hosts 12 families. The page counts of today are switched by the operator alone, with a setting in the server's .env file and a restart. Nothing is sent before somebody opts in, as the privacy page promises. Who turns the report on?",
+     "header": "Who opts in",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Operator, in the admin page (Recommended)",
+       "description": "One switch in the app, off by default, with no restart. Quick to understand. The 12 families are not asked, so the operator should tell them; the docs can offer a text for that."
+      },
+      {
+       "label": "Operator, plus each site",
+       "description": "The operator turns it on, and each site owner chooses if that site is counted. The most careful form, but it needs a second setting, and many sites will never answer."
+      },
+      {
+       "label": "Operator, in the server settings",
+       "description": "A line in the .env file, as page counts have. The least work to build, but few operators will find it, so the numbers stay small."
+      }
+     ]
+    },
+    {
+     "question": "#6021, anonymous usage reports, size of the unit: suppose a server has 12 sites, of which 7 use Dexcom and 1 uses Eversense. A report could count the server, or describe each site. An exact 1 beside a rare device can single out a person on a small server. What does one report describe?",
+     "header": "One report",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Server, rough counts (Recommended)",
+       "description": "One report per server, with counts in steps: 1 to 5, 6 to 20, more. The example says Dexcom 6 to 20, Eversense 1 to 5. Good enough for decisions, and one person is harder to single out."
+      },
+      {
+       "label": "Server, yes or no only",
+       "description": "One report per server that says Dexcom yes, Eversense yes, and no number of sites. The most private. You cannot tell a server for one person from one for 200."
+      },
+      {
+       "label": "Server, exact counts",
+       "description": "The best numbers, 7 and 1 in the example. Exact counts that change over time make it easier to recognize a server."
+      },
+      {
+       "label": "One report per site",
+       "description": "Shows which connectors and features are used together. Says the most about single people, and really needs the consent of each site."
+      }
+     ]
+    },
+    {
+     "question": "#6021, anonymous usage reports, counting servers: if a server reports every day, 30 reports in a month can be 30 servers or one server 30 times. A random id in the report solves that, but it also links all reports of one server over time. The analytics code of today already makes such an id and writes it to a file, but it is never sent anywhere. Which id does a report carry?",
+     "header": "Install id",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Random id until opt out (Recommended)",
+       "description": "A random number made at opt in and kept in the database. The admin page shows it and can replace it. Counts stay correct over restarts. Opting out deletes it, and a new opt in counts as a new server."
+      },
+      {
+       "label": "New random id each month",
+       "description": "Servers are counted correctly within a month, and nobody can follow one for longer. You cannot see how long a server stays or how fast it updates."
+      },
+      {
+       "label": "No id",
+       "description": "Nothing links two reports. You can only count reports, so a server that restarts or sends twice counts twice, and one that is off for a week is missing."
+      }
+     ]
+    },
+    {
+     "question": "#6021, anonymous usage reports, where they go: the project has no place that receives them. The Trio project runs its own small service, nightscout/trio-telemetry. Nocturne Relay, the service at relay.nocturne.run that sends alerts, already talks to servers, but it knows which server is which. A server you host yourself cannot prove that its report is real, wherever it goes. Who receives the reports?",
+     "header": "Receiver",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "New small Nocturne service (Recommended)",
+       "description": "A service that only takes these reports and limits how many one address can send. It is one more thing to run, and nothing else about the servers is stored there."
+      },
+      {
+       "label": "Share the service of Trio",
+       "description": "One service for both projects, if the Trio team agrees and it accepts another kind of report. I have not read its code. Its rules on storage would then also be ours."
+      },
+      {
+       "label": "Nocturne Relay",
+       "description": "No new service to run, and it can check that a registered server sends. But the relay knows the server's name, so the report is no longer anonymous to whoever runs it."
+      }
+     ]
+    },
+    {
+     "question": "#6021, anonymous usage reports, storage: a receiver always sees the internet address a report comes from, and single reports can be compared over time. For example, the only server with Eversense in the last week stands out in a public table. How long are reports kept, and who sees them?",
+     "header": "Storage",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "90 days, then public totals (Recommended)",
+       "description": "Single reports are seen by a few maintainers and deleted after 90 days. Monthly totals stay and are public, without any group of fewer than 5 servers. Addresses are not stored."
+      },
+      {
+       "label": "90 days, totals stay internal",
+       "description": "The same, but the totals are only for maintainers. Less work. People who opted in do not see what came of it."
+      },
+      {
+       "label": "Keep only daily totals",
+       "description": "A report is added to the totals and then dropped. The most private. Without stored reports, counting each server once a month needs an extra step, and a wrong total cannot be corrected."
+      }
+     ]
+    },
+    {
+     "question": "#6021, anonymous usage reports, how an operator meets it: a switch that is off and that nobody sees gives no data. Page counts, for example, are only described in the docs, and no page of the app shows them. The privacy page promises a clear explanation. How does the operator learn of the switch and see what is sent?",
+     "header": "Asking",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Admin card and one notice (Recommended)",
+       "description": "A card in the admin page shows the exact report before the switch and the last one sent. The operator gets one notice about it that does not come back. Costs one card and one notice."
+      },
+      {
+       "label": "Admin card only",
+       "description": "The same card with the exact report, but no notice. Nobody is disturbed. Expect fewer servers to join; how many fewer is a guess."
+      },
+      {
+       "label": "A step in the setup",
+       "description": "New servers are asked during setup, with the exact report on screen, and choose yes or no. Reaches every new operator, but no existing server, and setup gets longer."
+      }
+     ]
+    },
+    {
+     "question": "#6021, the usage code of today: /api/v4/analytics answers, but it stores nothing. For example, you change its settings, get a success answer, and the next request has the old settings again. I found no caller in this repository. One of its calls also takes free text, which could carry health data. Page counts are separate code that works. What happens to the analytics code?",
+     "header": "Old code",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Delete it now (Recommended)",
+       "description": "Its own small pull request, before the new design is built. A program that calls it gets a 404 instead of an empty answer, and the published client libraries lose the calls. Page counts stay as they are."
+      },
+      {
+       "label": "Delete with the new feature",
+       "description": "One change for users of the API. Until then the API keeps offering settings that do nothing."
+      },
+      {
+       "label": "Rebuild on it",
+       "description": "Keep the address and make it work with the new design. The present calls count requests and single events, which is not what a report needs, so little code would survive."
       }
      ]
     }
