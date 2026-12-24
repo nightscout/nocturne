@@ -5,16 +5,9 @@ import { hungRun, QUIET_LIMIT_MS } from "./hung-run.js";
 const file = (name) => ({ moduleId: `/app/src/${name}` });
 const test = (name, fullName) => ({ module: file(name), fullName });
 
-/** A page that answers unless `frames` says what its busy script is. */
-function fakePage(frames) {
-  const session = Object.assign(new EventEmitter(), {
-    send: async (method) => {
-      if (method === "Debugger.pause") session.emit("Debugger.paused", { callFrames: frames });
-    },
-  });
+function fakePage({ frozen = false } = {}) {
   return Object.assign(new EventEmitter(), {
-    evaluate: () => (frames ? new Promise(() => {}) : Promise.resolve(true)),
-    context: () => ({ newCDPSession: async () => session }),
+    evaluate: () => (frozen ? new Promise(() => {}) : Promise.resolve(true)),
   });
 }
 
@@ -97,11 +90,9 @@ describe("a browser run that reports nothing", () => {
     expect(start({ watch: true }).reporter).toBeUndefined();
   });
 
-  it("tells a page that waits, with its open requests, from a frozen one, with its stack", async () => {
+  it("tells a page that waits, with its open requests, from a frozen one", async () => {
     const waits = fakePage();
-    const frozen = fakePage([
-      { functionName: "spin", url: "/src/loop.ts", location: { lineNumber: 6 } },
-    ]);
+    const frozen = fakePage({ frozen: true });
     const { reporter, said } = start({ pages: [waits, frozen] });
     reporter.onTestRunStart([file("a")]);
     const request = (url) => ({ method: () => "GET", url: () => url });
@@ -114,6 +105,6 @@ describe("a browser run that reports nothing", () => {
     expect(said()).toContain("the page answers");
     expect(said()).toContain("GET /open");
     expect(said()).not.toMatch(/answered|refused/);
-    expect(said()).toContain("frozen, in\n      at spin (/src/loop.ts:7)");
+    expect(said()).toContain("the page is frozen");
   });
 });

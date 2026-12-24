@@ -23,29 +23,13 @@ async function answerOf(promise) {
   }
 }
 
-/** The script stack of a page whose thread is busy: the debugger stops even an endless loop. */
-async function busyStack(page) {
-  const session = await page.context().newCDPSession(page);
-  const paused = new Promise((resolve) => session.once("Debugger.paused", resolve));
-  await session.send("Debugger.enable");
-  await session.send("Debugger.pause");
-  const { callFrames } = await paused;
-  return callFrames
-    .slice(0, 15)
-    .map(({ functionName, url, location }) => {
-      return `      at ${functionName || "(anonymous)"} (${url}:${location.lineNumber + 1})`;
-    })
-    .join("\n");
-}
-
 async function describePage(page, requests) {
   const waiting = [...requests].map((request) => `      ${request.method()} ${request.url()}`);
   const open = waiting.length > 0 ? `\n    requests without an answer:\n${waiting.join("\n")}` : "";
   const alive = await answerOf(page.evaluate(() => true).catch((error) => `${error}`));
   if (alive === true) return `the page answers, so its test file waits for something${open}`;
   if (alive !== NO_ANSWER) return `the page cannot be asked: ${alive}${open}`;
-  const stack = await answerOf(busyStack(page).catch((error) => `      ${error}`));
-  return `the page is frozen, in\n${stack === NO_ANSWER ? "      no script" : stack}${open}`;
+  return `the page is frozen: its script runs without a pause${open}`;
 }
 
 /**

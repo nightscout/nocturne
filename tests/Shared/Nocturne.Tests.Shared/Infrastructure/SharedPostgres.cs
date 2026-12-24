@@ -72,6 +72,9 @@ public static class SharedPostgres
     /// </summary>
     private const int CheckpointInterval = 25;
 
+    // No test runs yet while the fixtures wait for this, so a hang guard that names running tests would name none.
+    private static readonly TimeSpan StartLimit = TimeSpan.FromMinutes(4);
+
     private static readonly Lazy<string[]> Migrations = new(ReadMigrations, LazyThreadSafetyMode.ExecutionAndPublication);
 
     private static readonly Lazy<Task<Server>> Instance = new(StartAsync, LazyThreadSafetyMode.ExecutionAndPublication);
@@ -169,7 +172,17 @@ public static class SharedPostgres
                 "-c", "shared_buffers=64MB", "-c", "max_connections=300", "-c", "jit=off")
             .Build();
 
-        await container.StartAsync();
+        using var limit = new CancellationTokenSource(StartLimit);
+        try
+        {
+            await container.StartAsync(limit.Token);
+        }
+        catch (Exception ex) when (limit.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                $"The test Postgres container did not start within {StartLimit.TotalMinutes:0} minutes, its image pull included.", ex);
+        }
+
         return new Server(
             new NpgsqlConnectionStringBuilder
             {
