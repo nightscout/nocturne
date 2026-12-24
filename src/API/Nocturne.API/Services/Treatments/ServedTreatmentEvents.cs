@@ -99,7 +99,8 @@ internal sealed class ServedTreatmentEvents(
 
             bool TookPartsUntold(Treatment t) =>
                 t is { Id: { } id, RecordId: { } record }
-                && PartsOf(t).SelectMany(CopiesOf).Any(row => sent.Any(change => change.Served.RecordId == row))
+                && PartsOf(t).Any(part => CopiesOf(part).Any(row => sent.Any(change => change.Served.RecordId == row))
+                    && overlapping.Tell(CopiesOf(part), id, new HashSet<string>(), creates: false, began) != Telling.Here)
                 && overlapping.Tell(CopiesOf(record), id, new HashSet<string>(), creates: false, began) == Telling.Unknown;
 
             // Clients can hold the carbs that took the place of others in a meal this write sent as a document of their own.
@@ -170,13 +171,17 @@ internal sealed class ServedTreatmentEvents(
 
             var holdsDocument = creates || telling != Telling.Unknown;
             var carbsElsewhere = change.Served.CarbsRecordId is { } carbs
-                && overlapping.Tell(CopiesOf(carbs), document, sent, holdsDocument, began) == Telling.Elsewhere;
+                && overlapping.Tell(
+                    CopiesOf(carbs), document, sent, holdsDocument || LoseTheirDocument(carbs), began) == Telling.Elsewhere;
             changes.Add(new ServedChange(
                 carbsElsewhere ? LegacyTreatmentTables.WithoutCarbs(change.Served) : change.Served,
                 telling == Telling.Moved || (creates && telling == Telling.Unknown) || removed.Contains(document)));
         }
 
         return changes;
+
+        // Whether clients hold the meal or not, they are to hold its carbs in no other document from here on.
+        bool LoseTheirDocument(Guid carbs) => told.Removed.SelectMany(RowsOf).Any(CopiesOf(carbs).Contains);
 
         IReadOnlyCollection<Guid> CopiesOf(Guid row) => copies.TryGetValue(row, out var group) ? group : [row];
     }
