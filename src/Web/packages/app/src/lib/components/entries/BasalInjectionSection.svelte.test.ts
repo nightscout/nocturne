@@ -12,13 +12,15 @@ vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
 import BasalInjectionSection from "./BasalInjectionSection.svelte";
 import { words } from "#lib/test-utils/words.js";
 
+const mills = Date.now();
+
 describe("BasalInjectionSection", () => {
   beforeEach(() => {
     insulinsCurrent = [];
   });
 
   it("labels the insulin picker and prompts for a choice", async () => {
-    await render(BasalInjectionSection, { injection: {} });
+    await render(BasalInjectionSection, { injection: {}, mills });
 
     await expect.element(page.getByText("Long-acting injection")).toBeVisible();
     await expect.element(page.getByText("Basal insulin")).toBeVisible();
@@ -38,7 +40,7 @@ describe("BasalInjectionSection", () => {
       { id: "c", name: "Fiasp", role: "Bolus", isCurrent: true, insulinCategory: "RapidActing" },
       { id: "d", name: "Lantus", role: "Basal", isCurrent: false, insulinCategory: "LongActing" },
     ];
-    await render(BasalInjectionSection, { injection: {} });
+    await render(BasalInjectionSection, { injection: {}, mills });
 
     await page.getByText("Select insulin...").click();
 
@@ -48,17 +50,31 @@ describe("BasalInjectionSection", () => {
     await expect.element(page.getByRole("option", { name: /Lantus/ })).not.toBeInTheDocument();
   });
 
+  it("offers an insulin that is no longer in use for a day on which it was", async () => {
+    insulinsCurrent = [
+      { id: "d", name: "Lantus", role: "Basal", isCurrent: false, endDate: "2026-03-10" },
+    ];
+    await render(BasalInjectionSection, {
+      injection: {},
+      mills: Date.parse("2026-03-10T12:00:00Z"),
+    });
+
+    await page.getByText("Select insulin...").click();
+    await expect.element(page.getByRole("option", { name: /Lantus/ })).toBeVisible();
+  });
+
   it("warns that a premix insulin needs only its basal portion logged", async () => {
     insulinsCurrent = [{ id: "b", name: "Humalog Mix", role: "Both", isCurrent: true }];
     await render(BasalInjectionSection, {
       injection: { insulinContext: { patientInsulinId: "b" } },
+      mills,
     });
 
     await expect.element(page.getByText(words("Log the basal portion only"))).toBeVisible();
   });
 
   it("asks to confirm a dose above 100 U", async () => {
-    await render(BasalInjectionSection, { injection: { units: 150 } });
+    await render(BasalInjectionSection, { injection: { units: 150 }, mills });
 
     await expect
       .element(page.getByText("Confirm the dose. This dose is higher than typical."))

@@ -20,19 +20,32 @@ internal static class DeviceDateClockDoubles
 
     public static DeviceDateClockResolver Resolver(string? profileZone = null, IReadOnlyList<TimezoneTimelineEntry>? timeline = null, CategoryReadContext? readContext = null)
     {
+        var therapy = Therapy(profileZone);
+        var context = readContext ?? new CategoryReadContext();
+        var timelines = Timelines(timeline ?? []);
+        var share = new ShareClockDouble(therapy, timelines);
+        return new DeviceDateClockResolver(
+            timelines,
+            new TenantClockResolver(therapy, context, share, NullLogger<TenantClockResolver>.Instance),
+            context,
+            share);
+    }
+
+    public static TenantClockResolver TenantClock(string? profileZone = null)
+    {
+        var therapy = Therapy(profileZone);
+        return new TenantClockResolver(
+            therapy, new CategoryReadContext(), new ShareClockDouble(therapy, Timelines([])),
+            NullLogger<TenantClockResolver>.Instance);
+    }
+
+    private static ITherapySettingsResolver Therapy(string? zone)
+    {
         var therapy = new Mock<ITherapySettingsResolver>();
         therapy
             .Setup(t => t.GetTimezoneAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(profileZone);
-
-        var context = readContext ?? new CategoryReadContext();
-        var timelines = Timelines(timeline ?? []);
-        var share = new ShareClockDouble(therapy.Object, timelines);
-        return new DeviceDateClockResolver(
-            timelines,
-            new TenantClockResolver(therapy.Object, context, share, NullLogger<TenantClockResolver>.Instance),
-            context,
-            share);
+            .ReturnsAsync(zone);
+        return therapy.Object;
     }
 
     public static ITimezoneTimelineService Timelines(IReadOnlyList<TimezoneTimelineEntry> entries)

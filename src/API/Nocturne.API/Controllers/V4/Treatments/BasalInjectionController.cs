@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Caching;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -23,8 +24,8 @@ namespace Nocturne.API.Controllers.V4.Treatments;
 /// Both create and update enforce the same rules: <see cref="BasalInjection.Units"/> must be in (0, 500],
 /// <see cref="V4RecordBase.Timestamp"/> must be set and no more than five minutes in the future, and —
 /// when the request carries a <c>PatientInsulinId</c> — the referenced <see cref="PatientInsulin"/> must
-/// exist with role <see cref="InsulinRole.Basal"/> or <see cref="InsulinRole.Both"/> and be active at the
-/// injection time. The server takes a new <see cref="TreatmentInsulinContext"/> snapshot of it, except on an
+/// exist with role <see cref="InsulinRole.Basal"/> or <see cref="InsulinRole.Both"/> and be active on the
+/// day of the injection in the person's time zone, or in UTC when none is known. The server takes a new <see cref="TreatmentInsulinContext"/> snapshot of it, except on an
 /// update that names the insulin the injection is stored with, or the empty GUID of a snapshot linked to none: that
 /// keeps the stored snapshot, also when the insulin is deleted. Its active dates are then checked only for a new time.
 ///
@@ -50,11 +51,14 @@ namespace Nocturne.API.Controllers.V4.Treatments;
 [ClearsTenantCache(TenantCacheFamily.Statistics)]
 public class BasalInjectionController(
     IBasalInjectionRepository repo,
-    IPatientInsulinRepository insulinRepo)
+    IPatientInsulinRepository insulinRepo,
+    TenantClockResolver tenantClock)
     : V4CrudControllerBase<BasalInjection, CreateBasalInjectionRequest, UpdateBasalInjectionRequest, IBasalInjectionRepository>(repo)
 {
     private const double UnitsHardCeiling = 500.0;
     private const int FutureToleranceMinutes = 5;
+
+    private TenantClock? _clock;
 
     /// <inheritdoc/>
     /// <remarks>Basal injections are treatments; the legacy equivalent is a v1 insulin treatment.</remarks>
@@ -245,7 +249,9 @@ public class BasalInjectionController(
         if (kept is null && insulin.Role != InsulinRole.Basal && insulin.Role != InsulinRole.Both)
             return this.BadRequestProblem("Referenced insulin is not a basal insulin.");
 
-        var injectionDate = DateOnly.FromDateTime(timestamp.UtcDateTime);
+        _clock ??= await tenantClock.ResolveAsync(ct);
+        var injectionDate = DateOnly.FromDateTime(
+            TimeZoneInfo.ConvertTime(timestamp, _clock.Value.Zone ?? TimeZoneInfo.Utc).DateTime);
         if ((insulin.StartDate is { } start && start > injectionDate)
             || (insulin.EndDate is { } end && end < injectionDate))
         {

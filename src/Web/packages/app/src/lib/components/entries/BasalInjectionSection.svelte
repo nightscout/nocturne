@@ -11,13 +11,16 @@
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import * as patientRemote from "#lib/api/generated/patientRecords.generated.remote.js";
   import { insulinCategoryLabels } from "#lib/components/patient/labels.svelte.js";
+  import { basalInsulinsInUse } from "#lib/components/patient/insulins-in-use.js";
 
   interface Props {
     injection: Partial<BasalInjection>;
+    /** The time of the injection, which decides the insulins to choose from. */
+    mills: number;
     onRemove?: () => void;
   }
 
-  let { injection = $bindable(), onRemove }: Props = $props();
+  let { injection = $bindable(), mills, onRemove }: Props = $props();
 
   // Long-acting injections reference a configured PatientInsulin (Basal/Both
   // role). The hidden form submits insulinContext.patientInsulinId; the server
@@ -25,11 +28,7 @@
   const insulinsResource = patientRemote.getInsulins();
   let patientInsulins: PatientInsulin[] = $derived(insulinsResource.current ?? []);
 
-  let eligibleInsulins = $derived(
-    patientInsulins.filter(
-      (i) => i.isCurrent && (i.role === InsulinRole.Basal || i.role === InsulinRole.Both)
-    )
-  );
+  let eligibleInsulins = $derived(basalInsulinsInUse(patientInsulins, mills));
 
   let selectedId = $derived(injection.insulinContext?.patientInsulinId);
   let selectedInsulin = $derived(eligibleInsulins.find((i) => i.id === selectedId));
