@@ -1917,6 +1917,34 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         HoldsOnce(insulin: 0, carbs: 24);
     }
 
+    /// <summary>The other carbs lead a duplicate group, which clients hold under the id of the relay's copy.</summary>
+    [Fact]
+    public async Task Carbs_of_a_group_that_a_v4_write_makes_the_meals_before_a_late_event_are_deleted_under_the_id_clients_hold()
+    {
+        var meal = Meal(Pump);
+        var key = meal.Id!;
+        await UploadAsync(meal);
+        var first = (await ShownRecordsAsync()).OfType<CarbIntake>().Single();
+        var relayed = Dose("Carb Correction", Relay);
+        relayed.Carbs = 12;
+        await UploadAsync(relayed);
+        var other = await AddCarbsAsync(12, Pump);
+        await ReloadAsync();
+        var held = (await ServedAsync()).Single(t => t.Insulin is null).Id!;
+        held.Should().NotBe(other.ToString());
+        var writer = Writer(new Between(WriteStep.BeforeTheSend, async () =>
+        {
+            first.Carbs = 6;
+            await V4Carbs().UpdateAsync(first.Id, first, WriteOrigin.Live);
+        }));
+
+        await writer.PatchTreatmentAsync(key, JsonSerializer.SerializeToElement(new { insulin = 3 }));
+
+        (await ServedAsync()).Single(t => t.Insulin is not null).CarbsRecordId.Should().Be(other);
+        _sent.Where(s => s.Action == "delete").Select(s => s.Id).Should().Equal(held);
+        await HoldsWhatReadsServeAsync();
+    }
+
     /// <summary>Clients hold the other carbs of the meal in a document of their own, until they become the meal's.</summary>
     [Theory]
     [InlineData("edit")]
