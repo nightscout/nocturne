@@ -349,7 +349,7 @@ describe("PublicAccessCard", () => {
     expect(browser.getByText(REPLACED).elements()).toHaveLength(0);
   });
 
-  it("names the link it made when the answer was lost and the person tries again", async () => {
+  it("says that the link was replaced when a try without an answer finds a newer link", async () => {
     rotateShareLink.mockImplementationOnce(async () => {
       madeElsewhere = newerShare;
       throw new Error("The answer was lost.");
@@ -357,12 +357,52 @@ describe("PublicAccessCard", () => {
     await render(PublicAccessCard);
     await regenerate();
     await expect
-      .element(browser.getByText("Could not regenerate the link. Try again."))
+      .element(
+        browser.getByText(
+          "The link was replaced. To replace the link that is on now, select Regenerate again.",
+          { exact: true }
+        )
+      )
       .toBeVisible();
 
     await regenerate();
 
     await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(NEW_URL);
+  });
+
+  it.each([
+    ["the link is the same", false],
+    ["the link could not be read", true],
+  ])("asks to try again after a try without an answer when %s", async (_state, unreadable) => {
+    rotateShareLink.mockImplementationOnce(async () => {
+      throw new Error("The answer was lost.");
+    });
+    await render(PublicAccessCard);
+    if (unreadable) {
+      refreshFails = true;
+      replaceElsewhere();
+    }
+
+    await regenerate();
+
+    await expect
+      .element(browser.getByText("Could not regenerate the link. Try again."))
+      .toBeVisible();
+  });
+
+  it("does not take the older link for a new one when the read after a refusal failed", async () => {
+    rotateShareLink.mockImplementationOnce(async () => ({ ...newerShare, url: NEW_URL }));
+    await render(PublicAccessCard);
+    await regenerate();
+    await expect.element(browser.getByTestId("public-access-url")).toMatchTextContent(NEW_URL);
+    replaceElsewhere({ ...newerShare, linkCreatedAt: "2026-12-01T10:00:00.111222Z" });
+    refreshFails = true;
+
+    await regenerate();
+
+    await expect
+      .element(browser.getByText("The new link could not be loaded. Reload the page."))
+      .toBeVisible();
   });
 
   it("closes the question when the card reads another link", async () => {

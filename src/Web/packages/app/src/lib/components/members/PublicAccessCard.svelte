@@ -203,31 +203,43 @@
     try {
       await mint({ replace: true, linkCreatedAt: meant });
     } catch (err) {
-      await showRefusal(err, "Could not regenerate the link. Try again.", {
+      const readByRefusal = await showRefusal(err, "Could not regenerate the link. Try again.", {
         share_link_off: "Public access is off, so there is no link to replace.",
         share_link_replaced: "The link was replaced elsewhere, so nothing was changed.",
       });
-      if (errorCode(err) === "share_link_replaced") explainReplaced(meant);
-      // The answer can be lost after the link was made, and trying again must name that link.
-      else if (errorCode(err) !== "share_link_off") await shareQuery?.refresh().catch(() => {});
+      explainNotReplaced(errorCode(err), meant, readByRefusal ?? (await readShare()));
     } finally {
       busy = false;
     }
   }
 
   /**
-   * Completes the refusal of a link that was replaced elsewhere with what the read after it
-   * brought.
+   * Completes why the link the person `meant` was not replaced with what the read after it brought.
+   * A failure without a known code can be a lost answer to a link that was made, so a new link is
+   * then either the person's own or one made elsewhere.
    */
-  function explainReplaced(meant: string | undefined) {
+  function explainNotReplaced(code: string | undefined, meant: string | undefined, read: boolean) {
+    const refused = code === "share_link_replaced";
+    if (!read) {
+      if (refused)
+        errorMessage =
+          "The link was replaced elsewhere, so nothing was changed. The new link could not be loaded. Reload the page.";
+      return;
+    }
     if (share?.enabled === false) {
       errorMessage = "Public access is off, so there is no link to replace.";
-    } else if (shownLinkCreatedAt === meant) {
-      errorMessage =
-        "The link was replaced elsewhere, so nothing was changed. The new link could not be loaded. Reload the page.";
-    } else if (!locked && !handOutLocked) {
-      errorMessage =
-        "The link was replaced elsewhere, so nothing was changed. To replace the link that is on now, select Regenerate again.";
+      return;
+    }
+    if (shownLinkCreatedAt === meant) return;
+    const mayReplace = !locked && !handOutLocked;
+    if (refused) {
+      if (mayReplace)
+        errorMessage =
+          "The link was replaced elsewhere, so nothing was changed. To replace the link that is on now, select Regenerate again.";
+    } else {
+      errorMessage = mayReplace
+        ? "The link was replaced. To replace the link that is on now, select Regenerate again."
+        : "The link was replaced.";
     }
   }
 
@@ -296,13 +308,18 @@
 
   /**
    * Says why a change was refused, with `changed` for a link that was turned on or off or replaced
-   * elsewhere.
+   * elsewhere. Answers whether the read that such a change asks for worked, or undefined when none
+   * was asked for.
    */
-  async function showRefusal(err: unknown, fallback: string, changed: ProblemCodeMessages) {
+  async function showRefusal(
+    err: unknown,
+    fallback: string,
+    changed: ProblemCodeMessages
+  ): Promise<boolean | undefined> {
     confirmIdentity.askAfterRefusal(err);
     errorMessage = describeSubmitError(err, fallback, changed);
     const code = errorCode(err);
-    if (code !== undefined && code in changed) await readAgain();
+    return code !== undefined && code in changed ? readAgain() : undefined;
   }
 
   async function showChangeRefusal(err: unknown, fallback: string) {
@@ -315,12 +332,21 @@
    * Reads a link that was turned on or off or replaced elsewhere again, and drops what the card
    * holds of it.
    */
-  async function readAgain() {
+  async function readAgain(): Promise<boolean> {
     held = null;
     plainVisible = false;
     confirmingFor = null;
     pendingFullHistory = null;
-    await shareQuery?.refresh().catch(() => {});
+    return readShare();
+  }
+
+  /** Reads the link again, and answers whether that worked. */
+  async function readShare(): Promise<boolean> {
+    if (!shareQuery) return false;
+    return shareQuery.refresh().then(
+      () => true,
+      () => false
+    );
   }
 
   async function toggleScope(scope: string) {

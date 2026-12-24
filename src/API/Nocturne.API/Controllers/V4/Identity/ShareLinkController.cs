@@ -124,10 +124,10 @@ public class ShareLinkController : ControllerBase
     /// link that is off is turned on and a link that is on is replaced.
     /// </param>
     /// <param name="linkCreatedAt">
-    /// The <see cref="ShareLinkDto.LinkCreatedAt"/> of the link the caller means to replace. While a link made at
-    /// another time is on, the change is refused (409, <c>share_link_replaced</c>), so a link the caller has not read
-    /// keeps working. Naming a link means
-    /// <paramref name="replace"/> true unless that is false. Without it, whichever link is on is replaced.
+    /// The <see cref="ShareLinkDto.LinkCreatedAt"/> of the link the caller means to replace, which makes
+    /// <paramref name="replace"/> true unless it is given. While a link made at another time is on, the change is
+    /// refused (409, <c>share_link_replaced</c>), so a link the caller has not read keeps working. Without it,
+    /// whichever link is on is replaced.
     /// </param>
     /// <param name="ct">Cancellation token.</param>
     [HttpPost("rotate")]
