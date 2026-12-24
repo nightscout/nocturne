@@ -168,6 +168,18 @@ public interface ISleepSessionRepository
     Task<int> AllowSourceAppReimportAsync(
         SleepSource source, string sourceApp, IAuditContext auditContext, string scope,
         CancellationToken cancellationToken = default);
+
+    /// <summary><see cref="DescribeSourceAppAsync"/>, of the sessions the connector <paramref name="dataSource"/> stored.</summary>
+    Task<SleepSessionStats?> DescribeDataSourceAsync(
+        string dataSource, DateTime? since, DateTime last24Hours, CancellationToken cancellationToken = default);
+
+    /// <summary><see cref="DeleteSourceAppAsync"/>, of the sessions the connector <paramref name="dataSource"/> stored.</summary>
+    Task<int> DeleteDataSourceAsync(
+        string dataSource, IAuditContext auditContext, string scope, CancellationToken cancellationToken = default);
+
+    /// <summary><see cref="AllowSourceAppReimportAsync"/>, of the sessions the connector <paramref name="dataSource"/> stored.</summary>
+    Task<int> AllowDataSourceReimportAsync(
+        string dataSource, IAuditContext auditContext, string scope, CancellationToken cancellationToken = default);
 }
 
 /// <summary>How many sessions a source recorded, and over what span.</summary>

@@ -1,3 +1,4 @@
+using Nocturne.Core.Models.V4;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -434,5 +435,18 @@ public class InAppProviderTests
 
         (await send.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(failure);
         logger.Entries.Should().BeEmpty("the delivery service logs the failure once");
+    }
+
+    [Theory]
+    [InlineData(SensorRangeSide.Above, 401, null, "HIGH")]
+    [InlineData(SensorRangeSide.Below, 39, -2.5, "LOW ↓")]
+    [InlineData(null, 401, null, "401")]
+    public async Task The_subtitle_says_the_word_for_a_reading_past_the_sensors_range(
+        SensorRangeSide? side, int mgdl, double? rate, string subtitle)
+    {
+        await _sut.SendAsync(
+            Recipient, MakePayload(glucose: mgdl, trendRate: (decimal?)rate) with { OutsideSensorRange = side }, CancellationToken.None);
+
+        _notification.Invocations.Single().Arguments.Should().Contain(subtitle);
     }
 }

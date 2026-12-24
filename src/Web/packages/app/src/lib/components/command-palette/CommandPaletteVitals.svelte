@@ -6,7 +6,7 @@
   import { formatGlucoseDelta } from "#lib/utils/formatting.js";
   import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
-  import { deltaColorClass } from "@nocturne/ui/glucose";
+  import { deltaColorClass, shownDirection } from "@nocturne/ui/glucose";
   import {
     displayedGlucose,
     isCurrentReadingStale,
@@ -25,7 +25,7 @@
     value === null ? "" : shownGlucose(value, glucose.outsideSensorRange, units)
   );
   const displayDelta = $derived(formatGlucoseDelta(bgDelta, units));
-  const directionInfo = $derived(getDirectionInfo(glucose.direction));
+  const direction = $derived(shownDirection(glucose.direction, glucose.outsideSensorRange));
 
   const isStale = $derived(isCurrentReadingStale(realtimeStore));
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
@@ -43,9 +43,9 @@
       {displayBG}
     </span>
     <span class="flex items-center gap-1 text-muted-foreground">
-      {#if directionInfo.icon}
-        {@const Icon = directionInfo.icon}
-        <Icon class="h-3.5 w-3.5 {deltaColorClass(glucose.direction)}" />
+      {#if direction !== null}
+        {@const Icon = getDirectionInfo(direction).icon}
+        <Icon class="h-3.5 w-3.5 {deltaColorClass(direction)}" />
       {/if}
       {displayDelta}
     </span>

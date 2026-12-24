@@ -266,7 +266,7 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
     [Fact]
     public async Task A_rewritten_device_status_carries_its_fingerprint_only_once_the_rewrite_is_done()
     {
-        var publisher = StatusPublisher(["ds"], ("ds", IDecomposedDeviceStatusKeys.RewriteUnderWay));
+        var publisher = StatusPublisher(["ds"], ("ds", IDecomposedDeviceStatusKeys.WriteUnderWay));
         var fails = true;
         _deviceStatuses
             .Setup(d => d.RewriteFromUpstreamAsync(
@@ -274,21 +274,92 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
             .Returns((IReadOnlyList<DeviceStatus> statuses, WriteOrigin _, CancellationToken _) =>
             {
                 UpstreamFingerprintScope.TryGet(Source, "ds", out var during).Should().BeTrue();
-                during.Should().Be(IDecomposedDeviceStatusKeys.RewriteUnderWay);
+                during.Should().Be(IDecomposedDeviceStatusKeys.WriteUnderWay);
                 statuses[0].Pump!.Clock = "changed by the write";
                 return fails ? Task.FromException(new DbUpdateException()) : Task.CompletedTask;
             });
         var status = Status("ds");
 
         (await publisher.PublishRecentDeviceStatusAsync([status], Source, WriteOrigin.Live)).Should().BeNull();
-        _statusKeys.Verify(k => k.FinishRewriteAsync(
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        VerifyNoWriteFinished();
 
         fails = false;
         (await publisher.PublishRecentDeviceStatusAsync([status], Source, WriteOrigin.Live)).Should().Be(1);
-        _statusKeys.Verify(k => k.FinishRewriteAsync(
-            Source, "ds", FingerprintOf(Status("ds")), It.IsAny<CancellationToken>()), Times.Once);
+        VerifyFinishedOnce("ds");
     }
+
+    /// <summary>
+    /// The first write of a late status is several commits too. One that fails after its snapshots leaves them held
+    /// without a fingerprint, and the next sync writes the status whole.
+    /// </summary>
+    [Fact]
+    public async Task Late_device_statuses_carry_their_fingerprints_only_once_all_of_them_are_written()
+    {
+        var publisher = StatusPublisher([]);
+        var fails = true;
+        _deviceStatuses
+            .Setup(d => d.CreateDeviceStatusesAsync(
+                It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<string?>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Returns((IReadOnlyList<DeviceStatus> statuses, string? _, WriteOrigin _, CancellationToken _) =>
+            {
+                foreach (var status in statuses)
+                {
+                    UpstreamFingerprintScope.TryGet(Source, status.Id!, out var during).Should().BeTrue();
+                    during.Should().Be(IDecomposedDeviceStatusKeys.WriteUnderWay);
+                    status.Pump!.Clock = "changed by the write";
+                }
+
+                return fails ? throw new DbUpdateException() : Task.FromResult<BulkWrite<DeviceStatus>>([]);
+            });
+        DeviceStatus[] late = [Status("a"), Status("b", reservoir: 90)];
+
+        (await publisher.PublishRecentDeviceStatusAsync(late, Source, WriteOrigin.Live)).Should().BeNull();
+        VerifyNoWriteFinished();
+
+        fails = false;
+        (await publisher.PublishRecentDeviceStatusAsync([Status("a"), Status("b", reservoir: 90)], Source, WriteOrigin.Live)).Should().Be(2);
+        _statusKeys.Verify(k => k.FinishWriteAsync(
+            Source,
+            It.Is<IReadOnlyDictionary<string, string>>(f => f.Count == 2
+                && f["a"] == FingerprintOf(Status("a")) && f["b"] == FingerprintOf(Status("b", 90, null, null))),
+            It.IsAny<CancellationToken>()), Times.Once, "one stamp for the batch, not one for each status");
+    }
+
+    [Fact]
+    public async Task A_late_device_status_whose_stamp_fails_is_offered_again()
+    {
+        var publisher = StatusPublisher([]);
+        _statusKeys.Setup(k => k.FinishWriteAsync(
+                It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new DbUpdateException());
+
+        (await publisher.PublishRecentDeviceStatusAsync([Status("ds")], Source, WriteOrigin.Live)).Should().BeNull();
+    }
+
+    /// <summary>A crawl writes far more statuses, and creates a page that failed again whole, so it needs no second statement.</summary>
+    [Fact]
+    public async Task A_crawled_device_status_is_stamped_as_it_is_written()
+    {
+        var publisher = StatusPublisher([]);
+        string? during = null;
+        _deviceStatuses
+            .Setup(d => d.CreateDeviceStatusesAsync(
+                It.IsAny<IReadOnlyList<DeviceStatus>>(), It.IsAny<string?>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback(() => UpstreamFingerprintScope.TryGet(Source, "ds", out during))
+            .ReturnsAsync([]);
+
+        (await publisher.PublishDeviceStatusAsync([Status("ds")], Source, WriteOrigin.Live)).Should().BeTrue();
+
+        during.Should().Be(FingerprintOf(Status("ds")));
+        VerifyNoWriteFinished();
+    }
+
+    private void VerifyNoWriteFinished() => _statusKeys.Verify(k => k.FinishWriteAsync(
+        It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<CancellationToken>()), Times.Never);
+
+    private void VerifyFinishedOnce(string id) => _statusKeys.Verify(k => k.FinishWriteAsync(
+        Source, It.Is<IReadOnlyDictionary<string, string>>(f => f.Count == 1 && f[id] == FingerprintOf(Status(id))),
+        It.IsAny<CancellationToken>()), Times.Once);
 
     [Fact]
     public async Task A_device_status_stored_without_a_fingerprint_is_stamped_and_not_written()

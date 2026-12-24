@@ -6,7 +6,7 @@ namespace Nocturne.Core.Clinical.LoopAnalysis;
 /// <see cref="RecurringEventKind.LongHigh"/>: a high longer than <see cref="MinimumMs"/> with no carb
 /// entry and no unannounced rise from <see cref="CarbFreeBeforeMs"/> before it starts to its end. Each
 /// records its mean, its length and the day of the infusion site it started on, from the last site
-/// change (<see cref="EventAnchors.MergedInstants"/>) less than <see cref="SiteChangeLookbackMs"/> before it.
+/// change (<see cref="RecurringEventsInputs.SiteChanges"/>) less than <see cref="SiteChangeLookbackMs"/> before it.
 /// </summary>
 /// <remarks>
 /// The breakdown is by site day when at least half the highs have one, and by time of day otherwise.

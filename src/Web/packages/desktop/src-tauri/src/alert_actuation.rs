@@ -709,6 +709,7 @@ mod tests {
             acknowledged: acked,
             acknowledges_for_everyone: None,
             glucose_value: None,
+            outside_sensor_range: None,
             trend: None,
         }
     }

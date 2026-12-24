@@ -33,6 +33,14 @@ public interface IPatientDeviceRepository
     Task DeleteAsync(Guid id, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
+    /// The id this tenant stores the device under that a connector identifies as <paramref name="sourceId"/>,
+    /// an id derived from the source's own record. Two tenants with one source account derive the same one, and
+    /// a device's id is unique across tenants, so each tenant's is derived from it and the tenant. A device this
+    /// tenant already holds under <paramref name="sourceId"/> itself, a deleted one included, keeps it.
+    /// </summary>
+    Task<Guid> StoredIdAsync(Guid sourceId, CancellationToken ct = default);
+
+    /// <summary>
     /// Assigns <see cref="PatientDevice.Rank"/> in a single batch from an ordered id→rank list.
     /// Ids absent for this tenant are ignored; devices not listed keep their current rank.
     /// </summary>

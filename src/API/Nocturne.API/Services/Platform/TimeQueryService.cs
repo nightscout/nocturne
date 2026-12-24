@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.WebUtilities;
+using Nocturne.API.Helpers;
+using Nocturne.Core.Contracts;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Platform;
@@ -48,6 +50,8 @@ public class TimeQueryService : ITimeQueryService
         string storage = "entries",
         string fieldName = "dateString",
         string? find = null,
+        ReadSortField sortField = ReadSortField.Time,
+        bool oldestFirst = false,
         CancellationToken cancellationToken = default
     )
     {
@@ -62,28 +66,7 @@ public class TimeQueryService : ITimeQueryService
         var timePatterns = _braceExpansionService.PrepareTimePatterns(prefix, regex, fieldName);
         var findQuery = BuildFind(find, fieldName, timePatterns, type: null);
 
-        return storage.ToLowerInvariant() switch
-        {
-            "entries" => await _entries.QueryEntriesAsync(
-                new EntryQuery { Count = 1000, Find = findQuery },
-                cancellationToken
-            ),
-            "treatments" => (
-                await _treatments.QueryTreatmentsAsync(
-                    new TreatmentQuery { Count = 1000, Find = findQuery },
-                    cancellationToken
-                )
-            ).Select(t => ConvertTreatmentToEntry(t)),
-            "devicestatus" => (
-                await _deviceStatuses.GetDeviceStatusesAsync(
-                    FindQuery.ParseDeviceStatus(findQuery),
-                    count: 1000,
-                    skip: 0,
-                    cancellationToken
-                )
-            ).Select(ds => ConvertDeviceStatusToEntry(ds)),
-            _ => throw new ArgumentException($"Unsupported storage type: {storage}"),
-        };
+        return await ReadAsync(storage, findQuery, sortField, oldestFirst, cancellationToken);
     }
 
     /// <summary>
@@ -96,6 +79,8 @@ public class TimeQueryService : ITimeQueryService
         string? prefix,
         string? regex,
         string? find = null,
+        ReadSortField sortField = ReadSortField.Time,
+        bool oldestFirst = false,
         CancellationToken cancellationToken = default
     )
     {
@@ -111,24 +96,34 @@ public class TimeQueryService : ITimeQueryService
         var timePatterns = _braceExpansionService.PrepareTimePatterns(prefix, regex, field);
         var findQuery = BuildFind(find, field, timePatterns, type);
 
+        return await ReadAsync(storage, findQuery, sortField, oldestFirst, cancellationToken);
+    }
+
+    /// <summary>The most records one time or slice query reads.</summary>
+    private const int MaxRead = 1000;
+
+    private async Task<IEnumerable<Entry>> ReadAsync(
+        string storage, string find, ReadSortField sortField, bool oldestFirst, CancellationToken cancellationToken)
+    {
         return storage.ToLowerInvariant() switch
         {
             "entries" => await _entries.QueryEntriesAsync(
-                new EntryQuery { Count = 1000, Find = findQuery },
+                new EntryQuery { Count = MaxRead, Find = find, SortField = sortField, ReverseResults = oldestFirst },
                 cancellationToken
             ),
             "treatments" => (
                 await _treatments.QueryTreatmentsAsync(
-                    new TreatmentQuery { Count = 1000, Find = findQuery },
+                    new TreatmentQuery { Count = MaxRead, Find = find, ReverseResults = oldestFirst },
                     cancellationToken
                 )
             ).Select(t => ConvertTreatmentToEntry(t)),
             "devicestatus" => (
                 await _deviceStatuses.GetDeviceStatusesAsync(
-                    FindQuery.ParseDeviceStatus(findQuery),
-                    count: 1000,
+                    FindQuery.ParseDeviceStatus(find),
+                    count: MaxRead,
                     skip: 0,
-                    cancellationToken
+                    cancellationToken,
+                    descending: !oldestFirst
                 )
             ).Select(ds => ConvertDeviceStatusToEntry(ds)),
             _ => throw new ArgumentException($"Unsupported storage type: {storage}"),
@@ -200,27 +195,7 @@ public class TimeQueryService : ITimeQueryService
         TimePatternQuery timePatterns
     )
     {
-        var find = new Dictionary<string, object>();
-        foreach (var (key, values) in findParameters)
-        {
-            if (FindQuery.SplitFindKey(key) is not { } path)
-                continue;
-
-            var isArray = path[^1].Length == 0;
-            if (isArray)
-                path.RemoveAt(path.Count - 1);
-            if (path.Count == 0)
-                continue;
-
-            var node = find;
-            foreach (var segment in path[..^1])
-            {
-                if (!node.TryGetValue(segment, out var child) || child is not Dictionary<string, object> next)
-                    node[segment] = next = new Dictionary<string, object>();
-                node = next;
-            }
-            node[path[^1]] = isArray || values.Count > 1 ? values.ToArray() : values[0]!;
-        }
+        var find = LegacyFindQueryString.ToObject(findParameters).GetValueOrDefault("find") as Dictionary<string, object> ?? [];
 
         if (find.GetValueOrDefault(field) is Dictionary<string, object> condition)
         {
@@ -234,25 +209,11 @@ public class TimeQueryService : ITimeQueryService
             find[field] = condition;
         }
 
-        return find.ToDictionary(e => e.Key, e => IndexedKeysToArrays(e.Value));
+        return find;
     }
 
     private static object[] InPatternEcho(TimePatternQuery timePatterns) =>
         (timePatterns.InPatterns ?? []).Select(_ => (object)new Dictionary<string, object>()).ToArray();
-
-    private const int MaxQsArrayIndex = 20;
-
-    private static object IndexedKeysToArrays(object node)
-    {
-        if (node is not Dictionary<string, object> map)
-            return node;
-
-        var converted = map.ToDictionary(e => e.Key, e => IndexedKeysToArrays(e.Value));
-        return converted.Count > 0
-            && converted.Keys.All(k => k.Length > 0 && k.All(char.IsAsciiDigit) && int.TryParse(k, out var i) && i <= MaxQsArrayIndex)
-            ? converted.OrderBy(e => int.Parse(e.Key)).Select(e => e.Value).ToArray()
-            : converted;
-    }
 
     /// <summary>
     /// Merges the time pattern and slice type with the caller's <c>find[...]</c> keys into one

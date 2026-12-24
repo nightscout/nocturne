@@ -105,22 +105,24 @@ export type AcknowledgementResult =
 export type DirectoryCandidate = Required<GeneratedDirectoryCandidate>;
 
 /**
- * The generated payload as the dispatch boundary hands it on. The three enum fields are plain
+ * The generated payload as the dispatch boundary hands it on. The enum fields are plain
  * strings, so a member this build does not know yet still reaches the card, which degrades it.
  * The strings a card prints are present; the boundary refuses a payload without one.
  */
-export type AlertPayload = Omit<GeneratedAlertPayload, "kind" | "alertType" | "severity" | "metBy"> & {
+export type AlertPayload = Omit<GeneratedAlertPayload, "kind" | "alertType" | "severity" | "metBy" | "outsideSensorRange"> & {
   kind?: string;
   alertType?: string;
   severity: string;
+  outsideSensorRange?: string;
   metBy?: MetPoint[];
 } & Required<
     Pick<GeneratedAlertPayload, "ruleName" | "readingTimestamp" | "excursionId" | "tenantId" | "subjectName">
   >;
 
 /** A met point with its enum fields as plain strings, as the payload's other enum fields are. */
-export type MetPoint = Omit<AlertMetPoint, "kind" | "curve" | "limitFact"> & {
+export type MetPoint = Omit<AlertMetPoint, "kind" | "curve" | "limitFact" | "outsideSensorRange"> & {
   kind?: string;
+  outsideSensorRange?: string;
   curve?: string;
   limitFact?: string;
 };

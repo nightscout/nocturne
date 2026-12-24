@@ -14,6 +14,8 @@ export interface ChartLabels {
   glucose: string;
   /** The name of a forecast glucose value. */
   forecast: string;
+  /** The name of a value of a forecast that starts from a reading past the sensor's range. */
+  forecastEstimate: string;
   bolus: string;
   carbs: string;
   iob: string;
