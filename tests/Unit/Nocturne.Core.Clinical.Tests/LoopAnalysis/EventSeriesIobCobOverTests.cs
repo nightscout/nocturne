@@ -75,4 +75,15 @@ public class EventSeriesIobCobOverTests
         Assert.Equal(2.0, iob, 9);
         Assert.Equal(10.0, cob, 9);
     }
+
+    [Fact]
+    public void AnInstantInATickThatDoesNotStand_HasNoIobAndNoCob()
+    {
+        var calculated = new IobCobTick(T0 + Interval, 8, IobCobSource.Calculated, 40, IobCobSource.Calculated);
+        var series = SeriesOf(Device(T0, iob: 2, cob: 10), calculated);
+
+        Assert.Equal((2.0, 10.0), (series.IobAt(T0 + 5 * Minute), series.CobAt(T0 + 5 * Minute)));
+        Assert.Null(series.IobAt(T0 + 15 * Minute));
+        Assert.Null(series.CobAt(T0 + 15 * Minute));
+    }
 }
