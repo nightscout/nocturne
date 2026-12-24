@@ -32,16 +32,19 @@ internal sealed class BasalAmountHandler : IMyLifeStateSpanHandler
         // as equal to the insulin value (U delivered in ~1 hour = U/h)
         // This is an approximation - the precise rate will be determined by the
         // overall basal delivery timeline. An amount that cannot be read still ends the record before it.
-        var estimatedRate = SourceNumber.TryParse(ev.Value, out var insulin)
-            ? ReportedBasalRate.Known(insulin)
-            : null;
+        var estimatedRate = RateOf(ev);
 
-        // Basal amount events come from the pump's programmed schedule, not from algorithm
-        // adjustments. An hour that delivered 0 U is a zero rate, not a suspension - mylife reports
-        // suspension as its own PumpSuspend/PumpResume event pair.
-        var origin = TempBasalOrigin.Scheduled;
+        // Basal amount events come from a program that a person set (ManualProgramRates) or from the
+        // pump's programmed schedule, not from algorithm adjustments. An hour that delivered 0 U is a
+        // zero rate, not a suspension - mylife reports suspension as its own PumpSuspend/PumpResume
+        // event pair.
+        var origin = context.UnmarkedOriginOf(ev);
 
         var tempBasal = MyLifeStateSpanFactory.CreateTempBasal(ev, estimatedRate, origin);
         return [tempBasal];
     }
+
+    /// <summary>The estimated rate in U/h, or null when the amount cannot be read.</summary>
+    internal static double? RateOf(MyLifeEvent ev) =>
+        SourceNumber.TryParse(ev.Value, out var insulin) ? ReportedBasalRate.Known(insulin) : null;
 }

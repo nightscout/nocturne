@@ -43,33 +43,61 @@ public class MyLifeSyncService(MyLifeSoapClient soapClient, ILogger<MyLifeSyncSe
 
         foreach (var month in months)
         {
-            logger.LogDebug("MyLife fetching month {Month}", month);
-
-            var encrypted = await soapClient.SyncEventsAsync(
-                serviceUrl,
-                patientId,
-                authToken,
-                month,
-                cancellationToken
-            );
-
-            if (string.IsNullOrWhiteSpace(encrypted))
-            {
-                logger.LogDebug("MyLife month {Month} returned empty", month);
-                continue;
-            }
-
-            var decrypted = MyLifeDecryptor.Decrypt(encrypted);
-            if (!IsZip(decrypted))
-            {
-                logger.LogWarning("MyLife month {Month} decrypted data is not a ZIP", month);
-                continue;
-            }
-
-            var events = MyLifeArchiveReader.ReadEvents(decrypted);
-            logger.LogInformation("MyLife month {Month} returned {Count} events", month, events.Count);
-            yield return new MyLifeMonthBatch(month, events);
+            var (events, _) = await ReadMonthAsync(serviceUrl, authToken, patientId, month, cancellationToken);
+            if (events is not null)
+                yield return new MyLifeMonthBatch(month, events);
         }
+    }
+
+    /// <summary>
+    ///     The events of the calendar month that holds <paramref name="month"/>: none when mylife has none, null when
+    ///     its answer cannot be read.
+    /// </summary>
+    public virtual async Task<IReadOnlyList<MyLifeEvent>?> FetchMonthAsync(
+        string serviceUrl,
+        string authToken,
+        string patientId,
+        DateTime month,
+        CancellationToken cancellationToken)
+    {
+        var (events, unreadable) = await ReadMonthAsync(
+            serviceUrl, authToken, patientId, MonthKey(month), cancellationToken);
+        return unreadable ? null : events ?? [];
+    }
+
+    private async Task<(IReadOnlyList<MyLifeEvent>? Events, bool Unreadable)> ReadMonthAsync(
+        string serviceUrl,
+        string authToken,
+        string patientId,
+        string month,
+        CancellationToken cancellationToken)
+    {
+        logger.LogDebug("MyLife fetching month {Month}", month);
+
+        var encrypted = await soapClient.SyncEventsAsync(
+            serviceUrl,
+            patientId,
+            authToken,
+            month,
+            cancellationToken
+        );
+
+        if (string.IsNullOrWhiteSpace(encrypted))
+        {
+            logger.LogDebug("MyLife month {Month} returned empty", month);
+            return (null, false);
+        }
+
+        var decrypted = MyLifeDecryptor.Decrypt(encrypted);
+        if (!IsZip(decrypted))
+        {
+            logger.LogWarning("MyLife month {Month} decrypted data is not a ZIP", month);
+            return (null, true);
+        }
+
+        var events = MyLifeArchiveReader.ReadEvents(decrypted);
+        logger.LogInformation("MyLife month {Month} returned {Count} events", month, events.Count);
+        return (events, false);
     }
 
     public virtual async Task<IReadOnlyList<MyLifePumpSettingsReadout>> FetchPumpSettingsAsync(
@@ -113,12 +141,14 @@ public class MyLifeSyncService(MyLifeSoapClient soapClient, ILogger<MyLifeSyncSe
 
         while (current <= end)
         {
-            months.Add(current.ToString("yyyyMM", CultureInfo.InvariantCulture));
+            months.Add(MonthKey(current));
             current = current.AddMonths(1);
         }
 
         return months;
     }
+
+    private static string MonthKey(DateTime month) => month.ToString("yyyyMM", CultureInfo.InvariantCulture);
 
     private static bool IsZip(byte[] data)
     {

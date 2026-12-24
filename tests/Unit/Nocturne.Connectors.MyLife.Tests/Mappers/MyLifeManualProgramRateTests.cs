@@ -8,7 +8,7 @@ using Xunit;
 namespace Nocturne.Connectors.MyLife.Tests.Mappers;
 
 /// <summary>
-/// The origin of a rate that the pump reports without the temporary mark, inside and outside a temp basal program.
+/// The origin of a rate or an amount that the pump reports without the temporary mark, inside and outside a temp basal program.
 /// </summary>
 [Trait("Category", "Unit")]
 public class MyLifeManualProgramRateTests
@@ -32,6 +32,15 @@ public class MyLifeManualProgramRateTests
 
     private static MyLifeEvent Rate(string rate, double at, bool temporary = false) =>
         Event(MyLifeEventType.BasalRate, $$"""{"BasalRate": {{rate}}, "IsTempBasalRate": {{(temporary ? "true" : "false")}}}""", at);
+
+    private static MyLifeEvent Amount(string units, double at) => new()
+    {
+        EventTypeId = MyLifeEventType.Basal,
+        EventDateTime = new DateTimeOffset(Start.AddMinutes(at)).ToUnixTimeMilliseconds() * 10_000,
+        Value = units,
+        PatientId = "test-patient",
+        DeviceId = "test-device",
+    };
 
     private static TempBasalOrigin OriginAt(double minutes, params MyLifeEvent[] events) =>
         MyLifeStateSpanMapper.MapTempBasals(events, false, 0)
@@ -180,4 +189,63 @@ public class MyLifeManualProgramRateTests
     [Fact]
     public void ARateThatCannotBeReadIsNotCountedAsSetByAPerson() =>
         OriginAt(20, Percentage(50, 0, 60), Rate("\"none\"", 20)).Should().Be(TempBasalOrigin.Scheduled);
+
+    [Theory]
+    [InlineData(20, TempBasalOrigin.Manual)]
+    [InlineData(59, TempBasalOrigin.Manual)]
+    [InlineData(60, TempBasalOrigin.Scheduled)]
+    public void AnAmountIsOfTheProgramUntilTheProgramEnds(double at, TempBasalOrigin expected) =>
+        OriginAt(at, Amount("0.8", -60), Percentage(50, 0, 60), Amount("0.6", at)).Should().Be(expected);
+
+    [Fact]
+    public void TheAmountFromBeforeAPercentageShowsThatThePersonStoppedTheProgram() =>
+        OriginAt(60, Amount("0.8", -60), Percentage(50, 0, 180), Amount("0.4", 0), Amount("0.8", 60))
+            .Should().Be(TempBasalOrigin.Scheduled);
+
+    [Fact]
+    public void AnAmountThatCannotBeReadIsNotCountedAsSetByAPerson() =>
+        OriginAt(20, Percentage(50, 0, 60), Amount("none", 20)).Should().Be(TempBasalOrigin.Scheduled);
+
+    [Fact]
+    public void AnAmountSaysNothingAboutARate() =>
+        OriginAt(20, Rate("0.8", -60), Percentage(50, 0, 60), Amount("0.8", 10), Rate("0.6", 20))
+            .Should().Be(TempBasalOrigin.Manual, "beside rates, an amount only confirms the delivery");
+
+    [Fact]
+    public void AnAmountAfterTheAlgorithmTookOverAProgramIsNotOfTheProgram()
+    {
+        var amount = Amount("0.6", 40);
+        var context = MyLifeContext.Create(
+            [Percentage(50, 0, 60), Rate("0.7", 20, temporary: true), amount], false, false, 0);
+
+        MyLifeStateSpanMapper.MapTempBasals([amount], context)
+            .Should().ContainSingle().Which.Origin.Should().Be(TempBasalOrigin.Scheduled);
+    }
+
+    [Fact]
+    public void WhenEarlierProgramsAreUnseen_OnlyBasalTheyCanHaveSetHasAnUnknownOrigin()
+    {
+        MyLifeEvent[] events =
+        [
+            Rate("0.4", 0), Rate("0.7", 10, temporary: true), Rate("0.8", 20), Rate("0.9", 130),
+        ];
+        var context = MyLifeContext.Create(
+            events, false, false, 0, programsUnseenBefore: Start.AddMinutes(120));
+
+        MyLifeStateSpanMapper.MapTempBasals(events, context).Select(t => t.Origin).Should().Equal(
+            TempBasalOrigin.Inferred, TempBasalOrigin.Algorithm, TempBasalOrigin.Scheduled, TempBasalOrigin.Scheduled);
+    }
+
+    [Fact]
+    public void WhenEarlierProgramsAreUnseen_AProgramThatIsSeenEndsThem()
+    {
+        MyLifeEvent[] events =
+            [Amount("0.4", 0), Percentage(50, 10, 20), Amount("0.4", 15), Amount("0.8", 40), Amount("0.8", 130)];
+        var context = MyLifeContext.Create(
+            events, false, false, 0, programsUnseenBefore: Start.AddMinutes(120));
+
+        MyLifeStateSpanMapper.MapTempBasals(events, context).Select(t => t.Origin).Should().Equal(
+            TempBasalOrigin.Inferred, TempBasalOrigin.Manual, TempBasalOrigin.Manual,
+            TempBasalOrigin.Scheduled, TempBasalOrigin.Scheduled);
+    }
 }

@@ -11,8 +11,10 @@ namespace Nocturne.Connectors.MyLife.Mappers;
 /// </summary>
 public sealed class MyLifeContext
 {
+    private readonly Dictionary<MyLifeEvent, TempBasalOrigin> _unmarkedOrigins;
+
     private MyLifeContext(
-        HashSet<MyLifeEvent> manualProgramRates,
+        Dictionary<MyLifeEvent, TempBasalOrigin> unmarkedOrigins,
         Dictionary<string, double> bolusCarbMatches,
         HashSet<long> suppressedCarbTimes,
         HashSet<long> tempBasalTimes,
@@ -23,7 +25,7 @@ public sealed class MyLifeContext
         bool enableTempBasalConsolidation
     )
     {
-        ManualProgramRates = manualProgramRates;
+        _unmarkedOrigins = unmarkedOrigins;
         BolusCarbMatches = bolusCarbMatches;
         SuppressedCarbTimes = suppressedCarbTimes;
         TempBasalTimes = tempBasalTimes;
@@ -36,8 +38,6 @@ public sealed class MyLifeContext
 
     internal List<DecompositionBatch> DecompositionBatches { get; } = [];
 
-    /// <summary>The rate events that report a temp basal program a person set (<see cref="Mappers.ManualProgramRates"/>).</summary>
-    internal HashSet<MyLifeEvent> ManualProgramRates { get; }
     internal Dictionary<string, double> BolusCarbMatches { get; }
     internal HashSet<long> SuppressedCarbTimes { get; }
     internal HashSet<long> TempBasalTimes { get; }
@@ -47,14 +47,29 @@ public sealed class MyLifeContext
     internal bool EnableMealCarbConsolidation { get; }
     internal bool EnableTempBasalConsolidation { get; }
 
+    /// <summary>The origin of a rate or an amount without the temporary mark (<see cref="ManualProgramRates"/>).</summary>
+    internal TempBasalOrigin UnmarkedOriginOf(MyLifeEvent ev) =>
+        _unmarkedOrigins.GetValueOrDefault(ev, TempBasalOrigin.Scheduled);
+
+    /// <param name="monthBefore">
+    ///     Events of the month before, which are not mapped with this context. That month was mapped without this
+    ///     one, so what it stored cannot change: a carb event is never paired with a bolus of the other month that
+    ///     holds no carbs, and each is stored with its own month. When a carb event and a bolus that holds carbs
+    ///     report one meal from both sides, the carbs are those that the month before stored.
+    /// </param>
+    /// <param name="programsUnseenBefore"><inheritdoc cref="ManualProgramRates.Of" path="/param[@name='programsUnseenBefore']"/></param>
     public static MyLifeContext Create(
         IEnumerable<MyLifeEvent> events,
         bool enableMealCarbConsolidation,
         bool enableTempBasalConsolidation,
-        int tempBasalConsolidationWindowMinutes
+        int tempBasalConsolidationWindowMinutes,
+        IReadOnlyCollection<MyLifeEvent>? monthBefore = null,
+        DateTime? programsUnseenBefore = null
     )
     {
-        var manualProgramRates = Mappers.ManualProgramRates.Of(events);
+        var eventsBefore = (monthBefore ?? []).ToHashSet();
+        var allEvents = eventsBefore.Concat(events).ToList();
+        var unmarkedOrigins = ManualProgramRates.Of(allEvents, programsUnseenBefore);
         var suppressedCarbTimes = new HashSet<long>();
         var bolusCarbMatches = new Dictionary<string, double>();
         var tempBasalTimes = new HashSet<long>();
@@ -64,7 +79,7 @@ public sealed class MyLifeContext
 
         if (enableTempBasalConsolidation)
         {
-            foreach (var ev in events)
+            foreach (var ev in allEvents)
             {
                 if (ev.Deleted)
                     continue;
@@ -76,7 +91,7 @@ public sealed class MyLifeContext
             }
 
             var bestRateDistances = new Dictionary<long, long>();
-            foreach (var ev in events)
+            foreach (var ev in allEvents)
             {
                 if (ev.Deleted)
                     continue;
@@ -117,7 +132,7 @@ public sealed class MyLifeContext
 
         if (!enableMealCarbConsolidation)
             return new MyLifeContext(
-                manualProgramRates,
+                unmarkedOrigins,
                 bolusCarbMatches,
                 suppressedCarbTimes,
                 tempBasalTimes,
@@ -129,7 +144,7 @@ public sealed class MyLifeContext
             );
 
         var carbEvents = new List<CarbEvent>();
-        foreach (var ev in events)
+        foreach (var ev in allEvents)
         {
             if (ev.Deleted)
                 continue;
@@ -139,10 +154,10 @@ public sealed class MyLifeContext
                 continue;
 
             var time = MyLifeMapperHelpers.ToUnixMilliseconds(ev.EventDateTime);
-            carbEvents.Add(new CarbEvent(time, carbValue));
+            carbEvents.Add(new CarbEvent(time, carbValue, eventsBefore.Contains(ev)));
         }
 
-        foreach (var ev in events)
+        foreach (var ev in allEvents)
         {
             if (ev.Deleted)
                 continue;
@@ -159,6 +174,7 @@ public sealed class MyLifeContext
             var eventTime = MyLifeMapperHelpers.ToUnixMilliseconds(ev.EventDateTime);
             var window = MyLifeTimeConstants.CarbSuppressionWindowMs;
             var key = MyLifeMapperHelpers.BuildEventKey(ev);
+            var isBefore = eventsBefore.Contains(ev);
 
             if (embeddedCarbs is > 0)
             {
@@ -167,6 +183,10 @@ public sealed class MyLifeContext
                     var carbEvent in carbEvents.Where(c => Math.Abs(c.Time - eventTime) <= window)
                 )
                 {
+                    // The month before stored these carbs, so the bolus adds none.
+                    if (carbEvent is { IsBefore: true, Matched: false, Carbs: > 0 } && !isBefore)
+                        bolusCarbMatches[key] = 0;
+
                     suppressedCarbTimes.Add(carbEvent.Time);
                     carbEvent.Matched = true;
                 }
@@ -174,7 +194,7 @@ public sealed class MyLifeContext
             else
             {
                 var closestCarb = carbEvents
-                    .Where(c => !c.Matched && Math.Abs(c.Time - eventTime) <= window)
+                    .Where(c => c.IsBefore == isBefore && !c.Matched && Math.Abs(c.Time - eventTime) <= window)
                     .OrderBy(c => Math.Abs(c.Time - eventTime))
                     .FirstOrDefault();
 
@@ -188,7 +208,7 @@ public sealed class MyLifeContext
         }
 
         return new MyLifeContext(
-            manualProgramRates,
+            unmarkedOrigins,
             bolusCarbMatches,
             suppressedCarbTimes,
             tempBasalTimes,
@@ -222,10 +242,11 @@ public sealed class MyLifeContext
         return EnableTempBasalConsolidation && TempBasalProgramRates.TryGetValue(mills, out rate);
     }
 
-    private sealed class CarbEvent(long time, double carbs)
+    private sealed class CarbEvent(long time, double carbs, bool isBefore)
     {
         public long Time { get; } = time;
         public double Carbs { get; } = carbs;
+        public bool IsBefore { get; } = isBefore;
         public bool Matched { get; set; }
     }
 }

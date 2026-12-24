@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Runtime.CompilerServices;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -293,6 +294,192 @@ public class MyLifeConnectorServiceSyncWindowTests
         fixture.TempBasals[^1].Origin.Should().Be(expected);
     }
 
+    private static readonly DateTime MonthStart = new(2026, 4, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>A 50 % program from two hours before the month until two hours into it, and the schedule before it.</summary>
+    private static MyLifeEvent[] ProgramAcrossTheMonthStart() =>
+    [
+        EventAt(MyLifeEventType.BasalRate, MonthStart.AddHours(-30), info: "{\"BasalRate\":0.8}"),
+        EventAt(MyLifeEventType.TempBasal, MonthStart.AddHours(-2), info: "{\"Percentage\":50,\"Minutes\":240}"),
+        EventAt(MyLifeEventType.Alert, MonthStart.AddMinutes(-10), info: "Low reservoir"),
+    ];
+
+    /// <summary>
+    /// A cycle in the first hours of a month resumes inside that month, so nothing else brings in the program.
+    /// </summary>
+    [Theory]
+    [InlineData(MyLifeEventType.BasalRate)]
+    [InlineData(MyLifeEventType.Basal)]
+    public async Task SyncDataAsync_ResumedInTheFirstDayOfAMonth_KnowsAProgramFromTheMonthBefore(MyLifeEventType type)
+    {
+        var watermark = MonthStart.AddHours(1);
+        var fixture = new Fixture(
+            watermark, watermark, new FakeTimeProvider(new DateTimeOffset(MonthStart.AddMinutes(70))), null,
+            [
+                .. ProgramAcrossTheMonthStart(),
+                EventAt(type, MonthStart.AddMinutes(65), "0.6", "{\"BasalRate\":0.6}"),
+            ]);
+
+        await fixture.RunAsync(new SyncRequest { DataTypes = [SyncDataType.StateSpans] });
+
+        fixture.Sync.Since.Should().Be(watermark - CatchUpOverlap);
+        fixture.Sync.ContextMonths.Should().Equal(new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc));
+        var published = fixture.TempBasals.Should().ContainSingle("the month before is context only").Subject;
+        published.Rate.Should().Be(0.6);
+        published.Origin.Should().Be(TempBasalOrigin.Manual);
+    }
+
+    [Theory]
+    [InlineData(24 * 60 - 1, 1)]
+    [InlineData(24 * 60, 0)]
+    [InlineData(14 * 24 * 60, 0)]
+    public async Task SyncDataAsync_ReadsTheMonthBefore_OnlyWhileATempBasalCanRunIntoTheMonth(int minutes, int expected)
+    {
+        var from = MonthStart.AddMinutes(minutes);
+        var fixture = new Fixture();
+
+        await fixture.RunAsync(new SyncRequest
+        {
+            From = from,
+            To = from.AddHours(1),
+            DataTypes = [SyncDataType.Boluses, SyncDataType.StateSpans],
+        });
+
+        fixture.Sync.ContextMonths.Should().HaveCount(expected);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_ForGlucoseAlone_DoesNotReadTheMonthBefore()
+    {
+        var fixture = new Fixture();
+
+        await fixture.RunAsync(new SyncRequest
+        {
+            From = MonthStart,
+            To = MonthStart.AddHours(1),
+            DataTypes = [SyncDataType.Glucose],
+        });
+
+        fixture.Sync.ContextMonths.Should().BeEmpty();
+    }
+
+    /// <summary>Glucose behind treatments brings in the month before already, so it is not read a second time.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenTheRunStartsInTheMonthBefore_DoesNotReadItAgain()
+    {
+        var fixture = new Fixture(
+            MonthStart.AddDays(-5), MonthStart.AddHours(1),
+            new FakeTimeProvider(new DateTimeOffset(MonthStart.AddMinutes(70))), null,
+            [
+                .. ProgramAcrossTheMonthStart(),
+                EventAt(MyLifeEventType.BasalRate, MonthStart.AddMinutes(65), info: "{\"BasalRate\":0.6}"),
+            ]);
+
+        await fixture.RunAsync(new SyncRequest { DataTypes = [SyncDataType.Glucose, SyncDataType.StateSpans] });
+
+        fixture.Sync.ContextMonths.Should().BeEmpty();
+        fixture.TempBasals.Should().ContainSingle().Which.Origin.Should().Be(TempBasalOrigin.Manual);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_PublishesNothingOfTheMonthItReadsAsContext()
+    {
+        var before = MonthStart.AddMinutes(-1);
+        var store = new StoringConnectorPublisher();
+        var fixture = new Fixture(
+            GlucoseWatermark, TreatmentWatermark, null, store,
+            EventAt(MyLifeEventType.Glucose, before, "120"),
+            BolusAt(before),
+            TempBasalAt(before),
+            EventAt(MyLifeEventType.BasalRate, before, info: "{\"BasalRate\":0.8}"),
+            EventAt(MyLifeEventType.CarbCorrection, before, "30"),
+            EventAt(MyLifeEventType.ManualGlucose, before, "95"),
+            EventAt(MyLifeEventType.Alert, before, info: "Low reservoir"),
+            BolusAt(MonthStart.AddSeconds(30)));
+
+        await fixture.RunAsync(new SyncRequest
+        {
+            From = MonthStart,
+            To = MonthStart.AddHours(1),
+            DataTypes =
+            [
+                SyncDataType.Glucose, SyncDataType.Boluses, SyncDataType.DeviceEvents, SyncDataType.StateSpans,
+                SyncDataType.CarbIntake, SyncDataType.ManualBG, SyncDataType.BolusCalculations, SyncDataType.Notes,
+            ],
+        });
+
+        fixture.Sync.ContextMonths.Should().ContainSingle();
+        store.Stored.Keys.Select(k => k.Type).Should().Equal(nameof(Bolus));
+    }
+
+    /// <summary>
+    /// The month itself still syncs. Basal that an unseen program can have set is stored with an origin that claims
+    /// neither the schedule nor a person, since a stored origin is not corrected later.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SyncDataAsync_WhenTheMonthBeforeCannotBeRead_StoresTheBasalWithAnUnknownOrigin(bool throws)
+    {
+        var fixture = new Fixture(
+            BolusAt(MonthStart.AddMinutes(30)),
+            EventAt(MyLifeEventType.BasalRate, MonthStart.AddHours(1), info: "{\"BasalRate\":0.6}"),
+            EventAt(MyLifeEventType.BasalRate, MonthStart.AddHours(24), info: "{\"BasalRate\":0.8}"));
+        fixture.Sync.ReadContextMonth = () =>
+            throws ? throw new HttpRequestException("unavailable", null, HttpStatusCode.ServiceUnavailable) : (IReadOnlyList<MyLifeEvent>?)null;
+
+        await fixture.RunAsync(new SyncRequest
+        {
+            From = MonthStart,
+            To = MonthStart.AddDays(2),
+            DataTypes = [SyncDataType.Boluses, SyncDataType.StateSpans],
+        });
+
+        fixture.Boluses.Should().ContainSingle();
+        fixture.TempBasals.Select(b => (b.Rate, b.Origin)).Should().Equal(
+            (0.6, TempBasalOrigin.Inferred), (0.8, TempBasalOrigin.Scheduled));
+    }
+
+    /// <summary>
+    /// The carbs of a meal whose events lie on both sides of the end of a month are stored once, whether one run
+    /// reads both months or each month has a run of its own.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public async Task SyncDataAsync_AMealAcrossTheEndOfAMonth_StoresItsCarbsOnce(
+        bool bolusHoldsCarbs, bool bolusFirst, bool aRunPerMonth)
+    {
+        var (first, second) = (MonthStart.AddSeconds(-30), MonthStart.AddSeconds(30));
+        var fixture = new Fixture(
+            EventAt(
+                MyLifeEventType.BolusNormal, bolusFirst ? first : second, "3",
+                bolusHoldsCarbs ? "{\"AmountOfBolus\":3,\"CalcCarbs\":30}" : "{\"AmountOfBolus\":3}"),
+            EventAt(MyLifeEventType.CarbCorrection, bolusFirst ? second : first, "30"));
+        (DateTime From, DateTime To)[] runs = aRunPerMonth
+            ? [(MonthStart.AddDays(-10), MonthStart.AddSeconds(-1)), (MonthStart, MonthStart.AddHours(1))]
+            : [(MonthStart.AddDays(-10), MonthStart.AddHours(1))];
+
+        foreach (var (from, to) in runs)
+        {
+            await fixture.RunAsync(new SyncRequest
+            {
+                From = from,
+                To = to,
+                DataTypes = [SyncDataType.Boluses, SyncDataType.CarbIntake],
+            });
+        }
+
+        fixture.Boluses.Should().ContainSingle();
+        fixture.CarbIntakes.Should().ContainSingle().Which.Carbs.Should().Be(30);
+    }
+
     /// <summary>
     /// A scheduled run streams from the family furthest behind. Once the first run has published
     /// the stranded bolus, the second streams only from it, less the catch-up overlap.
@@ -437,7 +624,7 @@ public class MyLifeConnectorServiceSyncWindowTests
 
     /// <summary>
     /// A MyLife sync whose month stream is stubbed: it records the window it was asked for and
-    /// serves the events under test whatever that window is, so the bounds the connector applies
+    /// serves the events under test of every month in it, whole, so the bounds the connector applies
     /// to each family are what the assertions read.
     /// </summary>
     private sealed class Fixture
@@ -453,6 +640,8 @@ public class MyLifeConnectorServiceSyncWindowTests
         public List<MyLifePumpSettingsReadout> Readouts { get; } = [];
 
         public List<TempBasal> TempBasals { get; } = [];
+
+        public List<CarbIntake> CarbIntakes { get; } = [];
 
         public Fixture(params MyLifeEvent[] events)
             : this(GlucoseWatermark, TreatmentWatermark, null, null, events)
@@ -477,6 +666,13 @@ public class MyLifeConnectorServiceSyncWindowTests
                     It.IsAny<CancellationToken>()))
                 .Callback<IEnumerable<Bolus>, string, WriteOrigin, CancellationToken>(
                     (records, _, _, _) => Boluses.AddRange(records))
+                .ReturnsAsync(true);
+            treatments
+                .Setup(p => p.PublishCarbIntakesAsync(
+                    It.IsAny<IEnumerable<CarbIntake>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(),
+                    It.IsAny<CancellationToken>()))
+                .Callback<IEnumerable<CarbIntake>, string, WriteOrigin, CancellationToken>(
+                    (records, _, _, _) => CarbIntakes.AddRange(records))
                 .ReturnsAsync(true);
             treatments
                 .Setup(p => p.PublishTempBasalsAsync(
@@ -534,6 +730,18 @@ public class MyLifeConnectorServiceSyncWindowTests
 
         public DateTime Since { get; private set; }
         public DateTime Until { get; private set; }
+        public List<DateTime> ContextMonths { get; } = [];
+        public Func<IReadOnlyList<MyLifeEvent>?>? ReadContextMonth { get; set; }
+
+        public override async Task<IReadOnlyList<MyLifeEvent>?> FetchMonthAsync(
+            string serviceUrl, string authToken, string patientId, DateTime month, CancellationToken cancellationToken)
+        {
+            await Task.CompletedTask;
+            ContextMonths.Add(month);
+            return ReadContextMonth is { } read
+                ? read()
+                : [.. events.Where(e => MonthOf(e) == Key(month))];
+        }
 
         public override async IAsyncEnumerable<MyLifeMonthBatch> FetchEventsPerMonthAsync(
             string serviceUrl, string authToken, string patientId, DateTime since, DateTime until,
@@ -543,11 +751,17 @@ public class MyLifeConnectorServiceSyncWindowTests
             Until = until;
             await Task.CompletedTask;
             var months = events
-                .GroupBy(e => DateTimeOffset.FromUnixTimeMilliseconds(e.EventDateTime / 10_000)
-                    .ToString("yyyyMM", CultureInfo.InvariantCulture))
+                .GroupBy(MonthOf)
+                .Where(month => string.CompareOrdinal(month.Key, Key(since)) >= 0
+                    && string.CompareOrdinal(month.Key, Key(until)) <= 0)
                 .OrderBy(month => month.Key, StringComparer.Ordinal);
             foreach (var month in months)
                 yield return new MyLifeMonthBatch(month.Key, [.. month]);
         }
+
+        private static string MonthOf(MyLifeEvent ev) =>
+            Key(DateTimeOffset.FromUnixTimeMilliseconds(ev.EventDateTime / 10_000).UtcDateTime);
+
+        private static string Key(DateTime month) => month.ToString("yyyyMM", CultureInfo.InvariantCulture);
     }
 }

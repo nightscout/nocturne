@@ -9,6 +9,7 @@ using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Models;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
+using TempBasal = Nocturne.Core.Models.V4.TempBasal;
 
 namespace Nocturne.Connectors.MyLife.Services;
 
@@ -77,8 +78,8 @@ public class MyLifeConnectorService(
 
     /// <summary>
     /// Performs sync by streaming one calendar month at a time, mapping and publishing
-    /// each batch before moving on. A configurable overlap tail preserves cross-month
-    /// carb-bolus and temp-basal consolidation context.
+    /// each batch before moving on. Each month is mapped with the end of the month before as
+    /// context, which is fetched for that alone when the run starts in the first day of a month.
     /// </summary>
     protected override async Task<SyncResult> SyncWithTokenAsync(
         SyncRequest request,
@@ -135,7 +136,7 @@ public class MyLifeConnectorService(
             var now = Clock.GetUtcNow().UtcDateTime;
             var until = request.To ?? now;
 
-            // Overlap window for cross-month consolidation context
+            // How much of the end of a month is context for the next
             var overlapMs = Math.Max(
                 (long)MyLifeTimeConstants.CarbSuppressionWindowMs,
                 (long)config.TempBasalConsolidationWindowMinutes * 60_000);
@@ -143,6 +144,21 @@ public class MyLifeConnectorService(
             var previousTail = new List<MyLifeEvent>();
             var glucoseSinceTicks = glucoseSince.ToMills() * 10_000;
             var treatmentSinceTicks = treatmentSince.ToMills() * 10_000;
+
+            // A temp basal program that started in the month before can run this far into the first month.
+            var monthStart = new DateTime(
+                treatmentSince.Year, treatmentSince.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+            var programsEndBefore = monthStart + TempBasal.MaxDuration;
+            DateTime? programsUnseenBefore = null;
+            if ((needRecords || needStateSpans) && overallSince >= monthStart && treatmentSince < programsEndBefore)
+            {
+                var monthBefore = await FetchContextMonthAsync(
+                    session.ServiceUrl, session.AuthToken, session.PatientId, monthStart.AddMonths(-1), cancellationToken);
+                if (monthBefore is null)
+                    programsUnseenBefore = programsEndBefore;
+                else
+                    UpdatePreviousTail(previousTail, monthBefore, overlapMs);
+            }
 
             // Stream month by month
             await foreach (var batch in syncService.FetchEventsPerMonthAsync(
@@ -153,11 +169,6 @@ public class MyLifeConnectorService(
                 until,
                 cancellationToken))
             {
-                // Build context from overlap tail + current month for cross-month consolidation
-                var contextEvents = previousTail.Count > 0
-                    ? previousTail.Concat(batch.Events).ToList()
-                    : batch.Events;
-
                 // SensorGlucose — filter by glucose since, publish inline (needs stamping)
                 if (needGlucose)
                 {
@@ -177,10 +188,12 @@ public class MyLifeConnectorService(
                         .ToList();
 
                     var treatmentContext = MyLifeContext.Create(
-                        contextEvents,
+                        batch.Events,
                         config.EnableMealCarbConsolidation,
                         config.EnableTempBasalConsolidation,
-                        config.TempBasalConsolidationWindowMinutes);
+                        config.TempBasalConsolidationWindowMinutes,
+                        previousTail,
+                        programsUnseenBefore);
 
                     // Treatment records
                     if (needRecords)
@@ -255,6 +268,27 @@ public class MyLifeConnectorService(
     }
 
     /// <summary>
+    ///     The events of a month that is read as context only, or null when it cannot be read. The month the run
+    ///     publishes does not wait for it: a failure that also concerns that month fails its own request.
+    /// </summary>
+    private async Task<IReadOnlyList<MyLifeEvent>?> FetchContextMonthAsync(
+        string serviceUrl, string authToken, string patientId, DateTime month, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await syncService.FetchMonthAsync(serviceUrl, authToken, patientId, month, cancellationToken);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
+        {
+            _logger.LogWarning(
+                ex,
+                "[{ConnectorSource}] The month {Month:yyyyMM} could not be read as context; basal at the start of the next month can have an unknown origin",
+                ConnectorSource, month);
+            return null;
+        }
+    }
+
+    /// <summary>
     ///     Keeps the end of a month as context for the next. The basal events are kept for the whole month: a temp
     ///     basal program can run for a day, and the rate before it can be older still.
     /// </summary>
@@ -270,6 +304,6 @@ public class MyLifeConnectorService(
         var overlapTicks = (long)overlapMs * 10_000;
         var cutoff = maxTicks - overlapTicks;
         previousTail.AddRange(monthEvents.Where(e =>
-            e.EventDateTime >= cutoff || e.EventTypeId is MyLifeEventType.TempBasal or MyLifeEventType.BasalRate));
+            e.EventDateTime >= cutoff || ManualProgramRates.Reads(e)));
     }
 }
