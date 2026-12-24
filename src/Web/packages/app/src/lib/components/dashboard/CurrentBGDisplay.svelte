@@ -153,7 +153,9 @@
   /** The focus ranges of Nightscout's "Hours" row. */
   const FOCUS_HOURS = [2, 3, 4, 6, 12, 24, 48] as const;
   const direction = $derived(shownDirection(glucose.direction, glucose.outsideSensorRange));
-  const arrow = $derived(direction === null || isStale ? "" : directionGlyph(direction));
+  const arrow = $derived(
+    value === null || direction === null || isStale ? "" : directionGlyph(direction)
+  );
   const readingTone = $derived(
     isStale || isDisconnected ? "" : getGlucoseStatusClass(glucose.status)
   );

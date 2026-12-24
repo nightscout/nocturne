@@ -1,5 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
+import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = vi.hoisted(() => {
@@ -32,6 +33,11 @@ vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
   tryGetRealtimeStore: () => store,
 }));
 
+vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
+  getSummary: () =>
+    remoteQuery(() => ({ current: { mills: store.now, sgv: 123, status: "InRange", delta: 5 } })),
+}));
+
 import CommandPaletteVitals from "./CommandPaletteVitals.svelte";
 
 describe("CommandPaletteVitals", () => {
@@ -53,17 +59,21 @@ describe("CommandPaletteVitals", () => {
   it.each([
     ["current", 0, 1],
     ["stale", 13, 0],
-  ])("shows the arrow of a %s reading only while it is current", async (_name, minutes, arrows) => {
-    store.lastUpdated = store.now - minutes * 60_000;
-    try {
-      const { container } = await render(CommandPaletteVitals);
+  ])(
+    "shows the arrow and the change of a %s reading only while it is current",
+    async (_name, minutes, shown) => {
+      store.lastUpdated = store.now - minutes * 60_000;
+      try {
+        const { container } = await render(CommandPaletteVitals);
 
-      await expect.element(page.getByText("123")).toBeVisible();
-      expect(container.querySelectorAll("svg")).toHaveLength(arrows);
-    } finally {
-      store.lastUpdated = store.now;
+        await expect.element(page.getByText("123")).toBeVisible();
+        expect(container.querySelectorAll("svg")).toHaveLength(shown);
+        expect(page.getByText("+5").elements()).toHaveLength(shown);
+      } finally {
+        store.lastUpdated = store.now;
+      }
     }
-  });
+  );
 
   it("says the connection failed in place of the reading age", async () => {
     store.connectionUnavailable = true;

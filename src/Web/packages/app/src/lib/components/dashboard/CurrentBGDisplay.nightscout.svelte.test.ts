@@ -17,6 +17,7 @@ const {
     now,
     store: {
       currentBG: 160,
+      currentReadingLoaded: true,
       currentEntry: { mills: now, sgv: 160 },
       lastUpdated: now - 2 * 60 * 1000,
       now,
@@ -202,6 +203,20 @@ describe("CurrentBGDisplay layout=nightscout", () => {
     await vi.waitFor(() => expect(pills().map((p) => p.label)).toContain("IOB"));
     expect(arrow()).toBe("");
     expect(pills().map((p) => p.label)).not.toContain("mg/dL");
+  });
+
+  it("shows no arrow for a newest reading without a value", async () => {
+    const { currentBG, currentEntry } = store;
+    store.currentBG = 0;
+    store.currentEntry = { mills: now, sgv: 0 };
+    try {
+      await render(CurrentBGDisplay, { layout: "nightscout" });
+
+      await expect.element(page.getByText("—", { exact: true })).toBeVisible();
+      expect(document.querySelector(".ns-direction")?.textContent).toBe("");
+    } finally {
+      Object.assign(store, { currentBG, currentEntry });
+    }
   });
 
   it("strikes through a stale reading and marks its age urgent", async () => {
