@@ -1084,14 +1084,18 @@ public class GlookoConnectorService
     {
         var config = context.Config;
 
+        // Read wider than the window, so that each record in the window comes with everything it is compared with. What
+        // is so near the edge of the wider range that its partner can lie outside belongs to another window.
+        var (readFrom, readTo) = (fromDate - GlookoGraphCarbs.Margin, toDate + GlookoGraphCarbs.Margin);
+
         _logger.LogInformation("[{ConnectorSource}] Fetching data from v3 API...", ConnectorSource);
 
-        var v3Data = await FetchV3GraphDataAsync(context, fromDate, toDate);
+        var v3Data = await FetchV3GraphDataAsync(context, readFrom, readTo);
         if (v3Data == null) return false;
 
         // Histories carry the meals. Without them the carbs of the graph are not stored either: the next run that reads
         // them stores the same meal under an id of its own. The run reports carbs and food entries as unfetched.
-        var v3Histories = await FetchV3HistoriesAsync(context, fromDate, toDate);
+        var v3Histories = await FetchV3HistoriesAsync(context, readFrom, readTo);
         if (v3Histories is null)
             RecordFetchFailure(result, SyncDataType.CarbIntake, activeTypes);
 
@@ -1122,7 +1126,7 @@ public class GlookoConnectorService
         var historyMeals = v3Histories is null ? [] : context.V4TreatmentMapper.MapV3HistoryMeals(v3Histories, v3Data);
         var graphPoints = v3Histories is null ? [] : context.V4TreatmentMapper.MapV3CarbAll(v3Data);
         var (windowFrom, windowTo) =
-            (context.TimeMapper.GetCorrectedGlookoTime(fromDate), context.TimeMapper.GetCorrectedGlookoTime(toDate));
+            (context.TimeMapper.GetCorrectedGlookoTime(readFrom), context.TimeMapper.GetCorrectedGlookoTime(readTo));
         var mealBoluses = GlookoMealBoluses.Pair(
             [.. historyMeals.Select(meal => meal.Carbs)], v3BolusCarbIntakes, windowFrom, windowTo);
         var bolusesOfMeals = mealBoluses.BolusOfMeal.Values.ToHashSet();
@@ -1180,7 +1184,7 @@ public class GlookoConnectorService
             {
                 // V2 foods only enrich the entries with externalId/brand, so a failure here is
                 // sticky rather than fatal: the entries below still publish without that metadata.
-                v2Foods = await FetchV2FoodsAsync(context, fromDate, toDate, activeTypes, result);
+                v2Foods = await FetchV2FoodsAsync(context, readFrom, readTo, activeTypes, result);
             }
 
             var foodEntryImports = context.V4TreatmentMapper.MapV3HistoryMealsToConnectorEntries(v3Histories, v2Foods, v3Data);
@@ -1198,7 +1202,7 @@ public class GlookoConnectorService
             config, cancellationToken, "profile changes");
 
         await PublishTempBasalsAsync(context, result, activeTypes, tempBasals,
-            new GlookoBasalRead((fromDate, toDate), [], missingBasalSeries), cancellationToken);
+            new GlookoBasalRead((readFrom, readTo), [], missingBasalSeries), cancellationToken);
 
         // Device events and system events share one ItemsSynced entry: system events count under DeviceEvents.
         await PublishRecordTypeAsync(result, activeTypes,
@@ -1223,8 +1227,7 @@ public class GlookoConnectorService
     /// <remarks>
     ///     The meal takes the place of the point, so a later change of the meal at Glooko still finds it by its guid. A
     ///     run that moves stored rows moves those of every graph point, also of one it leaves out: a person can have
-    ///     changed it, or an earlier run stored it. Any other run leaves carbs whose partner can lie outside the window to
-    ///     one that starts or ends elsewhere: stored alone, they would double their stored partner.
+    ///     changed it, or an earlier run stored it.
     /// </remarks>
     private Task<bool> PublishMealCarbsAsync(
         GlookoSyncContext context, SyncResult result, HashSet<SyncDataType> activeTypes, List<CarbIntake> carbs,
@@ -1232,8 +1235,7 @@ public class GlookoConnectorService
         IReadOnlyList<CarbIntake> graphPoints,
         CancellationToken cancellationToken)
     {
-        if (!MovesRows)
-            carbs = [.. carbs.Where(record => !mealBoluses.Undecided.Contains(record.LegacyId!))];
+        List<CarbIntake> decided = [.. carbs.Where(record => !mealBoluses.Undecided.Contains(record.LegacyId!))];
         List<MealEntry> entries =
         [
             .. meals.DistinctBy(meal => meal.Carbs.LegacyId).Select(meal => new MealEntry(
@@ -1241,12 +1243,12 @@ public class GlookoConnectorService
                 [
                     new MealBolus(meal.GraphLegacyId, NamesCarbs: false, Deleted: false, GivesWay: true),
                     .. mealBoluses.BolusOfMeal.TryGetValue(meal.Carbs.LegacyId!, out var bolus)
-                        ? [new MealBolus(bolus, NamesCarbs: true, Deleted: false)] : Array.Empty<MealBolus>(),
+                        ? [new MealBolus(bolus, NamesCarbs: true, Deleted: false, TakesOver: true)] : Array.Empty<MealBolus>(),
                 ])),
         ];
-        return PublishRecordTypeAsync(result, activeTypes, carbs, context.Config, cancellationToken,
+        return PublishRecordTypeAsync(result, activeTypes, decided, context.Config, cancellationToken,
             publish: async (publisher, given, source, origin, token) =>
-                (!MovesRows || await publisher.Treatments.RedateCarbIntakesAsync([.. given, .. graphPoints], source, token))
+                (!MovesRows || await publisher.Treatments.RedateCarbIntakesAsync([.. carbs, .. graphPoints], source, token))
                 && await publisher.Treatments.PublishMealCarbsAsync(given, entries, source, origin, token));
     }
 
@@ -1259,7 +1261,7 @@ public class GlookoConnectorService
     {
         List<string> ids =
         [
-            .. graph.OfBoluses.Concat(graph.AtTheEdge).Concat(aloneStored ? [] : graph.Alone).Select(point => point.LegacyId!),
+            .. graph.OfBoluses.Concat(aloneStored ? [] : graph.Alone).Select(point => point.LegacyId!),
         ];
         var stored = ids.Count > 0 && Publisher is { IsAvailable: true } publisher
             ? await publisher.Treatments.GetStoredCarbIntakesAsync(ids, cancellationToken)
@@ -1269,7 +1271,7 @@ public class GlookoConnectorService
         _logger.LogInformation(
             "[{ConnectorSource}] Of the carb points of the graph, {OfMeals} are a meal, {OfBoluses} are the carbs of a bolus "
             + "and {Alone} are neither. {LeftOut} were left out and are not stored",
-            ConnectorSource, graph.OfMeals.Count, graph.OfBoluses.Count, graph.Alone.Count + graph.AtTheEdge.Count, leftOut);
+            ConnectorSource, graph.OfMeals.Count, graph.OfBoluses.Count, graph.Alone.Count, leftOut);
     }
 
     /// <summary>

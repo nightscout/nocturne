@@ -74,7 +74,7 @@ public class GlookoConnectorServiceBackgroundWindowTests
 
         result.Success.Should().BeTrue();
         handler.WindowCount.Should().Be(FullWalkChunks());
-        Parse(handler.Windows[0].Start).Should().Be(
+        handler.FirstWindowStart().Should().Be(
             GlookoSyncHarness.DeclaredFullWalkStart(Instant.UtcDateTime).AddDays(-1));
 
         store.Resume.Keys.Should().BeEquivalentTo([Completed, Attempted, LookbackRead]);
@@ -99,7 +99,7 @@ public class GlookoConnectorServiceBackgroundWindowTests
 
         result.Success.Should().BeTrue();
         handler.WindowCount.Should().Be(1);
-        Parse(handler.Windows[0].Start).Should().Be(
+        handler.FirstWindowStart().Should().Be(
             Instant.UtcDateTime - GlookoConstants.ShortWindow - TimeSpan.FromDays(1),
             "the next poll would read the short window, not the six months");
     }
@@ -156,7 +156,7 @@ public class GlookoConnectorServiceBackgroundWindowTests
 
         first.WindowCount.Should().Be(FullWalkChunks());
         second.WindowCount.Should().Be(1);
-        Parse(second.Windows[0].Start).Should().Be(
+        second.FirstWindowStart().Should().Be(
             Instant.UtcDateTime - GlookoConstants.ShortWindow - TimeSpan.FromDays(1),
             "the first run's walk and lookback cover everything older");
     }
@@ -176,7 +176,7 @@ public class GlookoConnectorServiceBackgroundWindowTests
 
         result.Success.Should().BeTrue();
         handler.WindowCount.Should().Be(1);
-        Parse(handler.Windows[0].Start).Should().Be(
+        handler.FirstWindowStart(useV3Api).Should().Be(
             Instant.UtcDateTime - GlookoConstants.ShortWindow - TimeSpan.FromDays(1));
         store.Resume.Should().HaveCount(2);
         store.Resume[Completed].Should().Be(walked, "a short run leaves the stamps alone");
@@ -201,7 +201,7 @@ public class GlookoConnectorServiceBackgroundWindowTests
         result.Success.Should().BeTrue();
         // The lookback plus the day of padding on each side is one chunk.
         handler.WindowCount.Should().Be(1);
-        Parse(handler.Windows[0].Start).Should().Be(Instant.UtcDateTime.AddDays(-config.LookbackDays - 1));
+        handler.FirstWindowStart(useV3Api).Should().Be(Instant.UtcDateTime.AddDays(-config.LookbackDays - 1));
         store.Resume[LookbackRead].Should().Be(Instant.UtcDateTime);
         store.Resume[Completed].Should().Be(walked, "a lookback read is not a walk");
         store.Resume.Should().NotContainKey(Attempted);
@@ -222,7 +222,7 @@ public class GlookoConnectorServiceBackgroundWindowTests
         await Scheduled(Service(handler, state: store), config);
 
         var reach = lookback ? TimeSpan.FromDays(config.LookbackDays) : GlookoConstants.ShortWindow;
-        Parse(handler.Windows[0].Start).Should().Be(Instant.UtcDateTime - reach - TimeSpan.FromDays(1));
+        handler.FirstWindowStart().Should().Be(Instant.UtcDateTime - reach - TimeSpan.FromDays(1));
     }
 
     /// <summary>
@@ -246,7 +246,7 @@ public class GlookoConnectorServiceBackgroundWindowTests
         var next = new GlookoEndpointHandler();
         await Scheduled(Service(next, state: store), config);
 
-        Parse(next.Windows[0].Start).Should().Be(Instant.UtcDateTime.AddDays(-config.LookbackDays - 1));
+        next.FirstWindowStart().Should().Be(Instant.UtcDateTime.AddDays(-config.LookbackDays - 1));
         store.Resume[LookbackRead].Should().Be(Instant.UtcDateTime);
     }
 
@@ -276,7 +276,7 @@ public class GlookoConnectorServiceBackgroundWindowTests
             config);
 
         handler.WindowCount.Should().Be(3, "30 days plus two of padding is three fortnightly chunks");
-        Parse(handler.Windows[0].Start).Should().Be(Instant.UtcDateTime.AddDays(-31));
+        handler.FirstWindowStart().Should().Be(Instant.UtcDateTime.AddDays(-31));
     }
 
     [Fact]
@@ -516,7 +516,7 @@ public class GlookoConnectorServiceBackgroundWindowTests
             ScheduledConfig(), CancellationToken.None, since: Instant.UtcDateTime.AddDays(-3));
 
         handler.WindowCount.Should().Be(1);
-        Parse(handler.Windows[0].Start).Should().Be(Instant.UtcDateTime.AddDays(-4));
+        handler.FirstWindowStart().Should().Be(Instant.UtcDateTime.AddDays(-4));
         store.Resume.Should().BeEmpty();
     }
 

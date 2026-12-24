@@ -355,6 +355,12 @@ internal sealed class GlookoEndpointHandler(
         get { lock (_gate) return [.. _windows]; }
     }
 
+    /// <summary>Where the first window starts, without the margin the V3 route reads before it.</summary>
+    public DateTime FirstWindowStart(bool useV3Api = true) =>
+        DateTime.Parse(Windows[0].Start, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal)
+        + (useV3Api ? Nocturne.Connectors.Glooko.Mappers.GlookoGraphCarbs.Margin : TimeSpan.Zero);
+
     /// <summary>The hosts every request went to.</summary>
     public IReadOnlyCollection<string> Hosts
     {

@@ -7,8 +7,7 @@ namespace Nocturne.Connectors.Glooko.Mappers;
 /// <param name="OfBoluses">The points that are carbs of a bolus, or of a meal and a bolus together.</param>
 /// <param name="Alone">The other points.</param>
 /// <param name="AtTheEdge">
-///     The other points so near the start or end of the window that the carbs they draw can lie outside it. A window that
-///     starts elsewhere tells.
+///     The other points so near the start or end of what was read that the carbs they draw can lie outside it.
 /// </param>
 /// <remarks>
 /// No captured answer shows what the series holds, so this is a guess: a point belongs to the known carbs near it until
@@ -20,6 +19,12 @@ public sealed record GlookoGraphCarbs(
 {
     /// <summary>How far a point can be from the carbs it draws.</summary>
     public static readonly TimeSpan Near = TimeSpan.FromMinutes(15);
+
+    /// <summary>
+    /// How far beyond a window a sync reads: twice <see cref="Near"/>, for the carbs near the edge and for those that
+    /// compete for them.
+    /// </summary>
+    public static readonly TimeSpan Margin = 2 * Near;
 
     /// <summary>The grams a point can have beyond those left, since Glooko can round either.</summary>
     private const double Rounding = 1;

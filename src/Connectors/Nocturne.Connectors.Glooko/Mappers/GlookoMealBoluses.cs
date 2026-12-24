@@ -5,7 +5,7 @@ namespace Nocturne.Connectors.Glooko.Mappers;
 /// <summary>The history meals whose carbs the pump has too, because a person entered them for a bolus as well.</summary>
 /// <param name="BolusOfMeal">The legacy id of the carbs of the bolus, by the legacy id of the meal.</param>
 /// <param name="Undecided">
-///     The legacy ids of the meals and bolus carbs with no partner that lie so near the start or end of the window that a
+///     The legacy ids of the meals and bolus carbs with no partner that lie so near the start or end of what was read that a
 ///     partner can lie outside it.
 /// </param>
 /// <remarks>

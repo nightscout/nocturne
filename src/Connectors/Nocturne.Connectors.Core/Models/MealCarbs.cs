@@ -12,7 +12,11 @@ namespace Nocturne.Connectors.Core.Models;
 /// <param name="GivesWay">
 ///     Whether the entry takes the place of carbs stored here that no person changed, rather than being left out for them.
 /// </param>
-public sealed record MealBolus(string LegacyId, bool NamesCarbs, bool Deleted, bool GivesWay = false);
+/// <param name="TakesOver">
+///     Whether carbs that the bolus names take the place of entries of the same sum that are stored already and that no
+///     person changed, for a source whose entries cannot be read in every sync that reads the bolus.
+/// </param>
+public sealed record MealBolus(string LegacyId, bool NamesCarbs, bool Deleted, bool GivesWay = false, bool TakesOver = false);
 
 /// <summary>A carb entry of the source, also one it has deleted or that this publish does not write.</summary>
 /// <param name="LegacyId">The legacy id of the entry.</param>
@@ -157,7 +161,7 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
             var deleted = beside.Where(entry => places[entry.LegacyId].DeletedByPerson).ToList();
             if (rows.Any(row => row.Edited)
                 || (deleted.Count > 0 && IsNamed(deleted))
-                || (deleted.Count + rows.Count > 0 && IsNamed(counted)))
+                || (!bolus.TakesOver && deleted.Count + rows.Count > 0 && IsNamed(counted)))
             {
                 leftOut.Add(bolus.LegacyId);
                 return;

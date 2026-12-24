@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Net;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -79,12 +81,26 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
 
     private HttpResponseMessage Answer(HttpRequestMessage request) => request.RequestUri!.AbsolutePath switch
     {
-        GlookoConstants.V3GraphDataPath => FakeHttpHandler.Json(
+        GlookoConstants.V3GraphDataPath => InWindow(request, point => point["x"]!.GetValue<long>(),
             $$$"""{"series":{"carbAll":[{"x":{{{NoonX + (_pointsAt * 60)}}},"y":50,"yOrig":60}{{{_otherSeries}}}]}}"""),
         GlookoConstants.V3HistoriesPath => _histories is { } answer
-            ? FakeHttpHandler.Json(answer) : FakeHttpHandler.Status(HttpStatusCode.InternalServerError),
+            ? InWindow(request, meal => new DateTimeOffset(meal["item"]!["timestamp"]!.GetValue<DateTime>()).ToUnixTimeSeconds(), answer) : FakeHttpHandler.Status(HttpStatusCode.InternalServerError),
         _ => FakeHttpHandler.Json("{}"),
     };
+
+    /// <summary>The records of <paramref name="json"/> in the window that <paramref name="request"/> asks for.</summary>
+    private static HttpResponseMessage InWindow(HttpRequestMessage request, Func<JsonNode, long> at, string json)
+    {
+        var query = System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query);
+        long Bound(string name) => DateTimeOffset.Parse(query[name]!, CultureInfo.InvariantCulture).ToUnixTimeSeconds();
+        var (from, to) = (Bound("startDate"), Bound("endDate"));
+
+        var root = JsonNode.Parse(json)!.AsObject();
+        var lists = (root["series"] ?? root).AsObject();
+        foreach (var (name, records) in lists.ToList())
+            lists[name] = new JsonArray([.. records!.AsArray().Where(r => at(r!) >= from && at(r!) <= to).Select(r => r!.DeepClone())]);
+        return FakeHttpHandler.Json(root.ToJsonString());
+    }
 
     private Task<SyncResult> SyncAsync(string? histories, bool recorrect = false, DateTime? from = null)
     {
@@ -238,9 +254,11 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
     {
         _pointsAt = 5;
 
-        (await SyncAsync(NoMeals, from: Noon)).CarbsLeftOut.Should().Be(1);
+        (await SyncAsync(NoMeals, from: Noon.AddMinutes(35))).CarbsLeftOut.Should().Be(0);
+        (await LiveAsync()).Should().BeEmpty("another window decides what is in the margin");
 
-        (await LiveAsync()).Should().BeEmpty();
+        await SyncAsync(NoMeals, from: Noon.AddMinutes(5));
+        (await LiveAsync()).Should().ContainSingle();
     }
 
     [Fact]
@@ -292,6 +310,54 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
         (await _store.Context.TreatmentFoods.AsNoTracking().SingleAsync()).CarbIntakeId.Should().Be(bolus.Id);
     }
 
+    /// <summary>The app entry comes before the upload of the pump, and a later sync cannot read the meals.</summary>
+    [Fact]
+    public async Task A_bolus_that_comes_after_its_meal_takes_its_place_with_its_foods()
+    {
+        await SyncAsync(Lunch);
+        await LinkFoodAsync(await _store.Context.CarbIntakes.AsNoTracking().SingleAsync());
+        WithBolusCarbs(10, 60);
+
+        await SyncAsync(Lunch);
+        await SyncAsync(histories: null);
+        await SyncAsync(Lunch.Replace("\"carbs\":60", "\"carbs\":55"));
+
+        var live = await _store.Context.CarbIntakes.AsNoTracking().Where(row => row.DeletedAt == null).ToListAsync();
+        var bolus = live.Should().ContainSingle(row => row.CorrelationId != null).Which;
+        (await _store.Context.TreatmentFoods.AsNoTracking().SingleAsync()).CarbIntakeId.Should().Be(bolus.Id);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_meal_a_person_changed_or_deleted_stands_for_the_bolus_that_comes_after_it(bool deleted)
+    {
+        await SyncAsync(Lunch);
+        if (deleted)
+            await _store.Context.CarbIntakes.ExecuteUpdateAsync(s => s.SetProperty(row => row.DeletedAt, Noon)
+                .SetProperty(row => EF.Property<bool>(row, "DeletedByUser"), true));
+        else
+            await EditAsync("glooko_v3meal_m1");
+        WithBolusCarbs(10, 60);
+
+        await SyncAsync(Lunch);
+
+        (await LiveAsync()).Select(row => row.Id).Should().Equal(deleted ? [] : ["glooko_v3meal_m1"]);
+    }
+
+    /// <summary>A long download is read in windows, and nothing reads the days at their borders again.</summary>
+    [Theory]
+    [InlineData(-10)]
+    [InlineData(10)]
+    [InlineData(0)]
+    public async Task Carbs_at_the_border_of_two_windows_of_one_sync_are_stored_once(int borderMinute)
+    {
+        WithBolusCarbs(5, 60);
+        await SyncAsync(Lunch, from: Noon.AddMinutes(borderMinute).AddDays(-14));
+
+        (await LiveAsync()).Should().ContainSingle().Which.At.Should().Be(Noon.AddMinutes(5));
+    }
+
     [Fact]
     public async Task A_meal_whose_bolus_lies_before_the_window_is_not_stored_beside_it()
     {
@@ -299,7 +365,7 @@ public sealed class GlookoCarbsStoredOnceTests : IDisposable
         await SyncAsync(Lunch);
         _otherSeries = "";
 
-        await SyncAsync(Lunch, from: Noon.AddMinutes(-5));
+        await SyncAsync(Lunch, from: Noon.AddMinutes(25));
 
         (await LiveAsync()).Should().ContainSingle().Which.At.Should().Be(Noon.AddMinutes(-10));
     }
