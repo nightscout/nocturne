@@ -101,20 +101,32 @@ public class TandemPumpListSignInTests
     }
 
     [Fact]
-    public async Task A_list_of_pumps_that_is_down_is_asked_again_and_then_fails_the_run()
+    public async Task A_list_of_pumps_that_is_down_fails_the_run_at_once_and_does_not_sign_in_again()
     {
         _source.Refuses = _ => HttpStatusCode.ServiceUnavailable;
 
         var result = await SyncAsync();
 
         result.Reason.Should().Be(ConnectorSyncReason.SourceUnavailable);
-        _source.PumperReads.Should().HaveCount(Config.MaxRetryAttempts);
+        _source.PumperReads.Should().ContainSingle();
         _tokens.SignIns.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task An_answer_with_no_list_of_pumps_fails_the_run_as_unreadable()
+    {
+        _source.PumperBody = "null";
+
+        var result = await SyncAsync();
+
+        (result.Success, result.Reason).Should().Be((false, ConnectorSyncReason.AnswerUnreadable));
     }
 
     private sealed class Source : HttpMessageHandler
     {
         public Func<string, HttpStatusCode?> Refuses { get; set; } = _ => null;
+        public string PumperBody { get; set; } =
+            TandemPumpLogJson.Pumper("assignment", "2026-05-15T10:00:00", "2026-05-14T00:00:00", "2026-05-15T10:00:00");
         public List<string> PumperReads { get; } = [];
         public List<string> PumpLogReads { get; } = [];
 
@@ -127,7 +139,7 @@ public class TandemPumpListSignInTests
                 return Task.FromResult(new HttpResponseMessage(status));
 
             var body = pumper
-                ? TandemPumpLogJson.Pumper("assignment", "2026-05-15T10:00:00", "2026-05-14T00:00:00", "2026-05-15T10:00:00")
+                ? PumperBody
                 : TandemPumpLogJson.PumpLogs([], []);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
