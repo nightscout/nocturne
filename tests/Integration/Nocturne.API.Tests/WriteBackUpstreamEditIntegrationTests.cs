@@ -1825,7 +1825,6 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     /// <summary>A bolus of 2.5 U created through v4, which has no legacy id, as write-back sent it to <paramref name="upstream"/>.</summary>
     private async Task<Guid> SentUnkeyedBolusAsync(DateTimeOffset slot, HttpMessageHandler upstream)
     {
-        var slot = UniqueSlot();
         var created = await AuthenticatedClient.PostAsJsonAsync("/api/v4/insulin/boluses", new { timestamp = slot, insulin = 2.5 });
         created.IsSuccessStatusCode.Should().BeTrue();
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();

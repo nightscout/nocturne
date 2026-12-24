@@ -78,6 +78,9 @@ public class DecomposerBasePullPlanTests
         /// <summary>Runs before the first adoption, as another writer that gets in between the plan and the write.</summary>
         public Action<OneRecord>? BeforeAdoption { get; set; }
 
+        /// <summary>What write-back sent of the record.</summary>
+        public string Sent { get; set; } = "sent";
+
         public void Take(string id) => _legacyId = id;
 
         private KeyedTable Table => new(
@@ -88,7 +91,7 @@ public class DecomposerBasePullPlanTests
                     : []),
                 PulledOnly: false, TakesUuids: true)],
             (ids, _, _) => Task.FromResult(_legacyId is null
-                ? ids.Where(otherNames.Contains).Select(id => new UnkeyedOwnId(id, WriteBackMaySend: true, "own-source", "sent"))
+                ? ids.Where(otherNames.Contains).Select(id => new UnkeyedOwnId(id, WriteBackMaySend: true, "own-source", Sent))
                 : []),
             (ids, _) =>
             {
@@ -101,7 +104,7 @@ public class DecomposerBasePullPlanTests
             },
             (_, _) => Task.FromResult(0),
             (ids, _, _) => Task.FromResult<IEnumerable<WriteBackSendable>>(
-                [.. ids.Where(id => id == _legacyId).Select(id => new WriteBackSendable(id, "own-source", "sent"))]));
+                [.. ids.Where(id => id == _legacyId).Select(id => new WriteBackSendable(id, "own-source", Sent))]));
 
         public async Task<List<(string? Id, PulledCopy Copy)>> PullAsync(bool sentCoerced, params Entry[] documents)
         {
@@ -201,6 +204,22 @@ public class DecomposerBasePullPlanTests
         var record = new OneRecord(null, Prefix) { BeforeAdoption = r => r.Take(given) };
 
         (await record.PullAsync(sentCoerced: true, Document(id, identifier, says))).Should().Equal((given, copy));
+    }
+
+    /// <summary>What was the echo when the pull planned it is no edit because the record was sent anew since.</summary>
+    [Fact]
+    public async Task AnEcho_StaysOne_WhenItsRecordIsSentAnewAfterThePlan()
+    {
+        var record = new OneRecord(null, Prefix)
+        {
+            BeforeAdoption = r =>
+            {
+                r.Take(Prefix);
+                r.Sent = "sent anew";
+            },
+        };
+
+        (await record.PullAsync(sentCoerced: true, Document(Minted, Prefix, "sent"))).Should().Equal((Prefix, PulledCopy.Echo));
     }
 
     /// <summary>A record that is gone when the pull writes leaves its document to be stored under the <c>_id</c> it came with.</summary>

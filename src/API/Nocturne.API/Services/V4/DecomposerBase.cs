@@ -401,9 +401,11 @@ public abstract class DecomposerBase
     /// </para>
     /// <para>
     /// Of several documents read from Nightscout that name one record by different ids write-back sent, the
-    /// current copy decides, whatever the order of reading: the first write-back would look for to write an edit onto,
-    /// an <c>identifier</c> before an <c>_id</c> and the form it now sends (<paramref name="sentUnder"/>) before the
-    /// older ones: the prefix of the row's uuid, the legacy id, and that uuid in full. The others are what an earlier write-back left, and are echoes.
+    /// current copy decides, whatever the order of reading: the first write-back would look for to write an
+    /// edit onto, an <c>identifier</c> before an <c>_id</c> and the form it now sends
+    /// (<paramref name="sentUnder"/>) before the older ones: the prefix of the row's uuid, the legacy id, and
+    /// that uuid in full. The others are what an earlier write-back left, and are echoes, except a document
+    /// under the legacy id an uploader gave the record, which is that uploader's own.
     /// </para>
     /// </remarks>
     /// <param name="uploadedNameCanNameRecord">
@@ -597,8 +599,6 @@ public abstract class DecomposerBase
                 : name.Name == key ? 2
                 : MongoObjectId.IsObjectId(name.Name) ? 1 : 3);
 
-        // The legacy id an uploader gave the record is also what its own document upstream is held under, which
-        // is no copy write-back left.
         bool IsSuperseded(RecordName name, string key) =>
             fromNightscout && !IsSplitHalf(name)
             && (name.IsOwn || name.Name != key || takenBefore.Contains(key))
