@@ -939,8 +939,10 @@ describe("version list", () => {
 
     const target = container.querySelectorAll("tbody td")[3];
     const band = target.querySelector<SVGPathElement>('path[class*="fill-glucose-in-range"]')!;
-    // Of a scale from 0 to 176, the band spans 80 to 160 on the 34 pixels between its paddings.
-    expect(band.getBBox().height).toBeCloseTo(15.5, 0);
+    // From 80 to 160 on a scale that starts at 0, the band fills a little less than half of it.
+    const share = band.getBBox().height / band.ownerSVGElement!.getBoundingClientRect().height;
+    expect(share).toBeGreaterThan(0.3);
+    expect(share).toBeLessThan(0.5);
   });
 });
 

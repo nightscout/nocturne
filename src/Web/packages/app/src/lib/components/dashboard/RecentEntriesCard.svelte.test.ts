@@ -10,7 +10,6 @@ import Harness from "./RecentEntriesCardHarness.test.svelte";
 const FAILED = "Could not load the glucose readings.";
 
 describe("RecentEntriesCard", () => {
-  // The units persist to localStorage, which later test files in the browser run share.
   afterEach(() => setGlucoseUnits("mg/dl"));
 
   it.each([

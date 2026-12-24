@@ -13,21 +13,20 @@ const shownIn = (index: number) =>
     .elements()
     .map((cell) => cell.textContent?.trim());
 
-// The units persist to localStorage, which later test files in the browser run share.
 afterEach(() => {
   glucoseUnits.current = "mg/dl";
 });
 
 describe("ScheduleView, read only", () => {
   it.each([
-    ["mg/dl", "mg/dL", ["00:00", "99", "126"]],
-    ["mmol", "mmol/L", ["00:00", "5.5", "7"]],
+    ["mg/dl", "mg/dL", ["00:00", "99", "128"]],
+    ["mmol", "mmol/L", ["00:00", "5.5", "7.1"]],
   ] as const)("shows the stored low and high in %s", async (units, unit, shown) => {
     glucoseUnits.current = units;
     await render(ScheduleView, {
       title: "Target range",
       unit,
-      entries: [{ time: "00:00", low: 99, high: 126 }],
+      entries: [{ time: "00:00", low: 99, high: 128 }],
       sourceUnits: "mg/dl",
     });
 

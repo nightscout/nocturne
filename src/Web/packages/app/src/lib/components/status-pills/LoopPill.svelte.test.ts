@@ -91,7 +91,6 @@ describe("LoopPill last enacted action", () => {
 describe("LoopPill eventual glucose", () => {
   const data = { ...loop({ type: "temp_basal", rate: 1, duration: 30 }), eventualBG: 108 };
 
-  // The units persist to localStorage, which later test files in the browser run share.
   afterEach(() => setGlucoseUnits("mg/dl"));
 
   it.each([

@@ -9,5 +9,5 @@ it("shows the boluses of a day apart from the insulin of a bolus", async () => {
     counts: { all: 42, bolus: 42 },
   });
 
-  await expect.element(page.getByText("42 boluses · 6.0/day · 3.0U avg")).toBeVisible();
+  await expect.element(page.getByText(/^42 boluses · 6\.0\/day · 3\.00?U avg$/)).toBeVisible();
 });

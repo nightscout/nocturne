@@ -1,5 +1,5 @@
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
+import { cdp, page } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import type { AlertRuleResponse } from "@nocturne/api-client";
@@ -286,15 +286,22 @@ describe("alert rule editor", () => {
     });
   });
 
-  it("replays the day of the past alert that is selected", async () => {
-    history = { items: [{ id: "h1", startedAt: "2026-04-28T12:00:00Z" }], totalCount: 1 };
-    openRule(RULE_ID);
+  describe("in a fixed time zone", () => {
+    beforeEach(() =>
+      cdp().send("Emulation.setTimezoneOverride", { timezoneId: "America/New_York" })
+    );
+    afterEach(() => cdp().send("Emulation.setTimezoneOverride", { timezoneId: "" }));
 
-    await render(RuleEditorPage, {});
-    await page.getByTitle("Replay this day").click();
+    it("sends the date of the selected past alert to the replay", async () => {
+      history = { items: [{ id: "h1", startedAt: "2026-04-28T12:00:00Z" }], totalCount: 1 };
+      openRule(RULE_ID);
 
-    await expect.poll(() => refusal.replayed).toHaveLength(1);
-    expect(refusal.replayed[0]).toMatchObject({ date: "2026-04-28" });
+      await render(RuleEditorPage, {});
+      await page.getByTitle("Replay this day").click();
+
+      await expect.poll(() => refusal.replayed).toHaveLength(1);
+      expect(refusal.replayed[0]).toMatchObject({ date: "2026-04-28" });
+    });
   });
 
   it.each([

@@ -42,7 +42,7 @@ describe("FiringChart", () => {
     expect(skeleton()).toBeNull();
   });
 
-  it("marks the alert on the line at the time it started", async () => {
+  it("marks the alert three hours into the five it shows", async () => {
     const read = deferredQuery<ReturnType<typeof answer>>();
     vi.mocked(getChartData).mockReturnValue(read.query as never);
     await render(Harness, props(new Date(Date.now() - 6 * HOUR)));
@@ -54,7 +54,11 @@ describe("FiringChart", () => {
       return box ? box.left + box.width / 2 : NaN;
     };
     await expect.poll(() => center('circle[r="4"]')).toBeGreaterThan(0);
-    expect(center('circle[r="4"]')).toBeCloseTo(center(String.raw`line.stroke-foreground\/80`), 0);
+    const dot = center('circle[r="4"]');
+    expect(dot).toBeCloseTo(center(String.raw`line.stroke-foreground\/80`), 0);
+    const plot = chart.element().querySelector("svg")!.getBoundingClientRect();
+    const [left, right] = [plot.left + 40, plot.right - 12];
+    expect((dot - left) / (right - left)).toBeCloseTo(0.6, 1);
   });
 
   it("keeps the skeleton until the read for a new time settles", async () => {

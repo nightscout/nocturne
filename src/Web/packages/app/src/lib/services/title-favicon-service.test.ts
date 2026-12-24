@@ -120,8 +120,8 @@ describe("TitleFaviconService", () => {
     });
 
     it.each([
-      ["mg/dl", "180 +18", "180"],
-      ["mmol", "10 +1.0", "10"],
+      ["mg/dl", "171 +18", "171"],
+      ["mmol", "9.5 +1.0", "9.5"],
     ] as const)("is in %s in the title and on the icon", (units, title, icon) => {
       viewer.units = units;
       const settings = make_settings({
@@ -130,7 +130,7 @@ describe("TitleFaviconService", () => {
         faviconShowBg: true,
       });
 
-      service.update(180, "Flat", 18, settings, "in-range");
+      service.update(171, "Flat", 18, settings, "in-range");
 
       expect(document.title).toBe(title);
       expect(vi.mocked(renderGlucoseIcon).mock.lastCall![0].text).toBe(icon);

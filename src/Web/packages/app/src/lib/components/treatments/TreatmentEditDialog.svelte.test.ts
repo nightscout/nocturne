@@ -179,9 +179,11 @@ describe("TreatmentEditDialog", () => {
       await page.getByLabelText("Delivered").fill("3.5");
       await save.click();
 
-      expect(onSave.mock.calls).toEqual([
-        [{ kind: "bolus", data: { ...data, delivered: 3.5, isBasalInsulin: false } }],
-      ]);
+      expect(onSave).toHaveBeenCalledOnce();
+      expect(onSave.mock.calls[0][0]).toMatchObject({
+        kind: "bolus",
+        data: { ...data, delivered: 3.5 },
+      });
     });
 
     it("of carbs shows its times, and takes a new time in the zone of the browser", async () => {

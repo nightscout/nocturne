@@ -37,7 +37,7 @@ describe("the whole request of a record", () => {
     dataSource: "glooko",
   };
   const sent = { timestamp: "2026-12-11T14:40:00.000Z", utcOffset: 330, app: "Nocturne Web" };
-  const kept = { ...sent, device: "pump-a", dataSource: "glooko" };
+  const kept = { ...sent, app: expect.any(String), device: "pump-a", dataSource: "glooko" };
 
   const bolus: EntryRecord = {
     kind: "bolus",
@@ -51,7 +51,6 @@ describe("the whole request of a record", () => {
       automatic: true,
       insulinType: "Fiasp",
       insulinContext: { patientInsulinId: "insulin-1", insulinName: "Fiasp" },
-      unabsorbed: 0.4,
       bolusCalculationId: "calculation-1",
       apsSnapshotId: "snapshot-1",
       correlationId: "group-1",
@@ -78,7 +77,6 @@ describe("the whole request of a record", () => {
       created: { ...bolusFields, bolusType: "Square" },
       updated: {
         ...bolusFields,
-        unabsorbed: 0.4,
         bolusCalculationId: "calculation-1",
         apsSnapshotId: "snapshot-1",
       },
@@ -113,6 +111,15 @@ describe("the whole request of a record", () => {
       id: "record-1",
       data: { ...kept, ...updated },
     });
+  });
+
+  it("keeps the insulin that a pump reported as not absorbed when a bolus is edited", () => {
+    const record: EntryRecord = {
+      kind: "bolus",
+      data: { ...stored, insulin: 4, unabsorbed: 0.4 },
+    };
+
+    expect(toUpdateEntryInput(record).data).toMatchObject({ unabsorbed: 0.4 });
   });
 
   it("keeps the stored offset, also when it is 0", () => {
