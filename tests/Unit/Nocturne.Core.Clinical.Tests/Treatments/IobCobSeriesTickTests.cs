@@ -40,12 +40,12 @@ public class IobCobSeriesTickTests
     }
 
     [Fact]
-    public void ATick_CountsNoCarbsEatenMoreThanSixHoursBeforeIt()
+    public void ATick_CountsNoCarbsEatenMoreThanADayBeforeIt()
     {
-        // 300 g at 30 g/h last over ten hours.
-        var ticks = Series([], [Carbs(Now - 7 * Hour, 300)], [], Now - Hour, Now, Now, Hour);
+        // 900 g at 30 g/h last over thirty hours.
+        var ticks = Series([], [Carbs(Now - 25 * Hour, 900)], [], Now - Hour, Now, Now, Hour);
 
-        Assert.Equal([130, 0], ticks.Select(t => Math.Round(t.Cob!.Value, 9)));
+        Assert.Equal([190, 0], ticks.Select(t => Math.Round(t.Cob!.Value, 9)));
     }
 
     [Fact]
