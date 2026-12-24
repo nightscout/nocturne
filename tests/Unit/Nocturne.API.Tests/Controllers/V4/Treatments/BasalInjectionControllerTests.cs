@@ -310,7 +310,9 @@ public class BasalInjectionControllerTests
 
         await CreateController().Create(new CreateBasalInjectionRequest
         {
-            Timestamp = DateTimeOffset.UtcNow, PatientInsulinId = insulin.Id, Units = 10,
+            Timestamp = DateTimeOffset.UtcNow,
+            PatientInsulinId = insulin.Id,
+            Units = 10,
         });
 
         captured!.InsulinContext!.PatientInsulinId.Should().Be(insulin.Id);
@@ -325,7 +327,9 @@ public class BasalInjectionControllerTests
         _insulinRepoMock.Setup(r => r.GetByIdAsync(insulin.Id, It.IsAny<CancellationToken>())).ReturnsAsync(insulin);
         CreateBasalInjectionRequest DoseOn(int day) => new()
         {
-            Timestamp = new DateTimeOffset(2026, 3, day, 12, 0, 0, TimeSpan.Zero), PatientInsulinId = insulin.Id, Units = 10,
+            Timestamp = new DateTimeOffset(2026, 3, day, 12, 0, 0, TimeSpan.Zero),
+            PatientInsulinId = insulin.Id,
+            Units = 10,
         };
 
         var result = await CreateController().CreateBulk([DoseOn(first), DoseOn(second)]);
