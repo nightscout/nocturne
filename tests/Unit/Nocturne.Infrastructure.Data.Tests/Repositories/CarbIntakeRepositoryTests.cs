@@ -12,6 +12,7 @@ using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 
 namespace Nocturne.Infrastructure.Data.Tests.Repositories;
 
@@ -194,6 +195,80 @@ public class CarbIntakeRepositoryTests : IDisposable
         (await _repo.GetServedToLoopsAsync(null, null, 10, true, includeDeleted: false)).Should().BeEmpty();
         (await _repo.GetServedToLoopsAsync(null, null, 10, true, includeDeleted: true))
             .Should().ContainSingle().Which.Should().Match<HistoryRecord<CarbIntake>>(row => row.Deleted && row.Record.Id == live.Id);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RestoreAsync_OfAFoodLogWhoseOtherFormIsLive_IsRefused(bool restoresTheServed)
+    {
+        var log = Guid.CreateVersion7();
+        var deleted = await FoodLogAsync(DateTime.UtcNow, restoresTheServed ? FoodLogCarbs.Live(log) : FoodLogCarbs.Held(log));
+        await _repo.DeleteAsync(deleted.Id, WriteOrigin.Live);
+        var live = await FoodLogAsync(DateTime.UtcNow, restoresTheServed ? FoodLogCarbs.Held(log) : FoodLogCarbs.Live(log));
+
+        var restore = () => _repo.RestoreAsync(deleted.Id, WriteOrigin.Live);
+
+        await restore.Should().ThrowAsync<RecreationBlockedException>();
+        (await _repo.BulkRestoreAsync([deleted.Id], WriteOrigin.Live)).Conflicts.Should().Equal(deleted.Id);
+        (await _repo.GetAsync(null, null, null, null)).Select(c => c.Id).Should().Equal(live.Id);
+    }
+
+    [Fact]
+    public async Task RestoreAsync_OfAFoodLogBesideTheOtherFormOfAnotherLogOrSource_RestoresIt()
+    {
+        var log = Guid.CreateVersion7();
+        var deleted = await FoodLogAsync(DateTime.UtcNow, FoodLogCarbs.Live(log));
+        await _repo.DeleteAsync(deleted.Id, WriteOrigin.Live);
+        await FoodLogAsync(DateTime.UtcNow, FoodLogCarbs.Held(Guid.CreateVersion7()));
+        await _repo.CreateAsync(
+            new CarbIntake { Timestamp = DateTime.UtcNow, DataSource = "another", SyncIdentifier = FoodLogCarbs.Held(log), Carbs = 5 },
+            WriteOrigin.Live);
+
+        (await _repo.RestoreAsync(deleted.Id, WriteOrigin.Live)).Id.Should().Be(deleted.Id);
+    }
+
+    [Fact]
+    public async Task BulkRestoreAsync_OfBothFormsOfAFoodLog_RestoresTheOneDeletedLast()
+    {
+        var log = Guid.CreateVersion7();
+        var first = await FoodLogAsync(DateTime.UtcNow, FoodLogCarbs.Live(log));
+        await _repo.DeleteAsync(first.Id, WriteOrigin.Live);
+        var last = await FoodLogAsync(DateTime.UtcNow, FoodLogCarbs.Held(log));
+        await _repo.DeleteAsync(last.Id, WriteOrigin.Live);
+        await _context.CarbIntakes.IgnoreQueryFilters().Where(c => c.Id == first.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.DeletedAt, DateTime.UtcNow.AddMinutes(-5)));
+        _context.ChangeTracker.Clear();
+
+        var result = await _repo.BulkRestoreAsync([first.Id, last.Id], WriteOrigin.Live);
+
+        result.Restored.Select(c => c.Id).Should().Equal(last.Id);
+        result.Conflicts.Should().Equal(first.Id);
+    }
+
+    private static CarbIntake HeldForm(CarbIntake served, Guid log, double carbs) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        Timestamp = served.Timestamp,
+        DataSource = served.DataSource,
+        SyncIdentifier = FoodLogCarbs.Held(log),
+        Carbs = carbs,
+    };
+
+    /// <summary>The person's delete is of the served row, so nothing of the log is live for an edit to change.</summary>
+    [Fact]
+    public async Task HoldFoodLogAsync_OfAServedIntakeAPersonDeletedMeanwhile_WritesNothing()
+    {
+        var log = Guid.CreateVersion7();
+        var served = await FoodLogAsync(DateTime.UtcNow, FoodLogCarbs.Live(log));
+        await _repo.DeleteAsync(served.Id, WriteOrigin.Live);
+        await _context.CarbIntakes.IgnoreQueryFilters().Where(c => c.Id == served.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => EF.Property<bool>(c, NocturneDbContext.DeletedByUserProperty), true));
+        _context.ChangeTracker.Clear();
+
+        (await _repo.HoldFoodLogAsync(served.Id, HeldForm(served, log, 45), WriteOrigin.Live)).Should().BeNull();
+
+        (await _repo.GetAsync(null, null, null, null)).Should().BeEmpty();
     }
 
     [Fact]

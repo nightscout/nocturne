@@ -2440,12 +2440,13 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     }
 
     /// <inheritdoc cref="IMovableRecordRepository{T}.Retirement"/>
-    public IRecordRetirement Retirement(Guid id) => new RowRetirement(this, id);
+    public IRecordRetirement Retirement(Guid id) => Retirement(id, "entry_type_changed");
 
-    private sealed class RowRetirement(V4RepositoryBase<TModel, TEntity> repository, Guid id) : RecordRetirement
+    /// <summary>The retirement of the row <paramref name="id"/>, audited as a delete for <paramref name="scope"/>.</summary>
+    private protected RecordRetirement Retirement(Guid id, string scope) => new RowRetirement(this, id, scope);
+
+    private sealed class RowRetirement(V4RepositoryBase<TModel, TEntity> repository, Guid id, string scope) : RecordRetirement
     {
-        private const string Scope = "entry_type_changed";
-
         private AuditedSoftDeleteResult<TEntity>? _retired;
 
         public override async Task<bool> LockAsync(NocturneDbContext ctx, CancellationToken ct)
@@ -2471,13 +2472,14 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         public override async Task<DateTime?> RetireAsync(NocturneDbContext ctx, CancellationToken ct)
         {
             var row = ctx.Set<TEntity>().Where(e => e.Id == id);
-            var result = await ctx.AuditedSoftDeleteWithEntitiesAsync(row, auditContext: null, Scope, DuplicateDelete.PromoteSurvivor, ct);
+            var result = await ctx.AuditedSoftDeleteWithEntitiesAsync(row, auditContext: null, scope, DuplicateDelete.PromoteSurvivor, ct);
             if (result.Count == 0)
                 return null;
 
             _retired = result;
             var deleted = ctx.Set<TEntity>().IncludingDeleted().Where(e => e.Id == id);
-            await deleted.ExecuteUpdateAsync(s => s.SetProperty(e => EF.Property<bool>(e, nameof(IMovedRow.Moved)), true), ct);
+            if (typeof(IMovedRow).IsAssignableFrom(typeof(TEntity)))
+                await deleted.ExecuteUpdateAsync(s => s.SetProperty(e => EF.Property<bool>(e, nameof(IMovedRow.Moved)), true), ct);
             return await deleted.Select(e => e.SysUpdatedAt).SingleAsync(ct);
         }
 

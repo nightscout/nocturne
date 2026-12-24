@@ -13,7 +13,7 @@ internal abstract class RecordRetirement : IRecordRetirement
     /// <returns>Whether the move may go on: false when a person has deleted the row.</returns>
     public abstract Task<bool> LockAsync(NocturneDbContext ctx, CancellationToken ct);
 
-    /// <summary>Deletes the row as the system and marks it moved (<see cref="Entities.IMovedRow"/>).</summary>
+    /// <summary>Deletes the row as the system and marks it moved where its type is an <see cref="Entities.IMovedRow"/>.</summary>
     /// <returns>The stamp of the delete, or null when the row was not live.</returns>
     public abstract Task<DateTime?> RetireAsync(NocturneDbContext ctx, CancellationToken ct);
 

@@ -4841,6 +4841,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         if (await _foodLogHolds.HoldAsync(served, record, origin, ct) is { } held)
             result.UpdatedRecords.Add(held);
+        else
+            result.SkippedDeleted++;
         return true;
     }
 

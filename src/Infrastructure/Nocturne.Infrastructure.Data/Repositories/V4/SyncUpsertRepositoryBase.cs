@@ -353,6 +353,15 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     protected virtual bool NewestDocumentCounts => !KeepsRowsMatchedByLegacyId && NightscoutDocuments.AreUnderWay;
 
     /// <summary>
+    /// The sync keys of <paramref name="entities"/>, each held by a record the user deleted, that do not block the
+    /// write: the live row that governs the record (<see cref="SoftDeleteDedupExtensions.GoverningRow{TEntity}"/>) is
+    /// stored under another key. Default none.
+    /// </summary>
+    protected virtual Task<IReadOnlySet<string>> KeysGovernedByALiveRowAsync(
+        NocturneDbContext ctx, IReadOnlyCollection<TEntity> entities, CancellationToken ct) =>
+        Task.FromResult<IReadOnlySet<string>>(new HashSet<string>());
+
+    /// <summary>
     /// The legacy ids of <paramref name="entities"/> that rows they are written onto take. A row keeps its own when
     /// write-back may have sent it, since the echo of that send is known by it, and when another row, or a record the
     /// user deleted, holds the new one.
@@ -378,7 +387,8 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     /// own, then match existing rows in the DB by that key and apply the write to them. Persists the updates inside the
     /// transaction before returning so the base's insert loop (which clears the tracker) doesn't lose them.
     /// A key held by a row the user deleted drops the record from the batch, per
-    /// <see cref="SoftDeleteDedupExtensions.WhereBlocksRecreation{TEntity}"/>, and is counted in
+    /// <see cref="SoftDeleteDedupExtensions.WhereBlocksRecreation{TEntity}"/> and unless
+    /// <see cref="KeysGovernedByALiveRowAsync"/> names it, and is counted in
     /// <see cref="V4RepositoryBase{TModel,TEntity}.UpsertSplit.SkippedDeleted"/>. A record with a legacy id of its own
     /// that loses its key to another of the batch is counted in
     /// <see cref="V4RepositoryBase{TModel,TEntity}.UpsertSplit.HeldByAnother"/>.
@@ -415,7 +425,19 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         var existingByKey = await ctx.WriteWithHistoryClampLiftedAsync(
             token => ctx.Set<TEntity>().IncludingDeleted().GoverningRowsBySyncKeyAsync(entities, token), ct);
         var hidden = await HiddenAsync(ctx, existingByKey.Values, ct);
-        var blocked = await ctx.GetStoredSyncKeyBlocksAsync(entities, ct);
+        var blocked = (await ctx.GetStoredSyncKeyBlocksAsync(entities, ct)).ToHashSet(StringComparer.Ordinal);
+        var barred = entities
+            .Where(e => e.SyncKey() is { } key
+                && (existingByKey.TryGetValue(key, out var row) ? row.DeletedAt is not null : blocked.Contains(key)))
+            .ToList();
+        if (barred.Count > 0)
+        {
+            foreach (var key in await KeysGovernedByALiveRowAsync(ctx, barred, ct))
+            {
+                existingByKey.Remove(key);
+                blocked.Remove(key);
+            }
+        }
 
         // A row of a treatment an import read as re-typed is no document of the dose any more, and is handed over later.
         bool IsRanked(TEntity existing) => existing.DeletedAt == null

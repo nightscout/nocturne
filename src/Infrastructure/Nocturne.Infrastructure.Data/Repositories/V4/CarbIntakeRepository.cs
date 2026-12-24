@@ -247,6 +247,80 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
             DuplicateDelete.PromoteSurvivor, origin, ct);
     }
 
+    /// <inheritdoc />
+    protected override async Task<IReadOnlySet<string>> KeysGovernedByALiveRowAsync(
+        NocturneDbContext ctx, IReadOnlyCollection<CarbIntakeEntity> entities, CancellationToken ct)
+    {
+        var forms = entities
+            .Select(e => (Entity: e, Others: FoodLogCarbs.FormsOf(e.SyncIdentifier!).Where(form => form != e.SyncIdentifier).ToList()))
+            .Where(e => e.Others.Count > 0)
+            .ToList();
+        if (forms.Count == 0)
+            return new HashSet<string>();
+
+        var wanted = forms.SelectMany(f => f.Others).Distinct().ToList();
+        var live = (await ctx.WriteWithHistoryClampLiftedAsync(
+                token => ctx.CarbIntakes.AsNoTracking()
+                    .Where(e => wanted.Contains(e.SyncIdentifier!))
+                    .Select(e => new { e.DataSource, e.SyncIdentifier })
+                    .ToListAsync(token), ct))
+            .Select(e => (e.DataSource, e.SyncIdentifier!))
+            .ToHashSet();
+        return forms.Where(f => f.Others.Any(form => live.Contains((f.Entity.DataSource, form))))
+            .Select(f => f.Entity.SyncKey()!)
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <inheritdoc />
+    public async Task<CarbIntake?> HoldFoodLogAsync(
+        Guid servedId, CarbIntake held, WriteOrigin origin, CancellationToken ct = default)
+    {
+        var written = await AgainAfterAnEditAsync(() => MoveHereAsync(
+            held, onto: null, [new FoodLogRetirement(Retirement(servedId, "food_log_held"), servedId, held)], origin, ct));
+        if (written.Count == 0)
+            return null;
+        await ReportWrittenAsync([typeof(TreatmentFood)]);
+        return written[0];
+    }
+
+    /// <summary>The retirement of a served food log's row, with what hangs on it handed to the held row.</summary>
+    private sealed class FoodLogRetirement(RecordRetirement row, Guid servedId, CarbIntake held) : RecordRetirement
+    {
+        public override Task<bool> LockAsync(NocturneDbContext ctx, CancellationToken ct) => row.LockAsync(ctx, ct);
+
+        public override async Task<DateTime?> RetireAsync(NocturneDbContext ctx, CancellationToken ct)
+        {
+            if (await row.RetireAsync(ctx, ct) is not { } retiredAt)
+                return null;
+
+            await ctx.WriteWithHistoryClampLiftedAsync(
+                async token =>
+                {
+                    var now = ctx.Clock.GetUtcNow();
+                    var heldId = await ctx.CarbIntakes
+                        .Where(e => e.DataSource == held.DataSource && e.SyncIdentifier == held.SyncIdentifier)
+                        .Select(e => e.Id).SingleAsync(token);
+                    await ctx.TreatmentFoods.Where(line => line.CarbIntakeId == servedId)
+                        .ExecuteUpdateAsync(
+                            s => s.SetProperty(line => line.CarbIntakeId, heldId)
+                                .SetProperty(line => line.SysUpdatedAt, now.UtcDateTime),
+                            token);
+                    return await ctx.ConnectorFoodEntries
+                        .Where(entry => entry.Status == ConnectorFoodEntryStatus.Matched && entry.MatchedCarbIntakeId == servedId)
+                        .ExecuteUpdateAsync(
+                            s => s.SetProperty(entry => entry.MatchedCarbIntakeId, heldId)
+                                .SetProperty(entry => entry.ResolvedAt, now)
+                                .SetProperty(entry => entry.SysUpdatedAt, now.UtcDateTime),
+                            token);
+                },
+                ct);
+            return retiredAt;
+        }
+
+        public override Task AnnounceAsync(NocturneDbContext ctx, WriteOrigin origin, CancellationToken ct) =>
+            row.AnnounceAsync(ctx, origin, ct);
+    }
+
     public async Task RecordRemovalAsync(int count, string scope, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);

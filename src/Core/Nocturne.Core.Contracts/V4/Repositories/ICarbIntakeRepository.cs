@@ -166,6 +166,16 @@ public interface ICarbIntakeRepository
     /// intakes under <paramref name="scope"/>, when <see cref="DeleteWrittenAsync"/> ran system-attributed.
     /// </summary>
     Task RecordRemovalAsync(int count, string scope, CancellationToken ct = default);
+
+    /// <summary>
+    /// Stores <paramref name="held"/>, a food log's intake under its held key
+    /// (<see cref="Nocturne.Core.Constants.FoodLogCarbs.Held"/>), in place of the served one
+    /// <paramref name="servedId"/>, in one transaction: the served row is deleted as the system, and its food lines
+    /// and the food entries matched to it go to the held one. A held intake a person deleted before does not refuse
+    /// it, since the served one is the log's live record.
+    /// </summary>
+    /// <returns>The held intake, or null with nothing written when the log has no live intake any more.</returns>
+    Task<CarbIntake?> HoldFoodLogAsync(Guid servedId, CarbIntake held, WriteOrigin origin, CancellationToken ct = default);
 }
 
 /// <summary>

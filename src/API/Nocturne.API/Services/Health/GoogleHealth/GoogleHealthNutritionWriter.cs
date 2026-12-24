@@ -79,7 +79,7 @@ public sealed class GoogleHealthNutritionWriter(
     /// </summary>
     internal static readonly TimeSpan ClockSkew = TimeSpan.FromMinutes(2);
 
-    private readonly FoodLogCarbHolds holds = new(carbIntakes, treatmentFoods, entries, auditContext);
+    private readonly FoodLogCarbHolds holds = new(carbIntakes, auditContext);
 
     private const string Label = "Google Health";
     private const int CarbIntakePageSize = 500;
