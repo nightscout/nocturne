@@ -97,7 +97,7 @@ describe("latest records page", () => {
     answer = () => ({ ...full, rejectedUploads: 3 });
     const { unmount } = await render(LatestRecordsPage);
     await expect
-      .element(browserPage.getByText(/3 uploads from this source were not stored/))
+      .element(browserPage.getByText(/have 3 entries with the name of this source/))
       .toBeVisible();
     await expect
       .element(browserPage.getByRole("link", { name: "Rejected uploads" }))
@@ -113,6 +113,13 @@ describe("latest records page", () => {
       );
       await again.unmount();
     }
+  });
+
+  it("points to the rejected uploads when nothing arrived, though none names the source", async () => {
+    answer = () => ({ ...full, types: [], rejectedUploads: 0 });
+    await render(LatestRecordsPage);
+
+    await expect.element(browserPage.getByRole("link", { name: "Rejected uploads" })).toBeVisible();
   });
 
   it("tells when no record arrived, and what the viewer's access leaves out", async () => {

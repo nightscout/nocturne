@@ -30,6 +30,8 @@ public class LatestRecordsServiceTests
 
     private Task<LatestRecords?> ReadAsync(string source, HashSet<string>? scopes = null, bool clamped = false)
     {
+        _data.Setup(d => d.ApsSnapshotDevicesAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new ApsDeviceLastSeen("Pixel 9", null, Now.UtcDateTime, nameof(AidAlgorithm.AndroidAps))]);
         _data.Setup(d => d.LatestArrivalsAsync(
                 It.IsAny<RecordOrigin>(), It.IsAny<ReadableRecords>(), It.IsAny<DateTime>(), 20, It.IsAny<CancellationToken>()))
             .Callback((RecordOrigin origin, ReadableRecords readable, DateTime since, int _, CancellationToken _) =>
@@ -151,6 +153,20 @@ public class LatestRecordsServiceTests
         await ReadAsync("source:loop://iPhone");
 
         _origin.Should().Be(new RecordOrigin.Handle("loop://iPhone"));
+    }
+
+    [Theory]
+    [InlineData("Pixel 9", null, "Pixel 9")]
+    [InlineData("loop://iPhone", null, "loop://iPhone")]
+    [InlineData("dev-sample", "dev-sample", null)]
+    public async Task ASourceWithNoConnectionHasTheNameTheConnectionsListGivesIt(string key, string? dataSource, string? device)
+    {
+        Arrived(new Bolus { Insulin = 1, DataSource = dataSource, Device = device });
+
+        var records = await ReadAsync($"source:{key}");
+
+        var listed = DataSourceService.DescribeStream(dataSource, device, new HashSet<string> { "Pixel 9" });
+        (records!.Name, records.Kind, records.ReportedAs).Should().Be((listed.Name, listed.Kind, key));
     }
 
     [Fact]

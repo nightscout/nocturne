@@ -70,7 +70,8 @@ late, or the clock of the device is not correct.
   another source in its place.
 
 **Stored values** shows what Nocturne stored, and the extra fields that came with the record. It is
-not the original upload. You see only the types of records that your access includes.
+not the original upload. You see only the types of records that your access includes. The page does not
+include sleep, food, and profiles.
 
 ## Delete the data of a stream
 

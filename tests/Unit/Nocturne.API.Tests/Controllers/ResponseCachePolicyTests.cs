@@ -2,6 +2,7 @@ using System.Reflection;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Glucose;
+using Nocturne.API.Controllers.V4.Platform;
 using Nocturne.API.Controllers.V4.Profiles;
 using Nocturne.API.Controllers.V4.Treatments;
 using V1EntriesController = Nocturne.API.Controllers.V1.EntriesController;
@@ -53,6 +54,7 @@ public class ResponseCachePolicyTests
     [InlineData(typeof(ProfileController), nameof(ProfileController.GetActiveSchedules))]
     [InlineData(typeof(PredictionController), nameof(PredictionController.GetProfileSnapshot))]
     [InlineData(typeof(TreatmentLogController), nameof(TreatmentLogController.GetStats))]
+    [InlineData(typeof(ServicesController), nameof(ServicesController.GetLatestRecords))]
     public void MutableReads_AreNeverStored(Type controller, string action)
     {
         var cache = CacheOn(controller, action);

@@ -199,6 +199,20 @@ public class LatestArrivalsTests(RlsCompletenessFixture fx)
         plan.Descendants("Index Name").Should().Equal(["ix_sensor_glucose_tenant_history"], plan.ToString());
     }
 
+    [Fact]
+    public void Every_table_has_an_index_that_bounds_the_read_to_the_window()
+    {
+        using var scope = TenantReaderData.BuildProvider(fx.AppConnectionString).CreateScope();
+        using var db = scope.ServiceProvider.GetRequiredService<IDbContextFactory<NocturneDbContext>>().CreateDbContext();
+
+        V4RecordTables.Arrivals
+            .Where(t => !db.Model.FindEntityType(t.Entity)!.GetIndexes().Any(i =>
+                i.GetFilter() is null
+                && i.Properties.Take(2).Select(p => p.Name).ToList() is ["TenantId", "SysUpdatedAt" or "SysCreatedAt"]))
+            .Select(t => t.Name)
+            .Should().BeEmpty();
+    }
+
     private static SensorGlucoseEntity Glucose(Guid? writer, string? dataSource, string? device, DateTime at) =>
         new()
         {

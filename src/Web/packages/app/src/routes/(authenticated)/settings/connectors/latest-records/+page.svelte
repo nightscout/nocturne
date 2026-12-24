@@ -3,20 +3,19 @@
   import { resolve } from "$app/paths";
   import { getLatestRecords } from "#lib/api/generated/services.generated.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
+  import StoredValues from "#lib/components/connectors/StoredValues.svelte";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import SettingsPageSkeleton from "#lib/components/settings/SettingsPageSkeleton.svelte";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
-  import { DisclosureSummary } from "#lib/components/ui/disclosure/index.js";
   import * as Table from "#lib/components/ui/table/index.js";
   import {
     hiddenReasonText,
     latestRecordSummary,
     latestRecordTypeLabel,
   } from "#lib/connectors/latest-records.svelte.js";
-  import { storedValues } from "#lib/connectors/stored-values.js";
   import { dataSourceKindLabel } from "#lib/utils/data-source-display.svelte.js";
   import { formatMediumDateTime } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
@@ -38,6 +37,8 @@
   const sourceName = $derived(
     latest?.kind ? dataSourceKindLabel(latest.kind) : (latest?.name ?? "API token")
   );
+
+  const nothingArrived = $derived((latest?.types ?? []).length === 0);
 
   let refreshing = $state(false);
   async function refresh() {
@@ -70,10 +71,13 @@
       <h1 class="text-2xl font-bold tracking-tight">Latest records</h1>
       {#if latest}
         <p class="truncate font-medium">{sourceName}</p>
+        {#if latest.reportedAs && latest.reportedAs !== sourceName}
+          <p class="truncate text-sm text-muted-foreground">{latest.reportedAs}</p>
+        {/if}
         <p class="max-w-prose text-sm text-muted-foreground">
           The last {latest.limitPerType} records of each type that arrived in the last
           {latest.windowDays} days. The record that arrived last is first. These are the values that
-          Nocturne stored, not the original upload.
+          Nocturne stored, not the original upload. This page does not include sleep, food, and profiles.
         </p>
       {/if}
     </div>
@@ -104,16 +108,21 @@
     {/if}
 
     {#if latest}
-      {#if latest.rejectedUploads}
+      {#if latest.rejectedUploads || (latest.rejectedUploads === 0 && nothingArrived)}
         <Card.Root size="sm">
           <div class="flex flex-wrap items-center gap-3">
             <CircleAlert class="size-5 shrink-0 text-warning" aria-hidden="true" />
             <p class="min-w-0 flex-1 text-sm">
-              {plural(latest.rejectedUploads, [
-                "# upload from this source was not stored.",
-                "# uploads from this source were not stored.",
-              ])}
-              Nocturne finds them by the name of the app or device.
+              {#if latest.rejectedUploads}
+                {plural(latest.rejectedUploads, [
+                  "The rejected uploads have # entry with the name of this source.",
+                  "The rejected uploads have # entries with the name of this source.",
+                ])}
+                Nocturne did not store these records.
+              {:else}
+                It is possible that Nocturne received records from this source but could not store
+                them. Look for them in the rejected uploads.
+              {/if}
             </p>
             <Button
               variant="outline"
@@ -156,7 +165,6 @@
               <Table.Body>
                 {#each list.records ?? [] as record (record.id)}
                   {@const summary = latestRecordSummary(type, record)}
-                  {@const stored = storedValues(record.record)}
                   <Table.Row class="align-top">
                     <Table.Cell class="whitespace-nowrap tabular-nums">
                       {formatMediumDateTime(record.receivedMills)}
@@ -174,18 +182,7 @@
                           {hiddenReasonText(record.hiddenBy)}
                         </p>
                       {/if}
-                      <details>
-                        <DisclosureSummary>Stored values</DisclosureSummary>
-                        <pre class="mt-2 max-w-md overflow-x-auto rounded bg-muted p-2 text-xs">{
-                          stored.values
-                        }</pre>
-                        {#if stored.extra}
-                          <p class="mt-2 text-xs text-muted-foreground">Extra fields</p>
-                          <pre class="mt-1 max-w-md overflow-x-auto rounded bg-muted p-2 text-xs">{
-                            stored.extra
-                          }</pre>
-                        {/if}
-                      </details>
+                      <StoredValues record={record.record} />
                     </Table.Cell>
                   </Table.Row>
                 {/each}
@@ -197,7 +194,7 @@
         <EmptyState
           art="plug"
           title="No records"
-          body="No record from this source arrived in this time. Make sure that the app or connector sends data."
+          body="No record from this source arrived in this time. An app that only reads data sends no records."
         />
       {/each}
     {:else if !loadError}

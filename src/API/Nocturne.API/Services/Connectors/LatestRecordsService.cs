@@ -1,13 +1,13 @@
 using Nocturne.API.Authorization;
 using Nocturne.API.Models;
 using Nocturne.Connectors.Core.Services;
-using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Connectors;
+using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Connectors;
@@ -46,14 +46,19 @@ public sealed class LatestRecordsService(
             return null;
 
         var readable = RecordReadScopes.ReadableBy(grantedScopes);
+        var since = time.GetUtcNow().UtcDateTime.AddDays(-DataSourceService.DiscoveryWindowDays);
         var arrivals = await sourceData.LatestArrivalsAsync(
-            source.Origin, readable, time.GetUtcNow().UtcDateTime.AddDays(-DataSourceService.DiscoveryWindowDays),
-            LimitPerType, ct);
+            source.Origin, readable, since, LimitPerType, ct);
+
+        var described = source is { Origin: RecordOrigin.Handle handle, IsConnector: false }
+            ? await DescribeAsync(handle.Key, arrivals, since, ct)
+            : null;
 
         return new LatestRecords
         {
-            Name = source.Name,
-            Kind = source.Kind,
+            Name = described?.Name ?? source.Name,
+            Kind = described?.Kind,
+            ReportedAs = described is null ? null : source.Name,
             Types =
             [
                 .. arrivals.Select(a => new LatestRecordsOfType
@@ -73,7 +78,7 @@ public sealed class LatestRecordsService(
         };
     }
 
-    private sealed record Source(RecordOrigin Origin, string? Name, DataSourceKind? Kind, bool IsConnector);
+    private sealed record Source(RecordOrigin Origin, string? Name, bool IsConnector);
 
     private async Task<Source?> FindAsync(string sourceKey, CancellationToken ct)
     {
@@ -90,14 +95,13 @@ public sealed class LatestRecordsService(
                     ? null
                     : new Source(
                         new RecordOrigin.Credentials([.. credentials.Select(g => g.Id)]),
-                        ConnectionKeys.NameOf(credentials[0]), null, IsConnector: false);
+                        ConnectionKeys.NameOf(credentials[0]), IsConnector: false);
             case "connector":
                 return ConnectorMetadataService.GetByConnectorId(id) is { DataSourceId.Length: > 0 } connector
-                    ? new Source(new RecordOrigin.Handle(connector.DataSourceId), connector.DisplayName, null, IsConnector: true)
+                    ? new Source(new RecordOrigin.Handle(connector.DataSourceId), connector.DisplayName, IsConnector: true)
                     : null;
             case "source":
-                var described = DataSourceService.DescribeStream(id, null, new HashSet<string>());
-                return new Source(new RecordOrigin.Handle(id), described.Name, described.Kind, IsConnector: false);
+                return new Source(new RecordOrigin.Handle(id), id, IsConnector: false);
             default:
                 return null;
         }
@@ -113,6 +117,23 @@ public sealed class LatestRecordsService(
             found.AddRange(await grants.ListAppGrantsOfClientsAsync(guid == Guid.Empty ? [] : [guid], [id], ct));
 
         return [.. found.Where(g => ConnectionKeys.NamesConnection(g) && ConnectionKeys.Of(g) == key)];
+    }
+
+    /// <summary>
+    /// The source as the connections list describes it, which needs to know whether <paramref name="key"/> is a data
+    /// source or a device: a data source when a record names it as one.
+    /// </summary>
+    private async Task<DataSourceInfo> DescribeAsync(
+        string key, IReadOnlyList<ArrivedRecords> arrivals, DateTime since, CancellationToken ct)
+    {
+        if (arrivals.SelectMany(a => a.Records).Any(r => r.Record is IV4Record record && record.DataSource == key))
+            return DataSourceService.DescribeStream(key, null, new HashSet<string>());
+
+        var androidAps = (await sourceData.ApsSnapshotDevicesAsync(since, ct))
+            .Where(d => DataSourceService.IsAndroidAps(d.AidAlgorithm))
+            .Select(d => d.Device)
+            .ToHashSet();
+        return DataSourceService.DescribeStream(null, key, androidAps);
     }
 
     /// <summary>

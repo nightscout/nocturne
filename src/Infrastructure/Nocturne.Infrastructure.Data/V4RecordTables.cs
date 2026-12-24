@@ -869,8 +869,8 @@ internal sealed class V4RecordTable<T> : V4RecordTable
 
     /// <remarks>
     /// A row is never updated before it is inserted, so the bound on <c>SysUpdatedAt</c> drops no row. It is there
-    /// for the index: <c>(tenant_id, sys_updated_at, id)</c> then reads only what changed since, where no index leads
-    /// on a writer or on the arrival itself.
+    /// for the index: <c>(tenant_id, sys_updated_at, id)</c> then reads only what changed since. A table without that
+    /// index has one on <c>(tenant_id, sys_created_at)</c>.
     /// </remarks>
     public override async Task<IReadOnlyList<ArrivedRecord>> LatestArrivalsAsync(
         NocturneDbContext db, RecordOrigin origin, ReadableRecords readable, DateTime arrivedSince, int limit, CancellationToken ct)

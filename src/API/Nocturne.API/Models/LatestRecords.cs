@@ -47,7 +47,7 @@ public class LatestRecord
     public RecordHiddenReason? HiddenBy { get; set; }
 
     /// <summary>
-    /// The stored values, as the API serves the record. The fields of the upload that have no place of their own
+    /// The stored values, as the model of the record's type. The fields of the upload that have no place of their own
     /// are in <c>additionalProperties</c>. It is not the upload: a value Nocturne changed on arrival is in its new form.
     /// </summary>
     public object Record { get; set; } = null!;
@@ -68,6 +68,9 @@ public class LatestRecords
     /// <summary>The app's or connector's name, a token's label, or what a source with no connection reported. Null for a token with no label.</summary>
     public string? Name { get; set; }
 
+    /// <summary>The name the records of a source with no connection carry. Null for a connection.</summary>
+    public string? ReportedAs { get; set; }
+
     /// <summary>What made the records, for a source with no connection.</summary>
     public DataSourceKind? Kind { get; set; }
 
@@ -87,7 +90,7 @@ public class LatestRecords
     public bool LimitedTo24Hours { get; set; }
 
     /// <summary>
-    /// How many rejected uploads name this source. An upload does not say which connection sent it, so it is matched
+    /// How many entries of the rejected uploads name this source, of any age. An upload does not say which connection sent it, so it is matched
     /// by the names of the connector, app and device. Null for a reader who may not open the rejected uploads.
     /// </summary>
     public int? RejectedUploads { get; set; }

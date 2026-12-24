@@ -48,6 +48,18 @@ public class RecordReadScopesTests
         }
     }
 
+    [Fact]
+    public void ATypeNoShareCanOpen_IsPinnedToItsOwnRead()
+    {
+        var pinned = GetType().GetMethod(nameof(AScope_IsTheOneTheTypesOwnReadRequires))!
+            .GetCustomAttributes<InlineDataAttribute>().Select(d => (LatestRecordType)d.Data[1]!);
+
+        pinned.Should().Contain(V4RecordTables.Arrivals
+            .Where(t => ShareDataCategories.GoverningScopeFor(t.Entity.GetCustomAttribute<TableAttribute>()!.Name) is null)
+            .Select(t => RecordReadScopes.Types[t.Model])
+            .Where(t => t != LatestRecordType.StateSpan));
+    }
+
     [Theory]
     [InlineData(typeof(NoteController), LatestRecordType.Note)]
     [InlineData(typeof(SensorGlucoseController), LatestRecordType.SensorGlucose)]
