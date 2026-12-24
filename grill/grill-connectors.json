@@ -628,6 +628,129 @@
    ]
   },
   {
+   "n": 7236,
+   "title": "Nocturne Remote: a record deleted on the remote stays on the mirror and goes on counting",
+   "why_first": "Deleted carbs and insulin go on counting on every mirror, and #5036 adds more types that would have the same fault.",
+   "today": "A mirror is a site that copies another Nocturne site (the remote). NocturneRemoteConnectorService.cs reads each list from 5 minutes before the newest copied record and adds what is new; it never compares older records and never reads what was deleted. Example: at 12:10 a 40 g lunch is copied, and at 12:30 the person deletes it on the remote. A dinner arrives at 18:00, and the mirror still shows 40 g at noon and counts it in the day's total. The live connection (NocturneRemoteConnectorBackgroundService.cs) listens for new and changed records, not for deletes.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7236 deletes on a copied site. Today the mirror only asks the remote for records newer than its last one. A 40 g lunch deleted on the remote at 12:30 stays on the mirror and still counts. The issue does not say how the mirror should learn of the delete. Which way do you want?",
+     "header": "How to learn",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Compare recent lists (Recommended)",
+       "description": "The mirror reads the last days again and removes its copies that the remote no longer has. Works with every remote and a read-only token. A delete of a very old record is not seen until somebody syncs that range."
+      },
+      {
+       "label": "New change list on remote",
+       "description": "The remote gets a new read that names deleted and changed records of any age. Fast and exact, but it does nothing until both sites run the new version, and it shows a read-only token which records were deleted."
+      },
+      {
+       "label": "Read the deleted list",
+       "description": "The remote already has a list of deleted records for its restore feature. It needs a token that may write, so most mirrors would need a new token with more rights than a copy should have."
+      }
+     ]
+    },
+    {
+     "question": "#7236 how far back the mirror looks for deletes. The Nightscout connector compares the last 12 hours on each sync, and once an hour the last 24 hours of treatments and 72 hours of glucose. Example: a wrong 6 U bolus from Monday is deleted on the remote on Friday. With the Nightscout reach the mirror keeps it. How far back should this connector compare?",
+     "header": "How far back",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "3 days hourly, 30 nightly (Recommended)",
+       "description": "Monday's bolus leaves the mirror within a day. The nightly read is about 18 pages of glucose and a few of treatments. Older deletes need a sync of that range by hand."
+      },
+      {
+       "label": "Same as Nightscout",
+       "description": "One rule for both connectors and the least traffic. Monday's bolus stays on the mirror and counts there until somebody syncs that range by hand."
+      },
+      {
+       "label": "Everything, every night",
+       "description": "Every delete arrives within a day, whatever its age. Three years of glucose are about 630 pages each night, for the mirror and for the remote."
+      }
+     ]
+    },
+    {
+     "question": "#7236 changes on the remote. A copied record is also never updated later: a 40 g lunch corrected to 45 g on the remote an hour later stays 40 g on the mirror, because older records are not read again. The issue asks only for deletes. If the mirror compares recent records anyway, should it also take over corrections?",
+     "header": "Corrections",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Yes, in this issue (Recommended)",
+       "description": "The mirror shows 45 g after the next comparison. Boluses, carbs, finger tests and device events keep a field that a person edited on the mirror. A bigger pull request, with tests for both."
+      },
+      {
+       "label": "Yes, as its own issue",
+       "description": "Deletes come first and are easier to review. Until the second change is in, corrected amounts stay wrong on the mirror."
+      },
+      {
+       "label": "No, deletes only",
+       "description": "The mirror keeps the first amount it saw. Somebody who corrects a dose on the remote has to correct it on the mirror too."
+      }
+     ]
+    },
+    {
+     "question": "#7236 when many records are missing at once. This can be a real clean-up, or a remote restored from an old backup. The Nightscout connector deletes nothing when more than 10 are missing, or more than 3 that are over a fifth of the period, and only logs it. Example: somebody deletes 25 wrong sensor readings on the remote. What should the mirror do?",
+     "header": "Many missing",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Confirm each, up to 100 (Recommended)",
+       "description": "Each missing record is asked for by its id and goes only when the remote says it is gone. The 25 readings leave the mirror. Above 100 nothing is deleted and the connector card says so. Costs up to 100 small requests."
+      },
+      {
+       "label": "Same limits as Nightscout",
+       "description": "The safest choice against a broken remote. The 25 readings stay on the mirror, and only the server log says why."
+      },
+      {
+       "label": "No limit",
+       "description": "The mirror always equals the remote. A remote restored from an old backup then also removes the newer records on the mirror, and the app cannot bring all of them back."
+      }
+     ]
+    },
+    {
+     "question": "#7236 records that are already wrong. A mirror that has run for a year can still hold records that were deleted on the remote long ago, outside the days the new comparison reads. Example: a double 8 U bolus from March, deleted there the same day, still counts in the mirror's March report. What should happen to these after the upgrade?",
+     "header": "Leftovers",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "One full check of treatments (Recommended)",
+       "description": "After the upgrade each mirror compares all treatments once, in the background. The March bolus goes. Old deleted glucose readings stay, because reading all glucose again would be hundreds of pages."
+      },
+      {
+       "label": "Only when a person syncs",
+       "description": "Nothing runs by itself. A sync of a range from the connector page also compares that range, and a release note says so. Most people will not know that they need it."
+      },
+      {
+       "label": "One full check of everything",
+       "description": "Glucose is checked too, so old reports become right for all types. The remote has to serve its whole history once more, about 630 pages for three years of glucose."
+      }
+     ]
+    },
+    {
+     "question": "#7236 which types take part. The issue lists carbs, boluses, basal injections, glucose, finger tests, bolus calculations, notes and device events. Temp basals already remove deleted ones, but only inside the last minutes that a sync reads. Overrides, sleep, heart rate and pump status do not remove any. Which types should this issue cover?",
+     "header": "Which types",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "The list and temp basals (Recommended)",
+       "description": "Everything that counts as carbs, insulin or glucose is right on the mirror. A deleted override or night of sleep stays there and gets its own issue."
+      },
+      {
+       "label": "Only the list",
+       "description": "Smaller, as the issue is written. A temp basal deleted on the remote after some hours goes on counting as insulin on the mirror."
+      },
+      {
+       "label": "Every copied type",
+       "description": "The mirror follows all deletes. Overrides, sleep and heart rate are stored in other ways, so each needs its own code and tests, and the work is two to three pull requests."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 3577,
    "title": "CareLink: read the v11+ display/message (patientData) format",
    "why_first": "If Medtronic ends the old address (v6), every CareLink account stops at once.",
@@ -1765,6 +1888,106 @@
    ]
   },
   {
+   "n": 5313,
+   "title": "Connector stored refresh tokens: bind to the account, guard the secrets write, keep them out of verify",
+   "why_first": "The decision that the issue names is still open, and it decides whether people have to connect again.",
+   "today": "A refresh token is a stored key that lets a connector sign in without the password. CareLink and MyFitnessPal use it before the password, and nothing says which account it belongs to (CareLinkAuthTokenProvider.cs, MyFitnessPalAuthTokenProvider.cs). Example: a parent changes only the username from \"anna\" to \"ben\" and leaves the password field as stored. Nocturne goes on reading Anna's data as long as the old token works. Twiist already stores the username beside its token (AccountBoundRefreshToken.cs). The two connector changes of 24 December, #7284 and #7090, did not change this, and #5312 (one key instead of two for the CareLink token) has to be built first and has no open question.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#5313 tokens stored before the fix. CareLink and MyFitnessPal keep a sign-in token without the username it was made for. The fix stores the username beside it and refuses a token of another account, as Twiist does. All tokens stored today, and tokens that people paste in the settings, have no username. What should happen to them?",
+     "header": "Old tokens",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Use, then add the username (Recommended)",
+       "description": "Nobody has to connect again. After the next good sign-in the username in the settings is stored beside the token. If somebody changed the username before the upgrade, the wrong account stays until they connect again."
+      },
+      {
+       "label": "Use, and compare for CareLink",
+       "description": "As the first choice, but CareLink also tells the username at each sync, and a different one stops the sync. Not known: whether CareLink answers with the same text that people type, for example an email address."
+      },
+      {
+       "label": "Refuse them, as Twiist",
+       "description": "No wrong account can stay. The stored password is tried; people without one, such as all who used the CareLink browser sign-in, must connect again. Pasting a token no longer works without its username."
+      }
+     ]
+    },
+    {
+     "question": "#5313 a new username with the old password. Once a token belongs to a username, changing \"anna\" to \"ben\" makes the token unusable. The password field still holds Anna's password unless a new one was typed. Since #7090 one refused sign-in stops the connector until a person acts. What should happen when only the username changes?",
+     "header": "New username",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Try the stored password once (Recommended)",
+       "description": "As Twiist. It is right when the person only corrected a typing error. For another account it costs one refused sign-in at the vendor, then the card asks for the right password."
+      },
+      {
+       "label": "Ask for it when saving",
+       "description": "The settings page does not save a new username until the password is typed or the person connects again. No refused sign-in. New check in the form and the API, and a new text."
+      },
+      {
+       "label": "Drop password and token",
+       "description": "The save removes both, and the connector waits with a message to sign in. No refused sign-in, but a person who corrects a typing error has to type the password again too."
+      }
+     ]
+    },
+    {
+     "question": "#5313 the username after a CareLink browser sign-in. CareLink reports who signed in, for example \"anna01\", and the server stores that name. If the form already held another text such as an email address, the form keeps it, and the next Save writes it back. A token that belongs to \"anna01\" would then be refused. Which name should count?",
+     "header": "Login name",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "The name CareLink reports (Recommended)",
+       "description": "The form shows \"anna01\" after the sign-in, also over a typed text, with a short note. Token and settings always agree. If CareLink reports no name, the typed one is used."
+      },
+      {
+       "label": "The name in the form",
+       "description": "The token belongs to whatever the settings hold at the first good sync. Nothing on screen changes, but a wrong typed name is then stored as the owner of the token."
+      },
+      {
+       "label": "Keep both names",
+       "description": "The token remembers the reported and the typed name and works with either. No surprise for anybody, but one more stored value and more cases to test."
+      }
+     ]
+    },
+    {
+     "question": "#5313 a save that is lost. A sync that gets a new token reads all stored secrets and writes them all back. If a person saves a new password between the two steps, the sync puts the old password back, although the page said \"saved\". The fix makes the sync notice this. What should the sync then do with its new token?",
+     "header": "Lost save",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "The person's save wins (Recommended)",
+       "description": "The sync drops its token, and the next run signs in with what the person saved. The same result as a save outside a sync today. Costs one more password sign-in, for which CareLink can ask for a CAPTCHA."
+      },
+      {
+       "label": "Add the token to it",
+       "description": "The sync reads again and adds only its token, unless the person saved a token too. No extra sign-in. After a change of account the token must be left out, so there are more cases to test."
+      }
+     ]
+    },
+    {
+     "question": "#5313 how to split the work. Left are: one key for the CareLink token (#5312), the username beside the token for CareLink and MyFitnessPal, the guard against lost saves (also in Google Health), and the rule that a check of typed credentials never accepts a stored token. All touch stored credentials, so you review each one. How should they come?",
+     "header": "Split",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Three, lost saves first (Recommended)",
+       "description": "First the guard, which helps every connector. Then #5312 with the username for CareLink. Then MyFitnessPal and the rule for the check. Each is small enough to read in one go."
+      },
+      {
+       "label": "One for everything",
+       "description": "One review and one release note. A large change to stored credentials in one step, and harder to undo if one connector stops signing in."
+      },
+      {
+       "label": "One per item",
+       "description": "Five small reviews, each easy to undo. CareLink sign-in changes twice, so its users can be hit twice if something goes wrong."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 6716,
    "title": "Glooko: a bolus whose amount changes is stored twice, and two kinds of rows miss a time zone correction",
    "why_first": "It must stop new doubled boluses before #6728 can clean up the stored ones, and a doubled bolus also counts in insulin on board while it still acts.",
@@ -2293,6 +2516,114 @@
    ]
   },
   {
+   "n": 5036,
+   "title": "Nocturne Remote connector does not copy meter glucose, calibrations, body weights and other V4 record types",
+   "why_first": "One open question about insulins stops that slice, and four more choices decide the shape of the others.",
+   "today": "The connector copies glucose, doses, carbs, notes, overrides, profiles, pump status, foods, heart rate and sleep. It does not copy meter glucose, calibrations, fluids, body weights, the food lines of a meal, or the person's devices and insulins, and step counts come only through the activity list. When a dose names an insulin that the mirror lacks, TreatmentPublisher.cs creates one from the dose: name, action time and curve, always marked as in use, with no dates or notes. Example: a remote with Humalog until May 2025 and Fiasp since then gives a mirror where both are in use and neither has a date.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#5036 insulins on a copied site. You ruled that insulins are copied only when the mirror has none. But the copy of the doses creates insulins by itself: after the first sync a mirror already has \"Fiasp\", in use, with no dates. An insulin does not say who made it. What should count as \"none\"?",
+     "header": "No insulins",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "No rows, insulins first (Recommended)",
+       "description": "The first sync copies insulins before doses, so a new mirror gets names, dates and notes. No migration. A mirror that already has doses gets none, and its owner fills in the dates by hand."
+      },
+      {
+       "label": "None a person made",
+       "description": "A new field says who made each insulin. Mirrors that copy later can still get them. Needs a migration, and rows made before it stay unknown, so today's mirrors gain nothing for certain."
+      },
+      {
+       "label": "Fill the gaps too",
+       "description": "As the first choice, and in an existing mirror an insulin with the same name gets only the dates and notes it lacks. Nothing typed by a person is replaced. A little more code and tests, no migration."
+      }
+     ]
+    },
+    {
+     "question": "#5036 devices and insulins after the first copy. With \"only when the mirror has none\", the second sync finds the copied rows and copies nothing more. Example: the person changes from pump A to pump B on the remote in March. The mirror goes on showing pump A as in use, and new doses are shown under it. What should later syncs do?",
+     "header": "Changes",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Follow the copied rows (Recommended)",
+       "description": "Pump B appears on the mirror and pump A ends in March. Rows that a person added on the mirror are left alone. A change that a person makes to a copied row on the mirror is replaced by the next sync."
+      },
+      {
+       "label": "Follow until somebody edits",
+       "description": "As the first choice, but a copied row that a person changed on the mirror is no longer updated. Needs a way to remember that edit, so a migration for devices and insulins."
+      },
+      {
+       "label": "Copy once only",
+       "description": "Simplest. The owner of the mirror keeps the lists right by hand, and doses are shown under the wrong pump until they do."
+      }
+     ]
+    },
+    {
+     "question": "#5036 tokens without the needed right. Each new type needs a read right that an older token may lack, for example steps or devices. Today a refused heart rate read makes the whole sync count as failed: the card turns red and names the missing right. After the upgrade a working mirror could turn red for a type nobody asked for. What should happen?",
+     "header": "Token rights",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Skip it and say so (Recommended)",
+       "description": "The sync counts as good. The card says for example \"Steps are not copied: the token has no right to read them\". Needs a new kind of message on the card. Heart rate and sleep change to the same rule."
+      },
+      {
+       "label": "Red, with a switch",
+       "description": "As heart rate and sleep today. The owner makes a new token or turns the type off. No new kind of message, but working mirrors turn red after an upgrade."
+      },
+      {
+       "label": "New types start switched off",
+       "description": "Nothing changes after the upgrade until the owner turns a type on. No red card, but most mirrors will stay incomplete because nobody looks."
+      }
+     ]
+    },
+    {
+     "question": "#5036 the foods inside a meal. A 60 g dinner can have the lines \"pasta 45 g, bread 15 g\". The mirror gets the 60 g and not the lines. The remote gives the lines only one meal at a time, but its meal list already carries the food names, so meals without lines can be left out. How should the mirror read the lines?",
+     "header": "Food lines",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "One request per such meal (Recommended)",
+       "description": "Works with every remote that runs today. A first copy with 2,000 meals that have lines makes 2,000 small requests, later syncs a few a day. The food list must then also be copied past its first 500 foods."
+      },
+      {
+       "label": "New list on the remote",
+       "description": "One request brings the lines of hundreds of meals. The remote has to run the new version first; until then the mirror copies no lines. A new API read to document and keep."
+      },
+      {
+       "label": "Leave the lines out",
+       "description": "The mirror keeps only the grams, and food reports there stay empty. The item is removed from the issue."
+      }
+     ]
+    },
+    {
+     "question": "#5036 which of the missing types to build. Each item is its own pull request, as you decided. Copied today are doses, carbs, glucose, heart rate and sleep; the rest below is missing on every mirror. A group you do not pick is taken off this issue and gets its own one with low priority. Which groups should be built now?",
+     "header": "Build now",
+     "multiSelect": true,
+     "options": [
+      {
+       "label": "Devices and insulins (Recommended)",
+       "description": "Doses on the mirror are shown under the right pump, sensor and insulin. Two pull requests, after your answers on insulins and later changes."
+      },
+      {
+       "label": "Steps, weight and fluids",
+       "description": "The health pages of the mirror are complete. Steps and weight can be stored by connectors already; fluids need a new way in. Three pull requests."
+      },
+      {
+       "label": "Meter glucose and calibrations",
+       "description": "Finger tests sent by a meter and the calibrations of a sensor appear on the mirror. Both need a new way in for connectors. Two pull requests."
+      },
+      {
+       "label": "Food lines and bolus link",
+       "description": "The foods of a meal, and the link from a bolus to the calculation it came from, are kept on the mirror. Two pull requests."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 6661,
    "title": "Keep a connector food that has no carbs value, with its carbs shown as unknown",
    "why_first": "The pull request that it waited for (#7044) merged on 23 December, so it can start as soon as these are answered.",
@@ -2508,6 +2839,53 @@
    ]
   },
   {
+   "n": 6168,
+   "title": "Nocturne Remote: the other mirrored types keep the remote's key (follow-up to #6100)",
+   "why_first": "The issue waits for a count on hosted, and one answer can close it without the count.",
+   "today": "Since #6100 a copied override has a key of its own, \"nocturneremote_\" and the remote's id, so it never shares a row with a local one. The other types keep the remote's id with no prefix (ImportHelper.cs). For doses, carbs and glucose that id is a random id made by the remote, so by the code a local upload cannot have it by chance; only the same record that arrives a second way can. When it does, V4RepositoryBase.cs skips the second copy, so a 5 U bolus counts once.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#6168 keys of copied records. Copied doses, sleep, heart rate and foods keep the remote's id. A clash needs the same record to reach the mirror a second way, and then both share one row: a 5 U bolus counts once. The issue asks for a count on hosted before any change. By the code no harm is known. How should this be settled?",
+     "header": "Settle keys",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Close, keep the ids (Recommended)",
+       "description": "No migration and no count. One record that comes in two ways stays one row. If somebody later shows a wrong row, that type gets its own issue."
+      },
+      {
+       "label": "Count on hosted first",
+       "description": "Somebody with access to hosted runs one read-only query per type. Only types with real clashes are changed. The issue stays open until then."
+      },
+      {
+       "label": "Prefix every type now",
+       "description": "All copied records follow one rule. Needs a migration that also moves the marks of deleted records. Sleep and heart rate have no duplicate check, so a night that comes in two ways would then show twice."
+      }
+     ]
+    },
+    {
+     "question": "#6168 a mirror of a mirror. Site A copies site B, and B copies site C. An exercise from C has the key \"nocturneremote_x\" on B and \"nocturneremote_nocturneremote_x\" on A. If B re-keyed its rows while A ran an older version, A can hold the same exercise twice; the duplicate check then groups the two by time. Should anything change for such chains?",
+     "header": "Chains",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Leave chains as they are (Recommended)",
+       "description": "No work. A site has only one Nocturne Remote connector, so two ways to C are rare, and the duplicate check already shows the exercise once."
+      },
+      {
+       "label": "One prefix, however long",
+       "description": "A stores \"nocturneremote_x\" and does not add a second prefix. Keys stay short. Rows already stored with two prefixes need a migration, or they show up a second time."
+      },
+      {
+       "label": "Do not support chains",
+       "description": "The setup page says to copy from the first site, not from a mirror. Existing chains go on working. Only a text to write and translate."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 1583,
    "title": "Discussion: live-account integration tests for connectors",
    "why_first": "It decides how vendor questions such as #7228 and #7230 get answered without risk to volunteers.",
@@ -2639,6 +3017,14 @@
   {
    "n": 6895,
    "why": "Nothing left to decide: the list in the issue fixes the behaviour, and the wording can follow the sentence the time zone page already has."
+  },
+  {
+   "n": 5312,
+   "why": "Nothing left to decide: its acceptance list settles it. It is named in #5313, which waits for it."
+  },
+  {
+   "n": 4774,
+   "why": "Waits only for a real CareLink answer with a manual temp basal. No choice lets somebody start."
   }
  ]
 }
