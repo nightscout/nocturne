@@ -179,7 +179,9 @@ public class DDataServiceTests
                 It.IsAny<bool>(), It.IsAny<ReadSortField>()))
             .ReturnsAsync([new DeviceStatus { Mills = now - 60_000 }, new DeviceStatus { Mills = now - 600_000 }]);
         _mockActivityService
-            .Setup(x => x.GetActivitiesAsync(It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetActivitiesAsync(
+                It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<int?>(),
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new Activity { Mills = now - 60_000 }, new Activity { Mills = now - 600_000 }]);
 
         var frame = await _ddataService.GetDDataFrameAsync(now, CancellationToken.None);
