@@ -1,0 +1,603 @@
+{
+ "area": "The web app and the figures it shows: reports, charts, dashboard, clocks, setup, Wrapped, statistics, wording, translation, accessibility, design, docs and films",
+ "issues": [
+  {
+   "n": 7338,
+   "title": "Chart details: an old reading, or 0 mg/dL \"Low\" with no reading, is shown as the glucose at the clicked time",
+   "why_first": "The details of a meal or a bolus can show a glucose value from hours before, or 0 mg/dL Low when there is no reading at all.",
+   "today": "A click on the insulin, carbs or basal part of the chart takes the nearest reading at any distance (inspectFromTrack in point-inspection.svelte.ts). With a last reading of 185 at 08:00, a click at 13:00 shows \"185 mg/dL High\" under the time 1:00:00 PM, and with no readings it shows \"0 mg/dL Low\". The change is the difference from the reading before, however old: 100 at 09:00 and 220 at 12:00 give \"Delta +120 mg/dL\". At the exact moment a basal rate starts, the details and the tooltip still give the rate before it.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7338 A click where there is no reading. The last reading is 185 at 08:00 and a person clicks the insulin line at 13:00. Today the Glucose details say \"185 mg/dL High\" at 1:00 PM. The fix uses a reading only when it is less than 5 minutes away, as the tooltip does. With a sensor that reads each 15 minutes, a click midway between two readings then also finds none. But these details also list insulin and carbs on board, basal, pump mode and profile. What must a click show when no reading is near?",
+     "header": "No reading",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Details without a value (Recommended)",
+       "description": "The Glucose details still open and say that there is no reading at this time. Insulin and carbs on board and the rest stay. Bolus details leave out \"BG at time\". Cost: one new text to translate."
+      },
+      {
+       "label": "No Glucose choice",
+       "description": "The list offers only basal and treatments. Simpler, but the carbs on board at that time are often shown nowhere, and with no basal or treatment near, a viewer of a shared chart gets no details at all."
+      }
+     ]
+    },
+    {
+     "question": "#7338 How far back a change may reach. The details must show no change across a gap, but the app has two limits. The main tile shows no change if the reading before is more than 15 minutes older. The chart breaks its line when the time between two readings is more than 3 times the usual: 15 minutes for a sensor that reads each 5 minutes, 45 for one that reads each 15. Example with the second sensor: 100 at 09:00, 160 at 09:30. The line is joined, but the main tile would give no change. Which limit must the details use?",
+     "header": "Gap limit",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Where the line breaks (Recommended)",
+       "description": "The details agree with the chart that was clicked: joined line, change shown. It uses the breaks the chart already has, so no new limit is added. A change can span up to 45 minutes."
+      },
+      {
+       "label": "15 minutes always",
+       "description": "The details agree with the main tile. A person whose sensor reads each 15 minutes sees no change after one missed reading, although the line is joined. The web client gets one more fixed number."
+      }
+     ]
+    },
+    {
+     "question": "#7338 What the change in the details means. For a sensor that reads each 15 minutes, 100 at 09:00 and 130 at 09:15 give \"Delta +30 mg/dL\" in the details. That is the full difference. The main tile gives the change over 5 minutes, so it shows +10 for the same two readings. Nothing on the screen says why they differ. What must the details show?",
+     "header": "Delta text",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Difference and its time (Recommended)",
+       "description": "For example \"+30 mg/dL in 15 min\". True for each sensor, and it explains why the tile says +10. Cost: one new text to translate, and the time of the reading before must reach the details."
+      },
+      {
+       "label": "Difference only, as today",
+       "description": "No extra work. With a reading each 5 minutes both numbers are nearly the same. With 15 minutes the details show about 3 times the change of the tile, without a reason."
+      },
+      {
+       "label": "Change over 5 minutes",
+       "description": "The same figure as the main tile. The server must then send it for each reading on the chart, because the web client may not calculate it. That is the most work and changes the API."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7343,
+   "title": "Clock faces and the dashboard tile show the arrow and the change of a stale reading as current",
+   "why_first": "An old arrow and an old change look like they describe the glucose now, on a wall clock and on the dashboard.",
+   "today": "On a clock face, only the value of an old reading gets a line through it (ClockFaceRenderer.svelte): with a limit of 15 minutes and a reading of 120, +5, arrow up, 40 minutes old, the +5 and the arrow look normal. A full-screen clock also says \"Data is 40m old\" at the bottom, but not in the moving screensaver mode. The value should also be faded, but its own style sets full opacity and wins. The dashboard tile (CurrentBGDisplay.svelte) turns gray and shows the age, but keeps the change beside it; its Nightscout layout keeps the change and the arrow. The phone header, the sidebar and the dashboard's glucose widget remove both after 12 minutes.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7343 Old readings on clocks and the main tile. A clock face with a limit of 15 minutes shows a reading that is 40 minutes old as 120 with a line through it, but +5 mg/dL and the arrow up look current. A small \"Data is 40m old\" is at the bottom, but not in screensaver mode. The main dashboard tile turns gray and shows the age, but keeps the +5. The phone header, the sidebar and the glucose widget remove both. What must a clock face and the main tile do with the arrow and the change of an old reading?",
+     "header": "Old arrow",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Remove both (Recommended)",
+       "description": "Same rule as the phone header, sidebar and widget. Nobody can read an old trend as the trend now. On a clock, the value moves a little to the center when they go and moves back with a new reading."
+      },
+      {
+       "label": "Remove, keep the space",
+       "description": "Also hidden, but a clock keeps an empty place, so nothing moves. The value then sits off center while the reading is old. Slightly more work in the clock."
+      },
+      {
+       "label": "Keep, but faded",
+       "description": "The last trend stays readable, faded and with a line through the change. A person far from a wall clock can still take the arrow as current, and the app then has two rules."
+      }
+     ]
+    },
+    {
+     "question": "#7343 Nightscout layout of the dashboard. For a reading older than 12 minutes it puts a line through the value, but keeps the arrow and the change, such as +5. Nightscout 15.0.9 itself removes the arrow of an old reading and keeps the change. This layout exists to look like Nightscout. What must it do with an old reading?",
+     "header": "NS layout",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Remove both (Recommended)",
+       "description": "One rule in all of Nocturne: no trend of an old reading. It differs from Nightscout in one detail, the missing change, and only while the reading is old."
+      },
+      {
+       "label": "Remove only the arrow",
+       "description": "Exactly as Nightscout 15.0.9. The old +5 stays in its pill and looks current, so the issue's rule that no surface does this gets an exception that is written down."
+      }
+     ]
+    },
+    {
+     "question": "#7343 Places the issue does not name. For a reading 13 minutes old, the browser tab says \"Nocturne - 110 → - (13m ago)\". The search window (Ctrl+K) fades its glucose line, but keeps the arrow and the change. The Windows widget changes the color of the value and shows the age, but keeps both. The desktop app's tray text keeps the arrow beside the age. The issue is done when no surface shows an old arrow or change as current. Which of these must also remove them?",
+     "header": "Other places",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "All four (Recommended)",
+       "description": "One rule everywhere. The tab then reads \"Nocturne - 110 - (13m ago)\". Costs small changes in three apps, best as a second pull request. The open test change #7350 expects the old tab title in two checks, so they change too."
+      },
+      {
+       "label": "Only tab and search",
+       "description": "The web app then has one rule. The Windows widget and the tray text still show an old arrow next to its age. Two checks in the open test change #7350 change too."
+      },
+      {
+       "label": "None of them",
+       "description": "All four already show the age, so they count as marked as old. No work, but the tab and the Windows widget still show an arrow for a reading that can be hours old."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 3692,
+   "title": "The web app does not offer restore for a deleted carb intake",
+   "why_first": "A wrong delete in the treatment log can be taken back only through the API, although the server keeps the record.",
+   "today": "The server keeps a deleted record, can list it and can restore it (V4CrudControllerBase.cs). Since 23 December the entry dialog on the dashboard and the Meals page shows an Undo for 10 seconds after a delete (entry-deletion.svelte.ts). The treatment log and the insulin dialog on the Meals page do not. Example: a person deletes 45 g of carbs in the treatment log, which says \"This action cannot be undone\", and only an API call brings them back. The audit page lists that a delete happened, but no page offers a restore.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#3692 (restore a deleted record): the entry dialog on the dashboard and the Meals page shows an Undo for 10 seconds after a delete. The treatment log and the separate insulin dialog on the Meals page do not. Example: you delete 45 g in the treatment log, and only the API brings it back. An Undo cannot help with a temp basal, because no web page deletes one: an app does. Where should a person restore a record?",
+     "header": "Where",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Undo, then Deleted view (Recommended)",
+       "description": "First pull request: the same Undo in the treatment log and the insulin dialog. Second one: a Deleted view in the treatment log, which also works days later and for temp basals. Costs two pull requests."
+      },
+      {
+       "label": "Undo only",
+       "description": "Small, because the code exists. After 10 seconds a record is out of reach again, and a temp basal can never be restored on the web, so that point of the issue is dropped."
+      },
+      {
+       "label": "Deleted view only",
+       "description": "One place for all. A person who deletes the wrong row in the treatment log must open the view to get it back, while the dashboard has an Undo."
+      }
+     ]
+    },
+    {
+     "question": "#3692 (what a Deleted view lists): the treatment log can delete boluses, carbs, BG checks, notes, device events, long-acting injections, overrides and temporary targets. The server lists deleted records of the first six and of temp basals. It can restore an override or a target, but has no list of deleted ones. Example: you delete a 2 hour override by mistake. If you choose a Deleted view, which types should it show?",
+     "header": "Record types",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Log types and temp basals (Recommended)",
+       "description": "All that the log can delete, and temp basals. A person finds each record they deleted there. Costs one new list in the API, for overrides and targets. A restored temp basal shows on the dashboard chart, not in the log."
+      },
+      {
+       "label": "Without overrides and targets",
+       "description": "The six entry types and temp basals, with the lists that exist. A deleted override is not in the view. Only the Undo on the message can bring it back."
+      },
+      {
+       "label": "Every type the server lists",
+       "description": "Also sensor readings, meter readings, calibrations and bolus calculations. The treatment log shows none of these, so the view gets longer and a restored one is not seen there."
+      }
+     ]
+    },
+    {
+     "question": "#3692 (whose deletes the view shows): the server's list mixes all deleted records and does not say when or by whom. Some were removed by Nocturne itself, and the issue leaves those out. The rest were deleted by a person here or by an app such as Loop, and one mark covers both. Example: you delete 45 g in Loop. If you restore it here, Nocturne counts 45 g again and Loop does not. Which should a Deleted view show?",
+     "header": "Who deleted",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "People and apps, labeled (Recommended)",
+       "description": "Each row says when it was deleted and by whom, if that is known. A temp basal that an app deleted can be restored. Costs new fields and a filter in the API list."
+      },
+      {
+       "label": "People and apps, no label",
+       "description": "Costs only the filter that leaves out what Nocturne removed. A person cannot see that Loop deleted the 45 g, and can restore it by mistake."
+      },
+      {
+       "label": "Only deletes on the web",
+       "description": "No restore against an app. But no web page deletes temp basals, so none would show, and that point of the issue is dropped. Needs a lookup in the change log."
+      }
+     ]
+    },
+    {
+     "question": "#3692 (the question before a delete): in the treatment log, the trash icon opens a question that says \"This action cannot be undone.\" The dashboard's entry dialog asks nothing. It deletes 45 g at once and shows \"Deleted 45 g\" with an Undo. When the log has an Undo too, that sentence is wrong. The log's question also says that deleting an override does not stop it in the app. What should happen to the question?",
+     "header": "Confirm step",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep it, correct the text (Recommended)",
+       "description": "One more click stays, as today. The text says that you can restore the record. The note about overrides stays where it is read before the delete."
+      },
+      {
+       "label": "Ask only for several",
+       "description": "One record goes at once with an Undo, as on the dashboard. Several records, or an override or target, still ask. Faster, but a slip on the trash icon deletes a dose until you press Undo."
+      },
+      {
+       "label": "Never ask",
+       "description": "Fastest. One click can delete 50 selected records, and the Undo must bring back all 50. The note about overrides must move to the message after the delete."
+      }
+     ]
+    },
+    {
+     "question": "#3692 (how far back a Deleted view goes): the treatment log shows a date range, 7 days at first. The server's deleted list has no dates: newest delete first, 100 at a time for each type. It keeps deleted boluses and carbs with no end, and long-acting injections for 30 days by default. Example: you look at last month, delete a meal from 3 weeks ago by mistake, and see it the next day. The log shows the last 7 days again. If you choose a Deleted view, what should it show?",
+     "header": "Time range",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "All, newest delete first (Recommended)",
+       "description": "The meal is at the top, whatever range is set. Older ones load on request. The range at the top of the page does not apply, and the view must say so."
+      },
+      {
+       "label": "Only the chosen range",
+       "description": "Works like the rest of the page. You must set the range to 3 weeks ago to find the meal. Costs a date filter in the API list."
+      },
+      {
+       "label": "Deleted in 30 days",
+       "description": "A short list, the same for all types. A bolus deleted 2 months ago is still stored but not shown, so only the API can restore it."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7303,
+   "title": "Recent readings: a meter reading is a row without a value",
+   "why_first": "A fingerstick appears as an empty row with only a time, and takes one of the five places in the list.",
+   "today": "The Recent readings card (RecentEntriesCard.svelte) shows the last 5 entries and prints only the sensor value. A meter reading of 150 that arrives while the page is open becomes a row with its time and a dash, without 150. After a reload that row is gone, because the first load asks the server for sensor readings only (loadInitialGlucose in realtime-store.svelte.ts). The dashboard chart does not show this type of entry either: its fingerstick markers come from BG checks.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7303 Meter readings in Recent readings. An uploader sends a meter reading of 150 while the dashboard is open. The card shows a row with the time and a dash, but not 150, and the row is gone after a reload, because the first load reads only sensor values. The chart does not show it either. The issue accepts two results: show the value, or show no row. Which one?",
+     "header": "Meter rows",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "No row (Recommended)",
+       "description": "The card lists only sensor readings that have a value, the same before and after a reload. Small change in the web app. A meter reading sent this way is then not visible on the dashboard, as after a reload today."
+      },
+      {
+       "label": "Show it, also after reload",
+       "description": "A row such as \"150 mg/dL, Fingerstick\" with no change or arrow. People see each meter reading. Cost: the page must also load meter readings from the server, sort them in, and get a new text."
+      },
+      {
+       "label": "Show it only when live",
+       "description": "The row gets its value and the word Fingerstick, with a small change in the web app. But it still disappears after a reload, so two open screens can show different lists."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 5183,
+   "title": "Basal/bolus split of FAKE_EXTENDED temp basals differs by page, and between the owner and a share link",
+   "why_first": "The same insulin shows a different basal and bolus on different pages, and on a share link.",
+   "today": "AAPS can send an extended bolus as a temp basal, and the part above the scheduled rate is bolus (DeliveredPieceSplit.cs). AAPS does not send the scheduled rate, so it must come from the profile, but only some reads fill it in (InsulinDeliveryReader.FillMissingScheduledRatesAsync). Example: for a temp basal of 2 U/h for 2 hours over a schedule of 1 U/h, the totals at the top of the insulin report count 2 U basal and 2 U bolus, and the daily chart on the same page counts 4 U basal and 0 U bolus. A share link never reads the schedule (ScheduleOver), so it counts 4 U and 0 U everywhere.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#5183 Extended bolus sent by AAPS as a temp basal: 2 U/h for 2 hours over a schedule of 1 U/h is 2 U basal and 2 U bolus. The insulin totals show that to the owner, and to a member without access to therapy settings. A share link cannot read the basal schedule, so it shows 4 U and 0 U. The server could use the scheduled rate only to divide the insulin, and not show it. But a reader can then work out the rate for those 2 hours: 2 U in 2 hours is 1 U/h. All pages will use one rule for the owner. What should a reader without access to therapy settings get?",
+     "header": "Who sees it",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Same split as owner (Recommended)",
+       "description": "All see 2 U and 2 U, on every page. The server reads the schedule only to divide, as it already reads the time zone for a share. Cost: the scheduled rate during such a bolus can be worked out, also from a share link."
+      },
+      {
+       "label": "No split for them",
+       "description": "They see 4 U in total, and \"not available\" for basal, bolus and percentages of a period with such a bolus. The schedule stays private. Cost: members lose the split they see now, and each page must handle empty values."
+      }
+     ]
+    },
+    {
+     "question": "#5183 Hours when the pump sent nothing: the owner's reports fill them from the basal schedule. A share link cannot read it, so those hours are left out. Example: 14 U recorded basal, 10 silent hours at 1 U/h and 16 U bolus. The owner sees 24 U basal, 60%. The share sees 14 U, 47%, and the page does not say that basal is missing. You decided in #2291 that a share can get therapy settings if the owner chooses. That is not built yet. What should a share without them see?",
+     "header": "Silent hours",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Units, no percentages (Recommended)",
+       "description": "14 U recorded basal, no percentages, and a line that says how many hours are not included. No wrong 47%. Cost: one silent hour removes the percentages of the whole period, so many shares would rarely show them."
+      },
+      {
+       "label": "Percentages with a note",
+       "description": "14 U and 47%, with a line that says how many hours are not included. The owner gets such a line now when no schedule is set. Less work, but the share and the owner still see different percentages."
+      },
+      {
+       "label": "Leave it as it is",
+       "description": "This issue fixes only the extended bolus. The share still shows 47% with no explanation, and a new issue records it."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 6805,
+   "title": "Reports put all of an extended bolus in the hour it started",
+   "why_first": "The same extended bolus over midnight gives different daily totals, depending on the app or pump that sent it.",
+   "today": "The hourly chart is done: #7046 spreads an extended bolus over its hours (StatisticsService.cs, AddBolusAcrossHourOfDay). The daily totals still count such a bolus whole on the day it starts (CalculateDailyBasalBolusRatios, and DataOverviewService.cs for the year overview). Example: 4 U at 22:00, 1 U at once and 3 U over 4 hours, counts 4 U on day 1 and 0 U on day 2, although 1.5 U was given after midnight. An extended bolus that AAPS sends as a temp basal is already split at midnight in the same totals (ByLocalDay). A comment on #6858 advised to keep it whole, to match the pump's own daily total, but the daily total in AAPS itself also counts an extended bolus as it is given.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#6805 Extended bolus over midnight: a pump bolus of 4 U at 22:00, with 1 U at once and 3 U over 4 hours, counts 4 U on day 1 and 0 U on day 2. By delivery it is 2.5 U and 1.5 U. AAPS can send an extended bolus as a temp basal, and the daily totals already split that one at midnight. The open pull request #7165 stores more extended boluses that way. The hourly chart already spreads both kinds. An earlier comment on #6858 advised to keep it whole. How should daily totals count an extended bolus that runs over midnight?",
+     "header": "Midnight",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Split it at midnight (Recommended)",
+       "description": "2.5 U and 1.5 U, for every app. The bolus itself stays listed and counted on day 1. One still running counts only what is given so far. Cost: a change in every daily and period total. Some past days change a little."
+      },
+      {
+       "label": "Keep it whole",
+       "description": "Day 1 stays at 4 U, and a day's total matches the pump boluses listed on that day. No work, and this issue closes. The same bolus still gives other daily totals when AAPS sends it as a temp basal."
+      },
+      {
+       "label": "Whole for every app",
+       "description": "The AAPS kind also counts whole on the day it starts, so all apps agree. Cost: a special rule for these temp basals, and one that still runs would count insulin that is not given yet."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 2886,
+   "title": "Calendar days follow the tenant zone, not where the patient was, on travel days",
+   "why_first": "After a long flight, the calendar puts readings, carbs and insulin on dates the person did not live.",
+   "today": "The calendar cuts every day, past and present, in the one time zone set now (StatisticsService.Reports.cs, PunchCardDayWindow.For). For a flight from Sydney to Los Angeles on 10 June 2026, a person set to Sydney gets a 24-hour 10 June, but they lived 41 hours of that date. Nocturne already has a Timezone history page, where a person writes where they were. Only imports, device dates and the year in review read it; the calendar does not.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#2886 Short days after a flight west. You leave Los Angeles on 10 June at 22:00 and land in Sydney on 12 June at 06:00. The clock showed 11 June for only 13 hours before landing. Today the calendar shows full 24-hour days in one zone. The opposite flight is settled in the issue: 10 June becomes one cell of 41 hours. How should the calendar divide the flight west?",
+     "header": "Short days",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Hours as lived (Recommended)",
+       "description": "11 June has 13 hours, up to landing, and 12 June has the 18 hours left. Each hour is on the date the clock showed. Both cells hold less than a full day of insulin and carbs."
+      },
+      {
+       "label": "Cut at Sydney midnight",
+       "description": "11 June has 7 hours and 12 June a full 24. Only one cell is short. But 6 hours that the person lived as 11 June count for 12 June."
+      },
+      {
+       "label": "Leave 11 June empty",
+       "description": "The 13 hours go to 12 June, which then has 31. No short cell, but 11 June looks like a day without data although the person had readings."
+      }
+     ]
+    },
+    {
+     "question": "#2886 When a trip starts. The Timezone history page asks for \"Arrived (local date & time)\". For a flight from Sydney to Los Angeles you enter 10 June 06:00, the landing time there. To place a known moment, the code reads 06:00 on the Sydney clock, so Los Angeles starts 17 hours too early. A test holds this rule. For the flight back, the change comes 17 hours too late. The calendar would copy this error. Which clock should the entered time be on?",
+     "header": "Arrival time",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Clock where you arrive (Recommended)",
+       "description": "The code then does what the page asks, and the calendar changes zone at landing. The rule and its tests change. Records that arrive with only a clock time are read as now; some others near a trip can get another stored offset."
+      },
+      {
+       "label": "Clock you left",
+       "description": "The page text changes, the rule stays. People must work out that time, and old trips stay wrong. Imports that have only a clock time are then up to 17 hours wrong after landing, as they compare it with the entered time."
+      },
+      {
+       "label": "Arrival clock, calendar only",
+       "description": "The calendar is right and the import code does not change, so there is less risk. But one entry then means two different moments, up to 17 hours apart, in two parts of the app."
+      }
+     ]
+    },
+    {
+     "question": "#2886 A time zone history nobody wrote. The Glooko and CareLink connectors add a first entry by themselves, \"From the beginning: Berlin\". You move to Lisbon and change only the patient record. Today the whole calendar uses Lisbon. If the calendar follows the history, every day goes back to Berlin, today too, while the reports use Lisbon. When should the history decide the days?",
+     "header": "Which zone",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "After a person adds one (Recommended)",
+       "description": "A history with only the automatic entry is ignored, and the patient record decides as today. Entering one trip makes the history decide for all days, so an old automatic entry must then be corrected too."
+      },
+      {
+       "label": "History always",
+       "description": "One simple rule, and device dates already work this way. People who moved and changed only the patient record get wrong days until they also correct the history."
+      },
+      {
+       "label": "Record change adds entry",
+       "description": "Saving a new zone in the patient record asks for the date and adds it to the history, so both agree. This is the most complete, but it needs a new form step, and old moves still need a fix."
+      }
+     ]
+    },
+    {
+     "question": "#2886 The page behind a calendar day. A click on a day opens Day in review, which cuts its own 24 hours in the one time zone set now. After this change a travel day of 41 hours in the calendar would open a page with 24 hours, and its time in range, carbs and insulin would not match the cell. The issue notes leave other report pages out of this change. What should Day in review do?",
+     "header": "Day page",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Follow, second PR (Recommended)",
+       "description": "The calendar and the custom report daily summary change first, then Day in review uses the same start and end. The two pages disagree on travel days only between the two PRs."
+      },
+      {
+       "label": "Follow, same PR",
+       "description": "The numbers match from the first day. The change is larger and slower to review, because the page also has charts and a time slider made for one day."
+      },
+      {
+       "label": "Keep 24 hours, say so",
+       "description": "Day in review shows a note on travel days that its hours differ from the calendar. Cheap, but the person still sees two answers for one date."
+      }
+     ]
+    },
+    {
+     "question": "#2886 What a person sees on a travel day. A calendar cell of 41 hours can show 68 units of insulin for someone who uses 40 units in 24 hours, and a cell of 13 hours about 22. Without a word, that looks like a very unusual day. Today no cell states its length, not even when the clocks change. How should the calendar tell the person?",
+     "header": "Cell label",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Line in the details (Recommended)",
+       "description": "Pointing at the day shows \"This day had 41 hours because the time zone changed.\" The cell stays clean. On a phone a tap opens the day page instead, so the line must stand there too."
+      },
+      {
+       "label": "Mark on the cell too",
+       "description": "A small travel icon on the cell plus the line in the details. Seen at once, also on a phone, but phone cells are small and already hold tracker icons."
+      },
+      {
+       "label": "Say nothing",
+       "description": "No new text to write or translate. People may read the high or low totals as a real change in insulin or carbs."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7073,
+   "title": "The Time spans page cuts its days in the viewer's time zone, not the patient's",
+   "why_first": "A caregiver in another time zone sees other days on this page than in every report.",
+   "today": "The Therapy timeline page (time-spans/+page.svelte) takes today, the start and the end of its days from the browser's time zone. The reports moved to the patient's zone in #7074. Example: the patient is in Sydney and a parent in Los Angeles opens \"1d\" at 17:00 on 11 June. The patient is already at 10:00 on 12 June, but the page starts at midnight in Los Angeles, which is 17:00 on 11 June in Sydney. The date picker is shared with the Meals page.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7073 The hours on the Therapy timeline. The days will start at the patient's midnight. The hour marks and times still use the viewer's clock: for a parent in Los Angeles, a Sydney day would start at 07:00, and a basal change at 06:00 would read 13:00 the day before. The issue allows two ways: draw in the patient's time, or say which zone is shown. Which one?",
+     "header": "Shown time",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Patient's time, with note (Recommended)",
+       "description": "Midnight is at the start of the day and 06:00 reads 06:00. A short line names the zone only when the viewer's differs. All times on the page change, not only the axis, so the work is larger."
+      },
+      {
+       "label": "Patient's time, no note",
+       "description": "The same times without extra text, like the custom report charts. A parent abroad may think the times are on their own clock."
+      },
+      {
+       "label": "Viewer's time, with note",
+       "description": "Smallest change: one line that names the viewer's zone. But the day starts at 07:00 on the axis, and the times do not match the patient's basal schedule."
+      }
+     ]
+    },
+    {
+     "question": "#7073 The Meals page uses the same date picker. If only the picker moves to the patient's day, Meals breaks: at 17:00 on 11 June in Los Angeles the picker says 12 June for a patient in Sydney, but Meals still cuts 12 June in Los Angeles time. That day has not started there, so the list is empty. What should happen to Meals?",
+     "header": "Meals page",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Move Meals as well (Recommended)",
+       "description": "Meals asks for the patient's days, groups by them and shows the patient's clock, in the same PR. A parent abroad sees breakfast on the patient's date and at the patient's time. One more page to change and test."
+      },
+      {
+       "label": "Keep Meals as today",
+       "description": "The picker gets a setting for which zone it uses. Meals does not change, so a meal can be on one date there and on another date in the reports."
+      },
+      {
+       "label": "Days only, clock later",
+       "description": "The meal list uses the patient's days, but each meal still shows the viewer's clock time. Quick, but breakfast at 08:00 in Sydney reads 15:00 in Los Angeles, under the patient's date."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 2049,
+   "title": "TIR Trend Report",
+   "why_first": "A user asked for time in range over weeks and months, and no report shows it. The main design is decided; these points stop the build.",
+   "today": "No report shows time in range per calendar week or month over a year. The custom reports have two near fits: the daily summary has bars per day for at most 90 days, and the rolling figures count back from the end of the range, over at most 183 days and 60 points. On 24 December 2026 a monthly rolling point covers a window that ends on the 24th, not the month of December. Most reports share one date range, whose buttons stop at 90 days (ReportsFilterSidebar.svelte).",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#2049 The date range of the Trends report. Most reports share one range: choose 7 days in one and the next opens with 7 days. Its buttons stop at 90 days. A longer range, up to 366 days, must be picked in a calendar. A Trends report that opens with 7 days would show one or two weekly bars. Where should its range come from?",
+     "header": "Date range",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Own buttons (Recommended)",
+       "description": "Trends has 6 weeks, 3, 6 and 12 months, and opens on 3 months by week. The other reports keep their range. A person sets the period again here, as in Comparison."
+      },
+      {
+       "label": "Shared range, more buttons",
+       "description": "6 and 12 months are added to the shared panel for all reports. One place to choose, but slow year-long loads get common, Loop Analysis still shows only the last 90 days, and Trends often opens too short."
+      },
+      {
+       "label": "Both",
+       "description": "Own buttons plus a free choice of first and last day. Covers a period such as one school term, but adds more controls and more cases with cut weeks and months to test."
+      }
+     ]
+    },
+    {
+     "question": "#2049 Daily bars over a long time. You decided on day, week and month bars and ranges up to 12 months. A year by day is 365 bars. On a phone about 440 pixels wide that leaves about 1 pixel for each bar, too thin to read or tap. Three months by day gives about 4 pixels. What should happen when a person chooses day and 12 months?",
+     "header": "Daily bars",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Day up to 3 months (Recommended)",
+       "description": "For 6 and 12 months the day choice is off, with a short reason. Every chart stays readable. Someone who wants a year by day uses Year overview, which can color each day of a calendar year by time in range."
+      },
+      {
+       "label": "Allow it and scroll",
+       "description": "The chart keeps bars wide enough to tap and scrolls sideways. All combinations work, but a person never sees the whole year at once, and print needs its own layout."
+      },
+      {
+       "label": "Allow it, thin bars",
+       "description": "All 365 bars in the page width. Good on a wide screen as a picture of the year. On a phone single days cannot be read or tapped."
+      }
+     ]
+    },
+    {
+     "question": "#2049 The first and last bar. On 24 December 2026, \"12 months\" counted back by date starts on 25 December 2025. By month that gives 13 bars, and the first holds only 7 days. The last bar, December 2026, is not finished either. The notes already ask each bar to state how much data it covers. Where should the range start?",
+     "header": "First bar",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Start on a whole bar (Recommended)",
+       "description": "12 months means January to December 2026: 12 bars, and only the last is not finished and is marked. The range is then a little shorter than a full year back. Weeks work the same way."
+      },
+      {
+       "label": "Exact dates, mark both",
+       "description": "The range is exactly one year. The first and last bars are both marked as part of a month. A bar of 7 days can look like a real change at the left edge."
+      },
+      {
+       "label": "Finished bars only",
+       "description": "December 2025 to November 2026: 12 complete bars, all fair to compare. But the current week or month is missing, and that is often what a person wants to see."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "left_out": [
+  {
+   "n": 7126,
+   "why": "Merged on 24 December. The clock spacing is on main; nothing is left to decide."
+  },
+  {
+   "n": 7301,
+   "why": "No decision needed. The issue says what each place must show; it can be built."
+  },
+  {
+   "n": 7302,
+   "why": "No decision needed. It can be built; the public clock needs the server's time added to its answer."
+  },
+  {
+   "n": 7329,
+   "why": "No decision needed. The entry dialog already holds a save without an amount, and the other dialogs can do the same. A new BG check starts in the person's own unit."
+  },
+  {
+   "n": 7330,
+   "why": "No decision needed. Build it with or after 7329, or 5.5 with no unit chosen would be stored as 5.5 mg/dL."
+  },
+  {
+   "n": 7331,
+   "why": "No decision needed. The delete takes only the rows on the screen, as the pager of the same table already counts."
+  },
+  {
+   "n": 7332,
+   "why": "No decision needed. The issue gives the expected texts."
+  },
+  {
+   "n": 7045,
+   "why": "No decision needed. Clear the Wrapped figures on a profile save; the 15 minutes of the flag figures can stay, as that cache is meant for short lives."
+  },
+  {
+   "n": 6992,
+   "why": "No decision needed. Count records, not pieces, after pull request 7165 and together with 5018."
+  },
+  {
+   "n": 7171,
+   "why": "Waits only for the merge of pull request 7304."
+  },
+  {
+   "n": 7172,
+   "why": "Waits only for the merge of pull request 7304."
+  },
+  {
+   "n": 3118,
+   "why": "Answered on 24 December in the issue. It can be built."
+  },
+  {
+   "n": 3079,
+   "why": "The work is in the open pull request 3080, which belongs to the session for pull requests."
+  },
+  {
+   "n": 4432,
+   "why": "The owner decided it on 27 November. It can be built."
+  }
+ ]
+}
