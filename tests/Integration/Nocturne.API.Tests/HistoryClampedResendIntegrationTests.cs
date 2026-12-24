@@ -8,6 +8,7 @@ using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Helpers;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -858,6 +859,38 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
 
     /// <summary>Stands for a source that names one uploader, made unique per run so a test can look for it.</summary>
     private const string UploaderSource = "a named uploader";
+
+    /// <summary>Reads show the pump's bolus under the id of the meal's, and the clamp hides both.</summary>
+    [Fact]
+    public async Task A_post_without_an_id_of_a_prebolus_meal_stored_before_the_window_leaves_the_copy_shown_for_its_bolus()
+    {
+        var at = ThreeDaysAgo();
+        var (insulin, carbs) = (2 + Random.Shared.Next(1, 999) / 1000.0, 30 + Random.Shared.Next(1, 999) / 1000.0);
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { Meal("before") });
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[]
+        {
+            Sourced(new { eventType = "Meal Bolus", insulin, created_at = Iso(at), enteredBy = "pump" }, DataSources.MyLifeConnector),
+        });
+        (await StoredAsync()).Should().Equal("mylife-connector|-|False", "tidepool-connector|before|True");
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PostAsync(clamped, "/api/v1/treatments", new[] { Meal("after") });
+
+        (await StoredAsync()).Should().Equal("mylife-connector|-|False", "tidepool-connector|after|True");
+
+        JsonObject Meal(string insulinType)
+        {
+            var meal = Sourced(PreBolusMeal(at, insulin, carbs), DataSources.TidepoolConnector);
+            meal["insulinType"] = insulinType;
+            return meal;
+        }
+
+        Task<List<string>> StoredAsync() => ColumnAsync<string>(
+            """
+            SELECT data_source || '|' || coalesce(insulin_type, '-') || '|' || CASE WHEN is_duplicate THEN 'True' ELSE 'False' END
+            FROM boluses WHERE insulin = @key AND deleted_at IS NULL ORDER BY data_source
+            """, insulin);
+    }
 
     [Theory]
     [InlineData(null)]

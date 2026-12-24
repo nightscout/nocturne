@@ -518,6 +518,39 @@ public class TreatmentServiceTests
         id.Should().Be("split");
     }
 
+    [Theory]
+    [InlineData(true, "app")]
+    [InlineData(false, "shown")]
+    public async Task FindSameEventIdAsync_NamesTheRecordOfTheAppForAnUploadAndTheOneShownForAnEdit(bool upload, string expected)
+    {
+        const long at = 1_790_000_000_000;
+        var rows = new Dictionary<string, Guid> { ["app"] = Guid.NewGuid(), ["shown"] = Guid.NewGuid() };
+        Treatment Bolus(string row, string enteredBy) =>
+            new() { Id = "served", RecordId = rows[row], EventType = "Bolus", Mills = at, Insulin = 2, EnteredBy = enteredBy };
+        _mockStore.Setup(x => x.GetByRangeAsync(at, at, It.IsAny<CancellationToken>())).ReturnsAsync([Bolus("shown", "pump")]);
+        _mockStore.Setup(x => x.GetUploadsAtAsync(at, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Bolus("shown", "pump"), Bolus("app", "app")]);
+        var resend = new Treatment { EventType = "Bolus", Mills = at, Insulin = 2, EnteredBy = "app" };
+
+        var id = await _treatmentService.FindSameEventIdAsync(resend, upload);
+
+        id.Should().Be(upload ? rows[expected].ToString() : "served");
+    }
+
+    [Fact]
+    public async Task FindSameEventIdAsync_NamesTheOwnRowOfTheShownTreatmentWhenNoUploadIsOfTheApp()
+    {
+        const long at = 1_790_000_000_000;
+        var shown = new Treatment { Id = "served", RecordId = Guid.NewGuid(), EventType = "Note", Mills = at, EnteredBy = "pump" };
+        _mockStore.Setup(x => x.GetByRangeAsync(at, at, It.IsAny<CancellationToken>())).ReturnsAsync([shown]);
+        _mockStore.Setup(x => x.GetUploadsAtAsync(at, It.IsAny<CancellationToken>())).ReturnsAsync([shown]);
+
+        var id = await _treatmentService.FindSameEventIdAsync(
+            new Treatment { EventType = "Note", Mills = at, EnteredBy = "app" }, upload: true);
+
+        id.Should().Be(shown.RecordId.ToString());
+    }
+
     [Fact]
     public async Task PatchTreatmentAsync_WhenNotFound_ReturnsNull()
     {

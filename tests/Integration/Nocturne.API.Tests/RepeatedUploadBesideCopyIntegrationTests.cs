@@ -262,21 +262,82 @@ public class RepeatedUploadBesideCopyIntegrationTests(ApiIntegrationTestFixture 
     public async Task An_upload_taken_back_deletes_the_record_of_its_app_and_leaves_the_other(string kind, string write, string form)
     {
         var (appId, _, _) = await StoreBothAsync(kind);
-        var id = await IdAsync(kind, appId, form);
-        var invalid = Document(kind, AppAmount, id, App);
-        invalid["isValid"] = false;
 
-        if (write == "dbUpdate")
-            await SocketAsync(id, new JsonObject { ["isValid"] = false });
-        else if (write == "v3 post")
-            await PostV3Async(invalid, HttpStatusCode.OK);
-        else if (write == "v1 post")
-            await PostV1Async(invalid);
-        else
-            await SendAsync(HttpMethod.Put, "/api/v1/treatments", invalid);
+        await TakeBackAsync(kind, write, await IdAsync(kind, appId, form));
 
         (await StoredAsync(kind)).Should().Equal((Pump, PumpAmount));
         await ShouldShowAsync(kind, PumpAmount);
+    }
+
+    /// <summary>No read shows the app's record, and no list has its id: its app alone holds it.</summary>
+    [Theory]
+    [InlineData("bolus", "dbUpdate")]
+    [InlineData("bolus", "v1 put")]
+    [InlineData("bolus", "v1 post")]
+    [InlineData("tempBasal", "dbUpdate")]
+    public async Task A_hidden_record_that_does_not_name_its_group_can_be_taken_back(string kind, string write)
+    {
+        await PostV1Async(Document(kind, PumpAmount, NewId(), Pump, secondsLater: 5));
+        var answered = await PostV3Async(Document(kind, AppAmount, NewId(), App), HttpStatusCode.Created);
+
+        await TakeBackAsync(kind, write, answered);
+
+        (await StoredAsync(kind)).Should().Equal((Pump, PumpAmount));
+        await ShouldShowAsync(kind, PumpAmount);
+    }
+
+    /// <summary>The record taken back is the one reads show, and the other source's was hidden behind it.</summary>
+    [Theory]
+    [InlineData("bolus", "dbUpdate")]
+    [InlineData("bolus", "v1 put")]
+    [InlineData("carbs", "dbUpdate")]
+    [InlineData("tempBasal", "dbUpdate")]
+    [InlineData("target", "dbUpdate")]
+    public async Task The_record_reads_show_can_be_taken_back_and_leaves_the_other(string kind, string write)
+    {
+        var (_, pumpId, _) = await StoreBothAsync(kind);
+
+        await TakeBackAsync(kind, write, pumpId);
+
+        (await StoredAsync(kind)).Should().Equal((App, AppAmount));
+        await ShouldShowAsync(kind, AppAmount);
+    }
+
+    /// <summary>The socket's change is how a person deletes in AAPS, so an upload AAPS sends later does not undo it.</summary>
+    [Fact]
+    public async Task An_upload_a_person_took_back_through_the_socket_does_not_come_back()
+    {
+        var (appId, _, _) = await StoreBothAsync("bolus");
+        await TakeBackAsync("bolus", "dbUpdate", appId);
+
+        await PostV1Async(Document("bolus", AppAmount, appId, App));
+
+        (await StoredAsync("bolus")).Should().Equal((Pump, PumpAmount));
+    }
+
+    /// <summary>A delete is of the dose, and not of one source's report of it.</summary>
+    [Fact]
+    public async Task A_delete_by_the_served_id_takes_both_records()
+    {
+        var (appId, _, _) = await StoreBothAsync("bolus");
+
+        (await AuthenticatedClient.DeleteAsync($"/api/v3/treatments/{await IdAsync("bolus", appId, "served")}"))
+            .IsSuccessStatusCode.Should().BeTrue();
+
+        (await StoredAsync("bolus")).Should().BeEmpty();
+    }
+
+    private Task TakeBackAsync(string kind, string write, string id)
+    {
+        var invalid = Document(kind, AppAmount, id, App);
+        invalid["isValid"] = false;
+        return write switch
+        {
+            "dbUpdate" => SocketAsync(id, new JsonObject { ["isValid"] = false }),
+            "v3 post" => PostV3Async(invalid, HttpStatusCode.OK),
+            "v1 post" => PostV1Async(invalid),
+            _ => SendAsync(HttpMethod.Put, "/api/v1/treatments", invalid),
+        };
     }
 
     [Theory]

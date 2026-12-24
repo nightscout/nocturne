@@ -173,19 +173,9 @@ internal class TreatmentService : ITreatmentService
     public async Task<string?> FindSameEventIdAsync(
         Treatment treatment, bool upload, CancellationToken cancellationToken = default)
     {
-        if (!upload)
-            return (await FindSameEventAsync(treatment, ShownAtAsync(_store), cancellationToken))?.Id;
-
-        var stored = await FindSameEventAsync(
-                treatment,
-                async (at, ct) => [.. (await _store.GetUploadsAtAsync(at, ct)).Where(t => TreatmentFallbackKey.IsSameApp(treatment, t))],
-                cancellationToken)
-            ?? await FindSameEventAsync(treatment, ShownAtAsync(_store), cancellationToken);
-        return stored?.RecordId?.ToString() ?? stored?.Id;
+        var stored = await FindSameEventAsync(treatment, _store, upload, cancellationToken);
+        return upload ? stored?.RecordId?.ToString() ?? stored?.Id : stored?.Id;
     }
-
-    private static Func<long, CancellationToken, Task<IReadOnlyList<Treatment>>> ShownAtAsync(ITreatmentStore store) =>
-        (at, ct) => store.GetByRangeAsync(at, at, ct);
 
     /// <inheritdoc />
     /// <remarks>
@@ -208,7 +198,7 @@ internal class TreatmentService : ITreatmentService
         await using (var job = TenantJobScope.Open(
                          _services, _services.GetRequiredService<ITenantAccessor>().Context, SameEventActor))
             stored = await FindSameEventAsync(
-                treatment, ShownAtAsync(job.ServiceProvider.GetRequiredService<ITreatmentStore>()), cancellationToken);
+                treatment, job.ServiceProvider.GetRequiredService<ITreatmentStore>(), upload, cancellationToken);
         if (stored is not { LegacyId: { Length: > 0 } key })
             return null;
 
@@ -245,9 +235,20 @@ internal class TreatmentService : ITreatmentService
     private static Treatment? HiddenMatchEcho(Treatment? written) => written;
 
     /// <summary>
-    /// The stored treatment <see cref="ITreatmentService.FindSameEventIdAsync"/> names, of those
-    /// <paramref name="storedAt"/> reads at an instant.
+    /// The stored treatment <see cref="ITreatmentService.FindSameEventIdAsync"/> names, as
+    /// <paramref name="store"/> reads it.
     /// </summary>
+    private static async Task<Treatment?> FindSameEventAsync(
+        Treatment treatment, ITreatmentStore store, bool upload, CancellationToken cancellationToken) =>
+        (upload
+            ? await FindSameEventAsync(
+                treatment,
+                async (at, ct) => [.. (await store.GetUploadsAtAsync(at, ct)).Where(t => TreatmentFallbackKey.IsSameApp(treatment, t))],
+                cancellationToken)
+            : null)
+        ?? await FindSameEventAsync(treatment, (at, ct) => store.GetByRangeAsync(at, at, ct), cancellationToken);
+
+    /// <summary>The treatment of the same event among those <paramref name="storedAt"/> reads at an instant.</summary>
     private static async Task<Treatment?> FindSameEventAsync(
         Treatment treatment, Func<long, CancellationToken, Task<IReadOnlyList<Treatment>>> storedAt, CancellationToken cancellationToken)
     {

@@ -576,6 +576,21 @@ public class TreatmentSocketCollectionTests
     }
 
     [Fact]
+    public async Task A_dbUpdate_to_isValid_false_takes_back_the_upload_and_a_dbRemove_deletes_the_treatment()
+    {
+        var answer = await Through(LegacySocketEvent.DbUpdate, Stored(StoredId, T0, "Note"), """{"isValid":false}""");
+
+        answer.Should().Be("""{"result":"success"}""");
+        _treatments.Verify(t => t.TakeBackTreatmentAsync(StoredId, It.IsAny<CancellationToken>()), Times.Once);
+        _treatments.Verify(t => t.DeleteTreatmentAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        await _collection.RemoveAsync(StoredId, CancellationToken.None);
+
+        _treatments.Verify(t => t.TakeBackTreatmentAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        _treatments.Verify(t => t.DeleteTreatmentAsync(StoredId, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task A_dbUpdate_reads_the_stored_treatment_once_and_writes_over_the_one_it_read()
     {
         var read = PreBolusCarbHalf();

@@ -1028,7 +1028,10 @@ internal sealed class LegacyTreatmentStore(
                 ?? await Store._projection.GetProjectedStateSpanTreatmentAsync(Id, ct);
 
         internal override async Task<StoredUpload?> ReadUploadAsync(CancellationToken ct) =>
-            await Store._projection.GetUploadAsync((await Store.DocumentOfAsync(Uploaded(), ct)).Records, ct);
+            await Store._projection.GetUploadAsync((await Store.DocumentOfAsync(Uploaded(), ct)).Records, ct)
+                ?? (await Store._projection.GetProjectedStateSpanTreatmentAsync(Id, ct) is { } span
+                    ? new StoredUpload(span, IsCopy: false)
+                    : null);
 
         internal override Task<Treatment?> ReadInvalidatedAsync(CancellationToken ct) =>
             Invalidated() is { AsUploaded: true } own ? Store.ProjectDeletedAsync(own, ct) : ReadAsync(ct);
