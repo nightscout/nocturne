@@ -124,6 +124,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         string[] finds =
         [
             FindAny("_id", [objectId]),
+            FindStringIds(LegacyIdCase.UpstreamForms(id).Append(objectId)),
             FindAny("id", LegacyIdCase.UpstreamForms(id)),
             FindAny("identifier",
             [

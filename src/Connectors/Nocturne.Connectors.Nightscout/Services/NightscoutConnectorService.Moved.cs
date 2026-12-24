@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Models;
 
@@ -28,7 +29,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         IReadOnlyCollection<string> ids, List<ProcessableDocumentBase> found, ISet<string> held, CancellationToken cancellationToken)
     {
         return FindAtAnyDateAsync<Treatment>(ids, found, held,
-            cancellationToken,
+            CutOff, cancellationToken,
             (asked, ct) => FindByStringIdAsync<Treatment>("treatments", asked, ct, maxAttempts: 1),
             (asked, ct) => FindAsync(FindAny("id", [.. asked.SelectMany(LegacyIdCase.UpstreamForms)]), ct),
             (asked, ct) => FindAsync(FindIdentifiers(asked), ct));
@@ -47,7 +48,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     private Task FindEntriesAtAnyDateAsync(
         IReadOnlyCollection<string> ids, List<ProcessableDocumentBase> found, ISet<string> held, CancellationToken cancellationToken) =>
         FindAtAnyDateAsync<Entry>(ids, found, held,
-            cancellationToken,
+            CutOff, cancellationToken,
             (asked, ct) => FindByStringIdAsync<Entry>("entries", asked, ct, maxAttempts: 1),
             (asked, ct) => FetchDocumentsAsync<Entry>(
                 BuildEntriesUrl(DateTime.UnixEpoch, null, _currentConfig.MaxCount) + FindIdentifiers(asked),
@@ -60,7 +61,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     private Task FindActivitiesAtAnyDateAsync(
         IReadOnlyCollection<string> ids, List<ProcessableDocumentBase> found, ISet<string> held, CancellationToken cancellationToken) =>
         FindAtAnyDateAsync<Activity>(ids, found, held,
-            cancellationToken,
+            CutOff, cancellationToken,
             (asked, ct) => FindByStringIdAsync<Activity>("activity", asked, ct, maxAttempts: 1));
 
     /// <summary>
@@ -76,12 +77,13 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     /// <param name="ids">The ids the source is about to be taken to have lost.</param>
     /// <param name="found">Takes every document served.</param>
     /// <param name="held">Takes the ids that are not shown to be gone (<see cref="Take{T}"/>).</param>
+    /// <param name="cutOffKey">What an id is remembered as when the finds are cut off.</param>
     /// <param name="cancellationToken">Cancels the finds.</param>
     /// <param name="finds">The finds, each given the ids it asks for and the token it sends with.</param>
     /// <exception cref="TimeoutException">The finds were cut off, or an earlier collection's used all the time.</exception>
     private async Task FindAtAnyDateAsync<T>(
         IReadOnlyCollection<string> ids, List<ProcessableDocumentBase> found, ISet<string> held,
-        CancellationToken cancellationToken, params Func<string[], CancellationToken, Task<Served<T>>>[] finds)
+        Func<string, string> cutOffKey, CancellationToken cancellationToken, params Func<string[], CancellationToken, Task<Served<T>>>[] finds)
         where T : ProcessableDocumentBase
     {
         try
@@ -103,7 +105,9 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         }
         catch (FindsCutOffException)
         {
-            RememberCutOff(ids.Where(id => !held.Contains(id)).Select(CutOff));
+            var until = Clock.GetUtcNow().UtcDateTime + LookUpAgainAfter;
+            foreach (var id in ids.Where(id => !held.Contains(id)))
+                _lookups.Remember(LookupSource, cutOffKey(id), until);
             throw;
         }
     }
@@ -111,82 +115,24 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     private static string LookUpMoved<T>() => $"LookUpMoved{typeof(T).Name}";
 
     /// <summary>
-    ///     The documents of <paramref name="collection"/> stored under one of <paramref name="ids"/> as a string <c>_id</c>, at whatever time.
-    ///     <c>[$in]</c> matches a string on every release, except a 24-hex one on 15.0.7 and 15.0.8, which cast it.
+    ///     The documents of <paramref name="collection"/> stored under one of <paramref name="ids"/> as a string <c>_id</c>,
+    ///     at whatever time (<see cref="FindStringIds"/>).
     /// </summary>
     private Task<Served<T>> FindByStringIdAsync<T>(
-        string collection, string[] ids, CancellationToken cancellationToken, int? maxAttempts = null)
+        string collection, IReadOnlyCollection<string> ids, CancellationToken cancellationToken, int? maxAttempts = null)
         where T : ProcessableDocumentBase =>
         FetchDocumentsAsync<T>(
-            $"/api/v1/{collection}.json?count={_currentConfig.MaxCount}"
-            + FindIn("_id", ids.SelectMany(LegacyIdCase.UpstreamForms)),
+            $"/api/v1/{collection}.json?count={_currentConfig.MaxCount}" + FindStringIds(ids.SelectMany(LegacyIdCase.UpstreamForms)),
             LookUpMoved<T>(), cancellationToken, maxAttempts: maxAttempts);
 
-    /// <summary>The most values one <c>[$in]</c> lists, as many as <see cref="IdsPerFind"/> allows a find.</summary>
-    private const int ValuesPerFind = 20;
-
-    /// <summary>
-    ///     The <see cref="ValuesPerFind"/> of <paramref name="served"/> nearest in time to each of
-    ///     <paramref name="times"/>: a source changes the form it stores an <c>_id</c> in when it is upgraded or the
-    ///     uploader changes, so the documents beside a missing one are the most like it.
-    /// </summary>
-    private static string[] Nearest(IReadOnlyDictionary<string, DateTime> served, IEnumerable<DateTime> times) =>
-    [
-        .. times.Distinct()
-            .SelectMany(at => served.OrderBy(s => (s.Value - at).Duration()).Take(ValuesPerFind).Select(s => s.Key))
-            .Distinct(StringComparer.Ordinal),
-    ];
-
-    /// <summary>
-    ///     Whether the source cannot find by <c>_id</c> one of <paramref name="served"/>, documents it has just served
-    ///     under a 24-hex one. 15.0.7 and 15.0.8 cast such a value to an ObjectId in every find, so they do not find a
-    ///     document that has it as a string, though they serve it, and nothing they answer shows such a document gone.
-    /// </summary>
+    /// <summary>A find for the documents whose <c>_id</c> is one of <paramref name="ids"/> as a string.</summary>
     /// <remarks>
-    ///     Up to 15.0.6 an <c>[$in]</c> finds the strings and a plain find the ObjectIds; on 15.0.7 and 15.0.8 both find
-    ///     the ObjectIds; from 15.0.9 both find either. So the ids an <c>[$in]</c> leaves out are all of one form, and a
-    ///     plain find of one of them decides. A missing string <c>_id</c> with only ObjectIds among
-    ///     <paramref name="served"/> is not told from a deleted ObjectId.
+    ///     A pattern, because 15.0.7 and 15.0.8 cast every 24-hex value of a find by <c>_id</c> to an ObjectId, in an
+    ///     <c>[$in]</c> too, and serve a document that holds one as a string by no other. A pattern is not 24-hex, and
+    ///     MongoDB matches it with strings alone. Checked on the images of 14.2.6, 15.0.6, 15.0.7, 15.0.8 and 15.0.9.
     /// </remarks>
-    /// <param name="collection">The collection.</param>
-    /// <param name="cutOffKeys">What is remembered for a while when the finds are cut off, of the ids about to be taken as gone.</param>
-    /// <param name="served">The ids to compare (<see cref="Nearest"/>).</param>
-    /// <param name="cancellationToken">Cancels the finds.</param>
-    /// <exception cref="TimeoutException">The finds were cut off, or an earlier search used all the time.</exception>
-    private async Task<bool> HidesAnyOfAsync<T>(
-        string collection, IReadOnlyCollection<string> cutOffKeys, string[] served, CancellationToken cancellationToken)
-        where T : ProcessableDocumentBase
-    {
-        if (served.Length == 0)
-            return false;
-
-        try
-        {
-            return await FindMovedWithinAsync(async limited =>
-            {
-                foreach (var ids in served.Chunk(ValuesPerFind))
-                {
-                    var found = await FindAsync(ValuesPerFind, FindIn("_id", ids), limited);
-                    if (ids.FirstOrDefault(id => !Holds(found, id)) is { } left)
-                        return !Holds(await FindAsync(1, FindAny("_id", [left]), limited), left);
-                }
-
-                return false;
-            }, cancellationToken);
-        }
-        catch (FindsCutOffException)
-        {
-            RememberCutOff(cutOffKeys);
-            throw;
-        }
-
-        Task<Served<T>> FindAsync(int count, string find, CancellationToken ct) => FetchDocumentsAsync<T>(
-            $"/api/v1/{collection}.json?count={count}{find}", "CompareIds", ct, maxAttempts: 1);
-
-        static bool Holds(Served<T> answer, string id) =>
-            answer.Documents.Any(d => string.Equals(d.Id, id, StringComparison.OrdinalIgnoreCase))
-            || answer.Unreadable.Any(d => MayBe(d, id));
-    }
+    private static string FindStringIds(IEnumerable<string> ids) =>
+        $"&find[_id][$regex]={Uri.EscapeDataString($"^({string.Join('|', ids.Distinct(StringComparer.Ordinal).Select(Regex.Escape))})$")}";
 
     /// <summary>Runs <paramref name="finds"/> in the time <see cref="_movedFinds"/> has left (<see cref="FindWithinAsync{T}"/>).</summary>
     /// <exception cref="TimeoutException">The finds were cut off, or there was no time left.</exception>
@@ -194,13 +140,6 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         _movedFinds.Left <= TimeSpan.Zero
             ? throw new TimeoutException("Finds by id used all the time they have in a sync.")
             : FindWithinAsync(_movedFinds, finds, cancellationToken);
-
-    private void RememberCutOff(IEnumerable<string> keys)
-    {
-        var until = Clock.GetUtcNow().UtcDateTime + LookUpAgainAfter;
-        foreach (var key in keys)
-            _lookups.Remember(LookupSource, key, until);
-    }
 
     /// <summary>
     ///     Takes what a find for <paramref name="asked"/> served. An id a document names, or an unreadable one may, is

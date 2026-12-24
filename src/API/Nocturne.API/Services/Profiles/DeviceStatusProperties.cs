@@ -50,20 +50,13 @@ internal static class DeviceStatusProperties
 
     /// <summary>
     /// The status as <c>/api/v1/devicestatus</c> serves it, with the battery fields Nightscout's
-    /// <c>upbat.js</c> stamps onto its uploader (see <see cref="PropertiesService.UpbatLevel"/>).
+    /// <c>upbat.js</c> stamps onto its uploader (see <see cref="UploaderBatteryProperty"/>).
     /// </summary>
-    private static JsonObject Document(DeviceStatus status)
+    internal static JsonObject Document(DeviceStatus status)
     {
         var document = JsonSerializer.SerializeToNode(status, DocumentJson)!.AsObject();
-        if (status.Uploader?.Battery is not null
-            && document["uploader"] is JsonObject uploader
-            && PropertiesService.ToBatteryReading(status) is var reading
-            && PropertiesService.UpbatLevel(reading) is { } level)
-        {
-            uploader["value"] = status.Uploader.Battery;
-            uploader["display"] = PropertiesService.UpbatDisplay(reading);
-            uploader["level"] = level;
-        }
+        if (document["uploader"] is JsonObject uploader)
+            UploaderBatteryProperty.Stamp(uploader, status);
         return document;
     }
 

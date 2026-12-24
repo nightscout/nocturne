@@ -44,6 +44,10 @@ public class V4LoopStatus
     [JsonPropertyName("eventualBg")]
     public double? EventualBg { get; set; }
 
+    /// <summary>True when the loop started from a reading past the sensor's range, so <see cref="EventualBg"/> is only an estimate.</summary>
+    [JsonPropertyName("eventualBgIsEstimate")]
+    public bool EventualBgIsEstimate { get; set; }
+
     /// <summary>The insulin on board the cycle acted on. Null when it reported none, or the caller may not read treatments.</summary>
     [JsonPropertyName("iob")]
     public double? Iob { get; set; }
