@@ -21,6 +21,18 @@ namespace Nocturne.API.Tests.Authorization;
 [Trait("Category", "Unit")]
 public class RecordReadScopesTests
 {
+    public static readonly IEnumerable<object[]> OwnReads =
+    [
+        [typeof(NoteController), LatestRecordType.Note],
+        [typeof(SensorGlucoseController), LatestRecordType.SensorGlucose],
+        [typeof(BGCheckController), LatestRecordType.BGCheck],
+        [typeof(BolusController), LatestRecordType.Bolus],
+        [typeof(DeviceEventController), LatestRecordType.DeviceEvent],
+        [typeof(ApsSnapshotController), LatestRecordType.ApsSnapshot],
+        [typeof(BodyWeightController), LatestRecordType.BodyWeight],
+        [typeof(ProfileActivationsController), LatestRecordType.ProfileActivation],
+    ];
+
     [Fact]
     public void EveryTableTheViewReads_HasATypeAndAScope()
     {
@@ -51,8 +63,7 @@ public class RecordReadScopesTests
     [Fact]
     public void ATypeNoShareCanOpen_IsPinnedToItsOwnRead()
     {
-        var pinned = GetType().GetMethod(nameof(AScope_IsTheOneTheTypesOwnReadRequires))!
-            .GetCustomAttributes<InlineDataAttribute>().Select(d => (LatestRecordType)d.Data[1]!);
+        var pinned = OwnReads.Select(row => (LatestRecordType)row[1]);
 
         pinned.Should().Contain(V4RecordTables.Arrivals
             .Where(t => ShareDataCategories.GoverningScopeFor(t.Entity.GetCustomAttribute<TableAttribute>()!.Name) is null)
@@ -61,14 +72,7 @@ public class RecordReadScopesTests
     }
 
     [Theory]
-    [InlineData(typeof(NoteController), LatestRecordType.Note)]
-    [InlineData(typeof(SensorGlucoseController), LatestRecordType.SensorGlucose)]
-    [InlineData(typeof(BGCheckController), LatestRecordType.BGCheck)]
-    [InlineData(typeof(BolusController), LatestRecordType.Bolus)]
-    [InlineData(typeof(DeviceEventController), LatestRecordType.DeviceEvent)]
-    [InlineData(typeof(ApsSnapshotController), LatestRecordType.ApsSnapshot)]
-    [InlineData(typeof(BodyWeightController), LatestRecordType.BodyWeight)]
-    [InlineData(typeof(ProfileActivationsController), LatestRecordType.ProfileActivation)]
+    [MemberData(nameof(OwnReads))]
     public void AScope_IsTheOneTheTypesOwnReadRequires(Type controller, LatestRecordType type)
     {
         var required = controller.GetCustomAttribute<RequireScopeAttribute>()
