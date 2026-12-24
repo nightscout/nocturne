@@ -135,27 +135,27 @@
    "n": 7306,
    "title": "Glooko V3: one failed read of the meals stores their carbs twice for good",
    "why_first": "On the default Glooko mode, one failed request can show 120 g for a 60 g lunch, and nothing removes the extra 60 g.",
-   "today": "The default Glooko mode (V3) reads carbs from two places: the meal list, and the points Glooko draws on its graph. In GlookoConnectorService.cs, FetchAndMapViaV3Async takes the graph points when it has no meal, also when the meal list could not be read. A 60 g lunch is then stored from the graph, and the next good run stores it again as a meal, so carbs on board and reports show 120 g. The two records have different ids, and two carb records of one source are never merged. The failed run is reported as \"Failed to fetch CarbIntake\", but the carbs from it stay.",
+   "today": "The default Glooko mode (V3) reads carbs from two places: the meal list, and the points Glooko draws on its graph. In GlookoConnectorService.cs, FetchAndMapViaV3Async takes the graph points when it has no meal, also when the meal list could not be read. A 60 g lunch is then stored from the graph, and the next good run stores it again as a meal, so carbs on board and reports show 120 g. The two records have different ids, and two carb records of one source are never merged. The unfinished branch sweep/glooko-v3 (no pull request, not on main) stores no graph carbs after a failed meal read, as the issue asks, and adds a one time clean-up of old pairs.",
    "blocks": [
     7307
    ],
    "questions": [
     {
-     "question": "#7306 Glooko carbs when the meal list fails: Glooko answers with an error for the meal list, but the graph shows a 60 g lunch. Today Nocturne stores the 60 g from the graph, and the next good run adds the same lunch as a meal, so 120 g count. Carbs typed into the pump for a bolus come with the bolus and are not affected. What should a run do when it cannot read the meals?",
-     "header": "Failed read",
+     "question": "#7306 Lunches that Glooko's failed meal reads stored twice: a 60 g lunch sits there once from the graph and once as a meal, and the day shows 120 g. The issue asks to remove one copy. An unfinished branch does it with a job that runs once for each site and hides the graph copy when time and grams are equal and its id proves where it came from. If a person changed one copy, both stay. How should the old copies go?",
+     "header": "Clean-up",
      "multiSelect": false,
      "options": [
       {
-       "label": "Store no graph carbs (Recommended)",
-       "description": "The run stays marked as failed, and the next good run stores the lunch once. Until then the 60 g are missing from carbs on board, unless they came with a bolus. The same when the answer holds no meal list at all. Smallest change."
+       "label": "One job, all history (Recommended)",
+       "description": "As the branch does it. Old days go from 120 g to 60 g with no action by anybody. The rows are only hidden, not erased. A pair with other grams or times stays, and so does a pair that a person changed. Name it in the release notes."
       },
       {
-       "label": "Store, then replace",
-       "description": "The 60 g show at once, and the next good run swaps them for the meal. Needs a safe match between the two; when it finds none, the carbs count twice again."
+       "label": "Daily read removes them",
+       "description": "The daily read of the last 6 months hides the graph copy of each meal it sees, so no separate job is needed. Older pairs stay doubled."
       },
       {
-       "label": "Store when meals stay unreadable",
-       "description": "Skip the graph for the first hour of failures, then store from it and replace later. Shorter gap in a long outage, but both rules must be built and tested."
+       "label": "Ask a person first",
+       "description": "The connector page lists the pairs, and nothing goes without a click. It needs a new list on the page, and most people will never open it, so their carbs stay doubled."
       }
      ]
     },
@@ -173,48 +173,6 @@
        "description": "After a day of failures the graph carbs are stored, and meals replace them when the list works again. The insulin move after a time zone change has a 24 hour limit too. More code and a stored start time."
       }
      ]
-    },
-    {
-     "question": "#7306 Lunches that are stored twice already: a 60 g lunch can sit there as a graph record and as a meal record. The id of the graph record is a hash of its time and grams. From the meal, Nocturne can compute the id its graph copy would have. The connector reads the last 6 months again once a day. How should the old extra copies go?",
-     "header": "Clean-up",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Daily read removes them (Recommended)",
-       "description": "For each meal it reads, the connector deletes the graph copy with the same second and grams. No migration. Pairs older than 6 months stay, and pairs where grams or times differ. If list and graph use two clocks (#6343), it finds none."
-      },
-      {
-       "label": "Show them for confirmation",
-       "description": "A person sees each pair and chooses. Nothing goes without a click, but it needs a new page and most people will never open it, so the carbs stay doubled."
-      },
-      {
-       "label": "Migration over all history",
-       "description": "Also reaches older pairs. It has to compare local times in the database after time zone changes, so it can miss pairs or match wrong ones. Most work and most risk."
-      },
-      {
-       "label": "Leave old pairs",
-       "description": "Only new pairs are prevented. Reports for the affected days keep showing 120 g for a 60 g lunch."
-      }
-     ]
-    },
-    {
-     "question": "#7306 A person changed one of the two copies: a lunch is stored as 60 g from the graph and 60 g as a meal. Somebody saw 120 g and set one copy to 0 g, or changed the amount. If the clean-up then deletes a copy, it can delete the wrong one and lose the lunch. The mylife connector has this case and leaves both copies when a person changed one. What should the Glooko clean-up do?",
-     "header": "Edited copy",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Leave both copies (Recommended)",
-       "description": "The same rule as mylife: what the person entered took the other copy into account. A pair somebody changed for another reason, such as a note, stays doubled."
-      },
-      {
-       "label": "Keep only edited copy",
-       "description": "Always ends with one record. If somebody set one copy to 0 g to repair the total, the whole lunch is lost."
-      },
-      {
-       "label": "Keep only the meal",
-       "description": "Always ends with one record that has its foods. The change the person made is lost."
-      }
-     ]
     }
    ]
   },
@@ -222,7 +180,7 @@
    "n": 7307,
    "title": "Glooko V3: carbs that are only in the graph are lost when the window holds a meal",
    "why_first": "Carbs disappear without a word, and a rule for this does not have to wait for a capture. Best built after #7306, in the same lines.",
-   "today": "In the default Glooko mode (V3), most runs read a window of about 3 days, or 14 day pieces in the daily full read. If the window has one meal with carbs, GlookoConnectorService.cs ignores every carb point of the graph; if it has none, it stores all of them. With a 60 g lunch in the meal list and 15 g at 16:00 only on the graph, 60 g are stored, the run is a success, and nothing mentions the 15 g. It is not known if Glooko draws carbs that the meal list lacks, if the graph repeats carbs that were typed for a bolus, or if the meal list and the graph use the same clock (#6343).",
+   "today": "In the default Glooko mode (V3), most runs read a window of about 3 days, or 14 day pieces in the daily full read. If the window has one meal with carbs, GlookoConnectorService.cs ignores every carb point of the graph; if it has none, it stores all of them. With a 60 g lunch in the meal list and 15 g at 16:00 only on the graph, 60 g are stored, the run is a success, and nothing mentions the 15 g. The unfinished branch sweep/glooko-v3 only counts such points in the server log. It is not known if Glooko draws carbs that the meal list lacks, if the graph repeats carbs that were typed for a bolus, or if the meal list and the graph use the same clock (#6343).",
    "blocks": [],
    "questions": [
     {
@@ -232,7 +190,7 @@
      "options": [
       {
        "label": "Leave out, but count (Recommended)",
-       "description": "Nothing counts twice, and the sync result says that 1 carb entry was left out. The 15 g stay missing. Safest first step: the counts show if such points are real and if the clocks agree. Storing them can follow."
+       "description": "Nothing counts twice, and the sync result says that 1 carb entry was left out. The 15 g stay missing. The counts show if such points are real and if the clocks agree. A branch already counts them, in the server log only."
       },
       {
        "label": "Store it",
@@ -302,40 +260,6 @@
       {
        "label": "Handle in new issue",
        "description": "This issue covers only the graph. Until the other one is built, a lunch entered in both places counts as 120 g."
-      }
-     ]
-    },
-    {
-     "question": "#7307 Telling a person that carbs were left out: the connector can count entries it left out. Today that count shows only in the result of a sync that a person starts by hand. A scheduled run writes it to the server log, which most people never see. Where should it show when a scheduled Glooko run leaves carbs out?",
-     "header": "Where to say",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "On the connector page (Recommended)",
-       "description": "The Glooko page says how many carb entries the last run left out, until a run leaves none out. Needs one stored count and a text. Other connectors can use it later."
-      },
-      {
-       "label": "Manual sync only",
-       "description": "No new screen. People who never start a sync by hand do not learn that carbs are missing."
-      },
-      {
-       "label": "Also send a notification",
-       "description": "Hard to miss. As the same days are read again on every run, it needs a rule to say it only once, or it becomes noise."
-      }
-     ]
-    },
-    {
-     "question": "#7307 Foods with 0 g carbs, such as an egg: in the default mode, a food with 0 g is put in the food log only when another meal in the same window has carbs. An egg logged beside a 60 g lunch is imported, and the same egg on a day without carbs is not. The two older-style modes (V2 and granular sync) never import a 0 g food. What should the default mode do?",
-     "header": "0 g foods",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Always import them (Recommended)",
-       "description": "The egg is in the food log with its protein and fat, whatever else was eaten. It adds no carbs. A food can also be offered as a match for a very small carb entry."
-      },
-      {
-       "label": "Never import them",
-       "description": "All modes behave the same, and the food log holds only foods with carbs. Protein and fat of such foods are lost, also those that are imported today."
       }
      ]
     }
