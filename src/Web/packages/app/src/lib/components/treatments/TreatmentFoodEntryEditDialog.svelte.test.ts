@@ -5,9 +5,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const updateCarbIntakeFood = vi.hoisted(() => vi.fn());
 vi.mock("svelte-sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("#lib/api/generated/nutritions.generated.remote.js", () => ({ updateCarbIntakeFood }));
+const food = { _id: "f1", type: "food", name: "Toast", carbs: 15, portion: 1, unit: "slice" };
 vi.mock("#lib/api/generated/foods.generated.remote.js", () => ({
-  getFood: vi.fn(),
-  getFoods: vi.fn(),
+  getFood: async () => food,
+  getFoods: async () => [food],
+  createFood: vi.fn(),
+  updateFood: async ({ request }: { request: object }) => ({ ...food, ...request }),
 }));
 
 import TreatmentFoodEntryEditDialog from "./TreatmentFoodEntryEditDialog.svelte";
@@ -74,6 +77,25 @@ describe("TreatmentFoodEntryEditDialog", () => {
     await vi.waitFor(() => expect(updateCarbIntakeFood).toHaveBeenCalledOnce());
     expect(sent()).toEqual({ timeOffsetMinutes: 0, note: "With butter" });
   });
+
+  it.each([
+    ["renamed", /^Name/, "Rye toast", undefined],
+    ["given other carbs", /^Carbs(?! \(g\))/, "20", 1],
+  ])(
+    "sends the amount after the food was %s only when that changes it",
+    async (_, label, text, portion) => {
+      await open();
+      await page.getByRole("button", { name: "Edit food" }).click();
+      const foodDialog = page.getByRole("dialog").last();
+      await foodDialog.getByLabelText(label).fill(text);
+      await foodDialog.getByRole("button", { name: /^(Update|Save)/ }).click();
+      await expect.element(page.getByText("Edit food entry")).toBeVisible();
+      await save.click();
+
+      await vi.waitFor(() => expect(updateCarbIntakeFood).toHaveBeenCalledOnce());
+      expect(sent().portions).toBe(portion);
+    }
+  );
 
   it("takes only whole minutes", async () => {
     await open();

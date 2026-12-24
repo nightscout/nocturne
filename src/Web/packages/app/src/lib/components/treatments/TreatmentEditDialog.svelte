@@ -535,7 +535,7 @@
       {:else if activeRecord.kind === "basalInjection"}
         <BasalInjectionFormFields
           bind:value={basalInjectionForm}
-          basalInsulins={basalEligibleInsulins}
+          basalInsulins={insulinsResource.current && basalEligibleInsulins}
           linkedName={
             insulinContextFor(basalInjectionForm.patientInsulinId, activeRecord.data.insulinContext)
               ?.insulinName

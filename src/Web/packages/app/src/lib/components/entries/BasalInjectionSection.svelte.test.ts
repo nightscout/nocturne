@@ -3,7 +3,7 @@ import { page } from "vitest/browser";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
-let insulinsCurrent: unknown[] = [];
+let insulinsCurrent: unknown[] | undefined = [];
 
 vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
   getInsulins: () => remoteQuery(() => insulinsCurrent),
@@ -71,8 +71,21 @@ describe("BasalInjectionSection", () => {
 
     await expect.element(page.getByText("Levemir")).toBeVisible();
     await expect
-      .element(page.getByText(words("This insulin was not in use on this day")))
+      .element(page.getByText(words("This insulin is not one of your basal insulins")))
       .toBeVisible();
+  });
+
+  it("does not call a linked insulin foreign before the insulins are read", async () => {
+    insulinsCurrent = undefined;
+    await render(BasalInjectionSection, {
+      injection: { insulinContext: { patientInsulinId: "a", insulinName: "Tresiba" } },
+      mills,
+    });
+
+    await expect.element(page.getByText("Tresiba")).toBeVisible();
+    await expect
+      .element(page.getByText(words("This insulin is not one of your basal insulins")))
+      .not.toBeInTheDocument();
   });
 
   it("warns that a premix insulin needs only its basal portion logged", async () => {

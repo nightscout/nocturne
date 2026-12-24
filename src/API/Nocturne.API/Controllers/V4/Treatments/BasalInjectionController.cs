@@ -26,7 +26,8 @@ namespace Nocturne.API.Controllers.V4.Treatments;
 /// when the request carries a <c>PatientInsulinId</c> — the referenced <see cref="PatientInsulin"/> must
 /// exist with role <see cref="InsulinRole.Basal"/> or <see cref="InsulinRole.Both"/> and be active on the
 /// day of the injection in the person's time zone, or in UTC when none is known. The server takes a new
-/// <see cref="TreatmentInsulinContext"/> snapshot of it, except on an update that names the insulin the injection is stored with, or the empty GUID of a snapshot linked to none: that
+/// <see cref="TreatmentInsulinContext"/> snapshot of it, except on an update that names the insulin the
+/// injection is stored with, or the empty GUID of a snapshot linked to none: that
 /// keeps the stored snapshot, also when the insulin is deleted. Its active dates are then checked only for a new time.
 ///
 /// The insulin reference is optional, matching <see cref="BolusController"/>: uploader-style clients that

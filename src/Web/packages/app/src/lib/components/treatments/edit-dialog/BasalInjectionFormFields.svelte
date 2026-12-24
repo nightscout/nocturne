@@ -14,15 +14,18 @@
 
   interface Props {
     value: Partial<CreateBasalInjectionRequest>;
-    /** The insulins to choose from: those in use on the day of the injection. */
+    /**
+     * The insulins to choose from: those in use on the day of the injection. Undefined until they
+     * are read.
+     */
     basalInsulins?: PatientInsulin[];
     /** The name of the linked insulin, also when it is not one to choose from. */
     linkedName?: string;
   }
 
-  let { value = $bindable(), basalInsulins = [], linkedName }: Props = $props();
+  let { value = $bindable(), basalInsulins, linkedName }: Props = $props();
 
-  let selectedInsulin = $derived(basalInsulins.find((i) => i.id === value.patientInsulinId));
+  let selectedInsulin = $derived(basalInsulins?.find((i) => i.id === value.patientInsulinId));
 
   let isPremix = $derived(selectedInsulin?.role === InsulinRole.Both);
 
@@ -33,7 +36,7 @@
       value.patientInsulinId = undefined;
       return;
     }
-    const insulin = basalInsulins.find((i) => i.id === next);
+    const insulin = basalInsulins?.find((i) => i.id === next);
     if (insulin?.id) {
       value.patientInsulinId = insulin.id;
     }
@@ -54,7 +57,7 @@
       {linkedName ?? "Select insulin..."}
     </Select.Trigger>
     <Select.Content>
-      {#each basalInsulins as insulin (insulin.id)}
+      {#each basalInsulins ?? [] as insulin (insulin.id)}
         <Select.Item value={insulin.id ?? ""}>
           <div>
             <div>{insulin.name}</div>
@@ -68,9 +71,9 @@
       {/each}
     </Select.Content>
   </Select.Root>
-  {#if linkedName && !selectedInsulin}
+  {#if basalInsulins && linkedName && !selectedInsulin}
     <p class="text-xs text-muted-foreground">
-      This insulin was not in use on this day, or it is no longer in your list.
+      This insulin is not one of your basal insulins for this day.
     </p>
   {/if}
   {#if isPremix}

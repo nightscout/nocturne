@@ -412,7 +412,9 @@ describe("TreatmentEditDialog", () => {
         kind: "basalInjection",
         data: { mills: Date.parse("2026-03-10T12:00:00Z") },
       });
-      const reason = page.getByText("This insulin was not in use on this day", { exact: false });
+      const reason = page.getByText("This insulin is not one of your basal insulins", {
+        exact: false,
+      });
       await page.getByText("Select insulin...").click();
       await page.getByRole("option", { name: "Lantus" }).click();
       await expect.element(reason).not.toBeInTheDocument();

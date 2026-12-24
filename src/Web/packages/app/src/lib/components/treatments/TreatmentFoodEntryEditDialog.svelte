@@ -178,7 +178,7 @@
   // Handle food saved - update the carbs per portion if changed
   function handleFoodSaved(updatedFood: Food) {
     // Update the local carbsPerPortion calculation based on new food data
-    if (updatedFood.carbs !== undefined) {
+    if (updatedFood.carbs !== undefined && updatedFood.carbs !== carbsPerPortion) {
       // Recalculate carbs based on current portions
       const newCarbsPerPortion = updatedFood.carbs;
       amountChanged = true;

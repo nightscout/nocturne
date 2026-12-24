@@ -1,7 +1,7 @@
 /**
- * Why a dialog holds a save. An amount that nobody entered is never saved: the API reads a missing
- * one as 0, which records a dose, carbs or a glucose that nobody gave. A 0 that was typed is an
- * amount, except for an injection, which the API takes only above 0.
+ * Why a dialog holds a save. An amount that nobody entered is never sent, and never as 0: that
+ * would record a dose, carbs or a glucose that nobody gave. A 0 that was typed is an amount, except
+ * for an injection, which the API takes only above 0.
  */
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 import type { NumberFields } from "./number-fields";

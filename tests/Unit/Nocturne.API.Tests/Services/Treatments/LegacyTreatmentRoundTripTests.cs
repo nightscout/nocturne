@@ -290,7 +290,9 @@ public class LegacyTreatmentRoundTripTests : IDisposable
     [InlineData("Automatic Bolus", "\"insulin\":1.5", "\"madeUp\":1", "Correction Bolus")]
     [InlineData("SMB", "\"insulin\":1.5,\"carbs\":20", "\"madeUp\":1", "Meal Bolus")]
     [InlineData("Correction Bolus", "\"insulin\":1.5", "\"type\":\"SMB\"", "Correction Bolus")]
-    public async Task ABolusMadeManualThroughTheV4Record_IsNoLongerServedAsAnSmb(
+    [InlineData("Correction Bolus", "\"insulin\":1.5", "\"type\":\"SMB\",\"app\":\"AAPS\"", "Correction Bolus")]
+    [InlineData("Correction Bolus", "\"insulin\":1.5", "\"isBasalInsulin\":true", "Correction Bolus")]
+    public async Task ABolusMadeManualThroughTheV4Record_IsNoLongerServedAsAnSmb_AndSurvivesAPatchOfAnotherField(
         string eventType, string own, string extra, string servedAs)
     {
         await UploadAsync(UploadWith(eventType, own, extra));
@@ -305,6 +307,11 @@ public class LegacyTreatmentRoundTripTests : IDisposable
 
         var served = (await ReadAsync()).Should().ContainSingle().Subject;
         (served.EventType, served.Automatic, served.BolusType).Should().Be((servedAs, false, null));
+
+        await _service.PatchTreatmentAsync(served.Id!, JsonDocument.Parse("""{"enteredBy":"someone"}""").RootElement);
+
+        var patched = (await ReadAsync()).Should().ContainSingle().Subject;
+        (patched.EnteredBy, patched.Automatic).Should().Be(("someone", false));
     }
 
     [Fact]

@@ -96,9 +96,9 @@
         {/each}
       </Select.Content>
     </Select.Root>
-    {#if linkedName && !selectedInsulin}
+    {#if insulinsResource.current && linkedName && !selectedInsulin}
       <p class="text-xs text-muted-foreground">
-        This insulin was not in use on this day, or it is no longer in your list.
+        This insulin is not one of your basal insulins for this day.
       </p>
     {/if}
     {#if isPremix}
