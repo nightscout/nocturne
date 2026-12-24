@@ -646,6 +646,9 @@ public class ClockForecastDto
 
     /// <summary>Predicted glucose in mg/dL.</summary>
     public double Mgdl { get; set; }
+
+    /// <summary>True when the forecast starts from a reading past the sensor's range, so it is only an estimate.</summary>
+    public bool IsEstimate { get; set; }
 }
 
 /// <summary>Time in range over the hours before now.</summary>
