@@ -77,6 +77,7 @@
     { value: "Delete", label: "Delete" },
     { value: "bulk_delete", label: "Bulk delete" },
     { value: "allow_reimport", label: "Allow re-import" },
+    { value: "source_change", label: "Changed by the source" },
     { value: "Restore", label: "Restore" },
   ];
 
@@ -131,14 +132,16 @@
         return "Bulk delete";
       case "allow_reimport":
         return "Allow re-import";
+      case "source_change":
+        return "Changed by the source";
       default:
         return action;
     }
   }
 
   /**
-   * A bulk_delete or allow_reimport row describes a set of records rather than one, so it carries a
-   * count and the key the operation was scoped to instead of a field-level diff.
+   * A bulk_delete, allow_reimport or source_change row describes a set of records rather than one,
+   * so it carries a count and the key the operation was scoped to instead of a field-level diff.
    */
   function parseBulkDeleteSummary(
     changes: string | undefined
@@ -530,7 +533,8 @@
                   {/if}
                   {#if
                     row.original.action?.toLowerCase() === "bulk_delete" ||
-                    row.original.action?.toLowerCase() === "allow_reimport"
+                    row.original.action?.toLowerCase() === "allow_reimport" ||
+                    row.original.action?.toLowerCase() === "source_change"
                   }
                     {@const summary = parseBulkDeleteSummary(row.original.changes)}
                     {#if summary}
@@ -538,7 +542,9 @@
                         <span class="font-medium text-muted-foreground">
                           {row.original.action?.toLowerCase() === "bulk_delete"
                             ? "Records deleted:"
-                            : "Records released for re-import:"}
+                            : row.original.action?.toLowerCase() === "source_change"
+                              ? "Records changed:"
+                              : "Records released for re-import:"}
                         </span>
                         <span class="ml-2">{summary.count}</span>
                       </div>

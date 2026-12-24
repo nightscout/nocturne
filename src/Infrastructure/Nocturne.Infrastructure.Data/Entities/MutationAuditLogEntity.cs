@@ -35,20 +35,20 @@ public class MutationAuditLogEntity : ITenantScoped, IAuditLogRow
     public string EntityType { get; set; } = null!;
 
     /// <summary>
-    /// Primary key of the mutated entity; null for a <c>bulk_delete</c>, which describes a set of rows
-    /// rather than one record.
+    /// Primary key of the mutated entity; null for a <c>bulk_delete</c> or <c>source_change</c>, which describes
+    /// a set of rows rather than one record.
     /// </summary>
     [Column("entity_id")]
     public Guid? EntityId { get; set; }
 
-    /// <summary>Mutation kind: create, update, delete, restore, or bulk_delete.</summary>
+    /// <summary>Mutation kind: create, update, delete, restore, bulk_delete or source_change.</summary>
     [Required]
     [Column("action")]
     [MaxLength(20)]
     public string Action { get; set; } = null!;
 
     /// <summary>
-    /// JSONB diff for updates, full snapshot for deletes, <c>{count, scope}</c> for a bulk_delete;
+    /// JSONB diff for updates, full snapshot for deletes, <c>{count, scope}</c> for a bulk_delete or source_change;
     /// null for creates.
     /// </summary>
     [Column("changes", TypeName = "jsonb")]
