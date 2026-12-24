@@ -33,7 +33,9 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// A user's delete or restore of a record the clamp shows its caller reaches every copy in the
 /// record's duplicate group, so the copies the clamp hides are read and written by id. The ids come
 /// from the links of the record the caller named, which it could read. What either gives back or
-/// broadcasts is only what the caller's clamped context reads. Each hidden copy written gets the
+/// broadcasts is only what the caller's clamped context reads, but for the v1 and v3 treatment events of
+/// <c>ServedRowChanges</c>: they hold the copy served now though the clamp hides it, since a client told only
+/// of the delete would drop a dose that still counts, and no clamped credential receives them. Each hidden copy written gets the
 /// audit row a shown one gets, in <c>mutation_audit_log</c>, which is read under its own permission
 /// and not clamped.
 /// </para>
