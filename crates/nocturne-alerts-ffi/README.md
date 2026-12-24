@@ -649,7 +649,7 @@ Request:
 Response:
 
 ```jsonc
-{ "schema_version": 1, "ok": true, "scope_class": "low", "alerts_on_low": true }
+{ "schema_version": 1, "ok": true, "scope_class": "low", "alerts_on": ["low"] }
 ```
 
 `scope_class` is one of `low | high | composite | undirected`. Unlike
@@ -659,9 +659,9 @@ default that never lets a scoped mute silence an unclassifiable rule. Only a
 structurally malformed *envelope* (bad JSON, wrong `schema_version`) comes back
 as the error envelope.
 
-`alerts_on_low` says whether the rule has a condition on low glucose, whatever its class:
-"below 70, or down more than 30 in 15 minutes" is `undirected`, so no scoped mute silences it, and it
-still alerts on a low.
+`alerts_on` lists what the rule has conditions on, whatever its class: `low`, `high`, `fall`, `rise`.
+"Below 70, or down more than 30 in 15 minutes" is `undirected`, so no scoped mute silences it, and it
+still alerts on `low` and `fall`.
 
 ## References wall clock (`nocturne_alerts_references_wall_clock`)
 

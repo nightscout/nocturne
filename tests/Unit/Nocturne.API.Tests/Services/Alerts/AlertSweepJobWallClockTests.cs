@@ -19,6 +19,7 @@ using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
@@ -55,6 +56,54 @@ public class AlertSweepJobWallClockTests
 
         fixture.Dispatches.Should().Be(0);
         fixture.InstancesCreated.Should().Be(0);
+    }
+
+    /// <summary>
+    /// The phone went flat and took the readings with it, so only the sweep can start the hold that keeps the
+    /// alert open and ends it after a day.
+    /// </summary>
+    [NativeFact]
+    public async Task A_phone_battery_alert_stays_open_for_24_hours_after_the_phone_goes_silent()
+    {
+        var fixture = new Fixture(AlertConditionType.UploaderBattery, """{"schema_version": 2, "operator": "<=", "value": 20}""")
+        {
+            UploaderBattery = (T0, 10),
+        };
+        await fixture.ReadingAt(T0);
+        fixture.InstancesCreated.Should().Be(1);
+        var evaluated = fixture.Evaluations;
+
+        await fixture.SweepAt(T0.AddMinutes(29));
+        fixture.Evaluations.Should().Be(evaluated, "the level is still recent");
+
+        var silent = T0.AddMinutes(31);
+        await fixture.SweepAt(silent);
+        await fixture.SweepAt(silent.AddMinutes(1));
+        fixture.Evaluations.Should().Be(evaluated + 1, "the first sweep without a level starts the hold");
+
+        await fixture.SweepAt(silent.AddHours(24).AddMinutes(-1));
+        fixture.Closed.Should().BeEmpty();
+
+        await fixture.SweepAt(silent.AddHours(24));
+        await fixture.SweepAt(silent.AddHours(25));
+        fixture.Closed.Should().ContainSingle();
+    }
+
+    [NativeFact]
+    public async Task A_phone_that_sends_a_higher_level_closes_its_battery_alert()
+    {
+        var fixture = new Fixture(AlertConditionType.UploaderBattery, """{"schema_version": 2, "operator": "<=", "value": 20}""")
+        {
+            UploaderBattery = (T0, 10),
+        };
+        await fixture.ReadingAt(T0);
+        await fixture.SweepAt(T0.AddMinutes(31));
+
+        fixture.UploaderBattery = (T0.AddHours(2), 60);
+        await fixture.ReadingAt(T0.AddHours(2));
+        await fixture.SweepAt(T0.AddHours(3));
+
+        fixture.Closed.Should().ContainSingle();
     }
 
     [NativeFact]
@@ -1399,6 +1448,12 @@ public class AlertSweepJobWallClockTests
 
         public double? LatestMgdl { get; set; }
         public DateTime? LastApsCycleAt { get; set; }
+
+        /// <summary>The one level a phone reported, and when.</summary>
+        public (DateTime At, int Percent)? UploaderBattery { get; set; }
+
+        private int? RecentUploaderBattery(DateTime from, DateTime notAfter) =>
+            UploaderBattery is { } sent && sent.At >= from && sent.At <= notAfter ? sent.Percent : null;
         public DateTime? LastSiteChangeAt { get; set; }
         public DateTime? LastSensorStartAt { get; set; }
         public DateTime? LastBolusAt { get; set; }
@@ -1638,6 +1693,8 @@ public class AlertSweepJobWallClockTests
                         LastSiteChangeAt = LastSiteChangeAt,
                         LastSensorStartAt = LastSensorStartAt,
                         LastBolusAt = LastBolusAt,
+                        UploaderBatteryPercent = RecentUploaderBattery(Now.AddMinutes(-30), Now),
+                        HasEverUploaderSnapshot = RecentUploaderBattery(Now.AddMinutes(-30), Now) is not null,
                         SensorState = ReportedSensorState ?? c.SensorState,
                         TargetLow = TargetRisesAt is { } rise ? (Now >= rise ? 80 : 70) : null,
                         TargetHigh = TargetRisesAt is null ? null : 180,
@@ -1654,6 +1711,11 @@ public class AlertSweepJobWallClockTests
                 .Setup(x => x.BGTargetHoldsUntilAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((DateTime at, CancellationToken _) => TargetHoldsUntil(at));
             services.AddSingleton(TargetRanges.Object);
+            var uploaders = new Mock<IUploaderSnapshotRepository>();
+            uploaders
+                .Setup(x => x.GetWeakestBatteryAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((DateTime from, DateTime notAfter, CancellationToken _) => RecentUploaderBattery(from, notAfter));
+            services.AddSingleton(uploaders.Object);
             services.AddSingleton(enricher.Object);
 
             var resolution = new Mock<IExcursionResolutionHandler>();

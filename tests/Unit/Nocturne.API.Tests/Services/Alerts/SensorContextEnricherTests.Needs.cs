@@ -313,6 +313,7 @@ public partial class SensorContextEnricherTests
         _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
+                Timestamp = _timeProvider.GetUtcNow(),
                 IntervalMinutes = 5,
                 Predictions = new PredictionCurves { Default = [50, 50, 50], IobOnly = [50, 50, 50], Cob = [50, 50, 50] },
             });

@@ -206,6 +206,14 @@ internal static class RuleTrees
         return follows;
     }
 
+    /// <summary>
+    /// Whether the rule reads the uploader's battery and is not evaluated on the wall clock, so the sweep
+    /// evaluates it where the level stops being recent (docs/alerts/engine-semantics.md §5.1).
+    /// </summary>
+    /// <exception cref="RustAlertEngineException">The engine rejected the request.</exception>
+    public static bool FollowsUploaderBattery(AlertRuleSnapshot rule) =>
+        Reads(rule).Contains(ContextFactWrites.Uploader) && !ReferencesWallClock(rule);
+
     private static RustRuleConditionsRequest ConditionsRequest(AlertRuleSnapshot rule) => new()
     {
         ConditionType = AlertConditionTypeNames.ToWireString(rule.ConditionType),

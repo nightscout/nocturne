@@ -13,6 +13,7 @@ using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
@@ -69,7 +70,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
 
     /// <summary>
     /// Per tenant, <see cref="RuleTrees.ReferencesWallClock"/>, <see cref="RuleTrees.WaitsForNextChange"/>
-    /// and <see cref="RuleTrees.FollowsTargetRange"/> per enabled rule, kept while the rule's body and
+    /// <see cref="RuleTrees.FollowsTargetRange"/> and <see cref="RuleTrees.FollowsUploaderBattery"/> per enabled rule, kept while the rule's body and
     /// auto-resolve configuration are unchanged, so a rule is asked about, and a failure reported, once per
     /// version rather than every run.
     /// </summary>
@@ -83,7 +84,8 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         string OnUnknown,
         bool References,
         bool WaitsForNextChange,
-        bool FollowsTargetRange);
+        bool FollowsTargetRange,
+        bool FollowsUploaderBattery);
 
     /// <summary>
     /// Per tenant, the reading <see cref="EvaluateLostReadingAsync"/> last logged, so a reading
@@ -862,7 +864,7 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     /// <summary>
     /// The backstop for a process that stopped between a relay send and its fallback. Falls back from
     /// each send through Nocturne Relay still pending past <see cref="RelayDeliveryWatch.Bound"/> for
-    /// an urgent or a low alert or past <see cref="ChatBotProvider.ReportBound"/> for any other, and
+    /// a watched alert (<see cref="RelayDeliveryWatch.IsWatched"/>) or past <see cref="ChatBotProvider.ReportBound"/> for any other, and
     /// from each that failed owing a fallback, whose alert has not fallen back since. Then sends each
     /// fallback delivery not handed to its channel after <see cref="UnsentFallbackAfter"/>. The timer and the
     /// failure report of the process that sent it have usually done both already.
@@ -956,6 +958,11 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
     /// reading there.
     /// </para>
     /// <para>
+    /// A rule that <see cref="RuleTrees.FollowsUploaderBattery"/> is evaluated while no uploader has a recent
+    /// level and the rule is not held yet: a phone that went silent sends nothing that would evaluate it, and
+    /// its hold, which bounds an open alert, starts only at an evaluation.
+    /// </para>
+    /// <para>
     /// A rule <see cref="EvaluateLostReadingAsync"/> evaluated in the same run is skipped: it was just
     /// decided against the same reading. One that threw there is not retried here but by the next
     /// run's backstop, since its reading is neither recorded as evaluated nor kept claimed.
@@ -978,6 +985,13 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
             enabled.Where(rule => verdicts[rule.Id].FollowsTargetRange
                                   && !sweep.EvaluatedByBackstop.Contains(rule.Id)
                                   && alsoDue.All(r => r.Id != rule.Id)),
+            ct));
+        alsoDue.AddRange(await WhereUploaderBatteryLapsedAsync(
+            sweep,
+            enabled.Where(rule => verdicts[rule.Id].FollowsUploaderBattery
+                                  && !sweep.EvaluatedByBackstop.Contains(rule.Id)
+                                  && alsoDue.All(r => r.Id != rule.Id))
+                .ToList(),
             ct));
         if (wallClockRules.Count == 0 && alsoDue.Count == 0) return;
 
@@ -1137,6 +1151,30 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
         return due;
     }
 
+    /// <summary>
+    /// Those of <paramref name="rules"/> not held yet, when no uploader has a recent battery level.
+    /// </summary>
+    private static async Task<List<AlertRuleSnapshot>> WhereUploaderBatteryLapsedAsync(
+        Sweep sweep, List<AlertRuleSnapshot> rules, CancellationToken ct)
+    {
+        if (rules.Count == 0)
+            return [];
+
+        var tracker = sweep.Services.GetRequiredService<IAlertTrackerRepository>();
+        var notHeld = new List<AlertRuleSnapshot>();
+        foreach (var rule in rules)
+        {
+            if (await tracker.GetTrackerStateAsync(rule.Id, ct) is not { HeldSince: not null })
+                notHeld.Add(rule);
+        }
+        if (notHeld.Count == 0
+            || await RecentUploaderBattery.ReadAsync(
+                sweep.Services.GetRequiredService<IUploaderSnapshotRepository>(),
+                sweep.Now, DeviceClockSkew.LatestCredible(sweep.Now), ct) is not null)
+            return [];
+        return notHeld;
+    }
+
     private static TimeSpan Freshness(AlertRuleSnapshot rule) =>
         rule.GlucoseFreshnessMinutes is { } minutes ? TimeSpan.FromMinutes(minutes) : AlertRuleGlucoseFreshness.Default;
 
@@ -1200,21 +1238,23 @@ public sealed class AlertSweepJob(ILogger<AlertSweepJob> logger) : IScheduledJob
 
         var waits = false;
         var followsTargetRange = false;
+        var followsUploaderBattery = false;
         try
         {
             waits = references is true && RuleTrees.WaitsForNextChange(rule);
             followsTargetRange = references is false && RuleTrees.FollowsTargetRange(rule);
+            followsUploaderBattery = references is false && RuleTrees.FollowsUploaderBattery(rule);
         }
         catch (RustAlertEngineException ex)
         {
             logger.LogWarning(ex,
-                "The engine could not read the facts rule {AlertRuleId} reads; the sweep evaluates it every run when it is on the wall clock, and otherwise not where a target range moves",
+                "The engine could not read the facts rule {AlertRuleId} reads; the sweep evaluates it every run when it is on the wall clock, and otherwise not where a target range moves or an uploader goes silent",
                 rule.Id);
         }
 
         verdicts[rule.Id] = new WallClockVerdict(
             rule.ConditionType, rule.ConditionParams, rule.AutoResolveEnabled, rule.AutoResolveParams, rule.OnUnknown,
-            references ?? false, waits, followsTargetRange);
+            references ?? false, waits, followsTargetRange, followsUploaderBattery);
         return references ?? false;
     }
 }

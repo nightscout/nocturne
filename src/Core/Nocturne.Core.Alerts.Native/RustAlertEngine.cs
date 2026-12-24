@@ -334,13 +334,13 @@ public static partial class RustAlertEngine
         return response.ScopeClass;
     }
 
-    /// <summary>Whether a rule has a condition on low glucose, whatever its scope class. An unclassifiable rule has none.</summary>
+    /// <summary>What a rule has conditions on (<see cref="RustClassifyResponse.AlertsOn"/>). An unclassifiable rule has none.</summary>
     /// <exception cref="RustAlertEngineException">As for <see cref="Classify"/>.</exception>
-    public static bool AlertsOnLow(RustClassifyRequest request)
+    public static IReadOnlyList<string> AlertsOn(RustClassifyRequest request)
     {
         var response = ClassifyRule(request);
-        Require(response.AlertsOnLow is not null, "classify", "alerts_on_low");
-        return response.AlertsOnLow.Value;
+        Require(response.AlertsOn is not null, "classify", "alerts_on");
+        return response.AlertsOn;
     }
 
     private static RustClassifyResponse ClassifyRule(RustClassifyRequest request)

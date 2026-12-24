@@ -10,7 +10,7 @@ namespace Nocturne.API.Services.Alerts;
 
 /// <summary>
 /// Falls back from a send through Nocturne Relay that has no status <see cref="Bound"/> after it was
-/// handed to the bot, for an urgent or a low alert (<see cref="IsWatched"/>).
+/// handed to the bot, for an urgent alert or one on a low or a fall (<see cref="IsWatched"/>).
 /// </summary>
 /// <remarks>
 /// A timer per send keeps the bound to the second in the process that sent it; the sweep
@@ -28,10 +28,12 @@ public sealed class RelayDeliveryWatch(
 
     internal static string NoStatus => RelayFallbackReasons.Wire(RelayFallbackReason.NoStatus);
 
-    /// <summary>Whether a send of <paramref name="rule"/> at <paramref name="severity"/> is watched: urgent, or low.</summary>
+    /// <summary>Whether a send of <paramref name="rule"/> at <paramref name="severity"/> is watched: urgent, or one that alerts on a low or a fall.</summary>
     public bool IsWatched(AlertRuleSeverity severity, RuleScope? rule) =>
         severity == AlertRuleSeverity.Critical
-        || (rule is not null && classifier.AlertsOnLow(rule.ScopeClass, rule.ConditionType, rule.ConditionParams));
+        || (rule is not null
+            && (rule.ScopeClass == RuleScopeClass.Low
+                || (classifier.AlertsOn(rule.ConditionType, rule.ConditionParams) & (RuleAlertsOn.Low | RuleAlertsOn.Fall)) != 0));
 
     /// <summary>Checks the delivery <see cref="Bound"/> after <paramref name="sentAt"/>.</summary>
     public void Watch(TenantContext tenant, Guid deliveryId, DateTime sentAt)

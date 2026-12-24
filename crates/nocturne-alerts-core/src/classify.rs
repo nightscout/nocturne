@@ -15,7 +15,7 @@
 //! - `rate_of_change`, and a `predicted` whose limit names `latest_glucose`, by
 //!   their `operator`, but only where the rule needs a low or a high beside them
 //!
-//! A leaf that asks how glucose moves (`is_movement`) and can fire the rule
+//! A leaf that asks how glucose moves and can fire the rule
 //! without such a low or high makes the whole rule `undirected`.
 //!
 //! Containers are unwrapped; everything else is non-directional. A
@@ -25,7 +25,7 @@
 use rust_decimal::Decimal;
 use serde_json::Value;
 
-use crate::enums::{CmpOp, CompositeOp, GlucoseBucket, LimitFact, WindowExtreme};
+use crate::enums::{CmpOp, CompositeOp, GlucoseBucket, LimitFact, TrendBucket, WindowExtreme};
 use crate::model::{ConditionKind, Container, Node, Payload, Tally, parse_payload};
 
 /// A rule's low/high classification.
@@ -58,12 +58,46 @@ pub fn classify(condition_type: &str, condition_params: &Value) -> ScopeClass {
     sides(condition_type, condition_params).resolve()
 }
 
-/// Whether the rule has a condition on low glucose. An `undirected` rule can
-/// have one beside what makes it undirected: "below 70, or a fast fall" alerts
-/// on a low although no mute of lows silences it.
+/// What the rule has conditions on, whatever its class: an `undirected` rule
+/// can alert on a low beside what makes it undirected ("below 70, or a fast
+/// fall"), although no mute of lows silences it. A condition under a `not`
+/// counts for nothing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AlertsOn {
+    pub low: bool,
+    pub high: bool,
+    pub fall: bool,
+    pub rise: bool,
+}
+
+impl AlertsOn {
+    #[must_use]
+    pub fn wire(self) -> Vec<&'static str> {
+        [
+            (self.low, "low"),
+            (self.high, "high"),
+            (self.fall, "fall"),
+            (self.rise, "rise"),
+        ]
+        .into_iter()
+        .filter_map(|(held, name)| held.then_some(name))
+        .collect()
+    }
+
+    fn level(&mut self, side: Option<Side>) {
+        self.low |= side == Some(Side::Low);
+        self.high |= side == Some(Side::High);
+    }
+
+    fn movement(&mut self, side: Option<Side>) {
+        self.fall |= side == Some(Side::Low);
+        self.rise |= side == Some(Side::High);
+    }
+}
+
 #[must_use]
-pub fn alerts_on_low(condition_type: &str, condition_params: &Value) -> bool {
-    sides(condition_type, condition_params).low_level
+pub fn alerts_on(condition_type: &str, condition_params: &Value) -> AlertsOn {
+    sides(condition_type, condition_params).on
 }
 
 fn sides(condition_type: &str, condition_params: &Value) -> Acc {
@@ -85,16 +119,31 @@ enum Side {
 #[derive(Default)]
 struct Acc {
     low: bool,
-    low_level: bool,
     high: bool,
     undirected: bool,
+    on: AlertsOn,
 }
 
 impl Acc {
-    /// Marks a leaf that says where glucose is, not how it moves.
+    /// Marks a leaf that says where glucose is.
     fn mark_level(&mut self, side: Option<Side>, under_not: bool) {
-        self.low_level |= side == Some(Side::Low) && !under_not;
+        if !under_not {
+            self.on.level(side);
+        }
         self.mark(side, under_not);
+    }
+
+    /// Marks a leaf that says how glucose moves, not where it is. A fast fall can start at 250, so
+    /// a mute of lows or highs must not silence a rule that can fire on it alone.
+    fn mark_movement(&mut self, side: Option<Side>, under_not: bool, guarded: bool) {
+        if !under_not {
+            self.on.movement(side);
+        }
+        if guarded {
+            self.mark(side, under_not);
+        } else {
+            self.undirected = true;
+        }
     }
 
     fn mark(&mut self, side: Option<Side>, under_not: bool) {
@@ -128,11 +177,19 @@ fn walk(node: &Node, under_not: bool, guarded: bool, acc: &mut Acc) {
         return;
     }
     match node.payload() {
-        _ if is_movement(node) && !guarded => acc.undirected = true,
         Payload::Threshold(p) => acc.mark_level(operator_side(p.operator), under_not),
-        Payload::RateOfChange(p) => acc.mark(operator_side(p.operator), under_not),
+        Payload::RateOfChange(p) => {
+            acc.mark_movement(operator_side(p.operator), under_not, guarded);
+        }
+        Payload::GlucoseChange(p) => {
+            if !under_not {
+                acc.on.movement(operator_side(p.operator));
+            }
+            acc.undirected |= !guarded;
+        }
+        Payload::Trend(p) if !under_not => acc.on.movement(trend_side(p.bucket)),
         Payload::Predicted(p) if is_relative(node) => {
-            acc.mark(operator_side(p.operator), under_not);
+            acc.mark_movement(operator_side(p.operator), under_not, guarded);
         }
         Payload::Predicted(p) => acc.mark_level(operator_side(p.operator), under_not),
         Payload::GlucoseBucket(p) => {
@@ -144,15 +201,6 @@ fn walk(node: &Node, under_not: bool, guarded: bool, acc: &mut Acc) {
         Payload::GlucoseCount(p) => acc.mark_level(operator_side(p.reading.operator), under_not),
         _ => {}
     }
-}
-
-/// Whether `node` asks how glucose moves, not where it is. A fast fall can start at 250, so a mute
-/// of lows or highs must not silence a rule that can fire on it alone.
-fn is_movement(node: &Node) -> bool {
-    matches!(
-        node.payload(),
-        Payload::GlucoseChange(_) | Payload::RateOfChange(_)
-    ) || is_relative(node)
 }
 
 fn is_relative(node: &Node) -> bool {
@@ -197,6 +245,14 @@ fn operator_side(operator: CmpOp) -> Option<Side> {
         CmpOp::Lt | CmpOp::Le => Some(Side::Low),
         CmpOp::Gt | CmpOp::Ge => Some(Side::High),
         CmpOp::Eq => None,
+    }
+}
+
+fn trend_side(bucket: TrendBucket) -> Option<Side> {
+    match bucket {
+        TrendBucket::Falling | TrendBucket::FallingFast => Some(Side::Low),
+        TrendBucket::Rising | TrendBucket::RisingFast => Some(Side::High),
+        TrendBucket::Flat | TrendBucket::Unknown => None,
     }
 }
 
@@ -361,43 +417,51 @@ mod tests {
     }
 
     #[test]
-    fn a_rule_alerts_on_low_by_its_low_conditions_whatever_its_class() {
+    fn a_rule_alerts_on_what_its_conditions_name_whatever_its_class() {
         let or = |conditions: Vec<Value>| composite("or", conditions);
         let and = |conditions: Vec<Value>| json!({ "type": "composite", "composite": composite("and", conditions) });
-        for (condition_type, mut params, expected) in [
-            ("threshold", threshold("<")["threshold"].clone(), true),
-            ("threshold", threshold(">")["threshold"].clone(), false),
-            ("composite", or(vec![threshold("<"), threshold(">")]), true),
-            ("composite", or(vec![threshold("<"), change("<")]), true),
-            ("composite", or(vec![threshold("<"), rate("<")]), true),
-            ("composite", or(vec![threshold(">"), rate("<")]), false),
+        let trend = |bucket: &str| json!({ "type": "trend", "trend": { "bucket": bucket } });
+        let cases: [(Value, &[&str]); 17] = [
+            (or(vec![threshold("<")]), &["low"]),
+            (or(vec![threshold(">")]), &["high"]),
+            (or(vec![threshold("==")]), &[]),
+            (or(vec![threshold("<"), threshold(">")]), &["low", "high"]),
+            (or(vec![threshold("<"), change("<")]), &["low", "fall"]),
+            (or(vec![threshold(">"), rate("<")]), &["high", "fall"]),
+            (or(vec![rate("<")]), &["fall"]),
+            (or(vec![rate(">")]), &["rise"]),
+            (or(vec![relative("<")]), &["fall"]),
+            (or(vec![trend("falling")]), &["fall"]),
+            (or(vec![trend("falling_fast")]), &["fall"]),
+            (or(vec![trend("rising"), trend("rising_fast")]), &["rise"]),
+            (or(vec![trend("flat")]), &[]),
             (
-                "composite",
-                or(vec![and(vec![threshold("<"), rate("<")]), change("<")]),
-                true,
+                or(vec![and(vec![threshold(">"), rate("<")])]),
+                &["high", "fall"],
             ),
             (
-                "composite",
-                or(vec![and(vec![threshold(">"), rate("<")]), change("<")]),
-                false,
+                or(vec![and(vec![threshold(">"), change("<")])]),
+                &["high", "fall"],
             ),
             (
-                "composite",
-                or(vec![and(vec![threshold(">"), relative("<")]), change("<")]),
-                false,
+                or(vec![
+                    not(threshold("<")),
+                    not(rate("<")),
+                    not(change(">")),
+                    not(trend("falling")),
+                ]),
+                &[],
             ),
-            ("rate_of_change", rate("<")["rate_of_change"].clone(), false),
             (
-                "glucose_change",
-                change("<")["glucose_change"].clone(),
-                false,
+                or(vec![and(vec![threshold("<"), relative("<")])]),
+                &["low", "fall"],
             ),
-            ("not", json!({ "child": threshold("<") }), false),
-            ("teleport", json!({}), false),
-        ] {
+        ];
+        for (mut params, expected) in cases {
             params["schema_version"] = json!(2);
-            assert_eq!(alerts_on_low(condition_type, &params), expected, "{params}");
+            assert_eq!(alerts_on("composite", &params).wire(), expected, "{params}");
         }
+        assert_eq!(alerts_on("teleport", &json!({})), AlertsOn::default());
     }
 
     #[test]

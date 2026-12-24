@@ -452,7 +452,7 @@ public sealed record ActiveTrackerReference(DateTime ReferenceAt, DateTime? Reco
 /// <summary>
 /// A single predicted glucose value.
 /// </summary>
-/// <param name="OffsetMinutes">Minutes after the start of the forecast; 0 is the glucose it starts from.</param>
+/// <param name="OffsetMinutes">Minutes from now; 0 is the current minute.</param>
 /// <param name="Mgdl">Predicted glucose in mg/dL.</param>
 public record PredictedGlucosePoint(int OffsetMinutes, decimal Mgdl);
 

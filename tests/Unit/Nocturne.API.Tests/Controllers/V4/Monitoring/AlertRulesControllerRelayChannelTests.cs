@@ -34,13 +34,13 @@ public class AlertRulesControllerRelayChannelTests
     private const string ChannelSnowflake = "1234567890123456789";
 
     private static AlertRulesController Create(
-        RuleScopeClass scope, NocturneDbContext? db = null, TestRelayGate? relay = null, bool hasLowCondition = false)
+        RuleScopeClass scope, NocturneDbContext? db = null, TestRelayGate? relay = null, RuleAlertsOn on = RuleAlertsOn.None)
     {
         var ctx = db ?? new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options) { TenantId = Tenant };
         var classifier = new Mock<IRuleScopeClassifier>();
         classifier.Setup(c => c.Classify(It.IsAny<AlertConditionType>(), It.IsAny<string>())).Returns(scope);
-        classifier.Setup(c => c.HasLowCondition(It.IsAny<AlertConditionType>(), It.IsAny<string>())).Returns(hasLowCondition);
+        classifier.Setup(c => c.AlertsOn(It.IsAny<AlertConditionType>(), It.IsAny<string>())).Returns(on);
 
         var controller = new AlertRulesController(
             relay ?? TestRelayGate.Carrying(ChannelType.DiscordChannel),
@@ -222,7 +222,7 @@ public class AlertRulesControllerRelayChannelTests
     public void The_editor_is_told_what_a_rule_needs_before_a_channel_is_picked(
         AlertRuleSeverity severity, RuleScopeClass scope, RelayChannelRequirement expected)
     {
-        var result = Create(scope).ClassifyRelayChannelRequirement(new RelayChannelRequirementRequest
+        var result = Create(scope, on: scope == RuleScopeClass.Composite ? RuleAlertsOn.Low | RuleAlertsOn.High : RuleAlertsOn.None).ClassifyRelayChannelRequirement(new RelayChannelRequirementRequest
         {
             ConditionType = AlertConditionType.Threshold,
             Severity = severity,
@@ -236,7 +236,7 @@ public class AlertRulesControllerRelayChannelTests
     [Fact]
     public void An_undirected_rule_with_a_low_condition_needs_what_a_low_rule_needs()
     {
-        var result = Create(RuleScopeClass.Undirected, hasLowCondition: true).ClassifyRelayChannelRequirement(
+        var result = Create(RuleScopeClass.Undirected, on: RuleAlertsOn.Low | RuleAlertsOn.Fall).ClassifyRelayChannelRequirement(
             new RelayChannelRequirementRequest { ConditionType = AlertConditionType.Composite, Severity = AlertRuleSeverity.Critical });
 
         result.Result.Should().BeOfType<OkObjectResult>().Subject.Value

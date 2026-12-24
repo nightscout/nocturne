@@ -63,13 +63,17 @@ public class AlertRulesControllerLowCoverageTests
     private static AlertRulesController Create(params AlertRuleEntity[] rules) =>
         Create(false, rules);
 
-    private static AlertRulesController Create(bool engineRejectsUnreadable, params AlertRuleEntity[] rules)
+    private static AlertRulesController Create(bool engineRejectsUnreadable, params AlertRuleEntity[] rules) =>
+        Create(engineRejectsUnreadable, [], rules);
+
+    private static AlertRulesController Create(bool engineRejectsUnreadable, DndWindowEntity[] mutes, params AlertRuleEntity[] rules)
     {
         var options = new DbContextOptionsBuilder<NocturneDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
         var db = new NocturneDbContext(options) { TenantId = Tenant };
         db.AlertRules.AddRange(rules);
+        db.DndWindows.AddRange(mutes);
         db.SaveChanges();
 
         var validator = new Mock<IAlertRuleConditionValidator>();
@@ -124,6 +128,48 @@ public class AlertRulesControllerLowCoverageTests
         rules.Where(r => r.Id != low.Id).Should().OnlyContain(r => !r.CoversLow && !r.IsLastLowCover);
     }
 
+    private static AlertRuleEntity Composite()
+    {
+        var rule = Rule("Composite", RuleScopeClass.Composite);
+        rule.ConditionType = AlertConditionType.Composite;
+        rule.ConditionParams = """
+            {"schema_version":2,"operator":"or","conditions":[
+             {"type":"threshold","threshold":{"operator":"<","value":70}},
+             {"type":"threshold","threshold":{"operator":">","value":250}}]}
+            """;
+        return rule;
+    }
+
+    [Theory]
+    [InlineData(false, DndScope.All, new DndScope[0])]
+    [InlineData(false, DndScope.Lows, new[] { DndScope.Lows })]
+    [InlineData(false, DndScope.Highs, new DndScope[0])]
+    [InlineData(true, DndScope.Lows, new DndScope[0])]
+    public async Task A_rule_names_a_used_mute_that_leaves_it_on(bool lowOnly, DndScope used, DndScope[] expected)
+    {
+        var rule = Rule("Low or fast fall", lowOnly ? RuleScopeClass.Low : RuleScopeClass.Undirected);
+        rule.ConditionType = AlertConditionType.Composite;
+        rule.ConditionParams = """
+            {"schema_version":2,"operator":"or","conditions":[
+             {"type":"threshold","threshold":{"operator":"<","value":70}},
+             {"type":"glucose_change","glucose_change":{"operator":"<=","value":-30,"window_minutes":15}}]}
+            """;
+
+        var rules = await List(Create(false, [new DndWindowEntity
+        {
+            Id = Guid.NewGuid(), TenantId = Tenant, Scope = used,
+            StartedAt = DateTime.UtcNow.AddDays(-9), EndsAt = DateTime.UtcNow.AddDays(-8), CreatedAt = DateTime.UtcNow.AddDays(-9),
+        }], rule));
+
+        rules.Should().ContainSingle().Which.LeftOnByMutes.Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task With_no_such_mute_ever_used_no_rule_names_one()
+    {
+        (await List(Create(Composite()))).Should().ContainSingle().Which.LeftOnByMutes.Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData("""{"type":"threshold","threshold":{"operator":"<","value":70}}""", true)]
     [InlineData("""{"type":"threshold","threshold":{"operator":">","value":250}}""", false)]
@@ -131,8 +177,8 @@ public class AlertRulesControllerLowCoverageTests
     {
         var rule = Rule("Level or fast fall", RuleScopeClass.Undirected);
         rule.ConditionType = AlertConditionType.Composite;
-        rule.ConditionParams = $$"""
-            {"schema_version":2,"operator":"or","conditions":[{{level}},
+        rule.ConditionParams = $$$"""
+            {"schema_version":2,"operator":"or","conditions":[{{{level}}},
              {"type":"glucose_change","glucose_change":{"operator":"<=","value":-30,"window_minutes":15}}]}
             """;
 
@@ -144,7 +190,7 @@ public class AlertRulesControllerLowCoverageTests
     [Fact]
     public async Task With_two_covering_rules_neither_is_the_last_cover()
     {
-        var rules = await List(Create(Rule("Low"), Rule("Composite", RuleScopeClass.Composite)));
+        var rules = await List(Create(Rule("Low"), Composite()));
 
         rules.Should().OnlyContain(r => r.CoversLow && !r.IsLastLowCover);
     }

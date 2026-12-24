@@ -31,7 +31,7 @@
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { getAlertHistory } from "#lib/api/generated/alerts.generated.remote.js";
   import { z } from "zod";
-  import { AlertRuleSeverity } from "@nocturne/api-client";
+  import { AlertRuleSeverity, DndScope } from "@nocturne/api-client";
   import type { HistoryExcursionResponse } from "@nocturne/api-client";
 
   import { Button } from "#lib/components/ui/button/index.js";
@@ -433,6 +433,18 @@
           <p>{line}</p>
         {/each}
       </div>
+    </div>
+  {/if}
+
+  {#if ruleQuery.current?.leftOnByMutes?.length}
+    <div class="mb-4 space-y-1 text-sm text-muted-foreground" data-testid="rule-left-on-by-mutes">
+      {#each ruleQuery.current.leftOnByMutes as mute (mute)}
+        {#if mute === DndScope.Lows}
+          <p>A mute of lows does not silence this rule.</p>
+        {:else if mute === DndScope.Highs}
+          <p>A mute of highs does not silence this rule.</p>
+        {/if}
+      {/each}
     </div>
   {/if}
 

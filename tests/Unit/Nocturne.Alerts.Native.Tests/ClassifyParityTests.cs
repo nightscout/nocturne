@@ -90,9 +90,9 @@ public class ClassifyParityTests
 
     /// <summary>The class keeps a mute of lows off the rule; the rule still alerts on a low.</summary>
     [NativeTheory]
-    [InlineData("<", true)]
-    [InlineData(">", false)]
-    public void Csharp_ffi_tells_a_low_condition_apart_from_the_class(string level, bool alertsOnLow)
+    [InlineData("<", "low")]
+    [InlineData(">", "high")]
+    public void Csharp_ffi_tells_what_a_rule_alerts_on_apart_from_its_class(string level, string on)
     {
         using var doc = JsonDocument.Parse($$"""
             { "schema_version": 2, "operator": "or", "conditions": [
@@ -103,7 +103,7 @@ public class ClassifyParityTests
         var request = new RustClassifyRequest { ConditionType = "composite", ConditionParams = doc.RootElement.Clone() };
 
         RustAlertEngine.Classify(request).Should().Be("undirected");
-        RustAlertEngine.AlertsOnLow(request).Should().Be(alertsOnLow);
+        RustAlertEngine.AlertsOn(request).Should().Equal(on, "fall");
     }
 
     /// <summary>An absent <c>condition_params</c> is the payload-less default: undirected.</summary>

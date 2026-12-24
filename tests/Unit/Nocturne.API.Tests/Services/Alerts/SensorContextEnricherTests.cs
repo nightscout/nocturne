@@ -311,6 +311,7 @@ public partial class SensorContextEnricherTests
         _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
+                Timestamp = _timeProvider.GetUtcNow(),
                 IntervalMinutes = 5,
                 Predictions = new PredictionCurves { Default = null, IobOnly = [100] },
             });
@@ -375,7 +376,7 @@ public partial class SensorContextEnricherTests
         _cobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CobResult { Cob = 10 });
         _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new GlucosePredictionResponse { IntervalMinutes = 5, Predictions = new PredictionCurves { Default = [100] } });
+            .ReturnsAsync(new GlucosePredictionResponse { Timestamp = replay ? tick : Now, IntervalMinutes = 5, Predictions = new PredictionCurves { Default = [100] } });
         AlertRuleSnapshot[] rules =
         [
             MakeRule(AlertConditionType.Iob, """{"schema_version":2,"operator":">","value":2}"""),
@@ -696,6 +697,7 @@ public partial class SensorContextEnricherTests
         _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
+                Timestamp = _timeProvider.GetUtcNow(),
                 IntervalMinutes = 5,
                 Predictions = new PredictionCurves { Default = new List<double> { 110, 120, 130 } }
             });
@@ -721,6 +723,7 @@ public partial class SensorContextEnricherTests
             .Callback<string?, DateTimeOffset?, CancellationToken>((_, asOf, _) => capturedAsOf = asOf)
             .ReturnsAsync(new GlucosePredictionResponse
             {
+                Timestamp = _timeProvider.GetUtcNow(),
                 IntervalMinutes = 5,
                 Predictions = new PredictionCurves { Default = new List<double> { 100 } },
             });
@@ -2736,6 +2739,7 @@ public partial class SensorContextEnricherTests
         _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
+                Timestamp = _timeProvider.GetUtcNow(),
                 IntervalMinutes = 5,
                 Predictions = new PredictionCurves
                 {
@@ -2769,7 +2773,7 @@ public partial class SensorContextEnricherTests
 
     private ApsSnapshot Snapshot(AidAlgorithm algorithm) => new()
     {
-        Timestamp = _timeProvider.GetUtcNow().UtcDateTime.AddMinutes(-2),
+        Timestamp = _timeProvider.GetUtcNow().UtcDateTime,
         AidAlgorithm = algorithm,
     };
 
@@ -2795,6 +2799,31 @@ public partial class SensorContextEnricherTests
         Points(enriched.PredictionCurves[ForecastCurve.Cob]).Should().Equal((0, 110m), (5, 120m), (10, 130m));
         Points(enriched.PredictionCurves[ForecastCurve.Zt]).Should().Equal((0, 90m), (5, 80m), (10, 80m));
         Points(enriched.PredictionCurves[ForecastCurve.Iob]).Should().Equal((0, 100m), (5, 95m));
+    }
+
+    /// <summary>
+    /// Offsets count from the current minute, whatever the age of the forecast, and a point that has
+    /// passed is left out: a 66 the loop forecast for 20 minutes ago is not a low now.
+    /// </summary>
+    [Theory]
+    [InlineData(-20 * 60, new[] { 0, 5 })]
+    [InlineData(-21 * 60, new[] { 4 })]
+    [InlineData(-59, new[] { 0, 5, 10, 15, 20, 25 })]
+    [InlineData(3 * 60, new[] { 3, 8, 13, 18, 23, 28 })]
+    [InlineData(-26 * 60, new int[0])]
+    public async Task A_forecast_is_read_from_the_current_minute_on(int startsInSeconds, int[] offsets)
+    {
+        var now = new DateTimeOffset(2026, 3, 22, 12, 0, 59, TimeSpan.Zero);
+        _timeProvider.SetUtcNow(now);
+        var snapshot = Snapshot(AidAlgorithm.Loop);
+        snapshot.PredictedStartTimestamp = now.UtcDateTime.AddSeconds(startsInSeconds);
+        snapshot.PredictedDefaultJson = "[66,70,80,90,100,110]";
+
+        var enriched = await EnrichFromSnapshot(snapshot);
+
+        enriched.Predictions.Select(p => p.OffsetMinutes).Should().Equal(offsets);
+        if (offsets.Length > 0)
+            enriched.Predictions[^1].Mgdl.Should().Be(110m);
     }
 
     private static readonly double[] TrimmedIob = Enumerable.Range(0, 24).Select(i => 118.0 - i).ToArray();
@@ -2851,6 +2880,7 @@ public partial class SensorContextEnricherTests
         _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
+                Timestamp = _timeProvider.GetUtcNow(),
                 IntervalMinutes = 5,
                 Algorithm = AidAlgorithm.AndroidAps,
                 Predictions = new PredictionCurves
@@ -2886,6 +2916,7 @@ public partial class SensorContextEnricherTests
         _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
+                Timestamp = _timeProvider.GetUtcNow(),
                 IntervalMinutes = 5,
                 Algorithm = AidAlgorithm.Trio,
                 Predictions = new PredictionCurves
@@ -2913,6 +2944,7 @@ public partial class SensorContextEnricherTests
         _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse
             {
+                Timestamp = _timeProvider.GetUtcNow(),
                 IntervalMinutes = 5,
                 Algorithm = algorithm,
                 Predictions = new PredictionCurves { Default = [100], Cob = [.. TrimmedCob], ZeroTemp = [90, 88] },

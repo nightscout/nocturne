@@ -9,7 +9,6 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
-using Nocturne.Core.Models.Battery;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Alerts;
@@ -53,6 +52,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     /// <summary>Predictions are produced at fixed intervals from "now"; this is the cadence
     /// used by both AID device-status uploads and the oref WASM curve.</summary>
     private const int PredictionIntervalMinutes = 5;
+    private const long MinuteMs = 60_000;
 
     private readonly SensorContextEnricherDependencies _deps;
     private readonly IServiceProvider _serviceProvider;
@@ -138,7 +138,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             var asOf = isReplay
                 ? new DateTimeOffset(DateTime.SpecifyKind(now, DateTimeKind.Utc))
                 : (DateTimeOffset?)null;
-            var (predictions, curves) = await FetchPredictionsAsync(asOf, ct);
+            var (predictions, curves) = await FetchPredictionsAsync(asOf, now, ct);
             enriched = enriched with { Predictions = predictions, PredictionCurves = curves };
         }
 
@@ -521,9 +521,8 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
 
         if (needs.NeedsUploaderStatus)
         {
-            var level = await _deps.UploaderSnapshots.GetWeakestBatteryAsync(
-                now.AddMinutes(-UploaderBatterySelection.RecentWindowMinutes),
-                isReplay ? now : DeviceClockSkew.LatestCredible(now), ct);
+            var level = await RecentUploaderBattery.ReadAsync(
+                _deps.UploaderSnapshots, now, isReplay ? now : DeviceClockSkew.LatestCredible(now), ct);
             enriched = enriched with { UploaderBatteryPercent = level, HasEverUploaderSnapshot = level is not null };
         }
 
@@ -701,7 +700,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     /// under its name with the same offsets as the default (engine-semantics.md §4).
     /// </summary>
     private async Task<(IReadOnlyList<PredictedGlucosePoint> Default, IReadOnlyDictionary<ForecastCurve, IReadOnlyList<PredictedGlucosePoint>> Curves)>
-        FetchPredictionsAsync(DateTimeOffset? asOf, CancellationToken ct)
+        FetchPredictionsAsync(DateTimeOffset? asOf, DateTime now, CancellationToken ct)
     {
         // Optional dependency — registered conditionally based on PredictionOptions.
         // GetService<> returns null when unavailable (PredictionSource.None or DI not wired).
@@ -727,6 +726,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         }
 
         var interval = response.IntervalMinutes > 0 ? response.IntervalMinutes : PredictionIntervalMinutes;
+        var startsIn = (int)(response.Timestamp.ToUnixTimeMilliseconds() / MinuteMs - now.ToMills() / MinuteMs);
         var curves = new (ForecastCurve Name, IReadOnlyList<double>? Values)[]
         {
             (ForecastCurve.Iob, response.Predictions.IobOnly),
@@ -739,11 +739,11 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         var named = new Dictionary<ForecastCurve, IReadOnlyList<PredictedGlucosePoint>>();
         foreach (var (name, curve) in curves)
         {
-            if (curve is { Count: > 0 })
-                named[name] = Points(curve, interval);
+            if (curve is not null && Points(curve, startsIn, interval) is { Count: > 0 } ahead)
+                named[name] = ahead;
         }
         var main = response.Predictions.Default;
-        return (main is { Count: > 0 } ? Points(main, interval) : Array.Empty<PredictedGlucosePoint>(), named);
+        return (main is null ? [] : Points(main, startsIn, interval), named);
     }
 
     /// <summary>
@@ -763,16 +763,16 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             .ToArray();
     }
 
-    private static IReadOnlyList<PredictedGlucosePoint> Points(IReadOnlyList<double> curve, int interval)
-    {
-        var points = new List<PredictedGlucosePoint>(curve.Count);
-        for (var i = 0; i < curve.Count; i++)
-        {
-            // The first value of a curve is the glucose its forecast starts from, not a step ahead.
-            points.Add(new PredictedGlucosePoint(i * interval, curve[i].ToDecimal()));
-        }
-        return points;
-    }
+    /// <summary>
+    /// The points of a curve whose first value is <paramref name="startsIn"/> minutes from now, negative for
+    /// a forecast that started before. A point before the current minute has passed and is left out.
+    /// </summary>
+    private static IReadOnlyList<PredictedGlucosePoint> Points(IReadOnlyList<double> curve, int startsIn, int interval) =>
+    [
+        .. curve
+            .Select((mgdl, i) => new PredictedGlucosePoint(startsIn + i * interval, mgdl.ToDecimal()))
+            .Where(point => point.OffsetMinutes >= 0),
+    ];
 
     private async Task<DateTime?> FetchLatestEventAsync(DeviceEventType eventType, DateTime? asOf, CancellationToken ct)
     {

@@ -61,7 +61,7 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
 
     private async Task<(AlertSetupService Service, Guid Tenant)> CreateAsync(
         Mock<IAlertDeliveryService>? delivery = null, TestRelayGate? relay = null, RuleScopeClass scope = RuleScopeClass.Undirected,
-        IExcursionTracker? excursions = null, bool hasLowCondition = false)
+        IExcursionTracker? excursions = null, RuleAlertsOn on = RuleAlertsOn.None)
     {
         var tenant = Guid.NewGuid();
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
@@ -76,8 +76,8 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
             .Setup(c => c.Classify(It.IsAny<AlertConditionType>(), It.IsAny<string>()))
             .Returns(scope);
         classifier
-            .Setup(c => c.HasLowCondition(It.IsAny<AlertConditionType>(), It.IsAny<string>()))
-            .Returns(hasLowCondition);
+            .Setup(c => c.AlertsOn(It.IsAny<AlertConditionType>(), It.IsAny<string>()))
+            .Returns(on);
         var service = new AlertSetupService(
             contexts,
             new TenantRepository(contexts),
@@ -115,12 +115,12 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
     }
 
     [Theory]
-    [InlineData(RuleScopeClass.Low, false)]
-    [InlineData(RuleScopeClass.Undirected, true)]
-    public async Task ASaveThatLeavesUrgentLowsOnlyOnTheRelay_IsRefused(RuleScopeClass scope, bool hasLowCondition)
+    [InlineData(RuleScopeClass.Low, RuleAlertsOn.None)]
+    [InlineData(RuleScopeClass.Undirected, RuleAlertsOn.Low)]
+    public async Task ASaveThatLeavesUrgentLowsOnlyOnTheRelay_IsRefused(RuleScopeClass scope, RuleAlertsOn on)
     {
         var (service, _) = await CreateAsync(
-            relay: TestRelayGate.Carrying(ChannelType.TelegramDm), scope: scope, hasLowCondition: hasLowCondition);
+            relay: TestRelayGate.Carrying(ChannelType.TelegramDm), scope: scope, on: on);
 
         await Refused<InputRefusedException>(
             () => service.SaveAsync(Caller, null, Request(Telegram), CancellationToken.None),

@@ -3,7 +3,7 @@ import { page } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SvelteMap } from "svelte/reactivity";
 import { page as pageState } from "$app/state";
-import type { AlertRuleResponse } from "@nocturne/api-client";
+import { DndScope, type AlertRuleResponse } from "@nocturne/api-client";
 import {
   ALERT_SETTING_OPTIONS,
   TIGHT_ALERT_SETTING_OPTIONS,
@@ -730,5 +730,30 @@ describe("alert rule editor", () => {
       await vi.waitFor(() => expect(saved).toHaveBeenCalledOnce());
       await expect.element(warning()).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("a mute that does not silence the rule", () => {
+  it.each([
+    [[DndScope.Lows], ["A mute of lows does not silence this rule."]],
+    [
+      [DndScope.Lows, DndScope.Highs],
+      ["A mute of lows does not silence this rule.", "A mute of highs does not silence this rule."],
+    ],
+  ])("names %s", async (leftOnByMutes, lines) => {
+    stored.set(RULE_ID, { ...rule, leftOnByMutes } as AlertRuleResponse);
+    await openRule(RULE_ID);
+
+    const note = page.getByTestId("rule-left-on-by-mutes");
+    for (const line of lines) await expect.element(note.getByText(line)).toBeInTheDocument();
+    expect(note.getByRole("paragraph").elements()).toHaveLength(lines.length);
+  });
+
+  it("says nothing when there is none", async () => {
+    stored.set(RULE_ID, { ...rule, leftOnByMutes: [] } as AlertRuleResponse);
+    await openRule(RULE_ID);
+
+    await expect.element(page.getByTestId("alert-rule-fields")).toBeInTheDocument();
+    expect(page.getByTestId("rule-left-on-by-mutes").elements()).toHaveLength(0);
   });
 });

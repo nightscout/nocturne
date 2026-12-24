@@ -10,7 +10,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use nocturne_alerts_core::classify::{alerts_on_low, classify};
+use nocturne_alerts_core::classify::{alerts_on, classify};
 use nocturne_alerts_core::context::{SensorContext, check_timestamp};
 use nocturne_alerts_core::engine::{
     EngineState, OnUnknown, Rule, WireRule, evaluate_parsed_rule, format_instant,
@@ -384,15 +384,15 @@ fn read_rule_body(request_json: &str) -> Result<RuleBodyRequest, String> {
     read_request(request_json, |r: &RuleBodyRequest| r.schema_version)
 }
 
-/// A rule's scope class for scoped Do Not Disturb (ADR 0004), and whether it
-/// has a condition on low glucose. An unknown
+/// A rule's scope class for scoped Do Not Disturb (ADR 0004), and what it has
+/// conditions on. An unknown
 /// type or unevaluable body is `undirected`, not an error.
 pub(crate) fn classify_rule(request_json: &str) -> Result<Value, String> {
     let req = read_rule_body(request_json)?;
     let class = classify(&req.condition_type, &req.condition_params);
     Ok(ok(json!({
         "scope_class": class.wire(),
-        "alerts_on_low": alerts_on_low(&req.condition_type, &req.condition_params),
+        "alerts_on": alerts_on(&req.condition_type, &req.condition_params).wire(),
     })))
 }
 

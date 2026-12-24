@@ -45,7 +45,7 @@ describe("AlertMetBy", () => {
     ]);
   });
 
-  it("says that glucose is there now when the forecast starts past the limit", async () => {
+  it("says now for a forecast point of the current minute", async () => {
     const point = {
       kind: AlertConditionType.Predicted,
       curve: ForecastCurve.Iob,
@@ -60,9 +60,9 @@ describe("AlertMetBy", () => {
     });
 
     expect(lines()).toEqual([
-      "Glucose now: 66 mg/dL",
-      "Glucose now (estimate): 390 mg/dL",
-      "Glucose now: 66 mg/dL, limit 70 mg/dL (target low)",
+      "IOB forecast: 66 mg/dL now",
+      "IOB forecast (estimate): 390 mg/dL now",
+      "IOB forecast: 66 mg/dL now, limit 70 mg/dL (target low)",
     ]);
   });
 

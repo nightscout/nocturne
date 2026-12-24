@@ -816,6 +816,10 @@ public class AlertRulesController : ControllerBase
         foreach (var (rule, response) in rules.Zip(responses).Where(p => p.Second.IsEnabled))
             response.LeftOnRelay = RelayChannelRequirements.LeftOnRelay(rule.Rule.Severity, _scopeClassifier.AlertsOnLow(rule.Rule), rule.Channels, states);
 
+        var usedMutes = await ScopedMutes.UsedAsync(_contextFactory, ct);
+        foreach (var (rule, response) in rules.Zip(responses))
+            response.LeftOnByMutes = [.. _scopeClassifier.MutesThatLeaveOn(rule.Rule, usedMutes)];
+
         var judged = rules.SelectMany(r => r.Channels)
             .Join(responses.SelectMany(r => r.Channels), c => c.Id, r => r.Id, (channel, response) =>
                 new JudgedChannel(channel, response, states.Of(channel)))
@@ -1176,6 +1180,12 @@ public class AlertRuleResponse
     /// first level, while a channel there uses the relay (<see cref="RelayChannelRequirements.LeftOnRelay"/>).
     /// </summary>
     public bool LeftOnRelay { get; set; }
+
+    /// <summary>
+    /// The mutes of only lows or only highs that this tenant has used and that do not silence this rule,
+    /// although it has a condition on that side.
+    /// </summary>
+    public List<DndScope> LeftOnByMutes { get; set; } = [];
     /// <summary>True when this is the only rule that covers low glucose, so turning it off or
     /// deleting it leaves the tenant with no low alert.</summary>
     public bool IsLastLowCover { get; set; }

@@ -121,11 +121,24 @@ public class LowCoverageTests
     }
 
     [Theory]
-    [InlineData(RuleScopeClass.Low)]
-    [InlineData(RuleScopeClass.Composite)]
-    public async Task A_low_or_composite_rule_covers_lows(RuleScopeClass scopeClass)
+    [InlineData("""{"type":"threshold","threshold":{"operator":"<","value":70}}""", true)]
+    [InlineData("""{"type":"rate_of_change","rate_of_change":{"operator":"<","value":-2}}""", false)]
+    public async Task A_composite_rule_covers_lows_when_a_low_triggers_it(string beside, bool covers)
     {
-        (await CoversAsync(Rule(scopeClass), NoIssues)).Should().BeTrue();
+        var rule = Rule(RuleScopeClass.Composite);
+        rule = rule with
+        {
+            Rule = rule.Rule with
+            {
+                ConditionType = AlertConditionType.Composite,
+                ConditionParams = $$$"""
+                    {"schema_version":2,"operator":"and","conditions":[
+                     {"type":"threshold","threshold":{"operator":">","value":250}},{{{beside}}}]}
+                    """,
+            },
+        };
+
+        (await CoversAsync(rule, NoIssues)).Should().Be(covers);
     }
 
     [Theory]

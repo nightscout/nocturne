@@ -80,8 +80,8 @@ range, in range, high, very high.
 ### Predicted glucose
 
 Your loop's forecast of where glucose is heading. The condition is true if
-**any** forecast point within the next so many minutes matches. The first point is
-the glucose now, so the condition is also true when glucose already matches.
+**any** forecast point within the next so many minutes matches. The minutes count from
+now, also when the forecast is some minutes old. The point for the current minute counts too.
 
 - **Settings:** a comparison (at least, more than, at most or less than), a glucose value, and how many minutes
   ahead to look. In place of the glucose value it can use your target low, your
@@ -324,7 +324,8 @@ percent.
 - **Good to know:** until the pump or phone reports a battery level, the
   condition does not know if it is true, and the rule waits. For the phone, only a
   level from the last 30 minutes counts. If more than one device uploads your data, the condition
-  uses the newest level of each device, and then the lowest of these.
+  uses the newest level of each device, and then the lowest of these. If the phone stops
+  sending, an open alert stays open for a maximum of 24 hours.
 
 ### Transmitter battery
 

@@ -48,7 +48,6 @@ public class RelayDeliveryWatchTests
     [Theory]
     [InlineData(AlertRuleSeverity.Critical, RuleScopeClass.High, true)]
     [InlineData(AlertRuleSeverity.Warning, RuleScopeClass.Low, true)]
-    [InlineData(AlertRuleSeverity.Info, RuleScopeClass.Composite, true)]
     [InlineData(AlertRuleSeverity.Warning, RuleScopeClass.High, false)]
     [InlineData(AlertRuleSeverity.Info, RuleScopeClass.Undirected, false)]
     public void Urgent_and_low_alerts_are_watched(AlertRuleSeverity severity, RuleScopeClass scope, bool watched)
@@ -56,19 +55,19 @@ public class RelayDeliveryWatchTests
         Watch().IsWatched(severity, new RuleScope(scope, AlertConditionType.Threshold, "{}")).Should().Be(watched);
     }
 
+    /// <summary>A low or a fall counts whatever the class, which only decides what a mute silences.</summary>
     [Theory]
-    [InlineData(RuleScopeClass.Undirected)]
-    [InlineData((RuleScopeClass)(-1))]
-    public void An_alert_with_a_low_condition_is_watched_when_its_class_is_undirected_or_unreadable(RuleScopeClass scope)
+    [InlineData(RuleScopeClass.Undirected, """{"type":"threshold","threshold":{"operator":"<","value":70}}""", true)]
+    [InlineData(RuleScopeClass.Composite, """{"type":"threshold","threshold":{"operator":"<","value":70}}""", true)]
+    [InlineData((RuleScopeClass)(-1), """{"type":"threshold","threshold":{"operator":"<","value":70}}""", true)]
+    [InlineData(RuleScopeClass.Undirected, """{"type":"rate_of_change","rate_of_change":{"operator":"<=","value":-3}}""", true)]
+    [InlineData(RuleScopeClass.Undirected, """{"type":"glucose_change","glucose_change":{"operator":"<=","value":-30,"window_minutes":15}}""", true)]
+    [InlineData(RuleScopeClass.Undirected, """{"type":"glucose_change","glucose_change":{"operator":">=","value":30,"window_minutes":15}}""", false)]
+    public void An_alert_on_a_low_or_a_fall_is_watched(RuleScopeClass scope, string condition, bool watched)
     {
-        const string LowOrFastFall = """
-            {"schema_version":2,"operator":"or","conditions":[
-             {"type":"threshold","threshold":{"operator":"<","value":70}},
-             {"type":"rate_of_change","rate_of_change":{"operator":"<=","value":-3}}]}
-            """;
+        var body = $$$"""{"schema_version":2,"operator":"or","conditions":[{{{condition}}}]}""";
 
-        Watch().IsWatched(AlertRuleSeverity.Warning, new RuleScope(scope, AlertConditionType.Composite, LowOrFastFall))
-            .Should().BeTrue();
+        Watch().IsWatched(AlertRuleSeverity.Warning, new RuleScope(scope, AlertConditionType.Composite, body)).Should().Be(watched);
     }
 
     [Fact]

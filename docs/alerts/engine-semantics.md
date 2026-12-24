@@ -629,8 +629,8 @@ reading as they always have. So `or(signal_loss, threshold below 70)` stays true
 outage once the signal is lost (Kleene `or`, §2.4), and opens.
 
 `predicted` is not judged either. Its points are not facts of the reading: the host fetches
-them when it evaluates and gives each an offset from the forecast's own start, and the context
-carries no anchor for them, so the reading's age says nothing about theirs. How old a forecast
+them when it evaluates and gives each an offset from `now` (§4), so the reading's age says nothing
+about theirs. How old a forecast
 the host sends is the host's choice: the backend's device-status source sends none older than
 its recency limit, and its own forecast runs from the newest readings it has.
 
@@ -772,10 +772,17 @@ the `glucose_change` has none.
 An `eventual_glucose` has no side, whatever its limit. A leaf with a side under a `not`
 makes the rule `undirected`, as for every other kind.
 
-An `undirected` rule can still alert on a low: "below 70, or down more than 30 in 15 minutes". The
-engine says so beside the class (`alerts_on_low`: a leaf with a low side, not under a `not`), and the
-backend reads that, not the class, where it warns that no alert is on for lows and where it guards
-the delivery of a low alert through Nocturne Relay.
+**What a rule alerts on.** An `undirected` rule can still alert on a low: "below 70, or down more than
+30 in 15 minutes". Beside the class the engine lists what the rule has conditions on (`alerts_on`),
+from each leaf not under a `not`: `low` and `high` from a leaf that says where glucose is, `fall` and
+`rise` from one that says how it moves, a `trend` among them. The backend reads this, not the class:
+
+- a rule that alerts on a `low` counts as a low alert, where it warns that no alert is on for lows and
+  where it asks an urgent low for a channel off Nocturne Relay;
+- a rule that alerts on a `low` or a `fall` falls back 60 seconds after a send through the relay that
+  got no answer;
+- after a mute of lows or of highs was used, the rule's page says when that mute does not silence a
+  rule with a condition on that side.
 
 **Clear margin.** `threshold`, `rate_of_change`, `predicted`, `iob`, `cob`, `reservoir`,
 `pump_battery`, `uploader_battery`, `transmitter_battery`, `temp_basal`, `sensitivity_ratio`,
@@ -994,9 +1001,10 @@ in §3 plus:
   `default` key there is not read: `default` is `predictions`, so a context can never carry two
   defaults. A host that sends only `predictions`, and every stored replay input, reads as before.
   The backend sends every curve its prediction source returns, each under its name, with the
-  offsets it gives `default` (the `i`-th value at `i * interval` minutes: a curve's first value is the
-  glucose its forecast starts from, at `0`, and it counts, so a rule is also true when the forecast
-  starts past the limit), and
+  offsets it gives `default` (the `i`-th value at `i * interval` minutes after the forecast's start,
+  counted from the minute of `now`: a point in the current minute is at `0` and counts, and an earlier
+  one is left out, so `within_minutes` looks ahead from now however old the forecast is; a forecast
+  that has ended is absent), and
   `default` unchanged to the byte. Its device-status source, for an OpenAPS, AAPS or Trio upload,
   stores oref's `predBGs` `IOB`, `COB`, `UAM` and `ZT` curves, and its `default` is the `IOB` curve
   (or, without one, the first of `COB`, `ZT`, `UAM` uploaded), so a rule that selects `iob` there
@@ -1232,6 +1240,10 @@ does it at its first run at or after that instant: it reads the rule's recorded 
 (§5.3), which is no later than the instant until an evaluation past it records a later one. The
 rule's other changes (its reading going stale, a `sustained` run, a calendar edge) stay with the next
 reading, as for any rule that is not wall-clock.
+
+The backend also evaluates a rule that reads `uploader` and is not wall-clock while no uploader has
+a recent level (§4) and the rule is not held yet. A phone that goes silent often takes the readings with
+it, so nothing else would start the hold that keeps an open alert open and ends it at 24 hours (§6.4).
 
 A periodic evaluation uses the context the per-reading path builds for the newest
 reading, with only `now` advanced. Its `LastReadingAt` / `LatestTimestamp` /
@@ -1504,7 +1516,7 @@ even when the root does not. Containers contribute only through their children, 
 | A body with a clear margin above `0` (§3) whose evaluation closed the excursion | At once. The next evaluation reads the plain limit, and can answer false where this one read true: an auto-resolve that closes an excursion the body held by its margin leaves a rule whose next evaluation, read closed, finds the body false and re-arms. An opening adds nothing: the next evaluation reads the root at least as true (§3), so it continues. A margin changes nothing else: a value leaf contributes no instant with or without one, and the open flag moves only on a tracker transition. |
 | Tracker held, its bound not yet reported | `HeldSince + HOLD_BOUND` (§6.4), measured as §5.4 measures an anchor, or, once that has passed, at once. With every fact frozen the root stays unknown, so the hold goes on to its bound. |
 | A repeat pending (§6.5.7): the rule has `renotify` and the excursion is active, unacknowledged, unsnoozed and not silent, with its clock running | `renotify_from + interval_minutes`, where the next interval repeat is due, or, once that has passed, at once. |
-| Every other kind | Nothing: with the facts frozen it cannot move. `predicted` offsets are relative to the forecast's start, not to `now` (§3). |
+| Every other kind | Nothing: with the facts frozen it cannot move. `predicted` offsets are given in the context (§4). |
 
 A leaf unknown because its anchor is more than 5 minutes ahead of `now` contributes
 `anchor - 5 minutes`, where it becomes known (§5.4); a `sustained` timer and a hysteresis start
