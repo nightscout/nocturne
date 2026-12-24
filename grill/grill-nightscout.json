@@ -2,67 +2,6 @@
   "area": "Nightscout compatibility: v1, v2, v3, the sockets, write-back, uploaders and apps, and the move from Nightscout",
   "issues": [
     {
-      "n": 2130,
-      "title": "Replace the legacy event sinks with record-change subscribers and a write-back outbox",
-      "why_first": "A change that cannot reach Nightscout at that moment is lost today; #6692 and part of #6745 can be solved by the same queue.",
-      "today": "A change in Nocturne is sent to Nightscout once, right after it is saved (NightscoutWriteBackSink.cs and V4TreatmentChanges.cs). After five failures in a row sending stops for 60 seconds (NightscoutCircuitBreaker.cs), and nothing is kept to send again. Example: a 6 U dose is corrected to 4 U while Nightscout restarts. Nightscout keeps 6 U until someone edits that dose again, and an app that reads Nightscout counts 6 U. Your October decisions settle the design: a queue in the database (the outbox), saved together with the record, and a worker that sends what Nocturne holds at that moment, one change at a time per site. The two alert points of this issue are not asked here.",
-      "blocks": [
-        6692,
-        6745
-      ],
-      "questions": [
-        {
-          "question": "#2130, the queue for changes that go to Nightscout: when Nightscout does not answer, the queue tries again. Your October decision says that a change is set aside and shown after a number of failed attempts. The number is not set. Example: a Nightscout site is down from Friday to Monday, with about 900 readings and doses waiting. How long should Nocturne keep trying when the site does not answer?",
-          "header": "How long",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "7 days, then set aside (Recommended)",
-              "description": "Tries less and less often, at most once an hour, so a weekend outage repairs itself. A refused secret (401) stops the clock. A change that Nightscout refuses while it takes others is set aside after a few tries, or it blocks the rest."
-            },
-            {
-              "label": "1 day, then set aside",
-              "description": "The table stays small and a problem shows sooner. After a weekend outage Friday's and Saturday's changes are set aside. Until someone sends them again, Nightscout keeps old doses."
-            }
-          ]
-        },
-        {
-          "question": "#2130, the queue for changes that go to Nightscout: your October decision says that a change that failed too often is set aside and shown in the connector status. It does not say what a person can do then. Example: a dose corrected from 6 U to 4 U is set aside, and Nightscout still has 6 U. The import page also says when it is \"Safe to disconnect\" from Nightscout, and knows nothing of such changes. What should a person be able to do?",
-          "header": "On screen",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Send again (Recommended)",
-              "description": "A button sends all changes that were set aside once more, as Nocturne holds them now. The page does not say \"Safe to disconnect\" while any wait or are set aside. Needs new text and one new action."
-            },
-            {
-              "label": "Only see them",
-              "description": "The status shows how many were set aside. To send one, a person has to find and edit that record. Less work, but there is no simple way out after a long outage, and a deleted dose cannot be edited to send its delete."
-            }
-          ]
-        },
-        {
-          "question": "#2130, which kind moves to the queue first: in October you decided entries, device status and activity first, and treatments later, with the live events. Since then #6692 was found: a dose edited and deleted at the same moment can come back in Nightscout, because the edit is sent after the delete. The queue solves that only once treatments use it, since its worker reads the record again before it sends. What comes first?",
-          "header": "First step",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Queue, treatments first (Recommended)",
-              "description": "First pull request: table, worker and treatments, which also solves #6692. The other kinds follow, then the live events. Treatments are the hardest kind (split meals, copies), so the first pull request is large."
-            },
-            {
-              "label": "Keep the October order",
-              "description": "Entries, device status and activity prove the queue with simpler data. Doses that fail to send stay lost, and #6692 stays open, until the later part."
-            },
-            {
-              "label": "Small check now",
-              "description": "Before today's send, read the dose again and skip or correct it. Helps #6692 soon, though not a send that fails. That code is removed when the queue comes, in either order."
-            }
-          ]
-        }
-      ]
-    },
-    {
       "n": 1899,
       "title": "v1 bulk delete of treatments/devicestatus and DELETE /activity/{id} require full access, so limited API keys get 403",
       "why_first": "With the key the guide recommends, carbs edited in Trio count twice in the totals and a deleted dose stays. #6906 and its ready PR #5976 wait on this.",
@@ -127,183 +66,32 @@
       ]
     },
     {
-      "n": 6911,
-      "title": "v3 writes: requests that Nightscout stores or refuses are answered differently",
-      "why_first": "A dose, reading or pump status sent with no time is stored as if it happened now, so an old dose can count as fresh insulin. This choice is all that keeps the issue open.",
-      "today": "A v3 create of a reading, treatment, device status or profile with no time Nocturne can read is stored at the moment it arrives (SetToNow in DocumentProcessingService.cs; device status and profile do the same in their own controllers). Example: a 3 U dose given at 08:00 and sent at 11:00 without a time is stored at 11:00. If the app gets no answer and sends it again without an id, a second 3 U dose is stored. Nightscout 15.0.9 refuses a create when neither date nor created_at gives a time (400). Nocturne also reads other fields, such as eventTime on a treatment, dateString on a reading and startDate on a profile, so a record with only one of those gets its right time today. Nocturne already refuses a create of food or settings without a date, and a PUT of a reading or treatment without date and created_at.",
+      "n": 3429,
+      "title": "Write-back: deleting a record in Nocturne never deletes its upstream copy",
+      "why_first": "Insulin or carbs deleted in Trio stay in Nightscout, where insulin on board, carbs on board and followers still count them.",
+      "today": "With write-back on, Nocturne sends its records to Nightscout. When a person deletes one record in the app or by its address, DeleteTreatmentAsync in TreatmentService.cs also deletes the copy in Nightscout. A delete by filter goes through DeleteMatchingTreatmentsAsync, which never tells Nightscout, even if the filter names one record. Trio always deletes by filter. Example: a 4 U dose is deleted in Trio, it leaves Nocturne, and Nightscout still counts 4 U.",
       "blocks": [],
       "questions": [
         {
-          "question": "#6911, uploads through v3 with no time: a 3 U dose from 08:00, sent at 11:00 without a time, is stored at 11:00 and counts as fresh insulin on board. Nightscout refuses a record when its fields date and created_at give no time (400, \"Bad or missing date field\"). Nocturne also reads the time from other fields, such as eventTime on a treatment, dateString on a reading and startDate on a profile. What should Nocturne do with a new reading, treatment, device status or profile whose date and created_at give no time?",
-          "header": "No time",
+          "question": "#3429, deletes from Trio and the copy in Nightscout: with write-back on, Trio's delete removes the record in Nocturne but not the copy Nocturne sent to Nightscout. A 4 U dose deleted in Trio still counts there. Trio names carbs and insulin by its own id, but an override by its exact start time and the type Exercise. An override set for 30 days and ended after 25 minutes stays in Nightscout for 30 days, beside the new one. Which deletes by filter must also remove the copy in Nightscout?",
+          "header": "Filter kinds",
           "multiSelect": false,
           "options": [
             {
-              "label": "Refuse it (Recommended)",
-              "description": "As in Nightscout: answer 400, store nothing. No dose gets an invented time. Cost: a record timed only by eventTime, dateString or startDate, stored at its right time today, is refused too. No app is known to send that to v3."
+              "label": "One id, or Trio's override (Recommended)",
+              "description": "Covers the carbs, insulin and overrides that Trio deletes. If several records share the id, all their copies go. Only copies that Nocturne sent are removed. A delete by time range or type still leaves Nightscout alone."
             },
             {
-              "label": "Refuse if no field helps",
-              "description": "Refused only when no other field gives a time either. A dose with only eventTime, or a profile with only startDate, is kept at that time. Cost: differs from Nightscout, and from what a PUT to Nocturne does now."
+              "label": "Only a filter with id",
+              "description": "What the issue proposes. Carbs and insulin go from Nightscout. An override that is ended early in Trio stays there until its first planned end."
             },
             {
-              "label": "Store at arrival time",
-              "description": "As now. Nothing is lost, but an old dose looks new and raises insulin on board, and a repeat without an id is stored twice."
-            }
-          ]
-        },
-        {
-          "question": "#6911, a refused v3 upload with no time: a 400 goes only to the app, and many apps do not show it. Treatments that Nocturne cannot store are already listed under Reports, Data quality, Rejected uploads, and the owner gets a notice. If you choose to refuse uploads with no time, should the owner see them there too?",
-          "header": "Show owner",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "List and notify (Recommended)",
-              "description": "The owner gets the usual notice and sees the cause. A refused dose is listed with its content, a reading or status only as a cause with a count. Cost: a broken app can add many rows, one per different dose."
+              "label": "Every filter",
+              "description": "Nightscout always follows. Cost: one request to Nightscout for each record, and one wrong wide delete also removes every copy Nocturne sent there."
             },
             {
-              "label": "Answer the app only",
-              "description": "As a PUT with no time is handled now. Less to build and no extra notices, but the owner may never learn that doses or readings are missing."
-            }
-          ]
-        },
-        {
-          "question": "#6911, other checks on a v3 create: Nightscout also refuses a record with no app name, or with an impossible utcOffset (time zone offset in minutes, at most 1440 either way). Nocturne refuses a device status with no app, but stores a reading, treatment or profile without one. It checks no offset: a reading with utcOffset 2000 is kept at its right time and served back with 2000. Should Nocturne refuse more of these records?",
-          "header": "Other checks",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Keep as now (Recommended)",
-              "description": "Recorded as a chosen difference. A dose or reading with a good time is never lost over a side field. Cost: a wrong offset is served back, and can put a record on the wrong day in the sensor report or under the wrong pump or sensor."
-            },
-            {
-              "label": "Refuse bad offset only",
-              "description": "A utcOffset that is out of range, null or text gets 400. A missing one is still filled in, and the app name stays optional where it is now. Cost: a dose or reading with a good time is lost if its offset is wrong."
-            },
-            {
-              "label": "Refuse both",
-              "description": "The same checks as Nightscout. Scripts that send no app name to Nocturne today stop working until they add one."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 6837,
-      "title": "v1 and v3 socket clients are not told of a source purge, a promoted copy or a v4 write of a treatment",
-      "why_first": "Apps on the live channel keep counting insulin that was deleted with a whole source, and AAPS is not told of doses that connectors or people add through v4.",
-      "today": "Deleting one dose, or a time range, already tells every live app what changed (ServedRowChanges.cs, since #6852 and #6646). Deleting a whole source does not: SourceOwnedDataRepository.SoftDeleteAsync marks the rows deleted and reports only the table names, so no live message leaves the server. Example: you delete a pump source, and a dose of 3.2 units from 40 minutes ago stays in AAPS (AndroidAPS) and in v1 apps. AAPS learns of it only from its next read of the v3 change list, and a v1 app only when it reads the whole list again. A dose that a connector writes in the new v4 form is missing in the other direction: SignalRRecordChangeSubscriber.cs sends the dose to v4 clients only, AAPS gets nothing, and v1 apps get an empty hint that treatments changed, on which LoopFollow reads again. When a connector removes temp basals that its source no longer reports, no app is told at all, not even v4 screens (TempBasalRepository.cs).",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#6837, deleting all data of one source: a pump source with 2 years of doses is deleted. Apps on the live channel get no message today, so until they read again they still count 3.2 units from 40 minutes ago. Nightscout 15.0.9 has no \"read again\" message for AAPS (AndroidAPS); it knows only create, update and delete. Nocturne counts insulin up to 24 hours back, but a temp basal, profile switch or override can start earlier and still run. Which of the deleted treatments must be sent to live apps as deletes?",
-          "header": "Purge range",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Recent and still running (Recommended)",
-              "description": "The last 2.5 days, the latest profile switch, sensor and site change, and what still runs, with any copy that takes their place. Can be 1,000 messages. One count message makes LoopFollow read again. AAPS gets the rest from its change list."
-            },
-            {
-              "label": "Last 24 hours only",
-              "description": "Fewer messages, and it covers insulin on board. But an override with no end from 3 days ago, or a profile switch from last week, stays active in the apps until they read again."
-            },
-            {
-              "label": "Disconnect, so apps reload",
-              "description": "Close the live connection of v1 and v3 apps, so they connect and read again. No range to choose. Needs a new message to the socket bridge, and relies on each app reading everything when it connects."
-            },
-            {
-              "label": "Every deleted treatment",
-              "description": "Exact for all ages. Two years of a pump can be 200,000 messages, so it must run in the background, and phones are busy for a long time."
-            }
-          ]
-        },
-        {
-          "question": "#6837, deleting all data that AAPS (AndroidAPS) itself uploaded: the data holds 3.2 units its pump gave 40 minutes ago. No live message is sent today, but the v3 change list, which AAPS reads later, marks the dose deleted. Notes in our code say AAPS then drops its own dose. It would count too little insulin on board and could give more. Nightscout 15.0.9's own bulk delete does not tell AAPS, and our delete dialog does not mention it. When a whole source is deleted, must AAPS be told to drop doses that it recorded itself?",
-          "header": "Own doses",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "No, the loop keeps them (Recommended)",
-              "description": "v3 live messages and the change list leave them out, and hold back another source's copy that takes their place, or AAPS counts it twice. AAPS follower phones keep the doses until a full reload. Deleting one single dose works as today."
-            },
-            {
-              "label": "Yes, like any source",
-              "description": "Every app ends with the same list as Nocturne. The phone that runs the loop forgets insulin that is still active in the body, now within seconds, and can give more."
-            },
-            {
-              "label": "Yes, after a warning",
-              "description": "The delete dialog says that the loop will stop counting this insulin and asks to continue. All apps agree afterwards, but safety depends on the person reading the text."
-            },
-            {
-              "label": "Keep the last day stored",
-              "description": "The delete leaves the doses of the last 24 hours in Nocturne, and the dialog says so. The loop counts them. To remove them too, the person must delete again a day later. AAPS still drops its older doses from its own history."
-            }
-          ]
-        },
-        {
-          "question": "#6837, deleting a connector's data with \"Allow re-import\": the next sync reads everything again, but it counts as a first import, and first imports send no live messages (BaseConnectorService). The issue asks to keep it so. But once a source delete sends live deletes, an app loses 2 units from 1 hour ago, Nocturne stores them again, and the app gets no message. It counts too little insulin until it reads again by itself. What must the first sync send to v1 and v3 apps?",
-          "header": "Re-import",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Only the recent part (Recommended)",
-              "description": "The last 2.5 days and what still runs. The apps get the 2 units back during the sync. Years of older history stay silent. A brand-new connector then also sends its last days once, which changes the issue's rule that a first import sends nothing."
-            },
-            {
-              "label": "Nothing, as today",
-              "description": "No extra work. After a delete with re-import, apps miss real recent insulin: AAPS until its next read of the change list, v1 apps until they read the whole list again. A loop could give too much."
-            },
-            {
-              "label": "Disconnect when it ends",
-              "description": "Apps connect and read again once the first sync has finished. Right for every age, but the insulin is missing during the sync, and every live app drops for a moment."
-            }
-          ]
-        },
-        {
-          "question": "#6837, connector doses on the live channel: a pump connector was off for 3 weeks, comes back and stores 4,000 doses. This is not a first import, so v4 screens get each dose. AAPS (AndroidAPS) gets none, and v1 apps get only a hint, on which LoopFollow reads again. Nightscout 15.0.9 sends v1 apps nothing older than its last 2.5 days, apart from a few latest changes. Doses that a person enters by hand will be sent in any case. Which doses of such a connector sync must v1 and v3 apps get?",
-          "header": "Late sync",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Recent and still running (Recommended)",
-              "description": "The last 2.5 days and what still runs, as Nightscout keeps them. Insulin on board is right at once. AAPS finds the older doses in its next change list, and LoopFollow reads again as today."
-            },
-            {
-              "label": "Every dose",
-              "description": "Simple rule and the same as v4 screens. A sync after a long gap sends thousands of messages to phones, and v1 apps get old doses that Nightscout never sends them."
-            },
-            {
-              "label": "All, up to 500",
-              "description": "One sync sends at most 500 doses, the limit used elsewhere for bulk deletes. Above it only a count is sent, so after a long gap AAPS misses even the dose from 10 minutes ago until it reads its change list."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 7121,
-      "title": "Realtime: carbs count twice or go missing on clients when a meal takes over carbs, or its carbs have another time",
-      "why_first": "A live app can show the carbs of one meal twice, and carbs on board change what a loop doses.",
-      "today": "When two sources report one dose, Nocturne serves one copy, and a copy that came through a relay such as a Nightscout connection gives way to the first-hand one (DuplicateMatching.RankOf). Example: 45 g arrive through the Nightscout connection as a Carb Correction, and then an app uploads the same meal with 4 units and 45 g. Reads serve one Meal Bolus with 45 g. Live apps get the meal but no removal of the Carb Correction, so they hold 90 g until they read again (TreatmentService.ServedChangesAsync). The v3 change list already sends that removal (V4ToLegacyProjectionService.TombstonesOfMealCarbs, #7122). The second case of the issue, a bolus sent again that loses its later carbs, needs no decision.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#7121, a meal that replaces carbs already sent: 45 g arrive through the Nightscout connection as a Carb Correction. Then an app uploads the same meal, 4 units and 45 g. Reads show one meal with 45 g, but live apps keep the old Carb Correction beside it and count 90 g. A test forbids a delete here, since AAPS (AndroidAPS) marks its own record deleted on such a message. Yet the v3 change list already sends this delete. What must the live channel send?",
-          "header": "Double carbs",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Delete the old carbs (Recommended)",
-              "description": "Only when no read serves them on their own any more. Apps show 45 g at once, the same as the change list. The test is changed. If AAPS recorded that old entry, it drops it and must take the meal instead, as it already must from the change list."
-            },
-            {
-              "label": "Send only the insulin",
-              "description": "The Carb Correction stays and the 4 units come as a separate dose, so live totals are right. But a later read or change list brings the whole meal, so the app sees two forms of one meal, one after the other."
-            },
-            {
-              "label": "Delete, except AAPS entries",
-              "description": "As the first option, but carbs that AAPS recorded are never deleted live; the 4 units then come apart. Protects the loop's own list, at the cost of a second rule that the change list does not follow."
+              "label": "None, close the issue",
+              "description": "No work. A dose or carbs deleted in Trio must be deleted a second time in Nightscout by hand, or followers go on counting it."
             }
           ]
         }
@@ -434,62 +222,6 @@
       ]
     },
     {
-      "n": 3429,
-      "title": "Write-back: deleting a record in Nocturne never deletes its upstream copy",
-      "why_first": "Insulin or carbs deleted in Trio stay in Nightscout, where insulin on board, carbs on board and followers still count them.",
-      "today": "With write-back on, Nocturne sends its records to Nightscout. When a person deletes one record in the app or by its address, DeleteTreatmentAsync in TreatmentService.cs also deletes the copy in Nightscout. A delete by filter goes through DeleteMatchingTreatmentsAsync, which never tells Nightscout, even if the filter names one record. Trio always deletes by filter. Example: a 4 U dose is deleted in Trio, it leaves Nocturne, and Nightscout still counts 4 U.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#3429, deletes from Trio and the copy in Nightscout: with write-back on, Trio's delete removes the record in Nocturne but not the copy Nocturne sent to Nightscout. A 4 U dose deleted in Trio still counts there. Trio names carbs and insulin by its own id, but an override by its exact start time and the type Exercise. An override set for 30 days and ended after 25 minutes stays in Nightscout for 30 days, beside the new one. Which deletes by filter must also remove the copy in Nightscout?",
-          "header": "Filter kinds",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "One id, or Trio's override (Recommended)",
-              "description": "Covers the carbs, insulin and overrides that Trio deletes. If several records share the id, all their copies go. Only copies that Nocturne sent are removed. A delete by time range or type still leaves Nightscout alone."
-            },
-            {
-              "label": "Only a filter with id",
-              "description": "What the issue proposes. Carbs and insulin go from Nightscout. An override that is ended early in Trio stays there until its first planned end."
-            },
-            {
-              "label": "Every filter",
-              "description": "Nightscout always follows. Cost: one request to Nightscout for each record, and one wrong wide delete also removes every copy Nocturne sent there."
-            },
-            {
-              "label": "None, close the issue",
-              "description": "No work. A dose or carbs deleted in Trio must be deleted a second time in Nightscout by hand, or followers go on counting it."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 5298,
-      "title": "Deleting a group leaves upstream the Nightscout document write-back edited",
-      "why_first": "A dose that was corrected in Nocturne and then deleted there still counts in Nightscout. The issue cannot start without this choice.",
-      "today": "The Nightscout connector pulls a record that another app put in Nightscout. If a person edits it in Nocturne, write-back changes the original in Nightscout. The same happens when an app sends that record to Nocturne again (#6081). If a person then deletes it, UpstreamCopiesMayBeDeletedAsync in LegacyTreatmentStore.cs leaves out every record that came from the connector, so Nightscout keeps it. Example: a pulled 4 U dose is corrected to 3 U, then deleted. Nocturne has 0 U, and Nightscout still counts 3 U; readings work the same way (DecomposedEntryKeys.cs). Your rule in #3429 is that only records Nocturne wrote are deleted there, and it does not say if an edit is such a write.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#5298, a record that came from Nightscout, was edited in Nocturne and is then deleted in Nocturne: another app put 4 U in Nightscout. A person corrects it to 3 U in Nocturne, and write-back changes it to 3 U in Nightscout. Then they delete it in Nocturne. Today Nightscout keeps the 3 U and counts it. Your rule is that Nocturne deletes in Nightscout only what it wrote there. Does an edit that Nightscout accepted count as written by Nocturne?",
-          "header": "Edited copy",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Yes, delete it there too (Recommended)",
-              "description": "The deleted 3 U also leaves Nightscout, for treatments, readings and activities alike. Cost: the other app's original is gone there. A change that an app sent through Nocturne counts too. A pulled record that Nocturne never sent back stays."
-            },
-            {
-              "label": "No, keep it there",
-              "description": "As now: Nocturne never deletes what another app created. Cost: Nightscout and its followers count 3 U that the person deleted, until they delete it there by hand. Tests then fix this rule."
-            }
-          ]
-        }
-      ]
-    },
-    {
       "n": 7207,
       "title": "v3 treatments: the insulin of an AAPS dose (icfg) is not served, so a follower's insulin on board differs",
       "why_first": "A follower phone can show far more insulin on board than the main phone for the same dose.",
@@ -527,6 +259,487 @@
             {
               "label": "Every dose with insulin",
               "description": "Follower and Nocturne agree on typed and imported doses and on switches made in Nocturne too. But a wrong action time in Nocturne's insulin settings can then reach the figures a loop uses."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6837,
+      "title": "v1 and v3 socket clients are not told of a source purge, a promoted copy or a v4 write of a treatment",
+      "why_first": "Apps on the live channel keep counting insulin that was deleted with a whole source, and AAPS is not told of doses that connectors or people add through v4.",
+      "today": "Deleting one dose, or a time range, already tells every live app what changed (ServedRowChanges.cs, since #6852 and #6646). Deleting a whole source does not: SourceOwnedDataRepository.SoftDeleteAsync marks the rows deleted and reports only the table names, so no live message leaves the server. Example: you delete a pump source, and a dose of 3.2 units from 40 minutes ago stays in AAPS (AndroidAPS) and in v1 apps. AAPS learns of it only from its next read of the v3 change list, and a v1 app only when it reads the whole list again. A dose that a connector writes in the new v4 form is missing in the other direction: SignalRRecordChangeSubscriber.cs sends the dose to v4 clients only, AAPS gets nothing, and v1 apps get an empty hint that treatments changed, on which LoopFollow reads again. When a connector removes temp basals that its source no longer reports, no app is told at all, not even v4 screens (TempBasalRepository.cs).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6837, deleting all data of one source: a pump source with 2 years of doses is deleted. Apps on the live channel get no message today, so until they read again they still count 3.2 units from 40 minutes ago. Nightscout 15.0.9 has no \"read again\" message for AAPS (AndroidAPS); it knows only create, update and delete. Nocturne counts insulin up to 24 hours back, but a temp basal, profile switch or override can start earlier and still run. Which of the deleted treatments must be sent to live apps as deletes?",
+          "header": "Purge range",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Recent and still running (Recommended)",
+              "description": "The last 2.5 days, the latest profile switch, sensor and site change, and what still runs, with any copy that takes their place. Can be 1,000 messages. One count message makes LoopFollow read again. AAPS gets the rest from its change list."
+            },
+            {
+              "label": "Last 24 hours only",
+              "description": "Fewer messages, and it covers insulin on board. But an override with no end from 3 days ago, or a profile switch from last week, stays active in the apps until they read again."
+            },
+            {
+              "label": "Disconnect, so apps reload",
+              "description": "Close the live connection of v1 and v3 apps, so they connect and read again. No range to choose. Needs a new message to the socket bridge, and relies on each app reading everything when it connects."
+            },
+            {
+              "label": "Every deleted treatment",
+              "description": "Exact for all ages. Two years of a pump can be 200,000 messages, so it must run in the background, and phones are busy for a long time."
+            }
+          ]
+        },
+        {
+          "question": "#6837, deleting all data that AAPS (AndroidAPS) itself uploaded: the data holds 3.2 units its pump gave 40 minutes ago. No live message is sent today, but the v3 change list, which AAPS reads later, marks the dose deleted. Notes in our code say AAPS then drops its own dose. It would count too little insulin on board and could give more. Nightscout 15.0.9's own bulk delete does not tell AAPS, and our delete dialog does not mention it. When a whole source is deleted, must AAPS be told to drop doses that it recorded itself?",
+          "header": "Own doses",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "No, the loop keeps them (Recommended)",
+              "description": "v3 live messages and the change list leave them out, and hold back another source's copy that takes their place, or AAPS counts it twice. AAPS follower phones keep the doses until a full reload. Deleting one single dose works as today."
+            },
+            {
+              "label": "Yes, like any source",
+              "description": "Every app ends with the same list as Nocturne. The phone that runs the loop forgets insulin that is still active in the body, now within seconds, and can give more."
+            },
+            {
+              "label": "Yes, after a warning",
+              "description": "The delete dialog says that the loop will stop counting this insulin and asks to continue. All apps agree afterwards, but safety depends on the person reading the text."
+            },
+            {
+              "label": "Keep the last day stored",
+              "description": "The delete leaves the doses of the last 24 hours in Nocturne, and the dialog says so. The loop counts them. To remove them too, the person must delete again a day later. AAPS still drops its older doses from its own history."
+            }
+          ]
+        },
+        {
+          "question": "#6837, deleting a connector's data with \"Allow re-import\": the next sync reads everything again, but it counts as a first import, and first imports send no live messages (BaseConnectorService). The issue asks to keep it so. But once a source delete sends live deletes, an app loses 2 units from 1 hour ago, Nocturne stores them again, and the app gets no message. It counts too little insulin until it reads again by itself. What must the first sync send to v1 and v3 apps?",
+          "header": "Re-import",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Only the recent part (Recommended)",
+              "description": "The last 2.5 days and what still runs. The apps get the 2 units back during the sync. Years of older history stay silent. A brand-new connector then also sends its last days once, which changes the issue's rule that a first import sends nothing."
+            },
+            {
+              "label": "Nothing, as today",
+              "description": "No extra work. After a delete with re-import, apps miss real recent insulin: AAPS until its next read of the change list, v1 apps until they read the whole list again. A loop could give too much."
+            },
+            {
+              "label": "Disconnect when it ends",
+              "description": "Apps connect and read again once the first sync has finished. Right for every age, but the insulin is missing during the sync, and every live app drops for a moment."
+            }
+          ]
+        },
+        {
+          "question": "#6837, connector doses on the live channel: a pump connector was off for 3 weeks, comes back and stores 4,000 doses. This is not a first import, so v4 screens get each dose. AAPS (AndroidAPS) gets none, and v1 apps get only a hint, on which LoopFollow reads again. Nightscout 15.0.9 sends v1 apps nothing older than its last 2.5 days, apart from a few latest changes. Doses that a person enters by hand will be sent in any case. Which doses of such a connector sync must v1 and v3 apps get?",
+          "header": "Late sync",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Recent and still running (Recommended)",
+              "description": "The last 2.5 days and what still runs, as Nightscout keeps them. Insulin on board is right at once. AAPS finds the older doses in its next change list, and LoopFollow reads again as today."
+            },
+            {
+              "label": "Every dose",
+              "description": "Simple rule and the same as v4 screens. A sync after a long gap sends thousands of messages to phones, and v1 apps get old doses that Nightscout never sends them."
+            },
+            {
+              "label": "All, up to 500",
+              "description": "One sync sends at most 500 doses, the limit used elsewhere for bulk deletes. Above it only a count is sent, so after a long gap AAPS misses even the dose from 10 minutes ago until it reads its change list."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7121,
+      "title": "Realtime: carbs count twice or go missing on clients when a meal takes over carbs, or its carbs have another time",
+      "why_first": "A live app can show the carbs of one meal twice, and carbs on board change what a loop doses.",
+      "today": "When two sources report one dose, Nocturne serves one copy, and a copy that came through a relay such as a Nightscout connection gives way to the first-hand one (DuplicateMatching.RankOf). Example: 45 g arrive through the Nightscout connection as a Carb Correction, and then an app uploads the same meal with 4 units and 45 g. Reads serve one Meal Bolus with 45 g. Live apps get the meal but no removal of the Carb Correction, so they hold 90 g until they read again (TreatmentService.ServedChangesAsync). The v3 change list already sends that removal (V4ToLegacyProjectionService.TombstonesOfMealCarbs, #7122). The second case of the issue, a bolus sent again that loses its later carbs, needs no decision.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7121, a meal that replaces carbs already sent: 45 g arrive through the Nightscout connection as a Carb Correction. Then an app uploads the same meal, 4 units and 45 g. Reads show one meal with 45 g, but live apps keep the old Carb Correction beside it and count 90 g. A test forbids a delete here, since AAPS (AndroidAPS) marks its own record deleted on such a message. Yet the v3 change list already sends this delete. What must the live channel send?",
+          "header": "Double carbs",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Delete the old carbs (Recommended)",
+              "description": "Only when no read serves them on their own any more. Apps show 45 g at once, the same as the change list. The test is changed. If AAPS recorded that old entry, it drops it and must take the meal instead, as it already must from the change list."
+            },
+            {
+              "label": "Send only the insulin",
+              "description": "The Carb Correction stays and the 4 units come as a separate dose, so live totals are right. But a later read or change list brings the whole meal, so the app sees two forms of one meal, one after the other."
+            },
+            {
+              "label": "Delete, except AAPS entries",
+              "description": "As the first option, but carbs that AAPS recorded are never deleted live; the 4 units then come apart. Protects the loop's own list, at the cost of a second rule that the change list does not follow."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7120,
+      "title": "An app that re-sends carbs of a meal is answered with the id of the bolus, and a delete by it removes the insulin",
+      "why_first": "An app that only takes back its own carbs can delete insulin that was really given, so insulin on board (IOB) becomes too low.",
+      "blocks": [],
+      "today": "An app sends 40 g, and you add 4 U to them in Nocturne: reads show one Meal Bolus under the id of the insulin. Since PR #7122 a delete by the carbs' own id takes only the 40 g. But when the app sends the 40 g again by v1 POST or v3 bulk, ToCreatedAsync in LegacyTreatmentStore.cs answers with the id of the insulin, and a later delete by it removes 4 U and 40 g. A single v3 POST answers with the carbs' own id only when it names them by id; by reading the code, one with no id gets the id of the insulin too. Loop keeps the id from a v1 POST and edits and deletes by it.",
+      "questions": [
+        {
+          "question": "#7120, an app sends its carbs again: the app sent 40 g and you added 4 U in Nocturne, so both show as one meal. The answer to a v1 POST, a v3 bulk upload or a v3 POST with no id holds the id of the 4 U. Loop keeps the id from the answer and deletes by it, so taking back 40 g also deletes the 4 U. A single v3 POST that names the carbs by id already answers with the carbs' own id. Which id should the other uploads answer when an app sent only the carbs?",
+          "header": "Answered id",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "The carbs' own id (Recommended)",
+              "description": "The app deletes or edits only its 40 g, and the 4 U stay. A read by that id still finds the meal. The live event and lists still use the meal's id, so two tests that ask for one id everywhere must change. Small PR."
+            },
+            {
+              "label": "The meal's id, as today",
+              "description": "Answer, live event and lists all show one id. Nothing to build. An app that takes back its carbs still deletes insulin of somebody else, and insulin on board is then too low."
+            }
+          ]
+        },
+        {
+          "question": "#7120, AAPS and carbs that became part of a meal: the phone sent 40 g, then you add 4 U to them in Nocturne. v3 history now sends one meal (4 U, 40 g) under the insulin's id, and marks the phone's own 40 g as deleted. Notes in our code suggest that AAPS reads such a meal as a bolus only, so it could stop counting the 40 g in carbs on board. That was not checked, not in the AAPS code and not on a phone. How should v3 send carbs and insulin that came from two senders?",
+          "header": "v3 history",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "As two treatments (Recommended)",
+              "description": "The phone's 40 g are not marked deleted, and the 4 U come apart, as Nightscout holds two uploads. v1 and Nocturne's pages still show one meal. Medium PR: v3 lists, history, live events and deletes change together. Check AAPS first."
+            },
+            {
+              "label": "One meal, as today",
+              "description": "Nothing to build. An app that reads the carbs of a meal counts them once. If AAPS reads it as a bolus only (not checked), the phone loses the 40 g and can then dose too little for them."
+            },
+            {
+              "label": "Keep the sender's carbs",
+              "description": "Only the app that sent the carbs gets no delete mark. Smaller PR. Other AAPS phones that follow could still lose the 40 g (not checked), and a sender that also reads carbs from meals counts 80 g."
+            }
+          ]
+        },
+        {
+          "question": "#7120, a delete by the id of a meal: v1 shows 40 g from an app and 4 U from you as one meal with one id, and v3 does too while it sends one meal. Some apps also keep that id from an earlier answer. If an app that sent only the 40 g deletes by it, your 4 U go too. Nocturne does keep which sign-in wrote each record. What should a delete by the meal's id remove?",
+          "header": "Meal delete",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "The whole meal, as today (Recommended)",
+              "description": "A person who deletes the meal they see in a classic app gets all of it removed. An app that got the insulin's id before the fix can still delete the 4 U. Nothing to build."
+            },
+            {
+              "label": "Only what it wrote",
+              "description": "An app removes only records its own sign-in wrote. Old wrong ids do no harm, unless two apps share one sign-in. But a caregiver who deletes a meal in a classic app finds the other part still there, with no message."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6911,
+      "title": "v3 writes: requests that Nightscout stores or refuses are answered differently",
+      "why_first": "A dose, reading or pump status sent with no time is stored as if it happened now, so an old dose can count as fresh insulin. This choice is all that keeps the issue open.",
+      "today": "A v3 create of a reading, treatment, device status or profile with no time Nocturne can read is stored at the moment it arrives (SetToNow in DocumentProcessingService.cs; device status and profile do the same in their own controllers). Example: a 3 U dose given at 08:00 and sent at 11:00 without a time is stored at 11:00. If the app gets no answer and sends it again without an id, a second 3 U dose is stored. Nightscout 15.0.9 refuses a create when neither date nor created_at gives a time (400). Nocturne also reads other fields, such as eventTime on a treatment, dateString on a reading and startDate on a profile, so a record with only one of those gets its right time today. Nocturne already refuses a create of food or settings without a date, and a PUT of a reading or treatment without date and created_at.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6911, uploads through v3 with no time: a 3 U dose from 08:00, sent at 11:00 without a time, is stored at 11:00 and counts as fresh insulin on board. Nightscout refuses a record when its fields date and created_at give no time (400, \"Bad or missing date field\"). Nocturne also reads the time from other fields, such as eventTime on a treatment, dateString on a reading and startDate on a profile. What should Nocturne do with a new reading, treatment, device status or profile whose date and created_at give no time?",
+          "header": "No time",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Refuse it (Recommended)",
+              "description": "As in Nightscout: answer 400, store nothing. No dose gets an invented time. Cost: a record timed only by eventTime, dateString or startDate, stored at its right time today, is refused too. No app is known to send that to v3."
+            },
+            {
+              "label": "Refuse if no field helps",
+              "description": "Refused only when no other field gives a time either. A dose with only eventTime, or a profile with only startDate, is kept at that time. Cost: differs from Nightscout, and from what a PUT to Nocturne does now."
+            },
+            {
+              "label": "Store at arrival time",
+              "description": "As now. Nothing is lost, but an old dose looks new and raises insulin on board, and a repeat without an id is stored twice."
+            }
+          ]
+        },
+        {
+          "question": "#6911, a refused v3 upload with no time: a 400 goes only to the app, and many apps do not show it. Treatments that Nocturne cannot store are already listed under Reports, Data quality, Rejected uploads, and the owner gets a notice. If you choose to refuse uploads with no time, should the owner see them there too?",
+          "header": "Show owner",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "List and notify (Recommended)",
+              "description": "The owner gets the usual notice and sees the cause. A refused dose is listed with its content, a reading or status only as a cause with a count. Cost: a broken app can add many rows, one per different dose."
+            },
+            {
+              "label": "Answer the app only",
+              "description": "As a PUT with no time is handled now. Less to build and no extra notices, but the owner may never learn that doses or readings are missing."
+            }
+          ]
+        },
+        {
+          "question": "#6911, other checks on a v3 create: Nightscout also refuses a record with no app name, or with an impossible utcOffset (time zone offset in minutes, at most 1440 either way). Nocturne refuses a device status with no app, but stores a reading, treatment or profile without one. It checks no offset: a reading with utcOffset 2000 is kept at its right time and served back with 2000. Should Nocturne refuse more of these records?",
+          "header": "Other checks",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Keep as now (Recommended)",
+              "description": "Recorded as a chosen difference. A dose or reading with a good time is never lost over a side field. Cost: a wrong offset is served back, and can put a record on the wrong day in the sensor report or under the wrong pump or sensor."
+            },
+            {
+              "label": "Refuse bad offset only",
+              "description": "A utcOffset that is out of range, null or text gets 400. A missing one is still filled in, and the app name stays optional where it is now. Cost: a dose or reading with a good time is lost if its offset is wrong."
+            },
+            {
+              "label": "Refuse both",
+              "description": "The same checks as Nightscout. Scripts that send no app name to Nocturne today stop working until they add one."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 5128,
+      "title": "AAPS running mode never becomes a PumpMode span",
+      "why_first": "A \"pump suspended\" alert never fires for AAPS, and daily basal totals can count insulin that a suspended pump did not give.",
+      "today": "AAPS sends its running mode as text in the phone's language, for example \"Pump suspended\". The text is stored on each pump snapshot, and OrefClosedLoop.cs turns it only into loop closed: yes or no. PumpModeFolder.cs opens a pump mode or a suspension from other fields, which AAPS does not send. So a pump suspended from 10:00 to 10:40 opens no pump suspension, no \"pump suspended\" alert fires, and scheduled basal is counted unless AAPS also sent a zero temp basal. AAPS also sends \"OpenAPS Offline\" entries when its mode changes. They are stored as loop suspensions and the chart draws them as Off, but entries without a note were dropped before 23 December (#6880).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#5128, AAPS running mode: AAPS reports closed loop, low-glucose suspend (the loop runs, but with a lower insulin limit) or open loop (a person confirms each change). Nocturne stores the text but shows no pump mode, so the pump mode row of the chart is empty for that time and a \"pump mode is Manual\" alert never fires. Which pump modes must these three become?",
+          "header": "Loop modes",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Automatic, Limited, Manual (Recommended)",
+              "description": "Closed loop is Automatic, low-glucose suspend is Limited (as for Glooko), open loop is Manual. The chart row is filled all day. Existing pump mode alerts start to work, so a person with a \"Manual\" rule can get a new alert."
+            },
+            {
+              "label": "Low-glucose suspend as Automatic",
+              "description": "As above, but low-glucose suspend also shows as Automatic, because the loop runs. Simpler to read, but nobody can see or get an alert that the loop ran with a lower insulin limit."
+            },
+            {
+              "label": "Only the exceptions",
+              "description": "Show only Limited and Manual, and draw nothing for closed loop. A quieter chart. But \"closed loop\" and \"no information\" then look the same, and an \"Automatic\" alert rule still never works."
+            }
+          ]
+        },
+        {
+          "question": "#5128, AAPS \"pump disconnected\": a person tells AAPS that the pump is off the body, for example for a 30-minute shower. The chart draws the loop as Off, from a separate AAPS entry. AAPS also sends a zero temp basal, so insulin totals leave the time out. If this mode became \"pump suspended\", each shower could set off a pump suspended alert. What must a disconnected pump be stored as?",
+          "header": "Disconnected",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Pump connectivity: Removed (Recommended)",
+              "description": "This state exists and means \"disconnected on purpose\". Reports show it, and a \"Pump connectivity\" alert rule can use it. No pump suspended alert. If AAPS sends no zero temp basal, totals still count basal that was not given."
+            },
+            {
+              "label": "Pump suspended",
+              "description": "The suspended alert covers it, useful if a person forgets to connect the pump again. Basal counts as zero even if the temp basal is missing. Cost: planned showers and swims can also set off the alert."
+            },
+            {
+              "label": "Only loop Off",
+              "description": "As today: the chart shows Off and nothing new is stored. Least work. A disconnected pump then looks the same as a loop that a person paused."
+            }
+          ]
+        },
+        {
+          "question": "#5128, AAPS \"pump suspended\": the pump itself stopped. The chart can show the loop as Off, but a \"pump suspended\" alert gets nothing. If AAPS sent no zero temp basal, 40 minutes at 1.2 U/h still count as 0.8 U in the daily total. Insulin on board is mostly AAPS's own number and does not change. For other pumps, one suspension record controls the alert and the basal together. What must the AAPS status do?",
+          "header": "Suspended",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Alert and no basal (Recommended)",
+              "description": "As for other pumps: the alert can fire and no basal counts until the pump runs again. Cost: if uploads stop during a suspension, up to 24 hours can count as no basal, unless a bolus or temp basal comes first."
+            },
+            {
+              "label": "Alert, basal unchanged",
+              "description": "The alert can fire, but totals change only when AAPS sends a zero temp basal. Avoids a wrong reduction after a wrong status. Cost: a second type of suspension that each insulin reader must know."
+            },
+            {
+              "label": "Show only",
+              "description": "The chart shows the pump as suspended, not only the loop as Off. No alert, and no change to totals. The alert people already set up stays silent for AAPS."
+            }
+          ]
+        },
+        {
+          "question": "#5128, AAPS running mode in stored history: each old pump snapshot still has the mode text, so past modes can be rebuilt. If you choose that a pump suspension counts as no basal, a past day with a 40-minute suspension at 1.2 U/h and no zero temp basal drops by 0.8 U, and its reports change. No alert is sent for past time. How far back must the rebuild go?",
+          "header": "History",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Rebuild all history (Recommended)",
+              "description": "Modes and suspensions for all stored AAPS data. Old and new periods can be compared. Some past daily totals go down a little, so a report printed earlier can differ from the same report now."
+            },
+            {
+              "label": "Modes only",
+              "description": "Past open loop and low-glucose suspend time appears, but past pump suspensions do not, so no past total changes. Old periods then count more insulin than new ones for the same event."
+            },
+            {
+              "label": "Only from the update",
+              "description": "No past data changes and no background job is necessary. The pump mode row is empty for all time before the update."
+            }
+          ]
+        },
+        {
+          "question": "#5128, AAPS loop suspended or disabled: normally AAPS sends an \"OpenAPS Offline\" entry with each pause, and the chart draws Off from it. Before 23 December Nocturne dropped entries without a note, so for older time only the status text \"Loop suspended\" is left. Example: a two-hour pause in November is in the status text of about 24 snapshots, but the pump mode row of the chart does not show it. What must Nocturne do when the status says suspended and no entry covers the time?",
+          "header": "Loop paused",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Fill old gaps only (Recommended)",
+              "description": "A one-time job stores loop suspensions for the time before the update, exact to some minutes. The chart then shows Off there. v1 and v3 get no new treatment. After it, only real entries count, so a pause whose entry never arrives stays invisible."
+            },
+            {
+              "label": "Fill every gap",
+              "description": "The same for new time too, so a pause with no entry is seen and a \"Loop suspension\" alert can use it. Cost: the status can arrive before the entry, so each upload needs a rule that keeps one pause from showing twice."
+            },
+            {
+              "label": "Leave the gaps",
+              "description": "Only real entries are drawn. Least work. Older pauses stay invisible on the chart, although Loop Analysis already reads that time as open loop from the status text."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 2130,
+      "title": "Replace the legacy event sinks with record-change subscribers and a write-back outbox",
+      "why_first": "A change that cannot reach Nightscout at that moment is lost today, and the Nightscout half of #6745 waits for the queue that solves it.",
+      "today": "A change in Nocturne is sent to Nightscout once, right after it is saved (NightscoutWriteBackSink.cs and V4TreatmentChanges.cs); after five failures in a row sending stops for 60 seconds (NightscoutCircuitBreaker.cs), and nothing is kept to send again. Example: a 6 U dose is corrected to 4 U while Nightscout restarts. Nightscout keeps 6 U until someone edits that dose again, and an app that reads Nightscout counts 6 U. Your October decisions settle the design: a queue in the database (the outbox), saved together with the record, and a worker that sends what Nocturne holds at that moment, one change at a time per site. The order is settled too: entries, device status and activity first, treatments after them. The two alert points of this issue are not asked here.",
+      "blocks": [
+        6745
+      ],
+      "questions": [
+        {
+          "question": "#2130, the queue for changes that go to Nightscout: when Nightscout does not answer, the queue tries again. Your October decision says that a change is set aside and shown after a number of failed attempts. The number is not set. Example: a Nightscout site is down from Friday to Monday, with about 900 readings and doses waiting. How long should Nocturne keep trying when the site does not answer?",
+          "header": "How long",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "7 days, then set aside (Recommended)",
+              "description": "Tries less and less often, at most once an hour, so a weekend outage repairs itself. A refused secret (401) stops the clock. A change that Nightscout refuses while it takes others is set aside after a few tries, or it blocks the rest."
+            },
+            {
+              "label": "1 day, then set aside",
+              "description": "The table stays small and a problem shows sooner. After a weekend outage Friday's and Saturday's changes are set aside. Until someone sends them again, Nightscout keeps old doses."
+            }
+          ]
+        },
+        {
+          "question": "#2130, the queue for changes that go to Nightscout: your October decision says that a change that failed too often is set aside and shown in the connector status. It does not say what a person can do then. Example: a dose corrected from 6 U to 4 U is set aside, and Nightscout still has 6 U. The import page also says when it is \"Safe to disconnect\" from Nightscout, and knows nothing of such changes. What should a person be able to do?",
+          "header": "On screen",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Send again (Recommended)",
+              "description": "A button sends all changes that were set aside once more, as Nocturne holds them now. The page does not say \"Safe to disconnect\" while any wait or are set aside. Needs new text and one new action."
+            },
+            {
+              "label": "Only see them",
+              "description": "The status shows how many were set aside. To send one, a person has to find and edit that record. Less work, but there is no simple way out after a long outage, and a deleted dose cannot be edited to send its delete."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 5298,
+      "title": "Deleting a group leaves upstream the Nightscout document write-back edited",
+      "why_first": "A dose that was corrected in Nocturne and then deleted there still counts in Nightscout. The issue cannot start without this choice.",
+      "today": "The Nightscout connector pulls a record that another app put in Nightscout. If a person edits it in Nocturne, write-back changes the original in Nightscout. The same happens when an app sends that record to Nocturne again (#6081). If a person then deletes it, UpstreamCopiesMayBeDeletedAsync in LegacyTreatmentStore.cs leaves out every record that came from the connector, so Nightscout keeps it. Example: a pulled 4 U dose is corrected to 3 U, then deleted. Nocturne has 0 U, and Nightscout still counts 3 U; readings work the same way (DecomposedEntryKeys.cs). Your rule in #3429 is that only records Nocturne wrote are deleted there, and it does not say if an edit is such a write.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#5298, a record that came from Nightscout, was edited in Nocturne and is then deleted in Nocturne: another app put 4 U in Nightscout. A person corrects it to 3 U in Nocturne, and write-back changes it to 3 U in Nightscout. Then they delete it in Nocturne. Today Nightscout keeps the 3 U and counts it. Your rule is that Nocturne deletes in Nightscout only what it wrote there. Does an edit that Nightscout accepted count as written by Nocturne?",
+          "header": "Edited copy",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, delete it there too (Recommended)",
+              "description": "The deleted 3 U also leaves Nightscout, for treatments, readings and activities alike. Cost: the other app's original is gone there. A change that an app sent through Nocturne counts too. A pulled record that Nocturne never sent back stays."
+            },
+            {
+              "label": "No, keep it there",
+              "description": "As now: Nocturne never deletes what another app created. Cost: Nightscout and its followers count 3 U that the person deleted, until they delete it there by hand. Tests then fix this rule."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6592,
+      "title": "A treatment moved by more than a day in Nightscout can be stored a second time",
+      "why_first": "One dose can be stored at two times; if both are recent it counts twice in insulin on board, and it always counts twice in totals.",
+      "today": "Some doses are stored under a key such as pump-history-42, and Nightscout only gets a scrambled form of that key (a hash). To recognise the dose again, PlanStoredIdentitiesAsync in DecomposerBase.cs scrambles the keys of rows within 1 day of the documents it just read and compares. Example: 2 U stored three days ago is moved in Nightscout to one hour ago. The old row is outside that day, so the 2 U is stored again and Nocturne holds 4 U in total. Since #6650 a clean-up corrects this only when the old row is still in the last 12 to 24 hours. The issue already settles the fix itself: a stored, indexed form of the key, with no time limit.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6592, a dose moved by more than a day in Nightscout is stored twice: the fix stops new doubles. Doubles already stored stay: 2 U three days ago and the same 2 U at its new time. The rows do not say which two belong together; only the Nightscout document shows that. With the fix, Nocturne can remove the extra row whenever it reads that document again. A normal sync reads about the last day. The connector page has a button that downloads older history again. What should happen to doubles that are already stored?",
+          "header": "Old doubles",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Fix when read again (Recommended)",
+              "description": "The extra row goes when Nocturne next reads that treatment. The release note says how to download older history again. Older doubles stay in history and totals until someone does that. Least work, no extra load on Nightscout."
+            },
+            {
+              "label": "Read all history once",
+              "description": "After the update, each Nightscout connection reads its full treatment history once by itself. Finds all doubles that Nightscout still holds. Heavy for small Nightscout sites, and past totals change with no action by the person."
+            },
+            {
+              "label": "Leave them",
+              "description": "Only new doubles are prevented. Old ones stay in history and totals until a person deletes them by hand."
+            }
+          ]
+        },
+        {
+          "question": "#6592, a dose moved in Nightscout is stored twice, and one copy must go. A person may have changed the copy that goes. Example: Nightscout says 40 g, the person corrected that copy in Nocturne to 30 g and added the foods, and changes are not sent to Nightscout (the default). The clean-up from #6650 deletes such a copy without looking for corrections or foods, so both disappear. On a single record, a person's correction already stays whatever Nightscout sends. What should happen when the copy that goes holds a person's changes?",
+          "header": "Edited copy",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Move changes over (Recommended)",
+              "description": "The row that stays takes the corrected 30 g and the foods, and the copy goes. One dose, nothing lost. More work: each kind of record needs it. If both rows were corrected, the later correction counts."
+            },
+            {
+              "label": "Keep both rows",
+              "description": "A copy with a person's changes is never removed. Nothing is lost, but the dose still counts twice until the person deletes one."
+            },
+            {
+              "label": "Nightscout's version wins",
+              "description": "The copy goes and the row has 40 g again. Simplest, as today, but the person's correction and foods disappear without a message, and 10 g too many count in carbs on board if the meal is recent."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6725,
+      "title": "A write under the id of one copy of a dose reaches the record of the other source",
+      "why_first": "An app's repeat or take-back of its own dose can change or delete the pump's record of what was really delivered.",
+      "blocks": [],
+      "today": "An app uploads a bolus of 2.0 U, then the pump's record of the same dose arrives: lists show the pump's record under the id of the app's one. ReachedAsync in LegacyTreatmentStore.cs moves every write by that id to the pump's record. If the app sends the dose again by v3 POST with a time 5 seconds different from the pump's, it gets a 400. If the time, the type and any app and device name match, PR #7092 now replaces the stored dose, and that write lands on the pump's record. A take-back (isValid: false) by v1 PUT also deletes the pump's bolus or temp basal; for carbs this was fixed in #7122.",
+      "questions": [
+        {
+          "question": "#6725, the pump and an app both reported one bolus of 2.0 U, and lists show the pump's record. The app got no answer, so it sends its dose again by v3 POST, now with 2.5 U. By reading the code: if time and type match the pump's record, and that record names no other app or device, 2.5 U is written over it and insulin on board follows. If not, the app gets a 400. The fix will take the repeat and answer with the id of the app's own record. Which record should the repeat change?",
+          "header": "Repeat dose",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Only the app's own (Recommended)",
+              "description": "The app's copy says 2.5 U. Lists and insulin on board keep the pump's 2.0 U, the amount the pump reported. A person does not see the app's change in lists. An edit by PUT or PATCH still changes the shown record."
+            },
+            {
+              "label": "The shown pump record",
+              "description": "Lists and insulin on board show 2.5 U at once, the same as after an edit. But the pump's report of what it delivered is replaced by the app's number."
             }
           ]
         }
@@ -693,110 +906,6 @@
       ]
     },
     {
-      "n": 5128,
-      "title": "AAPS running mode never becomes a PumpMode span",
-      "why_first": "A \"pump suspended\" alert never fires for AAPS, and daily basal totals can count insulin that a suspended pump did not give.",
-      "today": "AAPS sends its running mode as text in the phone's language, for example \"Pump suspended\". The text is stored on each pump snapshot, and OrefClosedLoop.cs turns it only into loop closed: yes or no. PumpModeFolder.cs opens a pump mode or a suspension from other fields, which AAPS does not send. So a pump suspended from 10:00 to 10:40 opens no pump suspension, no \"pump suspended\" alert fires, and scheduled basal is counted unless AAPS also sent a zero temp basal. AAPS also sends \"OpenAPS Offline\" entries when its mode changes. They are stored as loop suspensions and the chart draws them as Off, but entries without a note were dropped before 23 December (#6880).",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#5128, AAPS running mode: AAPS reports closed loop, low-glucose suspend (the loop runs, but with a lower insulin limit) or open loop (a person confirms each change). Nocturne stores the text but shows no pump mode, so the pump mode row of the chart is empty for that time and a \"pump mode is Manual\" alert never fires. Which pump modes must these three become?",
-          "header": "Loop modes",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Automatic, Limited, Manual (Recommended)",
-              "description": "Closed loop is Automatic, low-glucose suspend is Limited (as for Glooko), open loop is Manual. The chart row is filled all day. Existing pump mode alerts start to work, so a person with a \"Manual\" rule can get a new alert."
-            },
-            {
-              "label": "Low-glucose suspend as Automatic",
-              "description": "As above, but low-glucose suspend also shows as Automatic, because the loop runs. Simpler to read, but nobody can see or get an alert that the loop ran with a lower insulin limit."
-            },
-            {
-              "label": "Only the exceptions",
-              "description": "Show only Limited and Manual, and draw nothing for closed loop. A quieter chart. But \"closed loop\" and \"no information\" then look the same, and an \"Automatic\" alert rule still never works."
-            }
-          ]
-        },
-        {
-          "question": "#5128, AAPS \"pump disconnected\": a person tells AAPS that the pump is off the body, for example for a 30-minute shower. The chart draws the loop as Off, from a separate AAPS entry. AAPS also sends a zero temp basal, so insulin totals leave the time out. If this mode became \"pump suspended\", each shower could set off a pump suspended alert. What must a disconnected pump be stored as?",
-          "header": "Disconnected",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Pump connectivity: Removed (Recommended)",
-              "description": "This state exists and means \"disconnected on purpose\". Reports show it, and a \"Pump connectivity\" alert rule can use it. No pump suspended alert. If AAPS sends no zero temp basal, totals still count basal that was not given."
-            },
-            {
-              "label": "Pump suspended",
-              "description": "The suspended alert covers it, useful if a person forgets to connect the pump again. Basal counts as zero even if the temp basal is missing. Cost: planned showers and swims can also set off the alert."
-            },
-            {
-              "label": "Only loop Off",
-              "description": "As today: the chart shows Off and nothing new is stored. Least work. A disconnected pump then looks the same as a loop that a person paused."
-            }
-          ]
-        },
-        {
-          "question": "#5128, AAPS \"pump suspended\": the pump itself stopped. The chart can show the loop as Off, but a \"pump suspended\" alert gets nothing. If AAPS sent no zero temp basal, 40 minutes at 1.2 U/h still count as 0.8 U in the daily total. Insulin on board is mostly AAPS's own number and does not change. For other pumps, one suspension record controls the alert and the basal together. What must the AAPS status do?",
-          "header": "Suspended",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Alert and no basal (Recommended)",
-              "description": "As for other pumps: the alert can fire and no basal counts until the pump runs again. Cost: if uploads stop during a suspension, up to 24 hours can count as no basal, unless a bolus or temp basal comes first."
-            },
-            {
-              "label": "Alert, basal unchanged",
-              "description": "The alert can fire, but totals change only when AAPS sends a zero temp basal. Avoids a wrong reduction after a wrong status. Cost: a second type of suspension that each insulin reader must know."
-            },
-            {
-              "label": "Show only",
-              "description": "The chart shows the pump as suspended, not only the loop as Off. No alert, and no change to totals. The alert people already set up stays silent for AAPS."
-            }
-          ]
-        },
-        {
-          "question": "#5128, AAPS running mode in stored history: each old pump snapshot still has the mode text, so past modes can be rebuilt. If you choose that a pump suspension counts as no basal, a past day with a 40-minute suspension at 1.2 U/h and no zero temp basal drops by 0.8 U, and its reports change. No alert is sent for past time. How far back must the rebuild go?",
-          "header": "History",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Rebuild all history (Recommended)",
-              "description": "Modes and suspensions for all stored AAPS data. Old and new periods can be compared. Some past daily totals go down a little, so a report printed earlier can differ from the same report now."
-            },
-            {
-              "label": "Modes only",
-              "description": "Past open loop and low-glucose suspend time appears, but past pump suspensions do not, so no past total changes. Old periods then count more insulin than new ones for the same event."
-            },
-            {
-              "label": "Only from the update",
-              "description": "No past data changes and no background job is necessary. The pump mode row is empty for all time before the update."
-            }
-          ]
-        },
-        {
-          "question": "#5128, AAPS loop suspended or disabled: normally AAPS sends an \"OpenAPS Offline\" entry with each pause, and the chart draws Off from it. Before 23 December Nocturne dropped entries without a note, so for older time only the status text \"Loop suspended\" is left. Example: a two-hour pause in November is in the status text of about 24 snapshots, but the pump mode row of the chart does not show it. What must Nocturne do when the status says suspended and no entry covers the time?",
-          "header": "Loop paused",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Fill old gaps only (Recommended)",
-              "description": "A one-time job stores loop suspensions for the time before the update, exact to some minutes. The chart then shows Off there. v1 and v3 get no new treatment. After it, only real entries count, so a pause whose entry never arrives stays invisible."
-            },
-            {
-              "label": "Fill every gap",
-              "description": "The same for new time too, so a pause with no entry is seen and a \"Loop suspension\" alert can use it. Cost: the status can arrive before the entry, so each upload needs a rule that keeps one pause from showing twice."
-            },
-            {
-              "label": "Leave the gaps",
-              "description": "Only real entries are drawn. Least work. Older pauses stay invisible on the chart, although Loop Analysis already reads that time as open loop from the status text."
-            }
-          ]
-        }
-      ]
-    },
-    {
       "n": 5132,
       "title": "Store the AAPS configuration (APS, sensitivity, insulin, smoothing plugins) as a queryable history",
       "why_first": "Each AAPS 4.0 configuration write replaces the last, so history is lost every day until this is built.",
@@ -863,135 +972,6 @@
       ]
     },
     {
-      "n": 7120,
-      "title": "An app that re-sends carbs of a meal is answered with the id of the bolus, and a delete by it removes the insulin",
-      "why_first": "An app that only takes back its own carbs can delete insulin that was really given, so insulin on board (IOB) becomes too low.",
-      "blocks": [],
-      "today": "An app sends 40 g, and you add 4 U to them in Nocturne: reads show one Meal Bolus under the id of the insulin. Since PR #7122 a delete by the carbs' own id takes only the 40 g. But when the app sends the 40 g again by v1 POST or v3 bulk, ToCreatedAsync in LegacyTreatmentStore.cs answers with the id of the insulin, and a later delete by it removes 4 U and 40 g. A single v3 POST answers with the carbs' own id only when it names them by id; by reading the code, one with no id gets the id of the insulin too. Loop keeps the id from a v1 POST and edits and deletes by it.",
-      "questions": [
-        {
-          "question": "#7120, an app sends its carbs again: the app sent 40 g and you added 4 U in Nocturne, so both show as one meal. The answer to a v1 POST, a v3 bulk upload or a v3 POST with no id holds the id of the 4 U. Loop keeps the id from the answer and deletes by it, so taking back 40 g also deletes the 4 U. A single v3 POST that names the carbs by id already answers with the carbs' own id. Which id should the other uploads answer when an app sent only the carbs?",
-          "header": "Answered id",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "The carbs' own id (Recommended)",
-              "description": "The app deletes or edits only its 40 g, and the 4 U stay. A read by that id still finds the meal. The live event and lists still use the meal's id, so two tests that ask for one id everywhere must change. Small PR."
-            },
-            {
-              "label": "The meal's id, as today",
-              "description": "Answer, live event and lists all show one id. Nothing to build. An app that takes back its carbs still deletes insulin of somebody else, and insulin on board is then too low."
-            }
-          ]
-        },
-        {
-          "question": "#7120, AAPS and carbs that became part of a meal: the phone sent 40 g, then you add 4 U to them in Nocturne. v3 history now sends one meal (4 U, 40 g) under the insulin's id, and marks the phone's own 40 g as deleted. Notes in our code suggest that AAPS reads such a meal as a bolus only, so it could stop counting the 40 g in carbs on board. That was not checked, not in the AAPS code and not on a phone. How should v3 send carbs and insulin that came from two senders?",
-          "header": "v3 history",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "As two treatments (Recommended)",
-              "description": "The phone's 40 g are not marked deleted, and the 4 U come apart, as Nightscout holds two uploads. v1 and Nocturne's pages still show one meal. Medium PR: v3 lists, history, live events and deletes change together. Check AAPS first."
-            },
-            {
-              "label": "One meal, as today",
-              "description": "Nothing to build. An app that reads the carbs of a meal counts them once. If AAPS reads it as a bolus only (not checked), the phone loses the 40 g and can then dose too little for them."
-            },
-            {
-              "label": "Keep the sender's carbs",
-              "description": "Only the app that sent the carbs gets no delete mark. Smaller PR. Other AAPS phones that follow could still lose the 40 g (not checked), and a sender that also reads carbs from meals counts 80 g."
-            }
-          ]
-        },
-        {
-          "question": "#7120, a delete by the id of a meal: v1 shows 40 g from an app and 4 U from you as one meal with one id, and v3 does too while it sends one meal. Some apps also keep that id from an earlier answer. If an app that sent only the 40 g deletes by it, your 4 U go too. Nocturne does keep which sign-in wrote each record. What should a delete by the meal's id remove?",
-          "header": "Meal delete",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "The whole meal, as today (Recommended)",
-              "description": "A person who deletes the meal they see in a classic app gets all of it removed. An app that got the insulin's id before the fix can still delete the 4 U. Nothing to build."
-            },
-            {
-              "label": "Only what it wrote",
-              "description": "An app removes only records its own sign-in wrote. Old wrong ids do no harm, unless two apps share one sign-in. But a caregiver who deletes a meal in a classic app finds the other part still there, with no message."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 6725,
-      "title": "A write under the id of one copy of a dose reaches the record of the other source",
-      "why_first": "An app's repeat or take-back of its own dose can change or delete the pump's record of what was really delivered.",
-      "blocks": [],
-      "today": "An app uploads a bolus of 2.0 U, then the pump's record of the same dose arrives: lists show the pump's record under the id of the app's one. ReachedAsync in LegacyTreatmentStore.cs moves every write by that id to the pump's record. If the app sends the dose again by v3 POST with a time 5 seconds different from the pump's, it gets a 400. If the time, the type and any app and device name match, PR #7092 now replaces the stored dose, and that write lands on the pump's record. A take-back (isValid: false) by v1 PUT also deletes the pump's bolus or temp basal; for carbs this was fixed in #7122.",
-      "questions": [
-        {
-          "question": "#6725, the pump and an app both reported one bolus of 2.0 U, and lists show the pump's record. The app got no answer, so it sends its dose again by v3 POST, now with 2.5 U. By reading the code: if time and type match the pump's record, and that record names no other app or device, 2.5 U is written over it and insulin on board follows. If not, the app gets a 400. The fix will take the repeat and answer with the id of the app's own record. Which record should the repeat change?",
-          "header": "Repeat dose",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Only the app's own (Recommended)",
-              "description": "The app's copy says 2.5 U. Lists and insulin on board keep the pump's 2.0 U, the amount the pump reported. A person does not see the app's change in lists. An edit by PUT or PATCH still changes the shown record."
-            },
-            {
-              "label": "The shown pump record",
-              "description": "Lists and insulin on board show 2.5 U at once, the same as after an edit. But the pump's report of what it delivered is replaced by the app's number."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 6592,
-      "title": "A treatment moved by more than a day in Nightscout can be stored a second time",
-      "why_first": "One dose can be stored at two times; if both are recent it counts twice in insulin on board, and it always counts twice in totals.",
-      "today": "Some doses are stored under a key such as pump-history-42, and Nightscout only gets a scrambled form of that key (a hash). To recognise the dose again, PlanStoredIdentitiesAsync in DecomposerBase.cs scrambles the keys of rows within 1 day of the documents it just read and compares. Example: 2 U stored three days ago is moved in Nightscout to one hour ago. The old row is outside that day, so the 2 U is stored again and Nocturne holds 4 U in total. Since #6650 a clean-up corrects this only when the old row is still in the last 12 to 24 hours. The issue already settles the fix itself: a stored, indexed form of the key, with no time limit.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#6592, a dose moved by more than a day in Nightscout is stored twice: the fix stops new doubles. Doubles already stored stay: 2 U three days ago and the same 2 U at its new time. The rows do not say which two belong together; only the Nightscout document shows that. With the fix, Nocturne can remove the extra row whenever it reads that document again. A normal sync reads about the last day. The connector page has a button that downloads older history again. What should happen to doubles that are already stored?",
-          "header": "Old doubles",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Fix when read again (Recommended)",
-              "description": "The extra row goes when Nocturne next reads that treatment. The release note says how to download older history again. Older doubles stay in history and totals until someone does that. Least work, no extra load on Nightscout."
-            },
-            {
-              "label": "Read all history once",
-              "description": "After the update, each Nightscout connection reads its full treatment history once by itself. Finds all doubles that Nightscout still holds. Heavy for small Nightscout sites, and past totals change with no action by the person."
-            },
-            {
-              "label": "Leave them",
-              "description": "Only new doubles are prevented. Old ones stay in history and totals until a person deletes them by hand."
-            }
-          ]
-        },
-        {
-          "question": "#6592, a dose moved in Nightscout is stored twice, and one copy must go. A person may have changed the copy that goes. Example: Nightscout says 40 g, the person corrected that copy in Nocturne to 30 g and added the foods, and changes are not sent to Nightscout (the default). The clean-up from #6650 deletes such a copy without looking for corrections or foods, so both disappear. On a single record, a person's correction already stays whatever Nightscout sends. What should happen when the copy that goes holds a person's changes?",
-          "header": "Edited copy",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Move changes over (Recommended)",
-              "description": "The row that stays takes the corrected 30 g and the foods, and the copy goes. One dose, nothing lost. More work: each kind of record needs it. If both rows were corrected, the later correction counts."
-            },
-            {
-              "label": "Keep both rows",
-              "description": "A copy with a person's changes is never removed. Nothing is lost, but the dose still counts twice until the person deletes one."
-            },
-            {
-              "label": "Nightscout's version wins",
-              "description": "The copy goes and the row has 40 g again. Simplest, as today, but the person's correction and foods disappear without a message, and 10 g too many count in carbs on board if the meal is recent."
-            }
-          ]
-        }
-      ]
-    },
-    {
       "n": 6537,
       "title": "v3 reads cannot honor If-Modified-Since: no stamp covers every change",
       "why_first": "A script can be told \"nothing changed\" while a dose was edited; the full repair is large and may not be needed.",
@@ -1029,45 +1009,6 @@
             {
               "label": "The app",
               "description": "Normal C# code moves it, easy to read and test. Each direct command must do it by itself, so a guard test has to catch the ones that forget. One missed write means a client keeps an old dose."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 6603,
-      "title": "A client cannot tell that the server was restored from a backup, or send a record back without overwriting one",
-      "why_first": "After a restore, a phone can delete the only copy of yesterday's dose, and a lost low alert rule is noticed by nobody.",
-      "today": "Nothing in an answer says that the database went back in time. Example: the server is restored from last week's backup, a phone reads the list of doses, yesterday's 4 U is missing, so the phone deletes its copy too. Sending it back is not safe either: a create with the same data source and sync identifier overwrites the stored record (UpsertStoredAsync in SyncUpsertRepositoryBase.cs). #7102 added recordId, with which a second create leaves the stored record alone, but it does not work with a sync identifier or in a bulk create. The issue already settles two separate parts: a create that refuses to overwrite, and a mark (a random id with a count of saves) that shows that history went back. Its form is left to the builder: a response header, since many v4 lists are plain arrays, and a request field like recordId.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#6603, telling apps that the server was restored from a backup: an app that wants this protection sends back the last mark it got with each list request. When the mark shows that the server went back to an older state, the list lacks records that nobody deleted. An app that reads it as complete deletes its own copies, perhaps the only copy of a dose. Apps that send no mark notice nothing new. What should the server answer?",
-          "header": "Answer",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Refuse the list (Recommended)",
-              "description": "The app gets \"conflict, 409\" with a code for this case and no list, so it cannot delete by mistake. It asks the person, then reads again without the old mark. An app that sends marks but does not handle the refusal stops syncing."
-            },
-            {
-              "label": "List plus a warning",
-              "description": "The app gets the list and a sign that history went back. Syncing goes on. An app that overlooks the sign deletes the only copy of a dose."
-            }
-          ]
-        },
-        {
-          "question": "#6603, who hears that the server was restored from a backup: an app that keeps copies and uses the planned mark can warn its user. A person without such an app hears nothing. Example: a low alert at 70 mg/dL was added on Tuesday, the server gets Monday's backup on Wednesday, and the rule is gone. Should Nocturne's own web page also tell people?",
-          "header": "Who is told",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Notice in Nocturne too (Recommended)",
-              "description": "The browser also keeps the mark. When history went back, it shows: check alert rules, recent doses and carbs. More work, and it is a help, not a guarantee: only a browser that was used after the backup was made can notice."
-            },
-            {
-              "label": "Only apps with copies",
-              "description": "Each app warns its own user, and the docs tell the person who restores what to check. Less work. A person who only uses the website may not learn that an alert rule is gone."
             }
           ]
         }
@@ -1127,141 +1068,28 @@
       ]
     },
     {
-      "n": 6912,
-      "title": "v3 reads: filters, output formats and the user who wrote a document",
-      "why_first": "The names of access tokens would become visible to people who read the data. This choice is all that keeps the issue open.",
-      "today": "Nightscout puts the name of the token on each record written through v3: subject for who created or replaced it, modifiedBy for who changed or deleted it, and every reader sees both. Nocturne serves neither, so ?subject=AAPS-phone finds nothing. It does store which token or app first wrote a reading, treatment, device status or profile (writer_grant_id, see IWriterStamped.cs), but not for food and settings. That field is empty for connectors, for signed-in people and for older records. The audit log, for owners and administrators, shows the account a change was made under, not the name of the token. The Connections page shows token names, but not per record.",
+      "n": 7209,
+      "title": "v2 authorization: AAPS cannot pair a second phone by QR code",
+      "why_first": "AAPS's own way to add a follower phone by QR code fails with a wrong message. It can work only if the list of entries shows tokens, which is the first question of #6899.",
+      "today": "AAPS can add a second phone itself: it makes a role named aaps-client, makes an entry with that role, and puts the entry's token from the list in a QR code. AuthorizationController.cs refuses the role with 403 on a server with more than one site, because roles are shared by all sites. AAPS then says that the phone's token is not an admin token, which is not true. On a server with one site the role is made, but the list holds an empty token, so the QR code cannot work. RoleService.cs has six built-in roles and aaps-client is not one of them. There is another way today: the Nocturne app makes its own QR code for AAPSClient (AapsClientSetupCode.svelte, #3507), for reading and, with a switch, for commands. That code was not tested on a real phone when it was merged.",
       "blocks": [],
       "questions": [
         {
-          "question": "#6912, who wrote a record, in v3 reads: Nightscout shows the token's name (subject, for example \"AAPS-phone\") to everyone who may read the data, followers too. Nocturne leaves it out. Its Connections page lists token names, but not per record, for signed-in members who may read device data. Its audit log, for owners and administrators only, shows the account behind a change, not the token. Who should see the token name on v3 records?",
-          "header": "Who sees it",
+          "question": "#7209, adding a second AAPS phone from inside AAPS: AAPS makes a role named aaps-client, then puts the new phone's token from the list of entries in a QR code. Nocturne refuses the role on a server with several sites (403, with a wrong message in AAPS), and its list holds an empty token. The Nocturne app already makes its own QR code for AAPSClient. The AAPS way can work only with \"Accept it and list it\" in #6899; with another answer there, only \"Nocturne's own code only\" fits. Should Nocturne support the AAPS way too?",
+          "header": "AAPS pairing",
           "multiSelect": false,
           "options": [
             {
-              "label": "Owners and administrators (Recommended)",
-              "description": "The people who may read the audit log, and a token with full access. All others get no name, and their ?subject= filter finds nothing, as now. Cost: a script needs a full access token to look names up."
+              "label": "Support, role built in (Recommended)",
+              "description": "Every site gets the aaps-client role, so AAPS finds it and makes none. A phone can be added from AAPS, as with Nightscout. Cost: the main AAPS phone needs a key with full access, and we must keep the role the same as in AAPS."
             },
             {
-              "label": "Anyone who reads devices",
-              "description": "Also caretakers, clinicians and tokens that may read device data. These members already see token names on the Connections page, but not per record. Share links can hold this right too, so they must be shut out separately."
+              "label": "Support, roles per site",
+              "description": "Each site can store roles that apps send, so a changed AAPS role works without an update of Nocturne. Cost: a much larger change, because all sites share roles now, and the main AAPS phone needs a key with full access."
             },
             {
-              "label": "Every reader",
-              "description": "As in Nightscout. Followers and share links see your token names, which can hold a person's name or a phone model."
-            },
-            {
-              "label": "Nobody",
-              "description": "As now, recorded as a chosen difference. Nothing to build. Tools written for Nightscout find no writer."
-            }
-          ]
-        },
-        {
-          "question": "#6912, which writers get a name in v3 reads: Nocturne stores the token or app that wrote a record. It stores none for a connector (such as Dexcom), for a person signed in to the web app, or for older records. If you choose to show the writer's name (subject) at all, which writers should be named?",
-          "header": "Which names",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Tokens and apps only (Recommended)",
-              "description": "Closest to Nightscout, where only tokens write through v3. The name is the token's label or the app's name today, also after it is revoked. For all other records the field is left out."
-            },
-            {
-              "label": "Also connectors",
-              "description": "A record from a connector also shows the connector's name, worked out from its stored source. Cost: subject then holds something Nightscout never puts there."
-            },
-            {
-              "label": "Also people",
-              "description": "Connectors and signed-in people too. Cost: person names reach v3 tools, a new column is needed, and older records stay without a name."
-            }
-          ]
-        },
-        {
-          "question": "#6912, who last changed or deleted a record: Nightscout serves this as modifiedBy, next to subject. Nocturne stores only the first writer on a record. Its audit log holds later changes to treatments, for 90 days unless set otherwise, but shows the account and not the token; changes an uploader makes to readings are mostly not in it. If you choose to show the writer's name (subject), should modifiedBy be built too?",
-          "header": "Last change",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "No, only first writer (Recommended)",
-              "description": "Serve subject, leave modifiedBy out and record that as a chosen difference. Small, no database change. Cost: after a replace, subject still names the first writer, and nothing shows which token made a later change."
-            },
-            {
-              "label": "Yes, store last writer",
-              "description": "Every change and delete also stores its token or app, so v3 tools see both. Cost: a new column on all record tables, and records from before stay empty."
-            },
-            {
-              "label": "Only for deleted records",
-              "description": "The v3 history names the token or app that deleted a record. Cost: also a new column on the record tables, edits stay unnamed, and records deleted before stay empty."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 1938,
-      "title": "v3 reads: profile filters and sort, food list filters, and history with a Last-Modified header",
-      "why_first": "The rest of the issue follows Nightscout and can be built; only the order of a profile list with no sort is marked as a decision.",
-      "today": "A v3 profile list ignores the sort field and all filters and is always ordered by start time, oldest first when nothing is asked (GetProfiles in V3/ProfileController.cs). Example: with profiles of 21 and 22 December, asking for the newest one up to 21 December returns the one of 22 December. The filters and named sort fields will be built as in Nightscout. Without a sort, Nightscout orders by identifier. A profile uploaded through v3 has one, often a code made from device and date, so those come in an order that looks random; profiles uploaded through v1 have none and come first, by created_at. AAPS always names a sort (date, newest first), so it is not affected.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#1938, order of the v3 profile list when a request names no sort: Nocturne lists profiles by start time, oldest first. Nightscout lists them by identifier, for v3 uploads often a code made from device and date, so profiles of 1, 2 and 3 December can come back as 2, 3, 1. Profiles uploaded through v1 have no identifier and come first, by the time they were created. AAPS always asks for a sort and is not affected. Which order should Nocturne use when no sort is named?",
-          "header": "List order",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Keep start time (Recommended)",
-              "description": "As now, recorded as a chosen difference from Nightscout. The list stays in an order a person can read. Cost: a script that names no sort can get another order than from Nightscout."
-            },
-            {
-              "label": "Match Nightscout",
-              "description": "Order by identifier. Scripts written for Nightscout see its order. Cost: a request with only a limit can return any profile instead of the oldest, and Nocturne must keep which profiles were sent without an identifier."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 7208,
-      "title": "v1 treatments: a Loop edit of a carb entry leaves the old food type and food grams",
-      "why_first": "After an edit in Loop, Nocturne and LoopFollow show the old food name, and LoopFollow can send it back to Loop.",
-      "today": "TreatmentDecomposer.cs (WriteFoodLinesAsync) turns Loop's food label into a food line, but only when the carbs are first stored. Loop sends 45 g \"Pasta\", then corrects it to 30 g \"Apple\". Nocturne changes the entry to 30 g, but the line stays \"Pasta, 45 g\", so apps read Pasta. The food details show Attributed 45g and Unspecified -15g. Carbs on board uses the 30 g and is right. The line is left alone because a person can also edit these lines in Nocturne.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#7208, food label after an edit in Loop: Loop stores 45 g \"Pasta\", then changes it to 30 g \"Apple\". The carbs become 30 g, but the food line that the upload made stays \"Pasta, 45 g\", and apps read Pasta. Nightscout shows Apple. Nocturne never touches the line on an edit, because people can edit these lines too. Should the line that the upload made follow a later edit from the app?",
-          "header": "Food label",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Follow if untouched (Recommended)",
-              "description": "A line that nobody changed takes the new label and grams, and goes if the label goes. A label added later makes a line. A line that a person changed or removed stays that way, so apps may then read another food than Loop sent."
-            },
-            {
-              "label": "Always follow the app",
-              "description": "Label and grams always match the last upload, as in Nightscout. Foods that a person picked in Nocturne are lost at the next edit from Loop."
-            },
-            {
-              "label": "Never follow",
-              "description": "As today: the old label stays and is recorded as an accepted difference. LoopFollow can send Pasta back to Loop."
-            }
-          ]
-        },
-        {
-          "question": "#7208, foods that a person entered, when an app then changes the grams (falls away if you chose \"Always follow the app\"): a person split a 45 g entry into rice 30 g and beans 15 g. Then Loop corrects the entry to 30 g. The person's lines stay, still 45 g together, and the food details show \"Unspecified -15g\". Carbs on board uses the 30 g in every case. What should happen to lines that a person entered if they no longer add up?",
-          "header": "Own foods",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Keep, show the excess (Recommended)",
-              "description": "The lines stay as entered. In place of -15g, the details say that the foods are 15 g more than the entry, so the person can correct them."
-            },
-            {
-              "label": "Scale them to fit",
-              "description": "Rice becomes 20 g and beans 10 g, with smaller portions. It always adds up, but it changes what the person entered and can be wrong if only one food was corrected."
-            },
-            {
-              "label": "Remove the lines",
-              "description": "The entry has 30 g with no foods. Nothing is wrong on screen, but the person's work is lost and must be done again."
+              "label": "Nocturne's own code only",
+              "description": "People use the QR code in the Nocturne app, and the AAPS guide says so. We leave the empty token out of the list, so AAPS stops with an error. Cost: adding a phone from inside AAPS never works, and our code needs a test on real phones."
             }
           ]
         }
@@ -1290,34 +1118,6 @@
             {
               "label": "Never, keep 200",
               "description": "Nothing changes for monitors. A person with a mistyped token still sees \"connected\" and no data. We record it as an accepted difference from Nightscout."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 7209,
-      "title": "v2 authorization: AAPS cannot pair a second phone by QR code",
-      "why_first": "AAPS's own way to add a follower phone by QR code fails with a wrong message. It can work only if the list of entries shows tokens, which is the first question of #6899.",
-      "today": "AAPS can add a second phone itself: it makes a role named aaps-client, makes an entry with that role, and puts the entry's token from the list in a QR code. AuthorizationController.cs refuses the role with 403 on a server with more than one site, because roles are shared by all sites. AAPS then says that the phone's token is not an admin token, which is not true. On a server with one site the role is made, but the list holds an empty token, so the QR code cannot work. RoleService.cs has six built-in roles and aaps-client is not one of them. There is another way today: the Nocturne app makes its own QR code for AAPSClient (AapsClientSetupCode.svelte, #3507), for reading and, with a switch, for commands. That code was not tested on a real phone when it was merged.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#7209, adding a second AAPS phone from inside AAPS: AAPS makes a role named aaps-client, then puts the new phone's token from the list of entries in a QR code. Nocturne refuses the role on a server with several sites (403, with a wrong message in AAPS), and its list holds an empty token. The Nocturne app already makes its own QR code for AAPSClient. The AAPS way can work only with \"Accept it and list it\" in #6899; with another answer there, only \"Nocturne's own code only\" fits. Should Nocturne support the AAPS way too?",
-          "header": "AAPS pairing",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Support, role built in (Recommended)",
-              "description": "Every site gets the aaps-client role, so AAPS finds it and makes none. A phone can be added from AAPS, as with Nightscout. Cost: the main AAPS phone needs a key with full access, and we must keep the role the same as in AAPS."
-            },
-            {
-              "label": "Support, roles per site",
-              "description": "Each site can store roles that apps send, so a changed AAPS role works without an update of Nocturne. Cost: a much larger change, because all sites share roles now, and the main AAPS phone needs a key with full access."
-            },
-            {
-              "label": "Nocturne's own code only",
-              "description": "People use the QR code in the Nocturne app, and the AAPS guide says so. We leave the empty token out of the list, so AAPS stops with an error. Cost: adding a phone from inside AAPS never works, and our code needs a test on real phones."
             }
           ]
         }
@@ -1365,331 +1165,6 @@
             {
               "label": "Every attempt, one notice",
               "description": "A single notice for the whole site says how many attempts and addresses there were. No flood, but the owner must open it to see whether it is their own phone."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 6788,
-      "title": "write-back: a person's delete of a sent device status, food or profile is not sent upstream",
-      "why_first": "The record kinds whose single delete never reaches Nightscout. The choice decides if your rule from #3429 holds for them, and how many tables change.",
-      "today": "Since #7130 (24 December), foods, and profiles that an app uploads, also reach Nightscout when Nocturne gave them their id (FoodService.cs, ProfileWriteService.cs). Device statuses went there before. Deletes of all three stay in Nocturne. Example: a person adds Oatmeal in Nocturne, it appears in Nightscout, they delete it in Nocturne, and Nightscout still lists it. No table stores that Nightscout accepted such a record, so each needs a new column first. The profile page uses other code: its edits are not sent, and its delete (ProfileDeletionService.cs) sends nothing.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#6788, deleting foods, profiles and device statuses that write-back sent to Nightscout: delete Oatmeal in Nocturne and Nightscout still lists it. Your rule in #3429 is that Nocturne always deletes the copies it wrote. For these three kinds that needs new database columns to remember what was sent. The app has a delete button for foods. An uploaded profile or a status can also be deleted by an app or script through the API. For which kinds should it be built?",
-          "header": "Which kinds",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "All three (Recommended)",
-              "description": "Your rule then holds for every kind. Cost: new columns on about five tables. Deletes in bulk and Tandem's duplicate cleanup stay local. A record sent before this change is covered only after it is sent again."
-            },
-            {
-              "label": "Foods and profiles",
-              "description": "Nightscout does not go on using a profile that an app deleted here. Cost: new columns on about two tables. A deleted device status stays in Nightscout, as a written exception to your rule."
-            },
-            {
-              "label": "Foods only",
-              "description": "The least work, one new column. Covers the only delete button that uses this code. Cost: a profile deleted through the API stays in Nightscout and may stay in use there. A written exception to your rule."
-            },
-            {
-              "label": "None, close the issue",
-              "description": "No work. Deleted foods, profiles and statuses stay in Nightscout until someone removes them there. A written exception to your rule for all three."
-            }
-          ]
-        },
-        {
-          "question": "#6788, the delete button on the profile page: if you choose to send deletes of profiles, this button needs its own answer. Example: Trio uploads a profile named Summer, and write-back sends it to Nightscout. A person deletes Summer on the profile page. That removes every stored version of Summer in Nocturne, and Nightscout keeps them all. Edits on that page are not sent to Nightscout either. Should this button also delete the copies that Nocturne sent?",
-          "header": "Profile page",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Yes, delete them too (Recommended)",
-              "description": "Follows your rule from #3429. Cost: one request for each sent version, and old reports in Nightscout lose that profile. An upload that also holds another profile stays there whole."
-            },
-            {
-              "label": "No, only deletes by apps",
-              "description": "Less work, and the page then sends nothing at all, as now. Cost: a profile that a person deletes in Nocturne stays in Nightscout until someone deletes it there."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 7210,
-      "title": "Small differences in a day of app uploads: oref0 profile, profile created_at, temp basal amount, Loop reading fields, zero carbs",
-      "why_first": "Three small choices let one pull request close the whole list; none changes a dose.",
-      "today": "An oref0 rig compares its profile with the one Nocturne serves each night. Nocturne serves numbers (0.85) where the rig sent text (\"0.85\"), so they never match and it uploads the same profile again: 4 profiles after 3 runs. EntryUploadedFields.cs keeps only a short list of extra fields on a glucose reading, so Loop's isBackfill, receivedTime, condition and isCalibration false are dropped. A v1 carb entry of 0 g is stored and served as carbs 0; Nightscout removes the zero before it stores the entry. Two other items need no choice, because Nightscout parity decides them: serve a profile's created_at as sent, and serve a temp basal's amount as sent while its dose is unchanged.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#7210, oref0 rigs with autotune upload the same profile every night: the rig compares its text values (\"0.85\") with the numbers Nocturne serves (0.85), never finds a match, and posts again. That is about 365 equal profiles a year. Text cannot come back, because LoopFollow reads only numbers. What should happen to an uploaded v1 profile that has no id and equals a stored one except for its dates?",
-          "header": "Same profile",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Skip if newest is equal (Recommended)",
-              "description": "Compared with the newest profile on the site. The app gets the stored one back, no copy is added; Nightscout itself stores each upload. If somebody changed the profile in between, the upload is stored and becomes the newest, as today."
-            },
-            {
-              "label": "Skip per uploader",
-              "description": "Compared with the last profile of the same uploader. Fewer copies when two apps upload. But after a person changes the profile in Nocturne, a rig that still runs the old one cannot put it back in force."
-            },
-            {
-              "label": "Store every upload",
-              "description": "No change in how profiles are stored, only a note in the list of accepted differences. The profile history of a rig user goes on growing by one equal entry a night."
-            }
-          ]
-        },
-        {
-          "question": "#7210, extra fields of a Loop glucose reading: Loop sends isBackfill, receivedTime, condition and isCalibration false with each reading. Nightscout returns them; Nocturne drops them. No app that reads them was found. Keeping them is roughly 100 bytes a reading, or about 10 MB a year for one person with a reading every 5 minutes. Should Nocturne keep them?",
-          "header": "Loop fields",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "No, note the difference (Recommended)",
-              "description": "Nothing changes for any app we know. The accepted difference is written down, so the next comparison does not report it again. If an app needs a field later, readings stored until then will not have it."
-            },
-            {
-              "label": "Only when they say something",
-              "description": "Keep isBackfill when true and condition when set. Costs almost nothing and keeps the useful part. receivedTime and the usual false values stay out, so it is still a difference from Nightscout."
-            },
-            {
-              "label": "Keep all four",
-              "description": "Readings come back exactly as sent, as in Nightscout. Costs the extra storage on each new reading. Readings already stored stay without them."
-            }
-          ]
-        },
-        {
-          "question": "#7210, a carb entry of 0 g sent through v1: Nocturne stores and returns carbs 0. Nightscout removes the zero, returns carbs as empty, and leaves the entry out when an app asks for entries that have carbs. The only effect found: xDrip4iOS lists an entry of 0 g from Nocturne. What should Nocturne return on v1?",
-          "header": "Zero carbs",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Keep 0, note it (Recommended)",
-              "description": "Nothing changes. A 0 g entry shows as what was sent, and stays different from an entry with no carb value. The difference goes on the accepted list. xDrip4iOS goes on listing the 0 g entry."
-            },
-            {
-              "label": "Empty, as Nightscout does",
-              "description": "v1 reads return no carbs for a 0 g entry, and a search for entries with carbs leaves it out. xDrip4iOS no longer lists it. v1 then differs from v3, where Nightscout itself keeps the 0."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 7202,
-      "title": "v2 properties on an mmol/L site: the delta and the AR2 line are in mg/dL",
-      "why_first": "A client can show +3 beside a reading of 8.3 mmol/L, which looks like a very fast rise.",
-      "today": "GET /api/v2/properties (PropertiesService.cs) always calculates in mg/dL, also on a site set to mmol/L. For readings of 147 then 150 mg/dL it answers a change of \"+3\", with no unit; Nightscout answers \"+0.1\". The forecast line (AR2, the 15 minute forecast) says 155 mg/dl instead of 8.6 mmol/L. Comments in the code say that the reading, the forecast points and the bolus wizard preview are in mg/dL on purpose, but do not mention the change. The raw glucose line is in mg/dL too, which the issue does not list. /pebble and Alexa already use the site's unit.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#7202, glucose in /api/v2/properties on an mmol/L site: everything is in mg/dL. After 147 then 150 mg/dL the change reads \"+3\" with no unit, where Nightscout says \"+0.1\". The reading beside it (the scaled field) says 150, Nightscout 8.3. Code comments call mg/dL intended for the reading, the forecast points and the bolus wizard preview, but do not name the change. Fields that are mg/dL in Nightscout too (mgdl, mean, last) stay so. Which fields should use the site's unit?",
-          "header": "mmol fields",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "All, as in Nightscout (Recommended)",
-              "description": "Reading, change, forecast, raw glucose line and bolus wizard preview use mmol/L, so no app gets mixed units. An app that takes Nocturne's scaled fields as mg/dL gets 8.3 where it got 150, and can show or alarm a very low reading until it is changed."
-            },
-            {
-              "label": "Change and forecast line only",
-              "description": "The issue's proposal: delta.display, delta.scaled and the AR2 line. Fixes the \"+3\". But an app that pairs the two scaled fields shows 150 with +0.1, so a real rise of 27 mg/dL reads as 150 and +1.5."
-            },
-            {
-              "label": "Only text for people",
-              "description": "delta.display, and the reading, forecast and raw glucose lines, use mmol/L. All number fields stay mg/dL together. An app that shows delta.scaled still shows 3."
-            },
-            {
-              "label": "Keep mg/dL, document it",
-              "description": "No app sees a change. The comment and the list of accepted differences name the change of glucose too. An app that shows delta.display as it is still shows +3 beside 8.3."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 7203,
-      "title": "Voice assistants: metrics and intents that Nightscout 15.0.9 answers and Nocturne does not",
-      "why_first": "A person who loops asks for the forecast and hears another one than their loop uses.",
-      "today": "AlexaService.cs answers the word \"forecast\" always with AR2, Nightscout's simple forecast from recent glucose alone. Example: glucose is 150 and Loop expects 110 to 145 over the next 30 minutes because of a dose. \"Forecast\" can say 150 to 175, and only \"loop forecast\" says 110 to 145. \"Loop forecast\" and \"openaps forecast\" work since #7238. \"Raw bg\" and the xDrip-js sensor questions only wait for #1919, with nothing to decide. POST /api/v1/googlehome answers 404.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#7203, asking Alexa for \"forecast\": Nocturne always answers with AR2, a simple forecast from recent glucose that knows nothing of insulin or carbs. Loop may expect 110 to 145 while AR2 says 150 to 175. Nightscout lets the last enabled plugin answer (Loop, then OpenAPS, then AR2), and says it does not know when that one has no data. Nocturne enables Loop and OpenAPS by default, so a plain copy would fail for people without Loop. Which forecast should it speak?",
-          "header": "Forecast",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Loop's own, else AR2 (Recommended)",
-              "description": "Speaks the newest forecast from Loop, or the eventual glucose from OpenAPS, AAPS or Trio. With none, it speaks AR2 as today. Each answer already names its source, so a person hears which one it is."
-            },
-            {
-              "label": "Loop's own, else unavailable",
-              "description": "A person who loops never hears a forecast without insulin and carbs. Cost: when the loop stops reporting, or for a person who does not loop, \"forecast\" gives no numbers. \"AR2 forecast\" still works."
-            },
-            {
-              "label": "Always AR2",
-              "description": "No work. A person who loops must say \"loop forecast\" or \"openaps forecast\" to hear their loop's own numbers."
-            }
-          ]
-        },
-        {
-          "question": "#7203, how old a loop forecast may be. If you choose that \"forecast\" speaks the loop's own: Loop's forecast covers 30 minutes and is refused after that. The eventual glucose of OpenAPS, AAPS or Trio is spoken for up to 6 hours, here and in Nightscout, and its age is not said. A phone that died at 08:00 with \"eventual 160\" is still quoted at 13:00. When is it too old to answer the plain word \"forecast\"?",
-          "header": "Forecast age",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "After 30 minutes (Recommended)",
-              "description": "The same limit as Loop's forecast and as for a loop forecast on Nocturne's own charts. After that the plain word gets the fallback answer. \"Openaps forecast\" keeps Nightscout's 6 hours."
-            },
-            {
-              "label": "30 minutes, also when named",
-              "description": "\"Openaps forecast\" stops after 30 minutes too and says that no forecast is available. Nobody hears an old number. Cost: a recorded difference from Nightscout."
-            },
-            {
-              "label": "After 6 hours, as Nightscout",
-              "description": "No new rule. Cost: a person can hear an eventual glucose from hours ago as if it were current, and nothing in the sentence says so."
-            }
-          ]
-        },
-        {
-          "question": "#7203, Google Home: Nightscout has a route for it (/api/v1/googlehome) and Nocturne answers \"not found\" (404). Nightscout's own README marks it as broken, because Google ended the feature it was made for (Conversational Actions). A skill for Google Home can therefore no longer reach a person. What should Nocturne do with it?",
-          "header": "Google Home",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Do not build it (Recommended)",
-              "description": "The route stays \"not found\", the difference is recorded as accepted, and the item is closed. Nobody loses something that works in Nightscout today."
-            },
-            {
-              "label": "Build it as Nightscout",
-              "description": "A private Dialogflow test setup that calls the route itself would get an answer. Cost: a second voice format to write, test and keep, with no working Google Home behind it."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 1821,
-      "title": "v1 count: default window, unknown storages, food/activity find[...] and the filtered entries count cap",
-      "why_first": "The same count gives another number than Nightscout, and a long history is cut off without a word.",
-      "today": "CountController.cs counts glucose entries over all time, filter or not. Treatments and device statuses are counted over all time without a filter, and over the last four days with a filter on another field. Example: with one reading each 5 minutes for a year, the entries count says about 105,000 and Nightscout 15.0.9 says about 1,152. A count with a filter also stops at a limit: EntryReadService.cs and TreatmentReadService.cs look at the newest 100,000 records and device statuses at 10,000, and the answer does not say so. The other points of the issue are done.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#1821, counts in the v1 API (/api/v1/count/entries/where and the same for treatments and device statuses): Nightscout 15.0.9 counts only the last four days unless the request names a date or an id. Nocturne counts a year of readings as about 105,000 where Nightscout says about 1,152. In Nocturne only treatments and device statuses use the four days, and only when another filter is given. Which records should a count with no date cover?",
-          "header": "Count window",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Always four days (Recommended)",
-              "description": "The same number as Nightscout for all three. A date in the request still gives the full total, and imports always send one. Cost: a script that wants a total must name a date, and an unfiltered treatments list still goes further back."
-            },
-            {
-              "label": "Same as Nocturne's list",
-              "description": "Entries: always four days. Treatments and device statuses: four days only with a filter, as their lists do here. List and count agree. Cost: two of the three differ from Nightscout, which is recorded."
-            },
-            {
-              "label": "Everything without a filter",
-              "description": "A plain count stays a full total. Only an entries count with a filter gets the four days. Cost: a recorded difference from Nightscout, and the entries count and list disagree."
-            }
-          ]
-        },
-        {
-          "question": "#1821, v1 counts with a filter over a long time, such as readings of 180 or more since two years ago: Nocturne looks at the newest 100,000 readings (about 347 days at one each 5 minutes), counts the matches in those and stops. Treatments have the same limit, device statuses 10,000. The caller gets a number that is too low and is not told. Nightscout counts them all. What should happen past the limit?",
-          "header": "Long counts",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Count to the end (Recommended)",
-              "description": "Reads on in pages until the range ends, so the number is right and memory stays small. Cost: a request over many years of data can take long and loads the database."
-            },
-            {
-              "label": "Refuse with a clear error",
-              "description": "Past the limit the answer is \"refused, 400\" with the advice to name a shorter time. Never a wrong number, and a cap on the load. Cost: a request that works in Nightscout fails here."
-            },
-            {
-              "label": "Keep it, add a header",
-              "description": "The number stays too low, and a response header says that it is not complete. The least work. Cost: a client that does not know the header still believes the number."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 5121,
-      "title": "AAPS uploads each enacted loop run twice and both device statuses are stored",
-      "why_first": "Loop Health tells AAPS users that many requested changes were not done, although the pump did them.",
-      "today": "AAPS sends a device status after a loop run and a second one, under a new id, once the pump has carried out the command. DeviceStatusDecomposer.cs stores both. Example: a run decided at 16:04:42 gives a row at 16:04:47 (not enacted) and one at 16:04:58 (enacted). LoopCycles.cs joins rows only when their time is the same to the millisecond, so Loop Health counts two requested changes, one of them not done. Prediction accuracy already counts the pair once, because it groups by the time of the decision. Nightscout 15.0.9 also stores and serves both.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#5121, AAPS sends each carried-out loop run twice: both are stored, as in Nightscout. If 10 runs each ask for a change and the pump does all 10, Loop Health sees 20 requests and shows 50% under \"Requested, not done\". The true figure is 0%. The issue proposes to merge the second upload into the first. Then v1 and v3 would serve one status where Nightscout serves two. How must Nocturne handle the pair?",
-          "header": "Loop pairs",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Keep both, count once (Recommended)",
-              "description": "Reports join uploads with the same device and decision time. The run is done if either upload says so. v1 and v3 stay as in Nightscout. Past reports are corrected with no change to stored data. Cost: about 25% more rows than runs stay stored."
-            },
-            {
-              "label": "Merge, serve one",
-              "description": "The second upload updates the first row. Fewer rows, one run for every reader. v1 and v3 then differ from Nightscout, the first upload's pump values are lost, and a lookup by one of the two ids finds nothing unless both are kept."
-            },
-            {
-              "label": "Merge, serve two",
-              "description": "One row per run, but v1 and v3 rebuild both uploads from it. Compatible and tidy for new readers. Cost: the largest change, with extra stored data to rebuild the first upload exactly."
-            }
-          ]
-        },
-        {
-          "question": "#5121, AAPS loop runs stored twice: one tenant has about 360 rows a day for about 290 runs. The issue also asks to delete the extra rows already stored. If you choose to keep both and count once, old pairs are counted correctly too, and no cleanup is necessary. If you choose to merge new uploads, what must happen to the pairs that are already stored?",
-          "header": "Old pairs",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Leave them stored (Recommended)",
-              "description": "Only new uploads are merged. Reports count each old pair once, so past figures are correct too. Nothing is deleted and old ids still work. Cost: the reports keep the rule that joins pairs."
-            },
-            {
-              "label": "Delete the not-done copy",
-              "description": "A one-time job soft-deletes the first upload of each pair. Tables get smaller. Old v1 lists get shorter, and v3 sync sends each deleted status to phones as deleted."
-            },
-            {
-              "label": "Delete only recent copies",
-              "description": "The same job, but only for the last 90 days. Fewer deletions reach phones. Older pairs stay, so the reports still need the rule that joins them."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "n": 5127,
-      "title": "AAPS profile names show the internal @@@@@<millis> suffix",
-      "why_first": "The chart and the profile page show long internal names, and a wrong clean-up could make a reduced profile look like a full one.",
-      "today": "AAPS adds \"@@@@@\" and a time to a profile name to keep it unique, and does it again when a switch starts from that profile. Nocturne stores the name as sent (EffectiveProfileSwitch.cs) and shows it as sent, with the percentage of the switch beside it (profile-activation.ts, ActiveProfileActivation.svelte). Example: a switch to 80% of the saved profile \"Base (90%)\" shows as \"Base (90%)@@@@@1792553922000 80%\". Nightscout 15.0.9 shows only the text before the first \"@@@@@\". The stored name stays as sent in every case, because AAPS reads it back.",
-      "blocks": [],
-      "questions": [
-        {
-          "question": "#5127, AAPS profile names: AAPS adds \"@@@@@\" and a time to a name, sometimes more than once. The name can also hold a percentage that was already part of the saved profile. Example: \"Base (90%)@@@@@1792553922000@@@@@1792555757000 (90%)@@@@@1792556836000\", run at 80%. The 80% is a share of that saved profile, not of \"Base\". The stored name does not change. What name must people see beside the 80%?",
-          "header": "Name shown",
-          "multiSelect": false,
-          "options": [
-            {
-              "label": "Text before first @@@@@ (Recommended)",
-              "description": "\"Base (90%)\" with 80% beside it, as Nightscout does. Short, and shows that the saved profile was already changed. Cost: the second (90%) is not shown, so two different saved profiles can have the same name on screen."
-            },
-            {
-              "label": "Remove only the @@@@@ parts",
-              "description": "\"Base (90%) (90%)\" with 80% beside it. No percentage is lost, so nested profiles look different. Cost: long names after many switches, and three percentages that are hard to read."
-            },
-            {
-              "label": "Only the first name",
-              "description": "\"Base\" with 80% beside it. The shortest. Cost: it reads as 80% of Base, but the insulin is less than that, because the saved profile was already reduced. It can also cut a percentage that a person typed."
             }
           ]
         }
@@ -1786,6 +1261,53 @@
       ]
     },
     {
+      "n": 6788,
+      "title": "write-back: a person's delete of a sent device status, food or profile is not sent upstream",
+      "why_first": "The record kinds whose single delete never reaches Nightscout. The choice decides if your rule from #3429 holds for them, and how many tables change.",
+      "today": "Since #7130 (24 December), foods, and profiles that an app uploads, also reach Nightscout when Nocturne gave them their id (FoodService.cs, ProfileWriteService.cs). Device statuses went there before. Deletes of all three stay in Nocturne. Example: a person adds Oatmeal in Nocturne, it appears in Nightscout, they delete it in Nocturne, and Nightscout still lists it. No table stores that Nightscout accepted such a record, so each needs a new column first. The profile page uses other code: its edits are not sent, and its delete (ProfileDeletionService.cs) sends nothing.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6788, deleting foods, profiles and device statuses that write-back sent to Nightscout: delete Oatmeal in Nocturne and Nightscout still lists it. Your rule in #3429 is that Nocturne always deletes the copies it wrote. For these three kinds that needs new database columns to remember what was sent. The app has a delete button for foods. An uploaded profile or a status can also be deleted by an app or script through the API. For which kinds should it be built?",
+          "header": "Which kinds",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "All three (Recommended)",
+              "description": "Your rule then holds for every kind. Cost: new columns on about five tables. Deletes in bulk and Tandem's duplicate cleanup stay local. A record sent before this change is covered only after it is sent again."
+            },
+            {
+              "label": "Foods and profiles",
+              "description": "Nightscout does not go on using a profile that an app deleted here. Cost: new columns on about two tables. A deleted device status stays in Nightscout, as a written exception to your rule."
+            },
+            {
+              "label": "Foods only",
+              "description": "The least work, one new column. Covers the only delete button that uses this code. Cost: a profile deleted through the API stays in Nightscout and may stay in use there. A written exception to your rule."
+            },
+            {
+              "label": "None, close the issue",
+              "description": "No work. Deleted foods, profiles and statuses stay in Nightscout until someone removes them there. A written exception to your rule for all three."
+            }
+          ]
+        },
+        {
+          "question": "#6788, the delete button on the profile page: if you choose to send deletes of profiles, this button needs its own answer. Example: Trio uploads a profile named Summer, and write-back sends it to Nightscout. A person deletes Summer on the profile page. That removes every stored version of Summer in Nocturne, and Nightscout keeps them all. Edits on that page are not sent to Nightscout either. Should this button also delete the copies that Nocturne sent?",
+          "header": "Profile page",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, delete them too (Recommended)",
+              "description": "Follows your rule from #3429. Cost: one request for each sent version, and old reports in Nightscout lose that profile. An upload that also holds another profile stays there whole."
+            },
+            {
+              "label": "No, only deletes by apps",
+              "description": "Less work, and the page then sends nothing at all, as now. Cost: a profile that a person deletes in Nocturne stays in Nightscout until someone deletes it there."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "n": 4208,
       "title": "Migration: the configured API secret and Mongo connection string are reported but never used",
       "why_first": "An operator who configured the import must type the secret again, although the page says that it shows the server's settings.",
@@ -1814,43 +1336,419 @@
       ]
     },
     {
-      "n": 4176,
-      "title": "Source addresses: key the stored source and API-secret digests with the instance key",
-      "why_first": "PR #4250 is written but conflicts with main; one answer makes it smaller, the other says who finishes it.",
-      "today": "Each import source is stored with a plain fingerprint (SHA-256) of its address and one of its API secret (UpsertSourceAsync in MigrationJobService.cs). As the issue says, somebody with a copy of the database can guess a short secret and check each guess. PR #4250 mixes the server's instance key into both, so guesses cannot be checked without that key. The fingerprint of the address is needed to recognise a site that is imported again. The one of the API secret is written once and no code reads it.",
+      "n": 7208,
+      "title": "v1 treatments: a Loop edit of a carb entry leaves the old food type and food grams",
+      "why_first": "After an edit in Loop, Nocturne and LoopFollow show the old food name, and LoopFollow can send it back to Loop.",
+      "today": "TreatmentDecomposer.cs (WriteFoodLinesAsync) turns Loop's food label into a food line, but only when the carbs are first stored. Loop sends 45 g \"Pasta\", then corrects it to 30 g \"Apple\". Nocturne changes the entry to 30 g, but the line stays \"Pasta, 45 g\", so apps read Pasta. The food details show Attributed 45g and Unspecified -15g. Carbs on board uses the 30 g and is right. The line is left alone because a person can also edit these lines in Nocturne.",
       "blocks": [],
       "questions": [
         {
-          "question": "#4176, fingerprints of import secrets: Nocturne stores a plain fingerprint (SHA-256) of the Nightscout API secret for each import source. No code reads it. The issue and PR #4250 want to protect it with the server's instance key, as for the address fingerprint, which is really used. What should happen with the fingerprint of the API secret?",
-          "header": "Secret hash",
+          "question": "#7208, food label after an edit in Loop: Loop stores 45 g \"Pasta\", then changes it to 30 g \"Apple\". The carbs become 30 g, but the food line that the upload made stays \"Pasta, 45 g\", and apps read Pasta. Nightscout shows Apple. Nocturne never touches the line on an edit, because people can edit these lines too. Should the line that the upload made follow a later edit from the app?",
+          "header": "Food label",
           "multiSelect": false,
           "options": [
             {
-              "label": "Stop storing it (Recommended)",
-              "description": "New imports store none and existing ones are blanked; the empty column goes in a later release. Nothing is left to guess and PR #4250 gets smaller. Nobody notices a difference. It cannot be brought back."
+              "label": "Follow if untouched (Recommended)",
+              "description": "A line that nobody changed takes the new label and grams, and goes if the label goes. A label added later makes a line. A line that a person changed or removed stays that way, so apps may then read another food than Loop sent."
             },
             {
-              "label": "Protect it as planned",
-              "description": "PR #4250 keeps it, mixed with the instance key. Useful only if a later feature wants to know that a secret changed. More code for a value that nothing reads today."
+              "label": "Always follow the app",
+              "description": "Label and grams always match the last upload, as in Nightscout. Foods that a person picked in Nocturne are lost at the next edit from Loop."
+            },
+            {
+              "label": "Never follow",
+              "description": "As today: the old label stays and is recorded as an accepted difference. LoopFollow can send Pasta back to Loop."
             }
           ]
         },
         {
-          "question": "#4176, who finishes PR #4250: an outside contributor wrote it, is assigned to the issue, dealt with the notes on the issue on 1 December and signed the contributor agreement. The last update was on 18 December, and nobody has reviewed it since. Main has moved, so it conflicts now, and its migration file must be made again on the new main. Who should bring it up to date?",
-          "header": "PR #4250",
+          "question": "#7208, foods that a person entered, when an app then changes the grams (falls away if you chose \"Always follow the app\"): a person split a 45 g entry into rice 30 g and beans 15 g. Then Loop corrects the entry to 30 g. The person's lines stay, still 45 g together, and the food details show \"Unspecified -15g\". Carbs on board uses the 30 g in every case. What should happen to lines that a person entered if they no longer add up?",
+          "header": "Own foods",
           "multiSelect": false,
           "options": [
             {
-              "label": "Ask, then take over (Recommended)",
-              "description": "Write to the contributor what is left. With no answer in 7 days, a session finishes it on their branch or a new one and keeps them as co-author. The weak fingerprints stay about a week longer."
+              "label": "Keep, show the excess (Recommended)",
+              "description": "The lines stay as entered. In place of -15g, the details say that the foods are 15 g more than the entry, so the person can correct them."
             },
             {
-              "label": "Take it over now",
-              "description": "A session finishes it now and keeps them as co-author. Fastest. The contributor may already be working on the same thing, and gets no chance to finish their own work."
+              "label": "Scale them to fit",
+              "description": "Rice becomes 20 g and beans 10 g, with smaller portions. It always adds up, but it changes what the person entered and can be wrong if only one food was corrected."
             },
             {
-              "label": "Leave it to them",
-              "description": "The contributor does it at their own speed. No work here, and no date for the fix."
+              "label": "Remove the lines",
+              "description": "The entry has 30 g with no foods. Nothing is wrong on screen, but the person's work is lost and must be done again."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7202,
+      "title": "v2 properties on an mmol/L site: the delta and the AR2 line are in mg/dL",
+      "why_first": "A client can show +3 beside a reading of 8.3 mmol/L, which looks like a very fast rise.",
+      "today": "GET /api/v2/properties (PropertiesService.cs) always calculates in mg/dL, also on a site set to mmol/L. For readings of 147 then 150 mg/dL it answers a change of \"+3\", with no unit; Nightscout answers \"+0.1\". The forecast line (AR2, the 15 minute forecast) says 155 mg/dl instead of 8.6 mmol/L. Comments in the code say that the reading, the forecast points and the bolus wizard preview are in mg/dL on purpose, but do not mention the change. The raw glucose line is in mg/dL too, which the issue does not list. /pebble and Alexa already use the site's unit.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7202, glucose in /api/v2/properties on an mmol/L site: everything is in mg/dL. After 147 then 150 mg/dL the change reads \"+3\" with no unit, where Nightscout says \"+0.1\". The reading beside it (the scaled field) says 150, Nightscout 8.3. Code comments call mg/dL intended for the reading, the forecast points and the bolus wizard preview, but do not name the change. Fields that are mg/dL in Nightscout too (mgdl, mean, last) stay so. Which fields should use the site's unit?",
+          "header": "mmol fields",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "All, as in Nightscout (Recommended)",
+              "description": "Reading, change, forecast, raw glucose line and bolus wizard preview use mmol/L, so no app gets mixed units. An app that takes Nocturne's scaled fields as mg/dL gets 8.3 where it got 150, and can show or alarm a very low reading until it is changed."
+            },
+            {
+              "label": "Change and forecast line only",
+              "description": "The issue's proposal: delta.display, delta.scaled and the AR2 line. Fixes the \"+3\". But an app that pairs the two scaled fields shows 150 with +0.1, so a real rise of 27 mg/dL reads as 150 and +1.5."
+            },
+            {
+              "label": "Only text for people",
+              "description": "delta.display, and the reading, forecast and raw glucose lines, use mmol/L. All number fields stay mg/dL together. An app that shows delta.scaled still shows 3."
+            },
+            {
+              "label": "Keep mg/dL, document it",
+              "description": "No app sees a change. The comment and the list of accepted differences name the change of glucose too. An app that shows delta.display as it is still shows +3 beside 8.3."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 5121,
+      "title": "AAPS uploads each enacted loop run twice and both device statuses are stored",
+      "why_first": "Loop Health tells AAPS users that many requested changes were not done, although the pump did them.",
+      "today": "AAPS sends a device status after a loop run and a second one, under a new id, once the pump has carried out the command. DeviceStatusDecomposer.cs stores both. Example: a run decided at 16:04:42 gives a row at 16:04:47 (not enacted) and one at 16:04:58 (enacted). LoopCycles.cs joins rows only when their time is the same to the millisecond, so Loop Health counts two requested changes, one of them not done. Prediction accuracy already counts the pair once, because it groups by the time of the decision. Nightscout 15.0.9 also stores and serves both.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#5121, AAPS sends each carried-out loop run twice: both are stored, as in Nightscout. If 10 runs each ask for a change and the pump does all 10, Loop Health sees 20 requests and shows 50% under \"Requested, not done\". The true figure is 0%. The issue proposes to merge the second upload into the first. Then v1 and v3 would serve one status where Nightscout serves two. How must Nocturne handle the pair?",
+          "header": "Loop pairs",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Keep both, count once (Recommended)",
+              "description": "Reports join uploads with the same device and decision time. The run is done if either upload says so. v1 and v3 stay as in Nightscout. Past reports are corrected with no change to stored data. Cost: about 25% more rows than runs stay stored."
+            },
+            {
+              "label": "Merge, serve one",
+              "description": "The second upload updates the first row. Fewer rows, one run for every reader. v1 and v3 then differ from Nightscout, the first upload's pump values are lost, and a lookup by one of the two ids finds nothing unless both are kept."
+            },
+            {
+              "label": "Merge, serve two",
+              "description": "One row per run, but v1 and v3 rebuild both uploads from it. Compatible and tidy for new readers. Cost: the largest change, with extra stored data to rebuild the first upload exactly."
+            }
+          ]
+        },
+        {
+          "question": "#5121, AAPS loop runs stored twice: one tenant has about 360 rows a day for about 290 runs. The issue also asks to delete the extra rows already stored. If you choose to keep both and count once, old pairs are counted correctly too, and no cleanup is necessary. If you choose to merge new uploads, what must happen to the pairs that are already stored?",
+          "header": "Old pairs",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Leave them stored (Recommended)",
+              "description": "Only new uploads are merged. Reports count each old pair once, so past figures are correct too. Nothing is deleted and old ids still work. Cost: the reports keep the rule that joins pairs."
+            },
+            {
+              "label": "Delete the not-done copy",
+              "description": "A one-time job soft-deletes the first upload of each pair. Tables get smaller. Old v1 lists get shorter, and v3 sync sends each deleted status to phones as deleted."
+            },
+            {
+              "label": "Delete only recent copies",
+              "description": "The same job, but only for the last 90 days. Fewer deletions reach phones. Older pairs stay, so the reports still need the rule that joins them."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 5127,
+      "title": "AAPS profile names show the internal @@@@@<millis> suffix",
+      "why_first": "The chart and the profile page show long internal names, and a wrong clean-up could make a reduced profile look like a full one.",
+      "today": "AAPS adds \"@@@@@\" and a time to a profile name to keep it unique, and does it again when a switch starts from that profile. Nocturne stores the name as sent (EffectiveProfileSwitch.cs) and shows it as sent, with the percentage of the switch beside it (profile-activation.ts, ActiveProfileActivation.svelte). Example: a switch to 80% of the saved profile \"Base (90%)\" shows as \"Base (90%)@@@@@1792553922000 80%\". Nightscout 15.0.9 shows only the text before the first \"@@@@@\". The stored name stays as sent in every case, because AAPS reads it back.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#5127, AAPS profile names: AAPS adds \"@@@@@\" and a time to a name, sometimes more than once. The name can also hold a percentage that was already part of the saved profile. Example: \"Base (90%)@@@@@1792553922000@@@@@1792555757000 (90%)@@@@@1792556836000\", run at 80%. The 80% is a share of that saved profile, not of \"Base\". The stored name does not change. What name must people see beside the 80%?",
+          "header": "Name shown",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Text before first @@@@@ (Recommended)",
+              "description": "\"Base (90%)\" with 80% beside it, as Nightscout does. Short, and shows that the saved profile was already changed. Cost: the second (90%) is not shown, so two different saved profiles can have the same name on screen."
+            },
+            {
+              "label": "Remove only the @@@@@ parts",
+              "description": "\"Base (90%) (90%)\" with 80% beside it. No percentage is lost, so nested profiles look different. Cost: long names after many switches, and three percentages that are hard to read."
+            },
+            {
+              "label": "Only the first name",
+              "description": "\"Base\" with 80% beside it. The shortest. Cost: it reads as 80% of Base, but the insulin is less than that, because the saved profile was already reduced. It can also cut a percentage that a person typed."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6912,
+      "title": "v3 reads: filters, output formats and the user who wrote a document",
+      "why_first": "The names of access tokens would become visible to people who read the data. This choice is all that keeps the issue open.",
+      "today": "Nightscout puts the name of the token on each record written through v3: subject for who created or replaced it, modifiedBy for who changed or deleted it, and every reader sees both. Nocturne serves neither, so ?subject=AAPS-phone finds nothing. It does store which token or app first wrote a reading, treatment, device status or profile (writer_grant_id, see IWriterStamped.cs), but not for food and settings. That field is empty for connectors, for signed-in people and for older records. The audit log, for owners and administrators, shows the account a change was made under, not the name of the token. The Connections page shows token names, but not per record.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6912, who wrote a record, in v3 reads: Nightscout shows the token's name (subject, for example \"AAPS-phone\") to everyone who may read the data, followers too. Nocturne leaves it out. Its Connections page lists token names, but not per record, for signed-in members who may read device data. Its audit log, for owners and administrators only, shows the account behind a change, not the token. Who should see the token name on v3 records?",
+          "header": "Who sees it",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Owners and administrators (Recommended)",
+              "description": "The people who may read the audit log, and a token with full access. All others get no name, and their ?subject= filter finds nothing, as now. Cost: a script needs a full access token to look names up."
+            },
+            {
+              "label": "Anyone who reads devices",
+              "description": "Also caretakers, clinicians and tokens that may read device data. These members already see token names on the Connections page, but not per record. Share links can hold this right too, so they must be shut out separately."
+            },
+            {
+              "label": "Every reader",
+              "description": "As in Nightscout. Followers and share links see your token names, which can hold a person's name or a phone model."
+            },
+            {
+              "label": "Nobody",
+              "description": "As now, recorded as a chosen difference. Nothing to build. Tools written for Nightscout find no writer."
+            }
+          ]
+        },
+        {
+          "question": "#6912, which writers get a name in v3 reads: Nocturne stores the token or app that wrote a record. It stores none for a connector (such as Dexcom), for a person signed in to the web app, or for older records. If you choose to show the writer's name (subject) at all, which writers should be named?",
+          "header": "Which names",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Tokens and apps only (Recommended)",
+              "description": "Closest to Nightscout, where only tokens write through v3. The name is the token's label or the app's name today, also after it is revoked. For all other records the field is left out."
+            },
+            {
+              "label": "Also connectors",
+              "description": "A record from a connector also shows the connector's name, worked out from its stored source. Cost: subject then holds something Nightscout never puts there."
+            },
+            {
+              "label": "Also people",
+              "description": "Connectors and signed-in people too. Cost: person names reach v3 tools, a new column is needed, and older records stay without a name."
+            }
+          ]
+        },
+        {
+          "question": "#6912, who last changed or deleted a record: Nightscout serves this as modifiedBy, next to subject. Nocturne stores only the first writer on a record. Its audit log holds later changes to treatments, for 90 days unless set otherwise, but shows the account and not the token; changes an uploader makes to readings are mostly not in it. If you choose to show the writer's name (subject), should modifiedBy be built too?",
+          "header": "Last change",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "No, only first writer (Recommended)",
+              "description": "Serve subject, leave modifiedBy out and record that as a chosen difference. Small, no database change. Cost: after a replace, subject still names the first writer, and nothing shows which token made a later change."
+            },
+            {
+              "label": "Yes, store last writer",
+              "description": "Every change and delete also stores its token or app, so v3 tools see both. Cost: a new column on all record tables, and records from before stay empty."
+            },
+            {
+              "label": "Only for deleted records",
+              "description": "The v3 history names the token or app that deleted a record. Cost: also a new column on the record tables, edits stay unnamed, and records deleted before stay empty."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 1821,
+      "title": "v1 count: default window, unknown storages, food/activity find[...] and the filtered entries count cap",
+      "why_first": "The same count gives another number than Nightscout, and a long history is cut off without a word.",
+      "today": "CountController.cs counts glucose entries over all time, filter or not. Treatments and device statuses are counted over all time without a filter, and over the last four days with a filter on another field. Example: with one reading each 5 minutes for a year, the entries count says about 105,000 and Nightscout 15.0.9 says about 1,152. A count with a filter also stops at a limit: EntryReadService.cs and TreatmentReadService.cs look at the newest 100,000 records and device statuses at 10,000, and the answer does not say so. The other points of the issue are done.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#1821, counts in the v1 API (/api/v1/count/entries/where and the same for treatments and device statuses): Nightscout 15.0.9 counts only the last four days unless the request names a date or an id. Nocturne counts a year of readings as about 105,000 where Nightscout says about 1,152. In Nocturne only treatments and device statuses use the four days, and only when another filter is given. Which records should a count with no date cover?",
+          "header": "Count window",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Always four days (Recommended)",
+              "description": "The same number as Nightscout for all three. A date in the request still gives the full total, and imports always send one. Cost: a script that wants a total must name a date, and an unfiltered treatments list still goes further back."
+            },
+            {
+              "label": "Same as Nocturne's list",
+              "description": "Entries: always four days. Treatments and device statuses: four days only with a filter, as their lists do here. List and count agree. Cost: two of the three differ from Nightscout, which is recorded."
+            },
+            {
+              "label": "Everything without a filter",
+              "description": "A plain count stays a full total. Only an entries count with a filter gets the four days. Cost: a recorded difference from Nightscout, and the entries count and list disagree."
+            }
+          ]
+        },
+        {
+          "question": "#1821, v1 counts with a filter over a long time, such as readings of 180 or more since two years ago: Nocturne looks at the newest 100,000 readings (about 347 days at one each 5 minutes), counts the matches in those and stops. Treatments have the same limit, device statuses 10,000. The caller gets a number that is too low and is not told. Nightscout counts them all. What should happen past the limit?",
+          "header": "Long counts",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Count to the end (Recommended)",
+              "description": "Reads on in pages until the range ends, so the number is right and memory stays small. Cost: a request over many years of data can take long and loads the database."
+            },
+            {
+              "label": "Refuse with a clear error",
+              "description": "Past the limit the answer is \"refused, 400\" with the advice to name a shorter time. Never a wrong number, and a cap on the load. Cost: a request that works in Nightscout fails here."
+            },
+            {
+              "label": "Keep it, add a header",
+              "description": "The number stays too low, and a response header says that it is not complete. The least work. Cost: a client that does not know the header still believes the number."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 1938,
+      "title": "v3 reads: profile filters and sort, food list filters, and history with a Last-Modified header",
+      "why_first": "The rest of the issue follows Nightscout and can be built; only the order of a profile list with no sort is marked as a decision.",
+      "today": "A v3 profile list ignores the sort field and all filters and is always ordered by start time, oldest first when nothing is asked (GetProfiles in V3/ProfileController.cs). Example: with profiles of 21 and 22 December, asking for the newest one up to 21 December returns the one of 22 December. The filters and named sort fields will be built as in Nightscout. Without a sort, Nightscout orders by identifier. A profile uploaded through v3 has one, often a code made from device and date, so those come in an order that looks random; profiles uploaded through v1 have none and come first, by created_at. AAPS always names a sort (date, newest first), so it is not affected.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#1938, order of the v3 profile list when a request names no sort: Nocturne lists profiles by start time, oldest first. Nightscout lists them by identifier, for v3 uploads often a code made from device and date, so profiles of 1, 2 and 3 December can come back as 2, 3, 1. Profiles uploaded through v1 have no identifier and come first, by the time they were created. AAPS always asks for a sort and is not affected. Which order should Nocturne use when no sort is named?",
+          "header": "List order",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Keep start time (Recommended)",
+              "description": "As now, recorded as a chosen difference from Nightscout. The list stays in an order a person can read. Cost: a script that names no sort can get another order than from Nightscout."
+            },
+            {
+              "label": "Match Nightscout",
+              "description": "Order by identifier. Scripts written for Nightscout see its order. Cost: a request with only a limit can return any profile instead of the oldest, and Nocturne must keep which profiles were sent without an identifier."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7210,
+      "title": "Small differences in a day of app uploads: oref0 profile, profile created_at, temp basal amount, Loop reading fields, zero carbs",
+      "why_first": "Three small choices let one pull request close the whole list; none changes a dose.",
+      "today": "An oref0 rig compares its profile with the one Nocturne serves each night. Nocturne serves numbers (0.85) where the rig sent text (\"0.85\"), so they never match and it uploads the same profile again: 4 profiles after 3 runs. EntryUploadedFields.cs keeps only a short list of extra fields on a glucose reading, so Loop's isBackfill, receivedTime, condition and isCalibration false are dropped. A v1 carb entry of 0 g is stored and served as carbs 0; Nightscout removes the zero before it stores the entry. Two other items need no choice, because Nightscout parity decides them: serve a profile's created_at as sent, and serve a temp basal's amount as sent while its dose is unchanged.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7210, oref0 rigs with autotune upload the same profile every night: the rig compares its text values (\"0.85\") with the numbers Nocturne serves (0.85), never finds a match, and posts again. That is about 365 equal profiles a year. Text cannot come back, because LoopFollow reads only numbers. What should happen to an uploaded v1 profile that has no id and equals a stored one except for its dates?",
+          "header": "Same profile",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Skip if newest is equal (Recommended)",
+              "description": "Compared with the newest profile on the site. The app gets the stored one back, no copy is added; Nightscout itself stores each upload. If somebody changed the profile in between, the upload is stored and becomes the newest, as today."
+            },
+            {
+              "label": "Skip per uploader",
+              "description": "Compared with the last profile of the same uploader. Fewer copies when two apps upload. But after a person changes the profile in Nocturne, a rig that still runs the old one cannot put it back in force."
+            },
+            {
+              "label": "Store every upload",
+              "description": "No change in how profiles are stored, only a note in the list of accepted differences. The profile history of a rig user goes on growing by one equal entry a night."
+            }
+          ]
+        },
+        {
+          "question": "#7210, extra fields of a Loop glucose reading: Loop sends isBackfill, receivedTime, condition and isCalibration false with each reading. Nightscout returns them; Nocturne drops them. No app that reads them was found. Keeping them is roughly 100 bytes a reading, or about 10 MB a year for one person with a reading every 5 minutes. Should Nocturne keep them?",
+          "header": "Loop fields",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "No, note the difference (Recommended)",
+              "description": "Nothing changes for any app we know. The accepted difference is written down, so the next comparison does not report it again. If an app needs a field later, readings stored until then will not have it."
+            },
+            {
+              "label": "Only when they say something",
+              "description": "Keep isBackfill when true and condition when set. Costs almost nothing and keeps the useful part. receivedTime and the usual false values stay out, so it is still a difference from Nightscout."
+            },
+            {
+              "label": "Keep all four",
+              "description": "Readings come back exactly as sent, as in Nightscout. Costs the extra storage on each new reading. Readings already stored stay without them."
+            }
+          ]
+        },
+        {
+          "question": "#7210, a carb entry of 0 g sent through v1: Nocturne stores and returns carbs 0. Nightscout removes the zero, returns carbs as empty, and leaves the entry out when an app asks for entries that have carbs. The only effect found: xDrip4iOS lists an entry of 0 g from Nocturne. What should Nocturne return on v1?",
+          "header": "Zero carbs",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Keep 0, note it (Recommended)",
+              "description": "Nothing changes. A 0 g entry shows as what was sent, and stays different from an entry with no carb value. The difference goes on the accepted list. xDrip4iOS goes on listing the 0 g entry."
+            },
+            {
+              "label": "Empty, as Nightscout does",
+              "description": "v1 reads return no carbs for a 0 g entry, and a search for entries with carbs leaves it out. xDrip4iOS no longer lists it. v1 then differs from v3, where Nightscout itself keeps the 0."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7203,
+      "title": "Voice assistants: metrics and intents that Nightscout 15.0.9 answers and Nocturne does not",
+      "why_first": "A person who loops asks for the forecast and hears another one than their loop uses.",
+      "today": "AlexaService.cs answers the word \"forecast\" always with AR2, Nightscout's simple forecast from recent glucose alone. Example: glucose is 150 and Loop expects 110 to 145 over the next 30 minutes because of a dose. \"Forecast\" can say 150 to 175, and only \"loop forecast\" says 110 to 145. \"Loop forecast\" and \"openaps forecast\" work since #7238. \"Raw bg\" and the xDrip-js sensor questions only wait for #1919, with nothing to decide. POST /api/v1/googlehome answers 404.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7203, asking Alexa for \"forecast\": Nocturne always answers with AR2, a simple forecast from recent glucose that knows nothing of insulin or carbs. Loop may expect 110 to 145 while AR2 says 150 to 175. Nightscout lets the last enabled plugin answer (Loop, then OpenAPS, then AR2), and says it does not know when that one has no data. Nocturne enables Loop and OpenAPS by default, so a plain copy would fail for people without Loop. Which forecast should it speak?",
+          "header": "Forecast",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Loop's own, else AR2 (Recommended)",
+              "description": "Speaks the newest forecast from Loop, or the eventual glucose from OpenAPS, AAPS or Trio. With none, it speaks AR2 as today. Each answer already names its source, so a person hears which one it is."
+            },
+            {
+              "label": "Loop's own, else unavailable",
+              "description": "A person who loops never hears a forecast without insulin and carbs. Cost: when the loop stops reporting, or for a person who does not loop, \"forecast\" gives no numbers. \"AR2 forecast\" still works."
+            },
+            {
+              "label": "Always AR2",
+              "description": "No work. A person who loops must say \"loop forecast\" or \"openaps forecast\" to hear their loop's own numbers."
+            }
+          ]
+        },
+        {
+          "question": "#7203, how old a loop forecast may be. If you choose that \"forecast\" speaks the loop's own: Loop's forecast covers 30 minutes and is refused after that. The eventual glucose of OpenAPS, AAPS or Trio is spoken for up to 6 hours, here and in Nightscout, and its age is not said. A phone that died at 08:00 with \"eventual 160\" is still quoted at 13:00. When is it too old to answer the plain word \"forecast\"?",
+          "header": "Forecast age",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "After 30 minutes (Recommended)",
+              "description": "The same limit as Loop's forecast and as for a loop forecast on Nocturne's own charts. After that the plain word gets the fallback answer. \"Openaps forecast\" keeps Nightscout's 6 hours."
+            },
+            {
+              "label": "30 minutes, also when named",
+              "description": "\"Openaps forecast\" stops after 30 minutes too and says that no forecast is available. Nobody hears an old number. Cost: a recorded difference from Nightscout."
+            },
+            {
+              "label": "After 6 hours, as Nightscout",
+              "description": "No new rule. Cost: a person can hear an eventual glucose from hours ago as if it were current, and nothing in the sentence says so."
+            }
+          ]
+        },
+        {
+          "question": "#7203, Google Home: Nightscout has a route for it (/api/v1/googlehome) and Nocturne answers \"not found\" (404). Nightscout's own README marks it as broken, because Google ended the feature it was made for (Conversational Actions). A skill for Google Home can therefore no longer reach a person. What should Nocturne do with it?",
+          "header": "Google Home",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Do not build it (Recommended)",
+              "description": "The route stays \"not found\", the difference is recorded as accepted, and the item is closed. Nobody loses something that works in Nightscout today."
+            },
+            {
+              "label": "Build it as Nightscout",
+              "description": "A private Dialogflow test setup that calls the route itself would get an answer. Cost: a second voice format to write, test and keep, with no working Google Home behind it."
             }
           ]
         }
@@ -1858,6 +1756,14 @@
     }
   ],
   "left_out": [
+    {
+      "n": 1142,
+      "why": "Carbs spread over time (eCarbs) are in the area of the meals session."
+    },
+    {
+      "n": 1561,
+      "why": "Stored Loop overrides are in the area of the meals session, which has overrides. The owner already decided the main point on 25 October."
+    },
     {
       "n": 1818,
       "why": "Old draft PR, last changed in October. The issue it fixes (#1809) is closed, and the PR it is stacked on (#1826) was closed without a merge, so it cannot be merged as it is. Its idea of one id for the answer, the live event and every read is what main does today; #7120 asks for the one exception."
@@ -1869,6 +1775,10 @@
     {
       "n": 3440,
       "why": "Ready to build, no decision. The issue names the four treatment kinds, the lookup to change, the answer for a key limited to 24 hours, and what is out of scope."
+    },
+    {
+      "n": 4176,
+      "why": "Left to the access session and the session for open pull requests (#4250), which cover the stored fingerprints of import sources."
     },
     {
       "n": 4727,
@@ -1903,8 +1813,16 @@
       "why": "Nothing to decide. The issue settles it: recognise a pod fault by pump type, number and name, store a pump hazard event, keep the note, follow edits and deletes, and fill from stored notes. Alerts from such events are #3598."
     },
     {
+      "n": 5136,
+      "why": "Trio's fat and protein carbs are in the area of the meals session."
+    },
+    {
       "n": 5137,
       "why": "No owner choice is open. The issue says how to store it: a CGM warning, with the note kept. The next step is a lookup in the production data to find which app sends \"Unreliable Glucose\"; that is a fact to find, not a decision."
+    },
+    {
+      "n": 5140,
+      "why": "The extended part of a Combo Bolus is in the area of the insulin session (pull request #7165 is open)."
     },
     {
       "n": 5202,
@@ -1917,6 +1835,10 @@
     {
       "n": 5305,
       "why": "The owner decided on 9 December (answer with the stored id, first item in its own PR), and the issue lists the other decisions. The later v3 POST case follows the same rule. Ready to build."
+    },
+    {
+      "n": 6603,
+      "why": "Left to the server session, which asks about a server that was restored from a backup."
     },
     {
       "n": 6692,
@@ -1935,12 +1857,20 @@
       "why": "Nothing to decide. Every open item is a measured difference from Nightscout 15.0.9, and the project rule is to match it 1:1, also for the anonymous socket that Nightscout leaves open. Can start now."
     },
     {
+      "n": 6972,
+      "why": "Carbs on board of a Bolus Wizard without insulin are in the area of the meals session."
+    },
+    {
       "n": 7011,
       "why": "No decision, and work started on 24 December (branch sweep/writeback-decided). The issue states the wanted result for each case, and the rule of #3429 (always delete in Nightscout what Nocturne wrote) covers a dose that an upload takes back."
     },
     {
       "n": 7029,
       "why": "No decision, and it is next on the branch of #7011. PR #7043, which it waited for, was merged on 23 December. The issue states the rule: keep what Nightscout holds unless the person changed it. How to tell a real 0 from a missing value is for the engineer."
+    },
+    {
+      "n": 7088,
+      "why": "What a delete of connector data does to matched food is in the area of the connectors session."
     },
     {
       "n": 7098,
@@ -1967,8 +1897,16 @@
       "why": "Nothing to decide. Clear acceptance, needs two carb records in one meal and two overlapping writes. PR #6646 says its first case no longer counts twice, so only the legacy write case is left: check and trim the issue before starting."
     },
     {
+      "n": 7195,
+      "why": "Merged on 24 December with nothing open. The question it raised about Trio's deletes is asked under #1899."
+    },
+    {
       "n": 7199,
       "why": "Nothing to decide. Still real on main: SocketIOServer.setRelayState skips every socket that is not a classic one. The issue names the fix (close the transport as disconnectTenant does, so clients connect and read again) and the tests. Can start now."
+    },
+    {
+      "n": 7201,
+      "why": "How long carbs count in carbs on board is in the area of the meals session."
     },
     {
       "n": 7204,
