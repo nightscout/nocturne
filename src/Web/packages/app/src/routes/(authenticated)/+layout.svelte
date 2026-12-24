@@ -8,6 +8,7 @@
     keptSummary,
     isCurrentReadingStale,
   } from "#lib/stores/current-glucose-status.svelte.js";
+  import { heldReadingOf } from "#lib/stores/first-reading.js";
   import { isNewDocument } from "#lib/utils/served-with-document.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
   import { createAuthStore } from "#lib/stores/auth-store.svelte.js";
@@ -96,6 +97,7 @@
   if (data.canViewRealtimeData) {
     realtimeStore.firstReading ??= page.data.firstReading ?? null;
     realtimeStore.firstSummary ??= page.data.firstSummary ?? null;
+    realtimeStore.heldReading ??= heldReadingOf(realtimeStore.firstSummary);
   }
   if (browser) realtimeStore.grantedScopes = () => data.effectivePermissions;
   // Started while this layout initialises, ahead of the page beneath it: effects run only once

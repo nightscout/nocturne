@@ -776,4 +776,31 @@ public class AlertSweepJobSnoozeTests
         _updates.Should().NotContain(u => u.Id == failing.InstanceId, "a resume that fails leaves the snooze lapsed for the next run");
         ShouldBeCleared(next);
     }
+
+    /// <summary>
+    /// The rise is judged on the primary CGM alone while it sends: another CGM's lower readings between its own would
+    /// read as a fall.
+    /// </summary>
+    [NativeTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LowSnooze_ARiseOfThePrimaryCgm_IsNotHiddenByAnother(bool named)
+    {
+        var (dexcom, libre) = (Guid.NewGuid(), Guid.NewGuid());
+        FiveMinuteReadings(58, 60, 65, ageMinutes: 2);
+        _readings.ForEach(r => r.PatientDeviceId = dexcom);
+        var primary = _readings[^1];
+        SensorGlucose[] others = [Reading(6, 64), Reading(1, 50, trendRate: -3)];
+        foreach (var other in others)
+            other.PatientDeviceId = libre;
+        _readings.AddRange(others);
+        if (named)
+            _canonical.Setup(c => c.GetPrimaryAsync(Now, It.IsAny<CancellationToken>())).ReturnsAsync(primary);
+        var instance = Instance(SmartOn);
+
+        await SweepAsync(instance);
+
+        if (named) ShouldBeExtended(instance);
+        else ShouldBeCleared(instance);
+    }
 }

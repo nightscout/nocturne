@@ -5,7 +5,7 @@ import {
   SensorRangeSide,
   type V4SummaryResponse,
 } from "#lib/api/index.js";
-import { firstReadingOf } from "./first-reading";
+import { firstReadingOf, heldReadingOf } from "./first-reading";
 
 const NOW = Date.UTC(2026, 11, 22, 4, 30);
 
@@ -47,5 +47,18 @@ describe("firstReadingOf", () => {
     ["a reading with no time", { mills: 0, sgv: 104 }],
   ])("is null for %s", (_name, current) => {
     expect(firstReadingOf(summary(current as V4SummaryResponse["current"]))).toBeNull();
+  });
+});
+
+describe("heldReadingOf", () => {
+  it("is the summary's reading only while the server holds it", () => {
+    const served = summary({ mills: NOW, sgv: 66 });
+
+    expect(heldReadingOf(served)).toBeNull();
+    expect(heldReadingOf(null)).toBeNull();
+    expect(heldReadingOf({ ...served, currentHoldsUntilMills: NOW + 1 })).toMatchObject({
+      mills: NOW,
+      sgv: 66,
+    });
   });
 });

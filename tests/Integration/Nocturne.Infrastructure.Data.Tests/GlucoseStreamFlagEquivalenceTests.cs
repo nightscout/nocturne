@@ -248,9 +248,14 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
             {
                 db.LinkedRecords.Add(new()
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenant, CanonicalId = Guid.CreateVersion7(),
-                    RecordType = RecordTypeKeys.Key(RecordType.SensorGlucose), RecordId = reading.Id,
-                    SourceTimestamp = reading.Timestamp.ToMills(), DataSource = reading.DataSource!, IsPrimary = true,
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenant,
+                    CanonicalId = Guid.CreateVersion7(),
+                    RecordType = RecordTypeKeys.Key(RecordType.SensorGlucose),
+                    RecordId = reading.Id,
+                    SourceTimestamp = reading.Timestamp.ToMills(),
+                    DataSource = reading.DataSource!,
+                    IsPrimary = true,
                     SysCreatedAt = DateTime.UtcNow,
                 });
             }
@@ -1115,19 +1120,31 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
 
     private static PatientDevice Cgm(int rank) => new()
     {
-        DeviceCategory = DeviceCategory.CGM, Manufacturer = "Test", Model = $"CGM {rank}", Rank = rank,
+        DeviceCategory = DeviceCategory.CGM,
+        Manufacturer = "Test",
+        Model = $"CGM {rank}",
+        Rank = rank,
     };
 
     private static SensorGlucose Model(DateTime at, string source, string device, double mgdl, Guid? patientDeviceId = null, SensorGlucoseQuality? quality = null) => new()
     {
-        Id = Guid.CreateVersion7(), Timestamp = at, Mgdl = mgdl, DataSource = source, Device = device,
+        Id = Guid.CreateVersion7(),
+        Timestamp = at,
+        Mgdl = mgdl,
+        DataSource = source,
+        Device = device,
         PatientDeviceId = patientDeviceId,
         Quality = quality,
     };
 
     private static SensorGlucoseEntity Reading(Guid tenant, DateTime at, string source) => new()
     {
-        Id = Guid.CreateVersion7(), TenantId = tenant, Timestamp = at, Mgdl = 120, DataSource = source, Device = "sensor",
+        Id = Guid.CreateVersion7(),
+        TenantId = tenant,
+        Timestamp = at,
+        Mgdl = 120,
+        DataSource = source,
+        Device = "sensor",
     };
 
     private static DateTime Bucket(DateTime at) =>
@@ -1140,5 +1157,34 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
         await conn.OpenAsync();
         await conn.SeedTenantAsync(tenant, $"streams-{tenant:N}", "glucose-streams");
         return tenant;
+    }
+
+    /// <summary>Two people naming a CGM at once leave one primary, and it leads.</summary>
+    [Fact]
+    public async Task NamingThePrimaryRequestsTheWalkWhenTheOrderMoves_AndTwoRequestsLeaveOneName()
+    {
+        var tenant = await SeedTenantAsync();
+        await using var scope = Scope(tenant);
+        var devices = new PatientDeviceRepository(Factory(scope), NullLogger<PatientDeviceRepository>.Instance, time: TimeProvider.System);
+        var first = await devices.CreateAsync(Cgm(rank: 1), WriteOrigin.Live);
+        var second = await devices.CreateAsync(Cgm(rank: 2), WriteOrigin.Live);
+        await ClearWalkRequestAsync(tenant);
+
+        await devices.NamePrimaryAsync(first.Id, WriteOrigin.Live);
+        (await WalkRequestedAsync(tenant)).Should().BeFalse("it led already");
+        await devices.NamePrimaryAsync(second.Id, WriteOrigin.Live);
+        (await WalkRequestedAsync(tenant)).Should().BeTrue();
+
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(i => Task.Run(async () =>
+        {
+            await using var racing = Scope(tenant);
+            await new PatientDeviceRepository(Factory(racing), NullLogger<PatientDeviceRepository>.Instance, time: TimeProvider.System)
+                .NamePrimaryAsync(i % 2 == 0 ? first.Id : second.Id, WriteOrigin.Live);
+        })));
+
+        await using var db = Context(tenant);
+        var named = await db.PatientDevices.Where(d => d.IsPrimary).Select(d => d.Id).ToListAsync();
+        named.Should().ContainSingle();
+        (await devices.GetAllAsync()).First().Id.Should().Be(named[0]);
     }
 }

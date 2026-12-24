@@ -11,8 +11,11 @@ import {
   type InsulinFormulation,
   type DiscoveredSource,
   type DeviceCatalogEntry,
+  type PrimaryCgmStatus,
   DiabetesType,
+  PrimaryCgmState,
 } from "#lib/api/index.js";
+import { getSummary } from "#lib/api/generated/summaries.generated.remote.js";
 import { FormGuard, describeSubmitError } from "#lib/forms/index.js";
 import { z } from "zod";
 
@@ -144,6 +147,7 @@ export class DeviceListState {
   readonly #devices = patientRemote.getDevices();
   readonly #discovered = patientRemote.getDiscoveredSources();
   readonly #catalog = getDeviceCatalog();
+  readonly #primary = patientRemote.getPrimaryCgm();
   readonly createForm = patientRemote.createDevice;
   readonly updateForm = patientRemote.updateDevice;
 
@@ -155,6 +159,24 @@ export class DeviceListState {
   get discoveredSources(): DiscoveredSource[] {
     return this.#discovered.current ?? [];
   }
+
+  /** The CGM named the primary, what it does now, and the CGMs that can be named. */
+  get primary(): PrimaryCgmStatus | undefined {
+    return this.#primary.current;
+  }
+
+  /** The CGM that is the primary now: the named one, while it is in use. */
+  get primaryId(): string | undefined {
+    const { primary } = this;
+    return primary?.state === PrimaryCgmState.NotInUse ? undefined : primary?.patientDeviceId;
+  }
+
+  /** Names the primary CGM, or none, and reads the summary again, which holds the current glucose. */
+  namePrimary = async (id: string | null): Promise<void> => {
+    if (id) await patientRemote.setPrimaryCgm({ patientDeviceId: id });
+    else await patientRemote.clearPrimaryCgm();
+    await getSummary().refresh();
+  };
 
   /** Known models, without the catalog's placeholder "custom" entries. */
   get catalog(): DeviceCatalogEntry[] {

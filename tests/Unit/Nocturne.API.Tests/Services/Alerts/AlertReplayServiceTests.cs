@@ -1478,6 +1478,7 @@ public class AlertReplayServiceTests
                 new Nocturne.API.Tests.Services.BackgroundServices.TestMeterFactory(), TimeProvider.System)),
             ScopeClassifier,
             new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()),
+            Mock.Of<Nocturne.API.Services.Glucose.IPrimaryCgm>(),
             new Microsoft.Extensions.Time.Testing.FakeTimeProvider(new DateTimeOffset(now ?? SearchNow)));
 
     /// <summary>Serves each replay window the readings inside it, as the repository does.</summary>
@@ -1692,5 +1693,91 @@ public class AlertReplayServiceTests
 
         result.HasReadings.Should().BeFalse();
         result.Total.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Two overlapping CGMs, the primary with a silence, error values and a late upload, one of its readings a copy
+    /// deduplication hides: at every tick replay reads the reading live selects then, with the recent readings of its
+    /// CGM.
+    /// </summary>
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task With_a_primary_cgm_each_tick_reads_what_live_selected(bool named)
+    {
+        var start = new DateTime(2026, 4, 28, 0, 0, 0, DateTimeKind.Utc);
+        var (dexcom, libre) = (Guid.NewGuid(), Guid.NewGuid());
+        SensorGlucose Of(Guid device, SensorGlucose reading)
+        {
+            reading.PatientDeviceId = device;
+            return reading;
+        }
+        var hidden = Of(dexcom, Reading(start.AddMinutes(41), 95));
+        SensorGlucose[] canonical =
+        [
+            Of(dexcom, Reading(start.AddMinutes(1), 90)),
+            Of(libre, Reading(start.AddMinutes(3), 70)),
+            Of(dexcom, Reading(start.AddMinutes(6), 88)),
+            Of(libre, Reading(start.AddMinutes(8), 66)),
+            Of(dexcom, Reading(start.AddMinutes(11), 0)),
+            Of(libre, Reading(start.AddMinutes(13), 62)),
+            Of(libre, Reading(start.AddMinutes(17), 60)),
+            Of(libre, Reading(start.AddMinutes(23), 58)),
+            Of(dexcom, Arriving(start.AddMinutes(26), 80, TimeSpan.FromMinutes(3))),
+            Of(libre, Reading(start.AddMinutes(28), 57)),
+            Of(libre, Reading(start.AddMinutes(43), 61)),
+        ];
+        SetupReadings(canonical);
+        _glucoseRepository.Setup(r => r.GetHiddenAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(),
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([(hidden, null)]);
+        _alertRepository.Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[]
+            {
+                new AlertRuleSnapshot(Guid.NewGuid(), Guid.NewGuid(), "fall", AlertConditionType.GlucoseChange,
+                    """{"schema_version":2,"operator":"<=","value":-30,"window_minutes":15}""", AlertRuleSeverity.Warning, "{}", 0,
+                    AutoResolveEnabled: false, AutoResolveParams: null),
+            });
+        var primaryCgm = new Mock<Nocturne.API.Services.Glucose.IPrimaryCgm>();
+        primaryCgm.Setup(p => p.InUseAsync(It.IsAny<CancellationToken>())).ReturnsAsync(named ? dexcom : null);
+        var engine = new CapturingReplayEngine();
+        var sut = new AlertReplayService(
+            _alertRepository.Object, _dndWindows.Object, _glucoseRepository.Object, _enricher,
+            _tenantAccessor, Options.Create(new AlertEvaluationOptions()), engine, ScopeClassifier,
+            new ImportedHistory(_glucoseRepository.Object, new Mock<Nocturne.Core.Contracts.Auth.IOAuthGrantRepository>().Object, TestTenantCache.Create()),
+            primaryCgm.Object, TimeProvider.System);
+
+        await sut.ReplayAsync(null, null, start, start.AddMinutes(60), CancellationToken.None);
+
+        async Task<SensorGlucose?> LiveAt(DateTime now)
+        {
+            var arrived = canonical.Where(r => r.CreatedAt <= now).ToList();
+            var live = new Mock<Nocturne.Core.Contracts.Glucose.ICanonicalGlucoseService>();
+            live.Setup(c => c.GetLatestAsync(It.IsAny<CancellationToken>())).ReturnsAsync(arrived.MaxBy(r => r.Timestamp));
+            if (named)
+                live.Setup(c => c.GetPrimaryAsync(now, It.IsAny<CancellationToken>())).ReturnsAsync(arrived.Append(hidden)
+                    .Where(r => r.PatientDeviceId == dexcom && r.HasUsableValue() && r.CreatedAt <= now
+                        && r.Timestamp >= now.AddMinutes(-12) && r.Timestamp <= now)
+                    .MaxBy(r => r.Timestamp));
+            return (await AlertReadings.SelectAsync(live.Object, now, CancellationToken.None)).Selected;
+        }
+
+        foreach (var tick in engine.Input!.Ticks)
+        {
+            var selected = await LiveAt(tick.At);
+            var because = $"live at {(tick.At - start).TotalMinutes:F2} min selected {selected?.Mgdl}";
+            tick.Context.LatestTimestamp.Should().Be(selected?.Timestamp, because);
+            tick.Context.LatestValue.Should().Be(selected?.HasUsableValue() == true ? (decimal)selected.Mgdl : null, because);
+            if (selected?.HasUsableValue() == true)
+                tick.Context.GlucoseSeries.Select(p => (double)p.Mgdl).Should().Equal(
+                    canonical.Append(hidden)
+                        .Where(r => r.PatientDeviceId == selected.PatientDeviceId && r.HasUsableValue()
+                            && r.Timestamp <= selected.Timestamp && r.CreatedAt <= tick.At)
+                        .OrderBy(r => r.Timestamp).Select(r => r.Mgdl), because);
+        }
+
+        var silentFrom = start.AddMinutes(18).AddMilliseconds(1);
+        engine.Input.Ticks.Any(t => t.At == silentFrom && t.Reading).Should().Be(named);
+        engine.Input.Ticks.Any(t => t.At == start.AddMinutes(41) && t.Reading).Should().Be(named);
     }
 }

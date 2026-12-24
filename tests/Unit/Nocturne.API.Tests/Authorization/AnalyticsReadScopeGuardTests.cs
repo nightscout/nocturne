@@ -1461,7 +1461,12 @@ public partial class AnalyticsReadScopeGuardTests
 
         return new MultiPeriodStatistics
         {
-            LastDay = Period(1), Last3Days = Period(3), LastWeek = Period(7), Last14Days = Period(14), LastMonth = Period(30), Last90Days = Period(90),
+            LastDay = Period(1),
+            Last3Days = Period(3),
+            LastWeek = Period(7),
+            Last14Days = Period(14),
+            LastMonth = Period(30),
+            Last90Days = Period(90),
         };
     }
 
@@ -2668,5 +2673,22 @@ public partial class AnalyticsReadScopeGuardTests
             It.Is<LoopAnalysisFilter>(f => f.From == LoopAnalysisNow.AddHours(-24) && !f.Masks.ExcludeOpenLoop),
             It.IsAny<TimeZoneInfo>(),
             It.IsAny<CancellationToken>()));
+    }
+
+    [Theory]
+    [InlineData(new[] { Scope.GlucoseRead, Scope.DevicesRead }, true, "Dexcom G7")]
+    [InlineData(new[] { Scope.GlucoseRead }, true, null)]
+    [InlineData(new[] { Scope.DevicesRead }, false, null)]
+    public void WidgetSummary_NamesThePrimaryCgmOnlyToAReaderOfDevices(string[] scopes, bool told, string? name)
+    {
+        var summary = Summary();
+        summary.CurrentHoldsUntilMills = 1;
+        summary.PrimaryCgm = new V4PrimaryCgmNotice { State = PrimaryCgmState.NotSending, Name = "Dexcom G7" };
+
+        var data = WidgetSummaryReadScopeGuard.Redact(summary, Granted(scopes));
+
+        (data.PrimaryCgm is not null).Should().Be(told);
+        data.PrimaryCgm?.Name.Should().Be(name);
+        (data.CurrentHoldsUntilMills is not null).Should().Be(told);
     }
 }

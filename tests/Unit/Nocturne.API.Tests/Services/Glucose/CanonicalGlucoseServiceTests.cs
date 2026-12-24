@@ -227,4 +227,27 @@ public class CanonicalGlucoseServiceTests
                         || (r.Timestamp == afterTimestamp && r.Id.CompareTo(afterId!.Value) < 0))
                     .OrderByDescending(r => r.Timestamp).ThenByDescending(r => r.Id)
                     .Take(limit).ToList());
+
+    [Fact]
+    public async Task GetPrimaryAsync_WithNoPrimaryInUse_ReadsNothing()
+    {
+        (await CreateSut().GetPrimaryAsync(Now)).Should().BeNull();
+
+        _sgRepo.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, DataSources.DemoService)]
+    public async Task GetPrimaryAsync_ReadsTheNamedDevicesNewestValueOfTheLastTwelveMinutes(bool demoMode, string? source)
+    {
+        var primary = Guid.NewGuid();
+        var reading = Reading(11);
+        _primaryCgm.Setup(p => p.InUseAsync(It.IsAny<CancellationToken>())).ReturnsAsync(primary);
+        _sgRepo.Setup(r => r.GetLatestUsableOfDeviceAsync(
+                primary, Now.AddMinutes(-12), Now.AddMinutes(5), source, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(reading);
+
+        (await CreateSut(demoMode).GetPrimaryAsync(Now)).Should().BeSameAs(reading);
+    }
 }

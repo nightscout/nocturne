@@ -827,4 +827,20 @@ public class ClockFacesControllerTests
         listed.Screen.State.Should().Be(ClockScreenState.Away);
         listed.Screen.LastSeenAt.Should().Be(seenAt);
     }
+
+    [Fact]
+    public async Task GetGlucose_WhileThePrimaryCgmSends_ServesItsReading_NotTheNewest()
+    {
+        var id = Guid.NewGuid();
+        _clockFaceServiceMock.Setup(s => s.GetByIdAsync(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ClockFace { Id = id, UserId = _owner.ToString(), Config = new ClockFaceConfig() });
+        _canonicalGlucose.Setup(c => c.GetPrimaryAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SensorGlucose { Id = Guid.NewGuid(), Mgdl = 66, Timestamp = new DateTime(2026, 6, 11, 12, 0, 0, DateTimeKind.Utc) });
+
+        var result = await CreateController().GetGlucose(id);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeAssignableTo<ClockGlucoseDto[]>()
+            .Which.Should().ContainSingle().Which.Mgdl.Should().Be(66);
+        _sensorGlucoseRepositoryMock.VerifyNoOtherCalls();
+    }
 }

@@ -58,7 +58,13 @@ let store: Store;
 let opened: OpenRequest[];
 const realTimeout = globalThis.setTimeout.bind(globalThis);
 const roots: Array<() => void> = [];
-const source = $state({ currentEntry: null, firstReading: null, statusRevision: 0 });
+const source = $state({
+  currentEntry: null,
+  firstReading: null,
+  statusRevision: 0,
+  newestReadings: "",
+  heldReading: null,
+});
 
 /** Lets what Kit and the store do with an answer run to its end. */
 async function settle() {

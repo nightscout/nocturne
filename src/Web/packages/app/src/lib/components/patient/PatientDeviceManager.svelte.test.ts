@@ -7,14 +7,19 @@ import { remoteForm, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 // getDevices()/getDiscoveredSources() as reactive queries (`.current`) and calls reorderDevices()
 // as a command. The spies are hoisted with the `vi.mock` call that reaches them: the factory runs
 // while the component is imported, which is before a module-level `const` is initialised.
-const { reorderDevices, deleteDevice, createDevice } = vi.hoisted(() => ({
-  createDevice: vi.fn(),
-  reorderDevices: vi.fn().mockResolvedValue([]),
-  deleteDevice: vi.fn().mockResolvedValue(undefined),
-}));
+const { reorderDevices, deleteDevice, createDevice, setPrimaryCgm, clearPrimaryCgm } = vi.hoisted(
+  () => ({
+    setPrimaryCgm: vi.fn().mockResolvedValue(undefined),
+    clearPrimaryCgm: vi.fn().mockResolvedValue(undefined),
+    createDevice: vi.fn(),
+    reorderDevices: vi.fn().mockResolvedValue([]),
+    deleteDevice: vi.fn().mockResolvedValue(undefined),
+  })
+);
 
 let devicesCurrent: unknown[] = [];
 let discoveredCurrent: unknown[] = [];
+let primaryCurrent: unknown;
 
 vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
   getDevices: () => remoteQuery(() => devicesCurrent),
@@ -23,6 +28,13 @@ vi.mock("#lib/api/generated/patientRecords.generated.remote.js", () => ({
   updateDevice: remoteForm(),
   deleteDevice: (...args: unknown[]) => deleteDevice(...args),
   reorderDevices: (...args: unknown[]) => reorderDevices(...args),
+  getPrimaryCgm: () => remoteQuery(() => primaryCurrent),
+  setPrimaryCgm: (...args: unknown[]) => setPrimaryCgm(...args),
+  clearPrimaryCgm: (...args: unknown[]) => clearPrimaryCgm(...args),
+}));
+
+vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
+  getSummary: () => remoteQuery(() => undefined),
 }));
 
 let catalogCurrent: unknown[] = [];
@@ -51,6 +63,7 @@ describe("PatientDeviceManager", () => {
     devicesCurrent = [];
     discoveredCurrent = [];
     catalogCurrent = [];
+    primaryCurrent = undefined;
   });
 
   it("lists discovered sources with reading count and last-seen", async () => {
@@ -345,6 +358,92 @@ describe("PatientDeviceManager", () => {
         .element(page.getByRole("alert"))
         .toMatchTextContent("That device already exists");
       await expect.element(page.getByLabelText("Manufacturer")).toHaveValue("Dexcom");
+    });
+  });
+
+  describe("primary CGM", () => {
+    const dexcom = "11111111-1111-1111-1111-111111111111";
+    const libre = "22222222-2222-2222-2222-222222222222";
+    const pump = "33333333-3333-3333-3333-333333333333";
+
+    beforeEach(() => {
+      devicesCurrent = [
+        makeDevice(dexcom, { deviceCategory: "CGM" }),
+        makeDevice(libre, { deviceCategory: "CGM", manufacturer: "Abbott", model: "Libre 3" }),
+        makeDevice(pump, {
+          deviceCategory: "InsulinPump",
+          manufacturer: "Insulet",
+          model: "Omnipod",
+        }),
+      ];
+    });
+
+    const moves = (name: string) =>
+      page.getByRole("button", { name }).elements() as HTMLButtonElement[];
+
+    it("names a CGM in use after the reader confirms what changes", async () => {
+      primaryCurrent = { state: "None", cgmsInUse: [dexcom, libre] };
+      await render(PatientDeviceManager, { variant: "dialog" });
+      expect(page.getByRole("button", { name: "Make primary" }).elements()).toHaveLength(2);
+
+      await page.getByRole("button", { name: "Make primary" }).nth(1).click();
+      expect(setPrimaryCgm).not.toHaveBeenCalled();
+      await page.getByRole("alertdialog").getByRole("button", { name: "Make primary" }).click();
+
+      expect(setPrimaryCgm).toHaveBeenCalledExactlyOnceWith({ patientDeviceId: libre });
+    });
+
+    it("shows the primary, says when it does not send, and lets no CGM pass it", async () => {
+      primaryCurrent = {
+        state: "NotSending",
+        patientDeviceId: dexcom,
+        name: "Dexcom G7",
+        cgmsInUse: [dexcom, libre],
+      };
+      await render(PatientDeviceManager, { variant: "dialog" });
+
+      await expect.element(page.getByText("Primary CGM", { exact: true })).toBeVisible();
+      await expect.element(page.getByText("Not sending", { exact: true })).toBeVisible();
+      expect(moves("Move device up in priority").map((b) => b.disabled)).toEqual([
+        true,
+        true,
+        false,
+      ]);
+      expect(moves("Move device down in priority").map((b) => b.disabled)).toEqual([
+        true,
+        false,
+        true,
+      ]);
+
+      await page.getByRole("button", { name: "Remove as primary" }).click();
+      expect(clearPrimaryCgm).toHaveBeenCalledOnce();
+    });
+
+    it("asks which CGM follows a primary that is not in use, and takes none for an answer", async () => {
+      primaryCurrent = {
+        state: "NotInUse",
+        patientDeviceId: dexcom,
+        name: "Dexcom G7",
+        cgmsInUse: [libre],
+      };
+      await render(PatientDeviceManager, { variant: "dialog" });
+
+      await expect
+        .element(page.getByText("Your primary CGM is not in use: Dexcom G7"))
+        .toBeVisible();
+      expect(page.getByText("Primary CGM", { exact: true }).elements()).toHaveLength(0);
+      expect(moves("Move device up in priority").map((b) => b.disabled)).toEqual([
+        true,
+        false,
+        false,
+      ]);
+
+      await page.getByRole("button", { name: "Abbott Libre 3", exact: true }).click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "Make primary" }).click();
+      expect(setPrimaryCgm).toHaveBeenCalledExactlyOnceWith({ patientDeviceId: libre });
+
+      await page.getByRole("button", { name: "No primary CGM" }).click();
+      expect(clearPrimaryCgm).toHaveBeenCalledOnce();
     });
   });
 });

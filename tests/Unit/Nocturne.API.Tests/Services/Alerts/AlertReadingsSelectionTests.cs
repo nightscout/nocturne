@@ -52,7 +52,45 @@ public class AlertReadingsSelectionTests
         selection.Newest.Should().BeSameAs(inside);
     }
 
-    private static async Task<AlertReadingSelection> SelectAsync(params SensorGlucose[] stored)
+    private static readonly Guid Dexcom = Guid.NewGuid();
+    private static readonly Guid Libre = Guid.NewGuid();
+
+    private static SensorGlucose Of(Guid device, double minutesAgo, double mgdl) =>
+        new() { Id = Guid.NewGuid(), PatientDeviceId = device, Mgdl = mgdl, Timestamp = Now.AddMinutes(-minutesAgo) };
+
+    [Fact]
+    public async Task SelectAsync_WhileThePrimaryCgmSends_SelectsItsReading_NotTheNewerOneOfAnother()
+    {
+        var dexcom = Of(Dexcom, 12, 84);
+        var libre = Of(Libre, 1, 62);
+
+        var selection = await SelectAsync(Dexcom, dexcom, libre);
+
+        selection.Should().Be(new AlertReadingSelection(dexcom, libre, OfPrimary: true));
+    }
+
+    /// <summary>A reading with no value does not count as sending, so it neither is selected nor holds the choice.</summary>
+    [Fact]
+    public async Task SelectAsync_OnceThePrimaryCgmHasSentNoValueForTwelveMinutes_SelectsTheNewest()
+    {
+        var silent = Of(Dexcom, 12.01, 84);
+        var error = Of(Dexcom, 2, 0);
+        var libre = Of(Libre, 1, 62);
+
+        (await SelectAsync(Dexcom, silent, error, libre)).Should().Be(new AlertReadingSelection(libre, libre));
+    }
+
+    [Fact]
+    public async Task SelectAsync_WithNoPrimaryCgm_SelectsTheNewest()
+    {
+        var libre = Of(Libre, 1, 62);
+
+        (await SelectAsync(primary: null, Of(Dexcom, 2, 84), libre)).Should().Be(new AlertReadingSelection(libre, libre));
+    }
+
+    private static Task<AlertReadingSelection> SelectAsync(params SensorGlucose[] stored) => SelectAsync(primary: null, stored);
+
+    private static async Task<AlertReadingSelection> SelectAsync(Guid? primary, params SensorGlucose[] stored)
     {
         var repo = new Mock<ISensorGlucoseRepository>();
         repo.Setup(r => r.GetAsync(
@@ -64,11 +102,18 @@ public class AlertReadingsSelectionTests
                 stored.OrderByDescending(r => r.Timestamp)
                     .Where(r => r.Timestamp >= from && r.Timestamp <= to || (from is null && (to is null || r.Timestamp <= to)))
                     .Take(limit).ToList());
+        repo.Setup(r => r.GetLatestUsableOfDeviceAsync(
+                It.IsAny<Guid>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid device, DateTime from, DateTime to, string? _, CancellationToken _) => stored
+                .Where(r => r.PatientDeviceId == device && r.HasUsableValue() && r.Timestamp >= from && r.Timestamp <= to)
+                .MaxBy(r => r.Timestamp));
+        var primaryCgm = new Mock<IPrimaryCgm>();
+        primaryCgm.Setup(p => p.InUseAsync(It.IsAny<CancellationToken>())).ReturnsAsync(primary);
         var demo = new Mock<IDemoModeService>();
         demo.Setup(d => d.IsEnabled).Returns(false);
         var tenant = new SettableTenantAccessor(new TenantContext(Guid.NewGuid(), "t", "T", true, false));
         var canonical = new CanonicalGlucoseService(
-            repo.Object, new DemoReadScope(demo.Object, tenant), Mock.Of<IPrimaryCgm>(), new FakeTimeProvider(new DateTimeOffset(Now)));
+            repo.Object, new DemoReadScope(demo.Object, tenant), primaryCgm.Object, new FakeTimeProvider(new DateTimeOffset(Now)));
 
         return await AlertReadings.SelectAsync(canonical, Now, CancellationToken.None);
     }
