@@ -19,7 +19,7 @@ namespace Nocturne.API.Controllers.V4.Treatments;
 /// <remarks>
 /// Standard V4 CRUD operations via <see cref="V4CrudControllerBase{TModel,TCreateRequest,TUpdateRequest,TRepository}"/>.
 ///
-/// On update, immutable fields (<see cref="Bolus.BolusType"/>, <see cref="Bolus.Kind"/>,
+/// On update, immutable fields (<see cref="Bolus.BolusType"/>,
 /// <see cref="V4RecordBase.LegacyId"/>, <see cref="V4RecordBase.CreatedAt"/>, <see cref="Bolus.PumpRecordId"/>,
 /// <see cref="Bolus.DeviceId"/>, and <see cref="V4RecordBase.AdditionalProperties"/>) are preserved from the
 /// existing record. <see cref="V4RecordBase.CorrelationId"/> falls back to the existing value if the request
@@ -114,7 +114,7 @@ public class BolusController(
     /// <summary>Maps an <see cref="UpdateBolusRequest"/> onto a <see cref="Bolus"/> domain model, preserving immutable fields from the existing record.</summary>
     /// <param name="id">The bolus ID to carry forward.</param>
     /// <param name="request">The inbound update request.</param>
-    /// <param name="existing">The existing <see cref="Bolus"/> record; immutable fields (<c>BolusType</c>, <c>ImmediateInsulin</c>, <c>Kind</c>, <c>LegacyId</c>, <c>CreatedAt</c>, <c>PumpRecordId</c>, <c>DeviceId</c>, <c>AdditionalProperties</c>) are copied from here.</param>
+    /// <param name="existing">The existing <see cref="Bolus"/> record; immutable fields (<c>BolusType</c>, <c>ImmediateInsulin</c>, <c>LegacyId</c>, <c>CreatedAt</c>, <c>PumpRecordId</c>, <c>DeviceId</c>, <c>AdditionalProperties</c>) are copied from here.</param>
     /// <returns>A fully-populated <see cref="Bolus"/> ready for persistence.</returns>
     protected override Bolus MapUpdateToModel(Guid id, UpdateBolusRequest request, Bolus existing) => new Bolus
     {
@@ -124,8 +124,12 @@ public class BolusController(
         Delivered = request.Delivered,
         BolusType = existing.BolusType,
         ImmediateInsulin = existing.ImmediateInsulin,
-        Kind = existing.Kind,
-        Automatic = request.Automatic,
+        Kind = request.Automatic switch
+        {
+            true => BolusKind.Algorithm,
+            false => BolusKind.Manual,
+            null => existing.Kind,
+        },
         Duration = request.Duration,
         InsulinType = request.InsulinType,
         Unabsorbed = request.Unabsorbed,
