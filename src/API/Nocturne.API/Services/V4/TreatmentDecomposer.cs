@@ -4585,10 +4585,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             return model;
         }
 
+        // Reads make a dose a Combo Bolus while an extended part of another upload is served on it. Kept on the dose, the
+        // type would go upstream, where Nightscout up to 15.0.6 takes it for that upload: one time and one type.
+        var keepsEventType = c.KeepsUploadedEventType && ExtendedPartScope.Of(id) is null;
+
         V4Models.Bolus? bolus = null;
         if (c.Writes<V4Models.Bolus>())
         {
-            bolus = Mapped(() => MapToBolus(treatment, correlationId, c.KeepsUploadedEventType));
+            bolus = Mapped(() => MapToBolus(treatment, correlationId, keepsEventType));
             if (IsAlgorithmBolus(treatment))
             {
                 bolus.Kind = V4Models.BolusKind.Algorithm;
@@ -4605,7 +4609,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         StoredCarbIntake? mealRow = null;
         if (c.Writes<V4Models.CarbIntake>())
         {
-            carbs = Mapped(() => MapToCarbIntake(treatment, correlationId, c.KeepsUploadedEventType));
+            carbs = Mapped(() => MapToCarbIntake(treatment, correlationId, keepsEventType));
             if (stored.KeyOf<V4Models.CarbIntake>(id, batched.Start) is { } storedCarbs)
             {
                 if (edit)

@@ -434,6 +434,49 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         Number(await TreatmentUpstreamAsync(), "carbs").Should().Be(35);
     }
 
+    /// <summary>AAPS's extended bolus is a document of its own upstream, with or without carbs, so its insulin goes up with no other.</summary>
+    [Theory]
+    [InlineData(Carbs, null, false)]
+    [InlineData(Carbs, null, true)]
+    [InlineData(Boluses, null, false)]
+    [InlineData(Boluses, null, true)]
+    [InlineData(Boluses, 25, false)]
+    public async Task ADoseAPersonAddsToAPulledExtendedBolus_IsSentWithoutIt(string route, int? grams, bool editThroughV3)
+    {
+        await WriteUpstreamAsync(Treatments, And(Dated(_at), d =>
+        {
+            d["_id"] = MongoObjectId.NewObjectId();
+            d["eventType"] = "Combo Bolus";
+            d["enteredBy"] = "openaps://AndroidAPS";
+            d["enteredinsulin"] = 1.5;
+            d["splitNow"] = 0;
+            d["splitExt"] = 100;
+            d["relative"] = 1;
+            d["duration"] = 90;
+            if (grams is not null)
+                d["carbs"] = grams;
+        }));
+        await SyncAsync();
+        var group = Guid.Parse((string)(await OneV4Async("insulin/temp-basals"))["correlationId"]!);
+
+        await CreateV4Async(route, route == Carbs ? CarbsOf(30, group) : BolusOf(3, group));
+        if (editThroughV3)
+        {
+            var id = (string)(await StoredAsync(Treatments)).Should().ContainSingle().Subject["_id"]!;
+            await SendAsync(AuthenticatedClient, HttpMethod.Patch, $"/api/v3/treatments/{id}", new JsonObject { ["notes"] = "synthetic text" });
+        }
+
+        var documents = await TreatmentsUpstreamAsync();
+        documents.Should().HaveCount(2);
+        documents.Should().ContainSingle(d => (Number(d, "relative") ?? 0) > 0)
+            .Which["enteredBy"]!.ToString().Should().Be("openaps://AndroidAPS");
+        documents.Sum(d => Number(d, "insulin") ?? 0).Should().Be(route == Carbs ? 0 : 3);
+        documents.Sum(d => Number(d, "carbs") ?? 0).Should().Be(route == Carbs ? 30 : grams ?? 0);
+
+        await SyncAsync();
+        (await OneV4Async("insulin/temp-basals"))["extendedBolusRate"]!.GetValue<double>().Should().Be(1);
+    }
+
     /// <summary>The meal's document names both, so its carbs stay in it when they are served with another bolus.</summary>
     [Theory]
     [InlineData(true)]

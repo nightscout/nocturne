@@ -182,9 +182,9 @@ internal sealed class V4TreatmentWrites(
     }
 
     /// <summary>
-    /// <paramref name="parts"/> with each meal whose carbs keep a document of their own as its bolus alone: one another
-    /// client created, or one under a legacy id a record outside the meal holds too. Those carbs are a part of their
-    /// own when that document has to be written. Any other meal absorbs the document its carbs had, and one that
+    /// <paramref name="parts"/> with each treatment whose carbs or extended part keep a document of their own without
+    /// them: one another client created, or one under a legacy id a record outside the treatment holds too. They are a part
+    /// of their own when that document has to be written. Any other meal absorbs the document its carbs had, and one that
     /// upstream cannot say it of is not sent: its rows are the second answer.
     /// </summary>
     private static async Task<(List<Part> Parts, List<Row> Unsure)> ApartAsync(ITreatmentUpstream to, List<Part> parts, V4TreatmentChanges changes, CancellationToken ct)
@@ -193,51 +193,70 @@ internal sealed class V4TreatmentWrites(
         var unsure = new List<Row>();
         foreach (var part in parts)
         {
-            if (part.Rows.FirstOrDefault(r => r.Model == typeof(CarbIntake) && r.Key != part.Key) is not { } carbs
-                || part.Rows.FirstOrDefault(r => r.Model == typeof(Bolus)) is not { } bolus
-                || changes.Created.ContainsKey(carbs.Id))
+            var kept = part;
+            var apart = new List<Part>();
+            foreach (var joined in part.Rows
+                .Where(r => r.Key != part.Key && !changes.Created.ContainsKey(r.Id) && (r.Model == typeof(CarbIntake) || IsExtended(r)))
+                .GroupBy(r => r.Key, StringComparer.Ordinal))
             {
-                result.Add(part);
-                continue;
+                Row[] rows = [.. joined];
+                var shared = parts.Any(other => other != part && other.Key == joined.Key)
+                    || changes.Deleted.Values.Any(r => r.Key == joined.Key && DataSources.IsNightscoutConnector(r.DataSource));
+                var ofAnother = shared || rows.Any(r => DataSources.IsNightscoutConnector(r.DataSource)) ? true : await to.HoldsAnothersAsync(joined.Key, ct);
+                if (ofAnother is null)
+                {
+                    unsure.AddRange(part.Rows);
+                    kept = null;
+                    break;
+                }
+
+                if (ofAnother is false)
+                {
+                    if (rows.Any(r => r.Model == typeof(CarbIntake)))
+                        kept = kept with { Absorbs = [.. kept.Absorbs, joined.Key] };
+                    continue;
+                }
+
+                kept = kept with { Rows = [.. kept.Rows.Except(rows)] };
+                if (shared || rows.Any(r => changes.Written.ContainsKey(r.Id)))
+                    apart.Add(new Part(Served(part.Treatment, rows, rows.Where(IsExtended)), rows));
             }
 
-            var shared = parts.Any(other => other != part && other.Key == carbs.Key)
-                || changes.Deleted.Values.Any(r => r.Key == carbs.Key && DataSources.IsNightscoutConnector(r.DataSource));
-            var apart = shared || DataSources.IsNightscoutConnector(carbs.DataSource) ? true : await to.HoldsAnothersAsync(carbs.Key, ct);
-            if (apart is null)
-            {
-                unsure.AddRange(part.Rows);
+            if (kept is null)
                 continue;
+            if (kept.Rows.Count < part.Rows.Count)
+            {
+                var left = part.Rows.Except(kept.Rows).ToHashSet();
+                kept = kept with
+                {
+                    Treatment = Served(part.Treatment, kept.Rows, parts.SelectMany(p => p.Rows)
+                        .Where(r => LegacyTreatmentTables.IsPartOfDose(r.Record) && !left.Contains(r))),
+                };
             }
 
-            if (apart is false)
-            {
-                result.Add(part with { Absorbs = [carbs.Key] });
-                continue;
-            }
-
-            result.Add(new Part(HalfOf(part.Treatment, bolus), [.. part.Rows.Where(r => r != carbs)]));
-            if (shared || changes.Written.ContainsKey(carbs.Id))
-                result.Add(new Part(HalfOf(part.Treatment, carbs), [carbs]));
+            result.Add(kept);
+            result.AddRange(apart);
         }
 
         return (result, unsure);
 
-        Treatment HalfOf(Treatment meal, Row half)
+        static bool IsExtended(Row row) => row.Record is TempBasal { ExtendedBolusRate: not null };
+
+        Treatment Served(Treatment whole, IReadOnlyList<Row> rows, IEnumerable<Row> partsOfDose)
         {
             var treatment = LegacyTreatmentTables.AssembleWritten(
                 [
-                    (IV4Record)half.Record,
-                    .. parts.SelectMany(p => p.Rows).Select(r => r.Record).OfType<IV4Record>()
-                        .Where(r => r is Note || (LegacyTreatmentTables.IsPartOfDose(r) && half.Model == typeof(Bolus))),
+                    .. rows.Where(r => r.Model == typeof(Bolus) || r.Model == typeof(CarbIntake))
+                        .Concat(partsOfDose).Concat(parts.SelectMany(p => p.Rows).Where(r => r.Record is Note))
+                        .Select(r => r.Record).OfType<IV4Record>().DistinctBy(r => r.Id),
                 ])[0];
-            treatment.SrvCreated = meal.SrvCreated;
-            treatment.SrvModified = meal.SrvModified;
-            if (half.Model == typeof(CarbIntake))
+            treatment.SrvCreated = whole.SrvCreated;
+            treatment.SrvModified = whole.SrvModified;
+            if (rows.Any(r => r.Model == typeof(CarbIntake)))
             {
-                treatment.FoodType = meal.FoodType;
-                treatment.Fat = meal.Fat;
-                treatment.Protein = meal.Protein;
+                treatment.FoodType = whole.FoodType;
+                treatment.Fat = whole.Fat;
+                treatment.Protein = whole.Protein;
             }
 
             return treatment;

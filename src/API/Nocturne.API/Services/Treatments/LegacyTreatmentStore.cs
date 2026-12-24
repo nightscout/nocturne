@@ -622,6 +622,8 @@ internal sealed class LegacyTreatmentStore(
     /// <inheritdoc cref="ITreatmentStore.GetUpstreamDocumentAsync"/>
     internal async Task<UpstreamDocument> GetUpstreamDocumentAsync(Treatment written, CancellationToken ct)
     {
+        if (await WithoutPulledExtendedAsync(written, ct) is { } withoutExtended)
+            return new UpstreamDocument(withoutExtended);
         if (written is not { Insulin: null, Carbs: not null, RecordId: { } row, LegacyId: { Length: > 0 } key })
             return new UpstreamDocument(written);
         if (await _repositories.Boluses.GetByLegacyIdAsync(key, ct) is not { } bolus)
@@ -646,6 +648,25 @@ internal sealed class LegacyTreatmentStore(
         }
 
         return new UpstreamDocument((await _projection.GetProjectedTogetherAsync([.. parts, carbs], ct)).FirstOrDefault() ?? meal ?? written);
+    }
+
+    /// <summary>
+    /// <paramref name="written"/> without an extended part that was read from Nightscout under another id, or none when it
+    /// has no such part. That document is still there, and the insulin would be in two.
+    /// </summary>
+    private async Task<Treatment?> WithoutPulledExtendedAsync(Treatment written, CancellationToken ct)
+    {
+        if (!ExtendedBolusPart.IsComboBolus(written.EventType) || written.RecordId is not { } row)
+            return null;
+
+        IV4Record? dose = await _repositories.Boluses.GetByIdAsync(row, ct);
+        dose ??= await _repositories.CarbIntakes.GetByIdAsync(row, ct);
+        if (dose is null)
+            return null;
+
+        var parts = PartsOf(dose, await CorrelatedAsync([dose.CorrelationId], ct));
+        var own = parts.Where(r => r is not TempBasal || r.LegacyId == dose.LegacyId || !DataSources.IsNightscoutConnector(r.DataSource)).ToList();
+        return own.Count == parts.Count ? null : (await _projection.GetProjectedTogetherAsync(own, ct)).FirstOrDefault();
     }
 
     /// <summary>
