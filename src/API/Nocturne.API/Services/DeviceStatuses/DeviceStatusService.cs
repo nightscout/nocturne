@@ -151,7 +151,7 @@ internal sealed class DeviceStatusService(
 
     public Task<DeviceStatus?> ReplaceDeviceStatusAsync(
         string id, DeviceStatus status, CancellationToken cancellationToken = default) =>
-        ReplaceAsync(id, status, WriteOrigin.Live, cancellationToken);
+        ReplaceAsync(id, status, WriteOrigin.Live, edited: true, cancellationToken);
 
     public async Task RewriteFromUpstreamAsync(
         IReadOnlyList<DeviceStatus> statuses, WriteOrigin origin, CancellationToken cancellationToken = default)
@@ -159,18 +159,22 @@ internal sealed class DeviceStatusService(
         processing.PurifyDocuments(statuses);
 
         foreach (var status in statuses.Where(s => s.Id is { Length: > 0 }))
-            await ReplaceAsync(status.Id!, status, origin, cancellationToken);
+            await ReplaceAsync(status.Id!, status, origin, edited: false, cancellationToken);
     }
 
     /// <remarks>
     /// The id may be only the wire form of the stored one, and the stored snapshots are found by the
-    /// stored id.
+    /// stored id. A person's edit writes back the document it read, which has the battery under both keys, so an
+    /// <c>uploader.battery</c> that differs from the stored one is the edit and replaces the flattened one.
     /// </remarks>
     private async Task<DeviceStatus?> ReplaceAsync(
-        string id, DeviceStatus status, WriteOrigin origin, CancellationToken cancellationToken)
+        string id, DeviceStatus status, WriteOrigin origin, bool edited, CancellationToken cancellationToken)
     {
-        if (await store.GetByIdAsync(id, cancellationToken) is not { Id: { } storedId })
+        if (await store.GetByIdAsync(id, cancellationToken) is not { Id: { } storedId } stored)
             return null;
+
+        if (edited && status.Uploader?.Battery is { } battery && battery != stored.UploaderBattery)
+            status.UploaderBattery = battery;
 
         await UnstorableText.RefuseEditAsync(status, ReasonFor, r => UnstorableText.Of(r, null), rejected);
         if (await decomposer.ReplaceAsync(storedId, status, origin, cancellationToken) is null)

@@ -39,8 +39,8 @@ public interface IIobCobReader
 
     /// <summary>
     /// The live <see cref="ReadTotalAsync"/> calculated at <paramref name="now"/> and never answered from the
-    /// cache, for a caller that reads because something was just recorded. The answer replaces the cached one,
-    /// unless that one is of a later instant.
+    /// cache, for a caller whose reader looks for the dose that was just recorded. The answer replaces the cached
+    /// one, unless that one is of a later instant.
     /// </summary>
     Task<IobCobReading> ReadFreshTotalAsync(long now, CancellationToken ct = default);
 

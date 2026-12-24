@@ -26,6 +26,7 @@ public class DeviceStatusServiceWriteTests
 
     private readonly Mock<IDeviceStatusGroupRepository> _groups = new();
     private readonly Mock<IApsSnapshotRepository> _aps = new();
+    private readonly Mock<IUploaderSnapshotRepository> _uploaders = new();
     private readonly RecordingDocumentChanges<DeviceStatus> _changes = new();
     private readonly Mock<IDataEventSink<DeviceStatus>> _events = new();
 
@@ -161,6 +162,47 @@ public class DeviceStatusServiceWriteTests
         _events.Verify(e => e.OnUpdatedAsync(replaced, It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    /// <summary>The stored battery is 40. An edit writes back the document it read, which has it under both keys.</summary>
+    [Theory]
+    [InlineData(40, 50, 50)]
+    [InlineData(30, 40, 30)]
+    [InlineData(40, 40, 40)]
+    [InlineData(30, null, 30)]
+    public async Task Replace_WithBothBatteries_TakesTheOneThatWasEdited(int flattened, int? nested, int expected)
+    {
+        var status = await WrittenAsync(flattened, nested, (service, body) => service.ReplaceDeviceStatusAsync(StoredId, body));
+
+        status.UploaderBattery.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task ARewriteFromUpstream_IsNoEdit_SoTheFlattenedBatteryStays()
+    {
+        var status = await WrittenAsync(40, 60, (service, body) => service.RewriteFromUpstreamAsync([body], WriteOrigin.Live));
+
+        status.UploaderBattery.Should().Be(40);
+    }
+
+    private async Task<DeviceStatus> WrittenAsync(
+        int flattened, int? nested, Func<DeviceStatusService, DeviceStatus, Task> write)
+    {
+        _uploaders.Setup(r => r.GetByLegacyIdAsync(StoredId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UploaderSnapshot { Id = Guid.CreateVersion7(), LegacyId = StoredId, Timestamp = DateTime.UtcNow, Battery = 40 });
+        DeviceStatus? written = null;
+        var decomposer = new Mock<IDeviceStatusDecomposer>();
+        decomposer
+            .Setup(d => d.ReplaceAsync(StoredId, It.IsAny<DeviceStatus>(), WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .Callback<string, DeviceStatus, WriteOrigin, CancellationToken>((_, body, _, _) => written = body)
+            .ReturnsAsync(new DecompositionResult());
+
+        await write(Service(decomposer.Object), new DeviceStatus
+        {
+            Id = StoredId, Device = "phone", UploaderBattery = flattened, Uploader = new UploaderStatus { Battery = nested },
+        });
+
+        return written!;
+    }
+
     private DeviceStatusService Service(IDeviceStatusDecomposer decomposer)
     {
         var stateSpans = new Mock<IStateSpanRepository>();
@@ -173,7 +215,7 @@ public class DeviceStatusServiceWriteTests
                 _groups.Object,
                 _aps.Object,
                 Mock.Of<IPumpSnapshotRepository>(),
-                Mock.Of<IUploaderSnapshotRepository>(),
+                _uploaders.Object,
                 stateSpans.Object,
                 Mock.Of<IDeviceStatusExtrasRepository>(),
                 TimeProvider.System,

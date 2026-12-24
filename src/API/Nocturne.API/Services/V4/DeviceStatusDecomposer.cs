@@ -1333,7 +1333,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         V4Models.UploaderSnapshot? uploader = null;
         if (ds.Uploader != null || ds.UploaderBattery.HasValue)
         {
-            uploader = MapToUploaderSnapshot(ds, legacyId, source, correlationId, group?.Uploader);
+            uploader = MapToUploaderSnapshot(ds, legacyId, source, correlationId);
             uploader.DeviceId = uploaderDeviceId;
             if (group is { Uploader: null })
                 uploader.DataSource = statusSource;
@@ -1896,13 +1896,10 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
 
     /// <remarks>
     /// Of a status with both batteries Nightscout's <c>dataloader.js</c> takes the flattened <c>uploaderBattery</c>.
-    /// An edit writes back the document it read, which has both, so there an <c>uploader.battery</c> that differs from
-    /// the stored one is the edit and wins.
     /// </remarks>
     private V4Models.UploaderSnapshot MapToUploaderSnapshot(
-        DeviceStatus ds, string? legacyId, string? source, Guid? correlationId, V4Models.UploaderSnapshot? stored)
+        DeviceStatus ds, string? legacyId, string? source, Guid? correlationId)
     {
-        var edited = stored is not null && ds.Uploader?.Battery is { } nested && nested != stored.Battery;
         return new V4Models.UploaderSnapshot
         {
             Timestamp = ResolveTimestamp(ds),
@@ -1912,7 +1909,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             DataSource = source,
             CorrelationId = correlationId,
             Name = ds.Uploader?.Name,
-            Battery = edited ? ds.Uploader!.Battery : ds.UploaderBattery,
+            Battery = ds.UploaderBattery,
             BatteryVoltage = ds.Uploader?.BatteryVoltage,
             IsCharging = ds.IsCharging ?? ds.Uploader?.IsCharging,
             Temperature = ds.Uploader?.Temperature,

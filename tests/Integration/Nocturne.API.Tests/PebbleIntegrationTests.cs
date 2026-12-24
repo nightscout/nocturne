@@ -69,14 +69,20 @@ public class PebbleIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutp
     }
 
     [Fact]
-    public async Task OfBothBatteries_TheFlattenedOneIsServed()
+    public async Task OfBothBatteries_TheFlattenedOneIsServed_UntilAnEditChangesTheOther()
     {
+        var id = Nocturne.Core.Models.MongoObjectId.NewObjectId();
         await PostReadingAsync(1, "Flat");
         await PostAsync("/api/v1/devicestatus", new
         {
-            device = "phone", created_at = Iso(1), uploader = new { battery = 60 }, uploaderBattery = 40,
+            _id = id, device = "phone", created_at = Iso(1), uploader = new { battery = 60 }, uploaderBattery = 40,
         });
 
         (await GetAsync("/pebble"))["bgs"]![0]!["battery"]!.GetValue<string>().Should().Be("40");
+
+        var edit = await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/devicestatus/{id}", new { uploader = new { battery = 55 } });
+        edit.IsSuccessStatusCode.Should().BeTrue(await edit.Content.ReadAsStringAsync());
+
+        (await GetAsync("/pebble"))["bgs"]![0]!["battery"]!.GetValue<string>().Should().Be("55");
     }
 }
