@@ -895,7 +895,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
             return new ConnectorFoodEntryPurge(
                 stored.Count(e => e.Status != ConnectorFoodEntryStatus.Deleted),
                 [.. stored.Where(e => e.Status == ConnectorFoodEntryStatus.Pending).Select(e => e.Id)]);
-        }, standsWithoutCheck: purge => purge.Count == 0, ct: ct);
+        }, standsWithoutCheck: _ => false, ct: ct);
     }
 
     private const string EntryTable = "connector_food_entries";

@@ -326,7 +326,11 @@ public sealed class ConnectorFoodEntryDataPurgeTests : IDisposable
         var intakeId = await MatchedMealAsync(small, carbs: 40);
         (await _entries.AcceptMatchAsync(large.Id, new TreatmentFood
         {
-            Id = Guid.CreateVersion7(), CarbIntakeId = intakeId, FoodId = large.FoodId, Portions = 100, Carbs = 60,
+            Id = Guid.CreateVersion7(),
+            CarbIntakeId = intakeId,
+            FoodId = large.FoodId,
+            Portions = 100,
+            Carbs = 60,
         })).Should().Be(AcceptMatchOutcome.Linked);
         _context.ChangeTracker.Clear();
         await DeleteAsync("MyFitnessPal", allowReimport: true, expected: 2);

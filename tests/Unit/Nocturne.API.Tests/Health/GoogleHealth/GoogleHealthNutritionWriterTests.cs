@@ -573,8 +573,12 @@ public sealed class GoogleHealthNutritionWriterTests : IAsyncLifetime
         var served = (await Intakes().GetByIdAsync((await IntakesAsync()).Single().Id))!;
         _db.ConnectorFoodEntries.Add(new ConnectorFoodEntryEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = _db.TenantId, ConnectorSource = "myfitnesspal-connector", ExternalEntryId = "left",
-            Status = ConnectorFoodEntryStatus.Deleted, MatchedCarbIntakeId = served.Id,
+            Id = Guid.CreateVersion7(),
+            TenantId = _db.TenantId,
+            ConnectorSource = "myfitnesspal-connector",
+            ExternalEntryId = "left",
+            Status = ConnectorFoodEntryStatus.Deleted,
+            MatchedCarbIntakeId = served.Id,
         });
         await _db.SaveChangesAsync();
         _db.ChangeTracker.Clear();
