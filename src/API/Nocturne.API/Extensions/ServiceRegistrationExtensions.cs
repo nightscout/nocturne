@@ -1207,6 +1207,9 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ISignalRBroadcastService, SignalRBroadcastService>();
         services.AddScoped<ISyncProgressReporter, SignalRSyncProgressReporter>();
 
+        services.AddSingleton<RecentWrites>();
+        services.AddScoped<OverlappingWrites>();
+        services.AddScoped<StoredRecordCorrections>();
         services.AddScoped<IRecordChangeSubscriber, SignalRRecordChangeSubscriber>();
         services.AddScoped<IRecordChangeSubscriber, StateSpanRecordChangeSubscriber>();
         services.AddScoped<IRecordChangeSubscriber, SettledSpanTreatments>();

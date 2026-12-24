@@ -56,6 +56,13 @@ public class Treatment : ProcessableDocumentBase
     public Guid? RecordId { get; set; }
 
     /// <summary>
+    /// The uuid of the stored carb intake a meal is served with, when <see cref="RecordId"/> is its bolus. Never on
+    /// the wire.
+    /// </summary>
+    [JsonIgnore]
+    public Guid? CarbsRecordId { get; set; }
+
+    /// <summary>
     /// The carbs a meal is served with that were not sent in one document with its insulin: a person or another upload
     /// put the two together. Null for a meal sent as one. Never on the wire.
     /// </summary>

@@ -1814,6 +1814,18 @@ internal static class LegacyTreatmentTables
         ServeCalculation(treatment, calculation);
     }
 
+    /// <summary>A copy of <paramref name="treatment"/> with no carbs in it.</summary>
+    internal static Treatment WithoutCarbs(Treatment treatment)
+    {
+        var left = treatment.ShallowCopy();
+        left.CarbsRecordId = null;
+        left.CarbsSentApart = null;
+        left.Carbs = left.Fat = left.Protein = null;
+        left.AbsorptionTime = left.CarbTime = null;
+        left.FoodType = null;
+        return left;
+    }
+
     /// <summary>The live <paramref name="records"/> as a read of their tables fetches them.</summary>
     internal static List<FetchedRecord> Fetched(IEnumerable<IV4Record> records) =>
     [
@@ -1961,6 +1973,7 @@ internal static class LegacyTreatmentTables
             Id = bolus.Id.ToString(),
             LegacyId = bolus.LegacyId,
             RecordId = bolus.Id,
+            CarbsRecordId = carb.Id,
             AdditionalProperties = TreatmentClientId.ToTreatment(bolus.AdditionalProperties),
             RawTimestamp = TreatmentUploadedTimestamp.Of(bolus.AdditionalProperties),
             EventType = TreatmentUploadedEventType.Of(bolus.AdditionalProperties)
