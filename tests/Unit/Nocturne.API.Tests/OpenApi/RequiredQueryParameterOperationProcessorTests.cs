@@ -129,7 +129,7 @@ public sealed class RequiredQueryParameterOperationProcessorTests : IAsyncLifeti
         var settings = new AspNetCoreOpenApiDocumentGeneratorSettings();
         NSwagDocumentConfiguration.Configure(
             settings,
-            Mock.Of<IActionDescriptorCollectionProvider>(actions => actions.ActionDescriptors == new ActionDescriptorCollection([], 1)));
+            Mock.Of<IActionDescriptorCollectionProvider>(actions => actions.ActionDescriptors == new ActionDescriptorCollection(Array.Empty<Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor>(), 1)));
 
         var parameters = await QueryParametersOfAsync(settings, "/api/v4/me/flag-rules/preview");
 
