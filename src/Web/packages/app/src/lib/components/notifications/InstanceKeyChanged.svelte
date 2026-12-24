@@ -15,7 +15,7 @@
   }
 
   function channelName(channel: UndecryptableAlertChannel): string {
-    const rule = channel.ruleName ?? "";
+    const rule = channel.ruleName ?? "Fallback channel";
     return channel.destination ? `${rule} (${channel.destination})` : rule;
   }
 

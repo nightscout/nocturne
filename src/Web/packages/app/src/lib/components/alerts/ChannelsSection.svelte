@@ -50,6 +50,7 @@
   } from "./types";
   import { channelStateLine } from "./channelState.svelte";
   import { CHANNEL_META, findChannelMeta, type ChannelMetaEntry } from "./channelMeta";
+  import WebhookSecretField from "./WebhookSecretField.svelte";
   import {
     channelDescription,
     channelDestinationHelper,
@@ -490,48 +491,19 @@
             <p class="text-xs text-muted-foreground">{channelDestinationHelper(opt.type)}</p>
           {/if}
           {#if ch.channelType === ChannelType.Webhook}
-            <div class="space-y-1.5">
-              <Label size="sm" for="channel-secret-{i}">Signing secret (optional)</Label>
-              <div class="flex items-center gap-2">
-                <Input
-                  id="channel-secret-{i}"
-                  type="password"
-                  autocomplete="off"
-                  size="sm"
-                  placeholder={
-                    ch.hasSecret ? "Saved. Type to replace" : "Shared with your receiver"
-                  }
-                  aria-describedby="channel-secret-helper-{i}"
-                  value={ch.secret ?? ""}
-                  oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-                    channels[i].secret = e.currentTarget.value;
-                  }}
-                />
-                {#if ch.hasSecret}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    class="shrink-0"
-                    onclick={() => {
-                      channels[i].hasSecret = false;
-                      channels[i].secret = "";
-                    }}
-                  >
-                    Remove
-                  </Button>
-                {/if}
-              </div>
-              <p id="channel-secret-helper-{i}" class="text-xs text-muted-foreground">
-                Set this to have Nocturne sign each request with an
-                <code>X-Nocturne-Signature</code> header your receiver can verify. Leave blank if
-                your receiver does not check signatures.{#if
-                  ch.hasSecret && !isDestinationWithheld(ch)
-                }
-                  Changing the URL above does not carry the saved secret over. Enter it again.
-                {/if}
-              </p>
-            </div>
+            <WebhookSecretField
+              id="channel-secret-{i}"
+              secret={ch.secret}
+              hasSecret={ch.hasSecret}
+              urlShown={!isDestinationWithheld(ch)}
+              onType={(secret) => {
+                channels[i].secret = secret;
+              }}
+              onRemove={() => {
+                channels[i].hasSecret = false;
+                channels[i].secret = "";
+              }}
+            />
           {/if}
           <div class="space-y-1.5">
             <Label size="sm" for="channel-label-{i}">Label (optional)</Label>

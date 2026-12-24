@@ -82,13 +82,65 @@ describe("RelayFallbackCard", () => {
 
     await page.getByRole("button", { name: "Webhook" }).click();
     await expect.element(page.getByRole("button", { name: "Save" })).toBeDisabled();
-    await page.getByRole("textbox").fill("https://example.test/hook");
+    await page.getByRole("textbox", { name: "Webhook URL" }).fill("https://example.test/hook");
     await page.getByRole("button", { name: "Save" }).click();
 
     await expect
       .poll(() => saved.mock.calls[0]?.[0])
       .toEqual({
-        channels: [{ channelType: ChannelType.Webhook, destination: "https://example.test/hook" }],
+        channels: [
+          { channelType: ChannelType.Webhook, destination: "https://example.test/hook", secret: "" },
+        ],
       });
+  });
+
+  describe("the signing secret of a webhook", () => {
+    const url = "https://example.test/hook";
+    const secretField = () => page.getByLabelText("Signing secret (optional)");
+    const save = () => page.getByRole("button", { name: "Save" }).click();
+    const sent = () => saved.mock.calls[0]?.[0].channels;
+
+    beforeEach(async () => {
+      fallback = {
+        ...fallback,
+        channels: [
+          { channelType: ChannelType.Webhook, destination: url, hasSecret: true },
+          { channelType: ChannelType.ResendEmail, destination: "care@example.test" },
+        ],
+      };
+      await render(RelayFallbackCard, { canEdit: true });
+    });
+
+    it("is offered for a webhook only, and says that one is saved", async () => {
+      await expect.element(secretField()).toHaveAttribute("placeholder", "Saved. Type to replace");
+      expect(secretField().elements()).toHaveLength(1);
+    });
+
+    it("is kept by a save that changes another channel", async () => {
+      await page.getByRole("button", { name: "Remove fallback channel" }).nth(1).click();
+      await save();
+
+      await expect
+        .poll(sent)
+        .toEqual([{ channelType: ChannelType.Webhook, destination: url, secret: undefined }]);
+    });
+
+    it("is sent when it is typed in, and removed on request", async () => {
+      await page.getByRole("button", { name: "Remove", exact: true }).click();
+      await save();
+      await expect.poll(() => sent()?.[0].secret).toBe("");
+
+      saved.mockClear();
+      await secretField().fill("shared");
+      await save();
+      await expect.poll(() => sent()?.[0].secret).toBe("shared");
+    });
+
+    it("does not follow the webhook to another URL", async () => {
+      await page.getByRole("textbox", { name: "Webhook URL" }).fill(`${url}/2`);
+      await save();
+
+      await expect.poll(() => sent()?.[0].secret).toBe("");
+    });
   });
 });

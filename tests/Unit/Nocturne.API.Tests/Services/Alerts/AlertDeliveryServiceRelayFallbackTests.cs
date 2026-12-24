@@ -55,8 +55,11 @@ public class AlertDeliveryServiceRelayFallbackTests
             SettableTenantAccessor.Resolved(Tenant),
             providers: services,
             relay: _relay,
-            fallback: new RelayFallbackChannels(new TenantAlertSettingsRepository(contexts, TimeProvider.System), _owners.Object));
+            fallback: Fallback());
     }
+
+    private RelayFallbackChannels Fallback() =>
+        new(new TenantAlertSettingsRepository(_factory.AsNocturneFactory(), TimeProvider.System), _owners.Object, WebhookTestHarness.Encryption());
 
     private static AlertRuleChannelSnapshot Discord() =>
         new(Guid.NewGuid(), Guid.NewGuid(), ChannelType.DiscordChannel, "1234567890", null, 0);
@@ -190,6 +193,42 @@ public class AlertDeliveryServiceRelayFallbackTests
         fallback.AlertRuleChannelId.Should().BeNull();
         VerifyOwnerTold(Times.Once());
         _relay.Sends.Should().BeEmpty("a send held back never reached the relay");
+    }
+
+    [Theory]
+    [InlineData("shared", true)]
+    [InlineData(null, false)]
+    public async Task A_fallback_webhook_is_signed_with_the_secret_it_was_given(string? secret, bool signed)
+    {
+        _relay.Health = TestRelayGate.NotReachableSince(DateTimeOffset.UtcNow.AddMinutes(-3));
+        var (instance, excursion) = await SeedAsync();
+        await Fallback().SaveAsync([new(ChannelType.Webhook, WebhookTestHarness.Url, secret)], CancellationToken.None);
+
+        await Service().DispatchAsync(instance, [Discord()], Payload(instance, excursion), CancellationToken.None);
+
+        _webhook.CapturedBody.Should().NotBeNull();
+        (_webhook.Signature is not null).Should().Be(signed);
+    }
+
+    [Fact]
+    public async Task A_save_stores_a_new_secret_as_ciphertext_keeps_one_not_sent_and_removes_a_blank_one()
+    {
+        const string other = "https://203.0.113.11/hook";
+        async Task<List<string?>> SaveAsync(params RelayFallbackChannel[] channels)
+        {
+            await Fallback().SaveAsync(channels, CancellationToken.None);
+            return [.. (await Fallback().ReadAsync(CancellationToken.None)).Select(c => c.Secret)];
+        }
+
+        var stored = (await SaveAsync(new RelayFallbackChannel(ChannelType.Webhook, WebhookTestHarness.Url, " shared "))).Single();
+        stored.Should().NotBeNull().And.NotContain("shared");
+        WebhookTestHarness.Encryption().TryDecrypt(stored!, out var plain).Should().BeTrue();
+        plain.Should().Be("shared");
+
+        (await SaveAsync(new(ChannelType.Webhook, other), new(ChannelType.Webhook, WebhookTestHarness.Url)))
+            .Should().Equal(null, stored);
+        (await SaveAsync(new RelayFallbackChannel(ChannelType.Webhook, WebhookTestHarness.Url, "")))
+            .Should().Equal((string?)null);
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 using FluentValidation;
 using Nocturne.API.Controllers.V4.Monitoring;
+using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Models.Alerts;
 
 namespace Nocturne.API.Validators.Alerts;
@@ -32,6 +33,15 @@ public class RelayFallbackChannelDtoValidator : AbstractValidator<RelayFallbackC
                        && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp))
             .When(c => c.ChannelType == ChannelType.Webhook)
             .WithMessage("A webhook fallback needs an http or https URL.");
+
+        RuleFor(c => c.Secret)
+            .Must(string.IsNullOrWhiteSpace)
+            .When(c => c.ChannelType != ChannelType.Webhook)
+            .WithMessage("Only a webhook fallback has a signing secret.");
+
+        RuleFor(c => c.Secret)
+            .Must(s => AlertRuleChannelWriter.SecretBytes(s) <= AlertRuleChannelWriter.SecretMaxBytes)
+            .WithMessage($"The signing secret must be at most {AlertRuleChannelWriter.SecretMaxBytes} bytes once UTF-8 encoded.");
 
         RuleFor(c => c.Destination)
             .EmailAddress()

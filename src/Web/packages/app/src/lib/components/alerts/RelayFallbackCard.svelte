@@ -16,6 +16,11 @@
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { findChannelMeta, isChannelKind } from "./channelMeta";
   import { channelDestinationLabel, channelLabel, destinationError } from "./channelText.svelte";
+  import { applyChannelDestination, channelSecretToSave } from "./types";
+  import WebhookSecretField from "./WebhookSecretField.svelte";
+
+  /** A fallback channel as the card edits it. */
+  type Draft = RelayFallbackChannelDto & { destination: string; hasSecret?: boolean };
 
   interface Props {
     /** Whether the caller may change the fallback channels. */
@@ -35,16 +40,19 @@
   const recipientsQuery = $derived(canEdit ? getInAppRecipients() : null);
   const recipients = $derived(recipientsQuery?.current ?? []);
 
-  let draft = $state<RelayFallbackChannelDto[] | null>(null);
+  let draft = $state<Draft[] | null>(null);
   let saving = $state(false);
-  const channels = $derived(draft ?? fallbackQuery.current?.channels ?? []);
+  const channels: Partial<Draft>[] = $derived(draft ?? fallbackQuery.current?.channels ?? []);
 
   function memberName(subjectId: string | undefined): string {
     return recipients.find((r) => r.subjectId === subjectId)?.name ?? "Member";
   }
 
-  function edit(): RelayFallbackChannelDto[] {
-    draft ??= (fallbackQuery.current?.channels ?? []).map((c) => ({ ...c }));
+  function edit(): Draft[] {
+    draft ??= (fallbackQuery.current?.channels ?? []).map((c) => ({
+      ...c,
+      destination: c.destination ?? "",
+    }));
     return draft;
   }
 
@@ -64,7 +72,13 @@
     if (!draft) return;
     saving = true;
     try {
-      await updateRelayFallback({ channels: draft });
+      await updateRelayFallback({
+        channels: draft.map((c) => ({
+          channelType: c.channelType,
+          destination: c.destination,
+          secret: channelSecretToSave(c),
+        })),
+      });
       draft = null;
       toast.success("Fallback channels saved");
     } catch (err) {
@@ -134,11 +148,25 @@
               aria-invalid={error != null}
               value={channel.destination ?? ""}
               oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-                edit()[i].destination = e.currentTarget.value.trim();
+                applyChannelDestination(edit()[i], e.currentTarget.value.trim());
               }}
             />
             {#if error}
               <p class="text-xs text-status-warning">{error}</p>
+            {/if}
+            {#if type === ChannelType.Webhook}
+              <WebhookSecretField
+                id="relay-fallback-secret-{i}"
+                secret={channel.secret}
+                hasSecret={channel.hasSecret}
+                urlShown
+                onType={(secret) => {
+                  edit()[i].secret = secret;
+                }}
+                onRemove={() => {
+                  Object.assign(edit()[i], { hasSecret: false, secret: "" });
+                }}
+              />
             {/if}
           {/if}
         </div>

@@ -1201,9 +1201,7 @@ export function toChannelRequest(c: ChannelDef): CreateAlertRuleChannelRequest {
     // device_action carries its selected capabilities as a JSON object;
     // the server serialises it to JSONB. Omit for channels without metadata.
     metadata: c.metadata ?? undefined,
-    // Omitted keeps the stored secret, empty clears it — the editor only ever
-    // knows whether one exists, never what it is.
-    secret: c.secret ? c.secret : c.hasSecret ? undefined : "",
+    secret: channelSecretToSave(c),
   };
 }
 
@@ -1258,11 +1256,25 @@ export function currentChannelState(channel: ChannelDef): ChannelState {
 }
 
 /**
+ * The signing secret to send with a channel: omitted it keeps the stored one, and empty it clears it. An
+ * editor knows only whether one is stored, never what it is.
+ */
+export function channelSecretToSave({
+  secret,
+  hasSecret,
+}: Pick<ChannelDef, "hasSecret" | "secret">): string | undefined {
+  return secret ? secret : hasSecret ? undefined : "";
+}
+
+/**
  * Applies a destination edit to a channel row. A stored secret is held against the channel's type
  * and destination, so retyping the destination leaves it behind — the row must stop reporting a
  * saved secret unless the editor is carrying a replacement the user typed.
  */
-export function applyChannelDestination(channel: ChannelDef, destination: string): void {
+export function applyChannelDestination(
+  channel: Pick<ChannelDef, "hasSecret" | "secret"> & { destination?: string },
+  destination: string
+): void {
   if (channel.hasSecret && !channel.secret && destination !== channel.destination) {
     channel.hasSecret = false;
   }

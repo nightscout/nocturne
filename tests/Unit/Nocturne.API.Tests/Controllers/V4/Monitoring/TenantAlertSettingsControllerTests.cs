@@ -340,7 +340,7 @@ public class TenantAlertSettingsControllerTests
     [InlineData(Scope.AlertsReadWrite, true)]
     public async Task Only_a_caller_who_may_change_the_fallback_channels_gets_where_they_go(string scope, bool sent)
     {
-        RelayFallbackChannel[] stored = [.. RelayFallbackChannel.Allowed.Select(t => new RelayFallbackChannel(t, $"address-of-{t}"))];
+        RelayFallbackChannel[] stored = [.. RelayFallbackChannel.Allowed.Select(t => new RelayFallbackChannel(t, $"address-of-{t}", t == ChannelType.Webhook ? "ciphertext" : null))];
         var fallback = new Mock<IRelayFallbackChannels>();
         fallback.Setup(f => f.ReadAsync(It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         var http = new DefaultHttpContext();
@@ -359,6 +359,9 @@ public class TenantAlertSettingsControllerTests
         var channels = body["channels"]!.AsArray().Select(c => c!.AsObject()).ToList();
         channels.Select(c => c["channelType"]!.GetValue<string>())
             .Should().Equal(stored.Select(c => EnumWireNames<ChannelType>.Of(c.ChannelType)));
+        body.ToJsonString().Should().NotContain("ciphertext");
+        channels.Where(c => c["hasSecret"]!.GetValue<bool>()).Select(c => c["channelType"]!.GetValue<string>())
+            .Should().Equal(sent ? ["webhook"] : []);
         if (sent)
             channels.Select(c => c["destination"]!.GetValue<string>()).Should().Equal(stored.Select(c => c.Destination));
         else

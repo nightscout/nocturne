@@ -35,6 +35,19 @@ public class UpdateRelayFallbackChannelsRequestValidatorTests
     }
 
     [Theory]
+    [InlineData(ChannelType.Webhook, "https://example.test/hook", 256, true)]
+    [InlineData(ChannelType.Webhook, "https://example.test/hook", 257, false)]
+    [InlineData(ChannelType.ResendEmail, "carer@example.test", 0, true)]
+    [InlineData(ChannelType.ResendEmail, "carer@example.test", 1, false)]
+    public void Only_a_webhook_has_a_signing_secret_and_of_a_limited_size(ChannelType type, string destination, int length, bool valid)
+    {
+        var request = With((type, destination));
+        request.Channels[0].Secret = new string('s', length);
+
+        _validator.TestValidate(request).IsValid.Should().Be(valid);
+    }
+
+    [Theory]
     [InlineData(ChannelType.InApp, "not-a-member")]
     [InlineData(ChannelType.Webhook, "ftp://example.test/hook")]
     [InlineData(ChannelType.ResendEmail, "not an address")]

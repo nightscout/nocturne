@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Auth;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -47,7 +48,8 @@ internal static class DeliveryServices
             tenant,
             relay ?? TestRelayGate.Off,
             fallback ?? new RelayFallbackChannels(
-                new TenantAlertSettingsRepository(contexts, clock ?? TimeProvider.System), Mock.Of<ITenantOwnerResolver>()),
+                new TenantAlertSettingsRepository(contexts, clock ?? TimeProvider.System), Mock.Of<ITenantOwnerResolver>(),
+                Mock.Of<ISecretEncryptionService>()),
             watch ?? new RelayDeliveryWatch(
                 Mock.Of<IServiceScopeFactory>(), clock ?? TimeProvider.System, NullLogger<RelayDeliveryWatch>.Instance),
             broadcast ?? Mock.Of<ISignalRBroadcastService>(),
