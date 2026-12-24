@@ -2691,7 +2691,8 @@ public partial class SensorContextEnricherTests
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([snapshot]);
         var source = new DeviceStatusPredictionService(
-            snapshots.Object, _timeProvider, NullLogger<DeviceStatusPredictionService>.Instance);
+            snapshots.Object, Mock.Of<Nocturne.Core.Contracts.Entries.IEntryService>(), _timeProvider,
+            NullLogger<DeviceStatusPredictionService>.Instance);
         return BuildEnricher(predictionService: source).EnrichAsync(BaseContext(), [ForecastRule], CancellationToken.None);
     }
 

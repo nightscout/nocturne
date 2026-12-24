@@ -123,8 +123,7 @@ public interface IDataSourceService
 
     /// <summary>
     /// The connectors that hold a record of any type timed from <paramref name="since"/> on, by their data
-    /// source id. Unlike <see cref="GetDataSourceStatsAsync"/> it leaves no type out: heart rate, steps,
-    /// weight, sleep and food entries count too.
+    /// source id.
     /// </summary>
     Task<IReadOnlySet<string>> ConnectorsWithRecordsSinceAsync(
         DateTime since, CancellationToken cancellationToken = default);
@@ -140,8 +139,9 @@ public interface IDataSourceService
     );
 
     /// <summary>
-    /// Get statistics for each data source aggregated across all tables (V4 glucose repos,
-    /// treatments, device status, state spans, etc.).
+    /// The statistics of each data source over every type it stores
+    /// (<see cref="ISourceOwnedDataReader.StatsBySourceAsync"/>), with the records its connector's
+    /// <c>IConnectorDataPurge</c> describes.
     /// </summary>
     /// <returns>The statistics of every data source asked for, all zero for one with no rows.</returns>
     Task<IReadOnlyDictionary<string, DataSourceStats>> GetDataSourceStatsAsync(
