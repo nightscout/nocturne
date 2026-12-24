@@ -555,7 +555,8 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         if (await IsErasedAsync(V3Collection.Treatments, id, ct)
             || (await _treatmentService.GetTreatmentTombstonesAsync(id, ct)).Count > 0)
         {
-            await _treatmentService.EditHeldFoodLogAsync(id, treatment, patchData: default, ct);
+            if (UndatedReplaceRefusal(sent) is null)
+                await _treatmentService.EditHeldFoodLogAsync(id, treatment, patchData: default, ct);
             return await TreatmentMissingAsync(id, ct);
         }
 

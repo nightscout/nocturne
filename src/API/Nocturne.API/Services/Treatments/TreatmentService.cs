@@ -851,9 +851,24 @@ internal class TreatmentService : ITreatmentService
         if (treatment is null)
             ApplyJsonPatch(edited, patchData, _processing);
         else
-            edited = treatment.ShallowCopy();
-        edited.Id = id;
-        await CreateAsync([edited], splitPreBolus: false, WriteOrigin.Live, TreatmentWriteMode.Edit, cancellationToken);
+            edited = treatment;
+        if (edited.Carbs is null)
+            return;
+
+        // To the client the treatment is deleted, so nothing it adds beside the carbs is stored.
+        var carbs = new Treatment
+        {
+            Id = id,
+            EventType = TreatmentTypes.CarbCorrection,
+            Mills = edited.Mills,
+            UtcOffset = edited.UtcOffset,
+            Carbs = edited.Carbs,
+            Fat = edited.Fat,
+            Protein = edited.Protein,
+            CarbTime = edited.CarbTime,
+            AbsorptionTime = edited.AbsorptionTime,
+        };
+        await CreateAsync([carbs], splitPreBolus: false, WriteOrigin.Live, TreatmentWriteMode.Edit, cancellationToken);
     }
 
     /// <summary>

@@ -4977,12 +4977,19 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         // The text of a meal goes with it, or clients would be served a note in its place.
         void Hold(V4Models.CarbIntake record, Guid? servedId)
         {
-            if (treatmentOf(record) is not { } index || result.Rejected.ContainsKey(index)
-                || !models.Classified.Any(t => t.Index == index && t.Classification.Tables
-                    .All(table => table == typeof(V4Models.CarbIntake) || table == typeof(V4Models.Note))))
+            if (treatmentOf(record) is not { } index || result.Rejected.ContainsKey(index))
+                return;
+            var at = models.Classified.FindIndex(t => t.Index == index);
+            if (at < 0 || !models.Classified[at].Classification.Tables
+                    .All(table => table == typeof(V4Models.CarbIntake) || table == typeof(V4Models.Note)))
                 return;
 
             models.Notes.RemoveAll(note => treatmentOf(note) == index);
+            // A note an earlier write stored is dropped with the other parts the treatment does not write.
+            models.Classified[at] = models.Classified[at] with
+            {
+                Classification = models.Classified[at].Classification with { Tables = new HashSet<Type> { typeof(V4Models.CarbIntake) } },
+            };
             result.Hold(index, servedId);
         }
     }
@@ -4997,7 +5004,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         (held.Timestamp, held.UtcOffset, held.Carbs) = (record.Timestamp, record.UtcOffset, record.Carbs);
         (held.CarbTime, held.AbsorptionTime, held.FatGrams, held.ProteinGrams) =
             (record.CarbTime, record.AbsorptionTime, record.FatGrams, record.ProteinGrams);
-        result.UpdatedRecords.Add(await _repositories.CarbIntakes.UpdateAsync(held.Id, held, origin, ct));
+        try
+        {
+            result.UpdatedRecords.Add(await _repositories.CarbIntakes.UpdateAsync(held.Id, held, origin, ct));
+        }
+        catch (KeyNotFoundException)
+        {
+            // A person deleted it since it was read.
+        }
     }
 
     /// <summary>

@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Models;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -221,6 +222,25 @@ public class CarbFoodTypeIntegrationTests : ApiIntegrationTestBase
         ShouldHold(await BreakdownAsync(time), 0, 0, ("Lasagne", 45));
         await WriteLoopCarbAsync(HttpMethod.Put, time, 30, "Apple");
         ShouldHold(await BreakdownAsync(time), 0, 15, ("Lasagne", 45));
+    }
+
+    [Fact]
+    public async Task ALineOfCarbsAPersonEntered_StaysWhenAnAppEditsThem()
+    {
+        var time = Anchor(2042);
+        var created = await AuthenticatedClient.PostAsJsonAsync("/api/v4/nutrition/carbs", new { timestamp = time, carbs = 45 });
+        created.IsSuccessStatusCode.Should().BeTrue(await created.Content.ReadAsStringAsync());
+        var id = JsonNode.Parse(await created.Content.ReadAsStringAsync())!["id"]!.GetValue<Guid>();
+        (await AuthenticatedClient.PostAsJsonAsync($"/api/v4/nutrition/carbs/{id}/foods", new { carbs = 45, note = "Pasta" }))
+            .IsSuccessStatusCode.Should().BeTrue();
+
+        var edited = await AuthenticatedClient.PutAsJsonAsync("/api/v1/treatments", new
+        {
+            _id = MongoObjectId.FromGuid(id), eventType = "Carb Correction", carbs = 30, created_at = At(time),
+        });
+
+        edited.StatusCode.Should().Be(HttpStatusCode.OK, await edited.Content.ReadAsStringAsync());
+        ShouldHold(await BreakdownAsync(time), 0, 15, ("Pasta", 45));
     }
 
     [Theory]

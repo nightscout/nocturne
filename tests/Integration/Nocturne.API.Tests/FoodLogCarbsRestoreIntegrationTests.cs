@@ -117,6 +117,41 @@ public class FoodLogCarbsRestoreIntegrationTests(ApiIntegrationTestFixture fixtu
         (await LiveAsync()).Should().BeEmpty("the person deleted the meal");
     }
 
+    [Theory]
+    [InlineData("v1 PUT")]
+    [InlineData("v3 PATCH")]
+    public async Task A_note_stored_on_a_served_entry_goes_with_it(string how)
+    {
+        await StoreServedAsync();
+        var served = JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v1/treatments?count=10"))!.AsArray().Single()!.DeepClone();
+        served["notes"] = "pizza";
+        await SendAsync("v1 PUT", served, 40);
+        JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v1/treatments?count=10"))!.AsArray().Single()!["notes"]!.GetValue<string>()
+            .Should().Be("pizza");
+
+        await SendAsync(how, served, 50);
+
+        (await AuthenticatedClient.GetStringAsync("/api/v1/treatments?count=10")).Should().Be("[]");
+    }
+
+    [Fact]
+    public async Task A_v3_write_by_the_old_id_stores_no_dose_and_moves_the_held_meal_only_to_a_time_it_states()
+    {
+        await StoreServedAsync();
+        var served = JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v1/treatments?count=10"))!.AsArray().Single()!.DeepClone();
+        var held = await EditAsync(45);
+        var path = $"/api/v3/treatments/{served["_id"]}";
+
+        using var undated = await AuthenticatedClient.PutAsJsonAsync(path, new { app = "x", eventType = "Carb Correction", carbs = 50 });
+        using var dosed = await AuthenticatedClient.PatchAsJsonAsync(path, new { insulin = 3, carbs = 47 });
+
+        (undated.StatusCode, dosed.StatusCode).Should().Be((HttpStatusCode.Gone, HttpStatusCode.Gone));
+        (await LiveAsync()).Should().Equal((held, 47d));
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        db.CarbIntakes.Single(c => c.Id == held).Timestamp.Should().Be(_at);
+        db.Boluses.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task A_clamped_writers_re_send_of_a_replaced_entry_from_before_its_window_stores_no_second_meal()
     {

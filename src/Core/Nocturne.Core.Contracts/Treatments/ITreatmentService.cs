@@ -325,7 +325,7 @@ public interface ITreatmentService
     );
 
     /// <summary>
-    /// Writes an edit by the id a food log was served under onto the intake held in its place, which no client is
+    /// Writes the carbs of an edit by the id a food log was served under onto the intake held in its place, which no client is
     /// served; nothing when <paramref name="id"/> names no such log. To the client the treatment stays deleted.
     /// </summary>
     /// <param name="id">The id the client names.</param>

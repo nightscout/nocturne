@@ -33,13 +33,15 @@ public static class UploadedFoodLabel
     /// <summary>
     /// Whether <paramref name="line"/> is the one the upload of <paramref name="carbs"/> made, and nobody changed it. Where
     /// no label was kept, the upload had none and the line is a person's, or both are from before it was kept, when the
-    /// upload stored its line right after the carbs.
+    /// upload stored its line right after the carbs. Carbs entered in Nocturne have no uploader's id, but for the one an
+    /// app's edit gives them, a form of their own.
     /// </summary>
     public static bool IsTheUploads(TreatmentFood line, CarbIntake carbs) =>
         line is { IsUnedited: true, FoodId: null, Portions: 0m, TimeOffsetMinutes: 0, Note: { } note }
         && (Of(carbs) is { } made
             ? made == note
-            : line.CreatedAt - carbs.CreatedAt is var after && after >= TimeSpan.Zero && after < MadeWithin
+            : carbs.LegacyId is { } key && key != carbs.Id.ToString() && key != MongoObjectId.FromGuid(carbs.Id)
+                && line.CreatedAt - carbs.CreatedAt is var after && after >= TimeSpan.Zero && after < MadeWithin
                 && line.Carbs == carbs.Carbs.ToDecimal());
 
     private static readonly TimeSpan MadeWithin = TimeSpan.FromSeconds(5);
