@@ -42,6 +42,8 @@ public sealed class PublicDocsCorsTests : IClassFixture<AuthenticationTestFactor
         var response = await client.SendAsync(request, CancellationToken.None);
 
         response.StatusCode.Should().Be(status);
+        (await response.Content.ReadAsStringAsync()).Should().NotBeEmpty(
+            "the documentation answered, not a refusal ahead of it, which has no body");
         response.Headers.GetValues("Access-Control-Allow-Origin").Should().ContainSingle()
             .Which.Should().Be("*");
         // AllowAnyOrigin and credentials are mutually exclusive per the CORS spec; the
