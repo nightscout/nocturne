@@ -5,7 +5,7 @@ using Nocturne.Core.Models.Timezones;
 namespace Nocturne.Core.Clinical.Devices;
 
 /// <summary>
-/// Places a registered device's dates, which are the wearer's local calendar dates. The zone at an
+/// Places the dates of a registered device or insulin, which are the person's local calendar dates. The zone at an
 /// instant is the timezone timeline's entry in effect then, else the tenant's profile zone, else UTC.
 /// </summary>
 /// <remarks>
