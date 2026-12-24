@@ -4,7 +4,7 @@ namespace Nocturne.Core.Models;
 
 /// <summary>
 /// Interpretation of the Glycemia Risk Index (GRI) composite score, one per <see cref="GRIZone"/>.
-/// The zones are those of the GRI grid (Klonoff et al., J Diabetes Sci Technol 2023;17:1226).
+/// The zones are those of the GRI grid of Klonoff et al. (2023), cited on <see cref="GlycemicRiskIndex"/>.
 /// </summary>
 /// <seealso cref="GlycemicRiskIndex"/>
 /// <seealso cref="GRIZone"/>

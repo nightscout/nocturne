@@ -5,10 +5,6 @@ using Xunit;
 
 namespace Nocturne.Core.Clinical.Tests.Statistics;
 
-/// <summary>
-/// CONGA over two hours, as McDonnell et al. (Diabetes Technol Ther 2005;7:253) define it: the standard deviation of
-/// the differences between readings two hours apart.
-/// </summary>
 public class CongaTests
 {
     private static readonly DateTime Start = new(2026, 3, 2, 10, 0, 0, DateTimeKind.Utc);
@@ -80,13 +76,20 @@ public class CongaTests
         Conga([(130, 130), (0, 100), (125, 120), (10, 100), (120, 110), (5, 100)]).Should().Be(10);
     }
 
-    /// <summary>Two uploaders send every reading: the differences are 10, 10, 20, 20, 30 and 30, with SD sqrt(400 / 5).</summary>
     [Fact]
-    public void ReadingsSentTwice_StillFindTheirPartners()
+    public void ReadingsSentTwice_CountOnce()
     {
         (double, double)[] once = [(0, 100), (5, 100), (10, 100), (120, 110), (125, 120), (130, 130)];
 
-        Conga(once.SelectMany(r => new[] { r, r })).Should().Be(8.9);
+        Conga(once.SelectMany(r => new[] { r, r })).Should().Be(10);
+    }
+
+    [Fact]
+    public void FlatGlucoseFromTwoSourcesThatDisagree_IsZero()
+    {
+        var flat = Every(5, count: 72, _ => 100).SelectMany(r => new[] { r, (r.Minute + 0.2, 120d) });
+
+        Conga(flat).Should().Be(0);
     }
 
     [Fact]

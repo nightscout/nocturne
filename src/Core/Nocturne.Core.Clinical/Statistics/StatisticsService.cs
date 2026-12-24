@@ -1035,16 +1035,15 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
     {
         const double toleranceMs = GlucoseCadence.DefaultCadenceMinutes / 2 * 60_000;
         var lagMs = hours * 3_600_000L;
-        var readings = InTimeOrder(entries);
+        var readings = GlucoseCadence.Instants(InTimeOrder(entries), Consensus);
 
         var differences = new List<double>();
         var partner = 0;
         foreach (var reading in readings)
         {
             var target = reading.Mills + lagMs;
-            // <= and not <: a second reading at the same instant must not hold the walk there.
             while (partner + 1 < readings.Count
-                && Math.Abs(readings[partner + 1].Mills - target) <= Math.Abs(readings[partner].Mills - target))
+                && Math.Abs(readings[partner + 1].Mills - target) < Math.Abs(readings[partner].Mills - target))
             {
                 partner++;
             }
