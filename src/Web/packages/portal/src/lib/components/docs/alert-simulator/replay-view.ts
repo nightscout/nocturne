@@ -126,7 +126,11 @@ export function replayResult(
         log.rule_id,
         log.leaves.map((leaf) => ({
           leafId: leaf.leaf_id,
-          points: leaf.points.map((p) => ({ atMs: p.at_ms, value: p.value })),
+          points: leaf.points.map((p) => ({
+            atMs: p.at_ms,
+            value: p.value,
+            unknown: p.unknown,
+          })),
         })),
       ])
     ),

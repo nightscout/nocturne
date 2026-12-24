@@ -2,7 +2,7 @@ import type {
   AlertRuleResponse,
   LeafTransitionLog as ApiLeafTransitionLog,
 } from "@nocturne/api-client";
-import type { ConditionNode } from "./types";
+import { childrenOf, type ConditionNode } from "./types";
 
 // ---------------------------------------------------------------------------
 // Leaf identity
@@ -24,91 +24,84 @@ export function assignLeafIds(rule: ConditionNode): Map<string, number> {
   return out;
 }
 
+function isContainer(node: ConditionNode): boolean {
+  return node.type === "composite" || node.type === "not" || node.type === "sustained";
+}
+
 function walk(node: ConditionNode, state: { next: number }, out: Map<string, number>): void {
-  switch (node.type) {
-    case "composite":
-      if (node.composite?.conditions) {
-        for (const child of node.composite.conditions) walk(child, state, out);
-      }
-      return;
-    case "not":
-      if (node.not?.child) walk(node.not.child, state, out);
-      return;
-    case "sustained":
-      if (node.sustained?.child) walk(node.sustained.child, state, out);
-      return;
-    default: {
-      const id = state.next++;
-      if (node._uid) out.set(node._uid, id);
-      return;
-    }
+  if (isContainer(node)) {
+    for (const child of childrenOf(node)) walk(child, state, out);
+    return;
   }
+  const id = state.next++;
+  if (node._uid) out.set(node._uid, id);
 }
 
 // ---------------------------------------------------------------------------
-// Transition log lookup
+// Truth over time
 // ---------------------------------------------------------------------------
 
-export interface PreparedTransitionPoint {
+/**
+ * True, false, or `undefined` for unknown: a fact is missing, or nothing was evaluated yet
+ * (docs/alerts/engine-semantics.md §2.4).
+ */
+export type Truth = boolean | undefined;
+
+interface TruthStep {
   atMs: number;
-  value: boolean;
+  truth: Truth;
+}
+
+/** A truth over time: each step holds until the next one, and before the first it is unknown. */
+type TruthSteps = readonly TruthStep[];
+
+function truthAt(steps: TruthSteps, atMs: number): Truth {
+  let lo = 0;
+  let hi = steps.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (steps[mid].atMs <= atMs) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo === 0 ? undefined : steps[lo - 1].truth;
 }
 
 /**
- * Wraps the replay endpoint's sparse transition log into a binary-searchable structure keyed by
- * (ruleId, leafId). Points are first-state-then-flip encoded, matching the backend emission
- * contract.
+ * The replay endpoint's sparse transition log by rule and leaf. Points are first-state-then-flip
+ * encoded, unknown included.
  */
 export class LeafTransitionLog {
-  private readonly byRuleLeaf = new Map<string, Map<number, PreparedTransitionPoint[]>>();
+  private readonly byRuleLeaf = new Map<string, Map<number, TruthSteps>>();
+  /** The first instant any rule was evaluated at. */
+  readonly startMs: number = Number.POSITIVE_INFINITY;
 
   constructor(byRule: Record<string, ApiLeafTransitionLog[] | undefined>) {
-    for (const ruleId of Object.keys(byRule)) {
-      const logs = byRule[ruleId];
-      if (!logs) continue;
-      const perLeaf = new Map<number, PreparedTransitionPoint[]>();
-      for (const log of logs) {
+    for (const [ruleId, logs] of Object.entries(byRule)) {
+      const perLeaf = new Map<number, TruthSteps>();
+      for (const log of logs ?? []) {
         if (log.leafId === undefined) continue;
-        const points: PreparedTransitionPoint[] = [];
-        for (const p of log.points ?? []) {
-          if (p.atMs === undefined || p.value === undefined) continue;
-          points.push({ atMs: p.atMs, value: p.value });
-        }
-        points.sort((a, b) => a.atMs - b.atMs);
-        perLeaf.set(log.leafId, points);
+        const steps = (log.points ?? []).flatMap((p): TruthStep[] =>
+          p.atMs === undefined || p.value === undefined
+            ? []
+            : [{ atMs: p.atMs, truth: p.unknown ? undefined : p.value }]
+        );
+        steps.sort((a, b) => a.atMs - b.atMs);
+        if (steps.length > 0) this.startMs = Math.min(this.startMs, steps[0].atMs);
+        perLeaf.set(log.leafId, steps);
       }
       this.byRuleLeaf.set(ruleId, perLeaf);
     }
   }
 
-  /**
-   * Returns the leaf's value as of <paramref name="atMs"/>, or <c>undefined</c> when no data is
-   * available (no points for this (ruleId, leafId), or the query precedes the first emitted
-   * point).
-   *
-   * The backend emits an initial-state point at the window start, so an undefined return for an
-   * in-window query usually means the leaf wasn't referenced by the rule at all and the caller
-   * should treat it as "no info" rather than "false".
-   */
-  valueAt(ruleId: string, leafId: number, atMs: number): boolean | undefined {
-    const points = this.byRuleLeaf.get(ruleId)?.get(leafId);
-    if (!points || points.length === 0) return undefined;
-    if (atMs < points[0].atMs) return undefined;
-
-    // Binary search for the largest index with atMs <= queryMs.
-    let lo = 0;
-    let hi = points.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >>> 1;
-      if (points[mid].atMs <= atMs) lo = mid;
-      else hi = mid - 1;
-    }
-    return points[lo].value;
+  /** The leaf's truth as of `atMs`; unknown as well for a leaf the log does not hold. */
+  valueAt(ruleId: string, leafId: number, atMs: number): Truth {
+    return truthAt(this.stepsFor(ruleId, leafId) ?? [], atMs);
   }
 
-  /** Read-only view of all transition points for (ruleId, leafId), or empty if none. */
-  pointsFor(ruleId: string, leafId: number): readonly PreparedTransitionPoint[] {
-    return this.byRuleLeaf.get(ruleId)?.get(leafId) ?? [];
+  /** `undefined` when the replay did not evaluate the leaf. */
+  stepsFor(ruleId: string, leafId: number): TruthSteps | undefined {
+    const steps = this.byRuleLeaf.get(ruleId)?.get(leafId);
+    return steps?.length ? steps : undefined;
   }
 }
 
@@ -116,251 +109,161 @@ export class LeafTransitionLog {
 // Rule composition
 // ---------------------------------------------------------------------------
 
-const IN_PROGRESS: unique symbol = Symbol("composing");
-type MemoEntry = boolean | typeof IN_PROGRESS;
-
-export interface ComposeOpts {
-  ruleById: Map<string, AlertRuleResponse>;
-  /**
-   * Caller-owned parsed condition trees keyed by rule id. The composer walks these references
-   * directly; it does NOT reparse `rule.conditionParams`. Every rule reachable from the entry rule
-   * via `alert_state` references MUST have an entry here, or the recursion will throw.
-   */
-  treeByRule: Map<string, ConditionNode>;
-  /**
-   * Per-rule map from a leaf node's editor `_uid` to its sequential leaf id (as produced by
-   * <c>assignLeafIds</c> on the same tree from <c>treeByRule</c>). Same coverage requirement as
-   * <c>treeByRule</c>.
-   */
-  leafIdsByRule: Map<string, Map<string, number>>;
+export interface RuleTruthsOptions {
+  rules: readonly AlertRuleResponse[];
+  /** The parsed condition tree of each rule; a rule without one is never true. */
+  treeByRule: ReadonlyMap<string, ConditionNode>;
+  /** `assignLeafIds` of each tree in `treeByRule`. */
+  leafIdsByRule: ReadonlyMap<string, ReadonlyMap<string, number>>;
+  log: LeafTransitionLog;
+  /** The rules a person switched off here, so an `alert_state` condition never sees them fire. */
   disabledRuleIds: ReadonlySet<string>;
-  /**
-   * Per-`atMs` cache of rule-level results. Caller MUST instantiate a fresh Map (or omit) per
-   * timestamp — sharing across times would return stale truth for `alert_state` references. The
-   * composer also stores an in-progress sentinel to break diamonds and cycles.
-   */
-  memo?: Map<string, MemoEntry>;
 }
 
 /**
- * Returns the composite truth of <paramref name="rule"/> at <paramref name="atMs"/> by walking
- * <paramref name="tree"/> and looking up each leaf in <paramref name="log"/>.
+ * The truth of every condition of every rule over a replay, NOT, groups and "for at least"
+ * included, by the rules of docs/alerts/engine-semantics.md §2.4 and §3. The replay sends the truth
+ * of each leaf; the rest is worked out here and not by the server, so that a person can switch a
+ * rule off and see the rules that read it change without another replay.
  *
- * The caller owns parsing: pass the same parsed tree reference (and the same
- * `leafIdsByRule[rule.id]` map derived from it via <c>assignLeafIds</c>) for as long as you want
- * stable IDs. For rules referenced via `alert_state`, the caller must also pre-populate
- * <c>opts.treeByRule</c> and <c>opts.leafIdsByRule</c> entries for the referenced rule id,
- * otherwise the composer throws.
- *
- * Memoisation is per-timestamp; if the same rule is re-encountered while its own composition is in
- * flight (an `alert_state` cycle) the in-progress sentinel short-circuits to <c>false</c>.
+ * The replay does not say when it evaluated a rule, only when a leaf changed. So "for at least" is
+ * true from the exact end of its time, also in a gap between readings, where the engine evaluates
+ * no rule that reads only glucose and opens no alert.
  */
-export function composeRuleTruth(
-  rule: AlertRuleResponse,
-  tree: ConditionNode,
-  log: LeafTransitionLog,
-  atMs: number,
-  opts: ComposeOpts
-): boolean {
-  const memo = opts.memo ?? new Map<string, MemoEntry>();
-  return composeRuleInternal(rule, tree, log, atMs, opts, memo);
-}
+export class RuleTruths {
+  private readonly byNode = new Map<ConditionNode, TruthSteps>();
+  private readonly byRule = new Map<string, TruthSteps>();
+  private readonly ruleById: ReadonlyMap<string, AlertRuleResponse>;
 
-function composeRuleInternal(
-  rule: AlertRuleResponse,
-  tree: ConditionNode,
-  log: LeafTransitionLog,
-  atMs: number,
-  opts: ComposeOpts,
-  memo: Map<string, MemoEntry>
-): boolean {
-  const ruleId = rule.id;
-  if (!ruleId) return false;
-  const cached = memo.get(ruleId);
-  if (cached === IN_PROGRESS) return false;
-  if (cached !== undefined) return cached;
-  memo.set(ruleId, IN_PROGRESS);
-
-  const result = evalNode(tree, rule, log, atMs, opts, memo);
-  memo.set(ruleId, result);
-  return result;
-}
-
-function leafIdsFor(rule: AlertRuleResponse, opts: ComposeOpts): Map<string, number> {
-  const ruleId = rule.id;
-  if (!ruleId) {
-    throw new Error("composeRuleTruth: rule has no id — cannot resolve leaf ids");
+  constructor(private readonly options: RuleTruthsOptions) {
+    this.ruleById = new Map(options.rules.flatMap((r) => (r.id ? [[r.id, r] as const] : [])));
+    // All of it now rather than on demand, so a reactive caller depends on every field it reads.
+    for (const ruleId of options.treeByRule.keys()) this.ofRule(ruleId);
   }
-  const idMap = opts.leafIdsByRule.get(ruleId);
-  if (!idMap) {
-    throw new Error(
-      `composeRuleTruth: leafIdsByRule missing entry for rule ${ruleId} — caller must call assignLeafIds first`
-    );
-  }
-  return idMap;
-}
 
-function evalNode(
-  node: ConditionNode,
-  rule: AlertRuleResponse,
-  log: LeafTransitionLog,
-  atMs: number,
-  opts: ComposeOpts,
-  memo: Map<string, MemoEntry>
-): boolean {
-  switch (node.type) {
-    case "composite": {
-      const p = node.composite;
-      if (!p || p.conditions.length === 0) return false;
-      if (p.operator === "and") {
-        for (const c of p.conditions) {
-          if (!evalNode(c, rule, log, atMs, opts, memo)) return false;
-        }
-        return true;
-      }
-      for (const c of p.conditions) {
-        if (evalNode(c, rule, log, atMs, opts, memo)) return true;
-      }
-      return false;
+  /** The truth of a node of one of the trees at `atMs`. */
+  at(node: ConditionNode, atMs: number): Truth {
+    return truthAt(this.byNode.get(node) ?? [], atMs);
+  }
+
+  private ofRule(ruleId: string): TruthSteps {
+    const known = this.byRule.get(ruleId);
+    if (known) return known;
+    // Read by a rule in a cycle of `alert_state` references, while this one is being worked out.
+    this.byRule.set(ruleId, []);
+    const tree = this.options.treeByRule.get(ruleId);
+    const steps = tree ? this.ofNode(tree, ruleId) : [];
+    this.byRule.set(ruleId, steps);
+    return steps;
+  }
+
+  private ofNode(node: ConditionNode, ruleId: string): TruthSteps {
+    const children = childrenOf(node)
+      .filter(holdsLeaf)
+      .map((child) => this.ofNode(child, ruleId));
+    const steps = this.combine(node, children, ruleId);
+    this.byNode.set(node, steps);
+    return steps;
+  }
+
+  private combine(node: ConditionNode, children: TruthSteps[], ruleId: string): TruthSteps {
+    switch (node.type) {
+      case "composite":
+        return ofGroup(children, node.composite?.operator === "or");
+      case "not":
+        return (children[0] ?? []).map(({ atMs, truth }) => ({
+          atMs,
+          truth: truth === undefined ? undefined : !truth,
+        }));
+      case "sustained":
+        return heldFor(children[0] ?? [], node.sustained?.minutes ?? 0);
+      default:
+        return this.ofLeaf(node, ruleId);
     }
-    case "not":
-      if (!node.not?.child) return false;
-      return !evalNode(node.not.child, rule, log, atMs, opts, memo);
-    case "sustained":
-      return evalSustained(node, rule, log, atMs, opts, memo);
-    case "alert_state":
-      return evalAlertState(node, log, atMs, opts, memo);
-    default:
-      return evalLeaf(node, rule, log, atMs, opts);
+  }
+
+  private ofLeaf(node: ConditionNode, ruleId: string): TruthSteps {
+    const leafId = node._uid ? this.options.leafIdsByRule.get(ruleId)?.get(node._uid) : undefined;
+    const logged = leafId === undefined ? undefined : this.options.log.stepsFor(ruleId, leafId);
+    const target = node.alert_state?.alert_id;
+    if (node.type !== "alert_state" || !target) return logged ?? [];
+    // The engine's answer knows when the other alert really opened and closed.
+    return logged && !this.readsDisabledRule(target)
+      ? logged
+      : this.ofAlertState(target, node.alert_state?.state, node.alert_state?.for_minutes ?? 0);
+  }
+
+  /** Whether the rule, or one it reads through `alert_state`, is switched off. */
+  private readsDisabledRule(ruleId: string, seen = new Set<string>()): boolean {
+    if (this.options.disabledRuleIds.has(ruleId)) return true;
+    if (seen.has(ruleId)) return false;
+    seen.add(ruleId);
+    const reads = (node: ConditionNode): boolean =>
+      node.type === "alert_state"
+        ? !!node.alert_state?.alert_id && this.readsDisabledRule(node.alert_state.alert_id, seen)
+        : childrenOf(node).some(reads);
+    const tree = this.options.treeByRule.get(ruleId);
+    return tree !== undefined && reads(tree);
+  }
+
+  /**
+   * Whether another alert is open, from its conditions alone: its hysteresis and auto-resolve are
+   * not known here. A replayed alert is never acknowledged (§8).
+   */
+  private ofAlertState(ruleId: string, state: string | undefined, forMinutes: number): TruthSteps {
+    const rule = this.ruleById.get(ruleId);
+    // No alert is a state of its own, not a missing fact.
+    const none: TruthSteps = [{ atMs: this.options.log.startMs, truth: false }];
+    if (!rule || this.options.disabledRuleIds.has(ruleId) || state === "acknowledged") return none;
+    let open = false;
+    const steps = this.ofRule(ruleId).map(({ atMs, truth }) => {
+      if (truth !== undefined) open = truth;
+      else if (rule.onUnknown === "met") open = true;
+      else if (rule.onUnknown === "not_met") open = false;
+      return { atMs, truth: open };
+    });
+    return heldFor([...none, ...steps], forMinutes);
   }
 }
 
-function evalLeaf(
-  node: ConditionNode,
-  rule: AlertRuleResponse,
-  log: LeafTransitionLog,
-  atMs: number,
-  opts: ComposeOpts
-): boolean {
-  if (!rule.id || !node._uid) return false;
-  const idMap = leafIdsFor(rule, opts);
-  const leafId = idMap.get(node._uid);
-  if (leafId === undefined) return false;
-  const v = log.valueAt(rule.id, leafId, atMs);
-  return v ?? false;
+/** The replay runs a rule without the groups the editor has left empty. */
+function holdsLeaf(node: ConditionNode): boolean {
+  return !isContainer(node) || childrenOf(node).some(holdsLeaf);
 }
 
-function evalSustained(
-  node: ConditionNode,
-  rule: AlertRuleResponse,
-  log: LeafTransitionLog,
-  atMs: number,
-  opts: ComposeOpts,
-  memo: Map<string, MemoEntry>
-): boolean {
-  const p = node.sustained;
-  if (!p || !p.child) return false;
-  const windowMs = p.minutes * 60_000;
-  const boundary = atMs - windowMs;
-
-  // Sustained-of-leaf (the common case): inspect the leaf's transition list
-  // directly so we know exactly when it last became true.
-  if (isLeaf(p.child)) {
-    if (!rule.id || !p.child._uid) return false;
-    const idMap = leafIdsFor(rule, opts);
-    const leafId = idMap.get(p.child._uid);
-    if (leafId === undefined) return false;
-    // Current value must be true; previous transition (if any) defines when
-    // it became true.
-    const nowVal = log.valueAt(rule.id, leafId, atMs);
-    if (nowVal !== true) return false;
-    const since = mostRecentTrueSince(log, rule.id, leafId, atMs);
-    // since === null means the leaf has been true for the entire history we
-    // have; treat the window-start sample as the anchor and accept.
-    if (since === null) return true;
-    return atMs - since >= windowMs;
-  }
-
-  // Sustained-of-composite is rare. Boundary-sampling: require the child to
-  // be true at both the start of the sustain window and at `atMs`. This is
-  // looser than the backend's continuous evaluation but adequate for the
-  // replay UI's at-a-glance composition.
-  const startTrue = evalNode(p.child, rule, log, boundary, opts, memo);
-  if (!startTrue) return false;
-  return evalNode(p.child, rule, log, atMs, opts, memo);
+function ofGroup(children: readonly TruthSteps[], any: boolean): TruthSteps {
+  const instants = [...new Set(children.flatMap((steps) => steps.map((s) => s.atMs)))];
+  return instants
+    .sort((a, b) => a - b)
+    .map((atMs) => {
+      const truths = children.map((steps) => truthAt(steps, atMs));
+      if (truths.includes(any)) return { atMs, truth: any };
+      return { atMs, truth: truths.includes(undefined) ? undefined : !any };
+    });
 }
 
-function isLeaf(node: ConditionNode): boolean {
-  return node.type !== "composite" && node.type !== "not" && node.type !== "sustained";
-}
-
-function mostRecentTrueSince(
-  log: LeafTransitionLog,
-  ruleId: string,
-  leafId: number,
-  atMs: number
-): number | null {
-  const points = log.pointsFor(ruleId, leafId);
-  if (points.length === 0) return null;
-  if (atMs < points[0].atMs) return null;
-  // Find the index whose atMs <= atMs.
-  let lo = 0;
-  let hi = points.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >>> 1;
-    if (points[mid].atMs <= atMs) lo = mid;
-    else hi = mid - 1;
-  }
-  // Walk backwards to find the most recent true-anchor.
-  for (let i = lo; i >= 0; i--) {
-    if (points[i].value) {
-      if (i === 0 || !points[i - 1].value) return points[i].atMs;
+/**
+ * True once `steps` has been true for `minutes`. An unknown stretch is unknown and does not end the
+ * run; only false does.
+ */
+function heldFor(steps: TruthSteps, minutes: number): TruthSteps {
+  const held: TruthStep[] = [];
+  let since: number | undefined;
+  for (const [i, { atMs, truth }] of steps.entries()) {
+    if (truth === false) since = undefined;
+    if (truth !== true) {
+      held.push({ atMs, truth });
       continue;
     }
-    // Hit a false before finding a true → leaf isn't currently true.
-    return points[i].atMs;
+    since ??= atMs;
+    const fullAt = since + minutes * 60_000;
+    if (fullAt <= atMs) {
+      held.push({ atMs, truth: true });
+      continue;
+    }
+    held.push({ atMs, truth: false });
+    const next = steps[i + 1]?.atMs ?? Number.POSITIVE_INFINITY;
+    if (fullAt < next) held.push({ atMs: fullAt, truth: true });
   }
-  return null;
-}
-
-function evalAlertState(
-  node: ConditionNode,
-  log: LeafTransitionLog,
-  atMs: number,
-  opts: ComposeOpts,
-  memo: Map<string, MemoEntry>
-): boolean {
-  const p = node.alert_state;
-  if (!p?.alert_id) return false;
-  if (opts.disabledRuleIds.has(p.alert_id)) return false;
-  const target = opts.ruleById.get(p.alert_id);
-  if (!target) return false;
-  const targetTree = opts.treeByRule.get(p.alert_id);
-  if (!targetTree) {
-    throw new Error(
-      `composeRuleTruth: treeByRule missing entry for referenced rule ${p.alert_id} — caller must pre-parse all reachable rules`
-    );
-  }
-
-  // `acknowledged` / `unacknowledged` are runtime concerns the replay log
-  // can't reconstruct — collapse both to the same firing-truth as the live
-  // `firing` state for now. Documented limitation.
-  const nowTrue = composeRuleInternal(target, targetTree, log, atMs, opts, memo);
-  if (!nowTrue) return false;
-
-  if (p.for_minutes && p.for_minutes > 0) {
-    const boundary = atMs - p.for_minutes * 60_000;
-    // Boundary-sampling, same loosening as sustained-of-composite.
-    const boundaryMemo = new Map<string, MemoEntry>();
-    const boundaryTrue = composeRuleInternal(
-      target,
-      targetTree,
-      log,
-      boundary,
-      { ...opts, memo: boundaryMemo },
-      boundaryMemo
-    );
-    if (!boundaryTrue) return false;
-  }
-  return true;
+  return held;
 }

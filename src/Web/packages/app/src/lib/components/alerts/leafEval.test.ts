@@ -4,7 +4,7 @@ import {
   type AlertRuleResponse,
   type LeafTransitionLog as ApiLeafTransitionLog,
 } from "@nocturne/api-client";
-import { assignLeafIds, LeafTransitionLog, composeRuleTruth } from "./leafEval";
+import { assignLeafIds, LeafTransitionLog, RuleTruths } from "./leafEval";
 import { nodeFromApi, toAlertConditionType, type ConditionNode } from "./types";
 
 // Lightweight builders. We bypass the editor's defaultPayload helpers so each
@@ -69,13 +69,15 @@ function makeRule(id: string, condition: ConditionNode): AlertRuleResponse {
 }
 
 function logFrom(
-  entries: Array<{ ruleId: string; leafId: number; points: Array<[number, boolean]> }>
+  entries: Array<{ ruleId: string; leafId: number; points: Array<[number, boolean | undefined]> }>
 ): LeafTransitionLog {
   const byRule: Record<string, ApiLeafTransitionLog[]> = {};
   for (const e of entries) {
     (byRule[e.ruleId] ??= []).push({
       leafId: e.leafId,
-      points: e.points.map(([atMs, value]) => ({ atMs, value })),
+      points: e.points.map(([atMs, value]) =>
+        value === undefined ? { atMs, value: false, unknown: true } : { atMs, value }
+      ),
     });
   }
   return new LeafTransitionLog(byRule);
@@ -214,10 +216,10 @@ describe("LeafTransitionLog.valueAt", () => {
   });
 });
 
-describe("composeRuleTruth", () => {
+describe("RuleTruths", () => {
   // Tests construct rules from a single ConditionNode they already have, so we
   // stash the source tree on the rule itself for reconstruction. Production
-  // callers pass the already-parsed editor tree directly to composeRuleTruth.
+  // callers pass the already-parsed editor tree directly.
   const sourceTrees = new Map<string, ConditionNode>();
 
   function rule(id: string, condition: ConditionNode): AlertRuleResponse {
@@ -232,7 +234,6 @@ describe("composeRuleTruth", () => {
     extra?: { rules?: AlertRuleResponse[]; disabled?: ReadonlySet<string> }
   ): boolean {
     const rules = [r, ...(extra?.rules ?? [])];
-    const ruleById = new Map(rules.map((x) => [x.id!, x]));
     const treeByRule = new Map<string, ConditionNode>();
     const leafIdsByRule = new Map<string, Map<string, number>>();
     for (const x of rules) {
@@ -241,14 +242,14 @@ describe("composeRuleTruth", () => {
       treeByRule.set(x.id!, tree);
       leafIdsByRule.set(x.id!, assignLeafIds(tree));
     }
-    const tree = treeByRule.get(r.id!)!;
-    return composeRuleTruth(r, tree, log, atMs, {
-      ruleById,
+    const truths = new RuleTruths({
+      rules,
       treeByRule,
-      disabledRuleIds: extra?.disabled ?? new Set(),
       leafIdsByRule,
-      memo: new Map(),
+      log,
+      disabledRuleIds: extra?.disabled ?? new Set(),
     });
+    return truths.at(treeByRule.get(r.id!)!, atMs) === true;
   }
 
   it("AND: both true → true, one false → false", () => {
@@ -435,14 +436,14 @@ describe("composeRuleTruth", () => {
     const tree = nodeFromApi(r.conditionType, r.conditionParams)!;
     const leafIdsByRule = new Map([[r.id!, assignLeafIds(tree)]]);
     const treeByRule = new Map([[r.id!, tree]]);
-    const result = composeRuleTruth(r, tree, log, 100, {
-      ruleById: new Map([[r.id!, r]]),
+    const truths = new RuleTruths({
+      rules: [r],
       treeByRule,
-      disabledRuleIds: new Set(),
       leafIdsByRule,
-      memo: new Map(),
+      log,
+      disabledRuleIds: new Set(),
     });
-    expect(result).toBe(true);
+    expect(truths.at(tree, 100)).toBe(true);
   });
 
   it("sustained-of-composite: AND of two leaves true at boundary and at atMs", () => {
@@ -458,11 +459,220 @@ describe("composeRuleTruth", () => {
     expect(compose(r, log, queryAt)).toBe(true);
   });
 
-  it("alert_state acknowledged/unacknowledged falls back to firing semantics", () => {
+  it("alert_state: a replayed alert is never acknowledged, so it stays unacknowledged", () => {
     const xLeaf = leaf("threshold");
     const x = rule("Xa", and(xLeaf));
-    const y = rule("Ya", and(alertState("Xa", "acknowledged")));
     const log = logFrom([{ ruleId: "Xa", leafId: 0, points: [[0, true]] }]);
-    expect(compose(y, log, 100, { rules: [x] })).toBe(true);
+    const acknowledged = rule("Ya", and(alertState("Xa", "acknowledged")));
+    expect(compose(acknowledged, log, 100, { rules: [x] })).toBe(false);
+    const unacknowledged = rule("Yu", and(alertState("Xa", "unacknowledged")));
+    expect(compose(unacknowledged, log, 100, { rules: [x] })).toBe(true);
+  });
+
+  const minute = 60_000;
+
+  describe("for at least", () => {
+    it("starts again after a stretch in which no part of a group was true", () => {
+      const x = rule("X", and(leaf()));
+      const r = rule("R", and(sustained(15, or(alertState("X"), leaf("iob")))));
+      const log = logFrom([
+        {
+          ruleId: "X",
+          leafId: 0,
+          points: [
+            [0, true],
+            [25 * minute, false],
+          ],
+        },
+        { ruleId: "R", leafId: 1, points: [[0, false]] },
+      ]);
+      expect(compose(r, log, 14 * minute, { rules: [x] })).toBe(false);
+      expect(compose(r, log, 24 * minute, { rules: [x] })).toBe(true);
+      expect(compose(r, log, 30 * minute, { rules: [x] })).toBe(false);
+    });
+
+    it("carries on while one part of a group takes over from the other", () => {
+      const r = rule("R", and(sustained(15, or(leaf(), leaf("iob")))));
+      const log = logFrom([
+        {
+          ruleId: "R",
+          leafId: 0,
+          points: [
+            [0, true],
+            [10 * minute, false],
+          ],
+        },
+        {
+          ruleId: "R",
+          leafId: 1,
+          points: [
+            [0, false],
+            [8 * minute, true],
+          ],
+        },
+      ]);
+      expect(compose(r, log, 15 * minute - 1)).toBe(false);
+      expect(compose(r, log, 15 * minute)).toBe(true);
+    });
+
+    it("is not true of the opposite of an alert that is firing now", () => {
+      const x = rule("X", and(leaf()));
+      const r = rule("R", and(sustained(15, not(alertState("X")))));
+      const log = logFrom([
+        {
+          ruleId: "X",
+          leafId: 0,
+          points: [
+            [0, false],
+            [25 * minute, true],
+          ],
+        },
+      ]);
+      expect(compose(r, log, 24 * minute, { rules: [x] })).toBe(true);
+      expect(compose(r, log, 30 * minute, { rules: [x] })).toBe(false);
+    });
+
+    it("counts from the start of the log, not from before it", () => {
+      const r = rule("R", and(sustained(10, not(leaf()))));
+      const log = logFrom([{ ruleId: "R", leafId: 0, points: [[0, false]] }]);
+      expect(compose(r, log, 5 * minute)).toBe(false);
+      expect(compose(r, log, 10 * minute)).toBe(true);
+    });
+
+    it("counts the time with no other alert from the start of the log too", () => {
+      const r = rule("R", and(sustained(10, not(alertState("X"))), leaf()));
+      const log = logFrom([{ ruleId: "R", leafId: 1, points: [[0, true]] }]);
+      expect(compose(r, log, 5 * minute)).toBe(false);
+      expect(compose(r, log, 10 * minute)).toBe(true);
+    });
+
+    it("keeps its time over a stretch that is not known, and is not true in it", () => {
+      const r = rule("R", and(sustained(10, leaf())));
+      const log = logFrom([
+        {
+          ruleId: "R",
+          leafId: 0,
+          points: [
+            [0, false],
+            [2 * minute, true],
+            [5 * minute, undefined],
+            [13 * minute, true],
+          ],
+        },
+      ]);
+      expect(compose(r, log, 12 * minute)).toBe(false);
+      expect(compose(r, log, 13 * minute)).toBe(true);
+    });
+  });
+
+  describe("a fact that is not known", () => {
+    const unknownIob = logFrom([
+      { ruleId: "R", leafId: 0, points: [[0, undefined]] },
+      { ruleId: "R", leafId: 1, points: [[0, true]] },
+      { ruleId: "R", leafId: 2, points: [[0, false]] },
+    ]);
+
+    it.each([
+      [
+        "NOT",
+        (u: ConditionNode, t: ConditionNode, f: ConditionNode) => and(not(u), or(t, f)),
+        false,
+      ],
+      [
+        "true AND unknown",
+        (u: ConditionNode, t: ConditionNode, f: ConditionNode) => and(and(u, t), not(f)),
+        false,
+      ],
+      [
+        "NOT (true AND unknown)",
+        (u: ConditionNode, t: ConditionNode, f: ConditionNode) => and(not(and(u, t)), not(f)),
+        false,
+      ],
+      [
+        "true OR unknown",
+        (u: ConditionNode, t: ConditionNode, f: ConditionNode) => and(or(u, t), not(f)),
+        true,
+      ],
+    ])("%s", (_, tree, expected) => {
+      const r = rule("R", tree(leaf("iob"), leaf(), leaf()));
+      expect(compose(r, unknownIob, minute)).toBe(expected);
+    });
+
+    it("NOT (false AND unknown) is true", () => {
+      const log = logFrom([
+        { ruleId: "R", leafId: 0, points: [[0, undefined]] },
+        { ruleId: "R", leafId: 1, points: [[0, false]] },
+      ]);
+      expect(compose(rule("R", and(not(and(leaf("iob"), leaf())))), log, minute)).toBe(true);
+    });
+
+    it("NOT of a leaf the replay did not evaluate is not true", () => {
+      expect(compose(rule("R", and(not(leaf()))), logFrom([]), minute)).toBe(false);
+    });
+
+    it("leaves another alert open or closed, unless its rule says what missing data means", () => {
+      const log = logFrom([
+        {
+          ruleId: "X",
+          leafId: 0,
+          points: [
+            [0, true],
+            [5 * minute, undefined],
+          ],
+        },
+      ]);
+      const r = rule("R", and(alertState("X")));
+      const x = rule("X", and(leaf()));
+      expect(compose(r, log, 6 * minute, { rules: [x] })).toBe(true);
+      expect(compose(r, log, 6 * minute, { rules: [{ ...x, onUnknown: "not_met" }] })).toBe(false);
+      const shut = logFrom([{ ruleId: "X", leafId: 0, points: [[0, undefined]] }]);
+      expect(compose(r, shut, minute, { rules: [x] })).toBe(false);
+      expect(compose(r, shut, minute, { rules: [{ ...x, onUnknown: "met" }] })).toBe(true);
+    });
+  });
+
+  describe("another alert", () => {
+    /** X's condition ends at 5, but the replay kept X open until 12, as its hysteresis does. */
+    const log = logFrom([
+      {
+        ruleId: "X",
+        leafId: 0,
+        points: [
+          [0, true],
+          [5 * minute, false],
+        ],
+      },
+      {
+        ruleId: "R",
+        leafId: 0,
+        points: [
+          [0, true],
+          [12 * minute, false],
+        ],
+      },
+    ]);
+
+    it("is open for as long as the replay says", () => {
+      const x = rule("X", and(leaf()));
+      const r = rule("R", and(alertState("X")));
+      expect(compose(r, log, 10 * minute, { rules: [x] })).toBe(true);
+    });
+
+    it("is worked out again when it, or a rule it reads, is switched off", () => {
+      const r = rule("R", and(alertState("X")));
+      const x = rule("X", and(leaf()));
+      expect(compose(r, log, minute, { rules: [x], disabled: new Set(["X"]) })).toBe(false);
+
+      const reader = rule("X", and(leaf(), alertState("Z")));
+      const z = rule("Z", and(leaf()));
+      expect(compose(r, log, minute, { rules: [reader, z], disabled: new Set(["Z"]) })).toBe(false);
+      expect(compose(r, log, minute, { rules: [reader, z] })).toBe(true);
+    });
+  });
+
+  it("leaves out a group the editor has left empty, as the replay does", () => {
+    const r = rule("R", and(leaf(), or(), not(and())));
+    const log = logFrom([{ ruleId: "R", leafId: 0, points: [[0, true]] }]);
+    expect(compose(r, log, minute)).toBe(true);
   });
 });
