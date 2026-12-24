@@ -3286,6 +3286,7 @@ describe("RealtimeStore starting reads", () => {
 
     it("counts trackers as failed while whether the reader may see them is not known", async () => {
       const error = quiet();
+      api.getTrackerDefinitions.mockResolvedValue([]);
       api.getLegacyFallbacks.mockRejectedValueOnce(offline());
       const store = await start();
       store.readsLiveData = () => true;

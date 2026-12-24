@@ -153,7 +153,7 @@ describe("notifications page", () => {
     await expect
       .element(page.getByText("Not available with your access: Tracker alerts"))
       .toBeVisible();
-    expect(page.getByText(/tracker alerts$/).elements()).toHaveLength(1);
+    expect(page.getByText("No active notifications or tracker alerts").elements()).toHaveLength(0);
   });
 
   it("keeps the page empty state off when only the trackers section is empty", async () => {
