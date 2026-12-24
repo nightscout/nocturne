@@ -94,6 +94,12 @@ public class ReportReadCutTests
         output.Rows.Select(r => (r["delivered"], r["scheduled"])).Should().Equal((0.8, 1.0), (1.0, 1.0), (1.5, 1.0));
         output.Sentence.Should().Be("Changes by origin: Algorithm 2, Scheduled 1.");
         output.Context.Should().EndWith("3 rate changes.");
+
+        chart.Setup(c => c.GetBasalSeriesAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        var none = await new BasalDeliveryDataset().RunAsync(
+            Request(new BasalDeliveryParameters(), services, TimeSpan.FromHours(3), scopes: [Scope.TreatmentsRead, Scope.TherapyRead]),
+            CancellationToken.None);
+        none.Sentence.Should().Be("No basal records in this period.");
     }
 
     [Fact]

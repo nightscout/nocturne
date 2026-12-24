@@ -97,6 +97,15 @@ public class DeliveredStreamRankingTests
     }
 
     [Fact]
+    public void ARunningTempOfUnknownRate_IsNotUnknownAgainBetweenLaterSuspensions()
+    {
+        var unknown = Temp("pump", 10, 0, 0);
+        (unknown.EndTimestamp, unknown.Rate) = (null, null);
+
+        Unknown([unknown], Suspended(20, 30), Suspended(40, 45)).Should().Equal((10, 20));
+    }
+
+    [Fact]
     public void ATempOfUnknownRateWithAnEnd_KeepsItsTimeInASuspension()
     {
         var unknown = Temp("pump", 10, 40, 0);

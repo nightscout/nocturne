@@ -300,6 +300,18 @@ public class NetInsulinAboveScheduleTests
     }
 
     [Fact]
+    public void ExtendedBolusStarts_HoldTheEarliestTimeOfABolus_WhenOnlyTheTailOfItsCopyIsLeft()
+    {
+        StartsOf(
+                Temp(0, 31, 1.0),
+                Temp(31, 59, 3.0, TempBasalOrigin.ExtendedBolus),
+                Of("mirror", Temp(30, 62, 3.0, TempBasalOrigin.ExtendedBolus)),
+                Temp(100, 10, 0.5),
+                Temp(120, 10, 0.5))
+            .Should().Equal(T0Mills + 31 * Minute);
+    }
+
+    [Fact]
     public void ExtendedBolusStarts_HoldBothBolusesOfTwoDevices_WhenTheyAreHoursApart()
     {
         StartsOf(

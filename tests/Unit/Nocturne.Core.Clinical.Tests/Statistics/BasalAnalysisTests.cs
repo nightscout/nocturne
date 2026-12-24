@@ -17,8 +17,8 @@ public class BasalAnalysisTests
     private static TempBasal Temp(
         double fromHours, double? toHours, double rate, double? scheduled = 1.0, TempBasalOrigin origin = TempBasalOrigin.Algorithm) => new()
         {
-            StartTimestamp = Start.AddHours(fromHours),
-            EndTimestamp = toHours is { } to ? Start.AddHours(to) : null,
+            StartTimestamp = Start.AddMinutes(Math.Round(fromHours * 60)),
+            EndTimestamp = toHours is { } to ? Start.AddMinutes(Math.Round(to * 60)) : null,
             Rate = rate,
             ScheduledRate = scheduled,
             Origin = origin,
@@ -107,6 +107,16 @@ public class BasalAnalysisTests
                 (9, 1.5, 1.5), (10, 2, 2), (11, 0.5, 0.5), (12, 1.5, 1.5),
                 .. Enumerable.Range(13, 7).Select(h => (h, 1.0, 1.0)), (20, 4, 4), (21, 1, 1), (22, 1, 1), (23, 1, 1),
             ]);
+    }
+
+    [Fact]
+    public void APumpThatRunsOnAfterTheLastDoseHasActed_KeepsItsOwnRate()
+    {
+        // 24 U over 24 hours, the last 10 of them in the window.
+        var stats = Analyse(
+            [Temp(0, 12, 1.0), Temp(12, 24, 1.0)], doses: [new BasalInjection { Timestamp = Start.AddHours(-14), Units = 24 }]).Stats;
+
+        (stats.TotalDelivered, stats.MinRate, stats.MaxRate).Should().Be((34.0, 1.0, 2.0));
     }
 
     [Fact]
