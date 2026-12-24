@@ -130,16 +130,16 @@ public interface ITreatmentPublisher
     /// <param name="records">The spans, as the source now reads them.</param>
     /// <param name="source">The source whose rows move.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <param name="keepLengthAt">
-    /// The start of the span that keeps its stored length, so its end moves with its start, because what
-    /// ends it lies beyond the events read.
+    /// <param name="keepLengthOf">
+    /// The legacy ids of the spans that keep their stored length, so their end moves with their start, because
+    /// what ends them is not in the events read.
     /// </param>
     /// <returns>Whether the store took the moves.</returns>
     Task<bool> RedateTempBasalsAsync(
         IEnumerable<TempBasal> records,
         string source,
         CancellationToken cancellationToken = default,
-        DateTime? keepLengthAt = null);
+        IReadOnlySet<string>? keepLengthOf = null);
 
     /// <summary>As <see cref="RedateTempBasalsAsync"/>, for bolus calculations and their time.</summary>
     /// <returns>Whether the store took the moves.</returns>

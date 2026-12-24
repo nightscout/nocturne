@@ -31,9 +31,10 @@ public static partial class TandemEventDecoder
         // the binary header's raw value (local wall-clock seconds since the Tandem epoch), so
         // TandemTimeResolver applies the configured offset identically on both paths.
         long rawTimestampSeconds = 0;
-        if (DateTimeOffset.TryParse(
-                logEvent.PumpDateTime, CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var wallClock))
+        var hasTime = DateTimeOffset.TryParse(
+            logEvent.PumpDateTime, CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var wallClock);
+        if (hasTime)
             rawTimestampSeconds = wallClock.ToUnixTimeSeconds() - TandemConstants.TandemEpochUnixSeconds;
         else
             logger?.LogDebug(
@@ -49,6 +50,7 @@ public static partial class TandemEventDecoder
                 SeqNum = logEvent.SequenceNumber,
                 SequenceGroup = logEvent.SequenceGroup,
                 RawTimestampSeconds = rawTimestampSeconds,
+                HasTime = hasTime,
                 IsKnown = false,
             };
 
@@ -70,6 +72,7 @@ public static partial class TandemEventDecoder
             SeqNum = logEvent.SequenceNumber,
             SequenceGroup = logEvent.SequenceGroup,
             RawTimestampSeconds = rawTimestampSeconds,
+            HasTime = hasTime,
             IsKnown = true,
             Fields = fields,
         };

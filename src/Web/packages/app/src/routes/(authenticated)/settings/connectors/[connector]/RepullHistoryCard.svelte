@@ -225,6 +225,7 @@
               unreadable={result.itemsUnreadable}
               dosesUnreadable={result.dosesUnreadable}
               unreadableBasalPrograms={result.unreadableBasalPrograms}
+              unansweredDays={result.unansweredDays}
               heldByAnotherSource={result.itemsHeldByAnotherSource}
             />
           </Alert.Description>

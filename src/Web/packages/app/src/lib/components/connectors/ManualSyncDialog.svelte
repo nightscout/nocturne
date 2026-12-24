@@ -192,6 +192,7 @@
                         unreadable={result.itemsUnreadable}
                         dosesUnreadable={result.dosesUnreadable}
                         unreadableBasalPrograms={result.unreadableBasalPrograms}
+                        unansweredDays={result.unansweredDays}
                         heldByAnotherSource={result.itemsHeldByAnotherSource}
                         class="text-xs text-muted-foreground"
                       />

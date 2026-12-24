@@ -9,8 +9,9 @@ namespace Nocturne.Connectors.Tandem.Models;
 /// </summary>
 public sealed class TandemBffPumper
 {
+    /// <summary>The pumps, or <c>null</c> when the answer holds no list, which does not say that there is none.</summary>
     [JsonPropertyName("pumps")]
-    public List<TandemBffPump> Pumps { get; set; } = [];
+    public List<TandemBffPump>? Pumps { get; set; }
 }
 
 /// <summary>

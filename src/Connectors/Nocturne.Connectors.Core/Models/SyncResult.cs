@@ -62,13 +62,19 @@ public class SyncResult
     public int ItemsUnreadable { get; set; }
 
     /// <summary>
-    /// Records the run took but for a dose the source holds in a form the connector could not read. What was
-    /// stored of that dose is kept.
+    /// Records the run took but for a dose the source holds in a form the connector could not read, or gives no
+    /// time the connector can use. What was stored of that dose is kept.
     /// </summary>
     public int DosesUnreadable { get; set; }
 
     /// <summary>The basal programs left out because a rate in them could not be read.</summary>
     public List<UnreadableBasalProgram> UnreadableBasalPrograms { get; init; } = [];
+
+    /// <summary>
+    /// The days the source did not answer for, oldest first. A run can succeed with some, and none of their
+    /// records is stored or deleted by it.
+    /// </summary>
+    public List<UnansweredDays> UnansweredDays { get; init; } = [];
 
     /// <summary>
     /// Records the run fetched but did not write because a stored row of another source holds their

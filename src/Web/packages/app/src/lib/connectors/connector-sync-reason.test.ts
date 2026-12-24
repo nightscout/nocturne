@@ -67,6 +67,8 @@ describe("connector sync reasons", () => {
     [ConnectorSyncReason.TwiistFollowsNobody, "Nobody shares Twiist data"],
     [ConnectorSyncReason.TwiistFollowsSeveral, "from more than one person"],
     [ConnectorSyncReason.MyLifePatientUnknown, "set Patient ID"],
+    [ConnectorSyncReason.TandemNoPump, "has no pump"],
+    [ConnectorSyncReason.TandemPumpUnknown, "Correct the serial number"],
   ])("names the follow problem for %s", (reason, words) => {
     expect(syncReasonText(reason)).toContain(words);
   });

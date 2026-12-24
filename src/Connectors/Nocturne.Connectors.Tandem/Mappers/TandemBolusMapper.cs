@@ -18,6 +18,13 @@ public sealed class TandemBolusResult
     public List<DateTime> WithoutAmount { get; } = [];
 
     /// <summary>
+    /// The times of the other doses the pump logged that are in no bolus of <see cref="Boluses"/>, whole or in part:
+    /// one that names no bolus or no readable time, an extended part with no completion of its bolus, and one part of
+    /// a bolus with no amount. <c>null</c> for one with no readable time.
+    /// </summary>
+    public List<DateTime?> LeftOut { get; } = [];
+
+    /// <summary>
     /// The boluses of <see cref="Boluses"/> put together from some of their events alone, by legacy id, with what they lack.
     /// </summary>
     public Dictionary<string, BolusPart> InPart { get; } = [];
@@ -49,6 +56,8 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<TandemConnectorConfiguration>();
 
     private const string FirstRequest = "LID_BOLUS_REQUESTED_MSG1";
+    private const string Completion = "LID_BOLUS_COMPLETED";
+    private const string ExtendedCompletion = "LID_BOLEX_COMPLETED";
 
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     private readonly TandemPumpClock _clock = clock ?? throw new ArgumentNullException(nameof(clock));
@@ -64,7 +73,7 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
     internal static HashSet<(long SequenceGroup, long BolusId)> RequestedBefore(DateTime day, IEnumerable<TandemPumpEvent> events) =>
         [.. ById(events)
             .Where(bolus => !bolus.Value.ContainsKey(FirstRequest)
-                && bolus.Value.Values.Any(ev => TandemTimeResolver.WallClock(ev.RawTimestampSeconds).Date <= day.Date))
+                && bolus.Value.Values.Any(ev => ev.HasTime && TandemTimeResolver.WallClock(ev.RawTimestampSeconds).Date <= day.Date))
             .Select(bolus => bolus.Key)];
 
     private static Dictionary<(long SequenceGroup, long BolusId), Dictionary<string, TandemPumpEvent>> ById(
@@ -83,20 +92,42 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
         return byId;
     }
 
+    /// <summary>Whether <paramref name="ev"/> says that a bolus ended, which every dose has one of.</summary>
+    internal static bool Completes(TandemPumpEvent ev) => ev.Name == Completion;
+
+    /// <param name="events">The bolus events, those with no readable time included: a request is read for what it says.</param>
     public TandemBolusResult Map(IEnumerable<TandemPumpEvent> events)
     {
         var result = new TandemBolusResult();
+        var read = events.ToList();
 
-        foreach (var ((sequenceGroup, bolusNumber), group) in ById(events))
+        foreach (var unnamed in read.Where(ev => ev.Name is Completion or ExtendedCompletion && BolusOf(ev) is null))
+            LeaveOut(unnamed, Amount(unnamed, "InsulinDelivered"));
+
+        foreach (var ((sequenceGroup, bolusNumber), group) in ById(read))
         {
             var bolusKey = TandemMapHelpers.EventKey(pump, sequenceGroup, bolusNumber);
-            if (!group.TryGetValue("LID_BOLUS_COMPLETED", out var completed))
+            group.TryGetValue(ExtendedCompletion, out var bolex);
+            if (!group.TryGetValue(Completion, out var completed))
+            {
+                if (bolex is not null)
+                    LeaveOut(bolex, Amount(bolex, "InsulinDelivered"));
                 continue;
+            }
 
             group.TryGetValue(FirstRequest, out var msg1);
             group.TryGetValue("LID_BOLUS_REQUESTED_MSG2", out var msg2);
             group.TryGetValue("LID_BOLUS_REQUESTED_MSG3", out var msg3);
-            group.TryGetValue("LID_BOLEX_COMPLETED", out var bolex);
+
+            // The extended (BOLEX) completion carries the extended portion's own delivered and
+            // requested amounts; both totals must include it so a combo bolus whose extended
+            // portion was aborted early still shows programmed vs delivered consistently.
+            var delivered = KnownTotal(Amount(completed, "InsulinDelivered"), Amount(bolex, "InsulinDelivered"));
+            if (!completed.HasTime)
+            {
+                LeaveOut(completed, delivered);
+                continue;
+            }
 
             var (timestamp, utcOffset) = _clock.Resolve(completed);
             var correlationId = LegacyIds.GroupOf("bolus", bolusKey);
@@ -111,11 +142,6 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
             var standardPercent = msg2?.Num("StandardPercent") ?? 100;
             var isExtended = bolex != null || duration > 0;
 
-            // The extended (BOLEX) completion carries the extended portion's own delivered and
-            // requested amounts; both totals must include it so a combo bolus whose extended
-            // portion was aborted early still shows programmed vs delivered consistently.
-            var delivered = KnownTotal(Amount(completed, "InsulinDelivered"), Amount(bolex, "InsulinDelivered"));
-
             // Null while any part has no requested amount, also an extended one that still runs: the rest alone
             // would read as a bolus that is complete.
             var requested = Amount(completed, "InsulinRequested")
@@ -126,6 +152,8 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
 
             if (delivered is { } insulin)
             {
+                if (Amount(completed, "InsulinDelivered") is null || (bolex is not null && Amount(bolex, "InsulinDelivered") is null))
+                    result.LeftOut.Add(timestamp);
                 if (msg1 is null)
                     result.InPart[LegacyIds.Of("bolus", bolusKey)] = BolusPart.Request;
                 else if (isExtended && bolex is null)
@@ -201,6 +229,12 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
             "Mapped {Boluses} boluses, {Carbs} carb intakes, {Calcs} bolus calculations from Tandem",
             result.Boluses.Count, result.CarbIntakes.Count, result.BolusCalculations.Count);
         return result;
+
+        void LeaveOut(TandemPumpEvent ev, double? units)
+        {
+            if (units is not 0)
+                result.LeftOut.Add(ev.HasTime ? _clock.ToUtc(ev) : null);
+        }
     }
 
     /// <summary>The units <paramref name="ev"/> names, or <c>null</c> when they are missing, negative or not finite.</summary>

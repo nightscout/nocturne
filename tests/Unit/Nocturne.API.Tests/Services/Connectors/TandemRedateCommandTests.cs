@@ -68,6 +68,7 @@ public class TandemRedateCommandTests
         var report = new TandemRedateReport(
             Applied: false, Stopped: false, Rezone: false, ZoneSkipped: 0, ZoneLeftDeleted: 0, "<serial>", "<assignment>", "America/New_York (TenantZone)",
             [(new DateOnly(2026, 10, 25), new DateOnly(2026, 12, 4)), (new DateOnly(2026, 12, 30), new DateOnly(2027, 1, 5))],
+            [],
             [
                 new TandemClockChange(0, 251212, "LID_DATE_CHANGED", TimeSpan.FromDays(64), new DateTime(2026, 10, 28, 21, 53, 10),
                     new DateOnly(2026, 10, 28), new DateOnly(2026, 12, 31), null, null),
@@ -128,7 +129,7 @@ public class TandemRedateCommandTests
     {
         var report = new TandemRedateReport(
             Applied: false, Stopped: false, Rezone: true, ZoneSkipped: 0, ZoneLeftDeleted: 0, "<serial>", "<assignment>", "America/New_York (TenantZone)",
-            [], [], [], [], [], new Dictionary<TandemClockReading, int>(), 0, [], 0, 0);
+            [], [], [], [], [], [], new Dictionary<TandemClockReading, int>(), 0, [], 0, 0);
         var output = new StringWriter();
 
         TandemRedateCommand.Write(report, "site", output);
@@ -150,7 +151,7 @@ public class TandemRedateCommandTests
             null, null, new TimeOnly(12, 0, 10), new TimeOnly(12, 59, 10));
         var report = new TandemRedateReport(
             Applied: false, Stopped: false, Rezone: false, ZoneSkipped: 0, ZoneLeftDeleted: 0, "<serial>", "<assignment>", "America/New_York (TenantZone)",
-            [], [missing, later], [missing], [later], [], new Dictionary<TandemClockReading, int>(), 0, [], 0, 0);
+            [], [], [missing, later], [missing], [later], [], new Dictionary<TandemClockReading, int>(), 0, [], 0, 0);
         var output = new StringWriter();
 
         TandemRedateCommand.Write(report, "site", output);
@@ -167,7 +168,7 @@ public class TandemRedateCommandTests
     {
         var report = new TandemRedateReport(
             Applied: true, Stopped: false, Rezone: false, ZoneSkipped: 3, ZoneLeftDeleted: 2, "<serial>", "<assignment>", "America/New_York (TenantZone)",
-            [], [], [], [], [], new Dictionary<TandemClockReading, int>(), 0, [], 0, 0);
+            [], [], [], [], [], [], new Dictionary<TandemClockReading, int>(), 0, [], 0, 0);
         var output = new StringWriter();
 
         TandemRedateCommand.Write(report, "site", output);

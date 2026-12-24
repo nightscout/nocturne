@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
-  import type { UnreadableBasalProgram } from "@nocturne/api-client";
+  import type { UnansweredDays, UnreadableBasalProgram } from "@nocturne/api-client";
+  import { formatMediumDateRange } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
 
   interface Props {
@@ -22,12 +23,14 @@
     /** Records the source holds in a form Nocturne could not read. */
     unreadable?: number;
     /**
-     * Doses a sync did not add or update because the source holds the amount in a form Nocturne
-     * does not read.
+     * Doses a sync did not add or update because the source holds the amount or the time in a form
+     * Nocturne does not read.
      */
     dosesUnreadable?: number;
     /** Basal programs left out because Nocturne could not read a rate in them. */
     unreadableBasalPrograms?: UnreadableBasalProgram[];
+    /** Days the source did not answer for. */
+    unansweredDays?: UnansweredDays[];
     /** Records not added because a record from another source uses their ID. */
     heldByAnotherSource?: number;
     class?: string;
@@ -43,9 +46,14 @@
     unreadable = 0,
     dosesUnreadable = 0,
     unreadableBasalPrograms = [],
+    unansweredDays = [],
     heldByAnotherSource = 0,
     class: className = "",
   }: Props = $props();
+
+  /** The start of the day in the browser's zone, which is the zone it is written in. */
+  const startOf = (day: string | Date) =>
+    typeof day === "string" ? new Date(`${day.slice(0, 10)}T00:00:00`) : day;
 </script>
 
 {#if deleted > 0}
@@ -99,11 +107,21 @@
 {#if dosesUnreadable > 0}
   <p class={className}>
     {plural(dosesUnreadable, [
-      "# dose was not added or updated because Nocturne could not read the amount. If Nocturne already has an amount for it, that amount does not change.",
-      "# doses were not added or updated because Nocturne could not read the amounts. If Nocturne already has an amount for a dose, that amount does not change.",
+      "# dose was not added or updated because Nocturne could not read the amount or the time. If Nocturne already has an amount for it, that amount does not change.",
+      "# doses were not added or updated because Nocturne could not read the amounts or the times. If Nocturne already has an amount for a dose, that amount does not change.",
     ])}
   </p>
 {/if}
+{#each unansweredDays as days (days.from)}
+  {#if days.from && days.through}
+    <p class={className}>
+      The source did not send the data for {formatMediumDateRange(
+        startOf(days.from),
+        startOf(days.through)
+      )}. Records can be missing on these days.
+    </p>
+  {/if}
+{/each}
 {#each unreadableBasalPrograms as program, i (i)}
   <p class={className}>
     {#if program.keepsEarlierVersion}

@@ -79,6 +79,10 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "This account gets Twiist data from more than one person, and Nocturne cannot choose one. Use an account that gets data only from the person whose data you want.",
   [ConnectorSyncReason.MyLifePatientUnknown]:
     "Nocturne does not know whose data to use from this mylife account, so it stored no data. In the connector settings, set Patient ID to the email address or the mylife patient ID of the person whose data you want.",
+  [ConnectorSyncReason.TandemNoPump]:
+    "This Tandem Source account has no pump. Use the account that your pump uploads to, then sync again.",
+  [ConnectorSyncReason.TandemPumpUnknown]:
+    "No pump on this Tandem Source account has the serial number in the connector settings. Correct the serial number, or remove it to use the pump with the newest data.",
   [ConnectorSyncReason.GoogleHealthNotConnected]: "Connect Google Health first.",
   [ConnectorSyncReason.GoogleHealthNoClient]:
     "Google Health is not enabled on this Nocturne server.",
