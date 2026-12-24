@@ -411,6 +411,10 @@ public class TargetRangeResolverTests : IDisposable
         var ends = noon.AddMinutes(90);
         Spans(new ProfileSpan("Default", NoonMills, ends.ToMills(), null), new ProfileSpan("Default", ends.ToMills(), null, null));
         (await _sut.BGTargetHoldsUntilAsync(noon)).Should().Be(ends, "a temporary switch ends then");
+        var early = new CircadianAdjustment(100, -2 * 3_600_000);
+        var changing = MakeSchedule((0, 80.0, 120.0), (12 * 3600, 100.0, 140.0));
+        Spans(new ProfileSpan("Default", NoonMills, ends.ToMills(), early, new ProfileActivationSnapshot { Targets = changing.Entries }));
+        (await _sut.BGTargetHoldsUntilAsync(noon)).Should().Be(ends, "its timeshift does not move its end");
 
         Spans(new ProfileSpan("Default", NoonMills, null, null, new ProfileActivationSnapshot { Targets = first.Entries }));
         (await _sut.BGTargetHoldsUntilAsync(noon)).Should().Be(noon.AddDays(1), "a snapshot reads no stored version");

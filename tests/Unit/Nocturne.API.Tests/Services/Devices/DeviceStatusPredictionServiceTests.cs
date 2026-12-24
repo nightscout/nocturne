@@ -138,6 +138,15 @@ public class DeviceStatusPredictionServiceTests
         response.IntervalMinutes.Should().Be(5);
     }
 
+    [Fact]
+    public async Task AnOrefForecast_StartsWhenItWasWorkedOut()
+    {
+        var snapshot = Snapshot(AidAlgorithm.AndroidAps, 1, 2, 100, 110);
+        snapshot.PredictedStartTimestamp = Now.AddMinutes(-4);
+
+        (await ServiceFor(snapshot).GetPredictionsAsync()).Timestamp.Should().Be(new DateTimeOffset(Now.AddMinutes(-4)));
+    }
+
     [Theory]
     [InlineData(AidAlgorithm.OpenAps)]
     [InlineData(AidAlgorithm.Loop)]

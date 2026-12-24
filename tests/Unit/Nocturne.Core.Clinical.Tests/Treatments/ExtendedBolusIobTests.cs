@@ -309,7 +309,7 @@ public class ExtendedBolusIobTests
 
     [Fact]
     public void The_immediate_part_counts_from_the_tick_it_is_given_at() =>
-        Series([Bolus(6, BolusType.Dual, 240, immediate: 2)], Start, Start, Start).Single().Iob.Should().Be(2);
+        Series([Bolus(6, BolusType.Dual, 240, immediate: 2)], Start, Start + 60 * Minute, Start + 60 * Minute)[0].Iob.Should().Be(2);
 
     [Fact]
     public void With_no_insulin_action_time_it_is_known_again_once_it_cannot_act()
