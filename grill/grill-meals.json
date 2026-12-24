@@ -1,0 +1,591 @@
+{
+  "area": "meals: carbs, meals, food, profiles, targets, overrides, therapy settings, time spans and activities",
+  "issues": [
+    {
+      "n": 7058,
+      "title": "A recorded profile switch keeps the old carb absorption rate and timezone after the profile is edited, and nothing says so",
+      "why_first": "Carbs on board and the clock of the basal rate, carb ratio and sensitivity stay on old settings with no message, for as long as a switch without an end runs.",
+      "today": "A switch recorded in Nocturne stores a copy of the profile, carb absorption rate and timezone included (NativeProfileSwitches.cs:229-239). While it runs, the copied rate wins over the profile (TherapySettingsResolver.cs:114, TherapyTimelineResolver.cs:157) and so does the copied timezone, unless the person's own timezone is set (ScheduleTimeHelper.cs:17). Example: rate changed from 30 to 20 g/h during the switch; for 60 g eaten 1 hour ago Nocturne still counts 30 g left, not 40 g (simple decay, no delay). The notice about a changed profile compares only the four schedules (ProfileActivationSnapshots.cs:38), so it stays off.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7058, carb absorption rate during a recorded profile switch: a switch recorded in Nocturne keeps a copy of the profile's rate. If an app then uploads the profile with 20 g/h in place of 30, carbs on board still go down at 30 until the switch ends. For 60 g eaten an hour ago that is about 30 g left, not 40 g. The four schedules are kept on purpose, but the insulin action time already follows the profile. Which rate should count during the switch?",
+          "header": "Carb rate",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Follow the profile (Recommended)",
+              "description": "Carbs on board use the new rate from the time of the edit, as the insulin action time does. The copy is used only if the profile is no longer stored."
+            },
+            {
+              "label": "Keep copy, show notice",
+              "description": "Carbs on board stay at the old rate. The profile page says that the profile changed and offers \"Switch again\"."
+            },
+            {
+              "label": "Keep copy, no notice",
+              "description": "As today. The person must know that they have to record the switch again."
+            }
+          ]
+        },
+        {
+          "question": "#7058, timezone during a recorded profile switch: the switch keeps a copy of the hours and of the timezone. If an app then uploads the profile with London in place of Berlin, a basal rate that starts at 06:00 still starts at 06:00 Berlin time, 05:00 in London. The carb ratio and sensitivity shift too. A timezone set for the person in Nocturne always wins, so this matters only without one. If the upload also moved the hours, for example 06:00 to 05:00, the kept 06:00 on the London clock is an hour late. Which timezone should the switch use?",
+          "header": "Timezone",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Follow the profile (Recommended)",
+              "description": "Right at once when only the timezone changed, as after travel. If the hours moved too, basal rate, carb ratio and sensitivity can be shifted until \"Switch again\". The page must say this in that case."
+            },
+            {
+              "label": "Follow unless hours moved",
+              "description": "If one upload changes both, the switch keeps its old hours and old timezone together, and the page offers \"Switch again\". No mix of old and new, but one more rule in each calculation."
+            },
+            {
+              "label": "Keep copy, show notice",
+              "description": "Hours and timezone stay as recorded. After any timezone edit the page says so and offers \"Switch again\". Until then the schedules run an hour early in the example."
+            }
+          ]
+        },
+        {
+          "question": "#7058, switches that are already stored: if a recorded switch follows the profile, the rule can also apply to old ones. Example: a switch runs since 1 December and a new profile version of 10 December changed the rate from 30 to 20 g/h. Charts and reports for 12 December now use 30. With the new rule they would use 20, and days before 10 December would keep 30. Should old switches follow the new rule?",
+          "header": "Old switches",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, all switches (Recommended)",
+              "description": "Running switches are right at once, with no action by the person. Past carbs on board, and past basal after a timezone edit, can change. Stored rates of percent temp basals need one recalculation."
+            },
+            {
+              "label": "Only new switches",
+              "description": "Past figures stay as they were shown. A switch without an end stays on the old values until it is recorded again, and the code keeps two rules."
+            },
+            {
+              "label": "From the update on",
+              "description": "Running switches are right from the update on and the past does not move. Needs a stored date per site and one more rule in each reader."
+            }
+          ]
+        },
+        {
+          "question": "#7058, the text on the profile page: when a schedule changes during a recorded switch, the page says: \"Night has changed since this switch was recorded. The switch keeps the schedules it was recorded with.\" It does not say that the insulin action time follows the profile. The carb absorption rate and timezone would join it if you choose so. What should the page say?",
+          "header": "Page text",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Name what follows (Recommended)",
+              "description": "The same notice gets one more sentence that names the values that follow the profile: the action time, and the carb rate and timezone if you choose so. It still shows only after a schedule edit."
+            },
+            {
+              "label": "Always show the rule",
+              "description": "Each recorded switch shows which values are kept and which follow, also without an edit. More text on the page."
+            },
+            {
+              "label": "Leave the text",
+              "description": "No new text to translate. People find out from the numbers."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 7265,
+      "title": "Deleting a profile that a profile switch uses, or that becomes the default for a time, is not refused",
+      "why_first": "A delete can change the basal rate, carb ratio and sensitivity behind today's insulin figures without a word, also while the pump still runs the old profile.",
+      "today": "The delete checks only for the only profile, the default now and the default of the newest document (ProfileDeletionService.cs:143-167); it does not look at switches. Example: a pump reported a switch to \"Night\" (0.60 U/h) with no end. Delete \"Night\", and the calculations read the default \"Day\" (0.90 U/h) (ProfileStoreTimeline.cs:338-345), while the profile page still shows \"Night\" as the active switch (ActiveProfileActivation.svelte:120-126). A switch recorded in Nocturne from a complete profile keeps its own copy; an uploaded one with schedules goes back to those it was sent with (ProfileActivationResolver.cs:146-158). A reported switch cannot be ended in Nocturne (NativeProfileSwitches.cs:249).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#7265, deleting a profile that a switch uses: a pump reported a switch to \"Night\" (0.60 U/h) and never ended it. Delete \"Night\", and the calculations use the default \"Day\" (0.90 U/h). The profile page still shows \"Night\" as active. That is fine if the pump is retired, but insulin on board and forecast are wrong if it still runs \"Night\". A switch that starts later has the same problem. A plain refusal would trap the person, because a switch from an app or pump cannot be ended in Nocturne. What should the delete do?",
+          "header": "In use",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Warn, then keep a notice (Recommended)",
+              "description": "The dialog names the switch, who reported it and the profile used next. After the delete, the profile page says that \"Night\" is gone and \"Day\" is used. If the pump still runs \"Night\", figures stay wrong until the profile is sent again."
+            },
+            {
+              "label": "Refuse, allow ending switches",
+              "description": "Delete stays blocked until the switch ends. People get a new way to end a switch of an app or pump. More work, and an app still in use can report it again."
+            },
+            {
+              "label": "Delete, keep the values",
+              "description": "The current schedules are copied into the switch first, so today's figures stay. But a retired pump's profile stays in use with no way to edit it, and a new report from the pump can replace the copy."
+            },
+            {
+              "label": "Warn once, then allow",
+              "description": "Only the dialog warns. Least work. Later, and for other people who look, the page shows \"Night\" while the figures use \"Day\"."
+            }
+          ]
+        },
+        {
+          "question": "#7265, which switches count: deleting a profile does not change the figures of every switch. One recorded in Nocturne normally has its own copy and stays at 0.60 U/h. One that holds only a name, as many pumps report it, moves to the default profile, for example 0.90 U/h. One that an app uploaded with schedules goes back to those, for example 0.55 U/h, if the profile was changed after it. For which running or planned switches should a delete give the warning or refusal?",
+          "header": "Which switch",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Only if figures change (Recommended)",
+              "description": "No message when the delete has no effect. The check must compare the values before and after, because a switch with its own schedules can change too."
+            },
+            {
+              "label": "Every running or planned one",
+              "description": "Simple rule. People also see it when nothing changes, so the text must say which case it is, and they can learn to ignore it."
+            }
+          ]
+        },
+        {
+          "question": "#7265, a profile that is the default only for a time: uploaded profile documents can start later. Example: \"Day\" is the default now, \"Travel\" from 1 January, \"Day\" again from 10 January. \"Travel\" can be deleted today with no message, and 1 to 10 January then uses another profile. The existing advice to make another profile the default first does not help, because it does not change the document in the middle. What should the delete do?",
+          "header": "Later use",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Warn with the dates (Recommended)",
+              "description": "The dialog says that \"Travel\" is the default from 1 to 10 January and which profile replaces it. The person can still delete."
+            },
+            {
+              "label": "Refuse the delete",
+              "description": "Safest for those days, but the only way out is to change the upload in the app that sent it, or to wait."
+            },
+            {
+              "label": "Leave as it is",
+              "description": "No work. It is rare, because few people upload profiles that start later."
+            }
+          ]
+        },
+        {
+          "question": "#7265, the past after a delete: a delete removes all versions of a profile. If \"Night\" was in use last month, as the default or through a switch that holds only its name, last month's basal and insulin on board are then calculated with another profile, for example 0.90 in place of 0.60 U/h. The dialog says that the history of the profile goes and that nothing about your glucose readings or treatments changes. It does not say that past figures can change. What should happen?",
+          "header": "Past reports",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Say past figures change (Recommended)",
+              "description": "One more sentence, only when figures of the past change: reports and charts of that time will use another profile. No block."
+            },
+            {
+              "label": "Leave the text",
+              "description": "No work. Past insulin figures can change and the person does not know why."
+            },
+            {
+              "label": "Keep the old versions",
+              "description": "The delete hides the profile from now on and past figures stay. Much more work, and a person who wants it gone still has it stored."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 5251,
+      "title": "Follow-ups from the therapy-settings and alert-delivery sweep",
+      "why_first": "A person who takes no insulin gets a setup reminder for an insulin setting that they do not have, and sees no carbs on board.",
+      "today": "Setup has the switch \"You do not take insulin\", but the list of missing settings does not read it (TherapySettingGapReader.cs:39-46). Carbs on board become unknown without a carb ratio (CobCalculator.cs:237-248). The ratio is used only to slow the carbs down while insulin works: ratio x (activity x 8 / sensitivity) (CobCalculator.cs:309-310), so with no insulin at work it changes no grams. Example: 45 g at 12:30 with 30 g per hour gives 40 g on board at 13:00 for any ratio, but the screen shows \"--\" and asks for a carb ratio. Only the first item of the issue is covered here.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#5251, carbs on board without insulin: a person has set \"You do not take insulin\" and logs 45 g at 12:30, with 30 g absorbed per hour. Nocturne shows no carbs on board and asks for a carb ratio. The ratio is used only to slow the carbs while insulin works. With no insulin it changes nothing: the result at 13:00 is 40 g for any ratio. Should carbs on board need a ratio for this person?",
+          "header": "Carb ratio",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Not for this person (Recommended)",
+              "description": "They see 40 g and are not asked for a ratio. For everyone else nothing changes. If the setting is wrong and the insulin is not logged, the number can be too low, because Nocturne cannot see that insulin."
+            },
+            {
+              "label": "Not while no insulin works",
+              "description": "Applies to everyone. A person who takes insulin but has no ratio sees 40 g, and then \"--\" after a bolus, so the value comes and goes."
+            },
+            {
+              "label": "Hide carbs on board",
+              "description": "A person without insulin sees no carbs on board at all and gets no reminder. Simple, but they lose a value that can be calculated."
+            }
+          ]
+        },
+        {
+          "question": "#5251, \"You do not take insulin\" set by mistake or out of date: the setting can be on while insulin is on record, for example 4 U that a pump app uploaded yesterday. Insulin at work slows the carbs, so carbs on board then need a carb ratio. If Nocturne trusts the setting alone, it leaves out that effect and shows too few carbs on board. Which one should decide?",
+          "header": "Conflict",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Recorded insulin (Recommended)",
+              "description": "Carbs on board stay \"--\" while recorded insulin works, also for past days. Nocturne asks for the ratio if insulin was logged in the last 30 days. This also shows the person that the setting is wrong."
+            },
+            {
+              "label": "The setting",
+              "description": "The person is never asked. Carbs on board are calculated as if the 4 U did not slow the carbs, so the number, and alerts that use it, can be too low."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 5138,
+      "title": "Override presets of a v1/v3 profile upload are not readable on v4, and uploader fields are copied onto every store row",
+      "why_first": "Presets that Trio and Loop send through the old API cannot be read on v4, and the presets part of #3415 waits for this.",
+      "today": "A Trio profile upload with the preset Exercise (60 minutes, 80 %, target 140 mg/dL) and two profiles, default and Weekend, is stored as two rows, and each row holds a copy of the presets as raw JSON (ProfileUploaderFields.cs:102-116, ProfileDecomposer.cs:681). The v1 and v3 reads give it back. The v4 route /api/v4/profile/remote-control lists only what an app wrote to that route (RemoteControlRegistrationsController.cs:40-46), so for this person it is empty. Loop keeps its presets in another place, loopSettings, with seconds and a target range (LoopModels.cs:138-178). When both an upload and a v4 registration exist, the old API serves the one written last on the newest profile (ProfileProjectionService.cs:812-817).",
+      "blocks": [
+        3415
+      ],
+      "questions": [
+        {
+          "question": "#5138, Trio and Loop override presets on v4: a Trio user on the old API uploads the preset Exercise (60 min, 80 %, target 140) inside the profile. The v4 list of presets stays empty, because only an app that writes to v4 fills it. The old API shows presets from the newest profile only. If a pump connector such as Tandem then stores a newer profile, that one has no presets. Where should v4 get the presets of an old-style upload?",
+          "header": "Source",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Copy into v4 list (Recommended)",
+              "description": "Each upload also updates the v4 entry of that app. Presets stay when a pump profile arrives, and the old API then shows them too. Cost: the data is in two places, so a deleted entry must not come back from the stored profile."
+            },
+            {
+              "label": "Read newest profile",
+              "description": "No copy and nothing to fill in for old uploads. Presets disappear from v4 as soon as a newer profile without presets arrives from a pump connector."
+            },
+            {
+              "label": "Newest profile with presets",
+              "description": "No copy either. v4 looks back to the last profile that has presets, so a pump profile does not hide them. Presets of an app that the person stopped using stay visible."
+            }
+          ]
+        },
+        {
+          "question": "#5138, override presets on v4: Trio sends a preset as minutes, a percentage and one target (Exercise, 60 min, 80 %, 140 mg/dL). Loop sends its presets in its own Loop settings, as seconds, a factor, a target range and a symbol (Running, 3600 s, 0.8, 140 to 160). The v4 list has the Trio shape only, with one target. Should Loop presets become readable in the same v4 list?",
+          "header": "Loop presets",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Yes, one common list (Recommended)",
+              "description": "A Loop user sees the same list as a Trio user. The v4 preset gets a low and a high target. The old API still returns what Loop sent."
+            },
+            {
+              "label": "Trio shape only now",
+              "description": "Smaller change. Loop presets stay readable only inside the raw Loop settings, and a Loop user gets no list until a later change."
+            }
+          ]
+        },
+        {
+          "question": "#5138, the copy on every stored profile: one Trio upload with 3 profiles stores the presets, edit limits and list of pump rates 3 times, once for each profile. Nobody sees this. It costs storage. The issue asks to keep them once. That needs a new place to store them, a move of all old rows, and proof that the old API still returns the same content. When should this be done?",
+          "header": "Copies",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Later, own pull request (Recommended)",
+              "description": "The presets arrive first, with less risk. The storage change stays open as an issue of its own."
+            },
+            {
+              "label": "Now, before the presets",
+              "description": "One clean place from the start. The presets wait for the data move."
+            },
+            {
+              "label": "Not at all",
+              "description": "The copies stay. No data move and no risk for the old API. The item is removed from the issue."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 5133,
+      "title": "Temporary targets: type the target, reason and units instead of state span metadata",
+      "why_first": "Trio targets have no name on any screen, and four readers each convert the units for themselves.",
+      "today": "A temporary target is stored as a time span with its numbers, units, reason and notes in JSON (TreatmentDecomposer.cs:2211-2237). A Trio target named Gym at 140 mg/dL has the name in the notes, and the name lookup reads only name, reason and reasonDisplay (StateSpanMetadataExtensions.cs:25-28), so the Treatment Log shows \"No name\" and \"Until 18:30\" (entry-summary.svelte.ts:67-75). AAPS sends 8.0 mmol/L as 144.12472, and every reader converts it for itself. An alert rule can ask only whether any temporary target is active (AlertModels.cs:842-846).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#5133, names of Trio temporary targets: AAPS sends a reason such as Activity. Trio sends no reason and puts the name in the notes. So a Trio target named Gym at 140 mg/dL is \"No name\" in the Treatment Log, and \"What counts as exercise\" lists it only as \"140 mg/dL\". In the old Nightscout form, notes are free text, such as \"ask the school first\". When should the note become the name?",
+          "header": "Trio name",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Only for Trio (Recommended)",
+              "description": "Trio targets show their name, old ones too. Other notes stay notes. A person who marked \"140 mg/dL\" as exercise must mark \"Gym\" again, or Loop Analysis stops counting it, because named targets are matched by name."
+            },
+            {
+              "label": "Whenever no reason exists",
+              "description": "Also works for other apps that send the name in the notes. But a sentence that a person typed can then appear as the name of a target. Exercise marks change as with Trio."
+            },
+            {
+              "label": "Never",
+              "description": "The name stays only in the raw data. Targets from Trio stay \"No name\". No exercise choice changes."
+            }
+          ]
+        },
+        {
+          "question": "#5133, use of the new fields: the target and reason of a temporary target get their own fields. Today the Treatment Log shows \"Hypo, until 14:30\" without the target, and \"No name\" for an AAPS target of 90 mg/dL set by an automation. An alert rule can only ask if any temporary target is active, and Loop Analysis can only leave out all of them. What should this issue deliver besides the fields?",
+          "header": "Scope",
+          "multiSelect": true,
+          "options": [
+            {
+              "label": "Target in Treatment Log (Recommended)",
+              "description": "A row shows \"Hypo, 140 mg/dL, until 14:30\", so a target without a name is also clear. Small change on screen."
+            },
+            {
+              "label": "Alert rule by reason",
+              "description": "A rule can name one or more reasons, for example an alert for Hypo but not for Eating Soon. Needs a change in the rule editor and in the alert engine."
+            },
+            {
+              "label": "Loop Analysis by reason",
+              "description": "Leave out only some targets, for example Eating Soon. Needs a new filter in the report and in saved reports."
+            },
+            {
+              "label": "Only the fields",
+              "description": "Choose this alone. Charts and reports read the new fields, and nothing else changes on screen. Done soonest."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 3415,
+      "title": "Additional Properties in profiles should be surfaced in the UI",
+      "why_first": "The issue has no text, so no work can start until the fields are chosen.",
+      "today": "The profile page shows units, timezone, carbs per hour and the schedules, and none of the extra fields (settings/profile/+page.svelte:430-515). A Loop upload with a maximum bolus of 6 U, a maximum basal of 3 U/h and a pre-meal target of 80 to 90 mg/dL is stored (LoopModels.cs:187-245), but no screen shows it. The same is true for Trio's scheduled switches, edit limits and build expiry (ProfileUploaderFields.cs:23-35). Any field that Nocturne does not know is kept as sent (ProfileUploaderFields.cs:35, Profile.cs:222-228).",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#3415, extra fields that Loop and Trio send with a profile: Nocturne stores them, but the profile page shows none. Example: a Loop upload has a maximum bolus of 6 U, a maximum basal of 3 U/h, automatic bolus on, and a pre-meal target of 80 to 90 mg/dL. Trio sends a maximum basal, weekly profile switches and the date when its build stops working. Override presets follow after #5138. What should a read-only card on the profile page show?",
+          "header": "Fields",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "All fields people use (Recommended)",
+              "description": "Limits, dosing strategy, pre-meal and workout targets, scheduled switches and build expiry, with the date of the last upload. Each app fills only the lines that it sends. More words to write and translate."
+            },
+            {
+              "label": "Limits and dosing only",
+              "description": "Maximum bolus, maximum basal, loop on or off, dosing strategy and the glucose safety limit. Smaller. Switches, extra targets and build expiry stay invisible."
+            },
+            {
+              "label": "Every field, raw",
+              "description": "A list of names and values as the app sent them. Quick to build and complete, but hard to read: a duration is 3600 and a weekday is 7."
+            }
+          ]
+        },
+        {
+          "question": "#3415, fields that Nocturne does not know: an app can add any field to a profile, and Nocturne keeps it as sent. The comment on the issue suggests a closed section \"Other fields\" with them. Nocturne cannot know what such a field contains, so it cannot tell a harmless setting from a private value. Example: a new app version adds a field \"mealMode\" with the value \"auto\". What should the page do with unknown fields?",
+          "header": "Unknown",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Show names only (Recommended)",
+              "description": "A closed section lists the names, for example mealMode, without values. A person sees that more was sent, and no private value appears on the screen."
+            },
+            {
+              "label": "Do not show them",
+              "description": "The card has only the known fields. Simplest. A new field is invisible until Nocturne learns it."
+            },
+            {
+              "label": "Show names and values",
+              "description": "A closed section shows everything that is not known. Most complete, but a private value can appear on the screen of each person who can open the page."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "n": 6090,
+      "title": "Profile readers outside the resolvers load versions and the timezone their own way, and disagree before the first version",
+      "why_first": "The history and a report show a therapy change that nobody made, with a glucose comparison around it that can mislead a review.",
+      "today": "Before an uploaded profile's first stored version, calculations read the newest version, as Nightscout does (ProfileVersionCache.cs:124-131); a profile entered by hand reads its first version, so it has no such change. Example: versions from 1 March (0.80 U/h) and 1 December (1.10 U/h). A range from 1 February shows 1.10, then a \"Profile edit\" to 0.80 on 1 March (ProfileHistoryService.cs:109, ChangeDetail.svelte:58). The Insulin Dosing Profile report counts such a change in targets, carb ratio and sensitivity (ActiveProfileSchedulesService.cs:139-150). Nothing marks the start of the first version as different.",
+      "blocks": [],
+      "questions": [
+        {
+          "question": "#6090, a change nobody made in the profile history: for the time before an uploaded profile's first stored version, Nocturne calculates with the newest version, as Nightscout does. Example: versions from 1 March (0.80 U/h) and 1 December (1.10 U/h). The history shows 1.10 in February, then \"Profile edit\" to 0.80 on 1 March. The calculations do change there, but nobody edited anything. How should the history show 1 March?",
+          "header": "History mark",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Label as first version (Recommended)",
+              "description": "The mark stays and reads \"First stored version\" in place of \"Profile edit\". The person sees why the numbers change there."
+            },
+            {
+              "label": "Keep as an edit",
+              "description": "No work. It still looks as if someone changed the basal rate on 1 March."
+            },
+            {
+              "label": "Hide the mark",
+              "description": "Only real edits and switches have a mark. The basal line still jumps on 1 March, with no reason given."
+            }
+          ]
+        },
+        {
+          "question": "#6090, counting a change nobody made: the Therapy timeline page counts versions and changes. The Insulin Dosing Profile report shows a clock icon that says \"Changed 1 Mar (1 change during this period)\". For an uploaded profile, both also count the start of the first stored version. There the calculation goes from the newest version, used for the time before, to the first one, and nobody edited the profile. Should these counts include it?",
+          "header": "Counts",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Leave it out (Recommended)",
+              "description": "Counts hold only real edits and switches. A report with no real edit shows no change icon. Both places use the same rule."
+            },
+            {
+              "label": "Count and name it",
+              "description": "The text says for example \"1 change, and the first stored version\". Complete, but longer, and the printed report needs the words too."
+            },
+            {
+              "label": "Count it as now",
+              "description": "No work. A clinician can read it as a therapy change."
+            }
+          ]
+        },
+        {
+          "question": "#6090, the start of a first stored version in the profile history: a click on a change shows the values before and after, and \"Glucose around this change\", the average and time in range of 7 days on each side. At this start, the values before are the newest version, which Nocturne uses for the time with no stored profile. They are not known therapy. A glucose comparison there suggests an effect of a change that nobody made. What should the details show?",
+          "header": "Details",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Values, no glucose (Recommended)",
+              "description": "The table explains why the calculated numbers change. The glucose comparison is left out for this mark only."
+            },
+            {
+              "label": "Values and glucose",
+              "description": "As for each other change. The person can compare the weeks, but must know that no therapy change is behind it."
+            },
+            {
+              "label": "Only a short text",
+              "description": "One sentence that the first stored version starts here. The person does not see why the numbers change."
+            }
+          ]
+        },
+        {
+          "question": "#6090, the time before the first stored version: in the version list, February looks like a real version, \"Default, 1 Feb to 1 Mar\", with 1.10 U/h. But no profile is stored for that time. Nocturne uses the newest version from December for it, as Nightscout does. Should this row say so?",
+          "header": "Earlier time",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Say no profile stored (Recommended)",
+              "description": "The row keeps its values and adds that no profile is stored for this time and the newest version is used. One more line of text."
+            },
+            {
+              "label": "Leave the row",
+              "description": "Less text. The person can take the December values for what ran in February."
+            },
+            {
+              "label": "Hide the values",
+              "description": "The row says only that no profile is stored. The insulin figures for that time still use the values, but the page no longer shows them."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "left_out": [
+    {
+      "n": 6294,
+      "why": "Closed. Old imported spans under an uploader's name already have an answer and a merged change (#7115)."
+    },
+    {
+      "n": 6903,
+      "why": "Closed. Its follow-up, a dose that is not a number over a stored dose, is asked under #7098, the open issue about the same uploads."
+    },
+    {
+      "n": 7326,
+      "why": "No decision is open. The issue says that the lookup at one time is right and that a range must be cut where a profile document changes the schedules."
+    },
+    {
+      "n": 5232,
+      "why": "No decision is open. The issue describes the repair. The count on the hosted site must be run again before it ships."
+    },
+    {
+      "n": 7218,
+      "why": "Fixed in the open pull request #7282."
+    },
+    {
+      "n": 7221,
+      "why": "Fixed in the open pull request #7282."
+    },
+    {
+      "n": 7222,
+      "why": "Fixed in the open pull request #7282."
+    },
+    {
+      "n": 5115,
+      "why": "The rule is written in the issue, and the pull request #5230 is open."
+    },
+    {
+      "n": 1561,
+      "why": "Decided in the issue on 2026-10-25."
+    },
+    {
+      "n": 4897,
+      "why": "The issue has an agreed design. Only the chart part is left to build."
+    },
+    {
+      "n": 4899,
+      "why": "The issue has an agreed design."
+    },
+    {
+      "n": 4901,
+      "why": "The issue has an agreed design."
+    },
+    {
+      "n": 5305,
+      "why": "The issue lists what is decided."
+    },
+    {
+      "n": 7216,
+      "why": "No decision is open. Each case has one expected result in the issue."
+    },
+    {
+      "n": 7266,
+      "why": "No decision is open. The issue names the fix."
+    },
+    {
+      "n": 7307,
+      "why": "Waits for a capture of what Glooko sends, not for a decision."
+    },
+    {
+      "n": 7311,
+      "why": "Waits for a capture of what Glooko sends, not for a decision."
+    },
+    {
+      "n": 7258,
+      "why": "Waits for a capture of one mylife event, not for a decision."
+    },
+    {
+      "n": 4007,
+      "why": "Belongs to the connectors session."
+    },
+    {
+      "n": 2142,
+      "why": "Belongs to the connectors session."
+    },
+    {
+      "n": 7243,
+      "why": "The open choice is about the Automatic box of a bolus. Belongs to the insulin session."
+    },
+    {
+      "n": 7066,
+      "why": "Belongs to the insulin session."
+    },
+    {
+      "n": 6724,
+      "why": "The open choice is about pump suspensions. Belongs to the insulin session."
+    },
+    {
+      "n": 7095,
+      "why": "Belongs to the access session."
+    },
+    {
+      "n": 2291,
+      "why": "Belongs to the access session."
+    },
+    {
+      "n": 6592,
+      "why": "Belongs to the nightscout session."
+    },
+    {
+      "n": 7210,
+      "why": "Belongs to the nightscout session."
+    },
+    {
+      "n": 2886,
+      "why": "Belongs to the web session."
+    },
+    {
+      "n": 75,
+      "why": "A large wish. Belongs to the ideas session."
+    },
+    {
+      "n": 48,
+      "why": "A large wish. Belongs to the ideas session."
+    },
+    {
+      "n": 2055,
+      "why": "A large wish. Belongs to the ideas session."
+    }
+  ]
+}
