@@ -695,8 +695,9 @@ class Program
 #pragma warning disable ASPIRECERTIFICATES001
         var gateway = builder.AddYarp("gateway");
 
-        // Publish mode runs Nocturne's own gateway image (see GatewayHost in src/Gateway); run mode
-        // keeps the prebuilt one, which needs no build. The compose image carries a default so an
+        // Publish mode runs Nocturne's own gateway image (see GatewayHost in src/Gateway, also for why
+        // no OTEL_EXPORTER_OTLP_* variable is passed here); run mode keeps the prebuilt one, which
+        // needs no build. The compose image carries a default so an
         // .env written before this variable existed still resolves.
         if (builder.ExecutionContext.IsPublishMode)
         {
