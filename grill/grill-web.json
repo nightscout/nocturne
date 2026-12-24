@@ -618,30 +618,11 @@
      "options": [
       {
        "label": "Same split as owner (Recommended)",
-       "description": "All see 2 U and 2 U, on every page. The server reads the schedule only to divide, as it already reads the time zone for a share. Cost: the scheduled rate during such a bolus can be worked out, also from a share link."
+       "description": "All see 2 U and 2 U, on every page. The server reads the schedule only to divide. Cost: a small exception to keeping the schedule private, also on a share link, as the rate during such a bolus can be worked out."
       },
       {
        "label": "No split for them",
        "description": "They see 4 U in total, and \"not available\" for basal, bolus and percentages of a period with such a bolus. The schedule stays private. Cost: members lose the split they see now, and each page must handle empty values."
-      }
-     ]
-    },
-    {
-     "question": "#5183 Hours when the pump sent nothing: the owner's reports fill them from the basal schedule. A share link cannot read it, so those hours are left out. Example: 14 U recorded basal, 10 silent hours at 1 U/h and 16 U bolus. The owner sees 24 U basal, 60%. The share sees 14 U, 47%, and the page does not say that basal is missing. You decided in #2291 that a share can get therapy settings if the owner chooses. That is not built yet. What should a share without them see?",
-     "header": "Silent hours",
-     "multiSelect": false,
-     "options": [
-      {
-       "label": "Units, no percentages (Recommended)",
-       "description": "14 U recorded basal, no percentages, and a line that says how many hours are not included. No wrong 47%. Cost: one silent hour removes the percentages of the whole period, so many shares would rarely show them."
-      },
-      {
-       "label": "Percentages with a note",
-       "description": "14 U and 47%, with a line that says how many hours are not included. The owner gets such a line now when no schedule is set. Less work, but the share and the owner still see different percentages."
-      },
-      {
-       "label": "Leave it as it is",
-       "description": "This issue fixes only the extended bolus. The share still shows 47% with no explanation, and a new issue records it."
       }
      ]
     }
@@ -1093,12 +1074,8 @@
      "multiSelect": false,
      "options": [
       {
-       "label": "Not decided yet (Recommended)",
-       "description": "No file for now, and the issue waits. The comment there that promises an AGPL file is corrected. Outsiders still find no clear answer. Listed first only because it is easy to change later, and the texts disagree today."
-      },
-      {
-       "label": "AGPL plus paid licenses",
-       "description": "As #12 decided. The file holds the AGPL text and matches the package files. The README says again that companies can ask you for other terms."
+       "label": "AGPL plus paid licenses (Recommended)",
+       "description": "The last decision on record (#12), and it matches the package files. The file holds the AGPL text, and the README says again that companies can ask you for other terms. The new FAQ line must change, as AGPL allows commercial use."
       },
       {
        "label": "AGPL only",
@@ -1107,6 +1084,10 @@
       {
        "label": "Non-commercial use only",
        "description": "Matches the FAQ line, but not the package files or the SDKs, which must change. Other people wrote parts of the code, and one part is adapted from an AGPL project, so get legal advice first."
+      },
+      {
+       "label": "Not decided yet",
+       "description": "No file for now, and this issue waits. The comment there that promises an AGPL file is corrected. Outsiders still find no clear answer. You can skip the other questions on this issue."
       }
      ]
     },
