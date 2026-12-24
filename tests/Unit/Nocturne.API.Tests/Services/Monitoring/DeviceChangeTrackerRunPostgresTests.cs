@@ -473,6 +473,12 @@ public sealed class DeviceChangeTrackerRunPostgresTests(DeviceChangeTrackerRunPo
         DateTime at, string? notes = null, ReplacedRunReason? replaced = null) =>
         Service().StartInstanceAsync(_definition, "owner", notes, null, at, null, replaced, default);
 
+    private async Task<DeviceEvent> StoredAsync(string source)
+    {
+        await using var db = await _contexts.CreateAsync();
+        return DeviceEventMapper.ToDomainModel(await db.DeviceEvents.SingleAsync(e => e.DataSource == source));
+    }
+
     private async Task SetDefinitionAsync(Action<TrackerDefinitionEntity> set)
     {
         await using var db = await _contexts.CreateAsync();
@@ -580,6 +586,8 @@ public sealed class DeviceChangeTrackerRunPostgresTests(DeviceChangeTrackerRunPo
         (await StartManuallyAsync(at)).Started.Should().NotBeNull();
 
         await OneRunSinceAsync(at, startedBy: null);
+        await Trigger().OnReplayedAsync([await StoredAsync(DataSources.MyLifeConnector)]);
+        await OneRunSinceAsync(at, startedBy: null);
     }
 
     [Theory]
@@ -598,6 +606,8 @@ public sealed class DeviceChangeTrackerRunPostgresTests(DeviceChangeTrackerRunPo
 
         started.StartNotes.Should().Be(kept);
         (await Trackers().GetInstanceByIdAsync(started.Id))!.StartNotes.Should().Be(kept);
+        if (minutesAfter < 0)
+            (await StoredAsync(DataSources.Tracker)).Notes.Should().Be(kept);
     }
 
     private async Task A_group_of_two_running_copies()
@@ -777,12 +787,28 @@ public sealed class DeviceChangeTrackerRunPostgresTests(DeviceChangeTrackerRunPo
         (await Trackers().GetActiveInstancesForDefinitionAsync(_definition)).Single().StartNotes.Should().Be("left arm");
 
     [Fact]
-    public async Task A_record_of_another_change_does_not_get_the_notes_of_the_row_it_replaces()
+    public async Task The_notes_of_a_replaced_row_go_to_the_record_of_its_change_and_not_to_an_earlier_one_beside_it()
+    {
+        await Events().CreateAsync(Keyed(Entry(0, DataSources.MyLifeConnector), "old"), WriteOrigin.Live);
+        await NoteTheRunAsync();
+
+        await Events().BulkUpsertReplacingAsync(
+            [Keyed(Entry(-8, DataSources.MyLifeConnector), "earlier"), Keyed(Entry(2, DataSources.MyLifeConnector), "new")],
+            [new ReplacedRecords(["old"], "test", WithCopies: false, AsWriter: false, Kept: [])], WriteOrigin.Live);
+
+        await NotedAsync();
+        (await Trackers().GetCompletedInstancesAsync()).Should().HaveCount(2).And.OnlyContain(run => run.StartNotes == null);
+    }
+
+    [Theory]
+    [InlineData(120)]
+    [InlineData(3000)]
+    public async Task A_record_of_another_change_does_not_get_the_notes_of_the_row_it_replaces(int minutesAfter)
     {
         await Events().CreateAsync(Keyed(Entry(0), "old"), WriteOrigin.Live);
         await NoteTheRunAsync();
 
-        await ReplaceAsync(Keyed(Entry(3000), "new"));
+        await ReplaceAsync(Keyed(Entry(minutesAfter), "new"));
 
         (await Trackers().GetActiveInstancesForDefinitionAsync(_definition)).Single().StartNotes.Should().BeNull();
     }

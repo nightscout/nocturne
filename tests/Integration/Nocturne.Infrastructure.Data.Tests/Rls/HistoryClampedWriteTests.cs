@@ -37,8 +37,7 @@ public class HistoryClampedWriteTests(RlsCompletenessFixture fx) : IAsyncLifetim
 
         var created = await repository.CreateAsync(new LabHbA1cResult
         {
-            MeasuredAt = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-90)),
-            ValuePercent = 6.8,
+            MeasuredAt = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-90)), ValuePercent = 6.8,
         });
 
         (await repository.GetAllAsync()).Should().NotContain(r => r.Id == created.Id);
@@ -53,9 +52,7 @@ public class HistoryClampedWriteTests(RlsCompletenessFixture fx) : IAsyncLifetim
         var old = DateTime.UtcNow.AddDays(-3);
         var weight = new BodyWeightEntity
         {
-            Id = Guid.CreateVersion7(),
-            Mills = new DateTimeOffset(old).ToUnixTimeMilliseconds(),
-            WeightKg = 70,
+            Id = Guid.CreateVersion7(), Mills = new DateTimeOffset(old).ToUnixTimeMilliseconds(), WeightKg = 70,
         };
         var meal = new CarbIntakeEntity { Id = Guid.CreateVersion7(), Timestamp = old, Carbs = 45 };
         var food = new TreatmentFoodEntity { Id = Guid.CreateVersion7(), CarbIntakeId = meal.Id, Portions = 1, Carbs = 45 };
@@ -80,13 +77,9 @@ public class HistoryClampedWriteTests(RlsCompletenessFixture fx) : IAsyncLifetim
 
         var created = await repository.UpsertSessionAsync(new SleepSession
         {
-            StartTime = start,
-            EndTime = start.AddHours(8),
-            Type = SleepSessionType.Overnight,
-            DetectionMethod = SleepDetectionMethod.Auto,
-            Source = SleepSource.Fitbit,
-            DurationMs = 28_800_000,
-            TotalSleepMs = 25_200_000,
+            StartTime = start, EndTime = start.AddHours(8), Type = SleepSessionType.Overnight,
+            DetectionMethod = SleepDetectionMethod.Auto, Source = SleepSource.Fitbit,
+            DurationMs = 28_800_000, TotalSleepMs = 25_200_000,
             Stages = [new SleepStageInterval { StartTime = start, EndTime = start.AddHours(1), Stage = SleepStageType.Light }],
             BiometricSamples = [new SleepBiometricSample { Timestamp = start, HeartRate = 58 }],
         });
@@ -330,12 +323,7 @@ public class HistoryClampedWriteTests(RlsCompletenessFixture fx) : IAsyncLifetim
         await using var owner = await _provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(_tenant);
         var window = new DndWindowEntity
         {
-            Id = Guid.CreateVersion7(),
-            Scope = DndScope.All,
-            StartedAt = startedAt,
-            EndsAt = endsAt,
-            ClearedAt = clearedAt,
-            CreatedAt = startedAt,
+            Id = Guid.CreateVersion7(), Scope = DndScope.All, StartedAt = startedAt, EndsAt = endsAt, ClearedAt = clearedAt, CreatedAt = startedAt,
         };
         owner.DndWindows.Add(window);
         await owner.SaveChangesAsync();
@@ -348,10 +336,7 @@ public class HistoryClampedWriteTests(RlsCompletenessFixture fx) : IAsyncLifetim
         var definition = new TrackerDefinitionEntity { Id = Guid.CreateVersion7(), CreatedBy = "member", Name = "site" };
         var running = new TrackerInstanceEntity
         {
-            Id = Guid.CreateVersion7(),
-            CreatedBy = "member",
-            DefinitionId = definition.Id,
-            StartedAt = DateTime.UtcNow.AddDays(-5),
+            Id = Guid.CreateVersion7(), CreatedBy = "member", DefinitionId = definition.Id, StartedAt = DateTime.UtcNow.AddDays(-5),
         };
         owner.TrackerDefinitions.Add(definition);
         owner.TrackerInstances.Add(running);

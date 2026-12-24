@@ -172,6 +172,13 @@ public interface ITrackerRepository
     Task<IReadOnlyList<Guid>?> GetDeviceEventCopiesAsync(Guid eventId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Whether one of the device events <paramref name="ids"/> is the one <paramref name="dataSource"/> stored under
+    /// <paramref name="syncIdentifier"/>. Reads in the caller's unit.
+    /// </summary>
+    Task<bool> HasDeviceEventAsync(
+        IReadOnlyCollection<Guid> ids, string dataSource, string syncIdentifier, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The stored records that would describe the same change as <paramref name="unstored"/> once it is written. Reads
     /// in the caller's unit.
     /// </summary>

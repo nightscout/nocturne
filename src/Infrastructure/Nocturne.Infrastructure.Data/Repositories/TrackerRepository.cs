@@ -583,6 +583,21 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
     }
 
     /// <inheritdoc />
+    public virtual async Task<bool> HasDeviceEventAsync(
+        IReadOnlyCollection<Guid> ids,
+        string dataSource,
+        string syncIdentifier,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await using var lease = await OpenAsync(cancellationToken);
+        Guid[] own = [.. ids];
+        return await lease.Context.DeviceEvents.AnyAsync(
+            e => own.Contains(e.Id) && e.DataSource == dataSource && e.SyncIdentifier == syncIdentifier,
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
     public virtual async Task<IReadOnlyList<Guid>> GetCopiesOfUnstoredAsync(
         DeviceEvent unstored,
         CancellationToken cancellationToken = default
