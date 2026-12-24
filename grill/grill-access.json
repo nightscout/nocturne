@@ -1,0 +1,112 @@
+{
+ "area": "access: sign-in, members, roles, sharing, guests, tokens, admin pages, privacy and audit",
+ "issues": [
+  {
+   "n": 7095,
+   "title": "auth: activity and treatment uploads can write a state span of a category they have no scope for",
+   "why_first": "An app that may only write treatments can put glucose back into the statistics that a person left out.",
+   "today": "A state span is a stored period, such as an exercise or a data exclusion (glucose that statistics leave out). Uploads through v1 and v3 find a stored span by its id and write it whole, category included; only the scope of what is sent is checked (StateSpanRepository.UpsertBatchAsync, ActivityWriteScopeGuard). Example: the exercise 18:00 to 19:00 was turned into a data exclusion. An app with only the treatments scope sends that activity again under the same id: the span is exercise again and its 12 readings count again. The case is narrow: no page of the web app changes the category of a span, only a program that uses the v4 API can. An exclusion marked in the app is a new span with no upload id, so an upload cannot reach it. The v4 state span POST already answers 403 (#7116). The v4 activity POST in the issue's list is not affected, because it carries no id. You ruled on #6101 that v1 and v3 uploads overwrite as Nightscout 15.0.9 does and never get an error.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7095, an upload over a span its app may not write. The exercise 18:00 to 19:00 was turned into a data exclusion through the v4 API, so statistics leave out its glucose. An app with only the treatments scope sends the exercise again through v1 or v3, now 18:00 to 18:30. Today the span becomes exercise again and all its glucose counts. You ruled on #6101 that v1 and v3 uploads overwrite and never get an error; an app that also holds the glucose scope keeps doing so. What happens for an app without that scope?",
+     "header": "No scope",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Leave the span, answer OK (Recommended)",
+       "description": "The exclusion stays 18:00 to 19:00. The app gets back what it sent, as if stored, and other records in the upload are stored. Cost: an exception to \"uploads overwrite\" in #6101, and the app believes in a change that was not made."
+      },
+      {
+       "label": "Keep category, write times",
+       "description": "The span stays an exclusion but becomes 18:00 to 18:30, so half an hour of glucose counts again. The app gets no error. Cost: an app without the glucose scope still changes the statistics."
+      },
+      {
+       "label": "Refuse with 403",
+       "description": "The app learns that it may not write this. Cost: the other records in the upload are refused too, and an app that retries after an error can send it again without end. This changes \"never get an error\" in #6101."
+      }
+     ]
+    },
+    {
+     "question": "#7095, telling the owner. If Nocturne leaves a span alone but answers the app as if it was stored, nobody sees the difference. Today a v1 upload of a treatment that a person deleted is skipped with only a server log line. An upload with a value that cannot be stored goes to the Rejected uploads page, with one notification to the owner. Which of the two should an upload over a span that the app may not write follow?",
+     "header": "Tell owner",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Server log only (Recommended)",
+       "description": "Same as for a deleted treatment: somebody with the right scope changed the span on purpose, so the skip is what they want. Cost: to learn why an app's change is missing, somebody must read the server log."
+      },
+      {
+       "label": "Rejected uploads page",
+       "description": "The owner gets one notification, and a resend only raises a count. Cost: a notification about something that works as intended. For an activity the page keeps the reason, the app and a count, not the activity itself."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7079,
+   "title": "The patient record, timezone and weight pages offer write actions to a member who can only read",
+   "why_first": "The built-in Caretaker and Clinician roles meet save and delete buttons that always end in an error.",
+   "today": "The three pages open with therapy.read, which Caretaker and Clinician have. Except for the target group card, none of their forms or lists checks the write scope, so a clinician can type a weight of 72.5 kg, press Save changes, and gets an error; nothing is stored. The profile page and that card were fixed in #7078: their buttons are gone, and the target group shows as plain text. In the patient form, a record without a timezone shows the timezone of the reader's own browser, with a hint to save it (state.svelte.ts). The device list needs its own scopes, devices.read and devices.readwrite; the rest needs therapy. Already settled by the issue: actions go, values stay. A card that holds only an action, such as Add an entry, then has nothing left to show.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7079, the patient form for a member who can only read. A clinician opens the patient record and sees eight fields (diabetes type, birth date, weight and so on) that can be typed in, and Save changes ends in an error. The button goes away. If the record has no timezone, the field shows the clinician's own browser timezone, with a hint to save it. How should the fields, and the one in the \"Carbs absorbed per hour\" card, look for this reader?",
+     "header": "Fields",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Plain text (Recommended)",
+       "description": "Each value is a label with text, and an empty one says \"Not set\", as on the profile page. It is easy to read and copy, and an empty timezone is shown as empty. Cost: a second, simple layout of the form to maintain."
+      },
+      {
+       "label": "Disabled fields",
+       "description": "The same form, grayed out, without the save button. Less code. Cost: gray text is harder to read, keyboard users skip the fields, and the browser timezone must be kept out separately."
+      }
+     ]
+    },
+    {
+     "question": "#7079, saying why nothing can be changed. When the buttons are gone, a caretaker sees the patient record, timezone history and weight history with no way to add anything. The profile page, fixed in #7078, gives no reason either. A person can think that the page is broken, or look for a button that a helper has on their screen. Should the pages say why?",
+     "header": "Say why",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "One line per page (Recommended)",
+       "description": "At the top, for example: \"You can see this page but not change it.\" If a role may change only some cards, the line is in the locked cards instead. Cost: a new text to translate. The profile page gets it too, so that all four match."
+      },
+      {
+       "label": "No line",
+       "description": "The same as the profile page today: the buttons are just not there. Nothing new to translate. A caretaker has to ask the owner why they cannot add a weight."
+      }
+     ]
+    },
+    {
+     "question": "#7079, the device list for a member who may not see devices. A custom role can hold therapy.read without devices.read. The API then refuses the list. From reading the code (not tried), the page shows \"No devices added yet. Add your first device to get started.\", even if the patient has a pump and a sensor. The built-in Caretaker and Clinician roles hold both scopes. What should this member see?",
+     "header": "Devices",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Hide the devices card (Recommended)",
+       "description": "The page shows only what the member may read and makes no false statement. The page also stops asking the API for a list it refuses. Cost: the member does not learn that the card exists."
+      },
+      {
+       "label": "Card with a reason",
+       "description": "The card stays and says that this member has no access to devices. It is clear what is missing and what to ask the owner for. Cost: one more text to translate."
+      },
+      {
+       "label": "Leave for another issue",
+       "description": "This pull request removes only the write actions. A member with such a role goes on reading that the patient has no devices."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "left_out": [
+  {
+   "n": 7116,
+   "why": "Not asked: whether an import ends when its starter is removed. Issue #5964 asked for the refusal to be the end of the run, the code does that, and you merged #7116 on 23 Dec 2026, which lists this under \"What to look at\"."
+  }
+ ]
+}
