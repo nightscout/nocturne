@@ -79,7 +79,8 @@ public sealed class ShownOncePlanTests(ShownOncePlanFixture fixture, ITestOutput
         {
             var hiddenCopy = await fixture.IdOfAsync("ov-52");
 
-            (await Overrides.ServedPrimaryIdsAsync(ctx, [hiddenCopy], default))
+            (await Overrides.ReachedAsync(ctx, [hiddenCopy], default))
+                .ToDictionary(reached => reached.Key, reached => reached.Value.Id)
                 .Should().Equal(new Dictionary<Guid, Guid> { [hiddenCopy] = await fixture.IdOfAsync("ov-51") });
         });
 

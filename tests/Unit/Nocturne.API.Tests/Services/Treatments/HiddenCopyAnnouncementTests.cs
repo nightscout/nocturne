@@ -1444,6 +1444,99 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await HoldsWhatReadsServeAsync(relayed);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_temp_basal_with_a_copy_is_read_and_edited_under_the_id_lists_serve(bool byItsOwnId)
+    {
+        var relayed = await UploadAsync(Dose("Temp Basal", Relay));
+        var own = await UploadAsync(Dose("Temp Basal", Pump));
+        var id = byItsOwnId ? own : relayed;
+        Forget();
+
+        (await Service.GetTreatmentByIdAsync(id))!.Id.Should().Be(relayed);
+        (await Service.PatchTreatmentAsync(id, JsonSerializer.SerializeToElement(new { duration = 45 })))!.Id.Should().Be(relayed);
+        (await Service.UpdateTreatmentAsync(id, Lasting(Dose("Temp Basal", Pump), id, minutes: 60)))!.Id.Should().Be(relayed);
+
+        _sent.Should().Equal(("update", relayed), ("update", relayed));
+        _writeBack.Should().Equal([("update", own), ("update", own)], "upstream finds the document of the row the edit wrote");
+        await HoldsWhatReadsServeAsync(relayed);
+    }
+
+    /// <summary>
+    /// The pump's record is shown and the relay's is hidden, and both are deleted whichever is named. A client can hold
+    /// the pump's own id, as its uploader does from the answer to its create.
+    /// </summary>
+    [Theory]
+    [InlineData("the served id")]
+    [InlineData("the shown record's own id")]
+    [InlineData("the shown record's uuid")]
+    [InlineData("the hidden record's uuid")]
+    public async Task A_deleted_temp_basal_is_gone_from_clients_under_each_id_they_hold_it_by(string named)
+    {
+        var relayed = await UploadAsync(Dose("Temp Basal", Relay));
+        var own = await UploadAsync(Dose("Temp Basal", Pump));
+        _v1.Add((own, "{}"));
+        _v3[own] = "{}";
+        var id = named switch
+        {
+            "the served id" => relayed,
+            "the shown record's own id" => own,
+            "the shown record's uuid" => await RowOfAsync(own),
+            _ => await RowOfAsync(relayed),
+        };
+        Forget();
+
+        (await Service.DeleteTreatmentAsync(id)).Should().BeTrue();
+
+        _sent.Should().Equal(("delete", relayed), ("delete", own));
+        _v1.Should().BeEmpty();
+        _v3.Should().BeEmpty();
+        (await ServedAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>The uploader of the hidden record, which took no group over, holds it under that record's id.</summary>
+    [Fact]
+    public async Task A_deleted_temp_basal_names_the_id_of_its_hidden_copy()
+    {
+        var shown = await UploadAsync(Dose("Temp Basal", Pump));
+        var hidden = await UploadAsync(Dose("Temp Basal", OtherPump));
+        Forget();
+
+        await Service.DeleteTreatmentAsync(shown);
+
+        _sent.Should().Equal(("delete", shown), ("delete", hidden));
+    }
+
+    /// <summary>The other source still reports the dose. The row taken back may be the one that gave it its id.</summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task A_temp_basal_one_source_takes_back_stays_on_clients_once(bool pumps, bool upload)
+    {
+        var relayed = await UploadAsync(Dose("Temp Basal", Relay));
+        var own = await UploadAsync(Dose("Temp Basal", Pump));
+        var (takenBack, left) = pumps ? (own, relayed) : (relayed, own);
+        var invalid = Lasting(Dose("Temp Basal", Pump), takenBack, minutes: 30);
+        invalid.IsValid = false;
+        Forget();
+
+        if (upload)
+            await Service.CreateTreatmentsAsync([invalid]);
+        else
+            await Service.UpdateTreatmentAsync(takenBack, invalid);
+
+        _sent.Where(sent => sent.Action == "delete").Should().Equal(("delete", takenBack));
+        await HoldsWhatReadsServeAsync(left);
+    }
+
+    private async Task<string> RowOfAsync(string legacyId)
+    {
+        await using var db = _db.CreateContext(TenantId);
+        return (await db.TempBasals.AsNoTracking().SingleAsync(t => t.LegacyId == legacyId)).Id.ToString();
+    }
+
     [Fact]
     public async Task A_batch_sends_each_treatment_by_what_became_of_its_own_records()
     {

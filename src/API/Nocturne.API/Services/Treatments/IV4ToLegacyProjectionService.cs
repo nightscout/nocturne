@@ -86,11 +86,10 @@ internal interface IV4ToLegacyProjectionService
     Task<bool> HoldsStateSpanTreatmentIdAsync(string id, CancellationToken ct = default);
 
     /// <summary>
-    /// For each of <paramref name="records"/> that a by-id read, update or delete naming it does not reach
-    /// itself, keyed by its id, the id of the record it reaches: the primary of the duplicate group served
-    /// under its identity. One read per table.
+    /// The live duplicate group of each of <paramref name="records"/> that is in one, keyed by the record's id. One
+    /// read per table.
     /// </summary>
-    Task<IReadOnlyDictionary<Guid, Guid>> GetServedPrimaryIdsAsync(
+    Task<IReadOnlyDictionary<Guid, ServedGroup>> GetServedGroupsAsync(
         IReadOnlyCollection<Nocturne.Core.Models.V4.IV4Record> records, CancellationToken ct = default);
 
     /// <summary>

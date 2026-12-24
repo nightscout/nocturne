@@ -770,6 +770,47 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         told.Removed.Select(t => t.Id).Should().Equal(hoursAgo < 24 ? [carbs.Id] : []);
     }
 
+    /// <summary>The device's record is shown under the id of the relay's, which arrived first.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_deleted_temp_basal_with_a_copy_leaves_a_client_under_the_id_lists_serve(bool byItsOwnId)
+    {
+        var client = new V3Documents();
+        await UploadToAsync(client, OldDose(RelayLegacyId, "Temp Basal", DataSources.TidepoolConnector));
+        await UploadToAsync(client, OldDose(DeviceLegacyId, "Temp Basal", DataSources.MyLifeConnector));
+        (await ServedSpansAsync()).Should().ContainSingle().Which.Id.Should().Be(RelayLegacyId);
+        client.Documents.Keys.Should().Equal(RelayLegacyId);
+        var id = byItsOwnId ? DeviceLegacyId : RelayLegacyId;
+
+        (await InScopeAsync(s => s.GetRequiredService<ITreatmentService>().GetTreatmentByIdAsync(id)))!.Id
+            .Should().Be(RelayLegacyId);
+        await WriteToAsync(client, service => service.DeleteTreatmentAsync(id));
+
+        client.Documents.Should().BeEmpty();
+        client.Deleted.Should().Equal(RelayLegacyId, DeviceLegacyId);
+        (await ServedSpansAsync()).Should().BeEmpty();
+    }
+
+    /// <summary>The other source still reports the dose, so clients go on holding it once.</summary>
+    [Theory]
+    [InlineData(DeviceLegacyId, RelayLegacyId)]
+    [InlineData(RelayLegacyId, DeviceLegacyId)]
+    public async Task A_temp_basal_one_source_takes_back_stays_with_a_client_once(string takenBack, string left)
+    {
+        var client = new V3Documents();
+        await UploadToAsync(client, OldDose(RelayLegacyId, "Temp Basal", DataSources.TidepoolConnector));
+        await UploadToAsync(client, OldDose(DeviceLegacyId, "Temp Basal", DataSources.MyLifeConnector));
+        var invalid = OldDose(takenBack, "Temp Basal", DataSources.MyLifeConnector);
+        invalid.IsValid = false;
+
+        await UploadToAsync(client, invalid);
+
+        client.Deleted.Should().Equal(takenBack);
+        client.Documents.Keys.Should().Equal(left);
+        (await ServedSpansAsync()).Should().ContainSingle().Which.Id.Should().Be(left);
+    }
+
     /// <summary>The clamp hides the group the meal's bolus is a copy in, and every row the meal wrote.</summary>
     [Fact]
     public async Task A_clamped_writers_old_meal_with_a_hidden_bolus_is_announced_as_its_carbs()

@@ -264,6 +264,26 @@ public class TreatmentReadServiceTests
     }
 
     [Fact]
+    public async Task GetByIdAsync_TempBasalWithNoCopy_LooksItsGroupUpOnce()
+    {
+        var tempBasal = new TempBasal
+        {
+            Id = Guid.CreateVersion7(),
+            LegacyId = "loop-1",
+            StartTimestamp = DateTimeOffset.FromUnixTimeMilliseconds(1000).UtcDateTime,
+            Rate = 1,
+        };
+        _tempBasalRepo.Setup(r => r.GetByLegacyIdAsync("loop-1", It.IsAny<CancellationToken>())).ReturnsAsync(tempBasal);
+
+        var read = await _service.GetByIdAsync("loop-1");
+
+        read!.Id.Should().Be(tempBasal.Id.ToString());
+        read.Copies.Should().BeNull();
+        _projection.Invocations.Should().ContainSingle()
+            .Which.Method.Name.Should().Be(nameof(IV4ToLegacyProjectionService.GetServedGroupsAsync));
+    }
+
+    [Fact]
     public async Task GetByIdAsync_NotFound_ReturnsNull()
     {
         _bolusRepo.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((Bolus?)null);

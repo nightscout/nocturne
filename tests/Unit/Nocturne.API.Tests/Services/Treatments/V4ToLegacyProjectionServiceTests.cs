@@ -1533,13 +1533,17 @@ public class V4ToLegacyProjectionServiceTests
 
     /// <summary>Only the id a group is served under reaches its primary; the primary's own id is itself.</summary>
     [Fact]
-    public async Task GetServedPrimaryIds_ReachesThePrimaryFromTheGroupsIdentityOnly()
+    public async Task GetServedGroups_ReachesThePrimaryFromTheGroupsIdentityOnly()
     {
         var (relay, device) = await SeedRelayLedGroupAsync();
 
-        (await _service.GetServedPrimaryIdsAsync([new Bolus { Id = relay.Id }, new Bolus { Id = device.Id }]))
-            .Should().Equal(new Dictionary<Guid, Guid> { [relay.Id] = device.Id });
-        (await _service.GetServedPrimaryIdsAsync([new SensorGlucose { Id = relay.Id }]))
+        var groups = await _service.GetServedGroupsAsync([new Bolus { Id = relay.Id }, new Bolus { Id = device.Id }]);
+
+        groups.Keys.Should().BeEquivalentTo([relay.Id, device.Id]);
+        groups[relay.Id].ReachedFrom(relay.Id).Should().Be(device.Id);
+        groups[device.Id].ReachedFrom(device.Id).Should().BeNull();
+        groups[device.Id].Copies.ServedId.Should().Be(relay.Id.ToString());
+        (await _service.GetServedGroupsAsync([new SensorGlucose { Id = relay.Id }]))
             .Should().BeEmpty("a reading is not a treatment");
     }
 

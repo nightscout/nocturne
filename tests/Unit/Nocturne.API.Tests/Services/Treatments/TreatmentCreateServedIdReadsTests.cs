@@ -96,7 +96,7 @@ public class TreatmentCreateServedIdReadsTests
             return new DecompositionResult();
         }, boluses: [.. named, .. primaries.Values], primaryOf: primaries.ToDictionary(p => p.Key, p => p.Value.Id));
 
-        return (Calls(nameof(IV4ToLegacyProjectionService.GetServedPrimaryIdsAsync)),
+        return (Calls(nameof(IV4ToLegacyProjectionService.GetServedGroupsAsync)),
             _bolusReads!.Invocations.Count(i => i.Method.Name == nameof(IBolusRepository.GetByServedIdsAsync)),
             keys, [.. named.Select(b => primaries[b.Id].LegacyId)]);
     }
@@ -163,10 +163,10 @@ public class TreatmentCreateServedIdReadsTests
         var projection = Store<IV4ToLegacyProjectionService>();
         projection.Setup(p => p.GetStateSpanTreatmentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, string>());
-        projection.Setup(p => p.GetServedPrimaryIdsAsync(It.IsAny<IReadOnlyCollection<IV4Record>>(), It.IsAny<CancellationToken>()))
+        projection.Setup(p => p.GetServedGroupsAsync(It.IsAny<IReadOnlyCollection<IV4Record>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<IV4Record> records, CancellationToken _) =>
-                (IReadOnlyDictionary<Guid, Guid>)records.Where(r => primaryOf?.ContainsKey(r.Id) == true)
-                    .ToDictionary(r => r.Id, r => primaryOf![r.Id]));
+                (IReadOnlyDictionary<Guid, ServedGroup>)records.Where(r => primaryOf?.ContainsKey(r.Id) == true)
+                    .ToDictionary(r => r.Id, r => new ServedGroup(primaryOf![r.Id], r.Id, new TreatmentCopies(r.Id.ToString(), new Dictionary<Guid, string>()))));
         projection.Setup(p => p.GetProjectedStateSpanTreatmentsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<string> keys, CancellationToken _) =>
                 (IReadOnlyDictionary<string, Treatment>)keys.ToDictionary(k => k, k => spans![k]));

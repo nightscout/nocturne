@@ -86,11 +86,11 @@ internal static class LegacyTreatmentRepositoryMockExtensions
             });
     }
 
-    /// <summary>No record a client names is served for a duplicate group (<see cref="IV4ToLegacyProjectionService.GetServedPrimaryIdsAsync"/>).</summary>
+    /// <summary>No record a client names is served for a duplicate group (<see cref="IV4ToLegacyProjectionService.GetServedGroupsAsync"/>).</summary>
     public static Mock<IV4ToLegacyProjectionService> AnswersNoDuplicateGroups(this Mock<IV4ToLegacyProjectionService> mock)
     {
-        mock.Setup(p => p.GetServedPrimaryIdsAsync(It.IsAny<IReadOnlyCollection<IV4Record>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<Guid, Guid>());
+        mock.Setup(p => p.GetServedGroupsAsync(It.IsAny<IReadOnlyCollection<IV4Record>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, ServedGroup>());
         return mock;
     }
 

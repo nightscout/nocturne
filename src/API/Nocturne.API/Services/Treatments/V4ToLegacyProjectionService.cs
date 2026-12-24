@@ -315,25 +315,25 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<Guid, Guid>> GetServedPrimaryIdsAsync(
+    public async Task<IReadOnlyDictionary<Guid, ServedGroup>> GetServedGroupsAsync(
         IReadOnlyCollection<IV4Record> records, CancellationToken ct = default)
     {
         var byTable = records
-            .GroupBy(r => LegacyTreatmentTables.All.FirstOrDefault(t => t.Model == r.GetType()))
+            .GroupBy(r => LegacyTreatmentTables.ByServedPrecedence.FirstOrDefault(t => t.Model == r.GetType()))
             .Where(g => g.Key is not null)
             .ToList();
         if (byTable.Count == 0)
-            return new Dictionary<Guid, Guid>();
+            return new Dictionary<Guid, ServedGroup>();
 
         await using var db = await _contexts.CreateAsync(ct);
-        var primaries = new Dictionary<Guid, Guid>();
-        foreach (var group in byTable)
+        var groups = new Dictionary<Guid, ServedGroup>();
+        foreach (var table in byTable)
         {
-            foreach (var (named, primary) in await group.Key!.ServedPrimaryIdsAsync(db, [.. group.Select(r => r.Id)], ct))
-                primaries[named] = primary;
+            foreach (var (named, group) in await table.Key!.ServedGroupsAsync(db, [.. table.Select(r => r.Id)], ct))
+                groups[named] = group;
         }
 
-        return primaries;
+        return groups;
     }
 
     /// <inheritdoc />

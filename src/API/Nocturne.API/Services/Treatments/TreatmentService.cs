@@ -602,6 +602,7 @@ internal class TreatmentService : ITreatmentService
         IReadOnlySet<Guid>? besideStored = null, IEnumerable<Guid>? rows = null)
     {
         var reshaped = ServedReshape.None;
+        var readFailed = false;
         if (copies is not null && copies.Deleted.Count + copies.Resized.Count + (besideStored?.Count ?? 0) > 0)
         {
             try
@@ -611,6 +612,7 @@ internal class TreatmentService : ITreatmentService
             catch (Exception ex) when (StoreFailure.Is(ex))
             {
                 _logger.LogWarning(ex, "What reads serve of the records beside those a write changed could not be read");
+                readFailed = true;
             }
         }
 
@@ -622,7 +624,7 @@ internal class TreatmentService : ITreatmentService
         ];
         var served = changes.Select(change => change.Served.Id).Concat(reshaped.Served).ToHashSet();
         List<Treatment> removed =
-            [.. deleted.Concat(reshaped.Removed).Where(treatment => !served.Contains(treatment.Id)).DistinctBy(treatment => treatment.Id)];
+            [.. deleted.SelectMany(treatment => DocumentsOf(treatment, copies, readFailed)).Concat(reshaped.Removed).Where(treatment => !served.Contains(treatment.Id)).DistinctBy(treatment => treatment.Id)];
         await _told.TellAsync(
             written with { Changes = changes, Removed = removed },
             [
@@ -630,6 +632,35 @@ internal class TreatmentService : ITreatmentService
                     .Concat(copies?.Resized.Select(record => record.Id) ?? []),
             ], began);
         return reshaped;
+    }
+
+    /// <summary>
+    /// <paramref name="deleted"/> under each id a client may hold it by: the one it was served under, then the own id of
+    /// each of its copies the write deleted (<see cref="TreatmentCopies.Ids"/>). The first is left out when a copy is
+    /// left and it is not known what reads serve now (<paramref name="readFailed"/>): its removal would take a delivered
+    /// dose from clients.
+    /// </summary>
+    private static IEnumerable<Treatment> DocumentsOf(Treatment deleted, LinkedCopies? copies, bool readFailed)
+    {
+        if (deleted.Copies is not { } dose)
+            return [deleted];
+
+        var gone = (copies?.Deleted.SelectMany(ids => ids) ?? []).ToHashSet();
+        if (deleted.RecordId is { } record)
+            gone.Add(record);
+        var ids = dose.Ids.Where(copy => gone.Contains(copy.Key)).Select(copy => copy.Value).Prepend(dose.ServedId).Distinct();
+        return (readFailed && !dose.Ids.Keys.All(gone.Contains) ? ids.Where(id => id != dose.ServedId) : ids)
+            .Select(id => Under(deleted, id));
+    }
+
+    private static Treatment Under(Treatment treatment, string? id)
+    {
+        if (treatment.Id == id)
+            return treatment;
+
+        var document = treatment.ShallowCopy();
+        document.Id = id;
+        return document;
     }
 
     /// <summary>
@@ -888,6 +919,7 @@ internal class TreatmentService : ITreatmentService
         {
             _logger.LogWarning("Patched treatment {Id} did not read back under its upsert key", id);
             served = existing;
+            served.Id = existing.Copies?.ServedId ?? existing.Id;
         }
 
         await AnnounceWrittenAsync(served, began);
@@ -1065,7 +1097,8 @@ internal class TreatmentService : ITreatmentService
         if (!ReferenceEquals(document, written) && await IsSentApartAsync(document, []))
             return (null, true);
 
-        await _events.OnUpdatedAsync(document, CancellationToken.None);
+        // Upstream finds the document of a record without a legacy id by its own id.
+        await _events.OnUpdatedAsync(Under(document, document.OwnId()), CancellationToken.None);
         return (document, false);
 
         async Task<bool> IsSentApartAsync(Treatment treatment, IReadOnlyList<V4TreatmentChanges.Row> taken) =>
@@ -1231,9 +1264,10 @@ internal class TreatmentService : ITreatmentService
         foreach (var treatment in matching.Where(t => !string.IsNullOrEmpty(t.Id) && t.IsValid != false))
         {
             var began = BeginAnnouncedWrite();
-            if (await _store.DeleteAsync(treatment.Id!, findUpstreamCopies: false, ct) is not null)
+            if (await _store.DeleteAsync(treatment.Id!, findUpstreamCopies: false, ct) is { } deletion)
             {
                 deleted++;
+                treatment.Copies = deletion.Served?.Copies;
                 await AnnounceServedAsync(ToldChanges.None, [treatment], WrittenCopies(), began);
                 await _events.OnDeletedAsync(treatment, CancellationToken.None);
             }

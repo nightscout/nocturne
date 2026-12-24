@@ -14,6 +14,19 @@ namespace Nocturne.API.Services.Treatments;
 internal sealed record CopyWrite(
     LinkedCopies Linked, IReadOnlySet<Guid> Inserted, IReadOnlySet<Guid> Updated, ILookup<Type, Guid> Unshown);
 
+/// <summary>The live duplicate group a stored record is in.</summary>
+/// <param name="PrimaryId">The row reads show the group as.</param>
+/// <param name="IdentityId">The row whose id reads serve the group under.</param>
+/// <param name="Copies">The ids of the group and of its rows.</param>
+internal sealed record ServedGroup(Guid PrimaryId, Guid IdentityId, TreatmentCopies Copies)
+{
+    /// <summary>
+    /// The other row a by-id read, update or delete naming <paramref name="row"/> reaches: the primary when it names the
+    /// identity, else none.
+    /// </summary>
+    public Guid? ReachedFrom(Guid row) => row == IdentityId && row != PrimaryId ? PrimaryId : null;
+}
+
 /// <summary>A stored row and the model it holds.</summary>
 internal readonly record struct StoredTreatmentRow(Type Model, Guid Id);
 

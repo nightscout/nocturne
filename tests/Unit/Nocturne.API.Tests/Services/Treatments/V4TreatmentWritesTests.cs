@@ -39,6 +39,10 @@ public class V4TreatmentWritesTests
 
     private readonly Bolus _bolus = new() { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 4, CorrelationId = Guid.CreateVersion7() };
 
+    public V4TreatmentWritesTests() =>
+        _sent.Setup(s => s.GetDeletedSentKeysAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<string>());
+
     private async Task SendAsync(CarbIntake carbs, V4TreatmentChanges changes)
     {
         _boluses.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => _deleted ? [] : [_bolus]);

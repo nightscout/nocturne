@@ -192,7 +192,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
         // A create with isValid: false is not a duplicate of the treatment its id names: it deletes it
         // (InvalidUploads in Services/V4).
-        var refused = existingTreatment is { Id: { } storedId } && treatment.IsValid != false
+        var refused = existingTreatment?.OwnId() is { } storedId && treatment.IsValid != false
             ? UnwrittenUpdateAnswer(
                 V3Collection.Treatments, sent, ToV3Document(existingTreatment, storedId), storedId,
                 replace: true, deduplication: true)
@@ -205,7 +205,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             existingTreatment = null;
         }
 
-        if (existingTreatment is { Id: { } existingId } && treatment.IsValid != false)
+        if (existingTreatment?.OwnId() is { } existingId && treatment.IsValid != false)
         {
             // By the id the client named, which may be one of a meal's carbs alone
             var target = string.IsNullOrEmpty(treatment.Id) ? existingId : treatment.Id;
@@ -224,7 +224,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             {
                 // Of a meal's carbs, their own: the replace answers the meal, and a delete by its id takes the insulin too
                 var written = await _treatmentService.GetTreatmentToEditAsync(target, cancellationToken);
-                return V3Deduplicated(written?.Id ?? replaced.Id ?? existingId, replaced.SrvModified);
+                return V3Deduplicated(written?.OwnId() ?? replaced.OwnId() ?? existingId, replaced.SrvModified);
             }
 
             treatment.Id = target;
@@ -243,7 +243,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             return TreatmentRefused(reason);
 
         if (existingTreatment != null)
-            return V3Deduplicated(existingTreatment.Id, srvModified: null);
+            return V3Deduplicated(existingTreatment.OwnId(), srvModified: null);
 
         var createdTreatment = created[0];
 
