@@ -124,7 +124,8 @@ NocturneClient.prototype._clientId = function (server) {
   return clientId ? Promise.resolve(clientId) : this._register(server);
 };
 
-// Starts a device sign-in: { deviceCode, userCode, verificationUri, interval, expiresIn }.
+// Starts a device sign-in: { deviceCode, userCode, verificationUri,
+// verificationUriComplete (optional), interval, expiresIn }.
 NocturneClient.prototype.beginSignIn = function (server, isRetry) {
   var self = this;
   return this._clientId(server).then(function (clientId) {
@@ -147,6 +148,7 @@ NocturneClient.prototype.beginSignIn = function (server, isRetry) {
       deviceCode: body.device_code,
       userCode: body.user_code,
       verificationUri: body.verification_uri,
+      verificationUriComplete: body.verification_uri_complete,
       interval: body.interval || 5,
       expiresIn: body.expires_in
     };

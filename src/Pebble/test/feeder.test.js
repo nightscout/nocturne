@@ -177,3 +177,129 @@ test('a new server or a sign-out makes the watch forget the server reading', asy
 test('the sign-in address drops its scheme to fit the watch', () => {
   assert.equal(displayUrl('https://you.nocturne.run/oauth/device'), 'you.nocturne.run/oauth/device');
 });
+
+const withLink = Object.assign({}, routes, {
+  'POST /api/oauth/device': {
+    status: 200,
+    json: Object.assign({}, routes['POST /api/oauth/device'].json, {
+      verification_uri_complete: `${SERVER}/oauth/device?user_code=ABCD-EFGH`
+    })
+  }
+});
+
+test('signing in from the settings page saves the server and gives the page a link', async () => {
+  const { feeder, store, timers } = setup({ routes: withLink });
+  feeder.start();
+  feeder.signIn(' you.nocturne.run ');
+  assert.equal(feeder.signInStatus().phase, Phase.SigningIn);
+  assert.equal(feeder.signInStatus().link, '', 'no link before the server answers');
+  await settle();
+  assert.equal(store.get('clay-settings')[SettingKey.ServerUrl], 'you.nocturne.run');
+  assert.deepEqual(feeder.signInStatus(), {
+    phase: Phase.SigningIn,
+    server: 'you.nocturne.run',
+    code: 'ABCD-EFGH',
+    link: `${SERVER}/oauth/device?user_code=ABCD-EFGH`,
+    address: 'you.nocturne.run/oauth/device',
+    problem: Notice.None,
+    mayNeedPermission: false
+  });
+
+  await timers.runAll(); // pending
+  await timers.runAll(); // approved
+  assert.equal(feeder.signInStatus().phase, Phase.Reading);
+  assert.equal(feeder.signInStatus().link, '');
+});
+
+test('saving or tapping again while a sign-in waits keeps its code', async () => {
+  const { feeder, server } = setup({ routes: withLink });
+  await feeder.signIn('you.nocturne.run');
+  await settle();
+  await feeder.signIn('you.nocturne.run/');
+  await feeder.settingsSaved(SERVER);
+  await settle();
+  assert.equal(server.requests.filter((r) => r.route === 'POST /api/oauth/device').length, 1);
+  assert.equal(feeder.signInStatus().code, 'ABCD-EFGH');
+});
+
+test('a sign-in to another server never reads as signed in while the old one signs out', async () => {
+  const { feeder, outbox } = setup({ settings: configured, store: signedIn, routes: withLink });
+  feeder.start();
+  await settle();
+  assert.equal(feeder.signInStatus().phase, Phase.Reading);
+  let answerSignOut;
+  feeder._client.signOut = () => new Promise((resolve) => { answerSignOut = resolve; });
+  const done = feeder.signIn('other.nocturne.run');
+  await settle();
+  assert.equal(feeder.signInStatus().phase, Phase.SigningIn);
+  assert.equal(feeder.signInStatus().server, 'other.nocturne.run');
+  assert.ok(outbox.sent.some((m) => m[Key.Forget] === Source.Nocturne));
+  answerSignOut();
+  await done;
+});
+
+test('signing in again to the server already signed in to keeps the session', async () => {
+  const { feeder, server } = setup({ settings: configured, store: signedIn });
+  feeder.start();
+  await settle();
+  await feeder.signIn('you.nocturne.run');
+  await settle();
+  assert.equal(feeder.signInStatus().phase, Phase.Reading);
+  assert.equal(server.requests.filter((r) => r.route === 'POST /api/oauth/device').length, 0);
+});
+
+test('a server that cannot be reached is a problem on the page, and a tap tries again', async () => {
+  const { feeder } = setup({
+    routes: Object.assign({}, withLink, {
+      'POST /api/oauth/register': [new NetworkError('network'), routes['POST /api/oauth/register']]
+    })
+  });
+  await feeder.signIn('you.nocturne.run');
+  await settle();
+  assert.equal(feeder.signInStatus().problem, Notice.Unreachable);
+  await feeder.signIn('you.nocturne.run');
+  await settle();
+  assert.equal(feeder.signInStatus().problem, Notice.None);
+  assert.equal(feeder.signInStatus().code, 'ABCD-EFGH');
+});
+
+test('an open settings page has a failed sign-in tried again without the minute wait', async () => {
+  const { feeder, server, timers } = setup({
+    routes: Object.assign({}, withLink, {
+      'POST /api/oauth/register': [new NetworkError('network'), routes['POST /api/oauth/register']]
+    })
+  });
+  let now = NOW;
+  feeder._now = () => now;
+  await feeder.signIn('you.nocturne.run');
+  await settle();
+  assert.equal(feeder.signInStatus().mayNeedPermission, true);
+  feeder.retrySignIn();
+  await settle();
+  assert.equal(server.requests.length, 1, 'not at once');
+  now += 4000;
+  feeder.retrySignIn();
+  feeder.retrySignIn();
+  await settle();
+  assert.equal(feeder.signInStatus().code, 'ABCD-EFGH');
+  assert.equal(server.requests.filter((r) => r.route === 'POST /api/oauth/device').length, 1);
+  assert.deepEqual(timers.delays(), [5000], 'only the approval wait is left');
+});
+
+test("a server's text cannot end the page's script or act as a replace pattern", async () => {
+  const hostile = {
+    device_code: 'd', user_code: "</script>$'", interval: 5, expires_in: 600,
+    verification_uri: 'javascript:alert(1)', verification_uri_complete: "https://x/?a=</script>$&"
+  };
+  const { feeder } = setup({
+    routes: Object.assign({}, routes, { 'POST /api/oauth/device': { status: 200, json: hostile } })
+  });
+  await feeder.signIn('you.nocturne.run');
+  await settle();
+  assert.doesNotMatch(JSON.stringify(feeder.signInStatus()), /[<$]/);
+  hostile.verification_uri_complete = 'javascript:alert(1)';
+  const other = setup({ routes: Object.assign({}, routes, { 'POST /api/oauth/device': { status: 200, json: hostile } }) });
+  await other.feeder.signIn('you.nocturne.run');
+  await settle();
+  assert.equal(other.feeder.signInStatus().link, '');
+});

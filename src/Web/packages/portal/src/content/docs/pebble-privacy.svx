@@ -1,0 +1,109 @@
+---
+title: Pebble Watchface Privacy Policy
+---
+
+<script>
+  import Callout from '@nocturne/cms/components/Callout.svelte';
+</script>
+
+# Nocturne for Pebble: Privacy Policy
+
+_Last updated: 23 December 2026_
+
+This policy tells you how the **Nocturne watchface for Pebble** ("the watchface") handles
+your data. The watchface is free, open-source software. Its source code is at
+[github.com/nightscout/nocturne](https://github.com/nightscout/nocturne).
+
+<Callout type="info" title="The short version">
+
+  The watchface sends data only to the Nocturne site that you connect. Your diabetes data
+  and your sign-in stay on your watch, on your phone and on that site. The watchface has no
+  analytics or tracking.
+
+</Callout>
+
+## What the watchface gets from your site
+
+When you connect the watchface to your Nocturne site, it gets these permissions:
+
+- Glucose readings and their trend (`glucose.read`)
+- Treatments, for insulin on board and carbs on board (`treatments.read`)
+
+It also reads your glucose units and your target range. The watchface cannot change your
+data.
+
+## What the watchface sends to your site
+
+- Requests for the data above
+- Your sign-in tokens, to show that the requests come from you
+- The name of the watchface, to register it with your site
+
+The watchface has a part that runs in the Pebble app on your phone. That part sends these
+requests to the site that you connected. It uses no other servers.
+
+## Who operates your site
+
+- If you host your site yourself, the people who make and publish the watchface do not get
+  your data.
+- If you use the managed Nocturne service, that service operates your site and holds the data
+  on it. The publisher of the watchface also operates that service. The watchface sends the
+  service only the requests in the list above.
+- If another person or company hosts your site, their policies apply to the data on it.
+
+## What stays on your phone and your watch
+
+The Pebble app keeps this data for the watchface:
+
+- The address of your site, and the sign-in tokens for it
+- The client identifier that your site gave the watchface when it connected
+- Your watchface settings, and the units of your site
+
+The watch keeps the last reading and the data for the graph. It can then show them again
+after a restart.
+
+If another app on your phone sends glucose to the watchface, the watch keeps that reading in
+the same way. The watchface does not send it to your site or to other places.
+
+## Sign-in
+
+The watchface signs in with the OAuth 2.0 device authorization flow
+([RFC 8628](https://datatracker.ietf.org/doc/html/rfc8628)). You approve a short code on
+your Nocturne site. You do not type a password into the watchface or the Pebble app.
+
+## Removing access
+
+You can disconnect at any time:
+
+- In the watchface settings, set **Sign out when I save** to on, and select **Save**. The
+  watchface cancels its tokens on your site and deletes them from the phone. It also removes
+  the reading that came from your site from the watch.
+- Remove the watchface's access from your site, under **Site settings > Connectors & apps**.
+
+Sign out before you remove the watchface, to also cancel the tokens on your site.
+
+## The Pebble app and the Pebble store
+
+Core Devices makes the Pebble app and operates the Pebble store. They can collect data about
+the apps that you install and use. The
+[Core Devices privacy policy](https://repebble.com/privacy) applies to that data.
+
+## Analytics, advertising and sale of data
+
+The watchface has **no** analytics, telemetry, crash reports, advertising or third-party
+tracking. The people who make and publish the watchface do not sell your data, and do not use
+it for advertising.
+
+## Children
+
+The watchface shows data from a Nocturne site that you already use. It does not collect other
+data about a child. The policies of that site apply to the data on it.
+
+## Changes to this policy
+
+If this policy changes, this page shows the new policy and the date of the change. The
+current policy is always at this address.
+
+## Contact
+
+To ask a question about this policy, open an issue at
+[github.com/nightscout/nocturne/issues](https://github.com/nightscout/nocturne/issues).

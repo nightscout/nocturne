@@ -70,4 +70,6 @@ export const DOCS_HERO: Record<string, DocsHero> = {
   'windows-widget-privacy': { artwork: 'shield', palette: 'water' },
   'browser-extension': { artwork: 'alarm-bell', palette: 'dusk' },
   'browser-extension-privacy': { artwork: 'shield', palette: 'water' },
+  pebble: { artwork: 'clock', palette: 'moss' },
+  'pebble-privacy': { artwork: 'shield', palette: 'water' },
 };

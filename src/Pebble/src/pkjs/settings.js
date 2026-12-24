@@ -10,6 +10,12 @@ var SettingKey = Object.freeze({
   SignOut: 'SignOut'
 });
 
+// The settings page's items that hold no setting.
+var ItemId = Object.freeze({
+  SignInButton: 'SignInButton',
+  SignInStatus: 'SignInStatus'
+});
+
 var UnitsSetting = Object.freeze({
   Server: 'Server',
   MgDl: models.GlucoseUnit.MgDl,
@@ -32,9 +38,17 @@ function clearSignOut(store) {
   store.set(CLAY_KEY, values);
 }
 
+function saveServerUrl(store, serverUrl) {
+  var values = store.get(CLAY_KEY) || {};
+  values[SettingKey.ServerUrl] = serverUrl;
+  store.set(CLAY_KEY, values);
+}
+
 module.exports = {
   SettingKey: SettingKey,
+  ItemId: ItemId,
   UnitsSetting: UnitsSetting,
   read: read,
+  saveServerUrl: saveServerUrl,
   clearSignOut: clearSignOut
 };
