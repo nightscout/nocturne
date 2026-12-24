@@ -458,8 +458,8 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
     [Fact]
     public async Task AFrameWhoseBudgetDelayEndsWhileTheSessionIsEndingIsNotSent()
     {
-        var socket = new HeldSocket();
-        var session = Session(socket, chat: null, WhileEnding(() => _time.Advance(TimeSpan.FromSeconds(1))));
+        var socket = new HeldSocket { ReceiveCancelled = () => _time.Advance(TimeSpan.FromSeconds(1)) };
+        var session = Session(socket, chat: null);
         var sending = Enumerable.Range(0, RelayProtocol.ControlBudget.Burst + 1)
             .Select(i => SendOn(session, $"link-{i}", control: true)())
             .ToList();
@@ -478,11 +478,12 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
         Action? resume = null;
         var wentOut = false;
         var socket = new HeldSocket();
-        var session = Session(socket, chat: null, WhileEnding(() =>
+        socket.ReceiveCancelled = () =>
         {
             resume!();
             wentOut = socket.CloseStarted.IsCompleted;
-        }));
+        };
+        var session = Session(socket, chat: null);
         (var closing, resume) = await CloseGivenItsTurnAsync(socket, session);
 
         await EndWhileEndingAsync(socket, session);
@@ -491,23 +492,10 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
         wentOut.Should().BeFalse();
     }
 
-    /// <summary>
-    /// An entitlement call that has <paramref name="act"/> run as the session ends, before the tokens of the
-    /// frames and closes that began before the session ran are cancelled: a token's callbacks run last
-    /// registered first.
-    /// </summary>
-    private static Func<string, CancellationToken, Task> WhileEnding(Action act) =>
-        (_, ct) =>
-        {
-            ct.Register(act);
-            return Task.CompletedTask;
-        };
-
-    /// <summary>Runs the session until it has made its entitlement call, then ends it.</summary>
+    /// <summary>Runs the session until its receive fails, which ends it.</summary>
     private static async Task EndWhileEndingAsync(HeldSocket socket, RelaySocketSession session)
     {
         var running = session.RunAsync(CancellationToken.None);
-        socket.Receive($$"""{"type":"{{RelayProtocol.Frames.Entitlement}}","entitlement":"token"}""");
         socket.EndReceive();
         await running.WaitAsync(Wait);
     }
@@ -1034,35 +1022,6 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
         (await waiting.WaitAsync(Wait)).Ok.Should().BeTrue();
     }
 
-    [Fact]
-    public async Task ASessionWhoseSendFailedEndsWithoutWaitingForAnEntitlementCall()
-    {
-        var called = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var socket = new HeldSocket();
-        var session = Session(socket, chat: null, async (_, ct) =>
-        {
-            called.TrySetResult();
-            await release.Task.WaitAsync(ct);
-        });
-        var running = session.RunAsync(CancellationToken.None);
-        socket.Receive($$"""{"type":"{{RelayProtocol.Frames.Entitlement}}","entitlement":"token"}""");
-        await called.Task.WaitAsync(Wait);
-
-        try
-        {
-            socket.FailSends = true;
-            await SendOn(session, "alert-1").Should().ThrowAsync<RelaySessionEndedException>();
-
-            (await running.WaitAsync(Wait)).Should().BeNull();
-        }
-        finally
-        {
-            release.TrySetResult();
-            socket.EndReceive();
-        }
-    }
-
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -1176,9 +1135,8 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
         string type = RelayProtocol.Frames.Send) =>
         _chat.RequestAsync(type, id, _ => { }, control, deadline ?? RelayDiscordSender.Deadline, ct);
 
-    private RelaySocketSession Session(
-        HeldSocket socket, IRelayChatSink? chat, Func<string, CancellationToken, Task>? onEntitlement = null) =>
-        new(socket, _state, onEntitlement ?? ((_, _) => Task.CompletedTask), "instance-1", _time, _log, chat);
+    private RelaySocketSession Session(HeldSocket socket, IRelayChatSink? chat) =>
+        new(socket, _state, _ => { }, "instance-1", _time, _log, chat);
 
     private HeldSocket Open(HeldSocket? socket = null)
     {
@@ -1273,6 +1231,14 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
         public bool IgnoresSendToken { get; init; }
 
         /// <summary>
+        /// Runs as the session ends, before the tokens of the frames and closes that began before the session
+        /// ran are cancelled: a token's callbacks run last registered first.
+        /// </summary>
+        public Action? ReceiveCancelled { get; set; }
+
+        private bool _receiving;
+
+        /// <summary>
         /// Runs within the cancellation that ends the first send, once that send was cancelled and before the
         /// session's other tokens are.
         /// </summary>
@@ -1344,6 +1310,9 @@ public sealed class RelayFailedSendTests : IAsyncDisposable
 
         public override async Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken)
         {
+            if (ReceiveCancelled is { } cancelled && !_receiving)
+                cancellationToken.Register(cancelled);
+            _receiving = true;
             while (await _received.Reader.WaitToReadAsync(CancelsReceives ? cancellationToken : CancellationToken.None))
             {
                 var (bytes, end, close) = await _received.Reader.ReadAsync(CancellationToken.None);

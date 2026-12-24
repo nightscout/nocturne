@@ -824,6 +824,7 @@ public class TreatmentDecomposerTests : IDisposable
         calc.CarbInput.Should().Be(30);
         calc.InsulinOnBoard.Should().Be(1.5);
         calc.InsulinRecommendation.Should().Be(2.0);
+        calc.InsulinRecommendationForCorrection.Should().Be(2.0);
         calc.CarbRatio.Should().Be(10.0);
         calc.CalculationType.Should().Be(V4Models.CalculationType.Suggested);
     }

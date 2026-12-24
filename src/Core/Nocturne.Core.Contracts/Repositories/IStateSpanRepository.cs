@@ -465,9 +465,22 @@ public interface IStateSpanRepository
     /// filtered by <paramref name="state"/> unless it is <c>null</c>, which matches any state. When
     /// multiple spans overlap the instant, the one with the most recent <c>StartTimestamp</c> wins.
     /// Returns <c>null</c> if no span is active. A temporary target is active until it ends or the next target
-    /// or cancel starts, and a cancel never is (<see cref="TemporaryTargetRuns"/>).
+    /// or cancel starts, and a cancel never is (<see cref="TemporaryTargetRuns"/>). A span with no end is active for
+    /// at most the <see cref="StateSpanLongestRun"/> of its category.
     /// </summary>
     Task<StateSpan?> GetActiveAtAsync(
+        StateSpanCategory category,
+        string? state,
+        DateTime at,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Where <see cref="GetActiveAtAsync"/> finds no span, whether that is because it is not known: a span of
+    /// <paramref name="category"/> and <paramref name="state"/> has no end and is past its
+    /// <see cref="StateSpanLongestRun"/>. A later start of the category by <paramref name="at"/>, in any state and
+    /// ended or not, makes it known that the open one is over. Always false for a category with no longest run.
+    /// </summary>
+    Task<bool> IsOverrunAtAsync(
         StateSpanCategory category,
         string? state,
         DateTime at,

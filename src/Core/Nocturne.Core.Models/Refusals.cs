@@ -6,7 +6,7 @@ namespace Nocturne.Core.Models;
 /// filter answers it as a 400. It derives from <see cref="Exception"/> alone, so a catch of a framework
 /// exception never takes it by accident, and any other exception is a defect and answers no text.
 /// </summary>
-public class InputRefusedException(string message) : Exception(message);
+public class InputRefusedException(string message, Exception? innerException = null) : Exception(message, innerException);
 
 /// <summary>
 /// A request the current state refuses, such as a test with no starter alert on or an install id
