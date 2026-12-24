@@ -166,6 +166,33 @@ public class DDataServiceTests
     }
 
     [Fact]
+    public async Task GetDDataFrameAsync_ServesTreatmentsDeviceStatusesAndActivityOldestFirst()
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Treatment Temp(long mills) => new() { Id = $"temp-{mills}", EventType = "Temp Basal", Mills = mills, Duration = 5, Absolute = 1 };
+        _mockTreatmentService
+            .Setup(x => x.GetTreatmentsAsync(It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Temp(now - 60_000), Temp(now - 900_000), Temp(now - 600_000)]);
+        _mockDeviceStatusService
+            .Setup(x => x.GetDeviceStatusesAsync(
+                It.IsAny<FindQuery>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>(),
+                It.IsAny<bool>(), It.IsAny<ReadSortField>()))
+            .ReturnsAsync([new DeviceStatus { Mills = now - 60_000 }, new DeviceStatus { Mills = now - 600_000 }]);
+        _mockActivityService
+            .Setup(x => x.GetActivitiesAsync(
+                It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<int?>(),
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new Activity { Mills = now - 60_000 }, new Activity { Mills = now - 600_000 }]);
+
+        var frame = await _ddataService.GetDDataFrameAsync(now, CancellationToken.None);
+
+        Assert.Equal([now - 900_000, now - 600_000, now - 60_000], frame.Treatments.Select(t => t.Mills));
+        Assert.Equal([now - 900_000, now - 600_000, now - 60_000], frame.TempBasalTreatments.Select(t => t.Mills));
+        Assert.Equal([now - 600_000, now - 60_000], frame.DeviceStatus.Select(status => status.Mills));
+        Assert.Equal([now - 600_000, now - 60_000], frame.Activity.Select(a => a.Mills));
+    }
+
+    [Fact]
     public async Task GetDDataFrameAsync_AnOlderTimestampPagesFromIt()
     {
         var at = DateTimeOffset.UtcNow.AddMinutes(-10).ToUnixTimeMilliseconds();
@@ -373,7 +400,7 @@ public class DDataServiceTests
 
         var frame = await _ddataService.GetDDataFrameAsync(at, CancellationToken.None);
 
-        Assert.Equal(inside.OrderByDescending(m => m), frame.Treatments.Select(t => t.Mills));
+        Assert.Equal(inside, frame.Treatments.Select(t => t.Mills));
     }
 
     [Fact]
@@ -409,7 +436,7 @@ public class DDataServiceTests
 
         var frame = await _ddataService.GetDDataFrameAsync(at, CancellationToken.None);
 
-        Assert.Equal(["bolus-" + (at - Day), "site", "switch"], frame.Treatments.Select(t => t.Id));
+        Assert.Equal(["switch", "site", "bolus-" + (at - Day)], frame.Treatments.Select(t => t.Id));
         Assert.Equal([siteChange.Id], frame.SiteChangeTreatments.Select(t => t.Id));
         Assert.Equal("Weekday", frame.LastProfileFromSwitch);
     }
@@ -483,7 +510,7 @@ public class DDataServiceTests
 
         var frame = await _ddataService.GetDDataFrameAsync(at, CancellationToken.None);
 
-        Assert.Equal(["bolus-" + (at - Day), "site"], frame.Treatments.Select(t => t.Id));
+        Assert.Equal(["site", "bolus-" + (at - Day)], frame.Treatments.Select(t => t.Id));
     }
 
     [Fact]
