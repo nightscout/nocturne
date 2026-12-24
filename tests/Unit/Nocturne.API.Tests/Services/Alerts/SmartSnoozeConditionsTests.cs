@@ -68,6 +68,15 @@ public class SmartSnoozeConditionsTests
         JsonNode.DeepEquals(tree["composite"], body).Should().BeTrue(tree.ToJsonString());
     }
 
+    [Theory]
+    [InlineData("3")]
+    [InlineData("null")]
+    public void A_condition_that_is_not_an_object_leaves_the_composite_naming_none(string condition)
+    {
+        JsonNode.Parse(SmartSnoozeConditions.AndBody(List(Low, condition)))!.AsObject()
+            .ContainsKey("schema_version").Should().BeFalse();
+    }
+
     [Fact]
     public void The_condition_tree_names_the_schema_on_the_composite_node()
     {

@@ -19,6 +19,8 @@ public class AutoResolveOverlapTests
         $$$"""{"type":"composite","composite":{"operator":"and","conditions":[{{{child}}}]}}""";
 
     [Theory]
+    [InlineData("<", 70, "<", 80, true, "69 is below both")]
+    [InlineData(">", 180, ">", 200, true, "201 is above both")]
     [InlineData("<", 85, ">", 70, true, "78 is below 85 and above 70")]
     [InlineData("<", 70, ">", 70, false, "70 meets neither")]
     [InlineData("<", 70, ">=", 70, false, "70 meets only the second")]

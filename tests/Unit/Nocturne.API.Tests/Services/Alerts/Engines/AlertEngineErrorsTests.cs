@@ -82,6 +82,9 @@ public class AlertEngineErrorsTests
         errors.Track("evaluate", () => 1);
         (await CheckAsync(errors)).Status.Should().Be(HealthStatus.Unhealthy);
 
+        for (var i = 0; i < 4; i++) errors.Track("evaluate", () => 1);
+        (await CheckAsync(errors)).Status.Should().Be(HealthStatus.Unhealthy, "half of the calls fail");
+
         for (var i = 0; i < 20; i++) errors.Track("evaluate", () => 1);
         (await CheckAsync(errors)).Status.Should().Be(HealthStatus.Degraded, "most calls succeed");
 

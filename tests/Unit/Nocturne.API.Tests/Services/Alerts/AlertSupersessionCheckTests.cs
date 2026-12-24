@@ -35,6 +35,7 @@ public class AlertSupersessionCheckTests
     private readonly Mock<ICanonicalGlucoseService> _canonical = new();
     private readonly Mock<ISignalRBroadcastService> _broadcast = new();
     private readonly Mock<IEngineAlarmRelay> _alarmRelay = new();
+    private readonly Mock<IExcursionResolutionHandler> _resolution = new();
 
     public AlertSupersessionCheckTests()
     {
@@ -72,7 +73,7 @@ public class AlertSupersessionCheckTests
             _canonical.Object,
             _time,
             NullLogger<AlertRenotifier>.Instance),
-        Mock.Of<IExcursionResolutionHandler>(),
+        _resolution.Object,
         _broadcast.Object,
         _alarmRelay.Object,
         SettableTenantAccessor.Resolved(Tenant),
@@ -207,6 +208,25 @@ public class AlertSupersessionCheckTests
         _repository.Verify(r => r.SettleTransitionAsync(
             alert.ExcursionId, ExcursionTransitionType.ExcursionOpened, Now, It.IsAny<CancellationToken>()), Times.Once);
         _broadcast.Verify(b => b.BroadcastAlertEventAsync("alert_released", It.IsAny<object>()), Times.Once);
+    }
+
+    /// <summary>The close ran before the send, so without another the alert just sent would stay on the devices.</summary>
+    [NativeTheory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public async Task An_alert_that_closes_while_its_release_is_sent_is_closed_again_after_the_send(bool closes, int closedAgain)
+    {
+        Relation(new Dictionary<Guid, IReadOnlyList<Guid>> { [Higher] = [Lower] }, Lower);
+        var alert = Candidate(silencedAt: SilencedSince);
+        StoredRule();
+        _repository
+            .Setup(r => r.OweCloseIfEndedAsync(alert.ExcursionId, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(closes);
+
+        await Check().CheckAsync(CancellationToken.None);
+
+        _resolution.Verify(
+            h => h.CloseAgainIfEndedAsync(alert.ExcursionId, Tenant, It.IsAny<CancellationToken>()), Times.Exactly(closedAgain));
     }
 
     [NativeTheory]
@@ -385,5 +405,21 @@ public class AlertSupersessionCheckTests
         var act = () => Check().CheckAsync(CancellationToken.None);
 
         await act.Should().NotThrowAsync();
+    }
+
+    /// <summary>The check runs at the end of an evaluation pass, which has decided every rule by then.</summary>
+    [NativeFact]
+    public async Task An_alert_the_engine_refuses_is_left_to_the_next_sweep()
+    {
+        Relation(new Dictionary<Guid, IReadOnlyList<Guid>> { [Higher] = [Lower] }, Higher, Lower);
+        var refused = Candidate() with { SnoozeCount = -1 };
+        _repository
+            .Setup(r => r.GetSupersessionCandidatesAsync(It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([refused]);
+
+        var act = () => Check().CheckAsync(CancellationToken.None);
+
+        await act.Should().NotThrowAsync();
+        _repository.Verify(r => r.SilenceExcursionAsync(It.IsAny<Guid>(), It.IsAny<ExcursionSilence>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }
