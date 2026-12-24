@@ -78,7 +78,16 @@ public sealed class RelayWorker(
     private readonly Guid _holder = Guid.CreateVersion7();
 
     private Session? _session;
-    private DateTimeOffset _nextConnectAt = DateTimeOffset.MinValue;
+
+    /// <summary>When the next socket may open, once a close or a failed attempt set it; null when nothing holds it back.</summary>
+    private DateTimeOffset? _nextConnectAt;
+
+    /// <summary>
+    /// Whether the last tick left only <see cref="_nextConnectAt"/> between here and the next socket. That time
+    /// alone does not say so: it also stands while the plan has ended or another process holds the lease.
+    /// </summary>
+    private bool _reconnectDue;
+
     private int _failures;
     private int _replacedInARow;
     private DateTimeOffset _nextRefreshAt = DateTimeOffset.MinValue;
@@ -107,6 +116,16 @@ public sealed class RelayWorker(
 
     private double _stoppedJitter;
 
+    /// <summary>
+    /// Ends when every token the relay pushed so far is stored or refused; never faults. The checks run one
+    /// after the other and outlive the socket the token came down, so neither its reads nor the next socket
+    /// waits for one, and a token pushed just before a close is not lost.
+    /// </summary>
+    private Task _pushedTokens = Task.CompletedTask;
+
+    /// <summary>Cancelled when the worker stops and the checks of <see cref="_pushedTokens"/> did not end in <see cref="CloseWait"/>.</summary>
+    private readonly CancellationTokenSource _abandonPushed = new();
+
     /// <summary>Whether the unreadable key was logged, so it is logged once rather than every tick.</summary>
     private bool _keyUnreadableLogged;
 
@@ -114,6 +133,9 @@ public sealed class RelayWorker(
 
     /// <summary>The running session, for tests.</summary>
     internal Task<int?>? SessionTask => _session?.Task;
+
+    /// <inheritdoc cref="_pushedTokens"/>
+    internal Task PushedTokens => _pushedTokens;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -130,7 +152,7 @@ public sealed class RelayWorker(
                     logger.LogError(ex, "Error keeping the relay connection");
                 }
 
-                await wakeup.WaitAsync(TickInterval, time, stoppingToken);
+                await wakeup.WaitAsync(UntilNextTick(), time, stoppingToken);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -147,11 +169,27 @@ public sealed class RelayWorker(
             {
                 logger.LogWarning(ex, "Could not release the relay socket lease");
             }
+
+            await FinishPushedTokensAsync();
         }
+    }
+
+    /// <summary>
+    /// <see cref="TickInterval"/>, or less when the next socket is due sooner. In whole milliseconds, rounded
+    /// up, as a timer drops the fraction and would tick just before the time.
+    /// </summary>
+    private TimeSpan UntilNextTick()
+    {
+        if (!_reconnectDue || _nextConnectAt is not { } at)
+            return TickInterval;
+
+        var wait = TimeSpan.FromMilliseconds(Math.Ceiling((at - time.GetUtcNow()).TotalMilliseconds));
+        return wait <= TimeSpan.Zero ? TimeSpan.Zero : wait < TickInterval ? wait : TickInterval;
     }
 
     internal async Task TickAsync(CancellationToken ct)
     {
+        _reconnectDue = false;
         if (await KeepConnectionAsync(ct) is { } registration)
             await signIn.ReconcileProviderAsync(registration, ct);
         else
@@ -259,13 +297,16 @@ public sealed class RelayWorker(
 
             // The key was swapped (a reconnect was approved): the old socket goes, the new key connects.
             await StopSessionAsync();
-            _nextConnectAt = now;
+            _nextConnectAt = null;
         }
 
-        if (now < _nextConnectAt)
-            return registration;
+        if (_nextConnectAt is not { } at || now >= at)
+        {
+            _nextConnectAt = null;
+            await OpenSessionAsync(registration, key, entitlement, ct);
+        }
 
-        await OpenSessionAsync(registration, key, entitlement, ct);
+        _reconnectDue = _nextConnectAt is not null;
         return registration;
     }
 
@@ -420,7 +461,7 @@ public sealed class RelayWorker(
         var session = new RelaySocketSession(
             socket,
             state,
-            async (token, token2) => await OnEntitlementAsync(token, token2),
+            token => _pushedTokens = StorePushedAsync(_pushedTokens, token),
             registration.InstanceId!,
             time,
             logger,
@@ -431,6 +472,12 @@ public sealed class RelayWorker(
         logger.LogInformation("Opened the relay socket");
         var task = RunSessionAsync(session, socket, cts.Token);
         _session = new Session(task, session, cts, key.Thumbprint, entitlement, time.GetUtcNow());
+
+        // Only once the task has completed: a tick that a wake from inside it started would find the session
+        // still running, and wait its whole interval.
+        _ = task.ContinueWith(
+            static (_, woken) => ((RelayWakeup)woken!).Wake(),
+            wakeup, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
     }
 
     private async Task<int?> RunSessionAsync(RelaySocketSession session, System.Net.WebSockets.WebSocket socket, CancellationToken ct)
@@ -442,16 +489,44 @@ public sealed class RelayWorker(
         finally
         {
             socket.Dispose();
-            wakeup.Wake();
         }
     }
 
     /// <summary>
-    /// Runs on the session's task, not the tick's, so it touches nothing of the worker's: the store
-    /// keeps whichever token was issued last, and the tick reads it from there.
+    /// Runs beside the tick, so it touches nothing of the worker's: the store keeps whichever token was
+    /// issued last, and the tick reads it from there.
     /// </summary>
-    private async Task OnEntitlementAsync(string token, CancellationToken ct) =>
-        await entitlements.AcceptPushedAsync(await store.ReadAsync(ct), token, ct);
+    private async Task StorePushedAsync(Task earlier, string token)
+    {
+        await earlier;
+        var ct = _abandonPushed.Token;
+        try
+        {
+            await entitlements.AcceptPushedAsync(await store.ReadAsync(ct), token, ct);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        {
+            logger.LogError(ex, "Could not check an entitlement token the relay pushed; the next fetch brings a new one");
+        }
+        catch (OperationCanceledException)
+        {
+            logger.LogDebug("An entitlement token the relay pushed was not checked before this server stopped");
+        }
+    }
+
+    /// <summary>Lets the checks of pushed tokens end before the process does, for as long as a socket may take to close.</summary>
+    private async Task FinishPushedTokensAsync()
+    {
+        try
+        {
+            await _pushedTokens.WaitAsync(CloseWait, time);
+        }
+        catch (TimeoutException)
+        {
+            await _abandonPushed.CancelAsync();
+            await _pushedTokens;
+        }
+    }
 
     /// <summary>Acts on the close of a session that ended since the last tick.</summary>
     private async Task SettleEndedSessionAsync(CancellationToken ct)
@@ -487,7 +562,7 @@ public sealed class RelayWorker(
             && (await store.ReadAsync(ct)).Key?.Thumbprint != thumbprint)
         {
             _replacedInARow = 0;
-            _nextConnectAt = time.GetUtcNow();
+            _nextConnectAt = null;
             return;
         }
 
