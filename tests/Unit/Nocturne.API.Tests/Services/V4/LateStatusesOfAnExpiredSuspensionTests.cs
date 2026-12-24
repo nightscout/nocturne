@@ -63,6 +63,8 @@ public class LateStatusesOfAnExpiredSuspensionTests
     [InlineData("0 S0 | 5 S5 | 9 S9 | 10 U10 | 34 U34 | 35 D6", "0-6 9-10")]
     [InlineData("0 S0 | 15 S15 | 30 S30 | 54:05 U54:05 | 55 D16", "0-16 30-54")]
     [InlineData("0 S0 | 5 S5 | 15 S15 | 44:05 U44:05 | 50 D7 S30", "0-7 15-24 30-open")]
+    [InlineData($"{Expired} | 40 S40 | 41 D12 S13 S14", "0-10 13-40 40-open")]
+    [InlineData($"{Expired} | 26 S5 | 26:10 S26:05", "0-10 26:05-open")]
     // What a cut leaves of an expired suspension is known as expired too.
     [InlineData("0 S0 | 5 S5 | 44:05 U44:05 | 45 D1 | 45:01 D7", "0-1 5-7")]
     [InlineData("0 S0 | 5 S5 | 44:05 U44:05 | 45 D7 | 45:01 D1", "0-1 5-7")]
@@ -186,6 +188,21 @@ public class LateStatusesOfAnExpiredSuspensionTests
         await pump.ArriveAsync($"25 U25 | {late}");
 
         (await pump.SuspensionsAsync()).Should().Be("0-8");
+    }
+
+    /// <summary>A person ends the suspension exactly a day after one of its statuses, which is not the limit of an expiry.</summary>
+    [Theory]
+    [InlineData("31 S31")]
+    [InlineData("31 D9")]
+    public async Task ASuspensionAPersonEndedADayAfterAStatusOfIt_KeepsItsEnd(string late)
+    {
+        using var pump = new Pump();
+        await pump.ArriveAsync("0 S0 | 6 S6 | 20 S20 | 29 S29");
+        await pump.CorrectOpenAsync(delete: false, endedAt: 30 * 60);
+
+        await pump.ArriveAsync(late);
+
+        (await pump.SuspensionsAsync()).Should().Be("0-30");
     }
 
     private static IEnumerable<string[]> Permutations(string[] events) =>

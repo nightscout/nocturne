@@ -119,6 +119,23 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
         (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(10 * hour))]);
     }
 
+    /// <summary>The event is after the only status that repeats the suspension, which arrives after the delete.</summary>
+    [Fact]
+    public async Task A_suspension_an_event_opened_after_one_that_expired_stays_deleted_when_an_earlier_status_arrives()
+    {
+        const int hour = 60;
+        await SendAsync(Status(At(0), suspended: true));
+        await SendAsync(Status(At(10 * hour), suspended: null));
+        await SendAsync(Status(At(25 * hour), suspended: null));
+        await SendAsync(PumpEvent("Pump Suspend", At(26 * hour)));
+        var second = (await SpansAsync("id", r => r.GetGuid(0)))[1];
+        (await AuthenticatedClient.DeleteAsync($"/api/v4/state-spans/{second}")).EnsureSuccessStatusCode();
+
+        await SendAsync(Status(At(20 * hour), suspended: true));
+
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(10 * hour))]);
+    }
+
     [Fact]
     public async Task A_suspension_a_late_upload_opened_stays_deleted_when_another_status_of_that_upload_is_sent_again()
     {

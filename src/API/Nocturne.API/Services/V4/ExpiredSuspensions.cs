@@ -79,12 +79,13 @@ internal sealed class ExpiredSuspensions(
         if (_corrected.Contains(latest))
             return false;
         var next = await snapshots.GetFirstDeliveringAfterAsync([sent], [], storedBy, ct);
-        var run = (await snapshots.GetSuspendedRunAsync(next.Count > 0 ? next[0].Timestamp : DateTime.MaxValue, storedBy, ct))
+        var through = next.Count > 0 ? next[0].Timestamp : DateTime.MaxValue;
+        var run = (await snapshots.GetSuspendedRunAsync(through, storedBy, ct))
             .Where(p => p.At > expired.CountedThrough)
             .ToList();
         var end = latest.EndTimestamp!.Value;
         if (!await stateSpans.IsPumpSuspensionCorrectedAsync(
-            [.. run.Select(p => PumpSuspensionSpanKeys.OfStatus(p.Id))], end, run.Select(p => p.At).Append(sent).Max(),
+            [.. run.Select(p => PumpSuspensionSpanKeys.OfStatus(p.Id))], end, through,
             openSince: end, since: DateTime.UnixEpoch, ct))
             return true;
         _corrected.Add(latest);
@@ -141,7 +142,7 @@ internal sealed class ExpiredSuspensions(
                 continue;
             if (PumpModeFolder.SuspendedAt(transition) == end)
                 atLimit = new(limit, snapshot.Timestamp);
-            else if (transition.At + PumpSuspensionFold.Expiry == end)
+            else if (transition.At < span.StartTimestamp && transition.At + PumpSuspensionFold.Expiry == end)
                 atLimit ??= new(limit, end);
         }
 
