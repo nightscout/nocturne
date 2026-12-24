@@ -5383,13 +5383,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 Id = s.LegacyId!,
                 At = s.StartTimestamp,
                 s.EndTimestamp,
+                Fingerprinted = s.UpstreamFingerprint != null,
                 Trio = s.Category == nameof(StateSpanCategory.Override) && s.MetadataJson != null
                     && EF.Functions.JsonContains(s.MetadataJson, LegacyTreatmentTables.TrioExerciseJson),
             })
             .Take(limit)
             .ToListAsync(ct);
 
-        return rows.Select(r => new StoredTreatmentKey(r.Id, r.At, r.EndTimestamp == null, r.Trio, r.EndTimestamp)).ToList();
+        return rows.Select(r => new StoredTreatmentKey(r.Id, r.At, r.EndTimestamp == null, r.Trio, r.EndTimestamp, r.Fingerprinted)).ToList();
     }
 
     /// <inheritdoc />

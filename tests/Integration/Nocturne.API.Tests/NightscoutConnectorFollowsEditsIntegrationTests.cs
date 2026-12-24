@@ -884,6 +884,35 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         _upstream.Writes.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// The length a person gave the override in Nocturne differs from the one Nightscout still has, which is no edit
+    /// made there. One that is made there later is followed.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(4400)]
+    [Trait("Compatibility", "TrioSync")]
+    public async Task A_Trio_override_a_person_ended_stays_ended_until_the_source_changes_it(int? later)
+    {
+        var id = AddTrioOverride(_started, 43200);
+        AddRecentCarbs();
+        await ImportAsync();
+        await CatchUpAsync();
+        var ended = await AuthenticatedClient.PutAsJsonAsync(
+            $"/api/v4/state-spans/{id}", new { endMills = _started.AddMinutes(4200).ToUnixTimeMilliseconds() });
+        ended.StatusCode.Should().Be(HttpStatusCode.OK, await ended.Content.ReadAsStringAsync());
+
+        await CatchUpAsync();
+        await CatchUpAsync();
+        (await ServedAtStartAsync()).Should().ContainSingle().Which["duration"]!.GetValue<double>().Should().BeApproximately(4200, 0.01);
+
+        if (later is null)
+            return;
+        _upstream.Edit(id, t => t["duration"] = later);
+        await CatchUpAsync();
+        (await ServedAtStartAsync()).Should().ContainSingle().Which["duration"]!.GetValue<double>().Should().BeApproximately(4400, 0.01);
+    }
+
     [Fact]
     [Trait("Compatibility", "TrioSync")]
     public async Task A_ranged_reimport_repairs_a_Trio_override_stored_without_duration()
@@ -1067,6 +1096,7 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
             .GetOpenSpanTreatmentsAsync("nightscout-connector", null, 10, CancellationToken.None);
 
         open.Select(span => (span.LegacyId, span.Running)).Should().Equal((replaced, false), (running, true));
+        open.Should().OnlyContain(span => span.Fingerprinted);
     }
 
     [Fact]

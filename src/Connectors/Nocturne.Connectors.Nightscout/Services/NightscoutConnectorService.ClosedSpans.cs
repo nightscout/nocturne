@@ -49,6 +49,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         var due = closed
             .Where(span => recent?.Served.ContainsKey(LegacyIdCase.Stored(span.LegacyId)!) != true
                 && !LookedUpRecently(span.LegacyId, now))
+            .OrderBy(span => LookedUpRecently(LookupFailed(span.LegacyId), now))
             .ToList();
         var written = 0;
         if (due.Count > 0)
@@ -76,8 +77,8 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     ///     apply (<see cref="IdentifierCopies"/>) and those with no time that can be read, which a publish would date now.
     /// </summary>
     /// <returns>
-    ///     The documents, and the spans left for a later sync, as only <see cref="FewMissing"/> are asked for by their
-    ///     client keys in one; or null when a read failed.
+    ///     The documents, and the spans left for a later sync: those whose lookup failed, and all but
+    ///     <see cref="FewMissing"/> of those to be asked for by their client keys. Null when the read of all failed.
     /// </returns>
     private async Task<(List<Treatment> Found, IReadOnlyList<StoredTreatmentKey> Left)?> ReadClosedSpansAsync(
         IReadOnlyList<StoredTreatmentKey> due, RecentRecords<Treatment>? recent, CancellationToken cancellationToken)
@@ -99,14 +100,18 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         bool Found(StoredTreatmentKey span) =>
             unreadable.Contains(span.LegacyId) || found.Any(t => Names(t, span.LegacyId));
 
+        var failed = new HashSet<string>(StringComparer.Ordinal);
         List<StoredTreatmentKey> unresolved;
         try
         {
-            await ReadOpenSpansAsync(due, Take, Found, cancellationToken);
+            await ReadOpenSpansAsync(due, Take, Found, failed, cancellationToken);
 
             unresolved = [.. due.Where(span => !Found(span))];
             foreach (var span in unresolved.Take(FewMissing))
-                Take(await FindTreatmentByClientKeysAsync(span.LegacyId, span.At, cancellationToken));
+                await TryLookUpSpanAsync(
+                    span.LegacyId, failed,
+                    async () => Take(await FindTreatmentByClientKeysAsync(span.LegacyId, span.At, cancellationToken)),
+                    cancellationToken);
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
         {
@@ -123,6 +128,6 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             .DistinctBy(t => LegacyIdCase.Stored(t.Id))
             .ToList();
         named.ForEach(StampSource);
-        return (named, [.. unresolved.Skip(FewMissing)]);
+        return (named, [.. unresolved.Where((span, i) => i >= FewMissing || (failed.Contains(span.LegacyId) && !Found(span)))]);
     }
 }
