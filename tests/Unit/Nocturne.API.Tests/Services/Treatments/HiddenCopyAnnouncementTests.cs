@@ -2314,6 +2314,23 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         await HoldsWhatReadsServeAsync(id);
     }
 
+    /// <summary>The restore is sent whole while the event of the delete, which leaves the carbs apart, is on its way.</summary>
+    [Fact]
+    public async Task A_meal_whose_bolus_is_restored_before_the_event_of_its_delete_stays_whole_on_clients()
+    {
+        await UploadAsync(Meal(Pump));
+        var bolus = await BolusOfAsync(Pump);
+        var scope = Scope();
+        var restore = new Between(WriteStep.BeforeTheSend, () => Writer(scope: scope).AnnouncingRowsAsync(
+            typeof(Bolus), () => Task.FromResult<IReadOnlyCollection<Guid>>([bolus]),
+            () => V4Boluses(scope).RestoreAsync(bolus, WriteOrigin.Live)));
+
+        await DeleteThroughV4Async(bolus, restore);
+
+        HoldsOnce(insulin: 2.35, carbs: 24);
+        await HoldsWhatReadsServeAsync();
+    }
+
     /// <summary>Another write makes the dose a part of a meal, or the Note a part of a dose, and removes its document.</summary>
     [Theory]
     [InlineData("Carb Correction", "Meal Bolus")]

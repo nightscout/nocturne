@@ -51,8 +51,9 @@ internal sealed class ServedTreatmentEvents(
             var now = await read(
                 [.. moved.SelectMany(row => documents.Contains(row) ? documents[row].SelectMany(rows => rows) : [row]).Distinct()]);
             // A treatment that took over carbs or a calculation sent apart, and that no write has told of, is left to its
-            // own write: clients count the carbs where they hold them.
-            var leftAlone = now.Served.Where(TookPartsUntold).ToHashSet();
+            // own write: clients count the carbs where they hold them. A crossed one was told of, and is this write's.
+            var crossedIds = crossed.Select(c => c.Document).ToHashSet();
+            var leftAlone = now.Served.Where(t => !crossedIds.Contains(t.Id!) && TookPartsUntold(t)).ToHashSet();
             var partsLeftAlone = leftAlone.SelectMany(PartsOf).ToHashSet();
             // The carbs of a meal bring its bolus back with them.
             var served = now.Served
@@ -70,7 +71,6 @@ internal sealed class ServedTreatmentEvents(
             var leftDocuments = gone.SelectMany(RowsOf)
                 .Concat(sent.Select(change => change.Served.CarbsRecordId).OfType<Guid>())
                 .SelectMany(CopiesOf).ToHashSet();
-            var crossedIds = crossed.Select(c => c.Document).ToHashSet();
             gone.AddRange(served.Where(t => crossedIds.Contains(t.Id!) && !goneIds.Contains(t.Id!)));
             var corrected = AsClientsHold(
                 new ToldChanges([.. served.Select(t => new ServedChange(t, Created: deleted.Contains(t.Id!) || TakesThePlaceOfOneSent(t)))])
