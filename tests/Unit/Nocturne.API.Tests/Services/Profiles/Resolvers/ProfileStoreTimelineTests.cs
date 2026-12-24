@@ -151,6 +151,7 @@ public class ProfileStoreTimelineTests
         ]);
 
         timeline.StoreFor("Day", T0).Should().Be("Day");
+        timeline.StoreFor("Day", T0 - 48 * Hour).Should().Be("Loop");
     }
 
     [Fact]
@@ -229,14 +230,14 @@ public class ProfileStoreTimelineTests
     }
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(24)]
-    public void ADocumentAtOrAfterTheEndOfARange_IsNoChangeInIt(int hours)
+    [InlineData(0)]
+    [InlineData(23)]
+    public void ADocumentAtOrAfterTheEndOfARange_IsNoChangeInIt(int hoursAfterTheEnd)
     {
         var timeline = ProfileStoreTimeline.From(
         [
             Document("a", -72 * Hour, "Day"),
-            Document("b", (hours - 1) * Hour, "Loop", isDefault: true),
+            Document("b", hoursAfterTheEnd * Hour, "Loop", isDefault: true),
         ]);
 
         timeline.ChangesWithin(T0 - 24 * Hour, T0).Should().BeEmpty();

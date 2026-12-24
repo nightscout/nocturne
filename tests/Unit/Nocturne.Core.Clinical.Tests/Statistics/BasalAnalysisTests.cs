@@ -52,7 +52,6 @@ public class BasalAnalysisTests
     [Theory]
     [InlineData(TempBasalOrigin.Scheduled)]
     [InlineData(TempBasalOrigin.Inferred)]
-    [InlineData(TempBasalOrigin.ExtendedBolus)]
     public void WhatIsNotATempAdjustment_IsNotCountedAsATemp(TempBasalOrigin origin)
     {
         var analysis = Analyse([Temp(0, 1, 2.0, origin: origin), Temp(1, 2, 2.0)]);

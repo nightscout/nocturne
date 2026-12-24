@@ -314,8 +314,10 @@ public class BasalInjectionControllerTests
         captured!.InsulinContext!.PatientInsulinId.Should().Be(insulin.Id);
     }
 
-    [Fact]
-    public async Task CreateBulk_judges_each_dose_by_its_own_time()
+    [Theory]
+    [InlineData(20, 21)]
+    [InlineData(21, 20)]
+    public async Task CreateBulk_judges_each_dose_by_its_own_time(int first, int second)
     {
         var insulin = BasalInsulin(startDate: new DateOnly(2026, 3, 10), endDate: new DateOnly(2026, 3, 20));
         _insulinRepoMock.Setup(r => r.GetByIdAsync(insulin.Id, It.IsAny<CancellationToken>())).ReturnsAsync(insulin);
@@ -324,7 +326,7 @@ public class BasalInjectionControllerTests
             Timestamp = new DateTimeOffset(2026, 3, day, 12, 0, 0, TimeSpan.Zero), PatientInsulinId = insulin.Id, Units = 10,
         };
 
-        var result = await CreateController().CreateBulk([DoseOn(20), DoseOn(21)]);
+        var result = await CreateController().CreateBulk([DoseOn(first), DoseOn(second)]);
 
         result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
     }

@@ -289,14 +289,19 @@ public sealed class ProfileHistoryServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ALoopCycleWithNoSensitivityInForce_IsNoPoint()
+    public async Task ALoopCycleOfAProfileWithNoSensitivity_IsNoPoint()
     {
         Cycles(Cycle(From + 6 * Hour, 0.8));
         Spans(new ProfileSpan("Default", From, To, null));
         BasalVersions("Default", Basal("Default", From - 24 * Hour, (0, 1.0)));
 
         (await Service().GetLanesAsync(From, To, loop: true, temporaryTargets: false)).Loop.Should().BeEmpty();
+    }
 
+    [Fact]
+    public async Task ALoopCycleBeforeTheFirstSensitivity_IsNoPoint()
+    {
+        Cycles(Cycle(From + 6 * Hour, 0.8));
         var without = new ProfileActivationSnapshot { Basal = Entries((0, 0.5)) };
         Spans(
             new ProfileSpan("Default", From, From + 12 * Hour, null, without),

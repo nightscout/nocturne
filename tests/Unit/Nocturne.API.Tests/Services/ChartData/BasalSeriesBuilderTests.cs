@@ -46,16 +46,16 @@ public class BasalSeriesBuilderTests
     }
 
     [Fact]
-    public async Task BuildAsync_DrawsTheSmallestStepAPumpCanTake()
+    public async Task BuildAsync_DrawsAStepOfOneHundredthOfAUnit()
     {
         const long hour = 60 * 60 * 1000;
         var builder = new BasalSeriesBuilder(
-            ScheduleOf((TestMills, TestMills + hour, 0.8), (TestMills + hour, TestMills + 2 * hour, 0.825)).Object,
+            ScheduleOf((TestMills, TestMills + hour, 0.8), (TestMills + hour, TestMills + 2 * hour, 0.81)).Object,
             NullLogger<BasalSeriesBuilder>.Instance);
 
         var result = await builder.BuildAsync(tempBasals: [], TestMills, TestMills + 2 * hour, [], CancellationToken.None);
 
-        result.Select(p => (p.Timestamp, p.Rate)).Should().Equal((TestMills, 0.8), (TestMills + hour, 0.825));
+        result.Select(p => (p.Timestamp, p.Rate)).Should().Equal((TestMills, 0.8), (TestMills + hour, 0.81));
     }
 
     [Fact]

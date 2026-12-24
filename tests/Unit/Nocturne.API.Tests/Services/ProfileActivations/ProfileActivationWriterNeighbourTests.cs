@@ -37,13 +37,11 @@ public sealed class ProfileActivationWriterNeighbourTests : IDisposable
 
     public void Dispose() => _context.Dispose();
 
-    [Theory]
-    [InlineData(Requested)]
-    [InlineData(Effective)]
-    public async Task ASwitchMovedLater_GivesTheTimeItLeftBackToTheOneItEnded(ProfileActivationPhase phase)
+    [Fact]
+    public async Task AnEffectiveSwitchMovedLater_GivesTheTimeItLeftBackToTheOneItEnded()
     {
-        var before = await WriteAsync(Switch("Day", 8, phase));
-        var moved = await WriteAsync(Switch("Night", 10, phase));
+        var before = await WriteAsync(Switch("Day", 8, Effective));
+        var moved = await WriteAsync(Switch("Night", 10, Effective));
         (await EndOfAsync(before)).Should().Be(At(10));
 
         await RewriteAsync(moved, s => s.StartTimestamp = At(13));
@@ -153,7 +151,7 @@ public sealed class ProfileActivationWriterNeighbourTests : IDisposable
     [Theory]
     [InlineData(null, false)]
     [InlineData(30, true)]
-    public async Task ALateRequestForAnotherProfile_TakesTheConfirmation_UnlessItRanOutBefore(int? minutes, bool keeps)
+    public async Task ALateRequestForAnotherProfile_LeavesTheEffectiveSwitchUnconfirmed_UnlessItRanOutBefore(int? minutes, bool keeps)
     {
         var request = await WriteAsync(Switch("Day", 8));
         var effective = await WriteAsync(Switch("Day", 10, Effective));

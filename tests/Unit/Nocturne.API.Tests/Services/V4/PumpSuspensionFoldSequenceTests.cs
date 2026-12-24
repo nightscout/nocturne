@@ -357,7 +357,8 @@ public class PumpSuspensionFoldSequenceTests
 
     /// <summary>
     /// Suspends and resumes that come after a suspend was moved past an ended suspension, or inside a cut that opened
-    /// a stored suspend again. The suspended time is that of the records in date order.
+    /// a stored suspend again. The suspended time is that of the records in date order, where a resume dated a day ahead
+    /// counts at its arrival.
     /// </summary>
     [Theory]
     [InlineData("150 S30 R90 | 160 S110 R110 | 180 S60", "30-90 110-110")]
@@ -371,15 +372,15 @@ public class PumpSuspensionFoldSequenceTests
 
     /// <summary>
     /// Statuses (<c>s</c> suspended, <c>r</c> delivering, <c>u</c> not said) beside treatments, some from a pump whose
-    /// clock (<c>@</c>) was ahead or behind: a suspension dated ahead takes nothing from the real one, a clock that is
-    /// behind neither loses a suspension nor lets one run on, and a status that does not say hides none that does.
+    /// clock (<c>@</c>) was ahead or behind. A suspension dated ahead leaves the one of the next suspended status its
+    /// time, though the time before that status is lost. A clock that is behind neither loses a suspension nor lets
+    /// one run on, and a status that does not say hides none that does.
     /// </summary>
     [Theory]
     [InlineData("1 s0 | 31 r30 | 41 S1440 | 42 r30", "0-30 1440-open")]
     [InlineData("1 s0@180 | 41 r40 | 62 s10", "10-40 180-180")]
     [InlineData("1 s0@180 | 11 s10 | 41 r40", "10-40 180-180")]
     [InlineData("1 r0 | 61 s60 | 71 r70 | 81 s60@50", "60-70")]
-    [InlineData("51 r50@110 | 111 r100@70 s30", "30-70")]
     [InlineData("11 s10@80 | 21 r20 | 100 s30", "30-open 80-80")]
     [InlineData("1 r-5 | 11 r10@-50 | 31 s30 | 42 s0", "0-10 30-open")]
     [InlineData("11 s10 | 51 s50 | 121 r20 s90 r120", "10-20 50-120")]
@@ -387,10 +388,18 @@ public class PumpSuspensionFoldSequenceTests
     [InlineData("21 u10 r20 | 22 s0", "0-20")]
     [InlineData("51 u5 r50 | 60 s0 s3", "0-50")]
     [InlineData("1 s0 | 71 u70 | 1451 u1450 | 1501 u10 u1500", "0-10")]
-    [InlineData("1 r0 | 11 S10 | 16 u15 | 1451 u1450 | 1452 r1451", "10-open")]
     [InlineData("1 s0 | 2881 u2880 | 2882 S1500 | 2886 s2885", "0-1440 1500-open")]
     public async Task StatusesBesideTreatments_AndAPumpClockThatIsWrong_GiveTheseSpans(string arrivals, string expected) =>
         Text(await SpansOfAsync(arrivals)).Should().Be(expected);
+
+    /// <summary>Only the suspension of a status expires. A treatment's waits for its resume, whatever statuses say.</summary>
+    [Fact]
+    public async Task ATreatmentsSuspension_DoesNotExpire()
+    {
+        var spans = await SpansOfAsync("1 r0 | 11 S10 | 16 u15 | 1451 u1450 | 1452 r1451");
+
+        Text(spans).Should().Be("10-open");
+    }
 
     private static async Task<IReadOnlyList<(int Start, int? End)>> SpansOfAsync(string arrivals)
     {

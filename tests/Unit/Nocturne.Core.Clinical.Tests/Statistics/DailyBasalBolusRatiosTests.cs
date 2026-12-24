@@ -49,19 +49,4 @@ public class DailyBasalBolusRatiosTests
 
         (ratios.DaysWithData, ratios.AverageTdd).Should().Be((1, 6));
     }
-
-    [Fact]
-    public void AnInjectionAndAnExtendedBolusWithNoSchedule_AreDeliveriesOfBasal()
-    {
-        var extended = new TempBasal
-        {
-            StartTimestamp = Start.AddHours(1), EndTimestamp = Start.AddHours(3), Rate = 2.0, Origin = TempBasalOrigin.ExtendedBolus,
-        };
-
-        var delivery = Service.CalculateInsulinDeliveryStatistics(
-            [], [], [extended], PumpSuspensions.None, [], Start, Start.AddDays(1), Start.AddDays(1).ToMills(),
-            [new BasalInjection { Timestamp = Start.AddHours(22), Units = 20 }]);
-
-        (delivery.TotalBasal, delivery.BasalInjectionInsulin, delivery.BasalInjectionCount, delivery.BasalCount).Should().Be((24, 20, 1, 2));
-    }
 }

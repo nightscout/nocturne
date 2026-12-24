@@ -156,12 +156,12 @@ public partial class StatisticsControllerTests
 
     /// <summary>
     /// Read at 08:00 for the whole day, with a temp of 2 U/h that has no end and runs since 02:00, or a dose of 24 U at
-    /// midnight that acts for 24 hours.
+    /// midnight that acts for 24 hours. The readers of units, not of rates, count a dose whole when it is given.
     /// </summary>
     [Theory]
     [InlineData(true, 2 + 6 * 2)]
     [InlineData(false, 8)]
-    public async Task EveryReader_OfADayInProgress_CountsTheBasalUpToNow(bool onPump, double units)
+    public async Task ADayInProgress_CountsABasalRateUpToNow(bool onPump, double units)
     {
         var day = LocalDay.Of("2026-06-10");
         var running = day.Temp(2, 3, 2.0);

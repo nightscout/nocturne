@@ -485,12 +485,13 @@ public class RecordDatasetTests
     [Theory]
     [InlineData(0.8, false)]
     [InlineData(null, true)]
-    public void Basal_delivery_says_nothing_of_a_schedule_the_reader_may_not_see_or_that_is_not_stored(double? scheduled, bool therapy)
+    public void Basal_delivery_gives_no_figure_of_a_schedule_the_reader_may_not_see_or_that_is_not_stored(double? scheduled, bool therapy)
     {
         List<BasalPoint> series = [Change(0, 1.0, scheduled)];
 
         BasalDeliveryDataset.FactsOf(series, therapy).Select(f => f.Label).Should().Equal("Lowest delivered", "Highest delivered");
-        BasalDeliveryDataset.Summarise(series, Now.AddHours(-1), Now, therapy, []).Should().NotContain("chedule");
+        BasalDeliveryDataset.Summarise(series, Now.AddHours(-1), Now, therapy, therapy ? [] : ["scheduled"]).Should()
+            .NotContain("Scheduled rate").And.NotContain("above the schedule");
     }
 
     [Fact]
@@ -508,6 +509,40 @@ public class RecordDatasetTests
 
         layer.Rows.Should().BeEmpty();
         layer.Summary.Should().Contain("No basal records in this period.");
+    }
+
+    [Fact]
+    public async Task Basal_delivery_gives_the_rate_beside_the_schedule_and_counts_the_changes_by_origin()
+    {
+        BasalPoint[] series =
+        [
+            new() { Timestamp = 0, Rate = 0.8, ScheduledRate = 1.0, Origin = BasalDeliveryOrigin.Algorithm },
+            new() { Timestamp = 20_000, Rate = 1.0, ScheduledRate = 1.0, Origin = BasalDeliveryOrigin.Scheduled },
+            new() { Timestamp = 40_000, Rate = 1.5, ScheduledRate = 1.0, Origin = BasalDeliveryOrigin.Algorithm },
+        ];
+
+        var output = await DeliveryOf(series);
+
+        output.Rows.Select(r => (r["delivered"], r["scheduled"])).Should().Equal((0.8, 1.0), (1.0, 1.0), (1.5, 1.0));
+        output.Sentence.Should().Be("Changes by origin: Algorithm 2, Scheduled 1.");
+        output.Context.Should().EndWith("3 rate changes.");
+    }
+
+    [Fact]
+    public async Task Basal_delivery_with_no_change_says_there_are_no_records()
+    {
+        (await DeliveryOf()).Sentence.Should().Be("No basal records in this period.");
+    }
+
+    private static Task<ReportDatasetOutput> DeliveryOf(params BasalPoint[] series)
+    {
+        var chart = new Mock<IChartDataService>();
+        chart.Setup(c => c.GetBasalSeriesAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync([.. series]);
+        var services = new ServiceCollection().AddSingleton(chart.Object).BuildServiceProvider();
+        var request = new ReportDatasetRequest(
+            new BasalDeliveryParameters(), ReportPanelKind.Chart, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddHours(1), false,
+            new HashSet<string> { Scope.TreatmentsRead, Scope.TherapyRead }, services, new ReportReadLog(), Zone: TimeZoneInfo.Utc);
+        return new BasalDeliveryDataset().RunAsync(request, CancellationToken.None);
     }
 
     [Fact]

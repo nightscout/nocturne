@@ -85,7 +85,10 @@ public class TempBasalRepositoryTests : IDisposable
         (await _repository.GetScheduleDerivedAsync(null, null, null, 10)).Should().HaveCount(derived ? 1 : 0);
     }
 
-    /// <summary>Four percent temps, two of them at one instant, read two at a time from the start of a schedule up to the next.</summary>
+    /// <summary>
+    /// Four percent temps, three of them at one instant and so on two pages, and a fifth at the start of the next schedule,
+    /// read two at a time.
+    /// </summary>
     [Fact]
     public async Task ScheduleDerived_HoldsEachTempFromTheScheduleStartUpToTheNext_Once()
     {

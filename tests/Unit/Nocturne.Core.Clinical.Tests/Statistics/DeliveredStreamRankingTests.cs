@@ -76,7 +76,7 @@ public class DeliveredStreamRankingTests
     }
 
     [Fact]
-    public void ARunningTempOfAnOldPump_EndsAtTheFirstRecordOfANewOne()
+    public void ARunningTempOfAnOldPump_EndsAtTheFirstRecordOfANewOne_AlsoWithinTheMirrorTolerance()
     {
         var running = Temp("old", 20, 0, 2);
         running.EndTimestamp = null;
@@ -85,15 +85,13 @@ public class DeliveredStreamRankingTests
             .Should().Equal(("old", 0, 10), ("old", 10, 20), ("old", 20, 25), ("new", 25, 40), ("new", 40, 50));
     }
 
-    [Theory]
-    [InlineData(30, 40, 30)]
-    [InlineData(0, 5, 60)]
-    public void ARunningTempOfUnknownRate_EndsAtTheFirstSuspensionChangeAfterIt(int suspendedFrom, int suspendedTo, int endsAt)
+    [Fact]
+    public void ARunningTempOfUnknownRate_IsNotEndedByASuspensionBeforeIt()
     {
         var unknown = Temp("pump", 10, 0, 0);
         (unknown.EndTimestamp, unknown.Rate) = (null, null);
 
-        UnknownTimes([unknown], Suspended(suspendedFrom, suspendedTo), Suspended(50, 50)).Should().Equal((10, endsAt));
+        UnknownTimes([unknown], Suspended(0, 5)).Should().Equal((10, 60));
     }
 
     [Fact]

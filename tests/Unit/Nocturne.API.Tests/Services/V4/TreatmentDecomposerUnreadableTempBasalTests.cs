@@ -119,7 +119,8 @@ public class TreatmentDecomposerUnreadableTempBasalTests
         var written = Written(
             Sent("\"absolute\":0.8,\"duration\":30,\"basalOrigin\":\"Algorithm\",\"originEvidence\":\"Uploader\""));
 
-        (written.Rate, Minutes(written)).Should().Be((0.8, 30d));
+        (written.Rate, Minutes(written), written.OriginEvidence, written.ApsSnapshotId)
+            .Should().Be((0.8, 30d, V4Models.TempBasalOriginEvidence.Uploader, null));
     }
 
     [Fact]
