@@ -40,7 +40,6 @@
   import CopyProfileDialog from "#lib/components/profile/CopyProfileDialog.svelte";
   import { describeSubmitError, errorStatus } from "#lib/forms/submit-error.js";
   import ProfileSchedules from "#lib/components/schedule/ProfileSchedules.svelte";
-  import { hoursText } from "#lib/utils/count-phrases.svelte.js";
   import ProfileSwitchDialog from "#lib/components/profile/ProfileSwitchDialog.svelte";
   import ActiveProfileActivation from "#lib/components/profile/ActiveProfileActivation.svelte";
   import RawMmolSchedulesAlert from "#lib/components/profile/RawMmolSchedulesAlert.svelte";
@@ -491,7 +490,7 @@
             </div>
           </CardHeader>
           <CardContent>
-            <div class="grid grid-cols-2 @xl:grid-cols-4 gap-4">
+            <div class="grid grid-cols-2 @xl:grid-cols-3 gap-4">
               <div class="space-y-1">
                 <span class="text-xs text-muted-foreground">Units</span>
                 <p class="font-medium">
@@ -502,12 +501,6 @@
                 <span class="text-xs text-muted-foreground">Timezone</span>
                 <p class="font-medium">
                   {therapy.timezone ?? "Not set"}
-                </p>
-              </div>
-              <div class="space-y-1">
-                <span class="text-xs text-muted-foreground">DIA</span>
-                <p class="font-medium">
-                  {therapy.dia == null ? "-" : hoursText(therapy.dia)}
                 </p>
               </div>
               <div class="space-y-1">
@@ -524,6 +517,7 @@
           {carbRatio}
           {sensitivity}
           {targetRange}
+          actionTime={{ hours: therapy.dia, inUse: data.actionTime }}
           versionId={origin?.isEditable && canWrite ? therapy.id : undefined}
           wrongUnitRules={data.wrongUnitRules}
         />
@@ -598,13 +592,7 @@
             <CardTitle class="text-sm font-medium">Profile settings</CardTitle>
           </CardHeader>
           <CardContent>
-            <div class="grid grid-cols-2 @xl:grid-cols-4 gap-4 text-sm">
-              <div>
-                <span class="text-muted-foreground">DIA</span>
-                <p class="font-medium">
-                  {therapy.dia == null ? "-" : hoursText(therapy.dia)}
-                </p>
-              </div>
+            <div class="grid grid-cols-2 @xl:grid-cols-3 gap-4 text-sm">
               <div>
                 <span class="text-muted-foreground">Carbs/hr</span>
                 {@render carbsHr(therapy.carbsHr)}

@@ -5,7 +5,7 @@
   import { dayInReviewHref } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
   import { page } from "$app/state";
   import { canChangeAlertRules } from "#lib/authorization/alert-rules.js";
-  import { beforeNavigate, goto } from "$app/navigation";
+  import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { untrack } from "svelte";
   import {
@@ -91,6 +91,7 @@
     validateChannels,
     type RuleEditorState,
   } from "#lib/components/alerts/types.js";
+  import UnsavedGuard from "#lib/components/shared/UnsavedGuard.svelte";
 
   // ---- Page state ------------------------------------------------------
   let ruleId = $derived(page.params.id ?? "");
@@ -325,14 +326,6 @@
       body.glucoseFreshnessMinutes,
       body.clearGlucoseFreshness,
     ]);
-  });
-
-  beforeNavigate((navigation) => {
-    if (loading || deleting || !isDirty || navigation.shallow) return;
-    // A reload or a closed tab cannot show a prompt of ours; cancelling shows the browser's.
-    if (navigation.willUnload || !confirm("Leave without saving your changes?")) {
-      navigation.cancel();
-    }
   });
 </script>
 
@@ -898,3 +891,5 @@
   </Dialog.Content>
   <!-- eslint-enable shadcn/no-restyle -->
 </Dialog.Root>
+
+<UnsavedGuard dirty={!loading && !deleting && isDirty} />

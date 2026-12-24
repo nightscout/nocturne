@@ -107,7 +107,7 @@ public class GlycemicVariability
     public double MeanAmplitudeGlycemicExcursions { get; set; }
 
     /// <summary>
-    /// Standard deviation of summated difference between current observation and previous observation; Captures short-term, within-day variability
+    /// Standard deviation of the differences between readings two hours apart; Captures short-term, within-day variability
     /// </summary>
     public double ContinuousOverlappingNetGlycemicAction { get; set; }
 
@@ -1157,7 +1157,7 @@ public static class TargetGroups
 }
 
 /// <summary>
-/// Clinical targets based on international consensus (2019 TIR Consensus, 2023 GRI)
+/// Clinical targets based on international consensus (2019 TIR Consensus)
 /// </summary>
 public class ClinicalTargets
 {
@@ -1288,8 +1288,8 @@ public class GlucoseManagementIndicator
 }
 
 /// <summary>
-/// Glycemic Risk Index (GRI) - composite risk score from 0-100
-/// Based on 2023 International Consensus
+/// Glycemia Risk Index (GRI) - composite risk score from 0-100
+/// Based on: Klonoff DC, et al. J Diabetes Sci Technol. 2023;17(5):1226
 /// Hypo component = VLow% + (0.8 × Low%), Hyper component = VHigh% + (0.5 × High%)
 /// GRI = (3.0 × Hypo) + (1.6 × Hyper)
 /// </summary>

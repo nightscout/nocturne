@@ -15,6 +15,12 @@ public class ProfileSummary
     public string? DefaultProfileName { get; set; }
 
     /// <summary>
+    /// The insulin action time the calculations use now and where it comes from, which need not be a stored
+    /// profile's <see cref="V4.TherapySettings.Dia"/>
+    /// </summary>
+    public InsulinActionTime? ActionTime { get; set; }
+
+    /// <summary>
     /// Where each stored profile comes from and whether its values can be changed here, one per profile name
     /// </summary>
     public IEnumerable<ProfileOrigin> Origins { get; set; } = [];
