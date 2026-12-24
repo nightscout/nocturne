@@ -1429,6 +1429,35 @@ describe("hooks: handleError", () => {
     expect(outcome).toMatchObject({ message: "Not Found", errorId: expect.any(String) });
   });
 
+  it("logs SvelteKit's own message without the credential in its path", async () => {
+    quiet();
+    await handleError({
+      kind: "framework",
+      error: { status: 404, message: "Not found: /clock/secret-1/typo" },
+      event,
+    });
+
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringMatching(/^Error ID: /),
+      "Not found: /clock/{id}/typo"
+    );
+  });
+
+  it("logs the address without the credential of a capability link", async () => {
+    quiet();
+    await handleError({
+      kind: "unknown",
+      error: new Error("boom"),
+      event: {
+        request: new Request("https://abc123.share.nocturne.test/join?token=secret-1"),
+      } as unknown as RequestEvent,
+    });
+
+    expect(console.log).toHaveBeenCalledWith(
+      "Error occurred during request: GET https://{token}.share.nocturne.test/join?token={token}"
+    );
+  });
+
   it("names an unexpected error and carries its message", async () => {
     quiet();
     const outcome = await handleError({ kind: "unknown", error: new Error("boom"), event });

@@ -75,7 +75,7 @@ Console.WriteLine("==> Verifying generated API client files");
 var generatedDir = Path.Combine(repoRoot, "src", "Web", "packages", "app", "src", "lib", "api", "generated");
 var requiredFiles = new[] { "passkeys", "patientRecords", "chartDatas", "profiles", "alerts" };
 var clientDir = Path.Combine(repoRoot, "src", "Web", "packages", "api-client", "src");
-var missingClient = new[] { "nocturne-api-client.ts", "schemas.ts", "openapi.json" }
+var missingClient = new[] { "nocturne-api-client.ts", "schemas.ts", "credential-routes.ts", "openapi.json" }
     .Where(f => !File.Exists(Path.Combine(clientDir, f))).ToList();
 
 if (missingClient.Count > 0)
