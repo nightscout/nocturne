@@ -87,11 +87,19 @@ public class ReportSignalEdgeAgreementPostgresTests(ReportSignalEdgeAgreementPos
             seed.StateSpans.AddRange(
                 new StateSpanEntity
                 {
-                    Id = Guid.CreateVersion7(), Category = nameof(StateSpanCategory.Exercise), State = "Active", Source = "a", StartTimestamp = start,
+                    Id = Guid.CreateVersion7(),
+                    Category = nameof(StateSpanCategory.Exercise),
+                    State = "Active",
+                    Source = "a",
+                    StartTimestamp = start,
                 },
                 new StateSpanEntity
                 {
-                    Id = Guid.CreateVersion7(), Category = nameof(StateSpanCategory.PumpConnectivity), State = "BluetoothOff", Source = "a", StartTimestamp = start,
+                    Id = Guid.CreateVersion7(),
+                    Category = nameof(StateSpanCategory.PumpConnectivity),
+                    State = "BluetoothOff",
+                    Source = "a",
+                    StartTimestamp = start,
                 });
             await seed.SaveChangesAsync();
             return tenant;
@@ -114,55 +122,99 @@ public class ReportSignalEdgeAgreementPostgresTests(ReportSignalEdgeAgreementPos
             {
                 seed.StateSpans.Add(new StateSpanEntity
                 {
-                    Id = Guid.CreateVersion7(), Category = category, State = state, Source = "a", StartTimestamp = start, EndTimestamp = end,
+                    Id = Guid.CreateVersion7(),
+                    Category = category,
+                    State = state,
+                    Source = "a",
+                    StartTimestamp = start,
+                    EndTimestamp = end,
                 });
             }
 
             seed.TempBasals.Add(new TempBasalEntity
             {
-                Id = Guid.CreateVersion7(), Timestamp = start, EndTimestamp = end, Rate = 1.2, Origin = "Algorithm", Device = "pump", DataSource = "test",
+                Id = Guid.CreateVersion7(),
+                Timestamp = start,
+                EndTimestamp = end,
+                Rate = 1.2,
+                Origin = "Algorithm",
+                Device = "pump",
+                DataSource = "test",
             });
             seed.ProfileActivations.Add(new ProfileActivationEntity
             {
-                Id = Guid.CreateVersion7(), Timestamp = start, EndTimestamp = end, Phase = "Requested", Origin = "Uploader", BaseProfileName = "Weekend",
+                Id = Guid.CreateVersion7(),
+                Timestamp = start,
+                EndTimestamp = end,
+                Phase = "Requested",
+                Origin = "Uploader",
+                BaseProfileName = "Weekend",
             });
 
             var session = new SleepSessionEntity
             {
-                Id = Guid.CreateVersion7(), StartTime = start, EndTime = end, Type = "Overnight", DetectionMethod = "Auto", Source = "Fitbit",
+                Id = Guid.CreateVersion7(),
+                StartTime = start,
+                EndTime = end,
+                Type = "Overnight",
+                DetectionMethod = "Auto",
+                Source = "Fitbit",
             };
             seed.SleepSessions.Add(session);
             seed.SleepStages.Add(new SleepStageEntity
             {
-                Id = Guid.CreateVersion7(), SleepSessionId = session.Id, StartTime = start, EndTime = end, Stage = "Deep",
+                Id = Guid.CreateVersion7(),
+                SleepSessionId = session.Id,
+                StartTime = start,
+                EndTime = end,
+                Stage = "Deep",
             });
 
             var definition = new TrackerDefinitionEntity
             {
-                Id = Guid.CreateVersion7(), CreatedBy = "owner", Name = "Site", Category = TrackerCategory.Cannula,
+                Id = Guid.CreateVersion7(),
+                CreatedBy = "owner",
+                Name = "Site",
+                Category = TrackerCategory.Cannula,
             };
             seed.TrackerDefinitions.Add(definition);
             seed.TrackerInstances.Add(new TrackerInstanceEntity
             {
-                Id = Guid.CreateVersion7(), CreatedBy = "owner", DefinitionId = definition.Id, StartedAt = start, CompletedAt = end,
+                Id = Guid.CreateVersion7(),
+                CreatedBy = "owner",
+                DefinitionId = definition.Id,
+                StartedAt = start,
+                CompletedAt = end,
             });
 
             seed.DndWindows.Add(new DndWindowEntity
             {
-                Id = Guid.CreateVersion7(), Scope = DndScope.All, StartedAt = start, EndsAt = end, CreatedAt = start,
+                Id = Guid.CreateVersion7(),
+                Scope = DndScope.All,
+                StartedAt = start,
+                EndsAt = end,
+                CreatedAt = start,
             });
 
             var rule = new AlertRuleEntity { Id = Guid.CreateVersion7(), Name = "Low" };
             seed.AlertRules.Add(rule);
             seed.AlertExcursions.Add(new AlertExcursionEntity
             {
-                Id = Guid.CreateVersion7(), AlertRuleId = rule.Id, StartedAt = start, EndedAt = end,
+                Id = Guid.CreateVersion7(),
+                AlertRuleId = rule.Id,
+                StartedAt = start,
+                EndedAt = end,
             });
 
             seed.CompressionLowSuggestions.Add(new CompressionLowSuggestionEntity
             {
-                Id = Guid.CreateVersion7(), StartMills = Mills(start), EndMills = Mills(end), Confidence = 0.9,
-                NightOf = DateOnly.FromDateTime(start), CreatedAt = Mills(start), LowestGlucose = 52,
+                Id = Guid.CreateVersion7(),
+                StartMills = Mills(start),
+                EndMills = Mills(end),
+                Confidence = 0.9,
+                NightOf = DateOnly.FromDateTime(start),
+                CreatedAt = Mills(start),
+                LowestGlucose = 52,
             });
 
             await seed.SaveChangesAsync();
@@ -293,7 +345,11 @@ public class ReportSignalEdgeAgreementPostgresTests(ReportSignalEdgeAgreementPos
         ];
         return new DashboardChartData
         {
-            PumpModeSpans = One(), ProfileSpans = One(), OverrideSpans = One(), ActivitySpans = One(), TempBasalSpans = One(),
+            PumpModeSpans = One(),
+            ProfileSpans = One(),
+            OverrideSpans = One(),
+            ActivitySpans = One(),
+            TempBasalSpans = One(),
         };
     }
 
