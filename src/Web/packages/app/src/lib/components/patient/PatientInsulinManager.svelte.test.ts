@@ -172,6 +172,45 @@ describe("PatientInsulinManager", () => {
       await expect.element(page.getByLabelText("Peak")).toHaveValue(null);
     });
 
+    it.each(["inline", "dialog"] as const)(
+      "empties them in the %s form when the category changes, and makes an ultra-long-acting insulin basal",
+      async (variant) => {
+        catalogCurrent = [humalog];
+        await render(PatientInsulinManager, { variant });
+
+        await page.getByRole("button", { name: "Add insulin" }).click();
+        await page.getByLabelText("Category").click();
+        await page.getByRole("option", { name: /Rapid acting/ }).click();
+        await page.getByLabelText("Formulation").click();
+        await page.getByRole("option", { name: /Humalog/ }).click();
+        await expect.element(page.getByLabelText("Duration of insulin action")).toHaveValue(3.5);
+        await expect
+          .element(page.getByLabelText("Role", { exact: true }))
+          .toMatchTextContent("Bolus");
+
+        await page.getByLabelText("Category").click();
+        await page.getByRole("option", { name: /Ultra long acting/ }).click();
+
+        await expect
+          .element(page.getByLabelText("Role", { exact: true }))
+          .toMatchTextContent("Basal");
+        await expect.element(page.getByLabelText("Duration of insulin action")).toHaveValue(null);
+        await expect.element(page.getByLabelText("Peak")).toHaveValue(null);
+      }
+    );
+
+    it("lists each formulation with its own action time and peak", async () => {
+      catalogCurrent = [humalog];
+      await render(PatientInsulinManager, { variant: "dialog" });
+
+      await page.getByRole("button", { name: "Add insulin" }).click();
+      await page.getByLabelText("Formulation").click();
+
+      await expect
+        .element(page.getByRole("option", { name: /Humalog/ }))
+        .toMatchTextContent("DIA 3.5h · Peak 65min · U-100");
+    });
+
     it("fills them from the formulation's own label values, and leaves empty what it has none of", async () => {
       catalogCurrent = [humalog, noLabelValues];
       await render(PatientInsulinManager, { variant: "dialog" });

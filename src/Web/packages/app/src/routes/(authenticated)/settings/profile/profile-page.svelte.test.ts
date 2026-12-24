@@ -70,6 +70,7 @@ vi.mock("#lib/api/generated/profiles.generated.remote.js", () => ({
   updateSensitivitySchedule: () => Promise.resolve(),
 }));
 
+import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import ProfilePage from "./+page.svelte";
 
 const therapy = (overrides: TherapyFixture): TherapyFixture => ({
@@ -95,6 +96,7 @@ const deleteButton = () => page.getByRole("button", { name: "Delete", exact: tru
 beforeEach(() => {
   therapySettings = [];
   schedules = {};
+  glucoseUnits.current = "mg/dl";
   namedDefault = undefined;
   deleted.length = 0;
   (appState.url as URL).search = "";

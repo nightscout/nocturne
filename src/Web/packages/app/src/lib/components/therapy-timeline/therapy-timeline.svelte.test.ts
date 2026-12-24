@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
-import { describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 import { tick, type Component } from "svelte";
+import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { formatMediumDateTime } from "#lib/utils/formatting.js";
 import {
   LegacyConsumableKind,
@@ -21,6 +22,10 @@ import {
 } from "#lib/components/icons/index.js";
 import VersionList from "./VersionList.svelte";
 import VersionRibbon from "./VersionRibbon.svelte";
+
+beforeEach(() => {
+  glucoseUnits.current = "mg/dl";
+});
 
 const hour = 3_600_000;
 const from = new Date(2026, 0, 10).getTime();
@@ -319,6 +324,21 @@ describe("therapy timeline stage", () => {
         screen.getByText("Point at the lanes, or select a time in them, to read the values.")
       )
       .toBeInTheDocument();
+  });
+
+  it("reads both edges of the target, and a temporary target in place of the scheduled one", async () => {
+    const screen = await render(TimelineStage, stageProps());
+    const readout = screen.getByTestId("timeline-readout");
+    await expect.element(readout).toBeInTheDocument();
+
+    pointAt(screen.container, 2);
+    await expect.element(readout).toMatchTextContent("90–120 mg/dL");
+    await expect.element(readout).not.toMatchTextContent("Temporary target");
+
+    pointAt(screen.container, 3.5);
+    await expect.element(readout).toMatchTextContent("140–160 mg/dL");
+    await expect.element(readout).toMatchTextContent("Temporary target");
+    await expect.element(readout).not.toMatchTextContent("90–120");
   });
 
   describe("by touch", () => {
@@ -884,6 +904,44 @@ describe("version list", () => {
     expect(onSelectChange).toHaveBeenCalledWith(changeAt);
     expect(screen.container.querySelectorAll("tbody button")).toHaveLength(1);
   });
+
+  it("draws each schedule in its own column, with a step at its own time and the target as a band", async () => {
+    const stepAt = (hours: number, value: number, high?: number) => [
+      { timeAsSeconds: 0, value, high },
+      { timeAsSeconds: hours * 3600, value: value * 1.25, high },
+    ];
+    const { container } = await render(VersionList, {
+      versions: [
+        {
+          startMills: from,
+          endMills: to,
+          profileName: "Day",
+          basal: stepAt(6, 0.8),
+          sensitivity: stepAt(8, 40),
+          carbRatio: stepAt(12, 10),
+          targets: stepAt(18, 80, 160),
+        },
+      ],
+      changeTimes: new Set<number>(),
+      selectedChange: null,
+    });
+
+    /** The hours at which the line of each column changes its value. */
+    const steps = () =>
+      [...container.querySelectorAll<SVGPathElement>("tbody td path.stroke-2")].map((path) => {
+        const width = path.ownerSVGElement!.getBoundingClientRect().width;
+        const points = [...(path.getAttribute("d") ?? "").matchAll(/([\d.]+),([\d.]+)/g)];
+        return points
+          .filter(([, x, y], i) => i > 0 && x === points[i - 1][1] && y !== points[i - 1][2])
+          .map(([, x]) => Math.round((Number(x) / width) * 24));
+      });
+    await expect.poll(steps).toEqual([[6], [8], [12], [18]]);
+
+    const target = container.querySelectorAll("tbody td")[3];
+    const band = target.querySelector<SVGPathElement>('path[class*="fill-glucose-in-range"]')!;
+    // Of a scale from 0 to 176, the band spans 80 to 160 on the 34 pixels between its paddings.
+    expect(band.getBBox().height).toBeCloseTo(15.5, 0);
+  });
 });
 
 describe("change detail", () => {
@@ -906,6 +964,34 @@ describe("change detail", () => {
     await expect.element(screen.getByText("0.96")).toBeInTheDocument();
     await expect.element(screen.getByText("81%")).toBeInTheDocument();
     await expect.element(screen.getByText("No readings")).toBeInTheDocument();
+  });
+
+  it("shows each row of a target at its own time, with both edges before and after", async () => {
+    const screen = await render(ChangeDetail, {
+      change: {
+        ...edit,
+        attributes: [
+          {
+            attribute: ProfileAttribute.TargetRange,
+            rows: [
+              {
+                timeAsSeconds: 23_400,
+                before: 90,
+                beforeHigh: 120,
+                after: 95,
+                afterHigh: 110,
+                changed: true,
+              },
+            ],
+          },
+        ],
+      },
+      glucose: null,
+    });
+
+    await expect
+      .element(screen.getByRole("row").nth(1))
+      .toMatchTextContent(/^\s*6:30 AM\s*90–120\s*95–110\s*$/);
   });
 
   it("names a switch, its source and its note, and leaves glucose out for a viewer who cannot read it", async () => {

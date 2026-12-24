@@ -1,16 +1,16 @@
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { page as pageState } from "$app/state";
 
 let status_current: unknown;
 let renew_args: unknown[];
 let end_args: unknown[];
+const refresh = vi.hoisted(() => vi.fn());
 
 vi.mock("#lib/api/generated/profileActivations.generated.remote.js", () => ({
-  getActivationStatus: () =>
-    remoteQuery(() => status_current, { refresh: () => Promise.resolve() }),
+  getActivationStatus: () => remoteQuery(() => status_current, { refresh: () => refresh() }),
   renewActivation: (id: unknown) => {
     renew_args.push(id);
     return Promise.resolve({});
@@ -52,6 +52,11 @@ describe("ActiveProfileActivation", () => {
     pageState.data = { effectivePermissions: ["therapy.readwrite"] };
     renew_args = [];
     end_args = [];
+    refresh.mockReset();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("shows who recorded the switch in force and ends it", async () => {
@@ -70,6 +75,40 @@ describe("ActiveProfileActivation", () => {
 
     await page.getByRole("button", { name: "End switch" }).click();
     await expect.poll(() => end_args).toEqual([recorded.id]);
+  });
+
+  it("shows a percentage below 100, a shift back and the end of a temporary switch", async () => {
+    status_current = {
+      active: {
+        ...reported,
+        percentage: 80,
+        timeshiftHours: -2,
+        startMills: new Date(2026, 0, 10, 14, 0).getTime(),
+        endMills: new Date(2026, 0, 10, 15, 30).getTime(),
+      },
+      recordedSwitchesApply: true,
+    };
+    await render(ActiveProfileActivation);
+
+    await expect.element(page.getByText("80%", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("-2h", { exact: true })).toBeVisible();
+    await expect.element(page.getByText(/Until Jan 10, 03:30 PM/)).toBeVisible();
+  });
+
+  it("asks again one second after the switch it shows has ended", async () => {
+    const now = new Date(2026, 0, 10, 14, 0).getTime();
+    vi.useFakeTimers({ now, toFake: ["setTimeout", "clearTimeout", "Date"] });
+    status_current = {
+      active: { ...reported, endMills: now + 30 * 60_000 },
+      recordedSwitchesApply: true,
+    };
+    await render(ActiveProfileActivation);
+    await expect.element(page.getByText("Pump")).toBeVisible();
+
+    vi.advanceTimersByTime(30 * 60_000);
+    expect(refresh).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1000);
+    expect(refresh).toHaveBeenCalledOnce();
   });
 
   it("says the recorded switch is not followed while an AID system reports", async () => {
