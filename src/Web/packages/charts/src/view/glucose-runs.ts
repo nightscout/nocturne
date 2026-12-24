@@ -102,7 +102,9 @@ function extremesPerPixel<T extends RunPoint>(
   valueOf: (point: T) => number,
   msPerPixel: number
 ): T[] {
-  const pixels = group(dots, (dot) => Math.floor(dot.time.getTime() / msPerPixel));
+  // Whole milliseconds, so rounding in the domain of a pan does not move the pixels' edges.
+  const pixelMs = Math.max(1, Math.round(msPerPixel));
+  const pixels = group(dots, (dot) => Math.floor(dot.time.getTime() / pixelMs));
   // d3 takes a function without exactly one parameter for a comparator.
   const value = (dot: T) => valueOf(dot);
   return [...pixels.values()].flatMap((pixel) => {

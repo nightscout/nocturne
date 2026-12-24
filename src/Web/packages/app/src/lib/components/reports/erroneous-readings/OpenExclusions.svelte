@@ -69,10 +69,16 @@
       toast.success("The period has an end now.");
       onChanged();
     } catch (err) {
-      toast.error(exclusionWriteError(err));
+      refused(err);
     } finally {
       saving = false;
     }
+  }
+
+  /** Reads the list again too: a refused period can have an end, or be gone, since it was read. */
+  function refused(err: unknown) {
+    toast.error(exclusionWriteError(err));
+    onChanged();
   }
 
   async function remove(id: string) {
@@ -83,7 +89,7 @@
       onChanged();
       offerUndo("The period is removed.", id, onChanged);
     } catch (err) {
-      toast.error(exclusionWriteError(err));
+      refused(err);
     } finally {
       saving = false;
     }
@@ -142,12 +148,12 @@
             {/if}
           </div>
           {#if canChange && ending?.id === id}
-            {@const refused = refusal(exclusion, ending.value)}
+            {@const reason = refusal(exclusion, ending.value)}
             <form
               class="flex flex-wrap items-end gap-3 print:hidden"
               onsubmit={(e) => {
                 e.preventDefault();
-                if (ending && !refused) saveEnd(id, ending.value);
+                if (ending && !reason) saveEnd(id, ending.value);
               }}
             >
               <div class="w-full space-y-1.5 sm:w-auto">
@@ -159,7 +165,7 @@
                   min={inputTime((exclusion.startMills ?? 0) + MINUTE_MS)}
                   max={inputTime(Date.now())}
                   aria-describedby="{uid}-end-help"
-                  aria-invalid={ending.value !== "" && refused != null}
+                  aria-invalid={ending.value !== "" && reason != null}
                   bind:value={ending.value}
                 />
               </div>
@@ -173,16 +179,16 @@
                 >
                   Cancel
                 </Button>
-                <Button type="submit" size="sm" disabled={saving || refused != null}>Save</Button>
+                <Button type="submit" size="sm" disabled={saving || reason != null}>Save</Button>
               </div>
               <p
                 id="{uid}-end-help"
                 class={[
                   "w-full text-sm",
-                  ending.value !== "" && refused ? "text-destructive" : "text-muted-foreground",
+                  ending.value !== "" && reason ? "text-destructive" : "text-muted-foreground",
                 ]}
               >
-                {refused ?? "Statistics use the readings after this time again."}
+                {reason ?? "Statistics use the readings after this time again."}
               </p>
             </form>
           {/if}

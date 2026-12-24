@@ -423,8 +423,9 @@ public class NocturneRemoteConnectorService : BaseConnectorService<NocturneRemot
     ///     later crawl. A copy refused while it was open left nothing here to ask for by id, so the ended exclusions
     ///     are read whole, a page for each <see cref="NocturneRemoteConnectorConfiguration.MaxCount"/> of them. The read needs
     ///     glucose access, so it is not made with a token the remote refused glucose to. An exclusion the remote does
-    ///     not list as ended is left as it is stored: the remote may have deleted it. One a person ended, moved to
-    ///     another category or deleted here is left as they left it.
+    ///     not list as ended is left as it is stored: the remote may have deleted it. This read leaves
+    ///     one a person ended, moved to another category or deleted here as they left it. The crawl writes any span it
+    ///     lists whole, so an end the remote gives inside the crawl's range replaces a person's.
     /// </remarks>
     private async Task<List<StateSpan>> FetchMissedExclusionEndsAsync(
         NocturneRemoteConnectorConfiguration config, CancellationToken ct)

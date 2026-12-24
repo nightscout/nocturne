@@ -129,7 +129,7 @@ describe("OpenExclusions", () => {
     expect(calls.end).not.toHaveBeenCalled();
   });
 
-  it("keeps the form open when the API refuses the end", async () => {
+  it("keeps the form open and reads the list again when the API refuses the end", async () => {
     calls.end.mockRejectedValue(new Error("refused"));
     const onChanged = vi.fn();
     await render(OpenExclusions, { exclusions: [open()], canChange: true, onChanged });
@@ -140,6 +140,6 @@ describe("OpenExclusions", () => {
 
     await vi.waitFor(() => expect(calls.end).toHaveBeenCalled());
     await expect.element(save()).toBeEnabled();
-    expect(onChanged).not.toHaveBeenCalled();
+    expect(onChanged).toHaveBeenCalledOnce();
   });
 });

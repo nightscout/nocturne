@@ -204,11 +204,6 @@
     }
   }
 
-  /** The period the handles start from: a mark with no end runs to where its band stops. */
-  function markedPeriod(mark: ErroneousReadingEpisode): [Date, Date] {
-    return [new Date(mark.startMills ?? 0), new Date(bandEnd(mark))];
-  }
-
   function period(episode: ErroneousReadingEpisode): string {
     const start = new Date(episode.startMills ?? 0);
     const end = episode.endMills != null ? new Date(episode.endMills) : null;
@@ -354,6 +349,11 @@
               <Table.Cell class="tabular-nums">
                 {period(episode)}{#if hasNoEnd(episode)}
                   <span class="text-muted-foreground">· No end</span>
+                  {#if canMark && episode.kind === ErroneousEpisodeKind.Marked}
+                    <p class="text-xs whitespace-normal text-muted-foreground print:hidden">
+                      To set an end, use the list “Periods with no end”.
+                    </p>
+                  {/if}
                 {/if}
               </Table.Cell>
               {#if episode.kind === ErroneousEpisodeKind.Readings}
@@ -382,19 +382,24 @@
                   {#if episode.kind === ErroneousEpisodeKind.Marked && episode.id}
                     {@const id = episode.id}
                     <div class="flex justify-end gap-1">
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={
-                          hasNoEnd(episode)
-                            ? "Set an end for the marked period"
-                            : "Change the marked period"
-                        }
-                        disabled={saving}
-                        onclick={() => startMarking(id, markedPeriod(episode))}
-                      >
-                        <Pencil class="h-4 w-4" />
-                      </Button>
+                      <!-- The handles reach the end of this day only, so a period with no end gets
+                           its end in OpenExclusions. -->
+                      {#if !hasNoEnd(episode)}
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label="Change the marked period"
+                          disabled={saving}
+                          onclick={() =>
+                            startMarking(id, [
+                              new Date(episode.startMills ?? 0),
+                              new Date(episode.endMills ?? 0),
+                            ])
+                          }
+                        >
+                          <Pencil class="h-4 w-4" />
+                        </Button>
+                      {/if}
                       <Button
                         variant="ghost"
                         size="icon-sm"

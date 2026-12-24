@@ -396,14 +396,10 @@ describe("erroneous readings page", () => {
     await expect
       .element(page.getByTestId("chart-summary"))
       .toMatchTextContent("1 marked period is shaded. 1 shaded period has no end.");
-    await page.getByRole("button", { name: "Set an end for the marked period" }).click();
-    await page.getByRole("button", { name: "Save" }).click();
-    await vi.waitFor(() =>
-      expect(marks.update).toHaveBeenCalledWith({
-        id: "mark-1",
-        request: { startMills: thursday, endMills: Date.parse("2026-10-23T00:00:00Z") },
-      })
-    );
+    await expect.element(page.getByText(/use the list “Periods with no end”/)).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Change the marked period" }))
+      .not.toBeInTheDocument();
   });
 
   it("does not save a changed mark that ends before a limited caller's 24 hours, and says why", async () => {

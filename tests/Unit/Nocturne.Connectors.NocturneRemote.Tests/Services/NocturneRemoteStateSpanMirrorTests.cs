@@ -227,7 +227,9 @@ public class NocturneRemoteStateSpanMirrorTests
         await new Fixture().SyncAsync(full);
         await new Fixture().ResumeAsync(refused);
 
+        full.Crawls.Should().BePositive();
         full.EndedReads.Should().BeEmpty();
+        refused.Crawls.Should().BePositive();
         refused.EndedReads.Should().BeEmpty();
     }
 
@@ -318,6 +320,9 @@ public class NocturneRemoteStateSpanMirrorTests
         /// <summary>The query of each read of the ended exclusions.</summary>
         internal List<string> EndedReads { get; } = [];
 
+        /// <summary>How many times the crawl asked for state spans.</summary>
+        internal int Crawls { get; private set; }
+
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -332,6 +337,8 @@ public class NocturneRemoteStateSpanMirrorTests
             var endedRead = query["category"] is not null;
             if (endedRead)
                 EndedReads.Add(uri.Query);
+            else if (uri.AbsolutePath == NocturneRemoteConstants.StateSpans)
+                Crawls++;
             if (endedRead && endedStatus != HttpStatusCode.OK)
                 return Task.FromResult(new HttpResponseMessage(endedStatus));
 

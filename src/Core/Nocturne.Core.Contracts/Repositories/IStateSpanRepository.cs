@@ -295,7 +295,7 @@ public interface IStateSpanRepository
 
     /// <summary>
     /// Those of <paramref name="originalIds"/> that no other span may be keyed to: a live span has the key, or a
-    /// span a person deleted had it, whose record then reports nothing. Each is returned as it is stored.
+    /// span a person deleted had it, also one since erased, whose record then reports nothing. Each is returned as it is stored.
     /// </summary>
     Task<IReadOnlySet<string>> GetTakenKeysAsync(
         IReadOnlyCollection<string> originalIds,
