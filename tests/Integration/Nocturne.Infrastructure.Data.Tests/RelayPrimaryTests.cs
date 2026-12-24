@@ -164,7 +164,7 @@ public class RelayPrimaryTests(RelayPrimaryTests.Database database) : IClassFixt
     [InlineData(false)]
     public async Task The_repick_moves_and_records_every_group_of_a_type_however_often_it_stops(bool stopsAfterEachBatch)
     {
-        const int groups = DuplicateGroupWalk.BatchSize + 1;
+        const int groups = RelayPrimaryRepick.BatchSize + 1;
         var tenant = await SeedTenantAsync();
         await using (var seed = Context(tenant))
         {

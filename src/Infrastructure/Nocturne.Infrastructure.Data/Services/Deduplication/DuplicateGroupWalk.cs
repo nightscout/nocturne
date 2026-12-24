@@ -5,19 +5,16 @@ using Nocturne.Core.Models;
 namespace Nocturne.Infrastructure.Data.Services.Deduplication;
 
 /// <summary>
-/// The walk of a one-time repair over a tenant's stored duplicate groups, a batch at a time: by canonical
-/// id from <see cref="JobCursor.Id"/> within the type at <see cref="JobCursor.Page"/> of
+/// The walk of a one-time repair over a tenant's stored duplicate groups, a batch at a time: by an id
+/// from <see cref="JobCursor.Id"/> within the type at <see cref="JobCursor.Page"/> of
 /// <see cref="LinkedRecordTypes.TypePhases"/>.
 /// </summary>
 internal static class DuplicateGroupWalk
 {
-    /// <summary>Groups one batch holds.</summary>
-    internal const int BatchSize = 1000;
-
     /// <param name="from">Where the slice starts.</param>
     /// <param name="sliceLength">How long the slice lasts; it always handles one batch.</param>
     /// <param name="walks">Whether the repair reads a type.</param>
-    /// <param name="nextBatch">The next canonical ids of a type after one, in order; none ends the type.</param>
+    /// <param name="nextBatch">The next ids of a type after one, in order; none ends the type.</param>
     /// <param name="handle">Repairs a batch.</param>
     /// <returns>Where the next slice resumes, or null when the walk is done.</returns>
     public static async Task<JobCursor?> RunAsync(

@@ -12,11 +12,11 @@ namespace Nocturne.Infrastructure.Data.Services.Deduplication;
 /// <param name="Split">The groups split.</param>
 /// <param name="Added">The groups they were split into, beside themselves.</param>
 /// <param name="Unnamed">The groups left whole that may hide a dose, since a copy names no app or device.</param>
-/// <param name="Edited">The groups left whole because a person edited a record of them.</param>
-internal readonly record struct HiddenDoseTally(int Split, int Added, int Unnamed, int Edited)
+/// <param name="Unsure">The groups left whole because a split could show a dose twice.</param>
+internal readonly record struct HiddenDoseTally(int Split, int Added, int Unnamed, int Unsure)
 {
     public HiddenDoseTally Plus(HiddenDoseTally other) =>
-        new(Split + other.Split, Added + other.Added, Unnamed + other.Unnamed, Edited + other.Edited);
+        new(Split + other.Split, Added + other.Added, Unnamed + other.Unnamed, Unsure + other.Unsure);
 }
 
 /// <summary>
@@ -28,8 +28,12 @@ internal readonly record struct HiddenDoseTally(int Split, int Added, int Unname
 /// A dose shown twice makes a total too high, so a group is split only on proof: one link source, one app or
 /// device named by both rows (<see cref="SenderOf"/>), a second or more apart, and not one record under two ids.
 /// The sender with the most doses says how many the group holds, and every other record, those of another app
-/// or source included, stays a copy of the nearest one. A group a person edited stays whole: they may have put
-/// the missing dose into the one they saw.
+/// or source included, stays a copy of the nearest one.
+/// </para>
+/// <para>
+/// A group whose records no longer hold one value stays whole: a person may have put the missing dose into the
+/// one they saw. So does a group near a copy outside it (<see cref="Stray"/>) that the next reconcile would not
+/// join to one of its doses, since that copy already shows the dose the group hides.
 /// </para>
 /// <para>
 /// Connectors are left out, because some stored one event under two ids. To take one in, change
@@ -46,21 +50,31 @@ internal static class HiddenDoseSplit
     /// <summary>Records closer than this are copies of one dose.</summary>
     internal const long MinGapMillis = 1000;
 
+    /// <summary>Links one page of the walk reads.</summary>
+    internal const int PageSize = 1000;
+
     /// <summary>A record as the split reads it.</summary>
     /// <param name="Info">What matching reads of it.</param>
+    /// <param name="Mills">Its time now, which an edit moves and its link's does not.</param>
     /// <param name="Sender">What sent it (<see cref="SenderOf"/>), or null when it does not say.</param>
     /// <param name="PumpRecordId">The pump event it reports.</param>
-    /// <param name="Edited">Whether a person changed one of its fields.</param>
-    internal sealed record Row(DuplicateMatching.RecordInfo Info, string? Sender, string? PumpRecordId, bool Edited)
+    internal sealed record Row(DuplicateMatching.RecordInfo Info, long Mills, string? Sender, string? PumpRecordId)
     {
         internal bool IsSameRecordAs(Row other) =>
             Info.IsWrittenAgainAs(other.Info)
             || (PumpRecordId is not null && string.Equals(PumpRecordId, other.PumpRecordId, StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// The links of another group within the wide matching window of the one to split. When it holds a record of
+    /// the app the group is split by, it is a dose of its own; when it holds the same value from another, it may be
+    /// a copy of a dose the group hides.
+    /// </summary>
+    internal sealed record Stray(IReadOnlyList<LinkedRecordEntity> Links);
+
     /// <summary>The doses of one group: the links that stay with its canonical id, and those of each new group.</summary>
     internal sealed record Plan(
-        IReadOnlyList<LinkedRecordEntity> Kept, IReadOnlyList<IReadOnlyList<LinkedRecordEntity>> Added, bool Unnamed, bool Edited);
+        IReadOnlyList<LinkedRecordEntity> Kept, IReadOnlyList<IReadOnlyList<LinkedRecordEntity>> Added, bool Unnamed, bool Unsure);
 
     /// <summary>
     /// The app a row names, else the device, so a row that names an app never pairs with one that names a
@@ -106,44 +120,65 @@ internal static class HiddenDoseSplit
     /// <param name="db">The tenant's context.</param>
     /// <param name="from">Where the slice starts.</param>
     /// <param name="sliceLength">How long the slice lasts.</param>
-    /// <param name="tallies">Takes what each committed batch did, per type that had anything to tell.</param>
+    /// <param name="committed">Told what each committed batch did, when it had anything to tell.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Where the next slice resumes, null when the walk is done.</returns>
     public static Task<JobCursor?> RunAsync(
-        NocturneDbContext db, JobCursor? from, TimeSpan sliceLength, Dictionary<RecordType, HiddenDoseTally> tallies,
+        NocturneDbContext db, JobCursor? from, TimeSpan sliceLength, Action<RecordType, HiddenDoseTally> committed,
         CancellationToken ct) =>
         DuplicateGroupWalk.RunAsync(
             from, sliceLength, DuplicateMatching.TracksTightSources,
-            (recordType, after) => NextBatchAsync(db, recordType, after, ct),
-            async (recordType, batch) =>
+            (recordType, after) => NextPageAsync(db, recordType, after, ct),
+            async (recordType, page) =>
             {
+                var batch = await GroupsMetInAsync(db, recordType, page, ct);
+                if (batch.Length == 0)
+                    return;
+
                 var tally = await LinkedRecordTypes.UnderWriteLockAsync(
                     db, token => SplitBatchAsync(db, recordType, batch, token), ct);
                 if (tally != default)
-                    tallies[recordType] = tallies.GetValueOrDefault(recordType).Plus(tally);
+                    committed(recordType, tally);
             });
 
     /// <summary>
-    /// The next <see cref="DuplicateGroupWalk.BatchSize"/> groups of <paramref name="recordType"/> after
-    /// <paramref name="after"/> that hold two links of one source that is split (<see cref="IsSplit"/>).
+    /// The records of the next <see cref="PageSize"/> non-primary links of <paramref name="recordType"/> after
+    /// <paramref name="after"/>. A group with two links has one, and they have an index in this order, which a
+    /// walk by canonical id has not: that index holds every tenant's groups.
     /// </summary>
-    internal static Task<Guid[]> NextBatchAsync(
-        NocturneDbContext db, RecordType recordType, Guid? after, CancellationToken ct)
+    internal static Task<Guid[]> NextPageAsync(NocturneDbContext db, RecordType recordType, Guid? after, CancellationToken ct)
     {
         var key = RecordTypeKeys.Key(recordType);
-        var links = db.LinkedRecords.AsNoTracking()
-            .Where(lr => lr.RecordType == key && !lr.DataSource.ToLower().EndsWith(DataSources.ConnectorSuffix));
+        var copies = db.LinkedRecords.AsNoTracking().Where(lr => lr.RecordType == key && !lr.IsPrimary);
         if (after is { } last)
-            links = links.Where(lr => lr.CanonicalId.CompareTo(last) > 0);
-        return links
-            .GroupBy(lr => new { lr.CanonicalId, Source = lr.DataSource.ToLower() })
-            .Where(g => g.Count() > 1)
-            .Select(g => g.Key.CanonicalId)
-            .Distinct()
-            .OrderBy(id => id)
-            .Take(DuplicateGroupWalk.BatchSize)
-            .ToArrayAsync(ct);
+            copies = copies.Where(lr => lr.RecordId.CompareTo(last) > 0);
+        return copies.OrderBy(lr => lr.RecordId).Select(lr => lr.RecordId).Take(PageSize).ToArrayAsync(ct);
     }
+
+    /// <summary>
+    /// The groups whose first non-primary record is in <paramref name="page"/>, so the walk meets each once, and
+    /// that hold two links of one source that is split (<see cref="IsSplit"/>).
+    /// </summary>
+    internal static Task<Guid[]> GroupsMetInAsync(
+        NocturneDbContext db, RecordType recordType, Guid[] page, CancellationToken ct) =>
+        db.ReadPlannedForAsync(page.Length, async token =>
+        {
+            var key = RecordTypeKeys.Key(recordType);
+            var met = await db.LinkedRecords.AsNoTracking()
+                .Where(lr => lr.RecordType == key && page.Contains(lr.RecordId)
+                    && !db.LinkedRecords.Any(other => other.CanonicalId == lr.CanonicalId && other.RecordType == key
+                        && !other.IsPrimary && other.RecordId.CompareTo(lr.RecordId) < 0))
+                .Select(lr => lr.CanonicalId)
+                .ToArrayAsync(token);
+            return await db.LinkedRecords.AsNoTracking()
+                .Where(lr => lr.RecordType == key && met.Contains(lr.CanonicalId)
+                    && !lr.DataSource.ToLower().EndsWith(DataSources.ConnectorSuffix))
+                .GroupBy(lr => new { lr.CanonicalId, Source = lr.DataSource.ToLower() })
+                .Where(g => g.Count() > 1)
+                .Select(g => g.Key.CanonicalId)
+                .Distinct()
+                .ToArrayAsync(token);
+        }, ct);
 
     private static async Task<HiddenDoseTally> SplitBatchAsync(
         NocturneDbContext db, RecordType recordType, Guid[] batch, CancellationToken ct)
@@ -157,8 +192,7 @@ internal static class HiddenDoseSplit
             .Where(lr => lr.RecordType == key && batch.Contains(lr.CanonicalId))
             .ToListAsync(ct);
         var ids = links.Select(l => l.RecordId).ToHashSet();
-        var rows = await db.WriteWithHistoryClampLiftedAsync(
-            token => V4RecordTables.Of(recordType)!.SplitRowsAsync(db, ids, token), ct);
+        var rows = await RowsAsync(db, recordType, ids, ct);
         var info = rows.ToDictionary(r => r.Key, r => r.Value.Info);
         var stamp = await StampAsync(db, ct);
 
@@ -166,9 +200,11 @@ internal static class HiddenDoseSplit
         var changes = new List<PrimaryChange>();
         foreach (var group in links.GroupBy(l => l.CanonicalId))
         {
-            var plan = PlanOf([.. group], rows);
+            var plan = PlanOf(recordType, [.. group], [], rows);
+            if (plan.Added.Count > 0)
+                plan = PlanOf(recordType, [.. group], await StraysAsync(db, recordType, [.. group], rows, ct), rows);
             tally = tally.Plus(new HiddenDoseTally(
-                plan.Added.Count > 0 ? 1 : 0, plan.Added.Count, plan.Unnamed ? 1 : 0, plan.Edited ? 1 : 0));
+                plan.Added.Count > 0 ? 1 : 0, plan.Added.Count, plan.Unnamed ? 1 : 0, plan.Unsure ? 1 : 0));
             foreach (var dose in plan.Added)
             {
                 var canonical = Guid.CreateVersion7();
@@ -211,20 +247,52 @@ internal static class HiddenDoseSplit
             : now;
     }
 
-    /// <summary>The doses of the group of <paramref name="links"/>.</summary>
-    internal static Plan PlanOf(IReadOnlyList<LinkedRecordEntity> links, IReadOnlyDictionary<Guid, Row> rows)
+    private static Task<Dictionary<Guid, Row>> RowsAsync(
+        NocturneDbContext db, RecordType recordType, HashSet<Guid> ids, CancellationToken ct) =>
+        db.WriteWithHistoryClampLiftedAsync(token => V4RecordTables.Of(recordType)!.SplitRowsAsync(db, ids, token), ct);
+
+    /// <summary>
+    /// The groups near the group of <paramref name="links"/>, those whose one link was pruned included, whose rows
+    /// it adds to <paramref name="rows"/>.
+    /// </summary>
+    private static async Task<IReadOnlyList<Stray>> StraysAsync(
+        NocturneDbContext db, RecordType recordType, IReadOnlyList<LinkedRecordEntity> links, Dictionary<Guid, Row> rows,
+        CancellationToken ct)
     {
+        var key = RecordTypeKeys.Key(recordType);
+        var group = links[0].CanonicalId;
+        var from = links.Min(l => l.SourceTimestamp) - DuplicateMatching.WideMatchingWindowMillis;
+        var to = links.Max(l => l.SourceTimestamp) + DuplicateMatching.WideMatchingWindowMillis;
+        var near = await db.LinkedRecords.AsNoTracking()
+            .Where(lr => lr.RecordType == key && lr.SourceTimestamp >= from && lr.SourceTimestamp <= to && lr.CanonicalId != group)
+            .Select(lr => lr.CanonicalId)
+            .Distinct()
+            .ToArrayAsync(ct);
+        var strays = await db.LinkedRecords.AsNoTracking()
+            .Where(lr => lr.RecordType == key && near.Contains(lr.CanonicalId))
+            .ToListAsync(ct);
+        strays.AddRange(await LinkedRecordTypes.UnlinkedAsync(db, recordType, from, to, ct));
+        foreach (var (id, row) in await RowsAsync(db, recordType, [.. strays.Select(l => l.RecordId)], ct))
+            rows[id] = row;
+        return [.. strays.GroupBy(l => l.CanonicalId).Select(g => new Stray([.. g]))];
+    }
+
+    /// <summary>The doses of the group of <paramref name="links"/>, with the groups near it.</summary>
+    internal static Plan PlanOf(
+        RecordType recordType, IReadOnlyList<LinkedRecordEntity> links, IReadOnlyList<Stray> near,
+        IReadOnlyDictionary<Guid, Row> rows)
+    {
+        bool IsLive(LinkedRecordEntity l) => rows.TryGetValue(l.RecordId, out var row) && !row.Info.IsDeleted;
+
         var ordered = links.OrderBy(l => l.SourceTimestamp).ThenBy(l => l.RecordId).ToList();
         var primary = ordered.FirstOrDefault(l => l.IsPrimary);
-        var live = ordered.Where(l => rows.TryGetValue(l.RecordId, out var row) && !row.Info.IsDeleted).ToList();
+        var live = ordered.Where(IsLive).ToList();
         var bySource = live.Where(l => IsSplit(l.DataSource))
             .GroupBy(l => l.DataSource, StringComparer.OrdinalIgnoreCase)
             .Where(g => DosesOf(g, rows).Count > 1)
             .ToList();
         if (bySource.Count == 0)
-            return new Plan(links, [], Unnamed: false, Edited: false);
-        if (live.Any(l => rows[l.RecordId].Edited))
-            return new Plan(links, [], Unnamed: false, Edited: true);
+            return new Plan(links, [], Unnamed: false, Unsure: false);
 
         var doses = bySource
             .SelectMany(g => g.Where(l => rows[l.RecordId].Sender is not null).GroupBy(l => rows[l.RecordId].Sender))
@@ -234,37 +302,97 @@ internal static class HiddenDoseSplit
             .FirstOrDefault();
         if (doses is not { Count: > 1 })
             return new Plan(
-                links, [], Unnamed: bySource.Any(g => g.Any(l => rows[l.RecordId].Sender is null)), Edited: false);
+                links, [], Unnamed: bySource.Any(g => g.Any(l => rows[l.RecordId].Sender is null)), Unsure: false);
 
-        var anchors = doses.Select(d => d.ToList()).ToList();
+        var shown = rows[(primary is not null && IsLive(primary) ? primary : live[0]).RecordId].Info.Criteria;
+        bool IsSameValue(LinkedRecordEntity l) =>
+            DuplicateMatching.CriteriaMatch(recordType, shown, rows[l.RecordId].Info.Criteria);
+
+        var source = doses[0][0].DataSource;
+        var sender = rows[doses[0][0].RecordId].Sender;
+        var strays = near.Select(s => s.Links.Where(IsLive).ToList())
+            .Where(s => s.Any(IsSameValue)
+                && !s.Any(l => IsOfSource(l, source) && rows[l.RecordId].Sender == sender))
+            .ToList();
+        var anchors = doses.OrderBy(d => d.Min(l => l.SourceTimestamp)).Select(d => d.ToList()).ToList();
+        if (!live.All(IsSameValue) || PlacesBeside(strays, live, anchors, source) is not { } places)
+            return new Plan(links, [], Unnamed: false, Unsure: true);
+
+        doses = [.. anchors.Select(a => a.ToList())];
         var placed = doses.SelectMany(d => d).ToHashSet();
         foreach (var link in ordered.Where(l => !placed.Contains(l)))
         {
             var written = rows.GetValueOrDefault(link.RecordId);
-            var dose = Enumerable.Range(0, doses.Count)
-                .OrderBy(i => written is not null && anchors[i].Any(a => rows[a.RecordId].IsSameRecordAs(written)) ? 0 : 1)
-                .ThenBy(i => anchors[i].Min(a => Math.Abs(a.SourceTimestamp - link.SourceTimestamp)))
-                .First();
+            var dose = places.TryGetValue(link, out var place)
+                ? place
+                : Enumerable.Range(0, doses.Count)
+                    .OrderBy(i => written is not null && anchors[i].Any(a => rows[a.RecordId].IsSameRecordAs(written)) ? 0 : 1)
+                    .ThenBy(i => anchors[i].Min(a => Math.Abs(a.SourceTimestamp - link.SourceTimestamp)))
+                    .First();
             doses[dose].Add(link);
         }
 
         var kept = doses.Find(d => primary is not null && d.Contains(primary)) ?? doses[0];
-        return new Plan(kept, [.. doses.Where(d => !ReferenceEquals(d, kept))], Unnamed: false, Edited: false);
+        return new Plan(
+            kept, [.. doses.Where(d => !ReferenceEquals(d, kept))],
+            Unnamed: live.Any(l => IsOfSource(l, source) && rows[l.RecordId].Sender is null
+                && anchors.All(a => a.All(other => !IsOneDose(l, other, rows)))),
+            Unsure: false);
     }
 
     /// <summary>
-    /// <paramref name="links"/>, in time order, as the doses they report: a link joins every dose that holds a
-    /// record of the same event or one less than <see cref="MinGapMillis"/> away.
+    /// The dose, by its place in <paramref name="anchors"/>, of each link of the group from a source that
+    /// <paramref name="strays"/> hold too. The copies of such a source, in the group and out of it, are the doses in
+    /// time order: a clock ahead of the app's by some seconds puts the copy of one dose nearer to the next.
     /// </summary>
+    /// <returns>
+    /// Null when the next reconcile would leave a stray apart: it is a copy from the source the group is split by,
+    /// its source has not one copy per dose, or it is outside the tight window of its dose.
+    /// </returns>
+    private static Dictionary<LinkedRecordEntity, int>? PlacesBeside(
+        List<List<LinkedRecordEntity>> strays, List<LinkedRecordEntity> live, List<List<LinkedRecordEntity>> anchors,
+        string source)
+    {
+        var places = new Dictionary<LinkedRecordEntity, int>();
+        foreach (var copies in strays.SelectMany(s => s).Concat(live).ToLookup(l => l.DataSource, StringComparer.OrdinalIgnoreCase)
+            .Where(g => strays.Any(s => s.Any(l => IsOfSource(l, g.Key)))))
+        {
+            var inTime = copies.OrderBy(l => l.SourceTimestamp).ThenBy(l => l.RecordId).ToList();
+            if (IsOfSource(inTime[0], source) || inTime.Count != anchors.Count)
+                return null;
+            for (var i = 0; i < inTime.Count; i++)
+                places[inTime[i]] = i;
+        }
+
+        var joins = strays.All(s => s.Select(l => places[l]).Distinct().Count() == 1
+            && s.All(l => anchors[places[l]].All(a =>
+                Math.Abs(a.SourceTimestamp - l.SourceTimestamp) <= DuplicateMatching.MatchingWindowMillis)));
+        return joins ? places : null;
+    }
+
+    private static bool IsOfSource(LinkedRecordEntity link, string source) =>
+        string.Equals(link.DataSource, source, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether two live records are one event stored twice, or less than <see cref="MinGapMillis"/> apart as they
+    /// were linked or as they are now.
+    /// </summary>
+    private static bool IsOneDose(LinkedRecordEntity a, LinkedRecordEntity b, IReadOnlyDictionary<Guid, Row> rows)
+    {
+        var (first, second) = (rows[a.RecordId], rows[b.RecordId]);
+        return Math.Abs(a.SourceTimestamp - b.SourceTimestamp) < MinGapMillis
+            || Math.Abs(first.Mills - second.Mills) < MinGapMillis
+            || first.IsSameRecordAs(second);
+    }
+
+    /// <summary><paramref name="links"/>, in time order, as the doses they report: a link joins every dose that holds a copy of it.</summary>
     private static List<List<LinkedRecordEntity>> DosesOf(
         IEnumerable<LinkedRecordEntity> links, IReadOnlyDictionary<Guid, Row> rows)
     {
         var doses = new List<List<LinkedRecordEntity>>();
         foreach (var link in links)
         {
-            var same = doses.Where(dose => dose.Any(l =>
-                link.SourceTimestamp - l.SourceTimestamp < MinGapMillis
-                || rows[link.RecordId].IsSameRecordAs(rows[l.RecordId]))).ToList();
+            var same = doses.Where(dose => dose.Any(l => IsOneDose(link, l, rows))).ToList();
             if (same.Count == 0)
             {
                 doses.Add([link]);

@@ -22,13 +22,16 @@ namespace Nocturne.Infrastructure.Data.Services.Deduplication;
 /// </para>
 /// <para>
 /// Each batch is one transaction holding the tenant's dedup write lock, which the linker takes too, and
-/// planned for its arrays (<see cref="ArrayFilterPlans"/>). Groups are walked by <see cref="DuplicateGroupWalk"/>;
+/// planned for its arrays (<see cref="ArrayFilterPlans"/>). Groups are walked by canonical id (<see cref="DuplicateGroupWalk"/>);
 /// a moved group no longer has a relay primary, so a run
 /// started again from the beginning moves nothing twice.
 /// </para>
 /// </remarks>
 internal static class RelayPrimaryRepick
 {
+    /// <summary>Groups one batch reads and moves.</summary>
+    internal const int BatchSize = 1000;
+
     /// <summary>The audit action of the row each slice writes.</summary>
     internal const string AuditAction = "repick";
 
@@ -85,7 +88,7 @@ internal static class RelayPrimaryRepick
     }
 
     /// <summary>
-    /// The next <see cref="DuplicateGroupWalk.BatchSize"/> groups of <paramref name="recordType"/> after <paramref name="after"/>
+    /// The next <see cref="BatchSize"/> groups of <paramref name="recordType"/> after <paramref name="after"/>
     /// whose primary is a relay's copy (<see cref="DuplicateMatching.RelaysOf"/>) and that hold a link from
     /// another source.
     /// </summary>
@@ -103,7 +106,7 @@ internal static class RelayPrimaryRepick
                 m.RecordType == key && m.CanonicalId == lr.CanonicalId && !relays.Contains(m.DataSource.ToLower())))
             .OrderBy(lr => lr.CanonicalId)
             .Select(lr => lr.CanonicalId)
-            .Take(DuplicateGroupWalk.BatchSize)
+            .Take(BatchSize)
             .ToArrayAsync(ct);
     }
 

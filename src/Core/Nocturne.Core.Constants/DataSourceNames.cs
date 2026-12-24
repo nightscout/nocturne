@@ -56,7 +56,8 @@ public static class DataSourceNames
 
     /// <summary>
     /// The source id of the app whose signature (<see cref="AppSignatures"/>) <paramref name="signed"/>, the
-    /// <c>app</c> or <c>enteredBy</c> of a record, starts with, or null when it is no app's.
+    /// <c>app</c> or <c>enteredBy</c> of a record, starts with as a whole word, or null when it is no app's: a
+    /// person called Loopy is not Loop.
     /// </summary>
     public static string? AppSigned(string? signed)
     {
@@ -66,7 +67,8 @@ public static class DataSourceNames
         var text = signed.TrimStart();
         return AppSignatures
             .SelectMany(app => app.Value, (app, signature) => (App: app.Key, Signature: signature))
-            .Where(s => text.StartsWith(s.Signature, StringComparison.OrdinalIgnoreCase))
+            .Where(s => text.StartsWith(s.Signature, StringComparison.OrdinalIgnoreCase)
+                && (text.Length == s.Signature.Length || !char.IsLetter(text[s.Signature.Length])))
             .OrderByDescending(s => s.Signature.Length)
             .Select(s => s.App)
             .FirstOrDefault();

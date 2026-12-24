@@ -135,7 +135,7 @@ public class HiddenDoseSplitTests(HiddenDoseSplitTests.Database database) : ICla
         await SplitAsync(tenant, log, changes);
 
         (await ShownAsync(tenant)).Should().Equal(first.Id);
-        log.Should().ContainSingle().Which.Should().StartWith("Split 0 Bolus").And.Contain("left 1 whole where a copy names no app and 0 ");
+        log.Should().ContainSingle().Which.Should().StartWith("Split 0 Bolus").And.Contain("left 1 that may hide a dose whose copy names no app, and 0 ");
         changes.Should().BeEmpty();
     }
 
@@ -191,9 +191,9 @@ public class HiddenDoseSplitTests(HiddenDoseSplitTests.Database database) : ICla
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Every_group_of_every_type_is_split_however_often_the_walk_stops(bool stopsAfterEachBatch)
+    public async Task Every_group_is_split_however_often_the_walk_stops(bool stopsAfterEachBatch)
     {
-        const int groups = DuplicateGroupWalk.BatchSize + 1;
+        const int groups = HiddenDoseSplit.PageSize + 1;
         var tenant = await SeedTenantAsync();
         await using (var seed = Context(tenant))
         {
@@ -219,6 +219,140 @@ public class HiddenDoseSplitTests(HiddenDoseSplitTests.Database database) : ICla
         await using var check = Context(tenant);
         (await check.CarbIntakes.AsNoTracking().CountAsync(c => !c.IsDuplicate)).Should().Be(2);
     }
+
+    /// <summary>
+    /// The connector's clock is ahead or behind, so its copy in the group is nearer to the other dose, and its
+    /// other copy, linked or pruned to no link, already shows the hidden dose.
+    /// </summary>
+    [Theory]
+    [InlineData(15, 35, false)]
+    [InlineData(15, 35, true)]
+    [InlineData(5, -15, false)]
+    [InlineData(300, 320, false)]
+    public async Task Two_doses_a_drifted_source_reported_too_never_read_back_as_three(int inside, int outside, bool pruned)
+    {
+        var tenant = await SeedTenantAsync();
+        await LinkedAsync(tenant, RecordType.Bolus,
+            Bolus(tenant, _at, DataSources.Trio),
+            Bolus(tenant, _at.AddSeconds(inside), DataSources.GlookoConnector, device: null),
+            Bolus(tenant, _at.AddSeconds(20), DataSources.Trio));
+        var other = Bolus(tenant, _at.AddSeconds(outside), DataSources.GlookoConnector, device: null);
+        await LinkedAsync(tenant, RecordType.Bolus, other);
+        await ReconcileAsync(tenant);
+        if (pruned)
+        {
+            await using var ctx = Context(tenant);
+            await ctx.LinkedRecords.Where(l => l.RecordId == other.Id).ExecuteDeleteAsync();
+            await ctx.Boluses.ExecuteUpdateAsync(s => s.SetProperty(b => b.SysCreatedAt, b => b.SysCreatedAt.AddDays(-2)));
+        }
+
+        (await ShownAsync(tenant)).Should().HaveCount(2);
+
+        await SplitAsync(tenant);
+        await using (var ctx = Context(tenant))
+            await ctx.LinkedRecords.Where(l => l.SysCreatedAt > DateTime.UtcNow.AddMinutes(-30))
+                .ExecuteUpdateAsync(s => s.SetProperty(l => l.SysCreatedAt, l => l.SysCreatedAt.AddMinutes(-10)));
+        await ReconcileAsync(tenant);
+
+        (await ShownAsync(tenant)).Should().HaveCount(2);
+    }
+
+    /// <summary>A dead primary hides both doses; the split leads each with a live one.</summary>
+    [Fact]
+    public async Task Two_doses_behind_a_deleted_primary_are_both_shown()
+    {
+        var tenant = await SeedTenantAsync();
+        var deleted = Bolus(tenant, _at.AddSeconds(-5), DataSources.GlookoConnector, device: null);
+        deleted.DeletedAt = _at.AddHours(1);
+        var first = Bolus(tenant, _at);
+        var second = Bolus(tenant, _at.AddSeconds(20));
+        await LinkedAsync(tenant, RecordType.Bolus, deleted, first, second);
+
+        await SplitAsync(tenant);
+
+        (await ShownAsync(tenant)).Should().Equal(first.Id, second.Id);
+    }
+
+    [Fact]
+    public async Task A_dose_that_now_holds_another_amount_keeps_its_group_whole()
+    {
+        var tenant = await SeedTenantAsync();
+        var first = Bolus(tenant, _at);
+        await LinkedAsync(tenant, RecordType.Bolus, first, Bolus(tenant, _at.AddSeconds(20)));
+        await using (var ctx = Context(tenant))
+            await ctx.Boluses.Where(b => b.Id == first.Id).ExecuteUpdateAsync(s => s.SetProperty(b => b.Insulin, 4.0));
+
+        await SplitAsync(tenant);
+
+        (await ShownAsync(tenant)).Should().Equal(first.Id);
+    }
+
+    [Theory]
+    [InlineData(null, 2)]
+    [InlineData("pump-7", 1)]
+    public async Task A_records_pump_event_and_time_are_read_as_they_are_now(string? pumpRecordId, int doses)
+    {
+        var tenant = await SeedTenantAsync();
+        BolusEntity[] boluses = [Bolus(tenant, _at), Bolus(tenant, _at.AddSeconds(20))];
+        TempBasalEntity[] tempBasals = [TempBasal(tenant, _at), TempBasal(tenant, _at.AddSeconds(20))];
+        foreach (var bolus in boluses)
+            bolus.PumpRecordId = pumpRecordId;
+        foreach (var tempBasal in tempBasals)
+            tempBasal.PumpRecordId = pumpRecordId;
+        await LinkedAsync(tenant, RecordType.Bolus, boluses);
+        await using (var seed = Context(tenant))
+        {
+            seed.TempBasals.AddRange(tempBasals);
+            await DuplicateGroups.LinkAsync(seed, RecordType.TempBasal, tempBasals[0].Id, tempBasals[1].Id);
+            await seed.LinkedRecords.Where(l => l.RecordId == tempBasals[1].Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(l => l.SourceTimestamp, l => l.SourceTimestamp + 20_000));
+        }
+
+        await SplitAsync(tenant);
+
+        (await ShownAsync(tenant)).Should().HaveCount(doses);
+        await using var check = Context(tenant);
+        (await check.TempBasals.AsNoTracking().CountAsync(t => !t.IsDuplicate)).Should().Be(doses);
+    }
+
+    [Fact]
+    public async Task Each_dose_like_type_is_split()
+    {
+        var tenant = await SeedTenantAsync();
+        await LinkedAsync(tenant, RecordType.BGCheck, Two<BGCheckEntity>(tenant, e => (e.Glucose, e.Units) = (100, "mg/dl")));
+        await LinkedAsync(tenant, RecordType.DeviceEvent, Two<DeviceEventEntity>(tenant, e => e.EventType = "SiteChange"));
+        await LinkedAsync(tenant, RecordType.Note, Two<NoteEntity>(tenant, e => e.Text = "walk"));
+        await LinkedAsync(tenant, RecordType.BolusCalculation, Two<BolusCalculationEntity>(tenant, e => e.CarbInput = 30));
+
+        await SplitAsync(tenant);
+
+        (await LinksAsync(tenant)).Should().HaveCount(8).And.OnlyContain(l => l.IsPrimary);
+    }
+
+    private T[] Two<T>(Guid tenant, Action<T> values)
+        where T : V4TimeSeriesEntityBase, new() =>
+        [.. new[] { 0, 20 }.Select(second =>
+        {
+            var row = new T
+            {
+                Id = Guid.CreateVersion7(), TenantId = tenant, Timestamp = _at.AddSeconds(second),
+                LegacyId = Guid.NewGuid().ToString("N"), App = "Trio",
+            };
+            values(row);
+            return row;
+        })];
+
+    private static TempBasalEntity TempBasal(Guid tenant, DateTime at) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        TenantId = tenant,
+        Timestamp = at,
+        EndTimestamp = at.AddMinutes(30),
+        LegacyId = Guid.NewGuid().ToString("N"),
+        App = "Trio",
+        Rate = 1.5,
+        Origin = "Algorithm",
+    };
 
     private static LinkedRecordEntity Link(Guid canonical, BolusEntity bolus, bool isPrimary) => new()
     {

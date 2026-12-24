@@ -218,22 +218,25 @@ public sealed class DuplicateReconciler(
     /// <remarks><see cref="HiddenDoseSplit"/> says how.</remarks>
     public async Task<JobCursor?> SplitHiddenDosesAsync(JobCursor? from, CancellationToken cancellationToken = default)
     {
-        var tallies = new Dictionary<RecordType, HiddenDoseTally>();
+        var split = new HashSet<RecordType>();
         await using var db = await contexts.CreateAsync(cancellationToken);
         try
         {
-            return await HiddenDoseSplit.RunAsync(db, from, SliceLength, tallies, cancellationToken);
+            return await HiddenDoseSplit.RunAsync(db, from, SliceLength, Committed, cancellationToken);
         }
         finally
         {
-            foreach (var (recordType, tally) in tallies)
-            {
-                logger.LogInformation(
-                    "Split {SplitGroups} {RecordType} duplicate groups of tenant {TenantId} into {NewGroups} more; left {UnnamedGroups} whole where a copy names no app and {EditedGroups} a person edited",
-                    tally.Split, recordType, db.TenantId, tally.Added, tally.Unnamed, tally.Edited);
-            }
+            await RepickAnnouncement.PublishAsync(changes, split);
+        }
 
-            await RepickAnnouncement.PublishAsync(changes, [.. tallies.Where(t => t.Value.Split > 0).Select(t => t.Key)]);
+        // Each batch as it commits: a run started again finds nothing left to split in it, and could not tell of it.
+        void Committed(RecordType recordType, HiddenDoseTally tally)
+        {
+            if (tally.Split > 0)
+                split.Add(recordType);
+            logger.LogInformation(
+                "Split {SplitGroups} {RecordType} duplicate groups of tenant {TenantId} into {NewGroups} more; left {UnnamedGroups} that may hide a dose whose copy names no app, and {UnsureGroups} whose split could show a dose twice",
+                tally.Split, recordType, db.TenantId, tally.Added, tally.Unnamed, tally.Unsure);
         }
     }
 

@@ -1054,20 +1054,23 @@ internal sealed class DeduplicatedTable<T>(
         NeverServed?.Invoke(e) == true);
 
     public override Task<Dictionary<Guid, HiddenDoseSplit.Row>> SplitRowsAsync(
-        NocturneDbContext db, HashSet<Guid> ids, CancellationToken ct) =>
-        LinkedRecordTypes.LoadAsync<T, HiddenDoseSplit.Row>(
+        NocturneDbContext db, HashSet<Guid> ids, CancellationToken ct)
+    {
+        var eventTime = timed.EventTime.Compile();
+        return LinkedRecordTypes.LoadAsync<T, HiddenDoseSplit.Row>(
             db,
             e => new HiddenDoseSplit.Row(
                 InfoOf(e),
+                eventTime(e).ToMills(),
                 e is IUploadedByApp uploaded ? HiddenDoseSplit.SenderOf(uploaded, e.LegacyId) : null,
                 e switch
                 {
                     BolusEntity bolus => bolus.PumpRecordId,
                     TempBasalEntity tempBasal => tempBasal.PumpRecordId,
                     _ => null,
-                },
-                (e as IPersonEditedEntity)?.EditedFields is { Length: > 0 }),
+                }),
             ids, ct);
+    }
 
     public override Task<int> DeriveFlagsAsync(NocturneDbContext ctx, Guid[] ids, CancellationToken ct) =>
         DuplicateGroupPrimaries.Derive(ctx, Table.Set(ctx), RecordType, ids, ct);
