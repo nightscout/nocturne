@@ -2730,7 +2730,7 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
   has never had a reading: live opens a `signal_loss` rule one timeout after it was enabled,
   and replay never fires it.
 - **Active alerts.** One map for the whole call replaces each tick context's
-  `ActiveAlerts`, and a tick's `ActiveAlertsUnknown` is not read. A rule enters it as `ActiveAlertSnapshot("firing", instant, null)` when an
+  `ActiveAlerts`, and a tick's `ActiveAlertsUnknown` is not read. A rule enters it as `ActiveAlertSnapshot("firing", instant)` when an
   excursion opens and leaves it when the excursion closes, by hysteresis or auto-resolve, so a
   parent's change is visible to rules later in the order at the same instant. It is delivered at
   that instant when its opening is `fired`, unless the host names the rule in

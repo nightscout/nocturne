@@ -21,6 +21,9 @@ public class WaitForDeliveryInCriticalRulesFixture : IAsyncLifetime
 
     private const string Low = """{"type":"threshold","threshold":{"operator":"<","value":70}}""";
 
+    private const string NotFiring =
+        """{"type":"not","not":{"child":{"type":"alert_state","alert_state":{"alert_id":"00000000-0000-0000-0000-000000000001","state":"firing"}}}}""";
+
     private static string State(string state, string extra = "") =>
         $$$"""{"type":"alert_state","_uid":"u1","alert_state":{"alert_id":"00000000-0000-0000-0000-000000000001","state":"{{{state}}}"{{{extra}}}}}""";
 
@@ -43,6 +46,15 @@ public class WaitForDeliveryInCriticalRulesFixture : IAsyncLifetime
         new Seed("OnlyTheWaitOfAnEscalation",
             All("and", State("firing"), Not(State("firing"))), All("and", State("firing"), Not(State("delivered")))),
 
+        new Seed("ResolvedByTheOtherAlert", Not(State("firing")), Not(State("delivered")),
+            AutoResolve: All("or", Low, State("firing"), Not(State("firing")), Not(Not(State("firing")))),
+            ExpectedAutoResolve: All("or", Low, State("delivered"), Not(State("firing")), Not(Not(State("delivered"))))),
+        new Seed("ResolvedByTheOtherAlertAlone", Not(State("firing")), Not(State("delivered")),
+            AutoResolve: State("firing"), ExpectedAutoResolve: State("delivered")),
+        new Seed("NoAutoResolve", Not(State("firing")), Not(State("delivered")), AutoResolve: null),
+        new Seed("JsonNullAutoResolve", Not(State("firing")), Not(State("delivered")), AutoResolve: "null"),
+
+        new Seed("ResolvesButDoesNotWait", All("and", Low), AutoResolve: State("firing")),
         new Seed("Escalation", All("and", Low, State("firing", ",\"for_minutes\":15"))),
         new Seed("DoubleNot", Not(Not(State("firing")))),
         new Seed("OtherStates", Not(All("or", State("unacknowledged"), State("acknowledged")))),
@@ -60,8 +72,10 @@ public class WaitForDeliveryInCriticalRulesFixture : IAsyncLifetime
 
     /// <param name="Tree">The body as a full node.</param>
     /// <param name="Expected">The body after the migration; null when it is not to change.</param>
+    /// <param name="ExpectedAutoResolve">As <paramref name="Expected"/>, for <paramref name="AutoResolve"/>.</param>
     private sealed record Seed(
-        string Name, string Tree, string? Expected = null, string Severity = "critical", bool Enabled = true, bool InB = false)
+        string Name, string Tree, string? Expected = null, string Severity = "critical", bool Enabled = true, bool InB = false,
+        string? AutoResolve = NotFiring, string? ExpectedAutoResolve = null)
     {
         public Guid Id { get; } = Guid.CreateVersion7();
 
@@ -78,13 +92,17 @@ public class WaitForDeliveryInCriticalRulesFixture : IAsyncLifetime
         }
     }
 
-    /// <summary>A stored rule, its body apart from every other column.</summary>
-    private sealed record Row(string Body, string Rest);
+    /// <summary>A stored rule, its two trees apart from every other column.</summary>
+    private sealed record Row(string Body, string? AutoResolve, string Rest);
 
     internal void ShouldHold(string name)
     {
         var expected = Seed.Body(Seeds[name].Expected ?? Seeds[name].Tree);
         JsonNode.DeepEquals(JsonNode.Parse(AfterUp[name].Body), expected).Should().BeTrue(AfterUp[name].Body);
+        var resolve = Seeds[name].ExpectedAutoResolve ?? Seeds[name].AutoResolve;
+        (AfterUp[name].AutoResolve is null).Should().Be(resolve is null);
+        if (resolve is not null)
+            JsonNode.DeepEquals(JsonNode.Parse(AfterUp[name].AutoResolve!), JsonNode.Parse(resolve)).Should().BeTrue(AfterUp[name].AutoResolve);
         AfterUp[name].Rest.Should().Be(Before[name].Rest);
         AfterSecondUp[name].Should().Be(AfterUp[name]);
     }
@@ -132,7 +150,7 @@ public class WaitForDeliveryInCriticalRulesFixture : IAsyncLifetime
             cmd.Parameters.AddWithValue("name", seed.Name);
             cmd.Parameters.AddWithValue("kind", seed.Kind);
             cmd.Parameters.AddWithValue("body", Seed.Body(seed.Tree).ToJsonString());
-            cmd.Parameters.AddWithValue("autoResolve", Not(State("firing")));
+            cmd.Parameters.AddWithValue("autoResolve", (object?)seed.AutoResolve ?? DBNull.Value);
             cmd.Parameters.AddWithValue("severity", seed.Severity);
             cmd.Parameters.AddWithValue("enabled", seed.Enabled);
             await cmd.ExecuteNonQueryAsync();
@@ -147,10 +165,11 @@ public class WaitForDeliveryInCriticalRulesFixture : IAsyncLifetime
         {
             await conn.PinTenantAsync(tenant);
             await using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT name, condition_params::text, (to_jsonb(r) - 'condition_params')::text FROM alert_rules r;";
+            cmd.CommandText = "SELECT name, condition_params::text, auto_resolve_params::text, (to_jsonb(r) - 'condition_params' - 'auto_resolve_params')::text FROM alert_rules r;";
             await using var reader = await cmd.ExecuteReaderAsync();
             while (await reader.ReadAsync())
-                rows[reader.GetString(0)] = new Row(reader.GetString(1), reader.GetString(2));
+                rows[reader.GetString(0)] = new Row(
+                    reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetString(3));
         }
     }
 }

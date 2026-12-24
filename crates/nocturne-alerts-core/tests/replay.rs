@@ -504,6 +504,38 @@ fn an_alert_that_was_muted_or_reaches_nobody_outside_the_app_does_not_hold_back_
 }
 
 #[test]
+fn a_rule_that_waits_for_a_delivery_stays_open_when_its_auto_resolve_reads_the_same_state() {
+    let opened = |state: &str| {
+        let backup = Rule {
+            auto_resolve_enabled: true,
+            auto_resolve_params: Some(json!({
+                "schema_version": 2,
+                "type": "alert_state",
+                "alert_state": { "alert_id": id(1).to_string(), "state": state },
+            })),
+            ..unless_delivered(2, 1)
+        };
+        let rules = [rule(1, ConditionKind::Threshold, below(70)), backup];
+        let ticks = [0, 5, 10].map(|minutes| {
+            let mut tick = reading(minutes, 60);
+            tick.suppressed_rule_ids.insert(id(1));
+            tick
+        });
+        let out = replay(&rules, ticks, ReplayOptions::default()).unwrap();
+        kinds(&out.events)
+            .into_iter()
+            .filter(|(_, rule_id, _)| *rule_id == id(2))
+            .map(|(_, _, kind)| kind)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(opened("delivered"), vec![ReplayEventKind::Fired]);
+    assert_eq!(
+        opened("firing"),
+        vec![ReplayEventKind::Fired, ReplayEventKind::AutoResolved]
+    );
+}
+
+#[test]
 fn an_alert_that_opened_superseded_is_not_delivered() {
     let superseder = Rule {
         supersedes: vec![id(1)],

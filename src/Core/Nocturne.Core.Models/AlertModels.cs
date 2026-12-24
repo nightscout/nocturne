@@ -477,7 +477,7 @@ public enum TrendBucket
 /// <summary>
 /// Snapshot of another live alert's state, used for cross-alert evaluation.
 /// </summary>
-/// <param name="State">One of "firing", "unacknowledged", "acknowledged".</param>
+/// <param name="State">"firing" while the alert is open.</param>
 /// <param name="TriggeredAt">When the referenced alert first fired.</param>
 /// <param name="AcknowledgedAt">When the referenced alert was acknowledged, or null.</param>
 /// <param name="UnacknowledgedSince">
