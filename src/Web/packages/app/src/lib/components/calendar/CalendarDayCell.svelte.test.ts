@@ -1,5 +1,5 @@
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import type { PunchCardDay } from "#lib/api/index.js";
@@ -16,7 +16,8 @@ async function renderCell(
   day: PunchCardDay | { empty: true; dayNumber: number },
   showTirPercent: boolean,
   viewMode: "tir" | "profile" = "tir",
-  handleDayClick: (day: PunchCardDay) => void = noop
+  handleDayClick: (day: PunchCardDay) => void = noop,
+  treatmentsWithheld = false
 ) {
   return render(CalendarDayCellHarness, {
     day,
@@ -29,6 +30,7 @@ async function renderCell(
     openPopoverId: null,
     units: "mg/dl",
     unitLabel: "mg/dL",
+    treatmentsWithheld,
     handleDayClick,
     getDefinition: () => undefined,
     getTrackerLevel: () => "none" as const,
@@ -282,5 +284,33 @@ describe("CalendarDayCell today", () => {
     const { container } = await renderCell(dayWithData(72), true);
 
     expect(container.querySelector(".border-primary")).not.toBeNull();
+  });
+});
+
+describe("CalendarDayCell insulin and carbs", () => {
+  const figures = { ...dayWithData(70), totalCarbs: 150, totalBolus: 20, totalBasal: 18.5 };
+
+  async function openTooltip(day: PunchCardDay, treatmentsWithheld: boolean) {
+    const { container } = await renderCell(day, false, "tir", noop, treatmentsWithheld);
+    await userEvent.hover(container.querySelector("button")!);
+    await expect.element(page.getByText("Avg glucose:")).toBeVisible();
+  }
+
+  it("shows the day's figures", async () => {
+    await openTooltip(figures, false);
+
+    await expect.element(page.getByText("150g")).toBeVisible();
+    await expect.element(page.getByText("20.0U")).toBeVisible();
+    await expect.element(page.getByText("18.5U")).toBeVisible();
+    await expect.element(page.getByText(/Not available/)).not.toBeInTheDocument();
+  });
+
+  it("says that they are not available when the access leaves them out, not 0", async () => {
+    await openTooltip(dayWithData(70), true);
+
+    await expect
+      .element(page.getByText("Not available with your access: Treatments"))
+      .toBeVisible();
+    expect(page.getByText(/^0g$|^0\.0U$|Carbs:|Bolus:|Basal:/).elements()).toHaveLength(0);
   });
 });

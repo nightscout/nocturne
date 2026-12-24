@@ -33,6 +33,7 @@
 
 <script lang="ts">
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
+  import { notAvailableText } from "#lib/utils/access-text.svelte.js";
   import { cn } from "#lib/utils/index.js";
   import { distinct } from "#lib/utils/collections.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
@@ -52,13 +53,15 @@
 
   interface Props {
     rows: LogRecord[];
+    /** The viewer's access leaves out the records asked for. */
+    withheld?: boolean;
     onDelete?: (row: LogRecord) => void;
     onBulkDelete?: (rows: LogRecord[]) => void;
     /** Opens an entry; an override or a temporary target has no editor. */
     onRowClick?: (row: EntryRecord) => void;
   }
 
-  let { rows, onDelete, onBulkDelete, onRowClick }: Props = $props();
+  let { rows, withheld = false, onDelete, onBulkDelete, onRowClick }: Props = $props();
 
   // Table state
   let sorting = $state<SortingState>([{ id: "time", desc: true }]);
@@ -681,7 +684,7 @@
         {:else}
           <Table.Row>
             <Table.Cell variant="muted" colspan={columns.length} class="h-24 text-center">
-              No records found.
+              {withheld ? notAvailableText() : "No records found."}
             </Table.Cell>
           </Table.Row>
         {/each}

@@ -938,7 +938,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         var analytics = day?.Analytics;
         var has = day is { HasSufficientData: true } && analytics is not null;
 
-        var data = new JsonObject { ["hasStats"] = has, ["refreshIcon"] = RefreshIcon.DataUri };
+        var data = new JsonObject { ["hasStats"] = has, ["emptyText"] = StatisticsCardText.Empty(day), ["refreshIcon"] = RefreshIcon.DataUri };
         if (has)
         {
             data["statAvg"] = GlucoseFormatHelper.FormatValue(analytics!.BasicStats.Mean, settings.Unit);
@@ -961,7 +961,7 @@ public sealed class NocturneWidgetProvider : IWidgetProvider, IWidgetProvider2
         var pct = day?.Analytics?.TimeInRange?.Percentages;
         var has = day is { HasSufficientData: true } && pct is not null;
 
-        var data = new JsonObject { ["hasTir"] = has, ["refreshIcon"] = RefreshIcon.DataUri };
+        var data = new JsonObject { ["hasTir"] = has, ["emptyText"] = StatisticsCardText.Empty(day), ["refreshIcon"] = RefreshIcon.DataUri };
         if (has)
         {
             var low = (int)Math.Round(pct!.VeryLow + pct.Low);

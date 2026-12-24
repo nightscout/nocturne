@@ -116,19 +116,22 @@ public class StatisticsTreatmentScopeIntegrationTests(ApiIntegrationTestFixture 
         owner.GetProperty("globalMaxInsulin").GetDouble().Should().BeGreaterThan(0);
 
         var response = await PunchCardAsync(glucoseOnly, path);
-        response.GetProperty("globalMaxCarbs").GetDouble().Should().Be(0);
-        response.GetProperty("globalMaxInsulin").GetDouble().Should().Be(0);
-        response.GetProperty("globalMaxCarbInsulinDiff").GetDouble().Should().Be(0);
+        response.GetProperty("withheldParts").EnumerateArray().Select(part => part.GetString())
+            .Should().Equal("Treatments");
+        owner.GetProperty("withheldParts").GetArrayLength().Should().Be(0);
+        Absent(response, "globalMaxCarbs").Should().BeTrue();
+        Absent(response, "globalMaxInsulin").Should().BeTrue();
+        Absent(response, "globalMaxCarbInsulinDiff").Should().BeTrue();
         var days = response.GetProperty("months").EnumerateArray()
             .SelectMany(month => month.GetProperty("days").EnumerateArray())
             .ToList();
         days.Sum(day => day.GetProperty("totalReadings").GetInt32()).Should().BeGreaterThan(0);
         days.Should().OnlyContain(day =>
-            day.GetProperty("totalCarbs").GetDouble() == 0
-            && day.GetProperty("totalInsulin").GetDouble() == 0
-            && day.GetProperty("totalBolus").GetDouble() == 0
-            && day.GetProperty("totalBasal").GetDouble() == 0
-            && day.GetProperty("carbToInsulinRatio").ValueKind == JsonValueKind.Null);
+            Absent(day, "totalCarbs")
+            && Absent(day, "totalInsulin")
+            && Absent(day, "totalBolus")
+            && Absent(day, "totalBasal")
+            && Absent(day, "carbToInsulinRatio"));
     }
 
     private Task SetPatientTimezoneAsync(string timezone) =>

@@ -908,15 +908,16 @@ public class StatisticsController : ControllerBase
     /// Pre-aggregated month-by-day statistics for the calendar punch-card view. Fetches glucose,
     /// boluses, carb intakes, and basal records in a single batch for
     /// <see cref="IStatisticsService.CalculatePunchCard"/> (no per-day round-trips). Without either
-    /// <c>reports.read</c> or <c>treatments.read</c>, every carb, insulin and ratio figure is zero.
+    /// <c>reports.read</c> or <c>treatments.read</c>, every carb, insulin and ratio figure is null. What the
+    /// caller's access left out is listed in `withheldParts`.
     /// </summary>
     /// <param name="startDate">Inclusive start calendar date in the tenant's timezone.</param>
     /// <param name="endDate">Inclusive end calendar date in the tenant's timezone.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns><see cref="PunchCardResponse"/> with months, days, and global maxes for chart scaling.</returns>
     /// <remarks>
-    /// For a caller without <c>reports.read</c> or <c>treatments.read</c> no insulin or carbs are read,
-    /// so every carb, insulin and ratio figure is zero (<see cref="StatisticsReadScopeGuard"/>).
+    /// The insulin and carbs of a caller that may not see them are never read
+    /// (<see cref="StatisticsReadScopeGuard.WithheldFromPunchCard"/>).
     /// </remarks>
     [HttpGet("punch-card")]
     [RequireScope(Scope.GlucoseRead, Scope.ReportsRead)]
@@ -930,17 +931,20 @@ public class StatisticsController : ControllerBase
         if (this.RejectDateSpan(startDate.ToDateTime(TimeOnly.MinValue), endDate.ToDateTime(TimeOnly.MinValue)) is { } overlong)
             return overlong;
 
+        var granted = HttpContext.GetGrantedScopes();
+        var withheld = StatisticsReadScopeGuard.WithheldFromPunchCard(granted, HttpContext.IsShareAccess());
         var clock = await _tenantClock.ResolveAsync(cancellationToken);
         if (clock.Zone is not { } tz)
-            return Ok(new PunchCardResponse { TimeZoneUnavailableReason = clock.Reason });
+            return Ok(new PunchCardResponse { TimeZoneUnavailableReason = clock.Reason, WithheldParts = withheld });
 
-        var granted = HttpContext.GetGrantedScopes();
-        return Ok((await _punchCard.ReadAsync(
+        var card = (await _punchCard.ReadAsync(
             startDate, endDate, tz,
-            StatisticsReadScopeGuard.AllowsTreatmentAggregates(granted),
+            treatments: !withheld.Contains(StatisticsPart.Treatments),
             schedule: true,
             excludedDays: AnalyticsReadScopes.Allows(granted, Scope.GlucoseRead),
-            cancellationToken)).Card);
+            cancellationToken)).Card;
+        card.WithheldParts = withheld;
+        return Ok(card);
     }
 
     /// <summary>

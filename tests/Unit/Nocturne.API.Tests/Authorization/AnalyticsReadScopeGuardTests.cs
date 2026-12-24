@@ -252,6 +252,18 @@ public partial class AnalyticsReadScopeGuardTests
     }
 
     [Fact]
+    public void ChartData_NamesTheCategoriesItLeavesOut()
+    {
+        List<string> Withheld(params string[] scopes) =>
+            ChartDataReadScopeGuard.Redact(new DashboardChartData(), Granted(scopes)).WithheldCategories;
+
+        Withheld(Scope.FullAccess).Should().BeEmpty();
+        Withheld().Should().Equal(ChartDataReadScopeGuard.AdmissionScopes);
+        Withheld(Scope.GlucoseReadWrite, Scope.DevicesRead).Should().Equal(
+            Scope.TreatmentsRead, Scope.TherapyRead, Scope.HeartRateRead, Scope.StepCountRead, Scope.SleepRead, Scope.FoodRead);
+    }
+
+    [Fact]
     public void ChartData_NoScopes_EmptiesEveryCategory()
     {
         var data = ChartDataReadScopeGuard.Redact(OneRecordPerCategory(), Granted());

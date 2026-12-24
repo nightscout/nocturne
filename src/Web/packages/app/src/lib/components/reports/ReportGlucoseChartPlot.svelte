@@ -6,6 +6,7 @@
   import { page } from "$app/state";
   import type { Snippet } from "svelte";
   import { createChartDataEngine } from "#lib/components/dashboard/glucose-chart/engine/chart-data-engine.svelte.js";
+  import ChartAccessNote from "#lib/components/dashboard/glucose-chart/ChartAccessNote.svelte";
   import GlucoseChartShell from "#lib/components/dashboard/glucose-chart/GlucoseChartShell.svelte";
   import {
     BasalTrack,
@@ -109,6 +110,10 @@
     {/snippet}
   </GlucoseChartShell>
 </div>
+<ChartAccessNote
+  draws={insulin ? ["glucose.read", "treatments.read"] : ["glucose.read"]}
+  withheld={engine.withheldCategories}
+/>
 {#if engine.invalidGlucoseData.length > 0 || key}
   <div class="flex flex-wrap justify-center gap-x-4 gap-y-1 pt-2 text-xs text-muted-foreground">
     {#if engine.invalidGlucoseData.length > 0}

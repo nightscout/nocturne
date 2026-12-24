@@ -28,7 +28,8 @@ import Utensils from "@lucide/svelte/icons/utensils";
 import SlidersHorizontal from "@lucide/svelte/icons/sliders-horizontal";
 import Target from "@lucide/svelte/icons/target";
 import { SiteChangeIcon } from "@nocturne/charts/icons";
-import { satisfiesAllScopes } from "#lib/authorization/scopes.js";
+import { satisfiesAllScopes, satisfiesScope } from "#lib/authorization/scopes.js";
+import type { DataCategoryScope } from "#lib/components/members/data-categories.js";
 
 export interface ReportItem {
   /** Title for the reports overview page */
@@ -48,6 +49,14 @@ export interface ReportItem {
    * offered.
    */
   scopes: string[];
+  /**
+   * The categories the report's figures are computed from. A share reads no record of a category it
+   * does not hold, whatever else it holds, while `reports.read` gives a member the figures of every
+   * category. Without one of `needs` the report has nothing to show; without one of `uses` a part
+   * of it is empty.
+   */
+  needs?: DataCategoryScope[];
+  uses?: DataCategoryScope[];
   /**
    * The report reads an endpoint that requires an authenticated caller whatever its scopes (the
    * therapy profile behind IDP), so it is hidden from anonymous share viewers rather than rendered
@@ -246,6 +255,7 @@ export function reportCategories(
           href: "/reports/executive-summary",
           keywords: reportKeywords("executiveSummary", words),
           scopes: [READ.glucose, READ.reports],
+          needs: [READ.glucose],
           icon: Gauge,
           status: "available",
         },
@@ -256,6 +266,7 @@ export function reportCategories(
           href: "/reports/agp",
           keywords: reportKeywords("agp", words),
           scopes: [READ.glucose, READ.reports],
+          needs: [READ.glucose],
           icon: BarChart3,
           status: "available",
         },
@@ -265,6 +276,7 @@ export function reportCategories(
           href: "/reports/glucose-distribution",
           keywords: reportKeywords("glucoseDistribution", words),
           scopes: [READ.reports],
+          needs: [READ.glucose],
           icon: PieChart,
           status: "available",
         },
@@ -274,6 +286,7 @@ export function reportCategories(
           href: "/reports/data-quality",
           keywords: reportKeywords("dataQuality", words),
           scopes: [READ.glucose, READ.reports],
+          needs: [READ.glucose],
           icon: Layers,
           status: "available",
         },
@@ -284,6 +297,7 @@ export function reportCategories(
           href: "/reports/ehba1c",
           keywords: reportKeywords("ehba1c", words),
           scopes: [READ.glucose, READ.reports],
+          needs: [READ.glucose],
           icon: Activity,
           status: "available",
         },
@@ -311,6 +325,8 @@ export function reportCategories(
           href: "/reports/year-overview",
           keywords: reportKeywords("yearOverview", words),
           scopes: [READ.glucose],
+          needs: [READ.glucose],
+          uses: [READ.treatments],
           icon: CalendarDays,
           status: "available",
         },
@@ -321,6 +337,7 @@ export function reportCategories(
           href: "/reports/readings",
           keywords: reportKeywords("readings", words),
           scopes: [READ.glucose],
+          needs: [READ.glucose],
           icon: Calendar,
           status: "available",
         },
@@ -330,6 +347,7 @@ export function reportCategories(
           href: "/reports/day-in-review",
           keywords: reportKeywords("dayInReview", words),
           scopes: [READ.glucose, READ.treatments, READ.reports],
+          needs: [READ.glucose, READ.treatments],
           icon: Clock,
           status: "available",
         },
@@ -339,6 +357,7 @@ export function reportCategories(
           href: "/reports/week-to-week",
           keywords: reportKeywords("weekToWeek", words),
           scopes: [READ.glucose, READ.reports],
+          needs: [READ.glucose],
           icon: Sunrise,
           status: "available",
         },
@@ -348,6 +367,7 @@ export function reportCategories(
           href: "/reports/comparison",
           keywords: reportKeywords("comparison", words),
           scopes: [READ.reports],
+          uses: [READ.glucose, READ.treatments],
           icon: ArrowLeftRight,
           status: "available",
         },
@@ -357,6 +377,7 @@ export function reportCategories(
           href: "/reports/hourly-stats",
           keywords: reportKeywords("hourlyStats", words),
           scopes: [READ.reports],
+          needs: [READ.glucose],
           icon: SunMoon,
           status: "available",
         },
@@ -438,6 +459,7 @@ export function reportCategories(
           href: "/reports/basal-analysis",
           keywords: reportKeywords("basalAnalysis", words),
           scopes: [READ.reports],
+          needs: [READ.treatments],
           icon: Layers,
           status: "available",
         },
@@ -447,6 +469,7 @@ export function reportCategories(
           href: "/reports/insulin-delivery",
           keywords: reportKeywords("insulinDelivery", words),
           scopes: [READ.reports],
+          needs: [READ.treatments],
           icon: PieChart,
           status: "available",
         },
@@ -456,6 +479,7 @@ export function reportCategories(
           href: "/reports/site-change-impact",
           keywords: reportKeywords("siteChangeImpact", words),
           scopes: [READ.devices, READ.reports],
+          needs: [READ.devices, READ.glucose],
           icon: SiteChangeIcon,
           status: "available",
         },
@@ -466,6 +490,8 @@ export function reportCategories(
           href: "/reports/idp",
           keywords: reportKeywords("idp", words),
           scopes: [READ.treatments, READ.reports],
+          needs: [READ.treatments],
+          uses: [READ.glucose],
           icon: Syringe,
           status: "available",
           memberOnly: true,
@@ -666,6 +692,27 @@ export function visibleReportCategories(viewer: ReportViewer): ReportCategory[] 
       ),
     }))
     .filter((c) => c.reports.length > 0);
+}
+
+/**
+ * The categories a report draws that a public share does not hold, and whether the report has
+ * nothing to show without them.
+ */
+export function withheldFromShare(
+  pathname: string,
+  grantedScopes: readonly string[]
+): { scopes: DataCategoryScope[]; whole: boolean } {
+  const report = reportCategories()
+    .flatMap((c) => c.reports)
+    .find((r) => r.href === pathname);
+  const missing = (scopes: DataCategoryScope[] = []) =>
+    scopes.filter((scope) => !satisfiesScope(grantedScopes, scope));
+  const needs = missing(report?.needs);
+  const uses = missing(report?.uses);
+  return {
+    scopes: [...needs, ...uses],
+    whole: needs.length > 0 || (!report?.needs && uses.length > 0 && uses.length === report?.uses?.length),
+  };
 }
 
 /**

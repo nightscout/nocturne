@@ -18,8 +18,9 @@ vi.mock("#lib/api/predictions.remote.js", () => ({
 import { transformChartData } from "@nocturne/charts/core";
 import Harness from "./ReportGlucoseChartHarness.test.svelte";
 
-function transformed() {
+function transformed(withheldCategories: string[] = []) {
   return transformChartData({
+    withheldCategories,
     maxBasalRate: 1,
     minIob: 0,
     maxIob: 2,
@@ -60,6 +61,27 @@ describe("ReportGlucoseChart", () => {
     await expect.element(page.getByText("Basal", { exact: true })).not.toBeInTheDocument();
     await expect.element(page.getByText("IOB/COB", { exact: true })).not.toBeInTheDocument();
   });
+
+  it.each([
+    { insulin: true, names: "Blood glucose, Treatments" },
+    { insulin: false, names: "Blood glucose" },
+  ])(
+    "names the rows it draws that the access leaves out (insulin: $insulin)",
+    async ({ insulin, names }) => {
+      getChartData.mockImplementation(() =>
+        remoteQuery(() => transformed(["glucose.read", "treatments.read", "devices.read"]))
+      );
+      try {
+        await render(Harness, { props: { from, to, insulin } });
+
+        await expect
+          .element(page.getByText(`Not available with your access: ${names}`, { exact: true }))
+          .toBeVisible();
+      } finally {
+        getChartData.mockImplementation(() => remoteQuery(() => transformed()));
+      }
+    }
+  );
 
   const glucoseTicks = (container: HTMLElement) =>
     [...container.querySelectorAll(".lc-axis-tick-label")]

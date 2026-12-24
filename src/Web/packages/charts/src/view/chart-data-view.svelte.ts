@@ -286,6 +286,8 @@ export interface ChartDataView {
   readonly maxCob: number | undefined;
   readonly maxBasalRate: number | undefined;
   /** Whether an unknown IOB in `iobData` is unknown because no insulin action time is set. */
+  /** The read scopes of the categories the viewer's access left out; empty before the first read. */
+  readonly withheldCategories: readonly string[];
   readonly noInsulinActionTime: boolean;
   /** The settings whose absence left a COB in `cobData` null; empty when the server gave none. */
   readonly cobMissingSettings: readonly MissingTherapySetting[];
@@ -446,6 +448,7 @@ export function createChartDataView(
   const maxIOB = $derived(serverChartData?.maxIob);
   const minIOB = $derived(serverChartData?.minIob);
   const maxCob = $derived(serverChartData?.maxCob);
+  const withheldCategories = $derived(serverChartData?.withheldCategories ?? []);
   const noInsulinActionTime = $derived(serverChartData?.noInsulinActionTime === true);
   const cobMissingSettings = $derived(serverChartData?.cobMissingSettings ?? []);
 
@@ -870,6 +873,9 @@ export function createChartDataView(
     },
     get maxBasalRate() {
       return maxBasalRate;
+    },
+    get withheldCategories() {
+      return withheldCategories;
     },
     get noInsulinActionTime() {
       return noInsulinActionTime;

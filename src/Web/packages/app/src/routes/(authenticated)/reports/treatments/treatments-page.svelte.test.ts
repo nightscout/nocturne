@@ -6,6 +6,7 @@ import { contextQuery, remoteCommand, remoteForm } from "#lib/test-stubs/remote-
 const start = Date.UTC(2026, 0, 5, 9, 0);
 
 const remote = vi.hoisted(() => ({
+  withheld: [] as string[],
   submit: vi.fn(),
   refusal: null as string | null,
   bulkDelete: vi.fn(),
@@ -55,6 +56,7 @@ vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
           { id: "override-1", state: "Custom", givenName: "Jogging", startMills: start - 60_000 },
         ],
         temporaryTargets: [],
+        withheld: remote.withheld,
         dateRange: { from: "2026-01-01", to: "2026-01-07", dayCount: 7 },
       }),
       {
@@ -73,6 +75,33 @@ describe("Treatment Log page", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     remote.refusal = null;
+    remote.withheld = [];
+  });
+
+  it("says which kinds of record the access leaves out, and counts none of them", async () => {
+    remote.withheld = ["note", "temporaryTarget"];
+    await render(TreatmentsPage);
+
+    await expect
+      .element(page.getByText("Not available with your access: Notes, Temporary targets"))
+      .toBeVisible();
+    const notes = page.getByRole("tab", { name: "Notes" });
+    await expect.element(notes).not.toMatchTextContent(/\d/);
+    await expect.element(page.getByRole("tab", { name: "Overrides" })).toMatchTextContent(/1/);
+
+    await notes.click();
+    await expect
+      .element(page.getByRole("cell", { name: "Not available with your access" }))
+      .toBeVisible();
+    await expect.element(page.getByText("No records found.")).not.toBeInTheDocument();
+  });
+
+  it("says that there are no records of a kind that is served and empty", async () => {
+    await render(TreatmentsPage);
+
+    await page.getByRole("tab", { name: "Notes" }).click();
+    await expect.element(page.getByText("No records found.")).toBeVisible();
+    await expect.element(page.getByText(/Not available/)).not.toBeInTheDocument();
   });
 
   it("deletes an override from its row once the person confirms", async () => {

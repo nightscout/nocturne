@@ -63,7 +63,7 @@
         },
         {
             "type": "TextBlock",
-            "text": "Not enough recent data.",
+            "text": "${emptyText}",
             "size": "Small",
             "isSubtle": true,
             "wrap": true,

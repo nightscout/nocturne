@@ -207,10 +207,10 @@ public partial class StatisticsService
 
             monthBucket.Days.Add(dayStats);
             coveredMinutesByDate[dayStats.Date] = coveredMinutes;
-            monthBucket.MaxCarbs = Math.Max(monthBucket.MaxCarbs, dayStats.TotalCarbs);
-            monthBucket.MaxInsulin = Math.Max(monthBucket.MaxInsulin, dayStats.TotalInsulin);
+            monthBucket.MaxCarbs = Math.Max(monthBucket.MaxCarbs ?? 0, dayStats.TotalCarbs ?? 0);
+            monthBucket.MaxInsulin = Math.Max(monthBucket.MaxInsulin ?? 0, dayStats.TotalInsulin ?? 0);
             monthBucket.MaxCarbInsulinDiff = Math.Max(
-                monthBucket.MaxCarbInsulinDiff, Math.Abs(dayStats.CarbToInsulinRatio ?? 0));
+                monthBucket.MaxCarbInsulinDiff ?? 0, Math.Abs(dayStats.CarbToInsulinRatio ?? 0));
             monthBucket.TotalReadings += dayStats.TotalReadings;
         }
 
@@ -375,8 +375,8 @@ public partial class StatisticsService
                     Share(d => d.OutsideSensorRange?.BelowPercent ?? 0),
                     Share(d => d.OutsideSensorRange?.AbovePercent ?? 0))
                 : null,
-            Tdd = DailyAverage(d => d.TotalInsulin),
-            AvgDailyCarbs = DailyAverage(d => d.TotalCarbs),
+            Tdd = DailyAverage(d => d.TotalInsulin ?? 0),
+            AvgDailyCarbs = DailyAverage(d => d.TotalCarbs ?? 0),
         };
     }
 }

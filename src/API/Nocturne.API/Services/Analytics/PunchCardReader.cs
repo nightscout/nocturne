@@ -45,7 +45,7 @@ public sealed class PunchCardReader(
 {
     /// <param name="treatments">
     /// False for a caller that may not see insulin or carbs: none is read, and every carb, insulin and
-    /// ratio figure of the card is zero.
+    /// ratio figure of the card is null.
     /// </param>
     /// <param name="schedule">
     /// False for a caller that may not read therapy settings: the basal schedule is not read, and the card's basal is
@@ -114,11 +114,28 @@ public sealed class PunchCardReader(
                         month.Days.Min(d => d.Timestamp), Math.Min(today, month.Days.Max(d => d.EndTimestamp)));
             }
         }
+        else
+        {
+            WithoutTreatments(card);
+        }
 
         if (excludedDays)
             await MarkExcludedDaysAsync(card, ct);
 
         return new PunchCardRead(card, glucose, insulin, carbs, basal.ScheduleRead);
+    }
+
+    private static void WithoutTreatments(PunchCardResponse card)
+    {
+        card.GlobalMaxCarbs = card.GlobalMaxInsulin = card.GlobalMaxCarbInsulinDiff = null;
+        foreach (var month in card.Months)
+        {
+            month.MaxCarbs = month.MaxInsulin = month.MaxCarbInsulinDiff = null;
+            if (month.Summary is { } summary)
+                summary.Tdd = summary.AvgDailyCarbs = null;
+            foreach (var day in month.Days)
+                day.TotalCarbs = day.TotalInsulin = day.TotalBolus = day.TotalBasal = day.CarbToInsulinRatio = null;
+        }
     }
 
     private async Task MarkExcludedDaysAsync(PunchCardResponse card, CancellationToken ct)

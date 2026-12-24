@@ -883,7 +883,7 @@ public class PeriodStatistics
     public List<StatisticsPart> WithheldParts { get; set; } = [];
 }
 
-/// <summary>A part of <see cref="PeriodStatistics"/> that the caller's access can leave out.</summary>
+/// <summary>A part of <see cref="PeriodStatistics"/> or of <see cref="PunchCardResponse"/> that the caller's access can leave out.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<StatisticsPart>))]
 public enum StatisticsPart
 {

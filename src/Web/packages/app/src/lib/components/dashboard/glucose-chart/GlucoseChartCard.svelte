@@ -45,6 +45,7 @@
   import { chartTimeHref } from "./day-in-review";
   import { glucoseChartLabels } from "./chart-labels.svelte";
   import ChartEntryActions from "./ChartEntryActions.svelte";
+  import ChartAccessNote from "./ChartAccessNote.svelte";
   import { canLogEvents } from "#lib/components/entries/can-log-events.js";
   import { afterNextPaint } from "#lib/utils/after-next-paint.js";
   import { chartFormat } from "#lib/utils/formatting.js";
@@ -428,6 +429,10 @@
         {/if}
       {/snippet}
     </GlucoseChartView>
+    <ChartAccessNote
+      draws={["glucose.read", "treatments.read", "devices.read"]}
+      withheld={engine.withheldCategories}
+    />
   </CardContent>
 {/snippet}
 

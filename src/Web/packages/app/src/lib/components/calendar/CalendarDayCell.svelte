@@ -1,6 +1,7 @@
 <script lang="ts">
   import BasalScheduleNote from "#lib/components/reports/BasalScheduleNote.svelte";
   import SensorRangeNote from "#lib/components/reports/SensorRangeNote.svelte";
+  import { readScopeName } from "#lib/constants/scope-labels.svelte.js";
   import { cn } from "#lib/utils/index.js";
   import type { AlertLevel } from "#lib/utils/severity-style.js";
   import * as Tooltip from "#lib/components/ui/tooltip/index.js";
@@ -14,6 +15,7 @@
   import TrackerPopoverContent from "#lib/components/calendar/TrackerPopoverContent.svelte";
   import { TrackerCategory } from "#lib/api/index.js";
   import type { TrackerInstanceDto, TrackerDefinitionDto, PunchCardDay } from "#lib/api/index.js";
+  import { notAvailableText } from "#lib/utils/access-text.svelte.js";
 
   /** A calendar grid slot: a day with data, a numbered day without, or padding. */
   type CalendarSlot = PunchCardDay | null | { empty: true; dayNumber?: number };
@@ -44,6 +46,7 @@
     units,
     unitLabel,
     glucoseCeiling,
+    treatmentsWithheld = false,
     handleDayClick,
     getDefinition,
     getTrackerLevel,
@@ -63,6 +66,8 @@
     unitLabel: string;
     /** The glucose ceiling every cell of the month's glucose view shares. */
     glucoseCeiling?: number | null;
+    /** The viewer's access leaves out the insulin and carbs. */
+    treatmentsWithheld?: boolean;
     handleDayClick: (day: PunchCardDay) => void;
     getDefinition: (
       instance: TrackerInstanceDto,
@@ -117,9 +122,9 @@
       inRangePercent: day.inRangePercent ?? 0,
       highPercent: day.highPercent ?? 0,
       veryHighPercent: day.veryHighPercent ?? 0,
-      totalCarbs: day.totalCarbs ?? 0,
-      totalBolus: day.totalBolus ?? 0,
-      totalBasal: day.totalBasal ?? 0,
+      totalCarbs: day.totalCarbs,
+      totalBolus: day.totalBolus,
+      totalBasal: day.totalBasal,
       basalScheduleMissingHours: day.basalScheduleMissingHours,
       averageGlucose: day.averageGlucose ?? 0,
       outsideSensorRange: day.outsideSensorRange,
@@ -307,12 +312,18 @@
             <span class="font-medium">{onePlacePercent(stats.veryLowPercent)}</span>
           </div>
           <div class="border-t pt-1.5 mt-1.5 grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-            <span class="text-muted-foreground">Carbs:</span>
-            <span class="font-medium">{stats.totalCarbs.toFixed(0)}g</span>
-            <span class="text-muted-foreground">Bolus:</span>
-            <span class="font-medium">{stats.totalBolus.toFixed(1)}U</span>
-            <span class="text-muted-foreground">Basal:</span>
-            <span class="font-medium">{stats.totalBasal.toFixed(1)}U</span>
+            {#if treatmentsWithheld}
+              <span class="col-span-2 text-muted-foreground">
+                {notAvailableText([readScopeName("treatments.read")])}
+              </span>
+            {:else}
+              <span class="text-muted-foreground">Carbs:</span>
+              <span class="font-medium">{(stats.totalCarbs ?? 0).toFixed(0)}g</span>
+              <span class="text-muted-foreground">Bolus:</span>
+              <span class="font-medium">{(stats.totalBolus ?? 0).toFixed(1)}U</span>
+              <span class="text-muted-foreground">Basal:</span>
+              <span class="font-medium">{(stats.totalBasal ?? 0).toFixed(1)}U</span>
+            {/if}
             <span class="text-muted-foreground">Avg glucose:</span>
             <span class="font-medium">
               {bgText(stats.averageGlucose, units)}

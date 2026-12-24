@@ -9,6 +9,8 @@
   import ReportContent from "#lib/components/reports/ReportContent.svelte";
   import ReportPageSwitcher from "#lib/components/reports/ReportPageSwitcher.svelte";
   import { loopAnalysisHeaderMark } from "#lib/components/reports/loop-analysis/loop-analysis-tour.svelte.js";
+  import { NotAvailable } from "#lib/components/shared/index.js";
+  import { readScopeName } from "#lib/constants/scope-labels.svelte.js";
   import HistoryLimitNotice from "#lib/components/layout/HistoryLimitNotice.svelte";
   import ExcludedTimeNotice from "#lib/components/reports/ExcludedTimeNotice.svelte";
   import { reportInstants } from "#lib/reports/report-day.js";
@@ -24,6 +26,7 @@
     reportDescription,
     reportSubRouteTitle,
     reportTitle,
+    withheldFromShare,
   } from "#lib/navigation/report-navigation.svelte.js";
   import Calendar from "@lucide/svelte/icons/calendar";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
@@ -71,6 +74,12 @@
 
   // Whether to use the ResourceGuard (skip for main reports page which has custom design)
   const useResourceGuard = $derived(page.url.pathname !== "/reports");
+
+  const withheld = $derived(
+    page.data.isShareHost
+      ? withheldFromShare(page.url.pathname, page.data.effectivePermissions ?? [])
+      : { scopes: [], whole: false }
+  );
 
   const printCtx = createReportPrintContext();
 
@@ -245,21 +254,28 @@
     />
   {/if}
 
+  {#if withheld.scopes.length > 0}
+    <NotAvailable parts={withheld.scopes.map(readScopeName)} class="text-sm" />
+  {/if}
+
   <!-- Main Content -->
   <ReportContent padded={useResourceGuard}>
-    {#if useResourceGuard}
-      <ResourceGuard
-        loading={resourceCtx.loading}
-        error={resourceCtx.error}
-        hasData={resourceCtx.hasData}
-        refreshing={resourceCtx.refreshing}
-        errorTitle={resourceCtx.errorTitle}
-        onRetry={resourceCtx.refetch}
-      >
+    <!-- Without what it needs, the report would show its figures as 0 or as none recorded. -->
+    {#if !withheld.whole}
+      {#if useResourceGuard}
+        <ResourceGuard
+          loading={resourceCtx.loading}
+          error={resourceCtx.error}
+          hasData={resourceCtx.hasData}
+          refreshing={resourceCtx.refreshing}
+          errorTitle={resourceCtx.errorTitle}
+          onRetry={resourceCtx.refetch}
+        >
+          {@render children()}
+        </ResourceGuard>
+      {:else}
         {@render children()}
-      </ResourceGuard>
-    {:else}
-      {@render children()}
+      {/if}
     {/if}
   </ReportContent>
 

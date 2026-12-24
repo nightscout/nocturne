@@ -2759,24 +2759,39 @@ public partial class StatisticsControllerTests
     }
 
     [Theory]
-    [InlineData(new[] { Scope.GlucoseRead }, false)]
-    [InlineData(new[] { Scope.ReportsRead }, true)]
-    [InlineData(new[] { Scope.GlucoseRead, Scope.TreatmentsRead }, true)]
-    public async Task GetPunchCardData_ServesInsulinAndCarbAggregatesOnlyToReportsOrTreatmentsRead(string[] granted, bool served)
+    [InlineData(new[] { Scope.GlucoseRead }, false, false, new[] { StatisticsPart.Treatments })]
+    [InlineData(new[] { Scope.ReportsRead }, false, true, new StatisticsPart[0])]
+    [InlineData(new[] { Scope.GlucoseRead, Scope.TreatmentsRead }, false, true, new StatisticsPart[0])]
+    [InlineData(new[] { Scope.GlucoseRead, Scope.ReportsRead }, true, false, new[] { StatisticsPart.Treatments })]
+    [InlineData(new[] { Scope.GlucoseRead, Scope.TreatmentsRead }, true, true, new StatisticsPart[0])]
+    [InlineData(new[] { Scope.ReportsRead, Scope.TreatmentsRead }, true, true, new[] { StatisticsPart.Glucose })]
+    [InlineData(new[] { Scope.ReportsRead }, true, false, new[] { StatisticsPart.Glucose, StatisticsPart.Treatments })]
+    public async Task GetPunchCardData_ServesInsulinAndCarbsOnlyToWhomMaySeeThem_AndNamesWhatItLeavesOut(
+        string[] granted, bool share, bool served, StatisticsPart[] withheld)
     {
         SetupDailyTreatmentsForJune(1, 30, JuneReadings(1, 30));
         var controller = CreateController(statisticsService: new StatisticsService(TimeProvider.System));
         controller.HttpContext.Items[AuthContextKeys.GrantedScopes] =
             (IReadOnlySet<string>)new HashSet<string>(granted);
+        if (share)
+            controller.HttpContext.SetShareAccess();
 
         var result = await controller.GetPunchCardData(new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 30));
 
-        var summary = result.Result.Should().BeOfType<OkObjectResult>().Subject
-            .Value.Should().BeOfType<PunchCardResponse>().Subject
-            .Months.Should().ContainSingle().Subject
-            .Summary!;
-        (summary.Tdd ?? 0).Should().BeApproximately(served ? DailyBolus + DailyBasalInjection : 0, 1e-9);
-        (summary.AvgDailyCarbs ?? 0).Should().BeApproximately(served ? DailyCarbs : 0, 1e-9);
+        var card = result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<PunchCardResponse>().Subject;
+        card.WithheldParts.Should().Equal(withheld);
+        var summary = card.Months.Should().ContainSingle().Subject.Summary!;
+        if (served)
+        {
+            summary.Tdd.Should().BeApproximately(DailyBolus + DailyBasalInjection, 1e-9);
+            summary.AvgDailyCarbs.Should().BeApproximately(DailyCarbs, 1e-9);
+        }
+        else
+        {
+            summary.Tdd.Should().BeNull();
+            summary.AvgDailyCarbs.Should().BeNull();
+        }
     }
 
     [Fact]

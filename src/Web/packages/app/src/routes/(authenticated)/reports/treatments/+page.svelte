@@ -29,6 +29,7 @@
     entryCategoryName,
   } from "#lib/constants/entry-category-labels.svelte.js";
 
+  import { NotAvailable } from "#lib/components/shared/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
@@ -96,6 +97,7 @@
       temporaryTargets: reportsResource.current?.temporaryTargets,
     })
   );
+  const withheld = $derived(reportsResource.current?.withheld ?? []);
   const dateInfo = $derived(reportsResource.date);
 
   const counts = $derived(countLogRecords(allRows));
@@ -392,9 +394,18 @@
       />
     {/if}
 
+    {#if withheld.length > 0}
+      <NotAvailable parts={withheld.map(entryCategoryName)} class="py-0" />
+    {/if}
+
     <!-- Category Tabs — view toggle, print chaff -->
     <div class="print:hidden">
-      <TreatmentCategoryTabs {activeCategory} categoryCounts={counts} onChange={setCategory} />
+      <TreatmentCategoryTabs
+        {activeCategory}
+        categoryCounts={counts}
+        {withheld}
+        onChange={setCategory}
+      />
     </div>
 
     <!-- Filters Panel — search + add controls, print chaff -->
@@ -476,6 +487,7 @@
         <div class="w-full overflow-x-auto print:overflow-visible">
           <TreatmentsDataTable
             rows={filteredRows}
+            withheld={activeCategory !== "all" && withheld.includes(activeCategory)}
             onDelete={confirmDelete}
             onBulkDelete={confirmBulkDelete}
             onRowClick={handleRowClick}

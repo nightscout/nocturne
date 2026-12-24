@@ -45,6 +45,21 @@ describe("CalendarMonthSummary", () => {
     expect(page.getByText("n/a").elements()).toHaveLength(2);
   });
 
+  it("says that insulin and carbs are not available when the access leaves them out", async () => {
+    await render(CalendarMonthSummary, {
+      monthSummary: summary,
+      units: "mg/dl",
+      unitLabel: "mg/dL",
+      treatmentsWithheld: true,
+    });
+
+    await expect
+      .element(page.getByText("Not available with your access: Treatments"))
+      .toBeVisible();
+    await expect.element(page.getByText("70.0%")).toBeVisible();
+    expect(page.getByText(/n\/a|Avg TDD|Avg daily carbs/).elements()).toHaveLength(0);
+  });
+
   it("renders nothing when the month has no readings", async () => {
     await render(CalendarMonthSummary, {
       monthSummary: { ...summary, totalReadings: 0, tdd: 10, avgDailyCarbs: 50 },

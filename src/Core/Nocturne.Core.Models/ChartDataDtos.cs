@@ -18,6 +18,12 @@ namespace Nocturne.Core.Models;
 /// <seealso cref="SystemEvent"/>
 public class DashboardChartData
 {
+    /// <summary>
+    /// The read scopes of the categories the caller's access left out: what is drawn from them is empty whether or not
+    /// there is any, and its axis bounds are 0.
+    /// </summary>
+    public List<string> WithheldCategories { get; set; } = [];
+
     // === Time series ===
 
     /// <summary>Insulin on Board time series (timestamp + IOB value).</summary>

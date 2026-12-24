@@ -144,12 +144,12 @@ internal sealed class DailySummaryDataset : ReportDataset<DailySummaryParameters
             };
             if (treatments)
             {
-                row["totalInsulin"] = ScaledRounding.Round(d.TotalInsulin, 1);
-                row["totalBolus"] = ScaledRounding.Round(d.TotalBolus, 1);
-                row["totalBasal"] = ScaledRounding.Round(d.TotalBasal, 1);
+                row["totalInsulin"] = ScaledRounding.Round(d.TotalInsulin ?? 0, 1);
+                row["totalBolus"] = ScaledRounding.Round(d.TotalBolus ?? 0, 1);
+                row["totalBasal"] = ScaledRounding.Round(d.TotalBasal ?? 0, 1);
                 row[GlucoseStatisticsDataset.BasalEstimatedField.Name] = d.IsBasalEstimated;
                 row[GlucoseStatisticsDataset.BasalScheduleMissingField.Name] = d.BasalScheduleMissingHours;
-                row["totalCarbs"] = ScaledRounding.Round(d.TotalCarbs, 0);
+                row["totalCarbs"] = ScaledRounding.Round(d.TotalCarbs ?? 0, 0);
             }
             return (IReadOnlyDictionary<string, object?>)row;
         }).ToList();

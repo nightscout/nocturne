@@ -64,10 +64,11 @@ public class PunchCardDay
     /// <inheritdoc cref="TimeInRangeMetrics.OutsideSensorRange"/>
     public SensorRangeShare? OutsideSensorRange { get; set; }
 
-    public double TotalCarbs { get; set; }
-    public double TotalInsulin { get; set; }
-    public double TotalBolus { get; set; }
-    public double TotalBasal { get; set; }
+    /// <summary>Null, as every insulin and carb figure of the card is, when <see cref="StatisticsPart.Treatments"/> is withheld.</summary>
+    public double? TotalCarbs { get; set; }
+    public double? TotalInsulin { get; set; }
+    public double? TotalBolus { get; set; }
+    public double? TotalBasal { get; set; }
 
     /// <summary>As <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>, for this day's <see cref="TotalBasal"/>.</summary>
     public bool IsBasalEstimated { get; set; }
@@ -132,9 +133,9 @@ public class PunchCardMonth
     public string MonthName { get; set; } = "";
     public List<PunchCardDay> Days { get; set; } = new();
 
-    public double MaxCarbs { get; set; }
-    public double MaxInsulin { get; set; }
-    public double MaxCarbInsulinDiff { get; set; }
+    public double? MaxCarbs { get; set; }
+    public double? MaxInsulin { get; set; }
+    public double? MaxCarbInsulinDiff { get; set; }
     public int TotalReadings { get; set; }
 
     /// <summary>Null until populated; null also means no days had data.</summary>
@@ -158,12 +159,18 @@ public class PunchCardResponse
     public PunchCardDateRange DateRange { get; set; } = new();
 
     /// <summary>Maxes across all months, used by the frontend to pick consistent chart scales.</summary>
-    public double GlobalMaxCarbs { get; set; }
-    public double GlobalMaxInsulin { get; set; }
-    public double GlobalMaxCarbInsulinDiff { get; set; }
+    public double? GlobalMaxCarbs { get; set; }
+    public double? GlobalMaxInsulin { get; set; }
+    public double? GlobalMaxCarbInsulinDiff { get; set; }
 
     /// <summary>As <see cref="InsulinDeliveryStatistics.IsBasalEstimated"/>, for the basal of all the days; each says it for its own (<see cref="PunchCardDay.IsBasalEstimated"/>).</summary>
     public bool IsBasalEstimated { get; set; }
+
+    /// <summary>
+    /// What the caller's access left out: without <see cref="StatisticsPart.Glucose"/> every day reads as a day with no
+    /// readings, and without <see cref="StatisticsPart.Treatments"/> the insulin and carb figures are null.
+    /// </summary>
+    public List<StatisticsPart> WithheldParts { get; set; } = [];
 
     /// <summary>Why <see cref="Months"/> is empty; null when the tenant's timezone resolved.</summary>
     public TimeZoneUnavailableReason? TimeZoneUnavailableReason { get; set; }

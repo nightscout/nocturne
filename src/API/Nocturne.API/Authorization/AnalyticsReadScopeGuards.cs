@@ -66,6 +66,8 @@ internal static class ChartDataReadScopeGuard
         DashboardChartData data,
         IReadOnlySet<string> grantedScopes)
     {
+        data.WithheldCategories = [.. AdmissionScopes.Where(scope => !AnalyticsReadScopes.Allows(grantedScopes, scope))];
+
         if (!AnalyticsReadScopes.Allows(grantedScopes, Scope.GlucoseRead))
         {
             // Thresholds are the band edges of the glucose series, so they leave with it.
@@ -637,6 +639,18 @@ internal static class StatisticsReadScopeGuard
             LastUpdated = data.LastUpdated,
         };
     }
+
+    /// <summary>
+    /// What <c>GET /punch-card</c> leaves out for the caller. The card's insulin and carbs do not rest on its readings,
+    /// so a share needs only their own category for them.
+    /// </summary>
+    public static List<StatisticsPart> WithheldFromPunchCard(IReadOnlySet<string> grantedScopes, bool isShare) =>
+        WithheldParts(
+            glucose: !isShare || AnalyticsReadScopes.Allows(grantedScopes, Scope.GlucoseRead),
+            treatments: isShare
+                ? AnalyticsReadScopes.Allows(grantedScopes, Scope.TreatmentsRead)
+                : AllowsTreatmentAggregates(grantedScopes),
+            devices: true);
 
     private static List<StatisticsPart> WithheldParts(bool glucose, bool treatments, bool devices)
     {

@@ -16,6 +16,38 @@ import { Direction, MealPeriod } from "#lib/api/index.js";
 import { colorTheme, glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import Harness from "./DeferredPlotHarness.test.svelte";
 
+describe("GlucoseChartCard access", () => {
+  it.each([
+    {
+      withheldCategories: ["treatments.read", "devices.read", "sleep.read"],
+      shown: /^\s*Not available with your access: Treatments, Device status\s*$/,
+    },
+    {
+      withheldCategories: ["glucose.read"],
+      shown: /^\s*Not available with your access: Blood glucose\s*$/,
+    },
+  ])("names the rows left out for $withheldCategories", async ({ withheldCategories, shown }) => {
+    await render(Harness, {
+      props: { initiallyDeferred: false, withheldCategories, onready: () => {} },
+    });
+
+    await expect.element(page.getByText(shown)).toBeVisible();
+  });
+
+  it("says nothing when no row the chart draws is left out", async () => {
+    await render(Harness, {
+      props: {
+        initiallyDeferred: false,
+        withheldCategories: ["sleep.read", "therapy.read"],
+        onready: () => {},
+      },
+    });
+
+    await expect.element(page.getByTestId("glucose-plot")).toBeVisible();
+    await expect.element(page.getByText(/Not available/)).not.toBeInTheDocument();
+  });
+});
+
 describe("GlucoseChartCard inspection dialogs", () => {
   it("loads the glucose inspection dialog when a glucose point is first clicked", async () => {
     await render(Harness, {

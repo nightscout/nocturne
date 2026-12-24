@@ -11,6 +11,7 @@ import {
   reportTitle,
   type ReportViewer,
   withEnglishWords,
+  withheldFromShare,
 } from "./report-navigation.svelte";
 
 /** Seed-role grants, as `MemberScopeMiddleware` resolves them. */
@@ -296,5 +297,51 @@ describe("reportDescription", () => {
 
   it("has none for a path that is not a report", () => {
     expect(reportDescription("/reports/unknown")).toBeUndefined();
+  });
+});
+
+describe("withheldFromShare", () => {
+  const of = (page: string, ...shared: string[]) =>
+    withheldFromShare(`/reports/${page}`, [...shared, "reports.read"]);
+
+  it("leaves a report whole that the share holds every category of", () => {
+    for (const href of everyHref) {
+      expect(
+        withheldFromShare(href, ["glucose.read", "treatments.read", "devices.read", "reports.read"])
+      ).toEqual({ scopes: [], whole: false });
+    }
+  });
+
+  it.each([
+    ["glucose-distribution", ["treatments.read"], ["glucose.read"]],
+    ["hourly-stats", [], ["glucose.read"]],
+    ["insulin-delivery", ["glucose.read"], ["treatments.read"]],
+    ["basal-analysis", ["glucose.read"], ["treatments.read"]],
+    ["site-change-impact", ["devices.read"], ["glucose.read"]],
+    ["comparison", [], ["glucose.read", "treatments.read"]],
+  ])("withholds all of %s from a share of %j", (report, shared, scopes) => {
+    expect(of(report, ...shared)).toEqual({ scopes, whole: true });
+  });
+
+  it.each([
+    ["comparison", ["glucose.read"], ["treatments.read"]],
+    ["comparison", ["treatments.read"], ["glucose.read"]],
+    ["year-overview", ["glucose.read"], ["treatments.read"]],
+  ])("names the part of %s that a share of %j does not hold", (report, shared, scopes) => {
+    expect(of(report, ...shared)).toEqual({ scopes, whole: false });
+  });
+
+  it("says nothing of a page that is no report", () => {
+    expect(withheldFromShare("/reports", [])).toEqual({ scopes: [], whole: false });
+  });
+
+  it("knows the categories of every report offered to a share", () => {
+    const offered = visibleReportCategories({ grantedScopes: OWNER, anonymous: true })
+      .flatMap((c) => c.reports)
+      .filter((r) => r.status === "available" && r.scopes.includes("reports.read"));
+    // The treatment log marks each list by itself.
+    expect(offered.filter((r) => !r.needs && !r.uses).map((r) => r.href)).toEqual([
+      "/reports/treatments",
+    ]);
   });
 });

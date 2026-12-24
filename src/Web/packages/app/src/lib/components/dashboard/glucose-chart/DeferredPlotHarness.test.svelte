@@ -29,6 +29,7 @@
       direction?: string;
       outsideSensorRange?: string;
     }[];
+    withheldCategories?: string[];
     plotSnapshot?: string;
     /** Hands the test the setter for `deferDrawing`. */
     onready: (setDeferred: (deferred: boolean) => void) => void;
@@ -49,6 +50,7 @@
       { time: Date.now() - 10 * 60 * 1000, sgv: 110 },
       { time: Date.now() - 5 * 60 * 1000, sgv: 120 },
     ],
+    withheldCategories,
     plotSnapshot,
     onready,
   }: Props = $props();
@@ -69,6 +71,7 @@
       bgCheckMarkers,
       basalSeries,
       thresholds,
+      withheldCategories,
     }),
   };
 

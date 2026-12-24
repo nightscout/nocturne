@@ -17,6 +17,7 @@ const sensorChange = {
   startedAt: new Date(year, month, 1, 12).toISOString(),
 };
 
+const withheld = vi.hoisted(() => ({ parts: [] as string[] }));
 const punchCard = {
   months: [
     {
@@ -44,7 +45,7 @@ vi.mock("#lib/api/generated/statistics.generated.remote.js", () => ({
     excluded.asked.push(range);
     return remoteQuery(() => ({ minutes: 90, periods: 1 }));
   },
-  getPunchCardData: () => remoteQuery(() => punchCard),
+  getPunchCardData: () => remoteQuery(() => ({ ...punchCard, withheldParts: withheld.parts })),
 }));
 
 const history = vi.hoisted(() => ({ refresh: undefined as MockInstance | undefined }));
@@ -81,6 +82,23 @@ describe("calendar page", () => {
       expect(excluded.asked).toEqual([{ startDate: first(0), endDate: first(1) }]);
     } finally {
       pageState.data = {};
+    }
+  });
+
+  it.each([
+    { parts: ["Treatments"], names: "Treatments" },
+    { parts: ["Glucose"], names: "Blood glucose" },
+    { parts: ["Glucose", "Treatments"], names: "Blood glucose, Treatments" },
+  ])("names what the access leaves out: $names", async ({ parts, names }) => {
+    withheld.parts = parts;
+    try {
+      await render(CalendarPage, {});
+
+      await expect
+        .element(page.getByText(`Not available with your access: ${names}`, { exact: true }))
+        .toBeVisible();
+    } finally {
+      withheld.parts = [];
     }
   });
 

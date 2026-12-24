@@ -169,6 +169,8 @@ export interface FluidMarkerDto {
 }
 
 export interface DashboardChartDataDto {
+  /** The read scopes of the categories the viewer's access left out. */
+  withheldCategories?: string[];
   iobSeries?: TimeSeriesPointDto[];
   cobSeries?: TimeSeriesPointDto[];
   basalSeries?: BasalPointDto[];

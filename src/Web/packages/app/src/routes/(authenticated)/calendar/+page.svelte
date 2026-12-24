@@ -13,7 +13,13 @@
     getDefinitions,
     getInstanceHistory,
   } from "#lib/api/generated/trackers.generated.remote.js";
-  import type { TrackerInstanceDto, TrackerDefinitionDto } from "#lib/api/index.js";
+  import {
+    StatisticsPart,
+    type TrackerInstanceDto,
+    type TrackerDefinitionDto,
+  } from "#lib/api/index.js";
+  import { NotAvailable } from "#lib/components/shared/index.js";
+  import { readScopeName } from "#lib/constants/scope-labels.svelte.js";
   import { reachedUrgency } from "#lib/components/trackers/schedule.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { calendarShowTirPercent, glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
@@ -185,11 +191,11 @@
         (day) => day.date,
         (day) => day
       ),
-      maxCarbs: monthData?.maxCarbs ?? 0,
-      maxInsulin: monthData?.maxInsulin ?? 0,
-      maxDiff: monthData?.maxCarbInsulinDiff ?? 0,
     };
   });
+
+  const withheldParts = $derived(punchCardQuery.current?.withheldParts ?? []);
+  const treatmentsWithheld = $derived(withheldParts.includes(StatisticsPart.Treatments));
 
   const glucoseCeiling = $derived(daysGlucoseCeiling(daysData.days.values()));
 
@@ -390,6 +396,16 @@
               ]}
               class="mb-2"
             />
+            <!-- The days without glucose show no figure, so nothing else would say what is left out. -->
+            {#if withheldParts.includes(StatisticsPart.Glucose)}
+              <NotAvailable
+                parts={[
+                  readScopeName("glucose.read"),
+                  ...(treatmentsWithheld ? [readScopeName("treatments.read")] : []),
+                ]}
+                class="pt-0 pb-2 text-sm"
+              />
+            {/if}
             {#if punchCardQuery.current?.timeZoneUnavailableReason}
               <p class="text-sm text-muted-foreground">
                 <TimeZoneNote reason={punchCardQuery.current.timeZoneUnavailableReason}>
@@ -429,6 +445,7 @@
                         {units}
                         {unitLabel}
                         {glucoseCeiling}
+                        {treatmentsWithheld}
                         {handleDayClick}
                         {getDefinition}
                         {getTrackerLevel}
@@ -442,7 +459,7 @@
               </div>
             </div>
 
-            <CalendarMonthSummary {monthSummary} {units} {unitLabel} />
+            <CalendarMonthSummary {monthSummary} {units} {unitLabel} {treatmentsWithheld} />
           </Card.Content>
         </Card.Root>
       </div>
