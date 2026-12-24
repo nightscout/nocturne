@@ -1746,8 +1746,9 @@ public class InsulinDeliveryStatistics
     public int ManualBolusCount { get; set; }
 
     /// <summary>
-    /// Number of basal deliveries in the period: temp basals plus discrete long-acting basal
-    /// injections. A temp basal that another cuts in two, or that two devices report, counts once.
+    /// Number of basal deliveries in the period: recorded basals that gave insulin, the scheduled ones a pump reports
+    /// included, plus discrete long-acting basal injections. One that another cuts in two, or that two devices report,
+    /// counts once.
     /// </summary>
     public int BasalCount { get; set; }
 
@@ -2206,7 +2207,7 @@ public class HourlyInsulinDeliveryPoint
     public double Total { get; set; }
 
     /// <summary>
-    /// Number of delivery records contributing to this hour
+    /// Number of basal deliveries and boluses that start in this hour
     /// </summary>
     public int Count { get; set; }
 

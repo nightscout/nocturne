@@ -177,4 +177,57 @@ public class DistinctTempBasalCountTests
         hours[2].Count.Should().Be(0);
         hours[3].Count.Should().Be(2);
     }
+
+    [Fact]
+    public void TheNextTempsOfADevice_WhoseCopyIsWhollyCovered_CountApart() =>
+        ShouldCount([Temp("loop", 30, 35), Temp("copy", 30, 35), Temp("copy", 35, 40), Temp("copy", 40, 45), .. Later()], 6);
+
+    [Fact]
+    public void ATempOnlyTheCopyingDeviceHolds_TakesNoPlaceOfTheNextOne() =>
+        ShouldCount(
+            [Temp("loop", 30, 35), Temp("copy", 30, 35), Temp("copy", 35, 40), Temp("loop", 40, 45), Temp("copy", 40, 46), .. Later()], 6);
+
+    [Fact]
+    public void AZeroTempAfterACoveredCopy_IsStillReported()
+    {
+        var info = Analysis(
+            [Temp("loop", 30, 35), Temp("copy", 30, 35), Temp("copy", 35, 65, rate: 0), .. Later()]).TempBasalInfo;
+
+        info.Total.Should().Be(5);
+        info.ZeroTemps.Should().Be(1);
+    }
+
+    [Fact]
+    public void AZeroTempThatAnotherDeviceReportsAsSuspended_CountsOnce() =>
+        Analysis([Temp("loop", 30, 60, rate: 0), Temp("pump", 30, 66, 0, TempBasalOrigin.Suspended), .. Later()])
+            .TempBasalInfo.ZeroTemps.Should().Be(1);
+
+    [Fact]
+    public void ACancelBesideATemp_TakesNoPlaceOfItsCopy() =>
+        ShouldCount([Temp("loop", 30, 30), Temp("loop", 30, 60), Temp("copy", 30, 66), .. Later()], 4);
+
+    [Theory]
+    [InlineData(24)]
+    [InlineData(36)]
+    public void CopiesThatDiffer_AreClassifiedByTheOneThatDeliveredLongest(int copyStart)
+    {
+        var info = Analysis([Temp("loop", 30, 60), Temp("copy", copyStart, copyStart + 30, rate: 0.5), .. Later()]).TempBasalInfo;
+
+        (info.Total, info.HighTemps, info.LowTemps).Should().Be((4, 4, 0));
+    }
+
+    [Theory]
+    [InlineData(null, 1.0)]
+    [InlineData(1.0, null)]
+    public void AnExtendedBolusWithAScheduleOnOneDeviceOnly_IsOneEventAndNoBasal(double? loop, double? copy)
+    {
+        var delivery = Delivery(
+            [
+                Temp("loop", 30, 60, 3.0, TempBasalOrigin.ExtendedBolus, loop),
+                Temp("copy", 32, 66, 3.0, TempBasalOrigin.ExtendedBolus, copy), .. Later(),
+            ]);
+
+        delivery.BasalCount.Should().Be(3);
+        delivery.InsulinEventCount.Should().Be(4);
+    }
 }

@@ -119,19 +119,21 @@ public sealed class NetInsulinAboveSchedule
     /// The clipped temp basals behind <paramref name="delivered"/>, for <see cref="ExtendedBolusStarts"/>; null when
     /// the caller does not read it.
     /// </param>
+    /// <param name="records">The records <paramref name="temps"/> were clipped from; null takes the pieces as the records.</param>
     public NetInsulinAboveSchedule(
         IEnumerable<DeliveredBasalSegment> delivered,
         IEnumerable<RateSegment> scheduled,
         IEnumerable<InsulinDose> doses,
         IEnumerable<InsulinDose>? given = null,
-        IEnumerable<TempBasal>? temps = null)
+        IEnumerable<TempBasal>? temps = null,
+        IEnumerable<TempBasal>? records = null)
     {
         _pieces = [.. Merge(
             [.. delivered.Where(d => d.End > d.Start).OrderBy(d => d.Start)],
             [.. scheduled.Where(s => s.End > s.Start).OrderBy(s => s.Start)])];
         _doses = [.. doses.Where(d => d.Units > 0).OrderBy(d => d.Mills)];
         _given = given is null ? _doses : [.. given.Where(d => d.Units > 0).OrderBy(d => d.Mills)];
-        _extendedBolusStarts = StartsOf(temps ?? []);
+        _extendedBolusStarts = StartsOf(temps ?? [], records ?? temps ?? []);
     }
 
     public IReadOnlyList<BasalPiece> Pieces => _pieces;
@@ -145,9 +147,9 @@ public sealed class NetInsulinAboveSchedule
     /// </summary>
     public IReadOnlyList<long> ExtendedBolusStarts => _extendedBolusStarts;
 
-    private long[] StartsOf(IEnumerable<TempBasal> temps) =>
+    private long[] StartsOf(IEnumerable<TempBasal> temps, IEnumerable<TempBasal> records) =>
         [.. DistinctTempBasals
-            .Of(temps.Where(t => t.Origin == TempBasalOrigin.ExtendedBolus && GaveBolus(t.StartMills, t.EndMills!.Value)))
+            .Of(temps.Where(t => t.Origin == TempBasalOrigin.ExtendedBolus && GaveBolus(t.StartMills, t.EndMills!.Value)), records)
             .Select(pieces => pieces.Min(t => t.StartMills))
             .Order()];
 

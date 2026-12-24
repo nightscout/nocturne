@@ -243,7 +243,7 @@ public class NetInsulinAboveScheduleTests
         var (clipped, _) = NetInsulinAboveSchedule.ClipTempBasals(temps, PumpSuspensions.None, T0Mills + 3 * Hour);
         return new NetInsulinAboveSchedule(
             clipped.Select(t => new DeliveredBasalSegment(t.StartMills, t.EndMills!.Value, t.Rate!.Value, t.Origin.ToDeliveryOrigin())),
-            [new(T0Mills, T0Mills + 3 * Hour, 1.0)], [], temps: clipped).ExtendedBolusStarts;
+            [new(T0Mills, T0Mills + 3 * Hour, 1.0)], [], temps: clipped, records: temps).ExtendedBolusStarts;
     }
 
     private static TempBasal Of(string device, TempBasal temp)
@@ -272,6 +272,18 @@ public class NetInsulinAboveScheduleTests
                 Of("mirror", Temp(1, 4, 3.0, TempBasalOrigin.ExtendedBolus)),
                 Temp(5, 55, 3.0, TempBasalOrigin.ExtendedBolus),
                 Of("mirror", Temp(6, 55, 3.0, TempBasalOrigin.ExtendedBolus)))
+            .Should().Equal(T0Mills, T0Mills + 5 * Minute);
+    }
+
+    [Fact]
+    public void ExtendedBolusStarts_HoldTheNextBolusOfADeviceWhoseCopyIsWhollyCovered()
+    {
+        StartsOf(
+                Temp(0, 5, 3.0, TempBasalOrigin.ExtendedBolus),
+                Of("mirror", Temp(0, 5, 3.0, TempBasalOrigin.ExtendedBolus)),
+                Of("mirror", Temp(5, 5, 3.0, TempBasalOrigin.ExtendedBolus)),
+                Temp(90, 10, 0.5, TempBasalOrigin.Manual),
+                Temp(110, 10, 0.5, TempBasalOrigin.Manual))
             .Should().Equal(T0Mills, T0Mills + 5 * Minute);
     }
 
