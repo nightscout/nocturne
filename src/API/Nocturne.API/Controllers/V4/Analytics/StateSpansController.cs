@@ -10,6 +10,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
+using OpenApi.Remote.Attributes;
 
 namespace Nocturne.API.Controllers.V4.Analytics;
 
@@ -514,6 +515,7 @@ public class StateSpansController : ControllerBase
     /// the restore. A span that another span superseded before the delete is not re-pointed at.
     /// </remarks>
     [HttpPost("{id}/restore")]
+    [RemoteCommand]
     [ScopeDecidedBy(typeof(StateSpanWriteScopeGuard))]
     [ProducesResponseType(typeof(StateSpan), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

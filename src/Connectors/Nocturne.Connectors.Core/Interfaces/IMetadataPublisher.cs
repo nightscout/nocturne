@@ -125,6 +125,14 @@ public interface IMetadataPublisher
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Those of <paramref name="originalIds"/> that a live state span of any category or source holds, or that a span
+    /// a person deleted held. A publish of one of the others stores a new span.
+    /// </summary>
+    Task<IReadOnlySet<string>> GetTakenStateSpanKeysAsync(
+        IReadOnlyCollection<string> originalIds,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Upserts the active-program readings a connector reports as effective
     /// <see cref="ProfileActivation"/>s, keyed by their <see cref="ProfileActivation.SyncIdentifier"/>.
     /// </summary>

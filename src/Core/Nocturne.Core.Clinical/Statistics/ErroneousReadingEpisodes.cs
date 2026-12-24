@@ -52,6 +52,10 @@ public static class ErroneousReadingEpisodes
     /// <param name="notes">Notes in the window; only Trio's sensor-state notes are used.</param>
     /// <param name="meterReadings">Finger sticks in the window, from meter readings and BG checks.</param>
     /// <param name="zone">The patient's zone, which the days are cut in; null cuts them in UTC.</param>
+    /// <param name="nowMills">
+    /// The current time. A mark with no end counts up to it, or to the end of the window when that is earlier or this
+    /// is null.
+    /// </param>
     public static ErroneousReadingsReport Build(
         long fromMills,
         long toMills,
@@ -59,8 +63,10 @@ public static class ErroneousReadingEpisodes
         IEnumerable<StateSpan> spans,
         IEnumerable<Note> notes,
         IEnumerable<ErroneousEpisodeMeterReading> meterReadings,
-        TimeZoneInfo? zone = null)
+        TimeZoneInfo? zone = null,
+        long? nowMills = null)
     {
+        var openUntil = Math.Min(toMills, nowMills ?? toMills);
         var sorted = readings.OrderBy(r => r.Mills).ToList();
         var meters = meterReadings.OrderBy(m => m.Mills).ToList();
         var (minutes, _) = GlucoseCadence.ReadingMinutes(sorted);
@@ -89,7 +95,7 @@ public static class ErroneousReadingEpisodes
                 StartMills = s.StartMills,
                 EndMills = s.EndMills,
                 Source = s.Source,
-                ExcludedMinutes = ScaledRounding.Round((double)((s.EndMills ?? toMills) - s.StartMills) / MinuteMs, 1),
+                ExcludedMinutes = ScaledRounding.Round((double)Math.Max(0, (s.EndMills ?? openUntil) - s.StartMills) / MinuteMs, 1),
             }));
         episodes.AddRange(notes
             .Where(IsTrioSensorStateNote)
@@ -130,16 +136,16 @@ public static class ErroneousReadingEpisodes
                     .Where(i => sorted[i].Quality == SensorGlucoseQuality.Invalid)
                     .Sum(i => minutes[i]), 1),
                 Marks = marks.Count,
-                MarkedMinutes = ScaledRounding.Round((double)CoveredMills(marks, toMills) / MinuteMs, 1),
+                MarkedMinutes = ScaledRounding.Round((double)CoveredMills(marks, openUntil) / MinuteMs, 1),
             },
         };
     }
 
     /// <summary>The time the marks cover together, so an overlap counts once, as statistics leave it out once.</summary>
-    private static long CoveredMills(IEnumerable<ErroneousReadingEpisode> marks, long toMills)
+    private static long CoveredMills(IEnumerable<ErroneousReadingEpisode> marks, long openUntil)
     {
         long covered = 0, reached = long.MinValue;
-        foreach (var (start, end) in marks.Select(m => (m.StartMills, End: m.EndMills ?? toMills)).OrderBy(m => m.StartMills))
+        foreach (var (start, end) in marks.Select(m => (m.StartMills, End: m.EndMills ?? openUntil)).OrderBy(m => m.StartMills))
         {
             var from = Math.Max(start, reached);
             if (end > from)

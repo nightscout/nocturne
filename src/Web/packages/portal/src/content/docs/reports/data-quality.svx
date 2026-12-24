@@ -74,6 +74,17 @@ To review more than one item at a time:
    selected.
 3. Select **Accept all** or **Dismiss all**.
 
+To end a period that has no end:
+
+1. Select **Erroneous readings**. If a period has no end, the page shows it under
+   **Periods with no end**, for all report dates.
+2. Select **Set an end**.
+3. Enter the time after which the readings are accurate again. Select **Save**.
+
+Statistics do not use the readings after the start of such a period, and that
+includes new readings. To use all its readings again, select **Remove**. To
+change a period, you must have the glucose.readwrite permission.
+
 ## Good to know
 
 - **Your reports do not change.** Accepting a compression low is for your own

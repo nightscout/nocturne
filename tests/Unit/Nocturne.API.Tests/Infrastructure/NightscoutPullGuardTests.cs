@@ -113,6 +113,7 @@ public class NightscoutPullGuardTests
         $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetLatestActivityTimestampAsync)}",
         $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetLatestStateSpanTimestampAsync)}",
         $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetStateSpansKeyedAsync)}",
+        $"{nameof(IMetadataPublisher)}.{nameof(IMetadataPublisher.GetTakenStateSpanKeysAsync)}",
     ];
 
     private static IEnumerable<(Type Store, MethodInfo Method)> Methods =>

@@ -615,4 +615,10 @@ internal sealed class MetadataPublisher : ConnectorPublisherBase, IMetadataPubli
         IReadOnlyCollection<string> originalIds,
         CancellationToken cancellationToken = default)
         => _stateSpanService.GetStateSpansKeyedAsync(originalIds, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlySet<string>> GetTakenStateSpanKeysAsync(
+        IReadOnlyCollection<string> originalIds,
+        CancellationToken cancellationToken = default)
+        => _stateSpanService.GetTakenKeysAsync(originalIds, cancellationToken);
 }
