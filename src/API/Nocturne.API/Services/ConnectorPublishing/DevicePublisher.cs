@@ -66,6 +66,10 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         _statusKeys = statusKeys ?? throw new ArgumentNullException(nameof(statusKeys));
     }
 
+    /// <remarks>
+    /// A device a person deleted stays deleted. A stored one keeps what the connector has no value for
+    /// (<see cref="WithStoredValues"/>).
+    /// </remarks>
     public async Task<bool> PublishPatientDevicesAsync(
         IEnumerable<PatientDevice> devices,
         string source,
@@ -80,6 +84,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
 
             Purify(list);
 
+            var skippedDeleted = 0;
             using (PushSystemAudit())
             {
                 foreach (var device in list)
@@ -87,12 +92,17 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
                     // Upsert on the connector's deterministic Id so re-syncs update the same row.
                     var existing = await _patientDeviceRepository.GetByIdAsync(device.Id, cancellationToken);
                     if (existing != null)
-                        await _patientDeviceRepository.UpdateAsync(device.Id, device, origin, cancellationToken);
+                        await _patientDeviceRepository.UpdateAsync(
+                            device.Id, WithStoredValues(device, existing), origin, cancellationToken);
+                    else if (await _patientDeviceRepository.IsDeletedAsync(device.Id, cancellationToken))
+                        skippedDeleted++;
                     else
                         await _patientDeviceRepository.CreateAsync(device, origin, cancellationToken);
                 }
             }
 
+            Logger.LogSkippedDeleted(nameof(PatientDevice), skippedDeleted);
+            RecordSkippedDeleted(skippedDeleted);
             Logger.LogDebug("Published {Count} PatientDevice records for {Source}", list.Count, source);
             return true;
         }
@@ -102,6 +112,29 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
             return false;
         }
     }
+
+    /// <summary>
+    /// <paramref name="sent"/> with the value of <paramref name="stored"/> in every field the connector has none for.
+    /// An update writes every field, since a person's edit can empty one, and a connector's never does.
+    /// </summary>
+    private static PatientDevice WithStoredValues(PatientDevice sent, PatientDevice stored) => new()
+    {
+        Id = sent.Id,
+        DeviceCategory = sent.DeviceCategory,
+        Manufacturer = string.IsNullOrWhiteSpace(sent.Manufacturer) ? stored.Manufacturer : sent.Manufacturer,
+        Model = string.IsNullOrWhiteSpace(sent.Model) ? stored.Model : sent.Model,
+        CatalogId = sent.CatalogId ?? stored.CatalogId,
+        AidAlgorithm = sent.AidAlgorithm ?? stored.AidAlgorithm,
+        SerialNumber = sent.SerialNumber ?? stored.SerialNumber,
+        DeviceId = sent.DeviceId ?? stored.DeviceId,
+        StartDate = sent.StartDate ?? stored.StartDate,
+        EndDate = sent.EndDate ?? stored.EndDate,
+        IsCurrent = sent.IsCurrent,
+        Rank = sent.Rank ?? stored.Rank,
+        Notes = sent.Notes ?? stored.Notes,
+        CreatedAt = stored.CreatedAt,
+        ModifiedAt = sent.ModifiedAt,
+    };
 
     /// <remarks>
     /// Each snapshot carries the fingerprint of the status it came from (<see cref="UpstreamFingerprintScope"/>),

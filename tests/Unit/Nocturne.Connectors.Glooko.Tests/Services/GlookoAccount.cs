@@ -115,6 +115,12 @@ internal sealed class GlookoAccount
     /// <summary>What happens at Glooko after it answered a request with 403, as a new sign-in finds it.</summary>
     public Action? AfterForbidden { get; set; }
 
+    /// <summary>The path whose next request finds the session ended, or null.</summary>
+    public string? SessionEndsAt { get; set; }
+
+    /// <summary>Runs when <see cref="SessionEndsAt"/> ends the session, before the sync signs in again.</summary>
+    public Action? OnSessionEnd { get; set; }
+
     public List<TimezoneTimelineEntry> History { get; init; } = [];
     public string? ProfileZone { get; set; }
     public IReadOnlyList<DeviceClockSegment> Measured { get; init; } = [];
@@ -187,6 +193,13 @@ internal sealed class GlookoAccount
     private HttpResponseMessage Answer(HttpRequestMessage request)
     {
         var uri = request.RequestUri!;
+        if (uri.AbsolutePath == SessionEndsAt)
+        {
+            SessionEndsAt = null;
+            OnSessionEnd?.Invoke();
+            return FakeHttpHandler.Status(HttpStatusCode.Unauthorized);
+        }
+
         if (Fails.TryGetValue(uri.AbsolutePath, out var status))
         {
             if (status == HttpStatusCode.Forbidden)
@@ -269,12 +282,12 @@ internal sealed class GlookoAccount
                     : []);
             }
 
-            if (returned == typeof(Task<IReadOnlyDictionary<string, Guid>>))
+            if (returned == typeof(Task<IReadOnlyDictionary<string, CarbIntake>>))
                 return _account.CarbLookupFails
-                    ? Task.FromException<IReadOnlyDictionary<string, Guid>>(new TimeoutException())
-                    : Task.FromResult<IReadOnlyDictionary<string, Guid>>(_account.Of<CarbIntake>()
+                    ? Task.FromException<IReadOnlyDictionary<string, CarbIntake>>(new TimeoutException())
+                    : Task.FromResult<IReadOnlyDictionary<string, CarbIntake>>(_account.Of<CarbIntake>()
                         .Where(carb => records!.Contains(carb.LegacyId!)).DistinctBy(carb => carb.LegacyId)
-                        .ToDictionary(carb => carb.LegacyId!, carb => carb.Id));
+                        .ToDictionary(carb => carb.LegacyId!));
 
             if (returned == typeof(Task<DateTime?>))
                 return Task.FromResult(_account.LatestStored);

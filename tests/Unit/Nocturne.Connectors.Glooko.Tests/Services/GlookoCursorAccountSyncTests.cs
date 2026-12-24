@@ -144,7 +144,7 @@ public class GlookoCursorAccountSyncTests
         });
         var food = account.Of<ConnectorFoodEntryImport>().Should().ContainSingle().Which;
         food.ConsumedAt.UtcDateTime.Should().Be(Utc("12:00", offset));
-        (food.Carbs, food.Protein, food.Fat).Should().Be((60m, 20m, 5m));
+        (food.Carbs, food.Protein, food.Fat, food.Servings).Should().Be((60m, 20m, 5m, 1m));
         food.Food.Should().BeEquivalentTo(new
         {
             ExternalId = "x1", Name = "Rice", BrandName = "Acme", Carbs = 60m, Protein = 20m, Fat = 5m, Portion = 150m, Unit = "g",
@@ -152,18 +152,23 @@ public class GlookoCursorAccountSyncTests
         (food.ExternalFoodId, food.MealName).Should().Be(("x1", "Lunch"));
     }
 
-    [Fact]
-    public async Task The_serving_text_of_a_food_names_the_number_of_servings()
+    [Theory]
+    [InlineData("2", 2, "2 x 150 g")]
+    [InlineData("0.5", 0.5, "0.5 x 150 g")]
+    [InlineData("0", 1, "150 g")]
+    [InlineData("null", 1, "150 g")]
+    public async Task The_portions_of_a_food_are_its_servings_and_not_their_grams(string sent, double portions, string description)
     {
         var account = Account("Australia/Brisbane");
-        account.Answers[Foods] = Page("foods", """
-            {"guid":"f1","timestamp":"2026-07-20T12:00:00.000Z","name":"Rice","carbs":60,"servingQuantity":150,"servingUnit":"g","numberOfServings":2}
-            """);
+        account.Answers["/api/v2/foods"] = account.Answers["/api/v2/foods"]
+            .Replace("\"numberOfServings\":1", $"\"numberOfServings\":{sent}");
 
-        await account.SyncAsync(SyncDataType.Food);
+        await account.SyncAsync();
 
-        account.Of<ConnectorFoodEntryImport>().Should().ContainSingle().Which.ServingDescription.Should()
-            .Contain("150 g").And.Contain("2", "there are two servings");
+        var food = account.Of<ConnectorFoodEntryImport>().Should().ContainSingle().Which;
+        food.Servings.Should().Be((decimal)portions);
+        food.ServingDescription.Should().Be(description);
+        food.Food!.Portion.Should().Be(150);
     }
 
     [Theory]
@@ -474,6 +479,36 @@ public class GlookoCursorAccountSyncTests
             .BeEquivalentTo([("Weekday", 10.0), ("Sport", 20.0)]);
     }
 
+    /// <summary>These feeds have no count of their own, so only the failure shows that their records are missing.</summary>
+    [Theory]
+    [InlineData("/api/v2/weights", typeof(BodyWeight), "Activity")]
+    [InlineData("/api/v2/validic/routines", typeof(StepCount), "Activity")]
+    [InlineData("/api/v2/validic/biometric_measurements", typeof(HeartRate), "Activity")]
+    [InlineData("/api/v2/cgm_devices", typeof(PatientDevice), "DeviceEvents")]
+    public async Task An_uncounted_record_the_store_refuses_fails_the_run_and_one_it_takes_is_not_counted(
+        string feed, Type refused, string type)
+    {
+        var account = Account("Australia/Brisbane");
+        account.Answers["/api/v2/cgm_devices"] = Page("cgmDevices", """{"guid":"d1","brand":"Dexcom","model":"G7"}""");
+        foreach (var other in account.Answers.Keys.Where(path => path != feed).ToList())
+            account.Answers.Remove(other);
+        account.Refuses = records => records[0].GetType() == refused;
+
+        var result = await account.SyncAsync();
+
+        result.Success.Should().BeFalse();
+        result.Errors.Should().Equal($"{type} publish failed");
+        result.Reason.Should().Be(ConnectorSyncReason.PublishFailed);
+        account.State.Vendor.Should().NotContainKey(feed);
+
+        account.Refuses = _ => false;
+        result = await account.SyncAsync();
+
+        result.Success.Should().BeTrue();
+        result.ItemsSynced.Values.Should().OnlyContain(count => count == 0);
+        account.Published.Should().ContainSingle(p => p.Record.GetType() == refused);
+    }
+
     [Fact]
     public async Task An_open_ended_request_reads_on_from_the_stored_record_with_no_date_floor()
     {
@@ -505,7 +540,7 @@ public class GlookoCursorAccountSyncTests
 
         account.Asked(PenBoluses, "lastUpdatedAt", first).Should().Equal("1970-01-01T00:00:00.000Z");
         account.Asked(PenBoluses, "startDate", first).Should().Equal("2024-06-30T10:00:00.000Z");
-        account.Asked(Graph, "startDate", first).Should().Equal("2024-06-30T10:00:00.000Z");
+        account.Asked(Graph, "startDate", first).Min().Should().Be("2024-06-30T10:00:00.000Z");
         account.State.Vendor[PenBoluses].ToJsonString().Should().Be(
             stored.ToJsonString(), "Glooko may hold an update between that record and the start of the range");
     }

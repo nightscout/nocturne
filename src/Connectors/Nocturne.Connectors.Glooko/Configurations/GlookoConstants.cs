@@ -398,6 +398,19 @@ public static class GlookoConstants
     public const string FullWalkAttemptStamp = "full-walk-attempt";
 
     /// <summary>
+    ///     As <see cref="LookbackReadStamp"/>, <see cref="FullWalkStamp"/> and <see cref="FullWalkAttemptStamp"/>, for the
+    ///     pump modes of the SSV2 route. They have no cursor there, so they alone are read by window, and a stamp of the
+    ///     other routes says nothing about them.
+    /// </summary>
+    public const string PumpModeLookbackReadStamp = "pump-mode-lookback-read";
+
+    /// <inheritdoc cref="PumpModeLookbackReadStamp"/>
+    public const string PumpModeFullWalkStamp = "pump-mode-full-walk";
+
+    /// <inheritdoc cref="PumpModeLookbackReadStamp"/>
+    public const string PumpModeFullWalkAttemptStamp = "pump-mode-full-walk-attempt";
+
+    /// <summary>
     ///     The vendor-state key for the profile zones (<see cref="Nocturne.Core.Contracts.Connectors.ConnectorProfileZone"/>) of the last full
     ///     walk that read CGM readings in them. Until it is stored, a run may move stored readings.
     /// </summary>
