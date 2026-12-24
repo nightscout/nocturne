@@ -261,7 +261,7 @@ public class TreatmentDecomposerRecentInvalidTests : IDisposable
     }
 
     /// <summary>
-    /// The document stores nothing as it now is, so only its mark says that the bolus goes. An import removes nothing,
+    /// The document stores nothing as it now is, so only its mark says that the stored record goes. An import removes nothing,
     /// and an upload of a type Nocturne does not store writes nothing.
     /// </summary>
     [Theory]

@@ -652,7 +652,7 @@ public class LegacyTreatmentRoundTripTests : IDisposable
     [Theory]
     [InlineData("Correction Bolus", "\"insulin\":2", "\"notes\":\"after lunch\"")]
     [InlineData("Bolus Wizard", "\"insulin\":1.1,\"carbs\":10", "\"CR\":9")]
-    public async Task ADeletedTreatment_IsListedOnce_WithEverythingItWasServedWith(string eventType, string own, string extra)
+    public async Task ADeletedTreatment_IsListedOnce_WithItsDoseNotesAndRatio(string eventType, string own, string extra)
     {
         var created = await UploadAsync(UploadWith(eventType, own, extra));
         var before = (await ReadAsync()).Should().ContainSingle().Subject;
@@ -660,8 +660,8 @@ public class LegacyTreatmentRoundTripTests : IDisposable
         (await _service.DeleteTreatmentAsync(created.Id!)).Should().BeTrue();
 
         var deleted = (await ReadAsync("find[isValid]=false")).Should().ContainSingle().Subject;
-        (deleted.Id, deleted.EventType, deleted.Insulin, deleted.Carbs, deleted.Notes, deleted.CR)
-            .Should().Be((before.Id, eventType, before.Insulin, before.Carbs, before.Notes, before.CR));
+        (deleted.Id, deleted.Mills, deleted.EventType, deleted.Insulin, deleted.Carbs, deleted.Notes, deleted.CR)
+            .Should().Be((before.Id, before.Mills, eventType, before.Insulin, before.Carbs, before.Notes, before.CR));
     }
 
     #endregion

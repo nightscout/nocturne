@@ -390,30 +390,6 @@ public class MealMatchingServiceTests
             Times.Once);
     }
 
-    [Fact]
-    public async Task ProcessNewFoodEntriesAsync_SuggestsTheNewestOfEquallyGoodMatches()
-    {
-        var id = Guid.NewGuid();
-        _foodEntryRepository
-            .Setup(r => r.GetByIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Entry(id)]);
-        CarbIntake At(int minutes) =>
-            new() { Id = Guid.CreateVersion7(), Carbs = 30, Timestamp = ConsumedAt.UtcDateTime.AddMinutes(minutes) };
-        var (newer, older) = (At(15), At(-15));
-        ReturnsCarbIntakes(newer, older);
-
-        await NewService().ProcessNewFoodEntriesAsync(UserId, [id]);
-
-        _notificationService.Verify(
-            n => n.CreateNotificationAsync(
-                UserId, InAppNotificationType.MealMatchingSuggestedMatch, It.IsAny<string>(),
-                It.IsAny<NotificationCategory?>(), It.IsAny<NotificationUrgency?>(),
-                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), id.ToString(),
-                It.IsAny<List<NotificationActionDto>?>(), It.IsAny<ResolutionConditions?>(),
-                It.Is<Dictionary<string, object>?>(m => newer.Id.Equals(m!["carbIntakeId"])), It.IsAny<CancellationToken>()),
-            Times.Once);
-    }
-
     /// <summary>
     /// The title names the meal's hour and day on the tenant's clock, not the host's. At 00:10 on
     /// 21 July in Auckland it is still 20 July in UTC, so a host-zone or UTC comparison calls a

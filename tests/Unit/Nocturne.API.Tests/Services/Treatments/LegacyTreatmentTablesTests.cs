@@ -91,7 +91,7 @@ public class LegacyTreatmentTablesTests
     }
 
     [Fact]
-    public void ADoseKeepsTheComboAmountsAndPreBolusItWasUploadedWithBesideACalculation()
+    public void ADoseKeepsItsComboAmountsBesideACalculationWithoutThem_AndItsOwnPreBolus()
     {
         var correlation = Guid.CreateVersion7();
         var uploaded = new Treatment { Insulin = 2, EnteredInsulin = 4, SplitNow = 50, SplitExt = 50, PreBolus = 15 };

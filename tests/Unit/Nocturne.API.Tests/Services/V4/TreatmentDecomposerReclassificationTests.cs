@@ -947,7 +947,7 @@ public class TreatmentDecomposerReclassificationTests : IDisposable
     }
 
     /// <summary>
-    /// A meal of 40 g with no legacy id that write-back sent with its carbs, or with its bolus alone when not
+    /// A meal whose 40 g have no legacy id, that write-back sent with its carbs, or with its bolus alone when not
     /// <paramref name="carbsSent"/>.
     /// </summary>
     private async Task SeedSentMealAsync(bool carbsSent = true)
