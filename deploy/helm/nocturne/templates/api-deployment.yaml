@@ -58,7 +58,7 @@ spec:
                 echo "Waiting for postgres at $PGHOST:$PGPORT ..."; sleep 2
               done
               {{- if .Values.postgresql.waitForBootstrap }}
-              until PGPASSWORD="$APP_PASSWORD" psql -h "$PGHOST" -p "$PGPORT" \
+              until PGPASSWORD="$(printf %s "$APP_PASSWORD")" psql -h "$PGHOST" -p "$PGPORT" \
                   -U "$APP_USER" -d "$PGDATABASE" -c 'SELECT 1' >/dev/null 2>&1; do
                 echo "Waiting for $APP_USER role + database ..."; sleep 2
               done
@@ -66,11 +66,11 @@ spec:
               {{- end }}
           env:
             - name: PGHOST
-              value: {{ include "nocturne.db.host" . | quote }}
+              value: {{ include "nocturne.envValue" (include "nocturne.db.host" .) | quote }}
             - name: PGPORT
-              value: {{ include "nocturne.db.port" . | quote }}
+              value: {{ include "nocturne.envValue" (include "nocturne.db.port" .) | quote }}
             - name: PGDATABASE
-              value: {{ include "nocturne.db.database" . | quote }}
+              value: {{ include "nocturne.envValue" (include "nocturne.db.database" .) | quote }}
             {{- if .Values.postgresql.waitForBootstrap }}
             - name: APP_USER
               value: {{ include "nocturne.db.role" (dict "ctx" . "role" "app") | quote }}
@@ -115,22 +115,14 @@ spec:
                 secretKeyRef:
                   name: {{ include "nocturne.instanceKeySecretName" . }}
                   key: {{ include "nocturne.instanceKeySecretKey" . }}
-            # Database connection — host/port/name/sslMode resolve via helpers
-            # (bundled or external mode); password mounted from per-role Secret.
-            - name: __DB_HOST
-              value: {{ include "nocturne.db.host" . | quote }}
-            - name: __DB_PORT
-              value: {{ include "nocturne.db.port" . | quote }}
-            - name: __DB_NAME
-              value: {{ include "nocturne.db.database" . | quote }}
-            - name: __DB_SSLMODE
-              value: {{ include "nocturne.db.sslMode" . | quote }}
-            - name: __DB_APP_PASSWORD
+            # The chart cannot see a password, so it cannot escape one for a connection
+            # string: the API takes each as a setting of its own and puts it in.
+            - name: PostgreSql__AppPassword
               valueFrom:
                 secretKeyRef:
                   name: {{ include "nocturne.db.passwordSecret" (dict "ctx" . "role" "app") }}
                   key: {{ include "nocturne.db.passwordKey" (dict "ctx" . "role" "app") }}
-            - name: __DB_MIGRATOR_PASSWORD
+            - name: PostgreSql__MigratorPassword
               valueFrom:
                 secretKeyRef:
                   name: {{ include "nocturne.db.passwordSecret" (dict "ctx" . "role" "migrator") }}
@@ -139,9 +131,9 @@ spec:
             # ConnectionStrings__<key>. The key contains a dash, which is fine
             # in env var names.
             - name: ConnectionStrings__nocturne-postgres
-              value: "Host=$(__DB_HOST);Port=$(__DB_PORT);Database=$(__DB_NAME);Username={{ include "nocturne.db.role" (dict "ctx" . "role" "app") }};Password=$(__DB_APP_PASSWORD);SslMode=$(__DB_SSLMODE)"
+              value: {{ include "nocturne.db.connectionString" (dict "ctx" . "role" "app") | quote }}
             - name: ConnectionStrings__nocturne-postgres-migrator
-              value: "Host=$(__DB_HOST);Port=$(__DB_PORT);Database=$(__DB_NAME);Username={{ include "nocturne.db.role" (dict "ctx" . "role" "migrator") }};Password=$(__DB_MIGRATOR_PASSWORD);SslMode=$(__DB_SSLMODE)"
+              value: {{ include "nocturne.db.connectionString" (dict "ctx" . "role" "migrator") | quote }}
             {{- include "nocturne.observability.api.env" . | nindent 12 }}
           # Migrations run before the API listens, and one index build can take most of an hour;
           # liveness would otherwise kill the pod and restart the interrupted build from scratch.

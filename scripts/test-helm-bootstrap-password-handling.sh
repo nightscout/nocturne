@@ -7,8 +7,8 @@
 # root filesystem) against a real PostgreSQL container. It asserts:
 #
 #   - passwords containing quotes, dollar signs, backslashes, psql variable
-#     syntax and a trailing newline are stored byte-for-byte: each role
-#     authenticates with its exact password, and not with a trimmed one
+#     syntax are stored byte-for-byte, less a trailing newline: each role
+#     authenticates with its exact password
 #   - no password ever appears in the Job's output (stdout + stderr), on
 #     success or on failure -- that output is what `kubectl logs` shows --
 #     nor in the Postgres server log. Failures covered: admin without
@@ -18,10 +18,12 @@
 #     new passwords work, old ones stop working
 #   - the roles get the attributes and grants the rest of the stack relies on
 #   - a failing bootstrap exits non-zero
-#   - databaseRoles names the roles in the Job, the API and the web deployment,
-#     and a name that is unsafe, shared by two roles or the admin's is refused
+#   - databaseRoles names the roles in the Job, the API and the web deployment
+#   - a password with URI syntax signs in through the web app's URI, and the
+#     values in the API's connection strings are quoted
+#   - a role name that is unsafe, shared by two roles or the admin's is refused
 #
-# Requires docker and helm. Run from anywhere: bash scripts/test-helm-bootstrap-password-handling.sh
+# Requires docker, helm and node. Run from anywhere: bash scripts/test-helm-bootstrap-password-handling.sh
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -151,13 +153,14 @@ web1=$'CANARY-web $1 \x07\n'     # trailing newline, as `echo pw | kubectl creat
 
 run_bootstrap postgres admin "$mig1" "$app1" "$web1"
 [ "$status" -eq 0 ] || { cat "$work/out" >&2; fail "fresh install: bootstrap exited $status"; }
+web1="${web1%$'\n'}"
 assert_no_leak "fresh install" "$mig1" "$app1" "$web1"
 grep -qx DO "$work/out" || { cat "$work/out" >&2; fail "fresh install: DO block did not run"; }
 
 assert_login nocturne_migrator "$mig1" "fresh install"
 assert_login nocturne_app "$app1" "fresh install"
 assert_login nocturne_web "$web1" "fresh install"
-assert_no_login nocturne_web "${web1%$'\n'}" "fresh install (trailing newline must be kept)"
+assert_no_login nocturne_web "$web1"$'\n' "fresh install (a trailing newline is not part of the password)"
 assert_no_login nocturne_app "wrong" "fresh install (sanity: auth is enforced)"
 [ "$(sql "select count(*) from pg_roles where rolname = 'postgres'")" = 1 ] \
   || fail "fresh install: injected SQL ran"
@@ -251,6 +254,8 @@ assert_login nocturne_migrator "$mig2" "positional error (existing password must
 run_bootstrap postgres admin "CANARY-m" "" "CANARY-w"
 [ "$status" -ne 0 ] || fail "missing password: exited 0"
 grep -q "APP_PASSWORD is required" "$work/out" || { cat "$work/out" >&2; fail "missing password: wrong error"; }
+run_bootstrap postgres admin "CANARY-m" $'\n' "CANARY-w"
+[ "$status" -ne 0 ] || fail "password of newlines only: exited 0"
 assert_login nocturne_app "$app2" "missing password (existing password must be untouched)"
 
 # --- 7. Configured role names --------------------------------------------------
@@ -258,8 +263,8 @@ assert_login nocturne_app "$app2" "missing password (existing password must be u
 named=(--set databaseRoles.migrator=nocturne-migrator --set databaseRoles.app=nocturne-app --set databaseRoles.web=nocturne-web)
 render "${named[@]}" > "$work/named.yaml"
 for expected in \
-  'Username=nocturne-app;Password=$(__DB_APP_PASSWORD)' \
-  'Username=nocturne-migrator;Password=$(__DB_MIGRATOR_PASSWORD)'; do
+  'Username=\"nocturne-app\"' \
+  'Username=\"nocturne-migrator\"'; do
   grep -qF "$expected" "$work/named.yaml" || fail "role names: '$expected' is not in the API's connection strings"
 done
 for expected in WEB_DB_USER:nocturne-web MIGRATOR_ROLE:nocturne-migrator APP_ROLE:nocturne-app WEB_ROLE:nocturne-web; do
@@ -275,7 +280,7 @@ grep -A1 -- '- name: APP_USER$' "$work/bundled.yaml" | grep -qF 'value: "nocturn
   || fail "role names: the wait for the bootstrap does not use the app role"
 
 render --set databaseRoles=null --show-only templates/api-deployment.yaml > "$work/unset.yaml"
-grep -qF 'Username=nocturne_migrator;' "$work/unset.yaml" || fail "role names: values without databaseRoles do not use the defaults"
+grep -qF 'Username=\"nocturne_migrator\"' "$work/unset.yaml" || fail "role names: values without databaseRoles do not use the defaults"
 
 for refused in 'app=a;Host=evil' 'app=a b' 'app=' 'web=nocturne_app' 'migrator=NOCTURNE_APP'; do
   if render --set-string "databaseRoles.$refused" >/dev/null 2>"$work/err"; then
@@ -305,6 +310,32 @@ sql 'set role "nocturne-migrator"; create table owned (id serial)' >/dev/null
             and has_schema_privilege('nocturne-web', 'public', 'CREATE')
           from pg_database where datname = 'named'")" = t ] \
   || fail "role names: unexpected owner or grants"
+
+# --- 8. Escaping in the web URI and the API's connection strings --------------
+# PostgresPasswordTests (.NET) parses the connection string asserted here and adds the password.
+
+render --set-string 'externalDatabase.database=a"b;c$(d)' > "$work/escaped.yaml"
+grep -qF 'value: "Host=\"db\";Port=\"5432\";Database=\"a\"\"b;c$$(d)\";Username=\"nocturne_app\";SslMode=\"prefer\""' "$work/escaped.yaml" \
+  || { grep -F 'Host=' "$work/escaped.yaml" >&2; fail "escaping: the API's connection string is not quoted as expected"; }
+if grep -F 'Password=' "$work/escaped.yaml" >&2; then
+  fail "escaping: a password is put into a connection string, which the chart cannot escape"
+fi
+for expected in PostgreSql__AppPassword:app PostgreSql__MigratorPassword:migrator; do
+  grep -A4 -- "- name: ${expected%%:*}\$" "$work/escaped.yaml" | grep -qE "name: ${expected#*:}\$" \
+    || fail "escaping: ${expected%%:*} does not come from the ${expected#*:} secret"
+done
+grep -A1 -- '- name: WEB_DB_NAME$' "$work/escaped.yaml" | grep -qF 'value: "a\"b;c$$(d)"' \
+  || fail "escaping: WEB_DB_NAME lets Kubernetes expand the name"
+
+# shellcheck disable=SC1003,SC2016 # the literal $, quotes and backslash are the point
+for password in 'CANARY/?#@:%20' 'CANARY;Host=x'"'"'"\$(id)`id`' "$web1"$'\n'; do
+  run_bootstrap postgres admin "$mig2" "$app2" "$password"
+  [ "$status" -eq 0 ] || { cat "$work/out" >&2; fail "escaping: bootstrap exited $status"; }
+  uri="$(WEB_DB_USER=nocturne-web WEB_DB_PASSWORD="$password" WEB_DB_HOST="$pg" WEB_DB_PORT=5432 WEB_DB_NAME=named \
+    sh "$repo_root/src/Web/packages/app/entrypoint.sh" printenv NOCTURNE_POSTGRES_URI)"
+  [ "$(docker exec "$pg" psql "$uri" -XtAc 'select current_user')" = nocturne-web ] \
+    || fail "escaping: the web URI does not sign in"
+done
 
 roles=(nocturne-migrator postgres nocturne-web)
 run_bootstrap postgres admin "$mig2" "$app2" "$web2"

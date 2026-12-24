@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.Infrastructure.Data.Configuration;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
@@ -94,6 +95,25 @@ public sealed class ConfiguredMigratorRoleTests(ConfiguredMigratorRoleTests.Data
 
         (await validate.Should().ThrowAsync<InvalidOperationException>("only one table is this role's"))
             .Which.Message.Should().Contain($"must be owned by '{_role}'").And.NotContain($"{Table} (");
+    }
+
+    /// <summary>
+    /// Through a data source, which writes its connection string out and reads it again.
+    /// </summary>
+    [Theory]
+    [InlineData("a;Host=evil='\"$x/?#%20 ")]
+    [InlineData("abc\n")]
+    public async Task ARoleSignsInWithThePasswordOfItsSecret(string secret)
+    {
+        var stored = secret.TrimEnd('\n').Replace("'", "''", StringComparison.Ordinal);
+        await database.ExecuteAsync($"ALTER ROLE \"{_role}\" PASSWORD '{stored}'");
+        var named = new NpgsqlConnectionStringBuilder(database.AppConnectionString) { Username = _role, Password = null };
+
+        await using var source = new NpgsqlDataSourceBuilder(PostgresPassword.In(named.ConnectionString, secret)).Build();
+        await using var connection = await source.OpenConnectionAsync();
+        await using var command = new NpgsqlCommand("SELECT current_user::text", connection);
+
+        (await command.ExecuteScalarAsync()).Should().Be(_role);
     }
 
     private Func<Task> Verify(string migratorRole) => async () =>

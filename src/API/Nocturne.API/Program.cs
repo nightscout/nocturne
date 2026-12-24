@@ -112,10 +112,14 @@ builder.Host.UseDefaultServiceProvider(options =>
 // (nocturne-postgres-migrator) for running migrations at startup. Both are required
 // when migrations run; the migrator string is optional in NSwag/Testing mode.
 var isTesting = builder.Environment.IsEnvironment("Testing");
-var aspirePostgreSqlConnection = builder.Configuration.GetConnectionString(ServiceNames.PostgreSql)
+var aspirePostgreSqlConnection = PostgresPassword.In(
+        builder.Configuration.GetConnectionString(ServiceNames.PostgreSql),
+        builder.Configuration[PostgresPassword.AppKey])
     ?? (isTesting ? "" : throw new InvalidOperationException(
         $"ConnectionStrings:{ServiceNames.PostgreSql} is required."));
-var migratorConnectionString = builder.Configuration.GetConnectionString($"{ServiceNames.PostgreSql}-migrator");
+var migratorConnectionString = PostgresPassword.In(
+    builder.Configuration.GetConnectionString($"{ServiceNames.PostgreSql}-migrator"),
+    builder.Configuration[PostgresPassword.MigratorKey]);
 
 var postgreSqlOptions = PostgreSqlConfiguration.ResolveForEnvironment(
     aspirePostgreSqlConnection,

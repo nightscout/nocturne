@@ -179,9 +179,8 @@ back to `<registry>/<repository>:<tag>`.
 {{- end -}}
 
 {{/*
-Name of a Postgres role. It goes into a connection string, a URI and a shell variable, so anything
-but a plain name is refused, as is a name two roles share: a runtime role that owns the tables could
-turn Row Level Security off.
+Name of a Postgres role. Anything but a plain name is refused, as is a name two roles share: a
+runtime role that owns the tables could turn Row Level Security off.
 The defaults here are for `helm upgrade --reuse-values` from a chart without databaseRoles.
 Usage: {{ include "nocturne.db.role" (dict "ctx" . "role" "app") }}
 Roles: app | migrator | web
@@ -197,6 +196,31 @@ Roles: app | migrator | web
 {{- fail "databaseRoles.app, databaseRoles.migrator and databaseRoles.web must be three different roles" -}}
 {{- end -}}
 {{- index $roles .role -}}
+{{- end -}}
+
+{{/*
+A value for a container's `env`, where Kubernetes expands `$(NAME)` and reads `$$` as `$`.
+*/}}
+{{- define "nocturne.envValue" -}}
+{{- toString . | replace "$" "$$" -}}
+{{- end -}}
+
+{{/*
+The API's connection string for a role, without the password. Each value is quoted by the rule of a
+.NET connection string, in which `"` is doubled.
+Usage: {{ include "nocturne.db.connectionString" (dict "ctx" . "role" "app") }}
+*/}}
+{{- define "nocturne.db.connectionString" -}}
+{{- $parts := list -}}
+{{- range $pair := list
+      (list "Host" (include "nocturne.db.host" .ctx))
+      (list "Port" (include "nocturne.db.port" .ctx))
+      (list "Database" (include "nocturne.db.database" .ctx))
+      (list "Username" (include "nocturne.db.role" .))
+      (list "SslMode" (include "nocturne.db.sslMode" .ctx)) -}}
+{{- $parts = append $parts (printf "%s=\"%s\"" (index $pair 0) (index $pair 1 | replace "\"" "\"\"")) -}}
+{{- end -}}
+{{- include "nocturne.envValue" (join ";" $parts) -}}
 {{- end -}}
 
 {{/* Name of the chart-managed bundled-DB Secret (or user-provided existingSecret) */}}

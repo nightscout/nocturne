@@ -19,6 +19,10 @@ If they do not, see:
   https://github.com/nightscout/nocturne/blob/main/docs/postgres/bootstrap-roles.sql
 {{- end }}
 
+
+If the API cannot sign in to the database after an upgrade, its image may be older than this chart:
+pin api.image.tag or api.image.digest, or set image.pullPolicy to Always (README, "Database passwords").
+
 {{- if .Values.ingress.enabled }}
 
 Nocturne should be reachable at:
