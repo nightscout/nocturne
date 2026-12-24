@@ -1573,8 +1573,9 @@ public class GlookoConnectorService
     /// <summary>
     ///     Reads a basal feed of an SSV2 pass. A cursor read holds only what changed, so from the first record it does not
     ///     settle (<see cref="GlookoV2Spans.UnsettledFrom{T}"/>) the live records are read again by time. The deleted ones
-    ///     of an earlier run are left out, since it settled them. A second read that does not reach the end takes nothing
-    ///     from the first one but its deletions, whose rows then stay until a reset reads the feed in full.
+    ///     of an earlier run are left out, since it settled them. When the second read does not reach the end, the deletions
+    ///     are left out and the cursor stays, so the next run reads them again. One that answers with no record at all
+    ///     would do so each time, so it lets the cursor move on.
     /// </summary>
     private async Task<T[]> FetchSsv2BasalsAsync<TPage, T>(
         GlookoSyncContext context, SyncResult result, HashSet<SyncDataType> activeTypes, SyncDataType[] dataTypes,
@@ -1588,9 +1589,17 @@ public class GlookoConnectorService
         if (fromCursor && context.TempBasalMapper.UnsettledFrom(records) is { } from)
         {
             context.FeedsReadInFull.Remove(feed);
-            var live = (await FetchSsv2BatchResourceAsync(
-                    context, result, activeTypes, dataTypes, feed, selectRecords, incremental: false, from.Date))
-                .Where(record => record is { SoftDeleted: not true }).ToArray();
+            var startAgain = from.Date > DateTime.MinValue ? from.Date.AddDays(-1) : from.Date;
+            var second = await FetchSsv2BatchResourceAsync(
+                context, result, activeTypes, dataTypes, feed, selectRecords, incremental: false, startAgain);
+            if (second.Length > 0 && !context.FeedsReadInFull.Contains(feed))
+            {
+                context.PendingSsv2Cursors.Remove(feed);
+                if (!context.CutOffFeeds.Contains(feed))
+                    RecordCutOff(result, activeTypes, dataTypes, ConnectorSyncReason.FetchFailed);
+            }
+
+            var live = second.Where(record => record is { SoftDeleted: not true }).ToArray();
             var again = live.Select(KeyOf).ToHashSet();
             records = [.. live, .. records.Where(record => record is not null && !again.Contains(KeyOf(record)))];
         }
@@ -1943,8 +1952,8 @@ public class GlookoConnectorService
         {
             const string feed = GlookoConstants.Ssv2ExtendedBolusesPath, carbsCursor = GlookoConstants.Ssv2ExtendedCarbsCursorKey;
             var (withDoses, withCarbs) = (activeTypes.Contains(SyncDataType.Boluses), activeTypes.Contains(SyncDataType.CarbIntake));
-            var carbsOwed = incremental && withCarbs
-                && await VendorStateAsync<GlookoSsv2Cursor>(carbsCursor, cancellationToken) is null;
+            string[] cursorKeys = [.. withDoses ? [feed] : Array.Empty<string>(), .. withCarbs ? [carbsCursor] : Array.Empty<string>()];
+            var fromTheStart = incremental && await OldestCursorAsync(cursorKeys, cancellationToken) is null;
             var extended = await FetchSsv2SafelyAsync<GlookoExtendedBolusPage, GlookoExtendedBolus>(
                 context,
                 feed,
@@ -1954,7 +1963,7 @@ public class GlookoConnectorService
                 p => p.ExtendedBoluses,
                 incremental,
                 batchStart,
-                cursorKeys: [.. withDoses ? [feed] : Array.Empty<string>(), .. withCarbs ? [carbsCursor] : Array.Empty<string>()]);
+                cursorKeys);
             var (extendedBoluses, extendedCarbs) = context.V4TreatmentMapper.MapSsv2ExtendedBoluses(extended);
             CountUnknownDoses(result, activeTypes, SyncDataType.Boluses,
                 GlookoV4TreatmentMapper.DosesWithoutAmount(extended), "extended boluses");
@@ -1977,7 +1986,7 @@ public class GlookoConnectorService
             async Task<bool> PublishExtendedAsync<T>(List<T> records) where T : class, IV4Record
             {
                 var liveFrom = Clock.GetUtcNow().UtcDateTime - LiveGlucoseSpan;
-                var older = carbsOwed ? records.Where(record => record.Timestamp < liveFrom).ToList() : [];
+                var older = fromTheStart ? records.Where(record => record.Timestamp < liveFrom).ToList() : [];
                 var recent = records.Except(older).ToList();
                 var olderLanded = older.Count == 0 || await PublishRecordTypeAsync(
                     result, activeTypes, older, config, cancellationToken, origin: WriteOrigin.Backfill);

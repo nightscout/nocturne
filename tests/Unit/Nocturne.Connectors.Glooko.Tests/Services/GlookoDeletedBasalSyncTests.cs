@@ -251,7 +251,7 @@ public class GlookoDeletedBasalSyncTests
         (await account.SyncAsync(SyncDataType.TempBasals)).Success.Should().BeTrue();
 
         account.Removed.Should().Equal(BasalIds[0]);
-        account.Asked(GlookoConstants.ScheduledBasalsPath, "startDate")[^1].Should().Be("2026-07-20T00:00:00.000Z");
+        account.Asked(GlookoConstants.ScheduledBasalsPath, "startDate")[^1].Should().Be("2026-07-19T00:00:00.000Z");
         account.State.Vendor[GlookoConstants.ScheduledBasalsPath].Deserialize<GlookoSsv2Cursor>()!.LastGuid.Should().Be("c2");
     }
 
@@ -345,5 +345,38 @@ public class GlookoDeletedBasalSyncTests
             (45.0, (WriteOrigin?)WriteOrigin.Backfill), (30.0, WriteOrigin.Live));
         account.Asked(path, "lastGuid")[^1].Should().Be(GlookoAccount.LastGuid);
         account.Asked(path, "lastGuid").Count(guid => guid != GlookoAccount.LastGuid).Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("""{"message":"x"}""")]
+    [InlineData("""{"scheduledBasals":[],"lastPage":false}""")]
+    [InlineData("""{"lastPage":true}""")]
+    public async Task A_second_read_cut_off_after_its_first_page_keeps_the_cursor_and_is_reported(string nextPage)
+    {
+        var account = await ReadOnAsync(
+            Record(deleted: false), changed: Record(deleted: true),
+            all: $$"""{"scheduledBasals":[{{Record(deleted: false, "2026-07-20T09:00:00.000Z")}}],"lastPage":false,"lastUpdatedAt":"2026-07-20T12:00:00Z","lastGuid":"p1"}""");
+        account.NextPages[(GlookoConstants.ScheduledBasalsPath, "p1")] = nextPage;
+
+        var result = await account.SyncAsync(SyncDataType.TempBasals);
+
+        result.Errors.Should().Equal("Glooko sent only a part of TempBasals");
+        account.Removed.Should().BeEmpty();
+        account.State.Vendor[GlookoConstants.ScheduledBasalsPath].Deserialize<GlookoSsv2Cursor>()!.LastGuid.Should().Be("c1");
+    }
+
+    [Fact]
+    public async Task A_suspension_deleted_later_goes_as_a_basal_and_as_a_pump_mode()
+    {
+        string Suspensions(string guid, bool deleted) => PageAt(guid, Record(deleted)).Replace("scheduledBasals", "suspendBasals");
+        var account = Account(ssv2: true);
+        account.Answers[GlookoConstants.SuspendBasalsPath] = Suspensions("c1", deleted: false);
+        await account.SyncAsync();
+
+        account.Answers[GlookoConstants.SuspendBasalsPath] = Suspensions("c2", deleted: true);
+        account.NextPages[(GlookoConstants.SuspendBasalsPath, "c1")] = Suspensions("c2", deleted: true);
+        await account.SyncAsync();
+
+        account.Removed.Should().BeEquivalentTo([BasalIds[2], SuspensionId]);
     }
 }
