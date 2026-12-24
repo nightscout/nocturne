@@ -2,6 +2,136 @@
  "area": "connectors that read from vendors",
  "issues": [
   {
+   "n": 182,
+   "title": "mylife Cloud service to be terminated",
+   "why_first": "The vendor's pages for Australia and Canada name 31 December 2026, one week from now, and history that is not copied before then may be lost.",
+   "today": "The public mylife pages for Australia and Canada say that mylife Cloud is phased out on 31 December 2026. The international and UK pages say only \"soon\", so the date for other countries is unknown. Nothing in Nocturne mentions this: the mylife connector can still be added, and a first sync reads 6 months. After the end, a person sees \"The service did not answer. Nocturne will try again at the next sync.\", and the sync is tried again every 5 to 15 minutes without end. The issue was closed in May as not planned, but what happens to the connector was not decided.",
+   "blocks": [
+    7065,
+    7258
+   ],
+   "questions": [
+    {
+     "question": "#182 mylife Cloud ends on 31 December 2026 in Australia and Canada, and \"soon\" elsewhere. Today a person who uses the mylife connector would then see \"The service did not answer. Nocturne will try again at the next sync.\", for good. It tries again every 5 to 15 minutes. What should the connector do for people who already use it?",
+     "header": "Existing use",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Keep syncing, explain failures (Recommended)",
+       "description": "It works for as long as the cloud answers in each country. From 1 January a failed sync adds that mylife Cloud ends, stored data stays, and Glooko is the way on. Cost: one text and a date in the code."
+      },
+      {
+       "label": "Stop on 31 December",
+       "description": "No more failed attempts and one clear message. Cost: it also cuts off people in countries where the cloud still works, because only two countries name the date."
+      },
+      {
+       "label": "Change nothing",
+       "description": "No work. People see a message that promises another try, and may look for the fault in their own setup."
+      }
+     ]
+    },
+    {
+     "question": "#182 mylife Cloud is ending. Today mylife is offered beside the other connectors in the app, with no warning. Somebody with a YpsoPump can set it up on 28 December and lose the source three days later. Should a new person still be able to add it?",
+     "header": "New setups",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Yes, with a warning (Recommended)",
+       "description": "The setup page says that the cloud ends and names Glooko. A person can still copy their mylife history while the cloud answers. Cost: one notice, and a later change to hide the connector."
+      },
+      {
+       "label": "Hide it now",
+       "description": "Nobody starts with a source that ends. Cost: a new person cannot copy old mylife data in the last days, or later in countries where it still works."
+      },
+      {
+       "label": "Hide it on 1 January",
+       "description": "Copying stays possible until the known date. Cost: a date rule in the list of connectors, and people elsewhere lose the choice although their cloud may still answer."
+      }
+     ]
+    },
+    {
+     "question": "#182 history before mylife Cloud ends. A first sync reads only 6 months. Somebody who joined in October 2026 has data from April 2026; their 2024 data is still only at mylife. An admin can fetch it with \"Fill in missing history\" on the connector page, but nothing says so. How do we help people save it in time?",
+     "header": "Old history",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Notice with a link (Recommended)",
+       "description": "The mylife page says to download old history before the cloud ends, and links to that card. Cost: one text, and a release before 31 December. People who do not open the page miss it."
+      },
+      {
+       "label": "Notice and a notification",
+       "description": "As the first, and each site that uses mylife also gets one notification in the app. More people see it in time. Cost: a new notification kind for a single use."
+      },
+      {
+       "label": "Fetch all by itself",
+       "description": "Nocturne reads older months without being asked. Nobody has to act. Cost: heavy new code for a week, many requests to mylife, and data a person may not want."
+      },
+      {
+       "label": "Release notes only",
+       "description": "No code. Most people will not read them before the end, and data they did not export from mylife may be gone."
+      }
+     ]
+    },
+    {
+     "question": "#182 where to send people after mylife Cloud ends. The vendor points to Glooko. In #357 two testers in the EU confirmed CamAPS FX with a YpsoPump through Glooko into our Glooko connector: boluses, carbs and basal arrive, about 2 hours late, with no reservoir or pump battery. The old mylife App without CamAPS FX is untested. What should our texts say?",
+     "header": "Way on",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Glooko, with its limits (Recommended)",
+       "description": "Texts name the Glooko connector for CamAPS FX, the delay of about 2 hours, and the switch for sensor readings. Cost: slightly longer text. People know what to expect, also for alerts."
+      },
+      {
+       "label": "Glooko, name only",
+       "description": "Short text. People find out by themselves that readings come about 2 hours late, which matters if they use alerts."
+      },
+      {
+       "label": "Name no replacement",
+       "description": "We promise nothing about another service. People have to search for the way themselves."
+      }
+     ]
+    },
+    {
+     "question": "#182 public texts. The site shows myLife as a pump connector that finds \"CamAPS\" and \"YpsoPump\", the README lists it, and our connection guide for AI assistants (skills/nocturne-connect-data) sends CamAPS FX and YpsoPump users to the mylife connector. When should these change?",
+     "header": "Site, docs",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Move names to Glooko now (Recommended)",
+       "description": "A search for CamAPS or YpsoPump finds Glooko at once. myLife stays listed with \"ends 2026\" until it is removed. Cost: one small pull request now and one later."
+      },
+      {
+       "label": "Change on 1 January",
+       "description": "The texts stay right for the last week. Cost: until then new people are sent to a source that ends within days."
+      },
+      {
+       "label": "Change when code goes",
+       "description": "One pull request for everything. Cost: the site advertises a dead source for weeks or months."
+      }
+     ]
+    },
+    {
+     "question": "#182 the mylife connector is about 40 files plus tests. When the cloud is gone the code can fetch nothing, but stored records still carry its source name, and the app needs that name and logo to show them. When should the connector code go?",
+     "header": "Remove code",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "After it is dead everywhere (Recommended)",
+       "description": "Remove the code once it fails for all users we hear from. Keep the source name, logo and stored data. Cost: we maintain it for some more months."
+      },
+      {
+       "label": "First release of 2027",
+       "description": "Less code soon. Cost: people in countries with a later end lose a source that may still work."
+      },
+      {
+       "label": "Keep it without end",
+       "description": "No removal work. Cost: every change to the shared connector code must still fit it, and its tests keep running."
+      }
+     ]
+    }
+   ]
+  },
+  {
    "n": 6943,
    "title": "Connectors: what a scheduled sync could not read is only in the log",
    "why_first": "A dose can be missing, which makes insulin on board too low, while the connector looks healthy.",
@@ -285,6 +415,177 @@
       {
        "label": "All of them",
        "description": "The same as a first sync does today, with no new rule. Charts and averages can count one sensor twice where the copies differ by more than that."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7065,
+   "title": "mylife: an event that is edited in place is stored a second time, and a month that cannot be unpacked counts as read",
+   "why_first": "A mylife answer that cannot be read counts as an empty month, also an error page the cloud may show when it shuts down.",
+   "today": "MyLifeSyncService reads one month at a time and skips a month whose answer is empty (debug log) or not a ZIP file (warning in the log). MyLifeSoapClient also turns an answer that is not valid XML, or that lacks the result field, into \"empty\". Example: the last stored record is from 28 November, the sync of 2 December cannot read November but reads December, and 29 and 30 November are never asked for again while the sync reports success. An edit has another problem: the id of a record is a hash of its content, so 30 g changed to 35 g is a new record. A scheduled sync takes it only when it is at most 5 minutes older than the newest stored treatment (then 65 g count), otherwise the old 30 g stays, and a later history download gives 65 g.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7065 a mylife month that cannot be read. Today an answer that is broken XML, has no result field, or is not a ZIP counts as a month with no events. The sync says success, goes on with December, and the end of November is never read again. Data that fails to decrypt already stops the sync. What should happen in the other cases?",
+     "header": "Unreadable",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Stop there and retry (Recommended)",
+       "description": "Like failed decryption: earlier months stay stored, the connector shows \"an answer that Nocturne cannot read\", and the next sync tries again. Cost: a month that stays broken holds back newer data until an admin downloads from a later day."
+      },
+      {
+       "label": "Read on, report failure",
+       "description": "Newer data still arrives and the sync shows as failed. Cost: the next sync starts after the bad month, so somebody must download that month by hand."
+      },
+      {
+       "label": "Read on, remember month",
+       "description": "Newer data arrives and the bad month is tried again at later syncs. Cost: the most work, a new stored list of owed months for a service that is ending."
+      }
+     ]
+    },
+    {
+     "question": "#7065 a mylife month that is really empty: a valid answer whose result field has no content. Today it counts as \"no events\", with only a debug line in the log. It is unknown whether mylife also sends this when something went wrong. Example: a pump started in October, and the first sync also asks for July to September. How should an empty result count?",
+     "header": "Empty month",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "As no events (Recommended)",
+       "description": "First syncs of new pump users keep working. Cost: if mylife sends an empty result for a fault, those days are still missed without a word."
+      },
+      {
+       "label": "Failure if data is stored",
+       "description": "Empty is fine for a month we know nothing of, but a failure when Nocturne already has mylife records of that month. Cost: one more read of the database for each empty month."
+      },
+      {
+       "label": "Always a failure",
+       "description": "Nothing is missed in silence. Cost: a new pump user whose first months are empty could never finish a first sync."
+      }
+     ]
+    },
+    {
+     "question": "#7065 an event edited in mylife: 30 g becomes 35 g. No capture shows whether mylife sends the change under the same event id or deletes the old event and sends a new one (that case works since #7075). If it keeps the id, today either the old 30 g stays or both count as 65 g. The cloud may end in a week. What do we do without a capture?",
+     "header": "Edited event",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Close unless captured (Recommended)",
+       "description": "No code on a guess. If nobody sends a capture before the cloud ends, this part is closed. Cost: a person whose edit doubled carbs must delete one entry by hand."
+      },
+      {
+       "label": "Replace by event id",
+       "description": "Store mylife's event id with new records; the same id with other content replaces the old one. Cost: a guess about mylife, new stored data, and rows stored before are not covered."
+      },
+      {
+       "label": "Match a downloaded range",
+       "description": "A history download removes mylife records of its range that the answer no longer has. Also cleans old rows. Cost: an incomplete answer could delete real doses."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7027,
+   "title": "MyFitnessPal: a diary entry that comes back as a null node can be withdrawn as deleted",
+   "why_first": "Small fix, but a wrong choice either removes food a person still has or stops food sync for an account.",
+   "today": "MyFitnessPalConnectorService reads the whole diary once a day to find deleted entries. An entry whose content comes back as null (a null node) is skipped with no message. Example: lunch with 45 g is stored and waits for a match; both reads of the diary give it as null, so Nocturne withdraws it as deleted, with its match suggestion, until a later sync reads it again. Matched and dismissed entries are safe. If the whole list item is null, the page fails since #7044 and no food is stored. Whether MyFitnessPal ever sends either is unknown.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7027 a MyFitnessPal entry that comes back with no content (null) and is not marked as deleted. We cannot tell which entry it is. Today a stored lunch of 45 g that waits for a match can be withdrawn as deleted because of it. What should a diary read with such an entry do?",
+     "header": "Null entry",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Store rest, withdraw nothing (Recommended)",
+       "description": "All readable food is stored and nothing is removed after that read. Cost: if an account always has a null entry, food deleted in MyFitnessPal keeps waiting for a match until the person dismisses it."
+      },
+      {
+       "label": "Fail the read",
+       "description": "Nothing wrong is stored or removed, and the connector shows an error. Cost: an account that always has a null entry gets no food at all."
+      },
+      {
+       "label": "Withdraw after 7 days",
+       "description": "As the first, but an entry missing from every daily read for 7 days is removed. Cost: a new stored date per entry, and a food that is always null is still removed in the end."
+      }
+     ]
+    },
+    {
+     "question": "#7027 when to look again. To find deleted entries, Nocturne reads the whole diary (up to 200 pages) once a day; normal syncs read only recent pages. If a full read had a null entry and so removed nothing, when should the next full read be?",
+     "header": "Next check",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "After a day (Recommended)",
+       "description": "The read counts as done. An account that always has a null entry causes no extra load. Cost: a deletion can show up to a day later after a one-time fault."
+      },
+      {
+       "label": "At the next sync",
+       "description": "A one-time fault is cleared within minutes. Cost: an account that always has a null entry reads its whole diary at every sync, every 15 minutes by default, and may be blocked."
+      }
+     ]
+    },
+    {
+     "question": "#7027 what a person sees of a null entry. A manual sync can already show how many records Nocturne could not read. A scheduled sync writes this only to the log (#6943 is about that). Today a null entry appears in neither. Where should it count?",
+     "header": "Tell person",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Log and sync result (Recommended)",
+       "description": "The log gets a warning, and a manual sync counts it as a record that could not be read. When #6943 is built, scheduled syncs show it too. Cost: an account that always has one sees the note at each manual sync."
+      },
+      {
+       "label": "Log only",
+       "description": "No note that a person can do nothing about. Cost: somebody who misses a lunch gets no hint why."
+      }
+     ]
+    },
+    {
+     "question": "#7027 the case next to it: the whole list item is null, not only its content. Since #7044 such a page fails, so the sync stores no food at all and shows an error. An account that always has one would never get food. Should both cases follow the same rule?",
+     "header": "Null item",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Yes, one rule (Recommended)",
+       "description": "Whatever you choose for a null entry also holds here. One rule and one test table. Cost: changes a behaviour that is one day old, and its tests."
+      },
+      {
+       "label": "No, keep failing",
+       "description": "A null item may mean the answer is damaged, so nothing from it is stored. Cost: two rules for nearly the same fault, and food can stop for good."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7258,
+   "title": "mylife: check event 27, and what \"Consolidate meal carbs\" says when it is off",
+   "why_first": "After the cloud ends nobody can capture an event 27 any more, so waiting has no end.",
+   "today": "mylife numbers its kinds of events. Number 2, a finger stick, is stored as a blood glucose check. Number 27 is called ManualGlucoseAlt in our code, but MyLifeSensorGlucoseMapper stores it as a sensor reading, so a value of 95 mg/dL typed in by a person would count in time in range. What number 27 really is, and whether any account has it, is unknown. The other half, the text of the meal setting, is done in the open pull request #7277.",
+   "blocks": [],
+   "questions": [
+    {
+     "question": "#7258 mylife event 27. It is stored as a sensor reading, though our name for it, ManualGlucoseAlt, sounds like a value typed in by a person. A 95 mg/dL of this kind counts in time in range. mylife also sends a yes/no field EventSourceIsManualEntry, which we read but do not use. No capture exists, and the cloud may end in a week. What do we do?",
+     "header": "Event 27",
+     "multiSelect": false,
+     "options": [
+      {
+       "label": "Leave it and close (Recommended)",
+       "description": "No change on a guess for a source that is ending. Cost: if such events exist, they stay in time in range as sensor readings."
+      },
+      {
+       "label": "Let the field decide",
+       "description": "Marked as manual entry: stored as a blood glucose check. Otherwise as today. Cost: small pull request. A stored reading stays beside the new check after a history download unless we also remove it."
+      },
+      {
+       "label": "Always a glucose check",
+       "description": "Follows the name in our code. Cost: if event 27 is in fact a sensor value, readings go missing from the graph and from time in range."
+      },
+      {
+       "label": "Keep open for capture",
+       "description": "Nothing changes until somebody sends one. Cost: once the cloud is gone, the issue can never be settled."
       }
      ]
     }
