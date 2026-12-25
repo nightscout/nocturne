@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -69,6 +70,7 @@ public class DataSourceServiceHealthRecordsTests : IDisposable
         reader,
         new SourceOwnedDataRepository(context.AsFactory(), new TestAuditActor(), Mock.Of<IStatusOverrideKeeper>()),
         new DemoDataPurgeRepository(context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()),
+        PurgingTreatments.Service,
         new ConnectorConfigurationRepository(context.AsFactory(), time: TimeProvider.System),
         Mock.Of<ISensorGlucoseRepository>(),
         Mock.Of<IMeterGlucoseRepository>(),

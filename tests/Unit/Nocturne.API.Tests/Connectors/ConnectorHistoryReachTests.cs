@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using System.Reflection;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
@@ -145,6 +146,7 @@ public class ConnectorHistoryReachTests
         Mock.Of<ISourceOwnedDataReader>(),
         Mock.Of<ISourceOwnedDataPurge>(),
         Mock.Of<IDemoDataPurge>(),
+        PurgingTreatments.Service,
         Mock.Of<IConnectorConfigurationRepository>(),
         Mock.Of<ISensorGlucoseRepository>(),
         Mock.Of<IMeterGlucoseRepository>(),
