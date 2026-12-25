@@ -51,7 +51,7 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>,
         CancellationToken ct = default);
 
     /// <summary>
-    /// The snapshots that say whether the pump is suspended (<see cref="PumpSnapshot.Suspended"/> is set) at the
+    /// The snapshots that say whether the pump is suspended (<see cref="PumpSnapshotSuspension"/>) at the
     /// latest such date before <paramref name="before"/> and at the first such date after <paramref name="after"/>,
     /// each read only when given. Given <paramref name="storedBy"/>, only the snapshots the server stored by then
     /// are read.
@@ -62,9 +62,9 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>,
 
     /// <summary>
     /// The first snapshot dated after <paramref name="reportedAt"/>, when a snapshot was dated and stored after
-    /// <paramref name="expiresAt"/> and none after <paramref name="reportedAt"/> through that one says whether the
-    /// pump is suspended; null otherwise. Given <paramref name="storedBy"/>, only the snapshots the server stored
-    /// by then are read.
+    /// <paramref name="expiresAt"/> and none between <paramref name="reportedAt"/> and that one says whether the
+    /// pump is suspended; null otherwise. That one may say so itself. Given <paramref name="storedBy"/>, only the
+    /// snapshots the server stored by then are read.
     /// </summary>
     /// <remarks>
     /// Stored too, so a snapshot its source dated ahead does not count before that time has passed.
@@ -72,6 +72,9 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>,
     /// </remarks>
     Task<PumpSnapshot?> GetFirstOfSilenceAsync(
         DateTime reportedAt, DateTime expiresAt, DateTime? storedBy = null, CancellationToken ct = default);
+
+    /// <summary>When the oldest snapshot is dated whose status text is an AAPS running mode; null when none is.</summary>
+    Task<DateTime?> GetFirstAapsModeAsync(CancellationToken ct = default);
 
     /// <summary>
     /// The first snapshot that says the pump is suspended dated from <paramref name="from"/> on and, when given, before
@@ -106,7 +109,7 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>,
 
     /// <summary>
     /// What the snapshots dated from <paramref name="from"/> through <paramref name="through"/> say of a suspension, by date
-    /// then id: their id, date, arrival, pump clock and <see cref="PumpSnapshot.Suspended"/>, and nothing else. Given
+    /// then id: their id, date, arrival, pump clock and what <see cref="PumpSnapshotSuspension"/> reads, and nothing else. Given
     /// <paramref name="storedBy"/>, only the snapshots the server stored by then are read.
     /// </summary>
     /// <remarks>Reads past the caller's history clamp, as <see cref="GetByIdsPastClampAsync"/> does.</remarks>
@@ -128,10 +131,11 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>,
     /// date before theirs that was stored after them or whose pump mode, where theirs is set, is not theirs. For
     /// the suspension each is compared with the snapshots at the latest date before it that say whether the pump
     /// is suspended, whichever device sent them: it is among these when one of those was stored after it, when it
-    /// says something else, and when they say suspended and it says suspended after they expired, after one that does not
-    /// say, or stored after a snapshot dated later: a suspension that expired can then open again. One that does
-    /// not say is among these when they say suspended and it is the first after them, or the first dated and
-    /// stored more than <paramref name="expiry"/> after them, which expires them.
+    /// says something else, and when they say suspended and it says suspended after they expired, as the one that
+    /// expires them, after one that does not say, or stored after a snapshot dated later: a suspension that expired can
+    /// then open again, or a delivering one stored before it can end what it reports. One that does not say is among
+    /// these when they say suspended and it is the first after them, or the first dated and stored more than
+    /// <paramref name="expiry"/> after them, which expires them.
     /// </summary>
     Task<IReadOnlySet<Guid>> GetStateChangesAsync(
         DateTime from, DateTime? storedAfter, DateTime storedThrough, TimeSpan expiry, CancellationToken ct = default);

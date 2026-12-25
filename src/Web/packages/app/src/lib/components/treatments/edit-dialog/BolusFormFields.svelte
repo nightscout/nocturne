@@ -16,6 +16,7 @@
       programmed: number | undefined;
       delivered: number | undefined;
       duration: number | undefined;
+      immediateInsulin: number | undefined;
       automatic: boolean;
       insulinType: string;
       patientInsulinId: string | undefined;
@@ -96,6 +97,19 @@
     </Select.Root>
   </div>
 </div>
+
+{#if form.bolusType === BolusType.Dual}
+  <div class="space-y-2">
+    <Label for="immediate-insulin">Given at once (U)</Label>
+    <Input
+      id="immediate-insulin"
+      type="number"
+      step="0.05"
+      min="0"
+      bind:value={form.immediateInsulin}
+    />
+  </div>
+{/if}
 
 {#if typeLocked}
   <p id="bolus-type-locked" class="text-sm text-muted-foreground">

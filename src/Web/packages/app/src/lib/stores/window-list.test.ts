@@ -58,6 +58,76 @@ describe("RecordList", () => {
     return { list, read, readAt, ask, lastFrom };
   }
 
+  describe("told to start over", () => {
+    /** A list whose reads cover the last half hour, and that holds a row from two days ago. */
+    async function holdingOlder() {
+      const made = makeList();
+      await made.readAt(NOW - 25 * HOUR, [row("older", NOW - 48 * HOUR)]);
+      await made.readAt(NOW, [row("a", NOW), row("older", NOW - 48 * HOUR)]);
+      expect(ids(made.list)).toEqual(["a", "older"]);
+      return made;
+    }
+
+    it("keeps the rows until a read answers, then only what the last day's read brings", async () => {
+      const { list, readAt, lastFrom } = await holdingOlder();
+
+      list.startOver();
+      expect(ids(list)).toEqual(["a", "older"]);
+      const missed = await readAt(NOW + MINUTE, [row("b", NOW - HOUR)]);
+
+      expect(lastFrom()).toBe(NOW + MINUTE - 24 * HOUR);
+      expect(ids(list)).toEqual(["b"]);
+      expect(missed).toBe(0);
+    });
+
+    it("does so once", async () => {
+      const { list, readAt, lastFrom } = await holdingOlder();
+      list.startOver();
+      await readAt(NOW + MINUTE, [row("a", NOW)]);
+
+      const missed = await readAt(NOW + 2 * MINUTE, [row("a", NOW), row("b", NOW + MINUTE)]);
+
+      expect(lastFrom()).toBe(NOW - 2 * MINUTE);
+      expect(missed).toBe(1);
+    });
+
+    it("still owes it after a read that failed, and keeps the rows", async () => {
+      const { list, readAt } = await holdingOlder();
+      list.startOver();
+
+      await readAt(NOW + MINUTE, offline());
+      expect(ids(list)).toEqual(["a", "older"]);
+      expect(list.failed).toBe(true);
+      await readAt(NOW + 2 * MINUTE, []);
+
+      expect(ids(list)).toEqual([]);
+      expect(list.failed).toBe(false);
+    });
+
+    it("still owes it after a read asked for before", async () => {
+      const { list, readAt, ask } = await holdingOlder();
+      const early = ask();
+      list.startOver();
+
+      await early([row("a", NOW)]);
+      expect(ids(list)).toEqual(["a", "older"]);
+      await readAt(NOW + MINUTE, []);
+
+      expect(ids(list)).toEqual([]);
+    });
+
+    it("keeps a row that arrives while the read is in flight", async () => {
+      const { list, ask } = await holdingOlder();
+      list.startOver();
+      const answer = ask();
+      list.apply("create", { doc: row("live", NOW) });
+
+      await answer([]);
+
+      expect(ids(list)).toEqual(["live"]);
+    });
+  });
+
   describe("what a read asks for", () => {
     it("is the last day at first, up to the cap", async () => {
       const { read, readAt } = makeList(5);
@@ -462,6 +532,16 @@ describe("RecordList", () => {
       expect(list.gap).toEqual({ fromMs: NOW, toMs: NOW + 30 * MINUTE });
     });
 
+    it("does not open on a list whose reads all answered, when the feed goes silent", async () => {
+      const { list, readAt } = makeList();
+      await readAt(NOW, [row("a", NOW)]);
+
+      list.feedSilent();
+      list.loseFeed();
+
+      expect(list.failed).toBe(false);
+    });
+
     it("has no known start before any read answers", async () => {
       const { list, readAt } = makeList();
 
@@ -755,6 +835,18 @@ describe("GlucoseList", () => {
     return { list, read, first, readAt };
   }
 
+  it("drops a reading stamped ahead of the clock when it starts over, as a slow clock sees the newest", async () => {
+    const { list, first, readAt } = makeList();
+    first.mockResolvedValue([reading("left", NOW - MINUTE)]);
+    await readAt(NOW);
+    list.addCreated([reading("ahead", NOW + 2 * MINUTE, 300)]);
+    list.startOver();
+
+    await readAt(NOW + 1_000);
+
+    expect(names(list)).toEqual(["left"]);
+  });
+
   describe("two readings of one time", () => {
     // The uploader's ids sort the other way from the ids of the records.
     const older = { ...reading("f-uploaded", NOW, 100), recordId: "0198c2a4-0000" };
@@ -905,6 +997,27 @@ describe("GlucoseList", () => {
 
     expect(first).toHaveBeenLastCalledWith("2026-10-20T09:00:00.000Z");
     expect(names(list)).toEqual(["live"]);
+  });
+
+  it("keeps a live reading stamped a few minutes past the end of a read", async () => {
+    const { list, readAt } = makeList();
+    await readAt(NOW);
+    list.add([reading("ahead", NOW + 4 * MINUTE)]);
+
+    await readAt(NOW + MINUTE);
+
+    expect(names(list)).toEqual(["ahead"]);
+  });
+
+  it("keeps a live finger-stick, which no read serves, when a read answers", async () => {
+    const { list, first, readAt } = makeList();
+    list.add([{ _id: "stick", type: "mbg", mills: NOW - MINUTE } as Entry]);
+    first.mockResolvedValueOnce([reading("a", NOW - 2 * MINUTE)]);
+
+    await readAt(NOW);
+    await readAt(NOW + MINUTE);
+
+    expect(names(list)).toContain("stick");
   });
 
   it("keeps the older readings its first read tops a quiet window up with", async () => {

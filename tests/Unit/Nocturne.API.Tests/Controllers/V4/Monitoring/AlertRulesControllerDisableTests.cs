@@ -97,6 +97,7 @@ public class AlertRulesControllerDisableTests
             new SubjectRepository(new TestNocturneDbContextFactory(db), AccountLinkRoutes.Off, time: TimeProvider.System),
             alerts ?? new AlertRepository(new TestNocturneDbContextFactory(db)),
             new AlertRuleRepository(new TestNocturneDbContextFactory(db), time ?? TimeProvider.System),
+            new DndWindowRepository(new TestNocturneDbContextFactory(db), time ?? TimeProvider.System),
             SettableTenantAccessor.Resolved(db.TenantId),
             referenceService.Object,
             Mock.Of<IAlertDeliveryService>(),
@@ -462,27 +463,19 @@ public class AlertRulesControllerDisableTests
         VerifyNothingClosed(tracker, handler);
     }
 
-    [Fact]
-    public async Task Deleting_an_enabled_rule_closes_before_removing_it()
+    /// <summary>A rule that is off holds an open alert when the close after its turn-off failed.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Deleting_a_rule_closes_before_removing_it(bool enabled)
     {
-        var (controller, excursionId, tracker, handler, ruleExistedAtClose) = await CreateAsync(enabled: true);
+        var (controller, excursionId, tracker, handler, ruleExistedAtClose) = await CreateAsync(enabled);
 
         var result = await controller.DeleteRule(RuleId, CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
         VerifyClosed(excursionId, tracker, handler, deleted: true);
         ruleExistedAtClose().Should().BeTrue("the close must run while the rule still exists");
-    }
-
-    [Fact]
-    public async Task Deleting_a_disabled_rule_closes_nothing()
-    {
-        var (controller, _, tracker, handler, _) = await CreateAsync(enabled: false);
-
-        var result = await controller.DeleteRule(RuleId, CancellationToken.None);
-
-        result.Should().BeOfType<NoContentResult>();
-        VerifyNothingClosed(tracker, handler);
     }
 
     [Fact]

@@ -53,8 +53,21 @@ internal interface ITreatmentDecomposer
     Task SettleIdentitiesAsync(IReadOnlyList<Treatment> treatments, CancellationToken ct = default);
 
     /// <summary>
+    /// Gives each treatment that names itself by its <c>syncIdentifier</c> alone, and that nothing is stored under that
+    /// name for, the id of the stored treatment <see cref="TreatmentFallbackKey"/> matches it to, and the client ids that
+    /// one holds and it omits (<see cref="TreatmentClientId.KeepStored"/>).
+    /// </summary>
+    /// <param name="treatments">The treatments of a create.</param>
+    /// <param name="clamped">Whether the writer's reads are limited to the last 24 hours.</param>
+    /// <param name="ct">Cancels the lookup.</param>
+    /// <returns>The treatments given an id, each with the client ids it was sent with (<see cref="TreatmentClientId.AllOf(Treatment)"/>).</returns>
+    Task<IReadOnlyDictionary<Treatment, IReadOnlyList<string?>>> SettleSyncIdentifiersAsync(
+        IReadOnlyList<Treatment> treatments, bool clamped, CancellationToken ct = default);
+
+    /// <summary>
     /// Gives each of <paramref name="carbs"/>, split off a meal (<see cref="PreBolusSplit"/>), the id its
-    /// carbs are stored under when that is another of <see cref="PreBolusSplit.CarbsIdLookupForms"/>.
+    /// carbs are stored under: that of the stored meal when the meal was sent under the id reads serve it by, and
+    /// another of <see cref="PreBolusSplit.CarbsIdLookupForms"/> when they are held under that.
     /// </summary>
     Task SettleSplitCarbsIdsAsync(IReadOnlyList<Treatment> carbs, CancellationToken ct = default);
 
@@ -69,7 +82,7 @@ internal interface ITreatmentDecomposer
     Task FoldRestoredPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds);
 
     /// <inheritdoc cref="ITreatmentService.ReplayPumpSuspensionsAsync"/>
-    Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
+    Task ReplayPumpSuspensionsAsync(
         IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin,
         CancellationToken ct = default);
 
@@ -105,6 +118,14 @@ internal interface ITreatmentDecomposer
     /// </summary>
     /// <returns>Total number of v4 records deleted across all tables.</returns>
     Task<int> InvalidateAsync(IReadOnlyCollection<string> legacyIds, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// <see cref="InvalidateAsync"/> as the scope's writer: a person's delete in their app, which a later upload of the id
+    /// does not undo. It takes <paramref name="sameDose"/> in the same transaction, by row alone: what else is stored under
+    /// their legacy ids, such as the bolus carbs were sent with, is another dose.
+    /// </summary>
+    Task<int> TakeBackAsync(
+        string legacyId, IReadOnlyCollection<StoredTreatmentRow> sameDose, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
     /// The subset of <paramref name="legacyIds"/> held only by records the user deleted, which a

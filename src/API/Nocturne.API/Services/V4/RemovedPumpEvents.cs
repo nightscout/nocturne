@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Audit;
@@ -139,7 +140,7 @@ internal sealed class RemovedPumpEvents(
             StateSpanCategory.PumpMode, at.Min().AddMilliseconds(-1), at.Max(), [null], PumpModeSpanClock.FollowingRead, ct));
         var changed = new List<(StateSpan Span, DateTime Start, DateTime? End)>();
         var toEnd = new List<StateSpan>();
-        var startedEarlier = new List<(StateSpan Span, DateTime Start, DateTime? End, string? By)>();
+        var startedEarlier = new List<(StateSpan Span, DateTime Start, DateTime? End, string? By, bool Expired)>();
         foreach (var span in around[StateSpanCategory.PumpMode].Where(s => PumpModeLines.IsSuspension(s.State)))
         {
             var (start, end) = (span.StartTimestamp, span.EndTimestamp);
@@ -150,7 +151,7 @@ internal sealed class RemovedPumpEvents(
             if (endedByAMoved || (span.StartTimestamp != start && (end <= span.StartTimestamp || end == start)))
                 toEnd.Add(span);
             else if (span.StartTimestamp < start)
-                startedEarlier.Add((span, start, end, span.SupersededById));
+                startedEarlier.Add((span, start, end, span.SupersededById, span.EndedByExpiry()));
             else if (span.StartTimestamp == start)
                 continue;
             changed.Add((span, start, end));
@@ -166,12 +167,17 @@ internal sealed class RemovedPumpEvents(
         foreach (var (span, end) in toEnd.Zip(await EndAtTheNextRecordAsync(around, toEnd, moving, resumesAt, ct)))
             endsNow[span] = end;
         var ends = await EndAtTheNextRecordAsync(around, [.. startedEarlier.Select(e => e.Span)], moving, resumesAt, ct);
-        foreach (var ((span, start, end, by), next) in startedEarlier.Zip(ends))
+        foreach (var ((span, start, end, by, expired), next) in startedEarlier.Zip(ends))
         {
             // Past its old start the suspension ends as it did: nothing there changed, and a person may have set that end.
             var endsSooner = next <= start;
             if (!endsSooner)
+            {
                 (span.EndTimestamp, span.SupersededById) = (end, by);
+                if (expired)
+                    span.MarkExpired();
+            }
+
             endsNow[span] = endsSooner ? next : end;
         }
 
@@ -239,10 +245,14 @@ internal sealed class RemovedPumpEvents(
         foreach (var span in ended)
         {
             (span.EndTimestamp, span.SupersededById) = (null, null);
-            var end = TimeBounds.Earlier(await EndOfNextEventAsync(span, moving, resumes, ct), await EndOfNextStatusAsync(span, ct));
+            var resumed = await EndOfNextEventAsync(span, moving, resumes, ct);
+            var status = await EndOfNextStatusAsync(span, ct);
+            var end = TimeBounds.Earlier(resumed, status?.End);
             // The store ends an open span at the suspension after it.
             var next = new PumpSuspensionEnds(pumpModes, [], []).FirstStoredAfter(span);
             span.EndTimestamp = end < next || next is null ? end : null;
+            if (status is { Expired: true } && resumed != end)
+                span.MarkExpired();
             ends.Add(TimeBounds.Earlier(end, next));
         }
 
@@ -260,9 +270,12 @@ internal sealed class RemovedPumpEvents(
 
     /// <summary>
     /// The end the first status after <paramref name="open"/> started that resumes gives it: one that says the pump
-    /// delivers after one that says suspended. One that repeats that it delivers is no resume.
+    /// delivers after one that says suspended. One that repeats that it delivers is no resume. When a suspended one
+    /// expired before it, or with none after it (<see cref="ReportedSuspensions"/>), it is the end that gives, and the span
+    /// expired there. So did one that the status ends without saying when the pump resumed
+    /// (<see cref="PumpSuspensionFold.Confirmed"/>).
     /// </summary>
-    private async Task<DateTime?> EndOfNextStatusAsync(StateSpan open, CancellationToken ct)
+    private async Task<(DateTime End, bool Expired)?> EndOfNextStatusAsync(StateSpan open, CancellationToken ct)
     {
         PumpModeSpanClock.Transition? opener = PumpModeFolder.OpenerId(open) is { } id
             && (await snapshots.GetByIdsPastClampAsync([id], ct)).FirstOrDefault() is { } status
@@ -270,11 +283,39 @@ internal sealed class RemovedPumpEvents(
                 : null;
         var next = await FirstDeliveringAfterAsync(opener?.SentAt ?? open.StartTimestamp, ct);
         if (next is not null
-            && !(await snapshots.GetNearestReportingAsync(next.Timestamp, after: null, storedBy: null, ct)).Any(p => p.Suspended == true))
+            && !(await snapshots.GetNearestReportingAsync(next.Timestamp, after: null, storedBy: null, ct)).Any(p => p.SaysSuspended() == true))
             next = await snapshots.GetFirstSuspendedAsync(next.Timestamp, before: null, ct) is { } suspended
                 ? await FirstDeliveringAfterAsync(suspended.Timestamp, ct)
                 : null;
-        return next is null ? null : PumpModeSpanClock.EndAt(open, PumpModeFolder.TransitionOf(next), opener);
+        await foreach (var expiry in ExpiriesBeforeAsync(next?.Timestamp ?? DateTime.MaxValue, ct))
+        {
+            if (PumpModeSpanClock.EndAt(open, expiry, opener) is { } expired)
+                return (expired, true);
+        }
+
+        if (next is null)
+            return null;
+
+        var last = (await snapshots.GetNearestReportingAsync(next.Timestamp, after: null, storedBy: null, ct))
+            .Where(p => p.Suspended == true && p.Timestamp < next.Timestamp).MaxBy(p => p.Timestamp);
+        var resume = PumpModeFolder.ResumeOf(next, last);
+        return PumpModeSpanClock.EndAt(open, resume, opener) is { } end ? (end, resume.SuspendedAt is not null) : null;
+    }
+
+    /// <summary>
+    /// The expiries of the suspended statuses in a row before <paramref name="until"/>, the time of the status that says
+    /// the pump delivers, that no later one confirmed in time, oldest first.
+    /// </summary>
+    private async IAsyncEnumerable<PumpModeSpanClock.Transition> ExpiriesBeforeAsync(
+        DateTime until, [EnumeratorCancellation] CancellationToken ct)
+    {
+        var run = (await snapshots.GetSuspendedRunAsync(until, storedBy: null, ct)).OrderBy(p => p.At).ToList();
+        foreach (var (at, id) in run.Where((p, i) => (i + 1 < run.Count ? run[i + 1].At : until) - p.At > PumpSuspensionFold.Expiry))
+        {
+            if (await snapshots.GetFirstOfSilenceAsync(at, at + PumpSuspensionFold.Expiry, storedBy: null, ct) is { } first
+                && (await snapshots.GetByIdsPastClampAsync([id], ct)).FirstOrDefault() is { } status)
+                yield return PumpModeFolder.TransitionOf(new ReportedSuspensions.Expiry(status, first));
+        }
     }
 
     private async Task<PumpSnapshot?> FirstDeliveringAfterAsync(DateTime after, CancellationToken ct) =>
@@ -301,7 +342,7 @@ internal sealed class RemovedPumpEvents(
 
         // Folded without the records after it, so it opens a suspension that is still to end.
         var opened = await statuses.ReplayPumpModesAsync([first.Id], origin, cancellationToken: ct);
-        if (opened.ContainsKey(PumpSuspensionSpanKeys.OfStatus(first.Id)))
+        if (opened.Contains(PumpSuspensionSpanKeys.OfStatus(first.Id)))
             await EndAtTheNextRecordAsync(
                 start, end ?? DateTime.MaxValue, s => s.OriginalId == PumpSuspensionSpanKeys.OfStatus(first.Id), origin, ct);
     }
