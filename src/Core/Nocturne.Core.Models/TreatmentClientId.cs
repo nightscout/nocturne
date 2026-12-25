@@ -72,6 +72,19 @@ public static class TreatmentClientId
         }
     }
 
+    /// <summary>
+    /// Takes back from <paramref name="written"/> each client id <see cref="KeepStored"/> gave it, by the
+    /// <see cref="AllOf(Treatment)"/> it was <paramref name="sent"/> with, for a writer who may not read the stored record.
+    /// </summary>
+    public static void DropKept(Treatment written, IReadOnlyList<string?> sent)
+    {
+        for (var i = 0; i < Fields.Count; i++)
+        {
+            if (sent[i] is null)
+                written.AdditionalProperties?.Remove(Fields[i]);
+        }
+    }
+
     /// <summary>The <c>NSCLIENT_ID</c> <paramref name="treatment"/> carries, as text whatever its kind, or null.</summary>
     public static string? NsClientIdOf(Treatment treatment) =>
         KeptField.AnyKindAsText(KeptField.Nullable(treatment.AdditionalProperties), NsClientIdField);

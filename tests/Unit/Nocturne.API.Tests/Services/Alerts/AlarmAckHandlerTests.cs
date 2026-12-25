@@ -120,6 +120,27 @@ public class AlarmAckHandlerTests
     }
 
     [Fact]
+    public async Task An_ack_snoozes_the_instance_still_open_beside_a_resolved_one()
+    {
+        var urgent = await _tenant.SeedAsync();
+        await using (var seed = await _tenant.Contexts.CreateDbContextAsync())
+        {
+            seed.TenantId = AlarmTestTenant.Tenant;
+            seed.AlertInstances.Add(new AlertInstanceEntity
+            {
+                Id = Guid.NewGuid(), TenantId = AlarmTestTenant.Tenant, AlertExcursionId = urgent.ExcursionId,
+                TriggeredAt = AlarmTestTenant.Now.AddMinutes(-40), ResolvedAt = AlarmTestTenant.Now.AddMinutes(-35),
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        var result = await CreateHandler().AckAsync(2, urgent.ExcursionId.ToString(), 60_000, actingFor: null, CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        (await _tenant.InstanceAsync(urgent.InstanceId)).SnoozedUntil.Should().Be(AlarmTestTenant.Now.AddMinutes(1));
+    }
+
+    [Fact]
     public async Task An_ack_leaves_another_sounding_alarm_uncleared()
     {
         var urgent = await _tenant.SeedAsync();

@@ -82,6 +82,18 @@ public enum NotificationLabel
     [EnumMember(Value = "alert_forecast_off_subtitle"), JsonStringEnumMemberName("alert_forecast_off_subtitle")]
     AlertForecastOffSubtitle,
 
+    [EnumMember(Value = "alert_open_exercise_subtitle"), JsonStringEnumMemberName("alert_open_exercise_subtitle")]
+    AlertOpenExerciseSubtitle,
+
+    [EnumMember(Value = "alert_open_exercise_silent_subtitle"), JsonStringEnumMemberName("alert_open_exercise_silent_subtitle")]
+    AlertOpenExerciseSilentSubtitle,
+
+    [EnumMember(Value = "alert_open_pump_connection_subtitle"), JsonStringEnumMemberName("alert_open_pump_connection_subtitle")]
+    AlertOpenPumpConnectionSubtitle,
+
+    [EnumMember(Value = "alert_open_pump_connection_silent_subtitle"), JsonStringEnumMemberName("alert_open_pump_connection_silent_subtitle")]
+    AlertOpenPumpConnectionSilentSubtitle,
+
     [EnumMember(Value = "alert_channel_stopped"), JsonStringEnumMemberName("alert_channel_stopped")]
     AlertChannelStopped,
 

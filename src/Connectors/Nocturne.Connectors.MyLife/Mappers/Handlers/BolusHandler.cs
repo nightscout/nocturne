@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Nocturne.Connectors.Core.Models;
+using System.Text.RegularExpressions;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.MyLife.Configurations;
 using Nocturne.Connectors.MyLife.Mappers.Constants;
@@ -16,7 +17,7 @@ namespace Nocturne.Connectors.MyLife.Mappers.Handlers;
 /// Handles MyLife bolus events, creating Bolus records and optionally
 /// linked CarbIntake and BolusCalculation records when applicable.
 /// </summary>
-internal sealed class BolusHandler : IMyLifeHandler
+internal sealed partial class BolusHandler : IMyLifeHandler
 {
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<MyLifeConnectorConfiguration>();
 
@@ -122,6 +123,25 @@ internal sealed class BolusHandler : IMyLifeHandler
         return events.Where(ev => ev.Deleted && IsBolus(ev)).Select(ServedRecordOf).Where(record => !live.Contains(record.Key));
     }
 
+    /// <summary>The fields of a bolus event that the handler reads.</summary>
+    private static readonly HashSet<string> ReadFields =
+    [
+        MyLifeJsonKeys.AmountOfBolus, MyLifeJsonKeys.DurationInMinutes, MyLifeJsonKeys.BolusIsCalculated,
+        MyLifeJsonKeys.SuggestedMealBolus, MyLifeJsonKeys.CalcBg, MyLifeJsonKeys.CalcIob, .. MyLifeMapperHelpers.BolusCarbNames,
+    ];
+
+    /// <summary>
+    /// The names of the fields of a dual bolus that nothing reads. One of them may be the part given at once, which
+    /// no event seen so far names. A name that is not a plain identifier is left out, since these are logged.
+    /// </summary>
+    internal static IEnumerable<string> UnreadDualFields(MyLifeEvent ev) =>
+        ev.EventTypeId == MyLifeEventType.BolusDual && MyLifeMapperHelpers.ParseInfo(ev.InformationFromDevice) is { } info
+            ? info.EnumerateObject().Select(field => field.Name).Where(name => !ReadFields.Contains(name) && FieldName().IsMatch(name))
+            : [];
+
+    [GeneratedRegex(@"\A[A-Za-z_][A-Za-z0-9_]{0,63}\z")]
+    private static partial Regex FieldName();
+
     private static BolusCalculation? CreateBolusCalculation(
         MyLifeEvent ev,
         JsonElement info,
@@ -129,16 +149,13 @@ internal sealed class BolusHandler : IMyLifeHandler
     )
     {
         double? bgInput = null;
-        double? carbInput = null;
+        var carbInput = MyLifeMapperHelpers.ResolveBolusCarbs(info);
         double? iob = null;
-        double? insulinRec = null;
+        double? forCarbs = null;
 
         // Extract calculator inputs from the info JSON
         if (MyLifeMapperHelpers.TryGetInfoDouble(info, MyLifeJsonKeys.CalcBg, out var bg))
             bgInput = bg;
-
-        if (MyLifeMapperHelpers.TryGetInfoDouble(info, MyLifeJsonKeys.CalcCarbs, out var carbs))
-            carbInput = carbs;
 
         if (MyLifeMapperHelpers.TryGetInfoDouble(info, MyLifeJsonKeys.CalcIob, out var iobVal))
             iob = iobVal;
@@ -150,10 +167,10 @@ internal sealed class BolusHandler : IMyLifeHandler
                 out var suggested
             )
         )
-            insulinRec = suggested;
+            forCarbs = suggested;
 
         // Only create a calculation record if we have meaningful input
-        if (bgInput == null && carbInput == null && insulinRec == null)
+        if (bgInput == null && carbInput == null && forCarbs == null)
             return null;
 
         return MyLifeFactory.CreateBolusCalculation(
@@ -161,7 +178,7 @@ internal sealed class BolusHandler : IMyLifeHandler
             bgInput,
             carbInput,
             iob,
-            insulinRec,
+            forCarbs,
             correlationId
         );
     }

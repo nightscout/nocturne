@@ -366,7 +366,7 @@ public class EventResponseCalculatorTests
         m.GramsPerUnit.Should().Be(7.5);
         m.NetInsulinFirst30.Should().Be(4.25, "the meal bolus at the anchor and 0.5 U/h above schedule");
         m.NetInsulinFirst60.Should().Be(5.5);
-        m.IobAtAnchor.Should().Be(4.5);
+        m.IobAtAnchor.Should().Be(0.5, "the 4 U of the meal are not in the insulin on board it started from");
         m.IobAtEnd.Should().BeNull("no IOB reached the window's end");
         range.Events.Single().Response.Should().Be(EventResponseKind.Rise);
         m.Drop.Should().BeNull("a meal is a rise, so it carries no fall figures");
