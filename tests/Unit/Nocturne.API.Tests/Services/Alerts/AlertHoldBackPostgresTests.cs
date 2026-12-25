@@ -52,9 +52,9 @@ public class AlertHoldBackPostgresTests(AlertHoldBackPostgresTests.Database data
         const string below = """{"schema_version":2,"operator":"<","value":70}""";
         static string Unless(Guid rule) =>
             $$$$$"""{"type":"not","not":{"child":{"type":"alert_state","alert_state":{"alert_id":"{{{{{rule}}}}}","state":"firing"}}}}""";
-        var body = $$"""
+        var body = $$$"""
             {"schema_version":2,"operator":"and","conditions":[
-              {"type":"threshold","threshold":{"operator":"<","value":70}}, {{Unless(low)}}, {{Unless(fall)}} ]}
+              {"type":"threshold","threshold":{"operator":"<","value":70}}, {{{Unless(low)}}}, {{{Unless(fall)}}} ]}
             """;
         await using (var db = Context(tenant))
         {
