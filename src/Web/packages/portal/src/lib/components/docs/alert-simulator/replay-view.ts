@@ -20,13 +20,11 @@ import {
 } from "./wire";
 import { carbsOnBoard, insulinOnBoard, tickTimes, type Scenario } from "./fixtures";
 
-/**
- * The engine's own event kinds the app's replay reports: an excursion opening and its auto-resolve,
- * not the hysteresis transitions or a close by hysteresis.
- */
+/** The engine's own event kinds the app's replay reports: each opening and close, not the hysteresis transitions. */
 const EVENT_KINDS: Partial<Record<ReplayResult["events"][number]["kind"], AlertReplayEventKind>> = {
   fired: AlertReplayEventKind.Fired,
   suppressed_by_dnd: AlertReplayEventKind.SuppressedByDnd,
+  closed: AlertReplayEventKind.Closed,
   auto_resolved: AlertReplayEventKind.AutoResolved,
 };
 
@@ -95,6 +93,17 @@ function factTimelines(ticks: ReplayTick[]): Record<string, FactSnapshotPoint[]>
   return timelines;
 }
 
+/** When the alert the event at `index` opened ended, as the app's API states it; undefined on a close. */
+function endedAt(events: ReplayResult["events"], index: number): string | undefined {
+  const opening = events[index];
+  if (isClose(opening.kind)) return undefined;
+  return events.slice(index + 1).find((e) => e.rule_id === opening.rule_id && isClose(e.kind))?.at;
+}
+
+function isClose(kind: ReplayResult["events"][number]["kind"]): boolean {
+  return kind === "closed" || kind === "auto_resolved";
+}
+
 /** The engine's replay in the shape the app's replay endpoint returns. */
 export function replayResult(
   scenario: Scenario,
@@ -106,13 +115,14 @@ export function replayResult(
   return {
     windowStart: new Date(scenario.start).toISOString(),
     windowEnd: new Date(scenario.end).toISOString(),
-    events: replayed.events.flatMap((e) => {
+    events: replayed.events.flatMap((e, index) => {
       const kind = EVENT_KINDS[e.kind];
       const rule = byId.get(e.rule_id);
       return kind && rule
         ? [
             {
               at: e.at,
+              endedAt: endedAt(replayed.events, index),
               ruleId: e.rule_id,
               ruleName: rule.name,
               severity: SEVERITIES[rule.severity],

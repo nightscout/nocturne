@@ -155,6 +155,12 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
         CancellationToken ct = default
     )
     {
+        if (afterTimestamp is null || afterId is null)
+        {
+            return (await PageAsync("all", from, to, device, source, limit, offset, descending, ct))
+                .Select(CarbIntakeMapper.ToDomainModel);
+        }
+
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var entities = await PagedRead(
             ctx.CarbIntakes.AsNoTracking(), from, to, device, source, limit, offset, descending,

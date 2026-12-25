@@ -2761,8 +2761,9 @@ after the last tick, is an error (`StepLimit`), not a result cut short.
 - **Output**: the evaluation order; events by instant then evaluation order; the leaf log per
   rule in evaluation order; and, on request, every evaluation instant with each rule evaluated
   there: its `met` (with `unknown` beside it when unknown) and `firing`, whether an excursion is
-  open after it, or `skipped` on a tick. The backend's API keeps `fired`, `suppressed_by_dnd`,
-  `superseded` and `auto_resolved`, so it reports one fire per excursion.
+  open after it, or `skipped` on a tick. The backend's API keeps each opening, `closed` and
+  `auto_resolved`, so it reports one opening and at most one close per excursion, and gives each
+  opening the instant of its close.
 
 **Host side** (`AlertReplayService`; out of the driver's scope):
 

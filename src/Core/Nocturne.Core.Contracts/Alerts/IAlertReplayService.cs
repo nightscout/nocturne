@@ -72,7 +72,8 @@ public interface IAlertReplayService
 /// when Do Not Disturb would have kept it silent, or <see cref="AlertReplayEventKind.Superseded"/>
 /// when a rule that supersedes it would have.
 /// </param>
-public record AlertFiring(DateTime At, AlertReplayEventKind Kind);
+/// <param name="EndedAt">When the alert would have ended, UTC; null when the search found no end, as for one still open at <c>SearchedTo</c>.</param>
+public record AlertFiring(DateTime At, AlertReplayEventKind Kind, DateTime? EndedAt = null);
 
 /// <summary>Result of <see cref="IAlertReplayService.FindFiringsAsync"/>. Timestamps are UTC.</summary>
 /// <param name="SearchedFrom">
@@ -163,6 +164,7 @@ public record ReplayRuleOverride(
 /// <c>resolution_reason="auto_resolve"</c> path; <see cref="SuppressedByDnd"/> and
 /// <see cref="Superseded"/> mirror the "instance created, dispatch skipped" outcome of an opening
 /// under Do Not Disturb, or while a rule that supersedes it is open (docs/alerts/engine-semantics.md §6.5.6).
+/// <see cref="Closed"/> is the end of an alert whose condition stayed false for its hysteresis window.
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<AlertReplayEventKind>))]
 public enum AlertReplayEventKind
@@ -178,11 +180,14 @@ public enum AlertReplayEventKind
 
     [EnumMember(Value = "superseded"), JsonStringEnumMemberName("superseded")]
     Superseded = 3,
+
+    [EnumMember(Value = "closed"), JsonStringEnumMemberName("closed")]
+    Closed = 4,
 }
 
 /// <summary>
 /// A single point on a rule's replay timeline. <see cref="Kind"/> distinguishes an excursion
-/// opening, an auto-resolve close, and an opening that the live engine would have suppressed
+/// opening, its close, by itself or by auto-resolve, and an opening that the live engine would have suppressed
 /// under DND or while a rule that supersedes it is open. One excursion produces one
 /// <see cref="AlertReplayEventKind.Fired"/> (or <see cref="AlertReplayEventKind.SuppressedByDnd"/>, or <see cref="AlertReplayEventKind.Superseded"/>) when it opens, however often its condition goes false
 /// and true again inside its hysteresis window; a new excursion after it closes, or after an
@@ -200,6 +205,11 @@ public record AlertReplayEvent(
     /// condition whose limit names a fact, met its comparison with; null when there is none.
     /// </summary>
     public IReadOnlyList<AlertMetPoint>? MetBy { get; init; }
+
+    /// <summary>
+    /// On an opening, when the excursion ended, UTC; null when it was still open at the window's end, and on a close.
+    /// </summary>
+    public DateTime? EndedAt { get; init; }
 }
 
 /// <summary>

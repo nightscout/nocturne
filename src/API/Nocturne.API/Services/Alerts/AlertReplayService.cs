@@ -9,6 +9,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.Alerts;
 
@@ -90,6 +91,7 @@ internal sealed class AlertReplayService(
         var firings = new List<AlertFiring>();
         var hasReadings = false;
         var searchedFrom = searchedTo;
+        Excursion? acrossDayEnd = null;
 
         var days = lastDayOnly ? 1 : Math.Max(1, options.FiringSearchDays);
         var arrivals = await ArrivalsAsync(searchedTo.AddDays(-days) - FiringSearchLeadIn, searchedTo, readsSeries, ct);
@@ -103,13 +105,17 @@ internal sealed class AlertReplayService(
             var run = await replayEngine.ReplayAsync(
                 new AlertReplayInput(rules, series.Ticks, Until: dayEnd), ct);
 
-            firings.AddRange(run.Events
-                .Where(e => e.RuleId == candidate.Id
-                            && e.At >= dayStart
-                            && e.Kind is AlertReplayTransition.Fired or AlertReplayTransition.SuppressedByDnd
-                                or AlertReplayTransition.Superseded)
-                .OrderByDescending(e => e.At)
-                .Select(e => new AlertFiring(DateTime.SpecifyKind(e.At, DateTimeKind.Utc), EventKind(e.Kind))));
+            // A day's replay stops at its end, so an alert open there ends where the replay of the day after,
+            // searched before this one, saw it end.
+            var excursions = Excursions(run.Events)
+                .Where(x => x.Opening.RuleId == candidate.Id)
+                .Select(x => x.EndedAt is null && acrossDayEnd is { } later ? x with { EndedAt = later.EndedAt } : x)
+                .OrderByDescending(x => x.Opening.At)
+                .ToList();
+            acrossDayEnd = excursions.Find(x => x.Opening.At < dayStart && (x.EndedAt is null || x.EndedAt >= dayStart));
+            firings.AddRange(excursions
+                .Where(x => x.Opening.At >= dayStart)
+                .Select(x => new AlertFiring(Utc(x.Opening.At), EventKind(x.Opening.Kind), x.EndedAt)));
             hasReadings |= series.HasReadings;
             searchedFrom = dayStart;
 
@@ -192,18 +198,17 @@ internal sealed class AlertReplayService(
             new AlertReplayInput(rules, series.Ticks, Until: windowEnd), ct);
 
         var byId = rules.ToDictionary(r => r.Id);
+        var ends = Excursions(run.Events).ToDictionary(x => x.Opening, x => x.EndedAt, ReferenceEqualityComparer.Instance);
         var events = run.Events
-            .Where(e => e.Kind is AlertReplayTransition.Fired
-                or AlertReplayTransition.SuppressedByDnd
-                or AlertReplayTransition.Superseded
-                or AlertReplayTransition.AutoResolved)
+            .Where(e => IsOpening(e.Kind) || IsClose(e.Kind))
             .Select(e =>
             {
                 var rule = byId[e.RuleId];
                 return new AlertReplayEvent(
-                    DateTime.SpecifyKind(e.At, DateTimeKind.Utc), rule.Id, rule.Name, rule.Severity, EventKind(e.Kind))
+                    Utc(e.At), rule.Id, rule.Name, rule.Severity, EventKind(e.Kind))
                 {
                     MetBy = e.MetBy.Count > 0 ? e.MetBy : null,
+                    EndedAt = ends.GetValueOrDefault(e),
                 };
             })
             .ToList();
@@ -276,6 +281,8 @@ internal sealed class AlertReplayService(
         bool captureFacts,
         CancellationToken ct)
     {
+        using var history = HistoryReadWindow.Open(windowStart, windowEnd);
+
         // Replay walks the canonical stream — the same series the live engine alarms on. The
         // window is keyset-paged and consumed by the tick loop as a left-to-right fold, so the
         // readings are never all resident; the per-tick contexts built from them are.
@@ -463,12 +470,45 @@ internal sealed class AlertReplayService(
         }
     }
 
+    /// <param name="Opening">The event the excursion opened with.</param>
+    /// <param name="EndedAt">When it ended, UTC; null when it was open at the end of the run.</param>
+    private sealed record Excursion(AlertReplayRunEvent Opening, DateTime? EndedAt);
+
+    /// <summary>The excursions of <paramref name="events"/>. A rule has one open at a time, so its next close ends it.</summary>
+    private static List<Excursion> Excursions(IReadOnlyList<AlertReplayRunEvent> events)
+    {
+        var excursions = new List<Excursion>();
+        var open = new Dictionary<Guid, int>();
+        foreach (var e in events)
+        {
+            if (IsOpening(e.Kind))
+            {
+                open[e.RuleId] = excursions.Count;
+                excursions.Add(new Excursion(e, null));
+            }
+            else if (IsClose(e.Kind) && open.Remove(e.RuleId, out var index))
+            {
+                excursions[index] = excursions[index] with { EndedAt = Utc(e.At) };
+            }
+        }
+        return excursions;
+    }
+
+    private static bool IsOpening(AlertReplayTransition transition) => transition
+        is AlertReplayTransition.Fired or AlertReplayTransition.SuppressedByDnd or AlertReplayTransition.Superseded;
+
+    private static bool IsClose(AlertReplayTransition transition) => transition
+        is AlertReplayTransition.Closed or AlertReplayTransition.AutoResolved;
+
+    private static DateTime Utc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);
+
     private static AlertReplayEventKind EventKind(AlertReplayTransition transition) => transition switch
     {
         AlertReplayTransition.Fired => AlertReplayEventKind.Fired,
         AlertReplayTransition.SuppressedByDnd => AlertReplayEventKind.SuppressedByDnd,
         AlertReplayTransition.Superseded => AlertReplayEventKind.Superseded,
         AlertReplayTransition.AutoResolved => AlertReplayEventKind.AutoResolved,
+        AlertReplayTransition.Closed => AlertReplayEventKind.Closed,
         _ => throw new ArgumentOutOfRangeException(nameof(transition), transition, null),
     };
 

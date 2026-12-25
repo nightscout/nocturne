@@ -494,27 +494,16 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
 
     /// <inheritdoc />
     public async Task<DateTime?> GetLatestTimestampAsOfAsync(DateTime? asOf, CancellationToken ct = default)
-    {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        var query = ctx.ApsSnapshots.AsNoTracking();
-        if (asOf.HasValue) query = query.Where(e => e.Timestamp <= asOf.Value);
-        return await query
-            .OrderByDescending(e => e.Timestamp)
-            .Select(e => (DateTime?)e.Timestamp)
-            .FirstOrDefaultAsync(ct);
-    }
+        => (await NewestAsync("times", asOf, of: null, e => new RowTime(e.Timestamp), r => r.At, ct))?.At;
+
+    private sealed record RowTime(DateTime At);
+
+    private sealed record RatioAt(DateTime At, double? Ratio);
 
     /// <inheritdoc />
     public async Task<DateTime?> GetLatestEnactedTimestampAsync(DateTime? asOf, CancellationToken ct = default)
-    {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        var query = ctx.ApsSnapshots.AsNoTracking().Where(e => e.Enacted);
-        if (asOf.HasValue) query = query.Where(e => e.Timestamp <= asOf.Value);
-        return await query
-            .OrderByDescending(e => e.Timestamp)
-            .Select(e => (DateTime?)e.Timestamp)
-            .FirstOrDefaultAsync(ct);
-    }
+        => (await NewestAsync(
+            "enacted times", asOf, rows => rows.Where(e => e.Enacted), e => new RowTime(e.Timestamp), r => r.At, ct))?.At;
 
     /// <inheritdoc />
     /// <remarks>
@@ -522,13 +511,9 @@ public class ApsSnapshotRepository : SyncUpsertRepositoryBase<ApsSnapshot, ApsSn
     /// </remarks>
     public async Task<decimal?> GetLatestSensitivityRatioAsync(DateTime? asOf, CancellationToken ct = default)
     {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        var query = ctx.ApsSnapshots.AsNoTracking().Where(e => e.SensitivityRatio != null);
-        if (asOf.HasValue) query = query.Where(e => e.Timestamp <= asOf.Value);
-        var value = await query
-            .OrderByDescending(e => e.Timestamp)
-            .Select(e => e.SensitivityRatio)
-            .FirstOrDefaultAsync(ct);
-        return value is double v && double.IsFinite(v) ? v.ToDecimal() : null;
+        var newest = await NewestAsync(
+            "sensitivity ratios", asOf, rows => rows.Where(e => e.SensitivityRatio != null),
+            e => new RatioAt(e.Timestamp, e.SensitivityRatio), r => r.At, ct);
+        return newest?.Ratio is double v && double.IsFinite(v) ? v.ToDecimal() : null;
     }
 }

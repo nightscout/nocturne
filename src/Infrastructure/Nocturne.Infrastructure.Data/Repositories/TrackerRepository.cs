@@ -260,7 +260,23 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
         IReadOnlySet<Guid> definitionIds,
         DateTime at,
         CancellationToken cancellationToken = default
-    )
+    ) =>
+        await HistoryReadWindow.BetweenChangesAsync(
+            this, ("references", string.Join(',', definitionIds.Order())), [at],
+            async (from, to) =>
+            {
+                await using var lease = await OpenAsync(cancellationToken);
+                var runs = await lease.Context.TrackerInstances.AsNoTracking()
+                    .Where(i => definitionIds.Contains(i.DefinitionId))
+                    .OverlapsWindow(i => i.StartedAt, i => i.CompletedAt, from, to)
+                    .Select(i => new { i.StartedAt, i.CompletedAt })
+                    .ToListAsync(cancellationToken);
+                return [.. runs.Select(r => r.StartedAt), .. runs.Select(r => r.CompletedAt).OfType<DateTime>()];
+            },
+            () => ReadActiveReferencesAsync(definitionIds, at, cancellationToken));
+
+    private async Task<Dictionary<Guid, ActiveTrackerReference>> ReadActiveReferencesAsync(
+        IReadOnlySet<Guid> definitionIds, DateTime at, CancellationToken cancellationToken)
     {
         await using var lease = await OpenAsync(cancellationToken);
         var db = lease.Context;

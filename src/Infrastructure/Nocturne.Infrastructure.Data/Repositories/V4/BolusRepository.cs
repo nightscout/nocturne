@@ -117,18 +117,34 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
         CancellationToken ct = default
     )
     {
+        if (afterTimestamp is null || afterId is null)
+        {
+            var page = await PageAsync(
+                kind is null ? "all" : $"kind {kind}", from, to, device, source, limit, offset, descending, ct, OfKind);
+            return page.Select(BolusMapper.ToDomainModel);
+        }
+
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var entities = await PagedRead(
             ctx.Boluses.AsNoTracking(), from, to, device, source, limit, offset, descending,
-            query => kind.HasValue ? query.Where(e => e.BolusKind == kind.Value.ToString()) : query,
-            afterTimestamp, afterId).ToListAsync(ct);
+            OfKind, afterTimestamp, afterId).ToListAsync(ct);
         return entities.Select(BolusMapper.ToDomainModel);
+
+        IQueryable<BolusEntity> OfKind(IQueryable<BolusEntity> query) =>
+            kind.HasValue ? query.Where(e => e.BolusKind == kind.Value.ToString()) : query;
     }
 
     /// <inheritdoc />
     public async Task<IEnumerable<DateTime>> GetAlgorithmTimesAsync(
         DateTime from, DateTime to, IReadOnlyCollection<string>? dataSources, CancellationToken ct = default)
     {
+        if (dataSources is null && HistoryReadWindow.Current is not null)
+        {
+            return (await GetAsync(
+                from, to, device: null, source: null, int.MaxValue, offset: 0, descending: false, BolusKind.Algorithm, ct: ct))
+                .Select(b => b.Timestamp);
+        }
+
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var algorithm = BolusKind.Algorithm.ToString();
         return await PagedRead(
@@ -141,12 +157,11 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
     /// <inheritdoc />
     public async Task<IEnumerable<Bolus>> GetExtendedRunningAtAsync(DateTime at, CancellationToken ct = default)
     {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
         string?[] extended = [nameof(Core.Models.V4.BolusType.Square), nameof(Core.Models.V4.BolusType.Dual)];
-        var entities = await PagedRead(
-            ctx.Boluses.AsNoTracking(), at - Bolus.MaxExtendedDuration, at, device: null, source: null,
-            int.MaxValue, offset: 0, descending: false,
-            query => query.Where(e => e.Duration > 0 && extended.Contains(e.BolusType))).ToListAsync(ct);
+        var entities = await PageAsync(
+            "extended", at - Bolus.MaxExtendedDuration, at, device: null, source: null,
+            int.MaxValue, offset: 0, descending: false, ct,
+            query => query.Where(e => e.Duration > 0 && extended.Contains(e.BolusType)));
         return entities
             .Where(e => e.Timestamp < at && (at - e.Timestamp).TotalMinutes < e.Duration)
             .Select(BolusMapper.ToDomainModel);

@@ -449,29 +449,16 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
 
     /// <inheritdoc />
     public async Task<PumpSnapshot?> GetLatestAsync(DateTime? asOf, CancellationToken ct = default)
-    {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await LatestOfAsync(ctx.PumpSnapshots.AsNoTracking(), asOf, ct);
-    }
+        => await NewestAsync("newest", asOf, of: null, e => e, e => e.Timestamp, ct) is { } entity
+            ? PumpSnapshotMapper.ToDomainModel(entity)
+            : null;
 
     /// <inheritdoc />
     public async Task<PumpSnapshot?> GetLatestFromPumpAsync(DateTime? asOf, CancellationToken ct = default)
-    {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await LatestOfAsync(
-            ctx.PumpSnapshots.AsNoTracking().Where(e => e.DataSource == null || e.DataSource != DataSources.ManualEntry),
-            asOf, ct);
-    }
-
-    private static async Task<PumpSnapshot?> LatestOfAsync(
-        IQueryable<PumpSnapshotEntity> query, DateTime? asOf, CancellationToken ct)
-    {
-        if (asOf.HasValue) query = query.Where(e => e.Timestamp <= asOf.Value);
-        var entity = await query
-            .OrderByDescending(e => e.Timestamp)
-            .ThenByDescending(e => e.Id)
-            .FirstOrDefaultAsync(ct);
-        return entity is null ? null : PumpSnapshotMapper.ToDomainModel(entity);
-    }
+        => await NewestAsync(
+            "newest from a pump", asOf, rows => rows.Where(e => e.DataSource == null || e.DataSource != DataSources.ManualEntry),
+            e => e, e => e.Timestamp, ct) is { } entity
+            ? PumpSnapshotMapper.ToDomainModel(entity)
+            : null;
 
 }

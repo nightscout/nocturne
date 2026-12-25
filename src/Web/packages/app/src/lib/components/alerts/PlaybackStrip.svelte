@@ -4,7 +4,8 @@
   import Play from "@lucide/svelte/icons/play";
   import Pause from "@lucide/svelte/icons/pause";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
-  import { AlertReplayEventKind, type AlertRuleSeverity } from "@nocturne/api-client";
+  import type { AlertReplayEventKind, AlertRuleSeverity } from "@nocturne/api-client";
+  import { isEnd, isSilent, type AlertSpan } from "./replaySpans";
   import { severityVar } from "./severity";
   import { formatDateTimeCompact } from "#lib/utils/formatting.js";
 
@@ -22,6 +23,8 @@
     currentDate: Date | null;
     speed: number;
     events: EventTick[];
+    /** The time each alert was active in the whole window. */
+    spans: AlertSpan[];
     windowStartMs: number;
     windowEndMs: number;
     onPlayPause: () => void;
@@ -38,6 +41,7 @@
     currentDate,
     speed = $bindable(),
     events,
+    spans,
     windowStartMs,
     windowEndMs,
     onPlayPause,
@@ -50,13 +54,17 @@
 
   const span = $derived(Math.max(1, windowEndMs - windowStartMs));
 
+  function xPctOf(ms: number): number {
+    return Math.max(0, Math.min(100, ((ms - windowStartMs) / span) * 100));
+  }
+
   // Pre-compute each tick's xPct so the SVG layer just maps over them.
   const tickList = $derived(
     events
       .filter((e) => Number.isFinite(e.tMs))
       .map((e) => ({
         ...e,
-        xPct: Math.max(0, Math.min(100, ((e.tMs - windowStartMs) / span) * 100)),
+        xPct: xPctOf(e.tMs),
       }))
   );
 
@@ -123,12 +131,24 @@
       class="stroke-foreground/80"
       stroke-width="1.5"
     />
+    {#each spans as active, i (`${active.ruleId ?? "x"}:${active.startMs}:${i}`)}
+      {@const x = xPctOf(active.startMs)}
+      <rect
+        data-testid="event-span"
+        data-rule-id={active.ruleId ?? ""}
+        data-open={active.open}
+        {x}
+        y="26"
+        width={xPctOf(active.endMs) - x}
+        height="6"
+        fill={severityVar(active.severity)}
+        opacity={x > playPct ? 0.15 : active.silent ? 0.25 : 0.4}
+      />
+    {/each}
     {#each tickList as tick, i (`${tick.ruleId ?? "x"}:${tick.tMs}:${i}`)}
       {@const dimmed = tick.xPct > playPct}
-      {@const isResolved = tick.kind === AlertReplayEventKind.AutoResolved}
-      {@const isSuppressed =
-        tick.kind === AlertReplayEventKind.SuppressedByDnd ||
-        tick.kind === AlertReplayEventKind.Superseded}
+      {@const isResolved = isEnd(tick.kind)}
+      {@const isSuppressed = isSilent(tick.kind)}
       {@const isHighlighted = highlightRuleId !== undefined && tick.ruleId === highlightRuleId}
       <line
         data-testid="event-tick"

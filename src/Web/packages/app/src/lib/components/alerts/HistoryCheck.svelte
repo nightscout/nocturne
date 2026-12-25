@@ -78,7 +78,9 @@
   });
 
   const firings = $derived(
-    (search?.firings ?? []).flatMap((f) => (f.at ? [{ at: new Date(f.at), kind: f.kind }] : []))
+    (search?.firings ?? []).flatMap((f) => (f.at
+        ? [{ at: new Date(f.at), endedAt: f.endedAt ? new Date(f.endedAt) : undefined, kind: f.kind }]
+        : []))
   );
   const total = $derived(search?.total ?? firings.length);
   const selected = $derived(firings[selectedIndex]);
@@ -119,6 +121,12 @@
           Shown:
           <span class="font-medium text-foreground tabular-nums">{formatDayTime(selected.at)}</span>
         {/if}
+        {#if selected.endedAt}
+          It would have ended:
+          <span class="font-medium text-foreground tabular-nums">
+            {formatDayTime(selected.endedAt)}
+          </span>
+        {/if}
         {#if selected.kind === AlertReplayEventKind.SuppressedByDnd}
           <span class="inline-flex items-center gap-1">
             <BellOff class="size-3.5" aria-hidden="true" />
@@ -136,12 +144,14 @@
     {#if !compact}
       <FiringChart
         at={selected.at}
+        endedAt={selected.endedAt}
         kind={selected.kind ?? AlertReplayEventKind.Fired}
         {severity}
         {condition}
       />
       <p class="text-sm text-muted-foreground">
-        The vertical line shows when the alert would have started.
+        The vertical line shows when the alert would have started. The bar at the bottom shows how
+        long it would have been active.
       </p>
 
       {#if firings.length > 1}

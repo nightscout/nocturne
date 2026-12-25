@@ -48,6 +48,21 @@ public class UploaderSnapshotRepository : SyncUpsertRepositoryBase<UploaderSnaps
     /// <inheritdoc />
     public async Task<UploaderSnapshot?> GetLatestAsync(DateTime? asOf, CancellationToken ct = default)
     {
+        if (asOf is not { } at || !HistoryReadWindow.Holds(at) || at < HistoryReadWindow.Current!.From)
+            return await ReadLatestAsync(asOf, ct);
+
+        // The lowest level of all time: the lowest before the window, and those of the window by `at`.
+        var from = HistoryReadWindow.Current.From;
+        var before = await HistoryReadWindow.HeldAsync(this, "latest before the window", () => ReadLatestAsync(from.AddMicroseconds(-1), ct));
+        return (await GetAsync(from, at, device: null, source: null, int.MaxValue, offset: 0, descending: true, ct))
+            .Concat(before is null ? [] : [before])
+            .OrderBy(s => s.Battery is null)
+            .ThenBy(s => s.Battery)
+            .FirstOrDefault();
+    }
+
+    private async Task<UploaderSnapshot?> ReadLatestAsync(DateTime? asOf, CancellationToken ct)
+    {
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var query = ctx.UploaderSnapshots.AsNoTracking();
         if (asOf.HasValue) query = query.Where(e => e.Timestamp <= asOf.Value);
@@ -72,11 +87,8 @@ public class UploaderSnapshotRepository : SyncUpsertRepositoryBase<UploaderSnaps
 
     /// <inheritdoc />
     public async Task<UploaderSnapshot?> GetLatestOfTypeAsync(string type, DateTime? asOf, CancellationToken ct = default)
-    {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        var query = ctx.UploaderSnapshots.AsNoTracking().Where(e => e.Type == type);
-        if (asOf.HasValue) query = query.Where(e => e.Timestamp <= asOf.Value);
-        var entity = await query.OrderByDescending(e => e.Timestamp).FirstOrDefaultAsync(ct);
-        return entity is null ? null : UploaderSnapshotMapper.ToDomainModel(entity);
-    }
+        => await NewestAsync(
+            $"type {type}", asOf, rows => rows.Where(e => e.Type == type), e => e, e => e.Timestamp, ct) is { } entity
+            ? UploaderSnapshotMapper.ToDomainModel(entity)
+            : null;
 }

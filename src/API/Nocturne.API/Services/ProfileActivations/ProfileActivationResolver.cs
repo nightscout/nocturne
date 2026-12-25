@@ -115,22 +115,28 @@ internal sealed class ProfileActivationResolver : IProfileActivationResolver
     {
         var readFrom = MinuteOf(fromMills);
         var readTo = MinuteOf(toMills) + MillisPerMinute;
-        var rows = await _cache.GetOrSetAsync(
-            $"{TenantCacheFamily.ProfileActivations}:{readFrom}:{readTo}",
-            async () => (await _activations.GetOverlappingAsync(
-                readFrom.ToUtcDateTime(), readTo.ToUtcDateTime(), MaxActivationsPerRead, ct)).ToArray(),
-            Ttl, ct);
-        var effectiveSources = await _cache.GetOrSetAsync(
-            $"{TenantCacheFamily.ProfileActivations}:effective-sources",
-            async () => (await _activations.GetEffectiveSourcesAsync(ct))
-                .GroupBy(s => ProfileActivationSource.KeyOf(s.DataSource, s.App, s.EnteredBy), StringComparer.Ordinal)
-                .Select(g => new FirstEffective(g.Key, g.Min(s => s.FirstStart.ToMills())))
-                .ToArray(),
-            Ttl, ct);
+        // A history window holds what these read, and would fill the cache with an entry for each minute of it.
+        var rows = HistoryReadWindow.Current is not null
+            ? await ReadRowsAsync()
+            : await _cache.GetOrSetAsync(
+                $"{TenantCacheFamily.ProfileActivations}:{readFrom}:{readTo}", ReadRowsAsync, Ttl, ct);
+        const string sourcesKey = $"{TenantCacheFamily.ProfileActivations}:effective-sources";
+        var effectiveSources = await HistoryReadWindow.HeldAsync(
+            this, sourcesKey, () => _cache.GetOrSetAsync(
+                sourcesKey,
+                async () => (await _activations.GetEffectiveSourcesAsync(ct))
+                    .GroupBy(s => ProfileActivationSource.KeyOf(s.DataSource, s.App, s.EnteredBy), StringComparer.Ordinal)
+                    .Select(g => new FirstEffective(g.Key, g.Min(s => s.FirstStart.ToMills())))
+                    .ToArray(),
+                Ttl, ct));
 
         return (ProfileActivationSelection.Eligible(
             rows, effectiveSources.ToDictionary(s => s.Source, s => s.Mills, StringComparer.Ordinal)),
             rows.Length < MaxActivationsPerRead);
+
+        async Task<ProfileActivation[]> ReadRowsAsync() =>
+            [.. await _activations.GetOverlappingAsync(
+                readFrom.ToUtcDateTime(), readTo.ToUtcDateTime(), MaxActivationsPerRead, ct)];
     }
 
     /// <summary>When the activations of <paramref name="Source"/> first reported what its pump runs.</summary>

@@ -18,6 +18,7 @@
   import { indexBy } from "#lib/utils/collections.js";
   import { time } from "#lib/utils/formatting.js";
   import type { ChartDataView } from "@nocturne/charts";
+  import { alertSpans, isEnd, isSilent } from "./replaySpans";
   import { severityVar } from "./severity";
   import { severityLabel } from "./severityLabel.svelte";
   import ReplayChartPlot from "./ReplayChartPlot.svelte";
@@ -110,6 +111,8 @@
     switch (ev.kind) {
       case AlertReplayEventKind.AutoResolved:
         return "Resolved";
+      case AlertReplayEventKind.Closed:
+        return "Ended";
       case AlertReplayEventKind.SuppressedByDnd:
         return "DND";
       case AlertReplayEventKind.Superseded:
@@ -231,6 +234,12 @@
     currentTimeMs != null ? markers.filter((m) => m.tMs <= currentTimeMs) : []
   );
 
+  const events = $derived(markers.map((m) => m.ev));
+  const reachedSpans = $derived(
+    currentTimeMs != null ? alertSpans(events, currentTimeMs) : []
+  );
+  const windowSpans = $derived(xDomain ? alertSpans(events, xDomain[1].getTime()) : []);
+
   // The list grows as the playhead passes each event. Once it is taller than its space it
   // follows the newest one, so the event that just happened is always in view.
   let eventList = $state<HTMLDivElement>();
@@ -287,7 +296,7 @@
             }}
             {legend}
             {onSelectionChange}
-            overlay={{ firedMarkers, currentDate, highlightRuleId: editingRuleId }}
+            overlay={{ firedMarkers, spans: reachedSpans, currentDate, highlightRuleId: editingRuleId }}
             tooltip={{ tooltipExtras: replayTooltipExtras, timeHref }}
           />
         {/key}
@@ -306,6 +315,7 @@
           ruleId: m.ev.ruleId ?? undefined,
           kind: m.ev.kind,
         }))}
+        spans={windowSpans}
         windowStartMs={xDomain[0].getTime()}
         windowEndMs={xDomain[1].getTime()}
         onPlayPause={togglePlayback}
@@ -333,10 +343,8 @@
         >
           {#each firedMarkers as m, i (`${m.ev.ruleId ?? "x"}:${m.tMs}:${m.ev.kind ?? ""}:${i}`)}
             {@const dimmed = currentTimeMs != null && m.tMs > currentTimeMs}
-            {@const isResolved = m.ev.kind === AlertReplayEventKind.AutoResolved}
-            {@const isSuppressed =
-              m.ev.kind === AlertReplayEventKind.SuppressedByDnd ||
-              m.ev.kind === AlertReplayEventKind.Superseded}
+            {@const isResolved = isEnd(m.ev.kind)}
+            {@const isSuppressed = isSilent(m.ev.kind)}
             {@const isEditing = !!editingRuleId && m.ev.ruleId === editingRuleId}
             <div
               class="flex items-center gap-3 px-3 py-2 text-sm transition-opacity duration-150 {isEditing
