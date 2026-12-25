@@ -184,7 +184,7 @@ public class MyLifeUnreadableAnswerTests
         result.Success.Should().BeFalse();
         result.Reason.Should().Be(ConnectorSyncReason.AnswerUnreadable);
         result.Errors.Should().ContainSingle().Which.Should().Contain(what).And.NotContain(Secret);
-        _logger.Entries.Should().NotContain(entry => entry.Message.Contains(Secret));
+        _logger.Described.Should().NotContain(entry => entry.Contains(Secret)).And.Contain(entry => entry.Contains(what));
     }
 
     private IEnumerable<DateTime> StoredBoluses() =>
