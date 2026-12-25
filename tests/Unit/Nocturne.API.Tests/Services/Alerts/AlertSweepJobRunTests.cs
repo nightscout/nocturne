@@ -169,6 +169,7 @@ public class AlertSweepJobRunTests
             .AddSingleton(resolution.Object)
             .AddSingleton(new ConditionVersionLog())
             .AddSingleton(validator.Object)
+            .AddSingleton(Mock.Of<IStateSpanService>())
             .AddSingleton(TimeProvider.System)
             .AddSingleton(typeof(ILogger<>), typeof(NullLogger<>))
             .AddScoped<IUnevaluableRuleNotice, UnevaluableRuleNotice>()

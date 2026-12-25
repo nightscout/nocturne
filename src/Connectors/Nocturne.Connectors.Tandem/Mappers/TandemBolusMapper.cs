@@ -186,7 +186,7 @@ public sealed class TandemBolusMapper(ILogger logger, TandemPumpClock clock, Tan
                     BloodGlucoseInput = bg > 0 ? bg : null,
                     InsulinOnBoard = msg1?.Num("IOB"),
                     CarbRatio = msg1?.Num("CarbRatio") is { } ratio and > 0 ? ratio : null,
-                    InsulinRecommendation = Rounded(forCarbs + forCorrection) is { } recommended ? Math.Max(0, recommended) : null,
+                    InsulinRecommendation = BolusCalculation.WholeRecommendation(forCarbs, forCorrection),
                     InsulinRecommendationForCarbs = forCarbs,
                     InsulinRecommendationForCorrection = forCorrection,
                     InsulinProgrammed = Rounded(requested ?? Amount(msg3, "TotalBolusSize")),

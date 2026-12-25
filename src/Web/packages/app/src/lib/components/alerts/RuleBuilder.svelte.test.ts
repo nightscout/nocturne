@@ -208,3 +208,56 @@ describe("RuleBuilder with the forecast off", () => {
     expect(forecast.asked).toHaveLength(0);
   });
 });
+
+describe("RuleBuilder with a condition on another alert", () => {
+  const builder = (state: string, negated: boolean): ConditionNode => {
+    const leaf: ConditionNode = { type: "alert_state", alert_state: { alert_id: "a", state } };
+    return ensureCompositeRoot({
+      type: "composite",
+      composite: {
+        operator: "and",
+        conditions: [negated ? { type: "not", not: { child: leaf } } : leaf],
+      },
+    });
+  };
+  const warning = () => page.getByTestId("alert-waits-on-firing");
+
+  it("selects Delivered when the condition is negated, and Firing when it no longer is", async () => {
+    const node = $state(builder("firing", false));
+    await render(RuleBuilder, { props: { node } });
+    const state = page.getByRole("button", { name: "State" });
+    await expect.element(state).toMatchTextContent("Firing");
+
+    await page.getByTestId("alert-row-actions").click();
+    await page.getByRole("menuitem", { name: "Make it the opposite (NOT)" }).click();
+    await expect.element(state).toMatchTextContent("Delivered");
+
+    await page.getByTestId("alert-row-actions").click();
+    await page.getByRole("menuitem", { name: "Remove NOT" }).click();
+    await expect.element(state).toMatchTextContent("Firing");
+  });
+
+  it("leaves the state alone in an auto-resolve condition", async () => {
+    const node = $state(builder("firing", false));
+    await render(RuleBuilder, { props: { node, purpose: "resolve" } });
+    await page.getByTestId("alert-row-actions").click();
+    await page.getByRole("menuitem", { name: "Make it the opposite (NOT)" }).click();
+    await expect.element(page.getByRole("button", { name: "State" })).toMatchTextContent("Firing");
+  });
+
+  it.each([
+    { state: "firing", negated: true, alertsThroughDnd: true, warns: true },
+    { state: "delivered", negated: true, alertsThroughDnd: true, warns: false },
+    { state: "firing", negated: false, alertsThroughDnd: true, warns: false },
+    { state: "firing", negated: true, alertsThroughDnd: false, warns: false },
+  ])(
+    "warns only about a rule that waits on Firing during Do Not Disturb: $state, NOT $negated, through $alertsThroughDnd",
+    async ({ state, negated, alertsThroughDnd, warns }) => {
+      const node = $state(builder(state, negated));
+      await render(RuleBuilder, { props: { node, alertsThroughDnd } });
+      await expect.element(page.getByRole("button", { name: "State" })).toBeVisible();
+      if (warns) await expect.element(warning()).toBeVisible();
+      else expect(warning().query()).toBeNull();
+    }
+  );
+});

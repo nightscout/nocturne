@@ -368,7 +368,8 @@ public interface IAlertRepository
     /// died) that meets a scope begun since must not record it as silenced, nor drop it from the alarm.
     /// </para>
     /// </remarks>
-    Task MarkInstanceSuppressedAsync(Guid instanceId, string reason, CancellationToken ct);
+    /// <returns>Whether this call marked the instance.</returns>
+    Task<bool> MarkInstanceSuppressedAsync(Guid instanceId, string reason, CancellationToken ct);
 
     /// <summary>
     /// Records a notice that version <paramref name="conditionVersion"/> of
@@ -452,8 +453,8 @@ public interface IAlertRepository
     /// </summary>
     /// <returns>
     /// Dictionary keyed by alert rule id. Each value's <see cref="ActiveAlertSnapshot.State"/> is
-    /// always <c>"firing"</c>; downstream evaluators decide acknowledgement state from
-    /// <see cref="ActiveAlertSnapshot.AcknowledgedAt"/>.
+    /// always <c>"firing"</c>; downstream evaluators decide the other states from
+    /// <see cref="ActiveAlertSnapshot.AcknowledgedAt"/> and <see cref="ActiveAlertSnapshot.DeliveredAt"/>.
     /// </returns>
     Task<IReadOnlyDictionary<Guid, ActiveAlertSnapshot>> GetActiveAlertSnapshotsAsync(CancellationToken ct);
 }

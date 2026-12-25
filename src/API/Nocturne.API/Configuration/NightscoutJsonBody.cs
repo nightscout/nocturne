@@ -71,7 +71,7 @@ public static class NightscoutJsonBody
     public static JsonObject ToServed<T>(T value) => ToObject(value, ResponseOptions);
 
     /// <summary>
-    /// <paramref name="value"/> as a body that <see cref="ReadObject{T}"/> reads back to the same record,
+    /// <paramref name="value"/> as a body that <see cref="ReadObject{T}(JsonElement)"/> reads back to the same record,
     /// with the fields a v1 response leaves out. Its keys match by case, as a stored document's field
     /// names do in Nightscout and a record's extension data does, so a key that differs from a stored
     /// one only in case is another field.
