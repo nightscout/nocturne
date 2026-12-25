@@ -24,19 +24,6 @@ public sealed class TrackerDeviceEventWriter(
     IPatientDeviceStamper deviceStamper,
     ILogger<TrackerDeviceEventWriter> logger)
 {
-    private const string StartSuffix = ":start";
-
-    /// <summary>The sync identifier of the event that records the manual start of <paramref name="runId"/>.</summary>
-    public static string StartKey(Guid runId) => $"{runId}{StartSuffix}";
-
-    /// <summary>The run whose manual start <paramref name="deviceEvent"/> records, or null when it records none.</summary>
-    public static Guid? RunStartedBy(DeviceEvent deviceEvent) =>
-        deviceEvent is { DataSource: DataSources.Tracker, SyncIdentifier: { } key }
-        && key.EndsWith(StartSuffix, StringComparison.Ordinal)
-        && Guid.TryParse(key.AsSpan(0, key.Length - StartSuffix.Length), out var runId)
-            ? runId
-            : null;
-
     /// <summary>The event <see cref="WriteAsync"/> writes, or null when it writes none.</summary>
     public static DeviceEvent? Describe(string? eventType, DateTime at, string? notes, string? syncIdentifier) =>
         !string.IsNullOrWhiteSpace(eventType)

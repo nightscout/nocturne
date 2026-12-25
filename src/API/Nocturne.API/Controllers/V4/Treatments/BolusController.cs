@@ -109,6 +109,7 @@ public class BolusController(
         BolusCalculationId = request.BolusCalculationId,
         ApsSnapshotId = request.ApsSnapshotId,
         CorrelationId = request.CorrelationId,
+        InlineSite = request.Site?.ForCreate(),
     }.WithHeaderFrom(request);
 
     /// <summary>Maps an <see cref="UpdateBolusRequest"/> onto a <see cref="Bolus"/> domain model, preserving immutable fields from the existing record.</summary>

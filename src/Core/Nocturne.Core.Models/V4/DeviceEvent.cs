@@ -18,8 +18,12 @@ namespace Nocturne.Core.Models.V4;
 /// <seealso cref="Device"/>
 /// <seealso cref="Note"/>
 [JsonSchemaFlatten]
-public class DeviceEvent : V4RecordBase, IDeviceAttributed, ISyncIdentified, IPersonEditable
+public class DeviceEvent : V4RecordBase, IDeviceAttributed, ISyncIdentified, IPersonEditable, ISiteSource
 {
+    /// <inheritdoc />
+    [JsonIgnore]
+    public InlineSite? InlineSite { get; set; }
+
     /// <inheritdoc />
     [JsonIgnore]
     public string[]? EditedFields { get; set; }

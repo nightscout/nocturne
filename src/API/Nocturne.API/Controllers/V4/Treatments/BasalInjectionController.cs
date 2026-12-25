@@ -54,6 +54,7 @@ namespace Nocturne.API.Controllers.V4.Treatments;
 public class BasalInjectionController(
     IBasalInjectionRepository repo,
     IPatientInsulinRepository insulinRepo,
+    ISitePlacementRepository sites,
     DeviceDateClockResolver deviceDates)
     : V4CrudControllerBase<BasalInjection, CreateBasalInjectionRequest, UpdateBasalInjectionRequest, IBasalInjectionRepository>(repo)
 {
@@ -84,6 +85,8 @@ public class BasalInjectionController(
         if (!string.IsNullOrEmpty(request.DataSource) && !string.IsNullOrEmpty(request.SyncIdentifier)
             && await Repository.FindBySyncIdentifierAsync(request.DataSource, request.SyncIdentifier, ct) is { } existingBySync)
         {
+            if (model.InlineSite is { } site)
+                await sites.CreateAsync(SitePlacement.OfInjection(existingBySync, site), ct);
             return Ok(existingBySync);
         }
 
@@ -107,6 +110,7 @@ public class BasalInjectionController(
         Units = request.Units,
         Notes = request.Notes,
         CorrelationId = request.CorrelationId,
+        InlineSite = request.Site?.ForCreate(),
     }.WithHeaderFrom(request);
 
     /// <summary>Maps an <see cref="UpdateBasalInjectionRequest"/> onto a <see cref="BasalInjection"/>, preserving immutable fields from the existing record.</summary>

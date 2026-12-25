@@ -434,6 +434,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "ui_settings",
         "myfitnesspal_matching_settings",
         "exercise_adjustment_settings",
+        "site_rotation_settings",
         "glucose_processing_settings",
         "sample_data_timelines",
         "foods",

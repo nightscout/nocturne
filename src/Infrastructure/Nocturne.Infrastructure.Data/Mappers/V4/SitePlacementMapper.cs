@@ -27,6 +27,8 @@ public static class SitePlacementMapper
         PatientDeviceId = entity.PatientDeviceId,
         PlacedAtSetByUser = entity.PlacedAtSetByUser,
         RemovedAtSetByUser = entity.RemovedAtSetByUser,
+        EditedByUser = entity.EditedByUser,
+        Notes = entity.Notes,
         ClosedByDeviceEventId = entity.ClosedByDeviceEventId,
     }.WithHeaderFrom(entity);
 
@@ -39,6 +41,7 @@ public static class SitePlacementMapper
         entity.RawBodySite = model.RawBodySite;
         entity.Orientation = model.Orientation?.ToString();
         entity.RawOrientation = model.RawOrientation;
+        entity.TakenOver = entity.TakenOver && entity.DeviceEventId == model.DeviceEventId;
         entity.DeviceEventId = model.DeviceEventId;
         entity.BolusId = model.BolusId;
         entity.BasalInjectionId = model.BasalInjectionId;
@@ -46,6 +49,8 @@ public static class SitePlacementMapper
         entity.PatientDeviceId = model.PatientDeviceId;
         entity.PlacedAtSetByUser = model.PlacedAtSetByUser;
         entity.RemovedAtSetByUser = model.RemovedAtSetByUser;
+        entity.EditedByUser = model.EditedByUser;
+        entity.Notes = model.Notes;
         entity.ClosedByDeviceEventId = model.ClosedByDeviceEventId;
     }
 }

@@ -19,6 +19,7 @@ public static class BasalInjectionMapper
     {
         return new BasalInjectionEntity
         {
+            InlineSite = model.InlineSite,
             SyncIdentifier = model.SyncIdentifier,
             PatientDeviceId = model.PatientDeviceId,
             Units = model.Units,
@@ -38,6 +39,7 @@ public static class BasalInjectionMapper
     {
         return new BasalInjection
         {
+            InlineSite = entity.InlineSite,
             SyncIdentifier = entity.SyncIdentifier,
             PatientDeviceId = entity.PatientDeviceId,
             Units = entity.Units,
@@ -56,6 +58,7 @@ public static class BasalInjectionMapper
     public static void UpdateEntity(BasalInjectionEntity entity, BasalInjection model)
     {
         V4RecordHeaderMapper.UpdateHeader(entity, model);
+        entity.InlineSite = model.InlineSite;
         entity.SyncIdentifier = model.SyncIdentifier;
         entity.PatientDeviceId = model.PatientDeviceId;
         entity.Units = model.Units;

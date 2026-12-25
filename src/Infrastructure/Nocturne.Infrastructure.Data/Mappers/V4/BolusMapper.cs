@@ -18,6 +18,7 @@ public static class BolusMapper
     {
         return new BolusEntity
         {
+            InlineSite = model.InlineSite,
             EditedFields = model.EditedFields,
             Insulin = model.Insulin,
             Programmed = model.Programmed,
@@ -50,6 +51,7 @@ public static class BolusMapper
     {
         return new Bolus
         {
+            InlineSite = entity.InlineSite,
             EditedFields = entity.EditedFields,
             Insulin = entity.Insulin,
             Programmed = entity.Programmed,
@@ -81,6 +83,7 @@ public static class BolusMapper
     public static void UpdateEntity(BolusEntity entity, Bolus model)
     {
         V4RecordHeaderMapper.UpdateHeader(entity, model);
+        entity.InlineSite = model.InlineSite;
         entity.Insulin = model.Insulin;
         entity.Programmed = model.Programmed;
         entity.Delivered = model.Delivered;

@@ -11,7 +11,17 @@
     DeviceEvent,
     BasalInjection,
   } from "#lib/api/index.js";
-  import { BolusType, GlucoseType, GlucoseUnit, DeviceEventType } from "#lib/api/index.js";
+  import {
+    BolusType,
+    GlucoseType,
+    GlucoseUnit,
+    DeviceEventType,
+    SitePlacementKind,
+    type SiteRequest,
+  } from "#lib/api/index.js";
+  import { getSitePlacements } from "#lib/api/generated/sitePlacements.generated.remote.js";
+  import SitePicker from "#lib/components/sites/SitePicker.svelte";
+  import { EnabledSiteKinds } from "#lib/components/sites/enabled-kinds.svelte.js";
   import type { EntryRecord, EntryCategoryId } from "#lib/constants/entry-categories.js";
   import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
   import { ENTRY_CATEGORIES } from "#lib/constants/entry-categories.js";
@@ -338,6 +348,31 @@
     existingBasalInjection?.id ? updateBasalInjectionForm : createBasalInjectionForm
   );
 
+  const siteKinds = new EnabledSiteKinds();
+  /** The place chosen in each section since the dialog opened. */
+  let sites = $state<Partial<Record<EntryCategoryId, SiteRequest | null>>>({});
+  // A stored injection has its site on the page of body sites, since its update takes none.
+  const asksInjectionSite = $derived(siteKinds.has(SitePlacementKind.Injection));
+  const deviceEventSiteKind = $derived(
+    canWriteEntryKind("deviceEvent")
+      ? siteKinds.ofDeviceEvent(sections.deviceEvent?.eventType ?? DeviceEventType.SiteChange)
+      : undefined
+  );
+  const storedSite = $derived(
+    open && deviceEventSiteKind && existingDeviceEvent?.id
+      ? getSitePlacements({ deviceEventId: existingDeviceEvent.id }).current?.data?.[0]
+      : undefined
+  );
+  const deviceEventSite = $derived<SiteRequest | null>(
+    sites.deviceEvent ??
+      (storedSite ? { zone: storedSite.bodySite, orientation: storedSite.orientation } : null)
+  );
+  /** The place to send with a section: only one chosen here, so that no save rewrites a stored one. */
+  function siteOf(key: EntryCategoryId): SiteRequest | null {
+    if (key === "deviceEvent" && !deviceEventSiteKind) return null;
+    return sites[key]?.zone ? sites[key] : null;
+  }
+
   const isEntered = (value: unknown) => value != null && value !== "";
 
   // A new bolus or carbs section with no amount is not saved: a blank stored as 0 would record a
@@ -479,6 +514,7 @@
     savedRecords = {};
     possibleRecords = {};
     savedAs = {};
+    sites = {};
     deletedIds = [];
     removals = [];
     taken = [];
@@ -654,7 +690,8 @@
   /** What each section held when all of it was saved, so that a second save skips it. */
   let savedAs: Partial<Record<EntryCategoryId, string>> = {};
 
-  const contentOf = (key: EntryCategoryId) => JSON.stringify([timestampOf(key), sections[key]]);
+  const contentOf = (key: EntryCategoryId) =>
+    JSON.stringify([timestampOf(key), sections[key], siteOf(key)]);
 
   /** Whether a section is stored as it is shown, in the group of the other sections. */
   function isStored(key: EntryCategoryId): boolean {
@@ -937,6 +974,10 @@
       {#if sections.bolus?.unabsorbed != null}
         <input {...createBolusForm.fields.unabsorbed.as("hidden", sections.bolus.unabsorbed)} />
       {/if}
+      {@const site = siteOf("bolus")}
+      {#if site?.zone}
+        <input {...createBolusForm.fields.site.zone.as("hidden", site.zone)} />
+      {/if}
       <input {...createBolusForm.fields.recordId.as("hidden", newRecordIds.bolus)} />
       <input {...createBolusForm.fields.isRepeat.as("hidden", attempted.includes("bolus"))} />
     {/if}
@@ -1090,6 +1131,18 @@
           mills: millsOf("deviceEvent"),
         })}
       />
+      {@const site = siteOf("deviceEvent")}
+      {#if site?.zone}
+        <input {...updateDeviceEventForm.fields.request.site.zone.as("hidden", site.zone)} />
+        {#if site.orientation}
+          <input
+            {...updateDeviceEventForm.fields.request.site.orientation.as(
+              "hidden",
+              site.orientation
+            )}
+          />
+        {/if}
+      {/if}
     {:else}
       <input {...createDeviceEventForm.fields.timestamp.as("hidden", timestampOf("deviceEvent"))} />
       <input
@@ -1100,6 +1153,15 @@
       />
       {#if sections.deviceEvent?.notes}
         <input {...createDeviceEventForm.fields.notes.as("hidden", sections.deviceEvent.notes)} />
+      {/if}
+      {@const site = siteOf("deviceEvent")}
+      {#if site?.zone}
+        <input {...createDeviceEventForm.fields.site.zone.as("hidden", site.zone)} />
+        {#if site.orientation}
+          <input
+            {...createDeviceEventForm.fields.site.orientation.as("hidden", site.orientation)}
+          />
+        {/if}
       {/if}
       <input {...createDeviceEventForm.fields.recordId.as("hidden", newRecordIds.deviceEvent)} />
       <input
@@ -1159,6 +1221,10 @@
         <input
           {...createBasalInjectionForm.fields.notes.as("hidden", sections.basalInjection.notes)}
         />
+      {/if}
+      {@const site = siteOf("basalInjection")}
+      {#if site?.zone}
+        <input {...createBasalInjectionForm.fields.site.zone.as("hidden", site.zone)} />
       {/if}
       <input
         {...createBasalInjectionForm.fields.recordId.as("hidden", newRecordIds.basalInjection)}
@@ -1252,6 +1318,12 @@
                 losesActionTime={bolusLosesActionTime}
                 onRemove={canRemoveSection("bolus") ? () => removeSection("bolus") : undefined}
               />
+              {#if asksInjectionSite && !existingBolus?.id}
+                <SitePicker
+                  kind={SitePlacementKind.Injection}
+                  bind:value={() => sites.bolus ?? null, (site) => (sites.bolus = site)}
+                />
+              {/if}
             {:else if key === "carbs" && sections.carbs != null}
               <CarbIntakeSection
                 bind:carbIntake={sections.carbs}
@@ -1272,6 +1344,9 @@
             {:else if key === "deviceEvent" && sections.deviceEvent != null}
               <DeviceEventSection
                 bind:deviceEvent={sections.deviceEvent}
+                siteKind={deviceEventSiteKind}
+                bind:site={() => deviceEventSite, (site) => (sites.deviceEvent = site)}
+                hasStoredSite={!!storedSite}
                 onRemove={
                   canRemoveSection("deviceEvent") ? () => removeSection("deviceEvent") : undefined
                 }
@@ -1285,6 +1360,14 @@
                     : undefined
                 }
               />
+              {#if asksInjectionSite && !existingBasalInjection?.id}
+                <SitePicker
+                  kind={SitePlacementKind.Injection}
+                  bind:value={
+                    () => sites.basalInjection ?? null, (site) => (sites.basalInjection = site)
+                  }
+                />
+              {/if}
             {/if}
             <!-- An alert is announced each time it appears, so it waits until the field is left. -->
             <FormError issues={numberFields[key]?.typing ? undefined : heldReason(key)} />

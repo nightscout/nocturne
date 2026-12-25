@@ -403,7 +403,7 @@ public sealed class TrackerService(
                     definition.StartEventType,
                     started.StartedAt,
                     started.StartNotes,
-                    TrackerDeviceEventWriter.StartKey(started.Id),
+                    TrackerStartEvent.KeyOf(started.Id),
                     CancellationToken.None);
                 return written is { } id ? await WithdrawCopiesRunsAsync(definition, succession, id) : succession;
             },

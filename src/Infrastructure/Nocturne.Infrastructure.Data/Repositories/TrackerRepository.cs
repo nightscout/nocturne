@@ -163,6 +163,7 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
         if (definition == null)
             return false;
 
+        await SitePlacementSettlement.KeepEndsOfRunsAsync(db, db.TrackerInstances.Where(i => i.DefinitionId == id), cancellationToken);
         db.TrackerDefinitions.Remove(definition);
         var result = await db.SaveChangesAsync(cancellationToken);
         if (result == 0)
@@ -484,6 +485,7 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
         run.CompletionNotes = end.Notes;
         run.CompleteTreatmentId = end.TreatmentId;
         await db.AuditAppliedAsync(db.Entry(run), ct);
+        await SitePlacementSettlement.AfterRunEndChangedAsync(db, run.Id, ct);
         return true;
     }
 
@@ -839,6 +841,7 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
         if (instance == null)
             return false;
 
+        await SitePlacementSettlement.KeepEndsOfRunsAsync(db, db.TrackerInstances.Where(i => i.Id == id), cancellationToken);
         db.TrackerInstances.Remove(instance);
         var result = await db.SaveChangesAsync(cancellationToken);
         if (result == 0)

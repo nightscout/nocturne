@@ -7,6 +7,7 @@
   import { cn } from "#lib/utils/index.js";
   import Check from "@lucide/svelte/icons/check";
   import Clock from "@lucide/svelte/icons/clock";
+  import MapPin from "@lucide/svelte/icons/map-pin";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { TrackerCategoryIcon } from "#lib/components/icons/index.js";
   import { reachedUrgency } from "#lib/components/trackers/schedule.js";
@@ -30,9 +31,18 @@
       category: TrackerCategory,
       definitionId: string
     ) => void;
+    /** Records where on the body it went. Given while that is not known. */
+    onAddSite?: () => void;
   }
 
-  let { instance, definition, now, class: className, onComplete }: TrackerPillProps = $props();
+  let {
+    instance,
+    definition,
+    now,
+    class: className,
+    onComplete,
+    onAddSite,
+  }: TrackerPillProps = $props();
 
   let popoverOpen = $state(false);
 
@@ -67,6 +77,11 @@
 
   const label = $derived(instance.definitionName ?? definition?.name ?? "Tracker");
   const ageDisplay = $derived(formatAge(ageHours));
+
+  function handleAddSite() {
+    popoverOpen = false;
+    onAddSite?.();
+  }
 
   function handleComplete() {
     popoverOpen = false;
@@ -168,7 +183,13 @@
         </div>
       {/if}
     </div>
-    <div class="p-2 border-t border-border">
+    <div class="space-y-2 p-2 border-t border-border">
+      {#if onAddSite}
+        <Button variant="outline" size="sm" class="w-full" onclick={handleAddSite}>
+          <MapPin class="h-4 w-4 mr-2" />
+          Add body site
+        </Button>
+      {/if}
       <Button variant="outline" size="sm" class="w-full" onclick={handleComplete}>
         <Check class="h-4 w-4 mr-2" />
         Complete tracker

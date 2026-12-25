@@ -2,6 +2,7 @@ using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Npgsql;
 
@@ -30,7 +31,8 @@ public static class RetryingTransactionExtensions
         EntityState State,
         PropertyValues OriginalValues,
         PropertyValues CurrentValues,
-        IReadOnlyList<string> Modified);
+        IReadOnlyList<string> Modified,
+        InlineSite? Site);
 
     /// <param name="context">The context the work writes through.</param>
     /// <param name="work">The attempt. It runs again from the start on a transient failure.</param>
@@ -75,7 +77,8 @@ public static class RetryingTransactionExtensions
                 e.State,
                 e.OriginalValues.Clone(),
                 e.CurrentValues.Clone(),
-                e.Properties.Where(p => p.IsModified).Select(p => p.Metadata.Name).ToList()))
+                e.Properties.Where(p => p.IsModified).Select(p => p.Metadata.Name).ToList(),
+                (e.Entity as ISiteSource)?.InlineSite))
             .ToList();
         var trackedBefore = new HashSet<object>(atCall.Select(t => t.Entity), ReferenceEqualityComparer.Instance);
 
@@ -104,6 +107,8 @@ public static class RetryingTransactionExtensions
                     entry.State = tracked.State;
                 foreach (var name in tracked.Modified)
                     entry.Property(name).IsModified = true;
+                if (tracked.Entity is ISiteSource source)
+                    source.InlineSite = tracked.Site;
             }
             context.ChangeTracker.DetectChanges();
         }

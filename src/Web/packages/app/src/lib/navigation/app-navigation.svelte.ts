@@ -24,6 +24,7 @@ import HeartHandshake from "@lucide/svelte/icons/heart-handshake";
 import Import from "@lucide/svelte/icons/import";
 import Inbox from "@lucide/svelte/icons/inbox";
 import Timer from "@lucide/svelte/icons/timer";
+import MapPin from "@lucide/svelte/icons/map-pin";
 import ChartGantt from "@lucide/svelte/icons/chart-gantt";
 import HeartPulse from "@lucide/svelte/icons/heart-pulse";
 import Syringe from "@lucide/svelte/icons/syringe";
@@ -57,6 +58,7 @@ export type NavItemId =
   | "tools"
   | "alerts"
   | "trackers"
+  | "body-sites"
   | "community"
   | "legacy"
   | "settings"
@@ -298,6 +300,13 @@ export function buildAppNavigation(viewer: NavViewer): NavItem[] {
         { title: "Trackers", href: "/trackers", icon: Timer },
         { title: "Notifications", href: "/notifications", icon: Inbox },
       ],
+    },
+    {
+      id: "body-sites",
+      title: "Body sites",
+      href: "/sites",
+      icon: MapPin,
+      scope: "devices.read",
     },
     {
       id: "community",

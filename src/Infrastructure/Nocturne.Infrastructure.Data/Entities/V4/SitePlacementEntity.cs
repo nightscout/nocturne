@@ -40,6 +40,13 @@ public class SitePlacementEntity : V4TimeSeriesEntityBase
     [Column("device_event_id")]
     public Guid? DeviceEventId { get; set; }
 
+    /// <summary>
+    /// Whether <see cref="DeviceEventId"/> is a change that took over a placement recorded with no event. A person's
+    /// own record then outlives that change, and an earlier one that is imported later takes it instead.
+    /// </summary>
+    [Column("taken_over")]
+    public bool TakenOver { get; set; }
+
     [Column("bolus_id")]
     public Guid? BolusId { get; set; }
 
@@ -57,6 +64,13 @@ public class SitePlacementEntity : V4TimeSeriesEntityBase
 
     [Column("removed_at_set_by_user")]
     public bool RemovedAtSetByUser { get; set; }
+
+    [Column("edited_by_user")]
+    public bool EditedByUser { get; set; }
+
+    [Column("notes")]
+    [MaxLength(ColumnLengths.SitePlacement.Notes)]
+    public string? Notes { get; set; }
 
     [Column("closed_by_device_event_id")]
     public Guid? ClosedByDeviceEventId { get; set; }

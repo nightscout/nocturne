@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.Extensions;
 
@@ -65,6 +66,7 @@ public static class BulkInsertExtensions
         if (ArrayInsertScope.IsOpen)
         {
             await ctx.InsertByArraysAsync(toInsert, ct);
+            await SitePlacementSettlement.AfterRowsChangedAsync<TEntity>(ctx, [.. toInsert.OfType<IIdentified>().Select(e => e.Id)], ct);
             return (toInsert, skippedDeleted);
         }
 

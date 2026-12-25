@@ -445,6 +445,7 @@ public static class AuditedBulkDeleteExtensions
             ? await DuplicateGroupPrimaries.RepointAwayFromAsync(
                 context, type, ids, deletedAt.AddMilliseconds(groupCount), ct)
             : GroupRepoint.None;
+        await SitePlacementSettlement.AfterRowsChangedAsync<T>(context, written, ct);
         // Stryker disable once Conditional : the true variant runs the call for another type, which finds no reading among its ids and returns none, and on PostgreSQL differs only in the walk a wide delete or restore requests, which no SQLite test sees; the false variant is killed by the glucose delete and restore tests
         var streamPromoted = typeof(T) == typeof(SensorGlucoseEntity)
             ? await GlucoseStreamFlags.AfterRowsChangedAsync(context, written, ct)

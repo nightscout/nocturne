@@ -45,8 +45,29 @@ public class SitePlacement : V4RecordBase
 
     public bool RemovedAtSetByUser { get; set; }
 
+    /// <summary>Whether a person set the site or edited it, which keeps it over the one of a duplicate of its event.</summary>
+    public bool EditedByUser { get; set; }
+
+    /// <summary>What a person wrote about the site. It stays in Nocturne: no other app is sent it.</summary>
+    public string? Notes { get; set; }
+
     /// <summary>The change or end event that closed the placement, when one did.</summary>
     public Guid? ClosedByDeviceEventId { get; set; }
+
+    /// <summary>The placement of a stored <paramref name="injection"/> at <paramref name="site"/>.</summary>
+    public static SitePlacement OfInjection(BasalInjection injection, InlineSite site) => new()
+    {
+        Kind = SitePlacementKind.Injection,
+        Timestamp = injection.Timestamp,
+        RemovedAt = injection.Timestamp,
+        BodySite = site.Zone,
+        BasalInjectionId = injection.Id,
+        PatientDeviceId = injection.PatientDeviceId,
+        DataSource = injection.DataSource,
+        CorrelationId = injection.CorrelationId,
+        UtcOffset = injection.UtcOffset,
+        EditedByUser = true,
+    };
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<SitePlacementKind>))]

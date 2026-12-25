@@ -1,5 +1,6 @@
 using FluentValidation;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.Core.Models.V4;
 using Nocturne.Core.Constants;
 
 namespace Nocturne.API.Validators.V4;
@@ -45,6 +46,9 @@ public class CreateBolusRequestValidator : AbstractValidator<CreateBolusRequest>
         RuleFor(x => x.SyncIdentifier).WithinSyncIdentifier();
         RuleFor(x => x.InsulinType).MaximumLength(ColumnLengths.Bolus.InsulinType).When(x => x.InsulinType is not null);
         RuleFor(x => x.DataSource).DataSourceRequiredWithSyncIdentifier(x => x.SyncIdentifier);
+        RuleFor(x => x.Site!)
+            .ValidSite(x => new Bolus { Automatic = x.Automatic, Kind = x.Kind }.IsInjectable() ? SitePlacementKind.Injection : null)
+            .When(x => x.Site is not null);
         RuleFor(x => x.CorrelationId)
             .Must(id => id != Guid.Empty)
             .When(x => x.CorrelationId.HasValue)

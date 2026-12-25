@@ -1,6 +1,7 @@
 using FluentValidation;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Validators.V4;
 
@@ -21,6 +22,7 @@ public class CreateBasalInjectionRequestValidator : AbstractValidator<CreateBasa
         RuleFor(x => x.DataSource).WithinProvenance();
         RuleFor(x => x.SyncIdentifier).WithinSyncIdentifier();
         RuleFor(x => x.DataSource).DataSourceRequiredWithSyncIdentifier(x => x.SyncIdentifier);
+        RuleFor(x => x.Site!).ValidSite(_ => SitePlacementKind.Injection).When(x => x.Site is not null);
         RuleFor(x => x.Notes).MaximumLength(ColumnLengths.BasalInjection.Notes);
     }
 }
