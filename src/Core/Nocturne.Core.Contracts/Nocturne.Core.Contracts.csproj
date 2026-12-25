@@ -4,12 +4,12 @@
         <TargetFramework>net11.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
-        <!-- As in Nocturne.Infrastructure.Data: the XML doc file is generated so the compiler checks the docs. -->
+        <!-- The XML doc file is generated so the compiler checks the docs (XmlDocErrors). -->
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
         <!-- NSwag reads a doc file beside the assembly into the public OpenAPI document. -->
         <CopyDocumentationFileToOutputDirectory>false</CopyDocumentationFileToOutputDirectory>
         <NoWarn>$(NoWarn);1591</NoWarn>
-        <WarningsAsErrors>$(WarningsAsErrors);CS1573</WarningsAsErrors>
+        <WarningsAsErrors>$(WarningsAsErrors);$(XmlDocErrors)</WarningsAsErrors>
     </PropertyGroup>
     <ItemGroup>
         <ProjectReference Include="..\Nocturne.Core.Models\Nocturne.Core.Models.csproj"/>

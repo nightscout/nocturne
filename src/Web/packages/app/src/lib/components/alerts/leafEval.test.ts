@@ -49,7 +49,7 @@ function sustained(minutes: number, child: ConditionNode): ConditionNode {
 
 function alertState(
   alertId: string,
-  state: "firing" | "unacknowledged" | "acknowledged" = "firing",
+  state: "firing" | "delivered" | "unacknowledged" | "acknowledged" = "firing",
   forMinutes?: number
 ): ConditionNode {
   return {
@@ -474,6 +474,25 @@ describe("composeRuleTruth", () => {
     ]);
     expect(compose(r, log, 23 * minute)).toBe(false);
     expect(compose(r, log, 25 * minute)).toBe(true);
+  });
+
+  it("alert_state delivered reads the replay's own answer, not whether the other rule is true", () => {
+    const x = rule("Xd", and(leaf("threshold")));
+    const y = rule("Yd", and(alertState("Xd", "delivered")));
+    const log = logFrom([
+      { ruleId: "Xd", leafId: 0, points: [[0, true]] },
+      {
+        ruleId: "Yd",
+        leafId: 0,
+        points: [
+          [0, false],
+          [200, true],
+        ],
+      },
+    ]);
+    expect(compose(y, log, 100, { rules: [x] })).toBe(false);
+    expect(compose(y, log, 200, { rules: [x] })).toBe(true);
+    expect(compose(y, log, 200, { rules: [x], disabled: new Set(["Xd"]) })).toBe(false);
   });
 
   it("alert_state acknowledged/unacknowledged falls back to firing semantics", () => {

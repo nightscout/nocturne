@@ -9,18 +9,42 @@ namespace Nocturne.Connectors.Twiist.Utilities;
 /// </summary>
 public static class TwiistBlobDecoder
 {
+    /// <summary>A flush, which is a stored block without data (5 bytes), and an empty last block.</summary>
+    private const int LongestEmptyStream = 7;
+
     /// <summary>
-    /// Decodes a base64+deflate blob into raw bytes.
+    /// Decodes a base64+deflate blob into the bytes of whole records of <paramref name="recordSize"/>.
     /// </summary>
-    public static byte[] DecodeRaw(string base64Data)
+    /// <exception cref="InvalidDataException">
+    /// The blob cannot be decoded, holds nothing, or has a length that does not fit its records: then their size is
+    /// another one, and none can be read.
+    /// </exception>
+    /// <remarks>
+    /// A blob cut off between two records gives those before the cut. A stream without its last block is not refused,
+    /// because no captured answer shows that twiist writes one.
+    /// </remarks>
+    private static byte[] DecodeRecords(string base64Data, int recordSize)
     {
-        var compressed = Convert.FromBase64String(base64Data);
+        byte[] compressed;
+        try
+        {
+            compressed = Convert.FromBase64String(base64Data);
+        }
+        catch (FormatException ex)
+        {
+            throw new InvalidDataException("The blob is not base64.", ex);
+        }
 
         // Raw deflate (no zlib header) — use DeflateStream
         using var input = new MemoryStream(compressed);
         using var deflate = new DeflateStream(input, CompressionMode.Decompress);
         using var output = new MemoryStream();
         deflate.CopyTo(output);
+        if (output.Length == 0 && compressed.Length > LongestEmptyStream)
+            throw new InvalidDataException("The blob ends before its first byte of data.");
+        if (output.Length % recordSize != 0)
+            throw new InvalidDataException($"The blob holds {output.Length} bytes, which are no whole records of {recordSize}.");
+
         return output.ToArray();
     }
 
@@ -33,10 +57,7 @@ public static class TwiistBlobDecoder
         if (string.IsNullOrEmpty(base64Data))
             return [];
 
-        var data = DecodeRaw(base64Data);
-        if (data.Length % 8 != 0)
-            return [];
-
+        var data = DecodeRecords(base64Data, 8);
         var records = new List<GlucoseRecord>(data.Length / 8);
         for (var i = 0; i < data.Length; i += 8)
         {
@@ -62,10 +83,7 @@ public static class TwiistBlobDecoder
         if (string.IsNullOrEmpty(base64Data))
             return [];
 
-        var data = DecodeRaw(base64Data);
-        if (data.Length % 10 != 0)
-            return [];
-
+        var data = DecodeRecords(base64Data, 10);
         var records = new List<InsulinDeliveryRecord>(data.Length / 10);
         for (var i = 0; i < data.Length; i += 10)
         {

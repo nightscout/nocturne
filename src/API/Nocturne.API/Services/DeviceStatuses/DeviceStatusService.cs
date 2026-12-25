@@ -39,6 +39,9 @@ internal sealed class DeviceStatusService(
     public Task<DeviceStatus?> GetDeviceStatusByIdAsync(string id, CancellationToken cancellationToken) =>
         store.GetByIdAsync(id, cancellationToken);
 
+    public Task<DeviceStatus?> GetDeviceStatusByUploadedIdAsync(string id, CancellationToken cancellationToken) =>
+        store.GetByUploadedIdAsync(id, cancellationToken);
+
     public Task<IReadOnlyList<StoredTombstone>> GetDeviceStatusTombstonesAsync(
         string id, CancellationToken cancellationToken = default) =>
         store.GetTombstonesAsync(id, cancellationToken);
@@ -280,7 +283,7 @@ internal sealed class DeviceStatusService(
         var named = new Dictionary<DeviceStatus, DeviceStatus>(ReferenceEqualityComparer.Instance);
         foreach (var status in statuses.Where(s => s.IsValid == false && !string.IsNullOrEmpty(s.Id)))
         {
-            if (await store.GetByIdAsync(status.Id!, cancellationToken) is { } stored)
+            if (await store.GetByUploadedIdAsync(status.Id!, cancellationToken) is { } stored)
                 named[status] = stored;
         }
 
@@ -329,7 +332,7 @@ internal sealed class DeviceStatusService(
 
         try
         {
-            return await store.GetByIdAsync(id, CancellationToken.None);
+            return await store.GetByUploadedIdAsync(id, CancellationToken.None);
         }
         catch (Exception ex)
         {
