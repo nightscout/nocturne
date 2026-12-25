@@ -63,6 +63,10 @@ public class HistoryClampLiftAllowlistTests
         // A run completed at a time before the clamp's window: it targets only running instances, which the clamp
         // shows, and reads back only the one it completed.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.CompleteInstanceAsync",
+        // The run a taken-back run had replaced can have ended before the clamp's window. The read only decides whether
+        // a start is refused and what it completes; the revert gives back only runs that are running again.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.GetCompletedByAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.RevertStartAsync",
         // The stamp of what write-back is sending and sent reaches rows the clamp hides, and returns only a count.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/WriteBackSentStamp.cs: WriteBackSentStamp.RunAsync",
         // The pump fold judges each status against the ones around it and the spans already folded, hidden or not,
