@@ -109,12 +109,13 @@ public partial class NocturneRemoteConnectorService
     /// <param name="crawled">The types whose crawl succeeded.</param>
     /// <param name="active">Every type the run syncs.</param>
     /// <param name="request">The request of the run.</param>
+    /// <param name="links">What the records of the run refer to.</param>
     /// <param name="config">The configuration of the run.</param>
     /// <param name="result">Takes what is stored and, with too many missing, the failure.</param>
     /// <param name="ct">Cancels the comparison.</param>
     private async Task CompareAsync(
         IReadOnlyCollection<CrawledType> crawled, IReadOnlySet<SyncDataType> active, SyncRequest request,
-        NocturneRemoteConnectorConfiguration config, SyncResult result, CancellationToken ct)
+        PatientLinks links, NocturneRemoteConnectorConfiguration config, SyncResult result, CancellationToken ct)
     {
         if (Recorrecting || crawled.All(type => type.IsFirst) || Publisher is not { IsAvailable: true } publisher)
             return;
@@ -125,7 +126,7 @@ public partial class NocturneRemoteConnectorService
             if (request.To is { } to)
             {
                 var range = await ListedAsync(
-                    Comparisons(crawled.Select(type => type.Type), publisher, config, result, now),
+                    Comparisons(crawled.Select(type => type.Type), publisher, links, config, result, now),
                     type => type.CollectAsync(request.From, to, ct), ct);
                 if (await SettleAsync(range, MaxDeletes, ct) is null)
                     RecordHeldDeletes(result);
@@ -134,10 +135,10 @@ public partial class NocturneRemoteConnectorService
 
             if (active.SetEquals(ResolveActiveTypes(new SyncRequest(), config)))
             {
-                await CompareWindowAsync(crawled, active, publisher, config, result, now, ct);
+                await CompareWindowAsync(crawled, active, publisher, links, config, result, now, ct);
                 if (!BackfillBudgetSpent
                     && await ResumeStampAsync(HeldMonthKey, ct) is null && await ResumeStampAsync(HeldRecentKey, ct) is null)
-                    await CompareHistoryAsync(crawled, active, publisher, config, result, now, ct);
+                    await CompareHistoryAsync(crawled, active, publisher, links, config, result, now, ct);
             }
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
@@ -170,7 +171,7 @@ public partial class NocturneRemoteConnectorService
     /// </remarks>
     private async Task CompareWindowAsync(
         IReadOnlyCollection<CrawledType> crawled, IReadOnlySet<SyncDataType> active, IConnectorPublisher publisher,
-        NocturneRemoteConnectorConfiguration config, SyncResult result, DateTime now, CancellationToken ct)
+        PatientLinks links, NocturneRemoteConnectorConfiguration config, SyncResult result, DateTime now, CancellationToken ct)
     {
         async Task<bool> IsDueAsync(string key, TimeSpan every) =>
             FullWalkSchedule.IsDue(await ResumeStampAsync(key, ct), every, new DateTimeOffset(now));
@@ -180,7 +181,7 @@ public partial class NocturneRemoteConnectorService
 
         await SetResumeStampAsync(ComparedRecentKey, now, ct);
         var month = await IsDueAsync(ComparedMonthKey, TimeSpan.FromDays(1));
-        var compared = Comparisons(crawled.Where(type => !type.IsFirst).Select(type => type.Type), publisher, config, result, now);
+        var compared = Comparisons(crawled.Where(type => !type.IsFirst).Select(type => type.Type), publisher, links, config, result, now);
         var types = await ListedAsync(compared, type => type.CollectAsync(now - (month ? MonthWindow : RecentWindow), null, ct), ct);
         if (types.Count == 0)
             return;
@@ -228,7 +229,7 @@ public partial class NocturneRemoteConnectorService
     /// </summary>
     private async Task CompareHistoryAsync(
         IReadOnlyCollection<CrawledType> crawled, IReadOnlySet<SyncDataType> active, IConnectorPublisher publisher,
-        NocturneRemoteConnectorConfiguration config, SyncResult result, DateTime now, CancellationToken ct)
+        PatientLinks links, NocturneRemoteConnectorConfiguration config, SyncResult result, DateTime now, CancellationToken ct)
     {
         async Task<bool> IsDueAsync(string key, TimeSpan every) =>
             FullWalkSchedule.IsDue(await ResumeStampAsync(key, ct), every, new DateTimeOffset(now));
@@ -261,7 +262,7 @@ public partial class NocturneRemoteConnectorService
 
         var comparisons = Comparisons(
             crawled.Select(type => type.Type).Where(type => walk.Types.Contains(type) && !walk.Done.Contains(type)),
-            publisher, config, result, now);
+            publisher, links, config, result, now);
         var goesOn = now - walk.StuckSince >= HistoryPatience;
         var next = new Dictionary<Comparison, DateTime?>();
         var read = await ListedAsync(
@@ -382,11 +383,11 @@ public partial class NocturneRemoteConnectorService
     }
 
     private List<Comparison> Comparisons(
-        IEnumerable<SyncDataType> types, IConnectorPublisher publisher, NocturneRemoteConnectorConfiguration config,
-        SyncResult result, DateTime now)
+        IEnumerable<SyncDataType> types, IConnectorPublisher publisher, PatientLinks links,
+        NocturneRemoteConnectorConfiguration config, SyncResult result, DateTime now)
     {
         Comparison Of<T>(SyncDataType type, string endpoint) where T : class, IV4Record =>
-            new Comparison<T>(this, type, endpoint, publisher.Copied, config, result, now);
+            new Comparison<T>(this, type, endpoint, publisher.Copied, links, config, result, now);
 
         return
         [
@@ -536,7 +537,7 @@ public partial class NocturneRemoteConnectorService
 
     private sealed class Comparison<T>(
         NocturneRemoteConnectorService connector, SyncDataType type, string endpoint, ICopiedRecords copied,
-        NocturneRemoteConnectorConfiguration config, SyncResult result, DateTime now) : Comparison
+        PatientLinks links, NocturneRemoteConnectorConfiguration config, SyncResult result, DateTime now) : Comparison
         where T : class, IV4Record
     {
         private readonly Dictionary<string, DateTime> _missing = new(StringComparer.Ordinal);
@@ -668,7 +669,7 @@ public partial class NocturneRemoteConnectorService
         private async Task CorrectAsync(IReadOnlyCollection<T> served, CancellationToken ct)
         {
             if (served.Count > 0
-                && !await copied.CorrectAsync(ImportHelper.PrepareForImport(served), connector.ConnectorSource, ct))
+                && !await copied.CorrectAsync(ImportHelper.PrepareForImport(served, links), connector.ConnectorSource, ct))
                 connector.RecordPublishOutcome(result, type, 0, success: false);
         }
 
@@ -793,7 +794,7 @@ public partial class NocturneRemoteConnectorService
             if (_uncopied.Count == 0)
                 return;
 
-            var records = ImportHelper.PrepareForImport(_uncopied.Values);
+            var records = ImportHelper.PrepareForImport(_uncopied.Values, links);
             var landed = await connector.PublishByRouteAsync(
                 records, config, ct,
                 publish: records is List<TempBasal>

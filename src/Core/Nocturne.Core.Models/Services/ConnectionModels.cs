@@ -243,6 +243,13 @@ public class Connection
     [JsonPropertyName("timeZone")]
     public ConnectorTimeZone? TimeZone { get; set; }
 
+    /// <summary>
+    /// The data types a connector does not copy because its token has no right to read them, by <c>SyncDataType</c>
+    /// name. Its syncs are good without them.
+    /// </summary>
+    [JsonPropertyName("typesNotPermitted")]
+    public List<string> TypesNotPermitted { get; set; } = [];
+
     /// <summary>When the connector last completed a sync.</summary>
     [JsonPropertyName("lastSyncAt")]
     public DateTimeOffset? LastSyncAt { get; set; }

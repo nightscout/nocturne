@@ -11,7 +11,7 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.PatientDevice
 /// </summary>
 [Table("patient_devices")]
-public class PatientDeviceEntity : ITenantScoped, IAuditable, ISoftDeletable, ISystemTimestamped
+public class PatientDeviceEntity : ITenantScoped, IAuditable, ISoftDeletable, ISystemTimestamped, IIdentified
 {
     /// <summary>
     /// The unique identifier of the tenant this record belongs to.

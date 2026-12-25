@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Nocturne.API.Models;
 using Nocturne.API.Services.Identity;
 using Nocturne.Connectors.Core.Interfaces;
@@ -103,7 +104,10 @@ public class ConnectionService(
                 continue;
 
             var connection = FromConnector(status, owned, androidApsDevices);
-            connection.TimeZone = await ReadTimeZoneAsync(status, ct);
+            connection.TimeZone = ConnectorTimeZone.FromStored(
+                await ReadVendorStateAsync(status, ConnectorTimeZone.VendorStateKey, ct));
+            connection.TypesNotPermitted = ConnectorTypesNotPermitted.FromStored(
+                await ReadVendorStateAsync(status, ConnectorTypesNotPermitted.VendorStateKey, ct));
             connections.Add(connection);
         }
 
@@ -303,7 +307,7 @@ public class ConnectionService(
             ? now - connection.LastRecordAt < TimeSpan.FromMinutes(SenderActiveMinutes)
             : now - connection.LastUsedAt < ReaderActiveWindow;
 
-    private async Task<ConnectorTimeZone?> ReadTimeZoneAsync(ConnectorStatusDto status, CancellationToken ct)
+    private async Task<JsonNode?> ReadVendorStateAsync(ConnectorStatusDto status, string key, CancellationToken ct)
     {
         if (!status.HasDatabaseConfig)
             return null;
@@ -311,8 +315,7 @@ public class ConnectionService(
         if (ConnectorMetadataService.GetByConnectorId(status.Id)?.DataSourceId is not { Length: > 0 } source)
             return null;
 
-        var stored = await connectorState.VendorAsync(source, ConnectorTimeZone.VendorStateKey, ct);
-        return ConnectorTimeZone.FromStored(stored);
+        return await connectorState.VendorAsync(source, key, ct);
     }
 
     private static Connection FromConnector(

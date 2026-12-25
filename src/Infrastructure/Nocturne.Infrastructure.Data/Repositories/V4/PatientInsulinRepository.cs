@@ -203,4 +203,30 @@ public class PatientInsulinRepository : IPatientInsulinRepository
 
         await ctx.SaveChangesAsync(ct);
     }
+
+    /// <inheritdoc />
+    public async Task<(MirroredRows Rows, int SkippedDeleted)> MirrorAsync(
+        IReadOnlyList<PatientInsulin> insulins, IReadOnlyCollection<Guid> copiedBefore, CancellationToken ct = default)
+    {
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        if (await ctx.FindOrAddCopiesAsync([.. insulins.Select(PatientInsulinMapper.ToEntity)], copiedBefore, ct) is not { } mirrored)
+            return (MirroredRows.None, 0);
+
+        var own = mirrored.Own.Select(PatientInsulinMapper.ToDomainModel).ToList();
+        foreach (var insulin in insulins)
+        {
+            if (!mirrored.Copies.TryGetValue(insulin.Id, out var copy))
+                continue;
+
+            PatientInsulinMapper.UpdateEntity(copy, insulin);
+            copy.IsPrimary = insulin.IsPrimary && !insulin.LeavesPrimaryTo(own);
+            if (!copy.IsPrimary)
+                continue;
+            foreach (var gone in mirrored.Withdrawn.Where(gone => insulin.SharesRoleWith(PatientInsulinMapper.ToDomainModel(gone))))
+                gone.IsPrimary = false;
+        }
+
+        await ctx.SaveChangesAsync(ct);
+        return (mirrored.Rows, mirrored.SkippedDeleted);
+    }
 }

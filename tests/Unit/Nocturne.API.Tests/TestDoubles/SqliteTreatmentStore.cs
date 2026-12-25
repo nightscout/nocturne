@@ -9,6 +9,7 @@ using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -61,11 +62,11 @@ internal sealed class SqliteTreatmentStore : IDisposable
                 bgChecks: new BGCheckRepository(contexts, linker, audit, NullLogger<BGCheckRepository>.Instance, Changes),
                 tempBasals: TempBasals),
             Mock.Of<IBasalInjectionRepository>(),
-            Mock.Of<IPatientInsulinRepository>(),
+            Insulins = new PatientInsulinRepository(contexts, NullLogger<PatientInsulinRepository>.Instance, TimeProvider.System),
             basalRates.Object,
             Mock.Of<IPatientDeviceStamper>(),
             audit,
-            new PublishSkipTally(),
+            Skips,
             new SettableTenantAccessor(),
             Mock.Of<IDocumentProcessingService>(),
             NullLogger<TreatmentPublisher>.Instance);
@@ -76,6 +77,10 @@ internal sealed class SqliteTreatmentStore : IDisposable
     public TreatmentPublisher Publisher { get; }
 
     public TempBasalRepository TempBasals { get; }
+
+    public PatientInsulinRepository Insulins { get; }
+
+    public PublishSkipTally Skips { get; } = new();
 
     /// <summary>What the temp basal writes announced.</summary>
     public RecordingRecordChanges Changes { get; } = new();
