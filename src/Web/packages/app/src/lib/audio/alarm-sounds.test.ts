@@ -463,7 +463,7 @@ describe("a sound that plays until it is stopped", () => {
     "plays the default sound until it is stopped in place of a custom sound that %s, and vibrates once",
     async (_name, answer, then) => {
       vi.spyOn(console, "warn").mockImplementation(() => {});
-      const { p, state, playback } = await customEndless(answer);
+      const { p, state, playback } = await customEndless(answer, { vibrate: true });
       then(state.fail);
       await p.flush();
       expect(p.vibrate.mock.calls.filter(([pattern]) => Array.isArray(pattern))).toHaveLength(1);
