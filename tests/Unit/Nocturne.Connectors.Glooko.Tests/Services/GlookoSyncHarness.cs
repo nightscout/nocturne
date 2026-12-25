@@ -148,6 +148,8 @@ internal sealed class InterceptingPublisher(
 
     public IMetadataPublisher Metadata => Wrap(inner?.Metadata);
 
+    public ICopiedRecords Copied => Wrap(inner?.Copied);
+
     public IConnectorStateStore State { get; } = state ?? inner?.State ?? new InMemoryConnectorStateStore();
 
     public int SkippedDeleted => inner?.SkippedDeleted ?? 0;
