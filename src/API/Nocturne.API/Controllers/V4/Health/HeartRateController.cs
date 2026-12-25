@@ -102,6 +102,7 @@ public class HeartRateController(IHeartRateService heartRateService)
     /// <param name="skip">Number of records to skip for pagination (default: 0)</param>
     /// <param name="cancellationToken">Cancellation token</param>
     [HttpGet("all-sources")]
+    [DenyNoAccountViewer]
     [RequireScope(Scope.HeartRateRead)]
     [ProducesResponseType(typeof(IEnumerable<HeartRate>), 200)]
     [ProducesResponseType(400)]

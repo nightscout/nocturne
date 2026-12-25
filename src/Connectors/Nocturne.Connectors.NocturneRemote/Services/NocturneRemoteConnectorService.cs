@@ -334,34 +334,32 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
                 from, request.To, config, result, activeTypes, stepsHaveAnEndpoint, cancellationToken);
             owesActivity = !crawled.Success;
             if (stepsHaveAnEndpoint && crawled.Success)
-                crawled = await CrawlEverySourceAsync<StepCount>(
-                    SyncDataType.Activity, NocturneRemoteConstants.StepsOfEverySource, step => step.Timestamp,
-                    step => step.OriginSource ??= step.DataSource);
+                crawled = await SyncEverySourceAsync<StepCount>(
+                    SyncDataType.Activity, NocturneRemoteConstants.StepsOfEverySource, EveryStepCollection, step => step.Timestamp,
+                    step => step.OriginSource ??= step.DataSource,
+                    await CrawlStateBoundAsync(EveryStepCollection), request.To, config, result, cancellationToken);
             Crawled(SyncDataType.Activity, from, crawled);
         }
 
-        // The list is read whole each time, so it is the first copy of a mirror only in the first run of the other types.
         async Task CrawlFoodAsync()
         {
             await SyncFoodAsync(config, result, activeTypes, cancellationToken);
-            crawledTypes.Add(new CrawledType(SyncDataType.Food, crawledTypes.Count > 0 && crawledTypes.All(done => done.IsFirst)));
+            crawledTypes.Add(new CrawledType(SyncDataType.Food, IsFirst: false));
         }
 
         async Task CrawlHeartRateAsync()
         {
-            if (await ServesEverySourceAsync(NocturneRemoteConstants.HeartRateOfEverySource, config, cancellationToken))
-                await CrawlTypeAsync(SyncDataType.HeartRate, _ => CrawlEverySourceAsync<HeartRate>(
-                    SyncDataType.HeartRate, NocturneRemoteConstants.HeartRateOfEverySource, heartRate => heartRate.Timestamp,
-                    heartRate => heartRate.OriginSource ??= heartRate.DataSource));
-            else
-                await CrawlTypeAsync(
-                    SyncDataType.HeartRate, from => SyncHeartRateAsync(from, request.To, config, result, cancellationToken));
+            var ofEverySource = await ServesEverySourceAsync(NocturneRemoteConstants.HeartRateOfEverySource, config, cancellationToken);
+            var from = ofEverySource
+                ? await CrawlStateBoundAsync(EveryHeartRateCollection)
+                : await ResumeBoundAsync(SyncDataType.HeartRate);
+            Crawled(SyncDataType.HeartRate, from, ofEverySource
+                ? await SyncEverySourceAsync<HeartRate>(
+                    SyncDataType.HeartRate, NocturneRemoteConstants.HeartRateOfEverySource, EveryHeartRateCollection,
+                    heartRate => heartRate.Timestamp, heartRate => heartRate.OriginSource ??= heartRate.DataSource,
+                    from, request.To, config, result, cancellationToken)
+                : await SyncHeartRateAsync(from, request.To, config, result, cancellationToken));
         }
-
-        async Task<PagedCrawlOutcome> CrawlEverySourceAsync<T>(SyncDataType type, string endpoint, Func<T, DateTime> timeOf, Action<T> nameOrigin)
-            where T : ProcessableDocumentBase =>
-            await SyncEverySourceAsync(
-                type, endpoint, timeOf, nameOrigin, await CrawlStateBoundAsync(endpoint), request.To, config, result, cancellationToken);
 
         // After activity, or a run that ends between them would move the activity point past what it did not read.
         foreach (var type in activeTypes
@@ -708,6 +706,9 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
             _ => false,
         };
 
+    private const string EveryHeartRateCollection = "HeartRateOfEverySource";
+    private const string EveryStepCollection = "StepsOfEverySource";
+
     /// <summary>
     ///     Whether the remote lists the records of every source at <paramref name="endpoint"/>. One before that endpoint
     ///     looks for a record by that name and does not find it.
@@ -727,11 +728,12 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
     ///     so the day rule and the choice of this instance apply to them.
     /// </summary>
     /// <remarks>
-    ///     The crawl state is kept under the endpoint, apart from that of the list of one source a day, so the first run
-    ///     that finds the endpoint reads the whole history and gives the records already stored their origin.
+    ///     The crawl state is kept apart from that of the list of one source a day, so the first run that finds the
+    ///     endpoint reads the whole history and gives the records already stored their origin.
     /// </remarks>
     private Task<PagedCrawlOutcome> SyncEverySourceAsync<T>(
-        SyncDataType type, string endpoint, Func<T, DateTime> timeOf, Action<T> nameOrigin, DateTime? from, DateTime? to,
+        SyncDataType type, string endpoint, string collection, Func<T, DateTime> timeOf, Action<T> nameOrigin,
+        DateTime? from, DateTime? to,
         NocturneRemoteConnectorConfiguration config, SyncResult result, CancellationToken ct)
         where T : ProcessableDocumentBase =>
         CrawlAsync(type, from, to,
@@ -742,7 +744,7 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
                 page.ForEach(nameOrigin);
                 return PublishByRouteAsync(page, config, ct);
             },
-            config, result, ct, collection: endpoint);
+            config, result, ct, collection: collection);
 
     /// <remarks>
     ///     For a remote that lists one source a day and does not say which others it has. A type with no watermark this

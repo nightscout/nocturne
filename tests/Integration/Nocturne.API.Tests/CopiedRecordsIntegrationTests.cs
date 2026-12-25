@@ -159,7 +159,8 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
             food.Carbs = 12;
             await foods.UpdateFoodAsync(row.Key, food, FoodWriteMode.Native);
         },
-        (services, row) => services.GetRequiredService<IFoodService>().DeleteFoodAsync(row.Key));
+        (services, row) => services.GetRequiredService<IFoodService>().DeleteFoodAsync(row.Key),
+        deletedStaysDeleted: false);
 
     [Fact]
     public Task Heart_rates() => FollowsRowsAsync(
@@ -186,7 +187,7 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
     /// <summary>Copies four rows, of which a person edits the second and deletes the third, then deletes them all as the connector does.</summary>
     private async Task FollowsRowsAsync(
         CopiedRowKind kind, bool timed, Func<IConnectorPublisher, string, DateTime, Task<bool>> publish,
-        Func<IServiceProvider, CopiedRow, Task>? edit, Func<IServiceProvider, CopiedRow, Task> delete)
+        Func<IServiceProvider, CopiedRow, Task>? edit, Func<IServiceProvider, CopiedRow, Task> delete, bool deletedStaysDeleted = true)
     {
         var tenant = await NewTenantAsync();
         string[] ids = [.. Enumerable.Range(0, 3).Select(_ => Guid.CreateVersion7().ToString()), "65f0000000000000000000d1"];
@@ -230,7 +231,8 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
 
         foreach (var id in ids)
             await PublishAsync(id);
-        (await StoredAsync()).Select(row => row.Key).Should().BeEquivalentTo([ids[0], ids[1], ids[3]], "a person's delete stays, and the connector's does not");
+        (await StoredAsync()).Select(row => row.Key).Should().BeEquivalentTo(
+            ids.Where(id => id != ids[2] || !deletedStaysDeleted), "what the connector deleted can come back");
     }
 
     /// <summary>A time a person changed is given with the time the record was stored, and another edit is not.</summary>

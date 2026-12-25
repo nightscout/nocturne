@@ -83,7 +83,7 @@ public sealed class CopiedRowReader(INocturneDbContextFactory contexts) : ICopie
     {
         var since = auditedSince ?? DateTime.MinValue.ToUniversalTime();
         var edited = (await rows.Where(s => s.CreatedAt < since && s.UpdatedAt > s.CreatedAt).Select(s => s.Id).ToListAsync(ct))
-            .Union(await rows.WhereEditedInAuditLog(db).Select(s => s.Id).ToListAsync(ct))
+            .Union(await rows.WhereTouchedByPerson(db).Select(s => s.Id).ToListAsync(ct))
             .ToHashSet();
         return (await rows.Select(s => new { s.Id, s.OriginalId, s.StartTime }).ToListAsync(ct))
             .ConvertAll(s => new CopiedRow(s.Id, s.OriginalId!, s.StartTime, edited.Contains(s.Id)));

@@ -102,6 +102,7 @@ public class StepCountController(IStepCountService stepCountService)
     /// <param name="skip">Number of records to skip for pagination (default: 0)</param>
     /// <param name="cancellationToken">Cancellation token</param>
     [HttpGet("all-sources")]
+    [DenyNoAccountViewer]
     [RequireScope(Scope.StepCountRead)]
     [ProducesResponseType(typeof(IEnumerable<StepCount>), 200)]
     [ProducesResponseType(400)]

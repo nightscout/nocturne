@@ -209,7 +209,7 @@ public class HealthSourceRuleIntegrationTests(ApiIntegrationTestFixture fixture,
     }
 
     [Fact]
-    public async Task TheReadOfEverySource_GivesTheHiddenRecordsToo_UnderTheScopeOfTheList()
+    public async Task TheReadOfEverySource_GivesTheHiddenRecordsToo_ButNotToAShare()
     {
         await SetZoneAsync("Pacific/Auckland");
         await PostStepsAsync((Google, Monday.AddHours(8), 2000), (Glooko, Monday.AddHours(9), 6000));
@@ -225,8 +225,9 @@ public class HealthSourceRuleIntegrationTests(ApiIntegrationTestFixture fixture,
         }
 
         using var share = await CreateShareClientAsync(fullHistory: true);
-        (await share.GetAsync($"/api/v4/heartrate/all-sources?{Range(Monday, Tuesday)}")).StatusCode
-            .Should().BeOneOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden);
+        foreach (var path in new[] { "stepcount", "heartrate" })
+            (await share.GetAsync($"/api/v4/{path}/all-sources?{Range(Monday, Tuesday)}")).StatusCode
+                .Should().BeOneOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden);
     }
 
     /// <summary>A mirror stores the copies of every source under its connector, and the rule tells them apart by origin.</summary>

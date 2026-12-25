@@ -38,7 +38,7 @@ public class HealthSourceOrderTests
 
         sources.Order(new HealthSourceOrder(null)).Should().Equal(
             DataSources.GoogleHealthConnector, Copied(DataSources.GoogleHealthConnector), DataSources.OuraConnector, "watch", Copied("watch"),
-            DataSources.NocturneRemoteConnector, Copied(DataSources.GlookoConnector), Copied(DataSources.DemoService));
+            Copied(DataSources.GlookoConnector), DataSources.NocturneRemoteConnector, Copied(DataSources.DemoService));
         sources.Order(new HealthSourceOrder(Copied(DataSources.GlookoConnector))).First().Should().Be(Copied(DataSources.GlookoConnector));
         sources.Order(new HealthSourceOrder(DataSources.GoogleHealthConnector)).Take(2)
             .Should().Equal([DataSources.GoogleHealthConnector, Copied(DataSources.GoogleHealthConnector)], "a choice names the source and not its copy");
