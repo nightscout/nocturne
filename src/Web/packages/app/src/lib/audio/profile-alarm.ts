@@ -1,5 +1,9 @@
 import { getEffectiveAlarm } from "#lib/api/generated/uiSettings.generated.remote.js";
-import type { AlarmProfileConfiguration, AlarmUrgency, EffectiveAlarm } from "#lib/api/index.js";
+import {
+  AlarmUrgency,
+  type AlarmProfileConfiguration,
+  type EffectiveAlarm,
+} from "#lib/api/index.js";
 import type { AlarmPlayback, AlarmSoundOptions, TrackedAlarm } from "./alarm-sounds.js";
 
 const FAILED_READ_VOLUME = 100;
@@ -29,15 +33,24 @@ export async function readEffectiveAlarm(urgency: AlarmUrgency): Promise<Effecti
   }
 }
 
-type PlayLength = Pick<AlarmSoundOptions, "minDurationSeconds">;
+/** An urgent alarm sounds until the person answers it or it goes; a warning plays its sound once. */
+function play(
+  alarm: TrackedAlarm,
+  soundId: string | null,
+  options: AlarmSoundOptions
+): AlarmPlayback | null {
+  return alarm.play(soundId, {
+    ...options,
+    untilStopped: options.urgency === AlarmUrgency.Urgent,
+  });
+}
 
 /** Plays the urgency's default sound, for an alarm whose profile could not be read. */
 export function playUnreadAlarm(
   alarm: TrackedAlarm,
-  urgency: AlarmUrgency,
-  length: PlayLength = {}
+  urgency: AlarmUrgency
 ): AlarmPlayback | null {
-  return alarm.play(null, { urgency, volume: FAILED_READ_VOLUME, ...length });
+  return play(alarm, null, { urgency, volume: FAILED_READ_VOLUME });
 }
 
 /**
@@ -49,10 +62,9 @@ export function playProfile(
   urgency: AlarmUrgency,
   profile: AlarmProfileConfiguration,
   vibrationPattern: number[] | undefined,
-  served?: Pick<EffectiveAlarm, "soundId" | "maxVolume" | "startVolume" | "vibrate">,
-  length: PlayLength = {}
+  served?: Pick<EffectiveAlarm, "soundId" | "maxVolume" | "startVolume" | "vibrate">
 ): AlarmPlayback | null {
-  return alarm.play(served?.soundId ?? profile.audio?.soundId ?? null, {
+  return play(alarm, served?.soundId ?? profile.audio?.soundId ?? null, {
     urgency,
     volume: served ? served.maxVolume : profile.audio?.maxVolume,
     ascending: profile.audio?.ascendingVolume,
@@ -60,7 +72,6 @@ export function playProfile(
     ascendDurationSeconds: profile.audio?.ascendDurationSeconds,
     vibrate: served ? served.vibrate : profile.vibration?.enabled,
     vibrationPattern,
-    ...length,
   });
 }
 
@@ -71,12 +82,11 @@ export function playProfile(
 export function playAnswer(
   alarm: TrackedAlarm,
   urgency: AlarmUrgency,
-  answer: EffectiveAlarm & { profile: AlarmProfileConfiguration },
-  length: PlayLength = {}
+  answer: EffectiveAlarm & { profile: AlarmProfileConfiguration }
 ): AlarmPlayback | null {
   const { profile, vibrationPattern } = answer;
   if (answer.playSound !== false) {
-    return playProfile(alarm, urgency, profile, vibrationPattern, answer, length);
+    return playProfile(alarm, urgency, profile, vibrationPattern, answer);
   }
   return answer.vibrate ? alarm.vibrate({ urgency, vibrationPattern }) : null;
 }
@@ -91,9 +101,9 @@ export type RuleAlertSound = (alarm: TrackedAlarm) => AlarmPlayback | null;
  */
 export async function readRuleAlertSound(
   urgency: AlarmUrgency,
-  { hasAccount, ...length }: PlayLength & { hasAccount: boolean }
+  hasAccount: boolean
 ): Promise<RuleAlertSound> {
-  if (!hasAccount) return (alarm) => alarm.play(null, { urgency, ...length });
+  if (!hasAccount) return (alarm) => play(alarm, null, { urgency });
 
   let answer: EffectiveAlarm | null = null;
   try {
@@ -102,8 +112,8 @@ export async function readRuleAlertSound(
     console.error("The alarm profile of an alert could not be read", error);
   }
   const profile = answer?.profile;
-  if (!answer || !profile) return (alarm) => playUnreadAlarm(alarm, urgency, length);
+  if (!answer || !profile) return (alarm) => playUnreadAlarm(alarm, urgency);
   if (answer.fire === false) return () => null;
   const served = { ...answer, profile };
-  return (alarm) => playAnswer(alarm, urgency, served, length);
+  return (alarm) => playAnswer(alarm, urgency, served);
 }

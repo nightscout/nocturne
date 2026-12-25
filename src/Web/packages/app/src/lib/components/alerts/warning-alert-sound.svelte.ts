@@ -44,7 +44,7 @@ export function soundWarningAlerts(): void {
       alarm.wait(AlarmUrgency.Warning);
       return;
     }
-    const play = await readRuleAlertSound(AlarmUrgency.Warning, { hasAccount: true });
+    const play = await readRuleAlertSound(AlarmUrgency.Warning, true);
     if (run !== sequence) return;
     if (isOutrankedByAlarm(AlarmUrgency.Warning)) {
       alarm.wait(AlarmUrgency.Warning);

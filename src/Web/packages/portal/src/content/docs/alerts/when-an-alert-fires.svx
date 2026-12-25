@@ -36,8 +36,8 @@ when nobody responds, you can also build that as its own rule. See
 
 An alert makes a sound in each browser tab that shows Nocturne:
 
-- A **Critical** alert fills the screen and plays the sound of an urgent alarm
-  profile.
+- A **Critical** alert fills the screen. It plays the sound of an urgent alarm
+  profile until someone answers the alert or it ends.
 - A **Warning** alert plays the sound of a warning alarm profile one time.
 - An **Info** alert makes no sound.
 

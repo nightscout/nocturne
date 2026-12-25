@@ -14,7 +14,7 @@ import type { FakeTrackedAlarm, fakeTrackedAlarms } from "#lib/test-stubs/tracke
 let activeAlerts = $state<ActiveExcursionResponse[]>([]);
 const calls = vi.hoisted(() => ({
   sounds: [] as (string | null)[],
-  options: [] as { urgency: unknown; minDurationSeconds?: number }[],
+  options: [] as { urgency: unknown; untilStopped?: boolean }[],
   vibrations: 0,
   stops: 0,
   dropped: false,
@@ -126,13 +126,13 @@ describe("soundWarningAlerts", () => {
     calls.read = () => Promise.resolve(answer());
   });
 
-  it("plays the warning profile's sound, with no least length", async () => {
+  it("plays the warning profile's sound, and not until it is stopped", async () => {
     await mount([warning()]);
 
     expect(calls.reads).toEqual([{ urgency: AlarmUrgency.Warning }]);
     expect(calls.sounds).toEqual(["bell"]);
     expect(calls.options).toMatchObject([{ urgency: AlarmUrgency.Warning, volume: 40 }]);
-    expect(calls.options[0].minDurationSeconds).toBeUndefined();
+    expect(calls.options[0].untilStopped).toBe(false);
   });
 
   it("sounds a warning wherever the alert surfaces are mounted, and leaves a critical alert to the takeover", async () => {
