@@ -3,7 +3,7 @@ import { renderCapturedChart, type CapturedChart } from "layerchart/server";
 import { render } from "svelte/server";
 import { describe, expect, it } from "vitest";
 import { GlucoseChart } from "@nocturne/charts";
-import { transformChartData } from "@nocturne/charts/core";
+import { paddedAxisMax, transformChartData } from "@nocturne/charts/core";
 import { paint, resolveChartTheme } from "@nocturne/charts/server";
 import { glucoseChartLabels } from "./chart-labels.svelte";
 
@@ -138,5 +138,41 @@ describe("the still glucose chart's basal lane", () => {
     // The schedule hangs from the top of the lane, translucent over the white page.
     expect(column[first - 5]).not.toBe("ffffff");
     expect(column[first - 5]).not.toBe(bolus);
+  });
+
+  it("cuts a rate above the axis at the edge of the lane", () => {
+    if (!("Path2D" in globalThis)) Object.assign(globalThis, { Path2D });
+    const theme = resolveChartTheme("light");
+    const drawn = (rate: number) => {
+      const capture: Partial<CapturedChart> = {};
+      void render(GlucoseChart, {
+        props: {
+          data: transformChartData({
+            maxBasalRate: 1,
+            maxIob: 0,
+            minIob: 0,
+            maxCob: 0,
+            basalSeries: [{ timestamp: start, rate, fillColor: "insulin-temp-basal" }],
+          }),
+          xDomain: { from: new Date(start), to: new Date(start + HOUR) },
+          glucoseUnits: "mg/dl",
+          labels: glucoseChartLabels(),
+          format: { locale: "en-US", hour12: true },
+          static: { theme, width: 600, height: 400, capture },
+        },
+      }).body;
+      return Buffer.from(
+        renderCapturedChart(capture as CapturedChart, {
+          width: 600,
+          height: 400,
+          background: "#ffffff",
+          createCanvas: (w, h) => createCanvas(w, h),
+        })
+      );
+    };
+    const atTheEdge = drawn(paddedAxisMax(0, 1)!);
+
+    expect(drawn(1080).equals(atTheEdge)).toBe(true);
+    expect(drawn(0.5).equals(atTheEdge)).toBe(false);
   });
 });

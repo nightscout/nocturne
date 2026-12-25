@@ -119,19 +119,21 @@ public sealed class NetInsulinAboveSchedule
     /// The clipped temp basals behind <paramref name="delivered"/>, for <see cref="ExtendedBolusStarts"/>; null when
     /// the caller does not read it.
     /// </param>
+    /// <param name="records">The records <paramref name="temps"/> were clipped from; null takes the pieces as the records.</param>
     public NetInsulinAboveSchedule(
         IEnumerable<DeliveredBasalSegment> delivered,
         IEnumerable<RateSegment> scheduled,
         IEnumerable<InsulinDose> doses,
         IEnumerable<InsulinDose>? given = null,
-        IEnumerable<TempBasal>? temps = null)
+        IEnumerable<TempBasal>? temps = null,
+        IEnumerable<TempBasal>? records = null)
     {
         _pieces = [.. Merge(
             [.. delivered.Where(d => d.End > d.Start).OrderBy(d => d.Start)],
             [.. scheduled.Where(s => s.End > s.Start).OrderBy(s => s.Start)])];
         _doses = [.. doses.Where(d => d.Units > 0).OrderBy(d => d.Mills)];
         _given = given is null ? _doses : [.. given.Where(d => d.Units > 0).OrderBy(d => d.Mills)];
-        _extendedBolusStarts = StartsOf(temps ?? []);
+        _extendedBolusStarts = StartsOf(temps ?? [], records ?? temps ?? []);
     }
 
     public IReadOnlyList<BasalPiece> Pieces => _pieces;
@@ -145,41 +147,11 @@ public sealed class NetInsulinAboveSchedule
     /// </summary>
     public IReadOnlyList<long> ExtendedBolusStarts => _extendedBolusStarts;
 
-    /// <remarks>
-    /// Records of different streams that start within <see cref="StatisticsService.MirrorSkewTolerance"/> of each other
-    /// are copies of one bolus, of which clipping can leave a piece at either end. Two of one stream are two boluses.
-    /// </remarks>
-    private long[] StartsOf(IEnumerable<TempBasal> temps)
-    {
-        var records = temps
-            .Where(t => t.Origin == TempBasalOrigin.ExtendedBolus && GaveBolus(t.StartMills, t.EndMills!.Value))
-            .GroupBy(t => (t.Id, t.RecordStartMills, Stream: StatisticsService.TempBasalStreamKey(t)))
-            .Select(pieces => (Record: pieces.Key, Start: pieces.Min(t => t.StartMills)))
-            .OrderBy(r => r.Record.RecordStartMills);
-
-        var boluses = new List<(long RecordStart, HashSet<string> Streams, long Start)>();
-        foreach (var (record, start) in records)
-        {
-            var copied = -1;
-            for (var i = boluses.Count - 1;
-                i >= 0 && record.RecordStartMills - boluses[i].RecordStart <= StatisticsService.MirrorSkewTolerance.TotalMilliseconds;
-                i--)
-            {
-                if (!boluses[i].Streams.Contains(record.Stream))
-                    copied = i;
-            }
-            if (copied < 0)
-            {
-                boluses.Add((record.RecordStartMills, [record.Stream], start));
-                continue;
-            }
-
-            boluses[copied].Streams.Add(record.Stream);
-            boluses[copied] = boluses[copied] with { Start = Math.Min(boluses[copied].Start, start) };
-        }
-
-        return [.. boluses.Select(b => b.Start).Order()];
-    }
+    private long[] StartsOf(IEnumerable<TempBasal> temps, IEnumerable<TempBasal> records) =>
+        [.. new DistinctTempBasals(records)
+            .Of(temps.Where(t => t.Origin == TempBasalOrigin.ExtendedBolus && GaveBolus(t.StartMills, t.EndMills!.Value)))
+            .Select(pieces => pieces.Min(t => t.StartMills))
+            .Order()];
 
     private bool GaveBolus(long start, long end)
     {

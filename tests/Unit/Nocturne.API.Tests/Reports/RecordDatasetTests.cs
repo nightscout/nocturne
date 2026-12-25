@@ -482,6 +482,18 @@ public class RecordDatasetTests
             .And.Contain("above the schedule: 2. Below it: 1.");
     }
 
+    [Fact]
+    public void Basal_delivery_gives_no_momentary_rate_as_the_highest()
+    {
+        List<BasalPoint> series = [Change(0, 0.8), Change(1, 1080), Change(2, 1.5)];
+        series[1].IsMomentary = true;
+
+        BasalDeliveryDataset.FactsOf(series, therapy: true).Select(f => (f.Label, f.Value))
+            .Should().Contain(("Highest delivered", "1.5"));
+        BasalDeliveryDataset.Summarise(series, Now.AddHours(-1), Now, therapy: true, []).Should()
+            .Contain("Delivered rate from 0.8 to 1.5 U/h.");
+    }
+
     [Theory]
     [InlineData(0.8, false)]
     [InlineData(null, true)]
