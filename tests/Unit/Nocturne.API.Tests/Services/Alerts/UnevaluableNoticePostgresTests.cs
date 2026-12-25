@@ -165,7 +165,7 @@ public class UnevaluableNoticePostgresTests(UnevaluableNoticePostgresTests.Datab
     }
 
     [Fact]
-    public async Task A_notice_counts_as_dispatched_once_its_dispatch_is_settled_with_a_delivery_row_or_a_silence()
+    public async Task A_notice_counts_as_dispatched_once_its_dispatch_is_settled_with_a_delivery_row()
     {
         var (tenant, rule) = await SeedAsync();
         var repository = Instance(tenant);
@@ -196,7 +196,8 @@ public class UnevaluableNoticePostgresTests(UnevaluableNoticePostgresTests.Datab
         var silenced = (await repository.RecordUnevaluableNoticeAsync(Snapshot(tenant, rule), OtherVersion, At, CancellationToken.None))!;
         await repository.MarkInstanceSuppressedAsync(silenced.InstanceId, "dnd:all", CancellationToken.None);
         await repository.SettleTransitionAsync(silenced.ExcursionId, ExcursionTransitionType.ExcursionOpened, At, CancellationToken.None);
-        (await repository.RecordUnevaluableNoticeAsync(Snapshot(tenant, rule), OtherVersion, At, CancellationToken.None))!.Dispatched.Should().BeTrue();
+        (await repository.RecordUnevaluableNoticeAsync(Snapshot(tenant, rule), OtherVersion, At, CancellationToken.None))!.Dispatched
+            .Should().BeFalse("no channel has had a notice that Do Not Disturb silenced");
 
         await using (var db = Context(tenant))
         {

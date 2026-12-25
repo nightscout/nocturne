@@ -162,6 +162,11 @@ is still active, its condition is still true and nobody acknowledged it. The ale
 is sent one time, and history then does not show it as silenced. If the rule uses glucose, Nocturne waits for a recent reading that
 shows that the condition is true.
 
+Do not disturb also holds back a notice that a rule has a problem. If the rule still
+has the problem when Do not disturb ends, Nocturne sends the notice one time. It
+goes through the rule's channels, but not to a **Device** channel. If a rule still
+reaches you during Do not disturb, so does the notice that it cannot run.
+
 Some apps that connect to Nocturne can also hold back only low alerts, or only
 high alerts, for a while. A rule that watches for both lows and highs, or for
 something that is neither, is only held back by Do not disturb for everything.
