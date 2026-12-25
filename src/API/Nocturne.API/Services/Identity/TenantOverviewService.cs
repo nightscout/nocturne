@@ -93,7 +93,8 @@ public partial class TenantOverviewService : ITenantOverviewService
             subjectId, await GetGlucoseReadTenantsAsync(subjectId, ct), null, rules, query,
             credentialLimitTo24Hours, goals, ct);
         var firstGroups = await _teams.GetFirstGroupOfPeopleAsync(subjectId, _time.GetUtcNow().UtcDateTime, ct);
-        var headed = overview.Tenants
+        var (items, _, _, _) = overview;
+        var headed = items
             .Select(item => firstGroups.TryGetValue(item.TenantId, out var group) ? item with { FirstGroupId = group } : item)
             .ToList();
         return overview with { Tenants = headed };

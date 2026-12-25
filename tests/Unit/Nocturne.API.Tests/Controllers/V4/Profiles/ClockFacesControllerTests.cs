@@ -519,8 +519,7 @@ public class ClockFacesControllerTests
             .Setup(r => r.GetTrustedAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
                 It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<GlucoseStreams>()))
-            .ReturnsAsync((DateTime? _, DateTime? to, string? _, string? _, int limit, int _, bool _,
-                    DateTime? _, Guid? _, CancellationToken _, Guid? _, GlucoseStreams _) =>
+            .ReturnsAsync((DateTime? _, DateTime? to, int limit, int _, bool _, CancellationToken _, string? _, GlucoseStreams _) =>
                 new[] { ahead, current, earlier }.Where(r => r.Timestamp <= to).Take(limit).ToArray());
 
         var result = await CreateController().GetGlucose(id);
