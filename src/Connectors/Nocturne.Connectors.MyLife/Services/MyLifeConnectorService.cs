@@ -219,12 +219,12 @@ public class MyLifeConnectorService(
                     await PublishTreatmentsAsync(types, since, batch, earlier, later, laterFailed);
             }
 
-            // The first record of a family can be older than the newest event, and the source answers in months, so
-            // the family resumes with the whole month of that event.
-            var newestMonth = MonthOf(MyLifeMapperHelpers.FromInstantTicks(newestTicks).UtcDateTime);
+            // One family can reach mylife days after another, and the source answers in months, so a family resumes
+            // with the whole month of a week before the newest event.
+            var through = MonthOf(MyLifeMapperHelpers.FromInstantTicks(newestTicks).UtcDateTime.AddDays(-7));
             if (request.To is null && result.Success && everyMonthRead && newestTicks > 0)
                 await RememberReadThroughAsync(
-                    session.PatientId, families, _ => newestMonth, readThrough, cancellationToken);
+                    session.PatientId, families, through, readThrough, cancellationToken);
 
             if (unreadDualFields.Count > 0 && activeTypes.Contains(SyncDataType.Boluses))
                 _logger.LogInformation(

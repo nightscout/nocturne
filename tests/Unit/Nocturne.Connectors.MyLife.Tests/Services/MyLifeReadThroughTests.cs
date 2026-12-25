@@ -36,6 +36,7 @@ public class MyLifeReadThroughTests
         PatientId = "patient-1",
     }.Only(SyncDataType.Glucose, SyncDataType.Boluses);
 
+    private readonly FakeTimeProvider _clock = new(Now);
     private readonly MyLifeConnectorService _service;
     private MonthsAsked _source = null!;
     private bool _stores = true;
@@ -72,7 +73,7 @@ public class MyLifeReadThroughTests
 
         (_service, _, _) = MyLifeSyncHarness.BuildService(
             new HttpClient(new SoapStubHandler(loginSucceeds: true)), Guid.NewGuid(),
-            soap => _source = new MonthsAsked(soap, _events), publisher.Object, new FakeTimeProvider(Now));
+            soap => _source = new MonthsAsked(soap, _events), publisher.Object, _clock);
     }
 
     [Fact]
@@ -105,6 +106,21 @@ public class MyLifeReadThroughTests
         await _service.SyncDataAsync(_config, CancellationToken.None);
 
         _readings.Should().ContainSingle();
+    }
+
+    /// <summary>The pump's data can reach mylife after readings of the next month did.</summary>
+    [Fact]
+    public async Task A_bolus_that_arrives_after_a_reading_of_the_next_month_is_stored()
+    {
+        _events.Add(ReadingAt(new DateTime(2026, 7, 1, 0, 5, 0, DateTimeKind.Utc)));
+        _clock.SetUtcNow(new DateTimeOffset(2026, 7, 1, 0, 10, 0, TimeSpan.Zero));
+        await _service.SyncDataAsync(_config, CancellationToken.None);
+        var late = new DateTime(2026, 6, 30, 18, 0, 0, DateTimeKind.Utc);
+        _events.Add(BolusAt(late));
+
+        await _service.SyncDataAsync(_config, CancellationToken.None);
+
+        _boluses.Should().Contain(bolus => bolus.Timestamp == late);
     }
 
     [Fact]

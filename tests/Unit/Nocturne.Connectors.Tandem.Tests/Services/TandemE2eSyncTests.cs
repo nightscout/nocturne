@@ -520,7 +520,7 @@ public partial class TandemE2eSyncTests
     /// come from what the first run published.
     /// </summary>
     [Fact]
-    public async Task Scheduled_sync_twice_asks_the_second_time_only_from_the_first_runs_newest_record()
+    public async Task Scheduled_sync_twice_asks_the_second_time_only_from_where_the_first_run_ended()
     {
         var fixture = new Fixture(
             pumperJson: PumperJson.Replace("\"start\": \"2026-05-14T00:01:00\"", "\"start\": \"2026-05-10T00:00:00\""),
@@ -528,15 +528,14 @@ public partial class TandemE2eSyncTests
 
         (await fixture.RunScheduledAsync()).Success.Should().BeTrue();
         var firstRun = fixture.Requests.Count(r => r.Path.Contains("/pump-logs/"));
-        var newest = new[] { fixture.Publisher.SensorGlucoses.Max(r => r.Timestamp), fixture.Publisher.NewestTreatment!.Value }.Min();
         (await fixture.RunScheduledAsync()).Success.Should().BeTrue();
 
         firstRun.Should().BePositive();
         var pumpLogs = fixture.Requests.Where(r => r.Path.Contains("/pump-logs/")).ToList();
         pumpLogs[0].Path.Should().Contain("startDate=2026-05-12T00%3A00%3A00Z",
             "the first run resumes from the stored watermarks, which sit before the newest published record");
-        var expected = newest.AddMinutes(-5).Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        expected.Should().Be("2026-05-14");
+        var expected = PositionOf(fixture)!.At.AddMinutes(-5).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        expected.Should().Be("2026-05-18");
         pumpLogs[firstRun].Path.Should().Contain($"startDate={expected}T00%3A00%3A00Z");
     }
 
@@ -902,6 +901,7 @@ public partial class TandemE2eSyncTests
         var fixture = new Fixture(pumpLogsJson: PumpLogsJson.Replace("\"events\": [", "\"events\": [\n" + DailyBasalEvent));
 
         (await fixture.RunAsync()).Success.Should().BeTrue();
+        fixture.State.Vendor.Remove("read-through:e2e-device-assignment-id");
         (await fixture.RunAsync()).Success.Should().BeTrue();
 
         fixture.Publisher.DeviceStatuses.Select(s => s.Id)
@@ -954,7 +954,7 @@ public partial class TandemE2eSyncTests
     public async Task A_run_whose_publish_failed_holds_its_start_and_no_event()
     {
         var fixture = new Fixture(PumperWithSettings(basalRate: 1000));
-        fixture.Publisher.FailProfiles = true;
+        fixture.Publisher.FailGlucoseBefore = DateTime.MaxValue;
 
         (await fixture.RunAsync()).Success.Should().BeFalse();
 

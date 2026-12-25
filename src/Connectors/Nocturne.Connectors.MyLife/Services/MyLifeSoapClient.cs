@@ -111,6 +111,7 @@ public class MyLifeSoapClient(HttpClient httpClient, ILogger<MyLifeSoapClient> l
         return result;
     }
 
+    /// <exception cref="InvalidDataException">The answer is no SOAP envelope, or is a fault.</exception>
     public async Task<string?> SyncEventsAsync(
         string serviceUrl,
         string patientId,
@@ -141,7 +142,27 @@ public class MyLifeSoapClient(HttpClient httpClient, ILogger<MyLifeSoapClient> l
 
         if (string.IsNullOrWhiteSpace(response)) return null;
 
+        ThrowIfUnreadable(response);
         return ExtractSoapResult(response, "SyncEventsResult");
+    }
+
+    private static void ThrowIfUnreadable(string xml)
+    {
+        XElement? envelope;
+        try
+        {
+            envelope = XDocument.Parse(xml).Root;
+        }
+        catch (XmlException ex)
+        {
+            throw new InvalidDataException($"it is not XML (line {ex.LineNumber}, position {ex.LinePosition})");
+        }
+
+        if (envelope?.Name.LocalName != "Envelope")
+            throw new InvalidDataException("it is not a SOAP envelope");
+
+        if (envelope.Elements().Elements().Any(element => element.Name.LocalName == "Fault"))
+            throw new InvalidDataException("it is a SOAP fault");
     }
 
     public async Task<string?> SyncPumpSettingsAsync(

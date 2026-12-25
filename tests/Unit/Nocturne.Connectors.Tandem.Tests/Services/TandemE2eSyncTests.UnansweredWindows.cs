@@ -97,7 +97,7 @@ public partial class TandemE2eSyncTests
     }
 
     [Fact]
-    public async Task A_run_whose_first_window_is_unanswered_keeps_a_stored_position_after_it_and_counts_the_window()
+    public async Task A_run_whose_first_window_is_unanswered_moves_a_stored_position_after_it_back_and_counts_the_window()
     {
         var fixture = ThreeWindowFixture("startDate=2026-03-01", Utc(2026, 3, 1, 0, 0, 0));
         var stored = new TandemPosition(0, 500, Utc(2026, 3, 10, 12, 0, 0));
@@ -106,7 +106,7 @@ public partial class TandemE2eSyncTests
         (await fixture.RunAsync()).Success.Should().BeTrue();
 
         fixture.State.Vendor[PositionKey].Deserialize<TandemPosition>()
-            .Should().Be(stored with { Unanswered = new TandemFailedSyncs("2026-03-01", 1, SyncedAt) });
+            .Should().Be(stored with { At = Utc(2026, 3, 1, 0, 0, 0), Unanswered = new TandemFailedSyncs("2026-03-01", 1, SyncedAt) });
     }
 
     [Fact]
@@ -655,7 +655,11 @@ public partial class TandemE2eSyncTests
 
         (await failing.RunAsync()).Success.Should().BeFalse();
 
-        PositionOf(failing).Should().Be(stored with { Unanswered = new TandemFailedSyncs("2026-03-29", TandemFailedSyncs.Limit, DayBefore) });
+        PositionOf(failing).Should().Be(stored with
+        {
+            At = Utc(2026, 3, 1, 4, 0, 0),
+            Unanswered = new TandemFailedSyncs("2026-03-29", TandemFailedSyncs.Limit, DayBefore),
+        });
         VerifyLogged(logger, LogLevel.Warning, GaveUpWindow, Times.Never());
 
         var next = ThreeWindowFixture("startDate=2026-03-29", Utc(2026, 3, 1, 0, 0, 0), logger.Object);

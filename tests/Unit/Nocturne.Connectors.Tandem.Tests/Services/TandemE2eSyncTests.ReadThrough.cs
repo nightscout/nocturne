@@ -3,6 +3,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Tandem.Models;
+using Nocturne.Core.Models.V4;
 using Xunit;
 
 namespace Nocturne.Connectors.Tandem.Tests.Services;
@@ -282,7 +283,7 @@ public partial class TandemE2eSyncTests
     public async Task An_unanswered_window_of_one_day_is_read_by_the_next_scheduled_sync()
     {
         var fixture = ThreeWindowFixture("startDate=2026-03-29", Utc(2026, 5, 19, 0, 0, 0));
-        fixture.State.Vendor[PositionKey] = JsonSerializer.SerializeToNode(new TandemPosition(0, 90000, Utc(2026, 5, 19, 12, 0, 0)))!;
+        fixture.State.Vendor[PositionKey] = JsonSerializer.SerializeToNode(new TandemPosition(0, 90000, Utc(2026, 5, 19, 0, 0, 0)))!;
         await fixture.RunAsync(new SyncRequest { From = Utc(2026, 3, 1, 0, 0, 0), To = Utc(2026, 3, 28, 0, 0, 0) });
 
         (await StartDatesOfNextSyncAsync(fixture)).Should().Contain("2026-03-27", "the owed day is read with the day before it");
@@ -315,32 +316,6 @@ public partial class TandemE2eSyncTests
         fixture.Publisher.Boluses.Should().ContainSingle();
     }
 
-    /// <summary>The newest basal runs on, so its event is read again until another ends it.</summary>
-    [Fact]
-    public async Task A_sync_reads_the_newest_basal_again_while_no_other_follows_it()
-    {
-        var fixture = FromNothing([.. BolusLog[..2], Logs.Basal(1150, "2026-05-10T08:00:00"), BolusLog[2]],
-            [SyncDataType.Glucose, SyncDataType.TempBasals]);
-        await fixture.RunScheduledAsync();
-
-        (await StartDatesOfNextSyncAsync(fixture)).Should().StartWith("2026-05-10");
-        (await StartDatesOfNextSyncAsync(fixture)).Should().StartWith("2026-05-10");
-    }
-
-    /// <summary>A sync that starts after the newest basal says nothing about how that basal ends.</summary>
-    [Fact]
-    public async Task A_sync_that_reads_no_basal_keeps_the_time_of_the_newest_one()
-    {
-        var fixture = FromNothing([BolusOf(1, 1000, "2026-05-01T08:00:00"), Logs.Basal(1150, "2026-05-10T08:00:00"), BolusLog[2]],
-            [SyncDataType.Boluses, SyncDataType.TempBasals]);
-        await fixture.RunScheduledAsync();
-
-        (await StartDatesOfNextSyncAsync(fixture)).Should().StartWith("2026-05-19");
-
-        fixture.State.Vendor["read-through:e2e-device-assignment-id"]["TempBasals"]!.GetValue<DateTime>()
-            .Should().Be(Utc(2026, 5, 10, 12, 0, 0));
-    }
-
     /// <summary>The types of a family share its newest record, so what one of them stored must not hide that another failed.</summary>
     [Fact]
     public async Task A_first_sync_that_stored_some_types_alone_is_read_from_its_start_again()
@@ -371,14 +346,15 @@ public partial class TandemE2eSyncTests
 
     /// <summary>The position lies past a window that only a type switched on later leads the sync back to.</summary>
     [Fact]
-    public async Task An_unanswered_window_before_the_position_of_a_scheduled_sync_is_owed()
+    public async Task An_unanswered_window_before_the_position_of_a_scheduled_sync_moves_the_position_back_to_it()
     {
         var fixture = FromNothing(ReadingLog, leavesUnanswered: "startDate=2026-03-29");
         fixture.State.Vendor[PositionKey] = JsonSerializer.SerializeToNode(new TandemPosition(0, 1200, Utc(2026, 5, 19, 12, 0, 0)))!;
 
         await fixture.RunScheduledAsync();
 
-        Owed(fixture)!.From.Should().Be(Utc(2026, 3, 29, 0, 0, 0));
+        PositionOf(fixture)!.At.Should().Be(Utc(2026, 3, 29, 0, 0, 0));
+        (await StartDatesOfNextSyncAsync(fixture)).Should().Contain("2026-03-29");
     }
 
     /// <summary>The day after a window given up bounds the start only until every type was read past it.</summary>
@@ -394,5 +370,68 @@ public partial class TandemE2eSyncTests
         await fixture.RunScheduledAsync();
 
         fixture.Publisher.SensorGlucoses.Should().ContainSingle();
+    }
+
+    /// <summary>The position lies past what the types switched on later still need, so it cannot lead a sync back.</summary>
+    [Fact]
+    public async Task Types_switched_on_later_that_were_stored_in_part_are_read_again()
+    {
+        var fixture = FromNothing(
+            [StartExercise(990, "2026-03-04T08:00:00"), StopExercise(991, "2026-03-04T09:00:00"), .. BolusLog, .. ReadingLog[2..]],
+            [SyncDataType.Glucose]);
+        await fixture.RunScheduledAsync();
+        fixture.SwitchOn(SyncDataType.Glucose, SyncDataType.Boluses, SyncDataType.StateSpans);
+        fixture.Publisher.FailStateSpans = true;
+        (await fixture.RunScheduledAsync()).Success.Should().BeFalse();
+        fixture.Publisher.FailStateSpans = false;
+
+        for (var sync = 0; sync < 8; sync++)
+            await fixture.RunScheduledAsync();
+
+        fixture.Publisher.StateSpans.Should().NotBeEmpty();
+        Owed(fixture).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Types_switched_on_later_that_were_stored_in_full_leave_nothing_owed()
+    {
+        var fixture = FromNothing([.. BolusLog[..2], .. ReadingLog[2..]], [SyncDataType.Glucose]);
+        await fixture.RunScheduledAsync();
+        fixture.SwitchOn(GlucoseAndBoluses);
+
+        var result = await fixture.RunScheduledAsync();
+
+        fixture.Publisher.Boluses.Should().HaveCount(2);
+        result.HistoryToCome.Should().BeNull();
+        Owed(fixture).Should().BeNull();
+    }
+
+    /// <summary>A sibling that stayed on moves the family's newest record past what this type still needs.</summary>
+    [Fact]
+    public async Task A_type_that_was_off_while_another_of_its_family_stored_records_resumes_where_it_was_left()
+    {
+        SyncDataType[] both = [SyncDataType.Boluses, SyncDataType.CarbIntake];
+        var fixture = FromNothing(BolusLog[..1], both);
+        await fixture.RunScheduledAsync();
+        fixture.SwitchOn(SyncDataType.CarbIntake);
+        fixture.ServePumpLogs(PumpLogsOf(BolusLog));
+        fixture.Publisher.CarbIntakes.Add(new CarbIntake { Timestamp = Utc(2026, 5, 19, 12, 0, 0) });
+        await fixture.RunScheduledAsync();
+
+        fixture.SwitchOn(both);
+        await fixture.RunScheduledAsync();
+
+        fixture.Publisher.Boluses.Select(bolus => bolus.Timestamp).Distinct().Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task Profiles_that_are_not_stored_do_not_hold_the_log_back()
+    {
+        var fixture = new Fixture(PumperWithSettings(basalRate: 1000));
+        fixture.Publisher.FailProfiles = true;
+
+        (await fixture.RunScheduledAsync()).Success.Should().BeFalse();
+
+        PositionOf(fixture)!.SequenceNumber.Should().BePositive();
     }
 }

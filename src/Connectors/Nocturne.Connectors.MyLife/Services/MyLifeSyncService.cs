@@ -48,17 +48,21 @@ public class MyLifeSyncService(MyLifeSoapClient soapClient, ILogger<MyLifeSyncSe
         {
             logger.LogDebug("MyLife fetching month {Month}", month);
 
-            var encrypted = await soapClient.SyncEventsAsync(
-                serviceUrl,
-                patientId,
-                authToken,
-                month,
-                cancellationToken
-            );
-
-            if (encrypted is null)
+            string? encrypted = null;
+            InvalidDataException? unreadable = null;
+            try
             {
-                yield return new MyLifeMonthBatch(month, [], new InvalidDataException("The answer holds no result"));
+                encrypted = await soapClient.SyncEventsAsync(serviceUrl, patientId, authToken, month, cancellationToken);
+            }
+            catch (InvalidDataException ex)
+            {
+                logger.LogWarning("The MyLife answer for month {Month} cannot be read: {Reason}", month, ex.Message);
+                unreadable = ex;
+            }
+
+            if (unreadable is not null)
+            {
+                yield return new MyLifeMonthBatch(month, [], unreadable);
                 continue;
             }
 

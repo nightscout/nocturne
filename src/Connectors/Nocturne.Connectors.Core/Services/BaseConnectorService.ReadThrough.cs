@@ -26,8 +26,9 @@ public abstract partial class BaseConnectorService<TConfig>
             cancellationToken);
 
     /// <summary>
-    ///     Moves the point of each of <paramref name="families"/> up to the time through which every one of its types
-    ///     was read (<paramref name="readThrough"/>).
+    ///     Lets each of <paramref name="families"/> resume from the time through which every one of its types was read
+    ///     (<paramref name="readThrough"/>), rather than from its newest record, which one type can move past another. A bounded run, which leaves that time
+    ///     to the next open-ended one, takes the later of the two and so reaches back no further than it did.
     /// </summary>
     /// <param name="request">The run's own request, whose <see cref="SyncRequest.Resume"/> takes the points.</param>
     /// <param name="families">The families the run reads, each with its types that are switched on.</param>
@@ -36,27 +37,29 @@ public abstract partial class BaseConnectorService<TConfig>
         SyncRequest request, IReadOnlyDictionary<ResumeFamily, HashSet<SyncDataType>> families,
         IReadOnlyDictionary<SyncDataType, DateTime> readThrough)
     {
-        foreach (var (family, types) in families)
-            if (types.All(readThrough.ContainsKey))
-                request.Resume = request.Resume.WithPoint(
-                    family, TimeBounds.Later(types.Min(type => readThrough[type]), request.Resume.Point(family)));
+        foreach (var (family, types) in families.Where(family => family.Value.All(readThrough.ContainsKey)))
+        {
+            var read = types.Min(type => readThrough[type]);
+            request.Resume = request.Resume.WithPoint(
+                family, request.To is null ? read : TimeBounds.Later(read, request.Resume.Point(family)));
+        }
     }
 
     /// <summary>
     ///     Records that a run which started at or before the point of each of <paramref name="families"/>
-    ///     (<see cref="ResumeFromReadThrough"/>) read and stored each of their types through <paramref name="through"/> of it.
+    ///     (<see cref="ResumeFromReadThrough"/>) read and stored all of their types through <paramref name="through"/>.
     /// </summary>
     protected async Task RememberReadThroughAsync(
-        string account, IReadOnlyDictionary<ResumeFamily, HashSet<SyncDataType>> families,
-        Func<SyncDataType, DateTime> through, IReadOnlyDictionary<SyncDataType, DateTime> readThrough, CancellationToken cancellationToken)
+        string account, IReadOnlyDictionary<ResumeFamily, HashSet<SyncDataType>> families, DateTime through,
+        IReadOnlyDictionary<SyncDataType, DateTime> readThrough, CancellationToken cancellationToken)
     {
         var read = families.Values.SelectMany(types => types).ToList();
-        if (read.All(type => readThrough.TryGetValue(type, out var at) && at == through(type)))
+        if (read.All(type => readThrough.TryGetValue(type, out var at) && at == through))
             return;
 
         var next = readThrough.ToDictionary();
         foreach (var type in read)
-            next[type] = through(type);
+            next[type] = through;
         await WriteStateBestEffortAsync(
             "record the time through which each type was read",
             () => SetVendorStateAsync(ReadThroughKey(account), next, cancellationToken),

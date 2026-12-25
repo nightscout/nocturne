@@ -38,10 +38,10 @@ public class MyLifeEventStreamTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task AMonthWhoseAnswerIsNoArchive_IsNamedAsUnreadable(bool withoutResult)
+    public async Task AMonthWhoseAnswerIsNoArchive_IsNamedAsUnreadable(bool faults)
     {
         var sync = new MyLifeSyncService(
-            new MyLifeSoapClient(new HttpClient(new MonthService { NoArchive = "202602", WithoutResult = withoutResult }), NullLogger<MyLifeSoapClient>.Instance),
+            new MyLifeSoapClient(new HttpClient(new MonthService { NoArchive = "202602", Faults = faults }), NullLogger<MyLifeSoapClient>.Instance),
             NullLogger<MyLifeSyncService>.Instance);
 
         var batches = new List<MyLifeMonthBatch>();
@@ -51,6 +51,19 @@ public class MyLifeEventStreamTests
 
         batches.Where(batch => batch.Unreadable is not null).Select(batch => batch.Month).Should().Equal("202602");
         batches.Select(batch => batch.Events.Count).Should().Equal(2, 0, 2);
+    }
+
+    /// <summary>An answer without a result is how a month with nothing in it can look.</summary>
+    [Fact]
+    public async Task AMonthWithoutAResult_IsNotUnreadable()
+    {
+        var sync = new MyLifeSyncService(
+            new MyLifeSoapClient(new HttpClient(new SoapStubHandler(loginSucceeds: true)), NullLogger<MyLifeSoapClient>.Instance),
+            NullLogger<MyLifeSyncService>.Instance);
+
+        await foreach (var batch in sync.FetchEventsPerMonthAsync(
+            "https://example.com", "token", "patient-1", Utc("2026-01-10"), Utc("2026-03-10"), CancellationToken.None))
+            batch.Unreadable.Should().BeNull();
     }
 
     private static DateTime Utc(string day) => DateTime.SpecifyKind(DateTime.Parse(day, CultureInfo.InvariantCulture), DateTimeKind.Utc);
@@ -65,8 +78,8 @@ public class MyLifeEventStreamTests
         /// <summary>The month answered with something that is no archive, or null.</summary>
         public string? NoArchive { get; init; }
 
-        /// <summary>Whether that answer holds no result at all, as a fault does.</summary>
-        public bool WithoutResult { get; init; }
+        /// <summary>Whether that answer is a fault instead.</summary>
+        public bool Faults { get; init; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -77,7 +90,7 @@ public class MyLifeEventStreamTests
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(
-                    month == NoArchive && WithoutResult
+                    month == NoArchive && Faults
                         ? "<Envelope><Body><Fault/></Body></Envelope>"
                         : $"<Envelope><Body><SyncEventsResult>{archive}</SyncEventsResult></Body></Envelope>", Encoding.UTF8, "text/xml"),
             };
