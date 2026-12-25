@@ -103,6 +103,15 @@ public static class ColumnLengths
         public const int Provenance = 200;
     }
 
+    /// <summary>The string columns of an AID configuration.</summary>
+    public static class AidConfiguration
+    {
+        public const int Source = 32;
+
+        /// <summary>The version, plugin and pump columns, and the longest text a setting keeps.</summary>
+        public const int Name = 256;
+    }
+
     /// <summary>The string columns of a food.</summary>
     public static class Food
     {

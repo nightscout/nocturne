@@ -12,6 +12,7 @@ using Nocturne.API.Middleware.Handlers;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.AidDetection;
+using Nocturne.API.Services.AidConfigurations;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Webhooks;
 using Nocturne.API.Services.Analytics;
@@ -1158,6 +1159,10 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<LegacyIdCaseProfileBackfillJob>();
         services.AddScoped<PumpModeFolder>();
         services.AddScoped<IPumpModeFolder, WrittenPumpModeFolder>();
+        services.AddScoped<AidConfigurationRecorder>();
+        services.AddScoped<IRecordChangeSubscriber>(sp => sp.GetRequiredService<AidConfigurationRecorder>());
+        services.AddScoped<AidConfigurationHistoryReader>();
+        services.AddScheduledJob<AidConfigurationBackfillJob>();
         services.AddScoped<IDeviceStatusDecomposer, DeviceStatusDecomposer>();
         services.AddScoped<IStatusOverrideKeeper, DeviceStatusDecomposer>();
         services.AddScheduledJob<ApsSnapshotCurvesJob>();

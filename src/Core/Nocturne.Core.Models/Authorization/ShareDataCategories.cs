@@ -172,6 +172,7 @@ public static class ShareDataCategories
         {
             ["state_spans"] = "end_timestamp",
             ["profile_activations"] = "end_timestamp",
+            ["aid_configurations"] = "end_timestamp",
             ["sleep_sessions"] = "end_time",
             ["tracker_instances"] = "completed_at",
             ["site_placements"] = "removed_at",
