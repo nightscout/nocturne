@@ -146,7 +146,9 @@ describe("under a page that names the zone of its records", () => {
 
     const dialog = page.getByRole("dialog");
     await expect.element(dialog).toMatchTextContent(/Mar 15, 02:00/);
-    await expect.element(dialog.getByRole("button", { name: /1\.00U Insulin · 03:00/ })).toBeVisible();
+    await expect
+      .element(dialog.getByRole("button", { name: /1\.00U Insulin · 03:00/ }))
+      .toBeVisible();
   });
 
   it("the linked records of a treatment are on its clock", async () => {

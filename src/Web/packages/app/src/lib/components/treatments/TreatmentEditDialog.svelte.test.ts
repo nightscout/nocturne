@@ -427,7 +427,7 @@ describe("the time of a record on a page that names its zone", () => {
   it("is shown and saved on the clock of that zone", async () => {
     const onSave = vi.fn();
     await renderDialog(RecordZone, {
-      component: TreatmentEditDialog as Component<Record<string, unknown>>,
+      component: TreatmentEditDialog as unknown as Component<Record<string, unknown>>,
       given: {
         open: true,
         record: { kind: "carbs", data: { id: "c1", mills, carbs: 45 } },

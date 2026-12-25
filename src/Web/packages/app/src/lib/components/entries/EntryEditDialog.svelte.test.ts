@@ -276,7 +276,7 @@ describe("EntryEditDialog saves", () => {
 
   it("shows and takes the time on the clock of the page's records", async () => {
     await render(RecordZone, {
-      component: EntryEditDialog as Component<Record<string, unknown>>,
+      component: EntryEditDialog as unknown as Component<Record<string, unknown>>,
       given: {
         open: true,
         entry: null,
