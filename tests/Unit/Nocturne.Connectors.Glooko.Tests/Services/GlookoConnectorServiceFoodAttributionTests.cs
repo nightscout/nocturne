@@ -41,6 +41,21 @@ public class GlookoConnectorServiceFoodAttributionTests
         harness.Linker.VerifyNoOtherCalls();
     }
 
+    /// <summary>A food whose carbs are not synced is still offered for a match.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SyncDataAsync_V3FoodsBringTheirCarbs_WhenTheRunStoresTheirMeal(bool carbIntakes)
+    {
+        var harness = new Harness(useV3Api: true);
+
+        await harness.SyncAsync(harness.Service(), carbIntakes);
+
+        harness.Metadata.Verify(m => m.PublishConnectorFoodEntriesAsync(
+            It.Is<IEnumerable<ConnectorFoodEntryImport>>(imports => imports.Single().BringsItsCarbs == carbIntakes),
+            It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task SyncDataAsync_WhenCarbIntakesAreOffAndNoneIsStored_AttributesNothing()
     {

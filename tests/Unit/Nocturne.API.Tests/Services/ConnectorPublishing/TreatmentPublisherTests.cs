@@ -1853,6 +1853,37 @@ public class TreatmentPublisherTests
             It.Is<IReadOnlyCollection<IV4Record>>(records => records.Single() == rows[0])), Times.Exactly(stillHeld ? 1 : 0));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WithdrawDosesAsync_DeletesAsTheSystem_AndTakesOnlyWhatWasDeletedOutOfNightscout(bool found)
+    {
+        var actor = new AuditContext();
+        var asSystem = false;
+        var keys = new HashSet<string> { "glooko_carbs" };
+        var row = new CarbIntake { Id = Guid.CreateVersion7(), Carbs = 40 };
+        _mockCarbIntakeRepository
+            .Setup(r => r.WithdrawUneditedAsync("glooko-connector", keys, WriteOrigin.Live, It.IsAny<CancellationToken>()))
+            .Callback(() => asSystem = actor.IsSystem)
+            .ReturnsAsync(found ? [row] : []);
+
+        (await CreatePublisher(actor).WithdrawDosesAsync(SyncDataType.CarbIntake, "glooko-connector", keys))
+            .Should().Be(found ? 1 : 0);
+
+        asSystem.Should().BeTrue();
+        _mockTreatmentService.Verify(s => s.SendChangedByConnectorAsync(
+            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Count == 0),
+            It.Is<IReadOnlyCollection<IV4Record>>(records => records.Single() == row)), Times.Exactly(found ? 1 : 0));
+    }
+
+    [Fact]
+    public async Task WithdrawDosesAsync_OfATypeThatIsNoDose_IsRefused()
+    {
+        var withdraw = () => _publisher.WithdrawDosesAsync(SyncDataType.Notes, "glooko-connector", new HashSet<string> { "a" });
+
+        await withdraw.Should().ThrowAsync<ArgumentOutOfRangeException>();
+    }
+
     /// <summary>The next sync does not find the first row again, so its document has to go now.</summary>
     [Fact]
     public async Task DeleteUnchangedBolusesAsync_WhenTheStoreFailsPartWay_HasTakenTheDeletedOnesOutOfNightscout()

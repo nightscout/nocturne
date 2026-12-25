@@ -585,4 +585,22 @@ public class MealMatchingServiceTests
 
         outcome.Should().Be(decided);
     }
+
+    [Fact]
+    public async Task WithdrawSuggestions_archives_the_suggestions_of_the_entries_and_no_other_notification()
+    {
+        var withdrawn = Guid.NewGuid();
+        InAppNotification Active(string type, Guid entry) =>
+            new() { Id = Guid.NewGuid(), UserId = UserId, Type = type, SourceId = entry.ToString() };
+        var suggestion = InAppNotificationType.MealMatchingSuggestedMatch.ToWireString();
+        _notificationRepository.Setup(r => r.GetActiveAsync(UserId, It.IsAny<CancellationToken>())).ReturnsAsync(
+            [Active(suggestion, withdrawn), Active(suggestion, Guid.NewGuid()), Active("other", withdrawn)]);
+
+        await NewService().WithdrawSuggestionsAsync(UserId, [withdrawn, Guid.NewGuid()]);
+
+        _notificationService.Verify(n => n.ArchiveBySourceAsync(
+            UserId, InAppNotificationType.MealMatchingSuggestedMatch, withdrawn.ToString(),
+            It.IsAny<NotificationArchiveReason>(), It.IsAny<CancellationToken>()), Times.Once);
+        _notificationService.VerifyNoOtherCalls();
+    }
 }

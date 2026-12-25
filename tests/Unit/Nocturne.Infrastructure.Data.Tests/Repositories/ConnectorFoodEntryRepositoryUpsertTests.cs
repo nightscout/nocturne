@@ -57,6 +57,28 @@ public class ConnectorFoodEntryRepositoryUpsertTests : IDisposable
         Food = new ConnectorFoodImport { ExternalId = "food-1", Name = foodName, Carbs = 10 },
     };
 
+    [Fact]
+    public async Task OnlyThePendingEntriesTheSourceNamesAsDeletedAreMarked()
+    {
+        await _repository.UpsertAsync([Import(entryId: "gone"), Import(entryId: "matched"), Import(entryId: "kept")]);
+        await _repository.SetResolutionAsync(
+            [(await _context.ConnectorFoodEntries.AsNoTracking().SingleAsync(e => e.ExternalEntryId == "matched")).Id],
+            ConnectorFoodEntryStatus.Matched, Guid.NewGuid());
+        var at = new DateTimeOffset(2026, 7, 21, 8, 0, 0, TimeSpan.Zero);
+
+        (await _repository.MarkDeletedAsync("another-connector", ["gone"], at)).Should().BeEmpty();
+        var marked = await _repository.MarkDeletedAsync(Source, ["gone", "matched", "unknown"], at);
+
+        var entries = await _context.ConnectorFoodEntries.AsNoTracking().ToDictionaryAsync(e => e.ExternalEntryId);
+        marked.Should().Equal(entries["gone"].Id);
+        entries.ToDictionary(e => e.Key, e => e.Value.Status).Should().BeEquivalentTo(new Dictionary<string, ConnectorFoodEntryStatus>
+        {
+            ["gone"] = ConnectorFoodEntryStatus.Deleted,
+            ["matched"] = ConnectorFoodEntryStatus.Matched,
+            ["kept"] = ConnectorFoodEntryStatus.Pending,
+        });
+    }
+
     private async Task SoftDeleteFoodAsync(bool byUser)
     {
         var food = await _context.Foods.SingleAsync();

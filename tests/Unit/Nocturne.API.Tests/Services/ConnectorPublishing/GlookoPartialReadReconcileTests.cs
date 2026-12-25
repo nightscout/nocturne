@@ -48,6 +48,9 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
     /// <summary>The amounts of each V3 bolus, or null for none beside its graph value.</summary>
     private object? _bolusData;
 
+    /// <summary>What every basal of the feeds is sent with.</summary>
+    private (double? Rate, int Seconds) _sent = (1, 600);
+
     /// <summary>What Glooko answers for the account profile, or null when it refuses.</summary>
     private string? _account = "{}";
 
@@ -104,8 +107,8 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
                     .ToDictionary(feed => feed.Value.Series, feed => Hours(feed.Key).Select(hour => (object?)new
                     {
                         x = Unix(hour),
-                        y = 1,
-                        duration = 600,
+                        y = _sent.Rate,
+                        duration = _sent.Seconds,
                     }).Concat(Unreadable(feed.Key)))
                     .Append(new("lgsPlgs", []))
                     .Append(new("deliveredBolus", _boluses.Select(hour => (object?)new { x = Unix(hour), y = 2.5, data = _bolusData })))
@@ -119,7 +122,7 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
         return FakeHttpHandler.Json(JsonSerializer.Serialize(new Dictionary<string, object>
         {
             [property.Records] = Hours(path)
-                .Select(hour => (object?)new { timestamp = Wall(hour), rate = 1, duration = 600 })
+                .Select(hour => (object?)new { timestamp = Wall(hour), rate = _sent.Rate, duration = _sent.Seconds })
                 .Concat(Unreadable(path)),
             ["lastPage"] = true,
             ["lastUpdatedAt"] = "2026-12-05T00:00:00.000Z",
@@ -265,10 +268,54 @@ public sealed class GlookoPartialReadReconcileTests : IDisposable
 
         _unreadable[GlookoConstants.ScheduledBasalsPath] =
             new { timestamp = Wall(11), rate = 3, duration = 600, softDeleted = true };
+        _sent = (0.4, 600);
         (await SyncAsync(Api.Ssv2, ranged: false)).Success.Should().BeTrue();
 
-        (await IdsAsync(deleted: true)).Should().Equal(Id(GlookoTempBasalId.V2Scheduled, 11));
-        (await IdsAsync(deleted: false)).Should().HaveCount(2).And.Contain(Id(GlookoTempBasalId.V2Scheduled, 11));
+        (await IdsAsync(deleted: true)).Should().BeEmpty();
+        (await BasalsAsync()).Should().Equal((10, 0.4, 600), (11, 0.4, 600));
+    }
+
+    private async Task<List<(double Hour, double? Rate, double? Seconds)>> BasalsAsync() =>
+        [.. (await _store.Context.TempBasals.AsNoTracking().OrderBy(t => t.Timestamp).ToListAsync())
+            .Select(t => ((t.Timestamp - Midnight).TotalHours, t.Rate, (t.EndTimestamp - t.Timestamp)?.TotalSeconds))];
+
+    [Theory]
+    [InlineData(Api.V2, 0.5, 600)]
+    [InlineData(Api.V2, 1.0, 900)]
+    [InlineData(Api.V3, 0.5, 600)]
+    [InlineData(Api.V3, 1.0, 300)]
+    [InlineData(Api.Ssv2, 0.5, 600)]
+    [InlineData(Api.Ssv2, 1.0, 900)]
+    public async Task A_basal_sent_again_with_another_rate_or_length_has_the_new_one_on_the_same_row(Api api, double rate, int seconds)
+    {
+        _feeds[GlookoConstants.ScheduledBasalsPath] = [10, 11];
+        await SyncAsync(api, ranged: true);
+        var rows = await _store.Context.TempBasals.AsNoTracking().Select(t => t.Id).ToListAsync();
+
+        _sent = (rate, seconds);
+        (await SyncAsync(api, ranged: true)).Success.Should().BeTrue();
+
+        (await BasalsAsync()).Should().Equal((10, rate, seconds), (11, rate, seconds));
+        (await _store.Context.TempBasals.IgnoreQueryFilters().AsNoTracking().Select(t => t.Id).ToListAsync())
+            .Should().BeEquivalentTo(rows);
+
+        _store.Changes.Clear();
+        await SyncAsync(api, ranged: true);
+        _store.Changes.Changes.Should().NotContain(change => change.HasRecords, "an unchanged basal is not written again");
+    }
+
+    /// <summary>The range ends at hour 72, and Glooko may cut off there what it sends of a basal that runs on.</summary>
+    [Fact]
+    public async Task A_basal_that_reaches_the_end_of_the_range_keeps_its_stored_length()
+    {
+        _sent = (1, 7200);
+        _feeds[GlookoConstants.ScheduledBasalsPath] = [94, 95];
+        await SyncAsync(Api.V3, ranged: true);
+
+        _sent = (1, 3600);
+        await SyncAsync(Api.V3, ranged: true);
+
+        (await BasalsAsync()).Should().Equal((94, 1, 3600), (95, 1, 7200));
     }
 
     /// <remarks>

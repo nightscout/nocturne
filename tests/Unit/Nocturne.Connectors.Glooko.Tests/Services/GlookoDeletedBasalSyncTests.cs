@@ -221,6 +221,27 @@ public class GlookoDeletedBasalSyncTests
         account.Corrected.Select(span => (span.LegacyId, span.Rate)).Last().Should().Be((BasalIds[0], 3));
     }
 
+    /// <summary>A basal of an hour that came twice can have the id of the one before it that was not read.</summary>
+    [Theory]
+    [InlineData(true, 2)]
+    [InlineData(false, 1)]
+    public async Task A_cut_off_read_corrects_no_stored_basal_of_the_repeated_hour(bool inFull, int corrected)
+    {
+        var account = Account(ssv2: false);
+        account.Answers[GlookoConstants.ScheduledBasalsPath] =
+            Page("scheduledBasals", Record(deleted: false, Night), Record(deleted: false, "2025-11-02T09:00:00.000Z"))
+                .Replace("\"lastPage\":true", $"\"lastPage\":{(inFull ? "true" : "false")}");
+
+        await account.SyncAsync(new SyncRequest
+        {
+            From = new DateTime(2025, 11, 1, 0, 0, 0, DateTimeKind.Utc),
+            To = new DateTime(2025, 11, 4, 0, 0, 0, DateTimeKind.Utc),
+            DataTypes = [SyncDataType.TempBasals],
+        });
+
+        account.Corrected.Should().HaveCount(corrected);
+    }
+
     [Fact]
     public async Task A_deletion_read_alone_does_not_replace_what_an_earlier_run_replaced()
     {

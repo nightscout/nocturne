@@ -300,7 +300,8 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                 };
 
                 db.ConnectorFoodEntries.Add(entryEntity);
-                idsForMatching.Add(entryEntity.Id);
+                if (!import.BringsItsCarbs)
+                    idsForMatching.Add(entryEntity.Id);
             }
             else
             {
@@ -314,7 +315,8 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                     entryEntity.Status = ConnectorFoodEntryStatus.Pending;
                     entryEntity.MatchedCarbIntakeId = null;
                     entryEntity.ResolvedAt = null;
-                    idsForMatching.Add(entryEntity.Id);
+                    if (!import.BringsItsCarbs)
+                        idsForMatching.Add(entryEntity.Id);
 
                     _logger.LogInformation(
                         "Restored withdrawn food entry {FoodEntryId} after {ConnectorSource} reported it again",
@@ -340,7 +342,7 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
                     if (entryEntity.ConsumedAt != import.ConsumedAt
                         && entryEntity.Status == ConnectorFoodEntryStatus.Pending)
                     {
-                        (import.IsRecorrection ? recorrected : idsForMatching).Add(entryEntity.Id);
+                        (import.IsRecorrection || import.BringsItsCarbs ? recorrected : idsForMatching).Add(entryEntity.Id);
                     }
 
                     entryEntity.ConsumedAt = import.ConsumedAt;

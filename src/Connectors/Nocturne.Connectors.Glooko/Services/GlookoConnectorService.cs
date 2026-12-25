@@ -1343,6 +1343,10 @@ public class GlookoConnectorService
 
             var foodEntryImports = historyMealCarbs.Count > 0 && v3Histories.Histories != null
                 ? context.V4TreatmentMapper.MapV3HistoryMealsToConnectorEntries(v3Histories, v2Foods) : [];
+            var storedMeals = activeTypes.Contains(SyncDataType.CarbIntake)
+                ? allCarbs.Select(intake => intake.LegacyId).ToHashSet() : [];
+            foreach (var import in foodEntryImports)
+                import.Entry.BringsItsCarbs = storedMeals.Contains(import.CarbIntakeLegacyId);
 
             await PublishFoodEntriesAndAttributeAsync(
                 foodEntryImports, config, result, activeTypes, cancellationToken);
