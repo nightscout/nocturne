@@ -1,6 +1,7 @@
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Oref.Models;
+using GlucoseStatus = Nocturne.Core.Oref.Models.GlucoseStatus;
 
 namespace Nocturne.API.Services.Glucose;
 
