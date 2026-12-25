@@ -16,6 +16,12 @@ public static class TenantCacheFamily
     public const string Statistics = "statistics";
 
     /// <summary>
+    /// The year-in-review stories, and whether a year has the data for one. Only a change of the schedule in force clears
+    /// it; every other record waits out <see cref="Nocturne.API.Services.Wrapped.WrappedLimits.StoryLifetime"/>, since a story reads a year.
+    /// </summary>
+    public const string Wrapped = "wrapped";
+
+    /// <summary>
     /// The eHbA1c timeline, keyed below this segment by year, then the zone its days are cut in, then the sources;
     /// the zone in the key is why no zone change clears it. See
     /// <see cref="Analytics.DataOverviewService.EHbA1cCacheFamilies"/>.

@@ -44,6 +44,8 @@ public class LoopAnalysisServiceReadTests
     private readonly List<StateSpan> _pumpModeSpans = [];
     private readonly List<StateSpan> _loopSuspensions = [];
     private readonly List<long> _timelineStarts = [];
+    private double _dia = 5.0;
+    private double? _diaBeforeFrom;
     private readonly List<long> _timelineEnds = [];
     private readonly Mock<ISleepSessionRepository> _sleep = new();
     private readonly Mock<IDeviceEventRepository> _deviceEvents = new();
@@ -109,9 +111,8 @@ public class LoopAnalysisServiceReadTests
                 _timelineEnds.Add(to);
             })
             .ReturnsAsync(new TherapyTimeline([
-                new TherapySegment(0, long.MaxValue,
-                    new TherapySnapshot(5.0, 30.0,
-                        null, null, 0, null, null)),
+                new TherapySegment(0, From.ToMills(), new TherapySnapshot(_diaBeforeFrom ?? _dia, 30.0, null, null, 0, null, null)),
+                new TherapySegment(From.ToMills(), long.MaxValue, new TherapySnapshot(_dia, 30.0, null, null, 0, null, null)),
             ]));
 
         return new LoopAnalysisService(
@@ -324,6 +325,45 @@ public class LoopAnalysisServiceReadTests
         _timelineEnds.Should().OnlyContain(
             end => end > new DateTimeOffset(To).ToUnixTimeMilliseconds() + DailyProfileCalculator.ActingMs / 2,
             "carbs still absorbing at the last tick read the settings in force later");
+    }
+
+    /// <summary>One bolus with no pump records, under a DIA of 10 hours from the settings or of the bolus's own.</summary>
+    [Theory]
+    [InlineData(10.0, null)]
+    [InlineData(5.0, 10.0)]
+    public async Task DailyProfile_CountsABolusWithALongDia_ForAllOfIt_AndWaitsAsLongForHiddenOnes(double settingsDia, double? ownDia)
+    {
+        _dia = settingsDia;
+
+        (await HoursWithIob(From, null, ownDia, 2)).Should().Equal(Enumerable.Range(2, 10));
+        (await HoursWithIob(From, From, ownDia, 2, 9)).Should().Equal(
+            Enumerable.Range(10, 9), "a dose just before the edge acts for 10 hours after it");
+    }
+
+    [Fact]
+    public async Task DailyProfile_ReadFromBeforeTheVisibleEdge_WaitsForTheDiaInForceSinceIt()
+    {
+        _diaBeforeFrom = 20;
+
+        (await HoursWithIob(From.AddDays(-1), From, null, 2, 9)).Should().Equal(Enumerable.Range(8, 9));
+    }
+
+    /// <summary>The hours of the day at which the daily profile has an insulin on board, after a bolus at each of <paramref name="doseHours"/>.</summary>
+    private async Task<List<int>> HoursWithIob(DateTime from, DateTime? visibleFrom, double? ownDia, params int[] doseHours)
+    {
+        _boluses
+            .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. doseHours.Select(hour => new Bolus
+            {
+                Timestamp = From.AddHours(hour),
+                Insulin = 10,
+                InsulinContext = ownDia is { } dia ? new TreatmentInsulinContext { Dia = dia } : null,
+            })]);
+        var profile = await Service().GetDailyProfileAsync(
+            new LoopAnalysisFilter { From = from, To = To, Now = To, HistoryVisibleFrom = visibleFrom }, Utc);
+        return [.. profile.Primary.Slots.Where(s => s.MinuteOfDay % 60 == 0 && s.Iob is not null).Select(s => s.MinuteOfDay / 60)];
     }
 
     [Fact]

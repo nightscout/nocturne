@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.ChartData;
@@ -11,9 +12,11 @@ using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Glucose;
+using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -51,10 +54,9 @@ public class IobCobReaderTests
     {
         _boluses
             .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<BolusKind?>(), It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool _, BolusKind? _, DateTime? _, Guid? _, CancellationToken _) =>
-                _storedBoluses
+            .ReturnsAsync((DateTime? from, DateTime? to, string? _, string? _, int limit, int _, bool descending, BolusKind? _, DateTime? _, Guid? _, CancellationToken _) =>
+                (descending ? _storedBoluses.OrderByDescending(b => b.Timestamp) : _storedBoluses.OrderBy(b => b.Timestamp))
                     .Where(b => b.Timestamp >= from && b.Timestamp <= to)
-                    .OrderBy(b => b.Timestamp)
                     .Take(limit)
                     .ToList()
                     .AsEnumerable());
@@ -585,22 +587,40 @@ public class IobCobReaderTests
         return (await reader.ReadTotalAsync(at, live: false), series.Ticks.Single());
     }
 
-    /// <summary>The IOB at the first point of a chart that starts at <paramref name="at"/>, over the boluses its window reads.</summary>
-    private async Task<double?> ChartIobAsync(long at)
+    /// <summary>The IOB at the first point of a chart that starts at <paramref name="at"/> and ends <paramref name="length"/> later.</summary>
+    private async Task<double?> ChartIobAsync(long at, long length = 5 * Minute)
     {
         NewReader(out var iob);
-        var context = new ChartDataContext { StartTime = at, EndTime = at + 5 * Minute, NowMills = at, IntervalMinutes = 5 };
+        var fetch = new DataFetchStage(
+            Mock.Of<ISensorGlucoseRepository>(), _boluses.Object, _carbs.Object, Mock.Of<IBGCheckRepository>(),
+            Mock.Of<IDeviceEventRepository>(), _tempBasals.Object, _seriesAps.Object, _seriesPump.Object, _stateSpans.Object,
+            Mock.Of<IProfileActivationResolver>(), Mock.Of<ISystemEventRepository>(), Mock.Of<ITrackerRepository>(),
+            Mock.Of<IBasalInjectionRepository>(), NullLogger<DataFetchStage>.Instance, Mock.Of<IHeartRateService>(),
+            Mock.Of<IStepCountService>(), Mock.Of<IFluidIntakeService>(), Mock.Of<ISleepService>(),
+            new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(at + length)));
         var stage = new IobCobComputeStage(
             iob, Mock.Of<ICobCalculator>(),
             Mock.Of<IBasalSeriesBuilder>(b => b.BuildAsync(
                 It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<IReadOnlyList<ScaleFactorInterval>>(),
                 It.IsAny<CancellationToken>()) == Task.FromResult(new List<BasalPoint>())),
             _timelines.Object, MockBasalSegments.Flat(1.0).Object, TestTenantCache.Create(), NullLogger<IobCobComputeStage>.Instance);
-        var boluses = await _boluses.Object.ReadActingAsync(
-            Utc(context.SeriesWindow.InsulinReadStart), Utc(context.SeriesWindow.ReadEnd), 500, descending: true, CancellationToken.None);
+        var fetched = await fetch.ExecuteAsync(
+            new ChartDataContext { StartTime = at, EndTime = at + length, IntervalMinutes = 5 }, CancellationToken.None);
 
-        var chart = await stage.ExecuteAsync(context with { BolusList = boluses }, CancellationToken.None);
-        return chart.IobSeries[0].Value;
+        return (await stage.ExecuteAsync(fetched, CancellationToken.None)).IobSeries[0].Value;
+    }
+
+    [Fact]
+    public async Task ABolusEachMinute_CountsInFullAtTheFirstPointOfADayLongChart()
+    {
+        for (var t = SeriesFirstTick - 24 * Hour; t <= SeriesFirstTick + 24 * Hour; t += Minute)
+            _storedBoluses.Add(new Bolus { Timestamp = Utc(t), Insulin = 0.05, Kind = BolusKind.Algorithm });
+        var window = new IobCobSeriesWindow(SeriesFirstTick, SeriesFirstTick + 24 * Hour, 5 * Minute);
+
+        var series = await NewReader().ReadSeriesAsync(window, window.LastTick, readCarbs: false);
+
+        series.Ticks[0].Iob.Should().BeGreaterThan(1);
+        (await ChartIobAsync(SeriesFirstTick, 24 * Hour)).Should().Be(series.Ticks[0].Iob);
     }
 
     /// <summary>
@@ -1081,6 +1101,38 @@ public class IobCobReaderTests
         late.After.Should().Be(late.Before);
     }
 
+    /// <summary>
+    /// A delivering status after a gap says nothing of the time in it, so the basal that counted before it arrived still
+    /// counts. The delivery is at the given minute.
+    /// </summary>
+    [Theory]
+    [InlineData("0 S0 | 20 S20 | 44 D44", null)]
+    [InlineData("0 S0 | 6 D6", 120)]
+    [InlineData("0 S0 | 0:20 D0:20", 10)]
+    [InlineData("0 S0 | 6 D6", null)]
+    [InlineData("0 S0 | 1 U1 | 24:05 U24:05 | 24:10 D23:30", 30)]
+    [InlineData("0 S0 | 10 U10 | 25 U25 | 25:10 S5 | 26 D26", null)]
+    public async Task ADeliveringStatusAfterAGap_DoesNotLowerInsulinOnBoard(string uploads, int? bolusAtMinute)
+    {
+        if (bolusAtMinute is { } minute)
+            _storedBoluses.Add(new Bolus { Timestamp = FirstStatus.AddMinutes(minute), Insulin = 2 });
+
+        var last = (await ArriveAsync(uploads))[^1];
+
+        last.After.Should().BeGreaterThanOrEqualTo(last.Before);
+    }
+
+    /// <summary>A suspended status five minutes before it proves that the pump was still suspended, so the end is its own.</summary>
+    [Fact]
+    public async Task ADeliveringStatusJustAfterASuspendedOne_EndsTheSuspensionAtItsOwnTime_WhateverWasDelivered()
+    {
+        _storedBoluses.Add(new Bolus { Timestamp = FirstStatus.AddHours(2), Insulin = 2 });
+
+        var last = (await ArriveAsync("0 S0 | 5:55 S5:55 | 6 D6"))[^1];
+
+        last.After.Should().BeLessThan(last.Before);
+    }
+
     /// <summary>The last upload of each history is a status that is sent again, and says nothing new.</summary>
     [Theory]
     [InlineData("0 S0 | 10 U10 | 26 D26 | 26:30 S5 | 26:40 D26", false)]
@@ -1125,6 +1177,23 @@ public class IobCobReaderTests
         arrivals.AddRange(await ArriveAsync(uploads));
 
         arrivals.Where(a => a.InsideAnExpired && a.Status[0] == 'S' && a.After < a.Before).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// A delivering status lowers insulin on board only when one that said suspended was sent shortly before it, with or
+    /// without a delivery recorded in the suspension.
+    /// </summary>
+    [Theory]
+    [MemberData(
+        nameof(DeviceStatusDecomposerUnsetSuspendedTests.OrdersAroundAnExpiry),
+        MemberType = typeof(DeviceStatusDecomposerUnsetSuspendedTests))]
+    public async Task ADeliveringStatus_NeverLowersInsulinOnBoardAfterAGap_InAnyOrderOfArrival(string uploads)
+    {
+        var arrivals = await ArriveAsync(uploads);
+        _storedBoluses.Add(new Bolus { Timestamp = FirstStatus.AddHours(2), Insulin = 2 });
+        arrivals.AddRange(await ArriveAsync(uploads));
+
+        arrivals.Where(a => a.Status[0] == 'D' && a.After < a.Before).Should().BeEmpty();
     }
 
     [Fact]
