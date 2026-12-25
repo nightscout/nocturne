@@ -410,7 +410,8 @@ describe("a sound that plays until it is stopped", () => {
       held || play === 1 ? refusal("NotAllowedError") : Promise.resolve()
     );
     await vi.advanceTimersByTimeAsync(5_000);
-    expect(state.done).toBe(false);
+    expect(state).toMatchObject({ done: false, error: undefined });
+    expect(state.plays).toBeGreaterThan(2);
     held = false;
     await vi.advanceTimersByTimeAsync(200);
     const plays = state.plays;
