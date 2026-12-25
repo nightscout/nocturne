@@ -164,6 +164,9 @@ internal static class DuplicateGroupPrimaries
             .ToArrayAsync(ct);
         Guid[] live = [.. await LiveIdsAsync(ctx, recordType, primaries, ct)];
         await TouchAsync(ctx, recordType, live, ctx.NowAtStoredPrecision(), ct);
+        // A group's shown reading can have competed as the device of the copy that left.
+        if (recordType == RecordType.SensorGlucose)
+            _ = await GlucoseStreamFlags.AfterRowsChangedAsync(ctx, live, ct);
         return live;
     }
 

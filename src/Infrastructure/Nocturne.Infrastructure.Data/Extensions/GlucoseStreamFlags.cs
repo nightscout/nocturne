@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Mappers.V4;
@@ -10,11 +11,13 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// <summary>
 /// The one writer of <see cref="SensorGlucoseEntity.IsSecondaryStream"/>: keeps it equal, on every
 /// visible reading (live, not a duplicate), to whether <see cref="CanonicalGlucoseStream.Select"/> over
-/// that reading's whole bucket drops it.
+/// that reading's whole bucket drops it. A visible reading with no device of its own competes as the CGM a
+/// hidden copy of it is attributed to (<see cref="AttributedAsync"/>).
 /// </summary>
 /// <remarks>
 /// <para>
-/// A bucket's winner depends on every visible reading in it and on the tenant's CGM devices, so it is
+/// A bucket's winner depends on every visible reading in it, on the copies those hide, which can lie in the next
+/// bucket (<see cref="WithBucketsOfShownCopiesAsync"/>), and on the tenant's CGM devices, so it is
 /// recomputed in the transaction of every change to either: a reading written, moved, deleted or
 /// restored, and a duplicate flag moved (<see cref="DuplicateGroupPrimaries.SetPrimariesAsync"/>). A
 /// change too wide to recompute inline, a device change and an attribution back-stamp request the
@@ -191,9 +194,14 @@ internal static class GlucoseStreamFlags
         {
             await LockAsync(ctx, token);
 
-            var pool = await VisibleAsync(ctx, runs, token);
+            var pool = await VisibleAsync(ctx, await WithBucketsOfShownCopiesAsync(ctx, runs, token), token);
+            IReadOnlyList<PatientDevice> devices = [];
+            if (IsContested(pool))
+            {
+                devices = await DevicesAsync(ctx, token);
+                pool = await AttributedAsync(ctx, pool, devices, token);
+            }
 
-            var devices = await DevicesIfContestedAsync(ctx, pool, token);
             var stampNow = stamp || (stampIfRequested && await RequestedWalkPendingAsync(ctx, token));
             return await WriteAsync(ctx, Differing(pool, devices), stampNow, token);
         }, ct);
@@ -234,8 +242,11 @@ internal static class GlucoseStreamFlags
                 page = complete.Count > 0 ? complete : await VisibleAsync(ctx, [(At(lastBucket), At(lastBucket + 1))], ct);
             }
 
-            if (devices is null && CanonicalGlucoseStream.HasMultipleStreams(page.Select(r => r.Reading).ToList()))
-                devices = await DevicesAsync(ctx, ct);
+            if (IsContested(page))
+            {
+                devices ??= await DevicesAsync(ctx, ct);
+                page = await AttributedAsync(ctx, page, devices, ct);
+            }
 
             var stale = Differing(page, devices ?? []);
             if (stale.Count > 0)
@@ -312,12 +323,111 @@ internal static class GlucoseStreamFlags
     private static IQueryable<StreamRow> Project(IQueryable<SensorGlucoseEntity> rows) =>
         rows.Select(e => new StreamRow(e.Id, e.Timestamp, e.PatientDeviceId, e.DataSource, e.Device, e.Mgdl, e.Quality, e.IsSecondaryStream));
 
-    /// <summary>The tenant's devices when <paramref name="pool"/> holds more than one stream, else none.</summary>
-    private static async Task<IReadOnlyList<PatientDevice>> DevicesIfContestedAsync(
-        NocturneDbContext ctx, IReadOnlyList<StreamRow> pool, CancellationToken ct) =>
-        CanonicalGlucoseStream.HasMultipleStreams(pool.Select(r => r.Reading).ToList())
-            ? await DevicesAsync(ctx, ct)
-            : [];
+    private static bool IsContested(IReadOnlyList<StreamRow> pool) =>
+        CanonicalGlucoseStream.HasMultipleStreams(pool.Select(r => r.Reading).ToList());
+
+    /// <summary>
+    /// <paramref name="pool"/>, whole buckets of visible readings, with each reading that has no device of its own in a
+    /// contested bucket given the CGM a live copy it hides is attributed to, the first by priority of several. The copy
+    /// shown is the one that arrived first, so an app that names no CGM would otherwise take a registered CGM's
+    /// reading out of the bucket.
+    /// </summary>
+    private static async Task<List<StreamRow>> AttributedAsync(
+        NocturneDbContext ctx, List<StreamRow> pool, IReadOnlyList<PatientDevice> devices, CancellationToken ct)
+    {
+        List<Guid> cgms = [.. devices.Where(d => d.DeviceCategory == DeviceCategory.CGM).InPriorityOrder().Select(d => d.Id)];
+        Guid[] unattributed =
+        [
+            .. pool.GroupBy(r => r.Timestamp.Ticks / BucketTicks)
+                .Where(bucket => IsContested([.. bucket]))
+                .SelectMany(bucket => bucket)
+                .Where(r => r.PatientDeviceId is null)
+                .Select(r => r.Id),
+        ];
+        if (cgms.Count == 0 || unattributed.Length == 0)
+            return pool;
+
+        var groupOf = (await DuplicateGroupPrimaries.GroupLinksAsync(ctx, RecordType.SensorGlucose, unattributed, ct))
+            .ToLookup(l => l.CanonicalId);
+        Guid[] copies = [.. groupOf.SelectMany(group => group.Select(l => l.RecordId)).Except(unattributed)];
+        if (copies.Length == 0)
+            return pool;
+
+        var deviceOf = await ctx.LookUpPlannedForAsync(copies.Length, token => ctx.SensorGlucose.AsNoTracking()
+            .Where(e => copies.Contains(e.Id) && e.PatientDeviceId != null)
+            .Select(e => new { e.Id, DeviceId = e.PatientDeviceId!.Value })
+            .ToDictionaryAsync(e => e.Id, e => e.DeviceId, token), ct);
+        var competesAs = new Dictionary<Guid, Guid>();
+        foreach (var group in groupOf)
+        {
+            var attributedTo = group.Select(l => l.RecordId).Where(deviceOf.ContainsKey).Select(id => deviceOf[id]).ToHashSet();
+            var first = cgms.FindIndex(attributedTo.Contains);
+            if (first < 0)
+                continue;
+            foreach (var link in group.Where(l => l.IsPrimary))
+                competesAs[link.RecordId] = cgms[first];
+        }
+
+        return [.. pool.Select(r => r.PatientDeviceId is null && competesAs.TryGetValue(r.Id, out var cgm) ? r.As(cgm) : r)];
+    }
+
+    /// <summary>
+    /// <paramref name="runs"/> with the buckets of the readings shown for the hidden copies in them, live or deleted: a
+    /// copy written, moved, re-attributed or deleted can change what its shown reading competes as
+    /// (<see cref="AttributedAsync"/>).
+    /// </summary>
+    private static async Task<IReadOnlyList<(DateTime From, DateTime To)>> WithBucketsOfShownCopiesAsync(
+        NocturneDbContext ctx, IReadOnlyList<(DateTime From, DateTime To)> runs, CancellationToken ct)
+    {
+        Guid[] hidden = [.. await HiddenAsync(ctx, runs, ct)];
+        if (hidden.Length == 0)
+            return runs;
+
+        Guid[] shown =
+        [
+            .. (await DuplicateGroupPrimaries.GroupLinksAsync(ctx, RecordType.SensorGlucose, hidden, ct))
+                .Where(l => l.IsPrimary).Select(l => l.RecordId).Distinct(),
+        ];
+        var elsewhere = (await ctx.LookUpPlannedForAsync(shown.Length, token => ctx.SensorGlucose.AsNoTracking()
+                .Where(e => shown.Contains(e.Id) && e.PatientDeviceId == null)
+                .Select(e => e.Timestamp)
+                .ToListAsync(token), ct))
+            .Where(t => !runs.Any(run => t >= run.From && t < run.To))
+            .Select(t => t.Ticks / BucketTicks)
+            .ToList();
+        return elsewhere.Count == 0 ? runs : Runs(runs.SelectMany(BucketsOf).Concat(elsewhere));
+    }
+
+    private static IEnumerable<long> BucketsOf((DateTime From, DateTime To) run)
+    {
+        for (var bucket = run.From.Ticks / BucketTicks; bucket < run.To.Ticks / BucketTicks; bucket++)
+            yield return bucket;
+    }
+
+    /// <summary>The ids of the hidden copies in any of <paramref name="runs"/>, live or deleted, read as <see cref="VisibleAsync"/> reads.</summary>
+    private static async Task<List<Guid>> HiddenAsync(
+        NocturneDbContext ctx, IReadOnlyList<(DateTime From, DateTime To)> runs, CancellationToken ct)
+    {
+        if (!ctx.Database.IsNpgsql())
+        {
+            var (first, last) = (runs[0].From, runs[^1].To);
+            var span = await ctx.SensorGlucose.IncludingDeleted().AsNoTracking()
+                .Where(e => e.IsDuplicate && e.Timestamp >= first && e.Timestamp < last)
+                .Select(e => new { e.Id, e.Timestamp })
+                .ToListAsync(ct);
+            return [.. span.Where(r => runs.Any(run => r.Timestamp >= run.From && r.Timestamp < run.To)).Select(r => r.Id)];
+        }
+
+        var froms = runs.Select(r => r.From).ToArray();
+        var tos = runs.Select(r => r.To).ToArray();
+        return await ctx.Database.SqlQuery<Guid>($"""
+            SELECT g.id AS "Value" FROM unnest({froms}::timestamptz[], {tos}::timestamptz[]) AS run(from_at, to_at)
+            CROSS JOIN LATERAL (
+                SELECT sg.id FROM sensor_glucose sg
+                WHERE sg.tenant_id = {ctx.TenantId} AND sg.is_duplicate
+                  AND sg.timestamp >= run.from_at AND sg.timestamp < run.to_at) AS g
+            """).ToListAsync(ct);
+    }
 
     private static async Task<IReadOnlyList<PatientDevice>> DevicesAsync(NocturneDbContext ctx, CancellationToken ct) =>
         (await ctx.PatientDevices.AsNoTracking().ToListAsync(ct)).Select(PatientDeviceMapper.ToDomainModel).ToList();
@@ -397,6 +507,10 @@ internal static class GlucoseStreamFlags
         Guid Id, DateTime Timestamp, Guid? PatientDeviceId, string? DataSource, string? Device, double Mgdl,
         string? Quality, bool IsSecondaryStream)
     {
+        /// <summary>This reading, competing as the registered device <paramref name="patientDeviceId"/>.</summary>
+        public StreamRow As(Guid patientDeviceId) =>
+            new(Id, Timestamp, patientDeviceId, DataSource, Device, Mgdl, Quality, IsSecondaryStream);
+
         public SensorGlucose Reading { get; } = new()
         {
             Id = Id,

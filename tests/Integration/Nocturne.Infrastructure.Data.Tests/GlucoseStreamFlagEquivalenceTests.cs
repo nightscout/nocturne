@@ -568,6 +568,59 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
         (await MismatchesAsync(tenant)).Should().BeEmpty();
     }
 
+    /// <summary>
+    /// The first-ranked CGM's reading comes through an app that names no CGM and then through its own connector. The app's
+    /// copy arrived first and is the one shown, and it holds the bucket for its CGM against the second, also where the
+    /// two copies fall in two buckets, until the connector's copy is gone.
+    /// </summary>
+    [Theory]
+    [InlineData(60)]
+    [InlineData(-5)]
+    public async Task AnUnattributedCopyHoldsTheBucketForTheCgmOfTheCopyItHides(int secondsIntoBucket)
+    {
+        var tenant = await SeedTenantAsync();
+        await using var scope = Scope(tenant);
+        var dexcom = await Devices(scope).CreateAsync(Cgm(rank: 1), WriteOrigin.Live);
+        var libre = await Devices(scope).CreateAsync(Cgm(rank: 2), WriteOrigin.Live);
+        var at = Bucket(DateTime.UtcNow.AddMinutes(-30)).AddSeconds(secondsIntoBucket);
+        var repository = Repository(scope);
+
+        var relayed = await repository.CreateAsync(Model(at, "xdrip", "phone", 110), WriteOrigin.Live);
+        var other = await repository.CreateAsync(Model(at.AddSeconds(-60), "libre-connector", "linkup", 180, libre.Id), WriteOrigin.Live);
+        (await ShownAsync(tenant)).Should().Equal([other.Id], "nothing says yet whose reading the app sent");
+
+        var own = await repository.CreateAsync(Model(at.AddSeconds(10), "dexcom-connector", "share", 110, dexcom.Id), WriteOrigin.Live);
+        (await ShownAsync(tenant)).Should().Equal(relayed.Id);
+        (await MismatchesAsync(tenant)).Should().BeEmpty();
+
+        await using (var db = Context(tenant))
+            await db.AuditedSoftDeleteWithEntitiesAsync(
+                db.SensorGlucose.Where(e => e.Id == own.Id), Audit, "test", DuplicateDelete.PromoteSurvivor);
+        (await ShownAsync(tenant)).Should().Equal(other.Id);
+        (await MismatchesAsync(tenant)).Should().BeEmpty();
+    }
+
+    /// <summary>The same through the history walk, which settles the buckets stored before a copy counted for its group.</summary>
+    [Fact]
+    public async Task TheHistoryWalkCountsTheCgmOfAHiddenCopy()
+    {
+        var tenant = await SeedTenantAsync();
+        await using var scope = Scope(tenant);
+        var dexcom = await Devices(scope).CreateAsync(Cgm(rank: 1), WriteOrigin.Live);
+        var libre = await Devices(scope).CreateAsync(Cgm(rank: 2), WriteOrigin.Live);
+        var at = Bucket(DateTime.UtcNow.AddDays(-3));
+        var repository = Repository(scope);
+        var relayed = await repository.CreateAsync(Model(at, "xdrip", "phone", 110), WriteOrigin.Live);
+        await repository.CreateAsync(Model(at.AddSeconds(5), "dexcom-connector", "share", 110, dexcom.Id), WriteOrigin.Live);
+        await repository.CreateAsync(Model(at.AddMinutes(2), "libre-connector", "linkup", 180, libre.Id), WriteOrigin.Live);
+        await ExecuteAsync(tenant, $"UPDATE sensor_glucose SET is_secondary_stream = (id = '{relayed.Id}')");
+
+        await repository.RecomputeStreamsAsync(stampPromoted: false);
+
+        (await ShownAsync(tenant)).Should().Equal(relayed.Id);
+        (await MismatchesAsync(tenant)).Should().BeEmpty();
+    }
+
     /// <summary>Two CGMs' readings in one bucket, the first ranked ahead, so only the first is canonical.</summary>
     private async Task<TwoStreams> TwoStreamsAsync(Guid tenant, IDataEventSink<Entry>? sink = null, IRecordChangePublisher? changes = null)
     {
@@ -1020,7 +1073,8 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
 
     /// <summary>
     /// Every visible reading whose stored flag differs from the rule over the tenant's visible
-    /// readings and live devices. Selection over all of them at once is selection per whole bucket.
+    /// readings and live devices, where a reading with no device competes as the first CGM a live copy of its group is
+    /// attributed to. Selection over all of them at once is selection per whole bucket.
     /// </summary>
     private async Task<List<string>> MismatchesAsync(Guid tenant)
     {
@@ -1028,7 +1082,21 @@ public class GlucoseStreamFlagEquivalenceTests(GlucoseStreamFlagEquivalenceTests
         await using var db = await Factory(scope).CreateAsync();
         var rows = await db.SensorGlucose.AsNoTracking().ExcludeDuplicates().ToListAsync();
         var devices = (await db.PatientDevices.AsNoTracking().ToListAsync()).Select(PatientDeviceMapper.ToDomainModel).ToList();
-        var kept = CanonicalGlucoseStream.Select(rows.Select(SensorGlucoseMapper.ToDomainModel).ToList(), devices)
+        var glucose = RecordTypeKeys.Key(RecordType.SensorGlucose);
+        var groupOf = (await db.LinkedRecords.AsNoTracking().Where(l => l.RecordType == glucose).ToListAsync())
+            .ToDictionary(l => l.RecordId, l => l.CanonicalId);
+        var attributed = (await db.SensorGlucose.AsNoTracking().Where(e => e.PatientDeviceId != null).ToListAsync())
+            .Where(e => groupOf.ContainsKey(e.Id))
+            .ToLookup(e => groupOf[e.Id], e => e.PatientDeviceId!.Value);
+        SensorGlucose Competing(SensorGlucoseEntity row)
+        {
+            var reading = SensorGlucoseMapper.ToDomainModel(row);
+            if (reading.PatientDeviceId is null && groupOf.TryGetValue(row.Id, out var group))
+                reading.PatientDeviceId = devices.InPriorityOrder().FirstOrDefault(d => attributed[group].Contains(d.Id))?.Id;
+            return reading;
+        }
+
+        var kept = CanonicalGlucoseStream.Select(rows.Select(Competing).ToList(), devices)
             .Select(r => r.Id)
             .ToHashSet();
         return rows
