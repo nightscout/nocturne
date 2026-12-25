@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -112,10 +113,13 @@ public class ConnectorFoodLoggedSizeTests : IDisposable
         (cup.Carbs, cup.Food!.Carbs) = (null, null);
         await ImportAsync(cup);
         var entry = await _context.ConnectorFoodEntries.AsNoTracking().SingleAsync(e => e.ExternalEntryId == "tuesday");
+        var meal = new CarbIntakeEntity { Id = Guid.CreateVersion7(), Timestamp = entry.ConsumedAt.UtcDateTime, Carbs = 45 };
+        _context.CarbIntakes.Add(meal);
+        await _context.SaveChangesAsync();
         await _repository.AcceptMatchAsync(entry.Id, new TreatmentFood
         {
             Id = entry.Id,
-            CarbIntakeId = Guid.CreateVersion7(),
+            CarbIntakeId = meal.Id,
             FoodId = entry.FoodId,
             Portions = entry.Servings,
             CarbsUnknown = true,
