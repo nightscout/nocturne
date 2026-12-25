@@ -9,8 +9,8 @@ import {
 } from "@nocturne/ui/glucose";
 import { paintGlucoseIcon } from "@nocturne/ui/glucose-icon";
 import { relativeAge } from "@nocturne/ui/relative-time";
-import { readingWithValue } from "../lib/reading";
 import { readTileColours, type Display, type Settings } from "../lib/settings";
+import { readingWithValue } from "../lib/summary";
 
 const ICON_SIZES = [16, 32] as const;
 

@@ -15,7 +15,7 @@
   import { formatCarbDisplay, formatInsulinDisplay } from "@nocturne/charts/core";
   import TrendArrow from "@nocturne/ui/ui/trend-arrow.svelte";
   import type { V4SummaryResponse } from "@nocturne/api-client";
-  import { readingWithValue } from "../lib/reading";
+  import { readingWithValue } from "../lib/summary";
 
   interface Props {
     summary: V4SummaryResponse;

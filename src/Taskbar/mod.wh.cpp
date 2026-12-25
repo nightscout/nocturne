@@ -211,6 +211,7 @@ struct GPoint { double tMs = 0; double v = 0; };  // v is in the display unit
 struct GlucoseSnapshot {
     bool valid = false;     // a read was attempted
     bool ok = false;        // file parsed and has at least one reading
+    bool hasCurrent = false;  // the newest reading has a value; an older server sends one without as 0
     double current = 0; std::wstring pastRange; std::wstring trend; double delta = 0; bool hasDelta = false;
     std::vector<GPoint> readings, predicted;
     bool predictedIsEstimate = false; // the forecast starts from a reading past the sensor's range
@@ -490,7 +491,7 @@ static void ParseHistory(const JsonValue* arr, std::vector<GPoint>& out) {
         GPoint p;
         if (auto* m = e.get("mills"); m && m->isNum()) p.tMs = m->num;
         if (auto* v = e.get("sgv"); v && v->isNum()) p.v = ToDisplayUnit(v->num);
-        if (p.tMs > 0) out.push_back(p);
+        if (p.tMs > 0 && p.v > 0) out.push_back(p);
     }
     std::sort(out.begin(), out.end(), [](const GPoint& a, const GPoint& b) { return a.tMs < b.tMs; });
 }
@@ -514,7 +515,7 @@ static GlucoseSnapshot ReadOneGlucoseFile(const std::wstring& path) {
     if (auto* p = d.get("cob"); p && p->isNum()) { s.cob = p->num; s.hasCob = true; }
 
     if (auto* cur = d.get("current"); cur && cur->type == JsonValue::Obj) {
-        if (auto* p = cur->get("sgv"); p && p->isNum()) s.current = ToDisplayUnit(p->num);
+        if (auto* p = cur->get("sgv"); p && p->isNum() && p->num > 0) { s.current = ToDisplayUnit(p->num); s.hasCurrent = true; }
         if (auto* p = cur->get("direction"); p && p->isStr()) s.trend = Widen(p->str);
         // Glucose was past what the sensor can measure: sgv is a stand-in, so the CGM's word is shown.
         // A flat arrow beside it would say that glucose holds still, which the sensor cannot know.
@@ -942,11 +943,12 @@ static void ApplyWidget(const GlucoseSnapshot& s) {
 
         COLORREF tc = EffectiveTextColor();
         double rLo = g_settings.rangeLow, rHi = g_settings.rangeHigh;
+        COLORREF currentColor = s.hasCurrent ? StateColor(s.current, rLo, rHi) : tc;
 
         if (auto cv = root.FindName(L"CurrentValue").try_as<Controls::TextBlock>()) {
             cv.Visibility(g_settings.showCurrentValue ? Visibility::Visible : Visibility::Collapsed);
-            cv.Text(!s.ok ? std::wstring(L"--") : s.pastRange.empty() ? FormatValue(s.current) : s.pastRange);
-            cv.Foreground(MakeBrush(s.ok ? StateColor(s.current, rLo, rHi) : tc));
+            cv.Text(!s.ok || !s.hasCurrent ? std::wstring(L"--") : s.pastRange.empty() ? FormatValue(s.current) : s.pastRange);
+            cv.Foreground(MakeBrush(s.ok ? currentColor : tc));
         }
         if (auto ta = root.FindName(L"TrendArrow").try_as<Controls::TextBlock>()) {
             bool show = g_settings.showTrendArrow && s.ok && !s.trend.empty();
@@ -1027,7 +1029,7 @@ static void ApplyWidget(const GlucoseSnapshot& s) {
         for (auto& p : s.readings) actual.Append(Point{(float)MapX(sc, p.tMs), (float)MapY(sc, p.v)});
         setLine(L"SparkActual", actual);
         if (auto pl = root.FindName(L"SparkActual").try_as<Shapes::Polyline>())
-            pl.Stroke(MakeBrush(StateColor(s.current, rLo, rHi)));
+            pl.Stroke(MakeBrush(currentColor));
 
         // Predicted line: prepend the last actual point so it connects visually.
         Media::PointCollection pred;
@@ -1045,7 +1047,7 @@ static void ApplyWidget(const GlucoseSnapshot& s) {
 
         if (auto dot = root.FindName(L"CurrentDot").try_as<Shapes::Ellipse>()) {
             dot.Visibility(Visibility::Visible);
-            dot.Fill(MakeBrush(StateColor(s.current, rLo, rHi)));
+            dot.Fill(MakeBrush(currentColor));
             const GPoint& last = s.readings.back();
             Controls::Canvas::SetLeft(dot, MapX(sc, last.tMs) - 2.5);
             Controls::Canvas::SetTop(dot, MapY(sc, last.v) - 2.5);
@@ -1060,7 +1062,7 @@ static void ApplyWidget(const GlucoseSnapshot& s) {
             doPulse = s.alarmActive;
             pulseLow = s.alarmLow;
         } else {
-            bool low = rLo > 0 && s.current < rLo;
+            bool low = s.hasCurrent && rLo > 0 && s.current < rLo;
             bool high = rHi > 0 && s.current > rHi;
             doPulse = low || high;
             pulseLow = low;

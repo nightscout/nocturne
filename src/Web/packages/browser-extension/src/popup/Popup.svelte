@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { readServerClock, serverTime } from "@nocturne/app/stores/server-clock.svelte";
+  import { serverTime } from "@nocturne/app/stores/server-clock.svelte";
   import { Button } from "@nocturne/ui/ui/button";
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
@@ -16,6 +16,7 @@
   import { askWorkerToRefresh } from "../lib/messages";
   import { NotLinkedError, onLinkChanged, readLink, type Link } from "../lib/session";
   import { displayFrom, readDisplay, writeDisplay, type Display } from "../lib/settings";
+  import { readSummary } from "../lib/summary";
   import { applyTheme, storeTileColours } from "../lib/theme";
   import { setServer } from "../lib/sveltekit/app-paths";
   import { page } from "../lib/sveltekit/app-state.svelte";
@@ -50,8 +51,7 @@
   }
 
   async function load() {
-    const asked = Date.now();
-    readAt = asked;
+    readAt = Date.now();
     try {
       const client = api ?? (await nocturne());
       api = client;
@@ -59,7 +59,7 @@
         await Promise.all([
           allowed(client.permissions.getMyPermissions(), null),
           allowed(client.preferences.getPreferences(), null),
-          allowed(client.summary.getSummary(0, false), null),
+          allowed(readSummary(client), null),
           allowed(client.alerts.getActiveAlerts(), []),
           client.notifications.getNotifications(),
         ]);
@@ -72,7 +72,6 @@
         applyTheme(next);
         await storeTileColours();
       }
-      if (nextSummary?.serverMills) readServerClock(nextSummary.serverMills, asked);
       summary = nextSummary;
       alerts = nextAlerts;
       notifications = nextNotifications;

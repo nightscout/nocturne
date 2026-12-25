@@ -47,6 +47,8 @@ export function followPeople(
   goals: () => boolean = () => false
 ) {
   let firstAsked: number | undefined;
+  // Whether a read is open whose own time of asking dates its answer.
+  let dating = false;
   const query = $derived.by(() => {
     const current = read();
     if (!current) return null;
@@ -56,7 +58,7 @@ export function followPeople(
     firstAsked = untrack(() => next.ready) ? undefined : asked;
     return next;
   });
-  async function reread() {
+  async function readAgain() {
     const asked = Date.now();
     const current = query;
     try {
@@ -70,15 +72,17 @@ export function followPeople(
   }
   $effect(() => {
     const servedAt = query?.current?.serverMills;
-    if (!servedAt || serverClockKnown()) return;
+    if (!servedAt || serverClockKnown() || dating) return;
     untrack(() => {
-      if (!readServerClock(servedAt, firstAsked)) void reread();
+      if (readServerClock(servedAt, firstAsked)) return;
+      dating = true;
+      void readAgain().finally(() => (dating = false));
     });
   });
   $effect(() => {
     const current = query?.current;
     if (!awaitsChecks(current) && !(current?.tenants ?? []).some(goalsPending)) return;
-    const reread = setTimeout(() => void reread(), RULES_PENDING_REREAD_MS);
+    const reread = setTimeout(() => void readAgain(), RULES_PENDING_REREAD_MS);
     return () => clearTimeout(reread);
   });
   let answeredWithGoals = $state(false);
@@ -87,10 +91,10 @@ export function followPeople(
   });
   // A bare await would answer with the value this page already holds.
   refreshOnVisible(() => {
-    void reread();
+    void readAgain();
     alongside();
   }, PERSON_POLL_MS);
-  const feed = followOverview(() => void reread());
+  const feed = followOverview(() => void readAgain());
   return {
     get query() {
       return query;

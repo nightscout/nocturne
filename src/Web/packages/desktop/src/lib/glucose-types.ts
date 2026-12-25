@@ -9,6 +9,7 @@ export type Reading = {
    * measurement.
    */
   outsideSensorRange: string | null;
+  /** When the reading was taken, by this device's clock: the Rust side has taken out the difference. */
   mills: number;
   /** The server's `GlucoseStatus`; see `glucoseTileVariant`. */
   status: string | null;
