@@ -1247,6 +1247,57 @@ public class NightscoutConnectorFollowsEditsIntegrationTests(ApiIntegrationTestF
         (kept.Start, kept.End).Should().Be(startToo ? (start, end) : (at.UtcDateTime, at.UtcDateTime.AddMinutes(10)));
     }
 
+    /// <summary>
+    /// A span keeps its target range and its uploaded length in one JSON column, which each edit writes whole. The document
+    /// has moved a field of its own meanwhile, which a correction of another field leaves alone.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_target_a_person_corrected_and_ended_early_keeps_both_corrections(bool onCopy)
+    {
+        var id = MongoObjectId.NewObjectId();
+        var at = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-1).ToUnixTimeMilliseconds());
+        _upstream.Add(id, at, t =>
+        {
+            t["eventType"] = "Temporary Target";
+            t["duration"] = 30;
+            t["targetTop"] = 120;
+            t["targetBottom"] = 100;
+            t["reason"] = "Activity";
+            t["identifier"] = MongoObjectId.Coerce(HashedKey);
+        });
+        Treatment TargetOf(string key, DateTimeOffset when, string reason) => new()
+        {
+            Id = key, EventType = "Temporary Target", Duration = 30, TargetTop = 120, TargetBottom = 100, Reason = reason,
+            CreatedAt = when.ToString("O"), DataSource = NightscoutSource,
+        };
+        await PublishAsync(TargetOf(HashedKey, _started, "Eating Soon"));
+        await PublishAsync(TargetOf(id, at, "Activity"));
+        var key = onCopy ? id : HashedKey;
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            var span = await db.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == key);
+            var metadata = JsonNode.Parse(span.MetadataJson!)!.AsObject();
+            metadata["targetTop"] = 140;
+            await PutAsync($"/api/v4/state-spans/{span.Id}", new
+            {
+                metadata,
+                endMills = new DateTimeOffset(span.StartTimestamp).AddMinutes(10).ToUnixTimeMilliseconds(),
+            });
+        }
+
+        await ReadLastHoursAsync();
+
+        var kept = (await IntervalsAsync()).Should().ContainSingle().Subject;
+        (kept.LegacyId, kept.Start, kept.End).Should().Be((HashedKey, at.UtcDateTime, at.UtcDateTime.AddMinutes(10)));
+        var served = (await ServedNearAsync(at)).Should().ContainSingle().Subject;
+        ((double)served["targetTop"]!).Should().Be(140);
+        ((double)served["targetBottom"]!).Should().Be(100);
+        ((double)served["duration"]!).Should().Be(10);
+        ((string)served["reason"]!).Should().Be("Activity");
+    }
+
     /// <summary>The source moved the temp basal again after the correction, which the audit log still holds.</summary>
     [Fact]
     public async Task A_correction_the_source_wrote_over_does_not_hold_back_a_later_move()

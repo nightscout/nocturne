@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -156,7 +157,7 @@ public static class StoredCopies
             if (!written)
             {
                 foreach (var name in interval is { } own && own.Names.Any(ofKept.ContainsKey) ? ofKept.Keys.Union(own.Names) : ofKept.Keys)
-                    corrections.Values.TryAdd((kept.Id, name), row.Property(name).CurrentValue);
+                    corrections.Values.TryAdd((kept.Id, name), ValueOf(row, name));
                 continue;
             }
 
@@ -165,9 +166,9 @@ public static class StoredCopies
             foreach (var name in ofKept.Keys.Union(ofCopy.Keys).Except(interval?.Names ?? []))
             {
                 if (ofCopy.ContainsKey(name) && !KeptIsLater([name]))
-                    row.Property(name).CurrentValue = db.Entry(copy).Property(name).CurrentValue;
+                    SetValue(row, name, ValueOf(db.Entry(copy), name));
                 else if (corrections.Values.TryGetValue((kept.Id, name), out var corrected))
-                    row.Property(name).CurrentValue = corrected;
+                    SetValue(row, name, corrected);
             }
         }
 
@@ -313,21 +314,67 @@ public static class StoredCopies
         EntityEntry row, IEnumerable<PersonChange> changes, Func<string, bool> taken) =>
         changes.GroupBy(c => c.Property, StringComparer.Ordinal)
             .Select(g => g.MaxBy(c => c.At)!)
-            .Where(c => row.Entity is IPersonEditedEntity || taken(c.Property) || Holds(row.Property(c.Property), c.New))
+            .Where(c => row.Entity is IPersonEditedEntity || taken(c.Property) || Holds(row, c))
             .ToDictionary(c => c.Property, c => c.At, StringComparer.Ordinal);
 
-    private static bool Holds(PropertyEntry property, JsonElement? given)
+    private static bool Holds(EntityEntry row, PersonChange change)
     {
-        if (given is not { } value)
+        var held = ValueOf(row, change.Property);
+        if (IsKeyOfJson(change.Property))
+            return change.New is { } json
+                ? held is string text && JsonNode.DeepEquals(JsonNode.Parse(text), JsonNode.Parse(json.GetRawText()))
+                : held is null;
+        if (change.New is not { } given)
             return false;
-        var type = Nullable.GetUnderlyingType(property.Metadata.ClrType) ?? property.Metadata.ClrType;
+
         // The store keeps a time to the microsecond, the audit log as it was written.
-        if (type == typeof(DateTime) && property.CurrentValue is DateTime at)
-            return value.ValueKind == JsonValueKind.String && value.TryGetDateTime(out var then)
+        if (held is DateTime at)
+            return given.ValueKind == JsonValueKind.String && given.TryGetDateTime(out var then)
                 && (at.ToUniversalTime() - then.ToUniversalTime()).Duration() < TimeSpan.FromMilliseconds(1);
-        return JsonSerializer.Serialize(property.CurrentValue, property.Metadata.ClrType) == JsonSerializer.Serialize(value)
-            || (property.CurrentValue is null && value.ValueKind == JsonValueKind.Null);
+        return held is null ? given.ValueKind == JsonValueKind.Null : JsonSerializer.Serialize(held) == JsonSerializer.Serialize(given);
     }
+
+    /// <summary>
+    /// Between a JSON column and one of its keys. Every edit writes such a column whole and the store writes its text
+    /// another way, so what a person changed in it is told key by key.
+    /// </summary>
+    private const char KeySeparator = '/';
+
+    private static bool IsKeyOfJson(string name) => name.Contains(KeySeparator);
+
+    /// <summary>The value of a property, or the JSON text a key of a JSON column holds, null when it has no such key.</summary>
+    private static object? ValueOf(EntityEntry row, string name)
+    {
+        if (!IsKeyOfJson(name))
+            return row.Property(name).CurrentValue;
+
+        var path = name.Split(KeySeparator, 2);
+        return ObjectIn(row.Property(path[0]).CurrentValue as string) is { } json && json.TryGetPropertyValue(path[1], out var held)
+            ? held?.ToJsonString() ?? "null"
+            : null;
+    }
+
+    private static void SetValue(EntityEntry row, string name, object? value)
+    {
+        if (!IsKeyOfJson(name))
+        {
+            row.Property(name).CurrentValue = value;
+            return;
+        }
+
+        if (Equals(ValueOf(row, name), value))
+            return;
+
+        var path = name.Split(KeySeparator, 2);
+        var json = ObjectIn(row.Property(path[0]).CurrentValue as string) ?? [];
+        json.Remove(path[1]);
+        if (value is string text)
+            json[path[1]] = JsonNode.Parse(text);
+        row.Property(path[0]).CurrentValue = json.Count == 0 ? null : json.ToJsonString();
+    }
+
+    private static JsonObject? ObjectIn(string? json) =>
+        string.IsNullOrEmpty(json) ? null : JsonNode.Parse(json) as JsonObject;
 
     /// <summary>The creates and updates of <paramref name="rows"/> the audit log holds of persons.</summary>
     private static async Task<List<MutationAuditLogEntity>> PersonWritesAsync<T>(NocturneDbContext db, Guid[] rows, CancellationToken ct)
@@ -355,9 +402,29 @@ public static class StoredCopies
                 .Where(p => !Provenance.Contains(p.Name)
                     && entity.FindProperty(p.Name) is { } property
                     && (Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType) != typeof(Guid))
-                .Select(p => (p.Name, p.Value.ValueKind == JsonValueKind.Object && p.Value.TryGetProperty("new", out var given)
-                    ? given.Clone() : (JsonElement?)null)),
+                .SelectMany(p => entity.FindProperty(p.Name)!.GetColumnType() == "jsonb"
+                    ? KeysChanged(p.Name, TextOf(p.Value, "old"), TextOf(p.Value, "new"))
+                    : [(p.Name, Side(p.Value, "new"))]),
         ];
+    }
+
+    private static JsonElement? Side(JsonElement change, string side) =>
+        change.ValueKind == JsonValueKind.Object && change.TryGetProperty(side, out var value) ? value.Clone() : null;
+
+    private static string? TextOf(JsonElement change, string side) =>
+        Side(change, side) is { ValueKind: JsonValueKind.String } text ? text.GetString() : null;
+
+    /// <summary>The keys of the JSON column <paramref name="property"/> that a change gave another value, added or removed.</summary>
+    private static IEnumerable<(string Name, JsonElement? New)> KeysChanged(string property, string? before, string? after)
+    {
+        var (old, now) = (ObjectIn(before) ?? [], ObjectIn(after) ?? []);
+        foreach (var key in old.Select(p => p.Key).Union(now.Select(p => p.Key)))
+        {
+            var had = old.TryGetPropertyValue(key, out var was);
+            var has = now.TryGetPropertyValue(key, out var value);
+            if (had != has || !JsonNode.DeepEquals(was, value))
+                yield return ($"{property}{KeySeparator}{key}", has ? JsonSerializer.SerializeToElement(value) : null);
+        }
     }
 
     private static readonly HashSet<string> Provenance =
