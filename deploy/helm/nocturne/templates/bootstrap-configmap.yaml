@@ -28,6 +28,7 @@ data:
     # The newlines at the end of a password, which a secret made from a file has,
     # are not part of it: the API's connection string cannot keep them. The shell
     # drops them here, and the API and the web app drop them too.
+    PGPASSWORD="$(printf %s "$PGPASSWORD")"
     MIGRATOR_PASSWORD="$(printf %s "${MIGRATOR_PASSWORD:-}")"
     APP_PASSWORD="$(printf %s "${APP_PASSWORD:-}")"
     WEB_PASSWORD="$(printf %s "${WEB_PASSWORD:-}")"

@@ -29,6 +29,18 @@
 {{- printf "%s-bootstrap" (include "nocturne.fullname" .) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
+{{/*
+The Job of the bundled database is no hook (see bootstrap-job.yaml), and Kubernetes refuses a change
+to a Job that exists: an upgrade makes a new one, and Helm deletes the one before it.
+*/}}
+{{- define "nocturne.bootstrap.jobName" -}}
+{{- if .Values.postgresql.enabled -}}
+{{- printf "%s-bootstrap-%d" (include "nocturne.fullname" . | trunc 45 | trimSuffix "-") (int .Release.Revision) -}}
+{{- else -}}
+{{- include "nocturne.bootstrap.fullname" . -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "nocturne.demo.fullname" -}}
 {{- printf "%s-demo" (include "nocturne.fullname" .) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
@@ -156,7 +168,7 @@ back to `<registry>/<repository>:<tag>`.
 
 {{- define "nocturne.db.host" -}}
 {{- if .Values.postgresql.enabled -}}
-{{- printf "%s-postgresql" .Release.Name -}}
+{{- include "nocturne.postgres.fullname" . -}}
 {{- else -}}
 {{- .Values.externalDatabase.host -}}
 {{- end -}}
@@ -225,17 +237,17 @@ Usage: {{ include "nocturne.db.connectionString" (dict "ctx" . "role" "app") }}
 
 {{/* Name of the chart-managed bundled-DB Secret (or user-provided existingSecret) */}}
 {{- define "nocturne.bundledDb.secretName" -}}
-{{- if and .Values.postgresql.enabled .Values.postgresql.auth.existingSecret -}}
+{{- if .Values.postgresql.auth.existingSecret -}}
 {{- .Values.postgresql.auth.existingSecret -}}
 {{- else -}}
-{{- printf "%s-db" (include "nocturne.fullname" .) -}}
+{{- include "nocturne.postgres.fullname" . -}}
 {{- end -}}
 {{- end -}}
 
 {{/*
 Returns the Secret name holding a given role's password.
 Usage: {{ include "nocturne.db.passwordSecret" (dict "ctx" . "role" "app") }}
-Roles: app | migrator | web | postgres (postgres only valid in bundled mode)
+Roles: app | migrator | web
 */}}
 {{- define "nocturne.db.passwordSecret" -}}
 {{- $ctx := .ctx -}}
@@ -247,19 +259,6 @@ Roles: app | migrator | web | postgres (postgres only valid in bundled mode)
 {{- else if eq $role "migrator" -}}{{ $ctx.Values.externalDatabase.migratorSecret.existingSecret }}
 {{- else if eq $role "web" -}}{{ $ctx.Values.externalDatabase.webSecret.existingSecret }}
 {{- end -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
-Bitnami's own auth Secret name and key for the postgres superuser password.
-Defaults to <release>-postgresql / postgres-password unless the user provided
-postgresql.auth.existingSecret + custom secretKeys.
-*/}}
-{{- define "nocturne.bundledPostgresSuperSecret" -}}
-{{- if .Values.postgresql.auth.existingSecret -}}
-{{- .Values.postgresql.auth.existingSecret -}}
-{{- else -}}
-{{- printf "%s-postgresql" .Release.Name -}}
 {{- end -}}
 {{- end -}}
 

@@ -6,6 +6,7 @@ on:
     paths:
       - "deploy/helm/**"
       - "scripts/test-helm-bootstrap-password-handling.sh"
+      - "scripts/test-helm-bundled-postgres.sh"
       - "docs/postgres/bootstrap-roles.sql"
       - "src/Web/packages/app/entrypoint.sh"
       - ".github/workflows/helm-lint.yml"
@@ -14,6 +15,7 @@ on:
     paths:
       - "deploy/helm/**"
       - "scripts/test-helm-bootstrap-password-handling.sh"
+      - "scripts/test-helm-bundled-postgres.sh"
       - "docs/postgres/bootstrap-roles.sql"
       - "src/Web/packages/app/entrypoint.sh"
       - ".github/workflows/helm-lint.yml"
@@ -42,15 +44,6 @@ jobs:
           tar -xzf kubeconform-linux-amd64.tar.gz
           sudo mv kubeconform /usr/local/bin/
           kubeconform -v
-
-      - name: helm dependency build
-        working-directory: deploy/helm/nocturne
-        run: |
-          helm dependency update .
-          # Unpack subcharts so `helm template` resolves them reliably.
-          for tgz in charts/*.tgz; do
-            tar xzf "$tgz" -C charts/
-          done
 
       - name: helm lint
         working-directory: deploy/helm/nocturne
@@ -112,3 +105,22 @@ jobs:
             exit 1
           fi
           echo "Upstream bootstrap-roles.sql hash matches recorded value."
+
+  bundled-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+
+      - name: Create a cluster
+        # kind and kubectl are part of the runner image.
+        run: kind create cluster --wait 120s
+
+      - name: Install, upgrade and refuse to upgrade the bundled database
+        run: bash scripts/test-helm-bundled-postgres.sh

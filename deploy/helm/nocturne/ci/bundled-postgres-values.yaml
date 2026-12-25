@@ -1,6 +1,5 @@
-# Bundled-Postgres quickstart: Bitnami subchart deploys an in-cluster
-# Postgres, the chart auto-generates the three Nocturne role passwords,
-# and a post-install Job runs bootstrap-roles.sql against it.
+# Bundled-Postgres quickstart: the chart deploys an in-cluster Postgres,
+# generates the passwords, and a Job runs bootstrap-roles.sql against it.
 
 baseDomain: nocturne.example.com
 

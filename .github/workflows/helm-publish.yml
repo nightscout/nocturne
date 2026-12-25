@@ -60,16 +60,6 @@ jobs:
           fi
           echo "version=$VERSION" | tee -a "$GITHUB_OUTPUT"
 
-      - name: Resolve chart dependencies
-        run: |
-          set -euo pipefail
-          helm dependency update "$CHART_PATH"
-          # `helm package` needs subcharts as directories, but `dependency update`
-          # leaves them as .tgz files. Extract each so packaging picks them up.
-          for tgz in "$CHART_PATH"/charts/*.tgz; do
-            tar xzf "$tgz" -C "$CHART_PATH/charts/"
-          done
-
       - name: Log in to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login "$REGISTRY" --username "${{ github.actor }}" --password-stdin
 

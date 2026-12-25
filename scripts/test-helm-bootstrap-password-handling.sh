@@ -43,12 +43,7 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 
 # --- Render the chart --------------------------------------------------------
 
-if ! ls "$chart"/charts/*/Chart.yaml >/dev/null 2>&1; then
-  (cd "$chart" && helm dependency build . >/dev/null && for tgz in charts/*.tgz; do tar xzf "$tgz" -C charts/; done)
-fi
-
-# External-DB mode renders the bootstrap without the subchart's Secret helpers;
-# the ConfigMap and the Job's container spec are identical in both modes.
+# The ConfigMap and the Job's container spec are identical in both modes.
 render() { # helm template arguments
   helm template t "$chart" \
     --set baseDomain=nocturne.example.com \
@@ -151,7 +146,7 @@ mig1="CANARY-m'ig\"; DROP ROLE postgres; --"
 app1='CANARY-a$$p:'"'"'app_password'"'"'\x\\'
 web1=$'CANARY-web $1 \x07\n'     # trailing newline, as `echo pw | kubectl create secret` leaves
 
-run_bootstrap postgres admin "$mig1" "$app1" "$web1"
+run_bootstrap postgres $'admin\n' "$mig1" "$app1" "$web1"
 [ "$status" -eq 0 ] || { cat "$work/out" >&2; fail "fresh install: bootstrap exited $status"; }
 web1="${web1%$'\n'}"
 assert_no_leak "fresh install" "$mig1" "$app1" "$web1"
