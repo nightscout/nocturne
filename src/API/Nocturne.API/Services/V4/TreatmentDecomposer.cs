@@ -2648,6 +2648,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     result.Reject(source.Index, refusal);
                 else
                     ExceptionDispatchInfo.Capture(refusal).Throw();
+            },
+            (span, category) =>
+            {
+                if (sources.TryGetValue(span, out var source))
+                    result.KeepSpan(source.Index, category);
             });
             await FoldUncoveredAsync(uncovered, origin);
             await DropAcceptedAsync(WritesAfterFirstDrop);

@@ -136,7 +136,7 @@ public interface IStateSpanRepository
     /// the spans around them by the succession rule.
     /// </summary>
     /// <remarks>
-    /// A span's id is its original id when it has one, as <see cref="UpdateStateSpanAsync"/> matches it. A fold ends the
+    /// A span's id is its original id when it has one, as <see cref="UpdateStateSpanAsync(string, StateSpan, WriteOrigin, CancellationToken)"/> matches it. A fold ends the
     /// spans of other sources too, and hands back the source and category it read. A row that holds another by now was
     /// changed since, by a person or as another record's, and is not written: the fold's times were worked out for what
     /// it was.
@@ -277,7 +277,7 @@ public interface IStateSpanRepository
     /// <summary>
     /// Deletes a state span by ID because the record that reported it is gone. A copy that reads hide behind
     /// another record's span goes alone, since that record still reports the span shown; any other span goes
-    /// as <see cref="DeleteStateSpanAsync"/> deletes it.
+    /// as <see cref="DeleteStateSpanAsync(string, WriteOrigin, CancellationToken)"/> deletes it.
     /// </summary>
     /// <returns>The spans deleted, the requested one first; empty if not found.</returns>
     Task<IReadOnlyList<StateSpan>> WithdrawStateSpanAsync(
@@ -413,7 +413,7 @@ public interface IStateSpanRepository
     /// Suspend a treatment was decomposed into. Each delete is attributed to the system, so a fold can open
     /// the span again under its key. The spans it ended are reopened, to be ended at their first live
     /// successor, so the fold's span ends them again when it is written again; unlike
-    /// <see cref="DeleteStateSpanAsync"/>, a deleted span's own end does not end them. No other span is deleted.
+    /// <see cref="DeleteStateSpanAsync(string, WriteOrigin, CancellationToken)"/>, a deleted span's own end does not end them. No other span is deleted.
     /// With <see cref="PumpFoldSpans.SuspensionsAndLoopModes"/>, the loop-mode spans opened for a pump snapshot
     /// dated from <paramref name="from"/> on as well.
     /// </summary>

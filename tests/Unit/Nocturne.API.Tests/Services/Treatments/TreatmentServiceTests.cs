@@ -325,7 +325,7 @@ public class TreatmentServiceTests
     public async Task UpdateTreatmentAsync_ShouldPublishEvent()
     {
         var updated = new Treatment { Id = "id", EventType = "Meal Bolus" };
-        _mockStore.Setup(x => x.UpdateAsync("id", It.IsAny<Treatment>(), It.IsAny<TreatmentWriteMode>(), It.IsAny<CancellationToken>())).ReturnsAsync(updated);
+        _mockStore.Setup(x => x.UpdateAsync("id", It.IsAny<Treatment>(), It.IsAny<TreatmentWriteMode>(), It.IsAny<CancellationToken>(), It.IsAny<ICollection<StateSpanCategory>>())).ReturnsAsync(updated);
         var result = await _treatmentService.UpdateTreatmentAsync("id", new Treatment(), CancellationToken.None);
         result.Should().NotBeNull();
         _mockEvents.Verify(x => x.OnUpdatedAsync(updated, It.IsAny<CancellationToken>()), Times.Once);
@@ -334,33 +334,33 @@ public class TreatmentServiceTests
     [Fact]
     public async Task UpdateTreatmentAsync_WritesAnEditAndTheV1PutToo()
     {
-        _mockStore.Setup(x => x.UpdateAsync("id", It.IsAny<Treatment>(), It.IsAny<TreatmentWriteMode>(), It.IsAny<CancellationToken>()))
+        _mockStore.Setup(x => x.UpdateAsync("id", It.IsAny<Treatment>(), It.IsAny<TreatmentWriteMode>(), It.IsAny<CancellationToken>(), It.IsAny<ICollection<StateSpanCategory>>()))
             .ReturnsAsync(new Treatment { Id = "id", EventType = "Note" });
 
         await _treatmentService.UpdateTreatmentAsync("id", new Treatment { EventType = "Note" }, CancellationToken.None);
         await _treatmentService.UpdateV1TreatmentAsync("id", new Treatment { EventType = "Note" }, CancellationToken.None);
 
-        _mockStore.Verify(x => x.UpdateAsync("id", It.IsAny<Treatment>(), TreatmentWriteMode.Edit, It.IsAny<CancellationToken>()), Times.Exactly(2));
-        _mockStore.Verify(x => x.UpdateAsync("id", It.IsAny<Treatment>(), TreatmentWriteMode.Upload, It.IsAny<CancellationToken>()), Times.Never);
+        _mockStore.Verify(x => x.UpdateAsync("id", It.IsAny<Treatment>(), TreatmentWriteMode.Edit, It.IsAny<CancellationToken>(), It.IsAny<ICollection<StateSpanCategory>>()), Times.Exactly(2));
+        _mockStore.Verify(x => x.UpdateAsync("id", It.IsAny<Treatment>(), TreatmentWriteMode.Upload, It.IsAny<CancellationToken>(), It.IsAny<ICollection<StateSpanCategory>>()), Times.Never);
     }
 
     [Fact]
     public async Task ReplaceV1TreatmentAsync_WritesAnUpload()
     {
-        _mockStore.Setup(x => x.UpdateAsync("id", It.IsAny<Treatment>(), It.IsAny<TreatmentWriteMode>(), It.IsAny<CancellationToken>()))
+        _mockStore.Setup(x => x.UpdateAsync("id", It.IsAny<Treatment>(), It.IsAny<TreatmentWriteMode>(), It.IsAny<CancellationToken>(), It.IsAny<ICollection<StateSpanCategory>>()))
             .ReturnsAsync(new Treatment { Id = "id", EventType = "Note" });
 
         await _treatmentService.ReplaceV1TreatmentAsync("id", new Treatment { EventType = "Note" }, CancellationToken.None);
 
-        _mockStore.Verify(x => x.UpdateAsync("id", It.IsAny<Treatment>(), TreatmentWriteMode.Upload, It.IsAny<CancellationToken>()), Times.Once);
-        _mockStore.Verify(x => x.UpdateAsync("id", It.IsAny<Treatment>(), TreatmentWriteMode.Edit, It.IsAny<CancellationToken>()), Times.Never);
+        _mockStore.Verify(x => x.UpdateAsync("id", It.IsAny<Treatment>(), TreatmentWriteMode.Upload, It.IsAny<CancellationToken>(), It.IsAny<ICollection<StateSpanCategory>>()), Times.Once);
+        _mockStore.Verify(x => x.UpdateAsync("id", It.IsAny<Treatment>(), TreatmentWriteMode.Edit, It.IsAny<CancellationToken>(), It.IsAny<ICollection<StateSpanCategory>>()), Times.Never);
     }
 
     [Fact]
     public async Task UpdateTreatmentAsync_ThatLeavesTheTreatmentDeleted_PublishesItsDelete()
     {
         var deleted = new Treatment { Id = "id", EventType = "Correction Bolus", IsValid = false };
-        _mockStore.Setup(x => x.UpdateAsync("id", It.IsAny<Treatment>(), It.IsAny<TreatmentWriteMode>(), It.IsAny<CancellationToken>())).ReturnsAsync(deleted);
+        _mockStore.Setup(x => x.UpdateAsync("id", It.IsAny<Treatment>(), It.IsAny<TreatmentWriteMode>(), It.IsAny<CancellationToken>(), It.IsAny<ICollection<StateSpanCategory>>())).ReturnsAsync(deleted);
 
         await _treatmentService.UpdateTreatmentAsync("id", new Treatment { IsValid = false }, CancellationToken.None);
 
@@ -371,7 +371,7 @@ public class TreatmentServiceTests
     [Fact]
     public async Task UpdateTreatmentAsync_WhenNotFound_ShouldNotPublish()
     {
-        _mockStore.Setup(x => x.UpdateAsync("x", It.IsAny<Treatment>(), It.IsAny<TreatmentWriteMode>(), It.IsAny<CancellationToken>())).ReturnsAsync((Treatment?)null);
+        _mockStore.Setup(x => x.UpdateAsync("x", It.IsAny<Treatment>(), It.IsAny<TreatmentWriteMode>(), It.IsAny<CancellationToken>(), It.IsAny<ICollection<StateSpanCategory>>())).ReturnsAsync((Treatment?)null);
         var result = await _treatmentService.UpdateTreatmentAsync("x", new Treatment(), CancellationToken.None);
         result.Should().BeNull();
         _mockEvents.Verify(x => x.OnUpdatedAsync(It.IsAny<Treatment>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -380,7 +380,7 @@ public class TreatmentServiceTests
     [Fact]
     public async Task UpdateTreatmentAsync_WhenTheStoreFails_Propagates()
     {
-        _mockStore.Setup(x => x.UpdateAsync("id", It.IsAny<Treatment>(), It.IsAny<TreatmentWriteMode>(), It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("store down"));
+        _mockStore.Setup(x => x.UpdateAsync("id", It.IsAny<Treatment>(), It.IsAny<TreatmentWriteMode>(), It.IsAny<CancellationToken>(), It.IsAny<ICollection<StateSpanCategory>>())).ThrowsAsync(new InvalidOperationException("store down"));
 
         var update = () => _treatmentService.UpdateTreatmentAsync("id", new Treatment(), CancellationToken.None);
 
@@ -797,7 +797,7 @@ public class TreatmentServiceTests
         _mockStore.Setup(x => x.ReadReshapedAsync(It.IsAny<LinkedCopies>(), It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(ServedReshape.None);
         var hiddenCopies = new HiddenTreatmentCopies();
-        _mockStore.Setup(x => x.UpdateAsync("1", It.IsAny<Treatment>(), It.IsAny<TreatmentWriteMode>(), It.IsAny<CancellationToken>()))
+        _mockStore.Setup(x => x.UpdateAsync("1", It.IsAny<Treatment>(), It.IsAny<TreatmentWriteMode>(), It.IsAny<CancellationToken>(), It.IsAny<ICollection<StateSpanCategory>>()))
             .Returns(async () =>
             {
                 if (tookOut)

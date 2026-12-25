@@ -213,6 +213,7 @@ public class TreatmentsController : ControllerBase
                     : BadRequest("No treatments provided");
             }
 
+            using var limit = StateSpanWriteScopeGuard.LimitUploads(HttpContext.GetGrantedScopes());
             var resultArray = await CreateOrReplaceAsync(
                 PrepareTreatments(treatmentsToCreate),
                 cancellationToken
@@ -414,6 +415,7 @@ public class TreatmentsController : ControllerBase
     )
     {
         var prepared = PrepareTreatments([treatment]).Single();
+        using var limit = StateSpanWriteScopeGuard.LimitUploads(HttpContext.GetGrantedScopes());
         try
         {
             return await SavePreparedAsync(prepared, cancellationToken);

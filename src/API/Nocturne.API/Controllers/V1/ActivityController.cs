@@ -223,6 +223,7 @@ public class ActivityController : ControllerBase
             if (missingScope is not null)
                 return this.ForbiddenForScope(missingScope);
 
+            using var limit = StateSpanWriteScopeGuard.LimitUploads(HttpContext.GetGrantedScopes());
             // ActivityService handles document processing, routing, and broadcasting
             var result = await _activityService.CreateActivitiesAsync(
                 activityList,
@@ -350,6 +351,7 @@ public class ActivityController : ControllerBase
         if (missingScope is not null)
             return this.ForbiddenForScope(missingScope);
 
+        using var limit = StateSpanWriteScopeGuard.LimitUploads(HttpContext.GetGrantedScopes());
         if (hasId
             && await _activityService.UpdateActivityAsync(
                 activity.Id!, activity, WriteOrigin.Live, cancellationToken) is { } updated)

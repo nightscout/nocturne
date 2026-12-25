@@ -207,6 +207,7 @@ internal class TreatmentReadService : ITreatmentStore
         TreatmentWriteMode mode = TreatmentWriteMode.Upload)
     {
         var decomposition = new TreatmentDecomposition();
+        List<string?> sentIds = [.. treatments.Select(t => t.Id)];
         IReadOnlyDictionary<int, Treatment> servedBefore = new Dictionary<int, Treatment>();
         try
         {
@@ -274,7 +275,7 @@ internal class TreatmentReadService : ITreatmentStore
                     stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[j]), later));
             }
             throw new TreatmentBatchFailedException(
-                new BulkWrite<Treatment>([.. results, .. unread], decomposition.SkippedDeleted) { Rejected = rejected },
+                new BulkWrite<Treatment>([.. results, .. unread], decomposition.SkippedDeleted) { Rejected = rejected, SpansKept = SpansKept(decomposition) },
                 failedAt, treatments.Count, failedOneStored: true, ex);
         }
 
@@ -282,19 +283,35 @@ internal class TreatmentReadService : ITreatmentStore
         RecordInvalidated();
 
         _logger.LogSkippedDeleted(nameof(Treatment), decomposition.SkippedDeleted);
-        return new BulkWrite<Treatment>(results, decomposition.SkippedDeleted) { Rejected = rejected };
+        return new BulkWrite<Treatment>(results, decomposition.SkippedDeleted) { Rejected = rejected, SpansKept = SpansKept(decomposition) };
 
         void Record()
         {
             for (var k = 0; k < accepted.Count; k++)
             {
-                results.Add(created[k].Created);
                 var index = accepted[k];
+                var wrote = created[k];
+                // A treatment whose span was kept is answered under the id it was sent with, not that of the record
+                // stored beside the span, which only its announcement names.
+                if (decomposition.SpansKept.ContainsKey(index) && sentIds[index] is { Length: > 0 } sentId)
+                {
+                    wrote = wrote with { Created = wrote.Created.ShallowCopy() };
+                    created[k].Created.Id = sentId;
+                }
+
+                results.Add(created[k].Created);
                 var records = decomposition.Of(index);
                 if (Wrote(records))
-                    stored?.Add(Sourced(created[k], records) with { Updated = updated.Contains(index) });
+                    stored?.Add(Sourced(wrote, records) with { Updated = updated.Contains(index) });
             }
         }
+
+        IReadOnlyList<KeptSpan<Treatment>> SpansKept(TreatmentDecomposition committed) =>
+        [
+            .. committed.SpansKept.Where(kept => !committed.Rejected.ContainsKey(kept.Key)).OrderBy(kept => kept.Key)
+                .Select(kept => new KeptSpan<Treatment>(
+                    kept.Key - committed.Rejected.Keys.Count(refused => refused < kept.Key), treatments[kept.Key], kept.Value)),
+        ];
 
         // A live treatment an upload deleted, as reads served it before: its delete commits before the
         // batch's other writes, so it is announced whatever ends the batch.
@@ -323,7 +340,7 @@ internal class TreatmentReadService : ITreatmentStore
                     if (Wrote(of))
                         stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[i]), of));
                 }
-                else if (failedIndex is null && !committed.StoresNothing(i))
+                else if (failedIndex is null && !committed.StoresNothing(i) && !committed.SpansKept.ContainsKey(i))
                 {
                     failedIndex = i;
                 }
@@ -332,7 +349,7 @@ internal class TreatmentReadService : ITreatmentStore
             var skippedDeleted = committed.SkippedDeleted;
             _logger.LogSkippedDeleted(nameof(Treatment), skippedDeleted);
             return new TreatmentBatchFailedException(
-                new BulkWrite<Treatment>(written, skippedDeleted) { Rejected = Rejections(treatments, committed) },
+                new BulkWrite<Treatment>(written, skippedDeleted) { Rejected = Rejections(treatments, committed), SpansKept = SpansKept(committed) },
                 failedIndex, treatments.Count, failedOneStored: false, ex);
         }
     }
@@ -451,8 +468,9 @@ internal class TreatmentReadService : ITreatmentStore
 
     /// <inheritdoc />
     public async Task<Treatment?> UpdateAsync(
-        string id, Treatment treatment, TreatmentWriteMode mode, CancellationToken ct = default) =>
-        await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.UpdateAsync(treatment, mode, ct) : null;
+        string id, Treatment treatment, TreatmentWriteMode mode, CancellationToken ct = default,
+        ICollection<StateSpanCategory>? kept = null) =>
+        await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.UpdateAsync(treatment, mode, kept, ct) : null;
 
     /// <inheritdoc />
     public async Task<TreatmentDeletion?> DeleteAsync(string id, bool findUpstreamCopies, CancellationToken ct = default) =>
