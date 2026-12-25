@@ -36,7 +36,8 @@ const fields: [string, () => ConditionNode, string][] = [
 ];
 
 const field = (name: string) => page.getByLabelText(name, { exact: true });
-const text = (name: string) => (field(name).element() as HTMLInputElement).value;
+const input = (name: string) => field(name).element() as HTMLInputElement;
+const text = (name: string) => input(name).value;
 
 describe("the condition editor of the docs simulator", () => {
   it.each(fields)("keeps the stored value of an emptied %s", async (name, condition, shown) => {
@@ -46,7 +47,8 @@ describe("the condition editor of the docs simulator", () => {
     expect(text(name)).toBe("");
     expect(stored()).toEqual(condition());
 
-    await userEvent.tab();
+    // Tab goes to the next part of a time field, not out of it.
+    input(name).blur();
     await expect.poll(() => text(name)).toBe(shown);
   });
 
