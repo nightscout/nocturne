@@ -27,6 +27,10 @@ async function open(entry: TreatmentFood) {
     totalCarbs: 48,
     remainingCarbs: 48,
   });
+  // The dialog moves the focus into itself once it is open, which would take the keys of an earlier fill.
+  await expect
+    .poll(() => page.getByRole("dialog").element().contains(document.activeElement))
+    .toBe(true);
 }
 
 const save = () => page.getByRole("button", { name: "Save" }).click();
