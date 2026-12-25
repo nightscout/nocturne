@@ -36,6 +36,7 @@ public sealed class GlookoPatientDeviceResyncTests : IDisposable
     private readonly SqliteTestDatabase _db = TestDbContextFactory.CreateSqliteWithTenant(Tenant);
     private readonly NocturneDbContext _context;
     private readonly PatientDeviceRepository _devices;
+    private readonly Mock<IPatientDeviceHistory> _history = new();
     private readonly PublishSkipTally _skips = new();
     private readonly DevicePublisher _publisher;
 
@@ -47,7 +48,7 @@ public sealed class GlookoPatientDeviceResyncTests : IDisposable
         _publisher = new DevicePublisher(
             Mock.Of<IDeviceStatusService>(),
             Mock.Of<IDeviceEventRepository>(),
-            Mock.Of<IPatientDeviceStamper>(), Mock.Of<IPatientDeviceHistory>(),
+            Mock.Of<IPatientDeviceStamper>(), _history.Object,
             new AuditContext(),
             Mock.Of<IApsSnapshotRepository>(),
             _devices,
@@ -160,5 +161,41 @@ public sealed class GlookoPatientDeviceResyncTests : IDisposable
         await _context.SaveChangesAsync();
 
         (await SyncAsync(Pump())).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Each_new_device_is_given_the_records_it_explains_once_all_are_stored()
+    {
+        List<(PatientDevice? Previous, Guid Id, int Stored)> explained = [];
+        _history
+            .Setup(h => h.ExplainAsync(It.IsAny<PatientDevice?>(), It.IsAny<PatientDevice>(), It.IsAny<CancellationToken>()))
+            .Returns(async (PatientDevice? previous, PatientDevice current, CancellationToken _) =>
+                explained.Add((previous, current.Id, await _context.PatientDevices.CountAsync())));
+        PatientDevice[] sent =
+        [
+            new() { Id = Guid.CreateVersion7(), DeviceCategory = DeviceCategory.InsulinPump, Manufacturer = "Insulet", Model = "Omnipod 5" },
+            new() { Id = Guid.CreateVersion7(), DeviceCategory = DeviceCategory.CGM, Manufacturer = "Dexcom", Model = "G7" },
+        ];
+
+        (await _publisher.PublishPatientDevicesAsync(sent, DataSources.GlookoConnector, WriteOrigin.Live)).Should().BeTrue();
+
+        explained.Should().Equal((null, sent[0].Id, 2), (null, sent[1].Id, 2));
+    }
+
+    [Fact]
+    public async Task A_device_sent_again_is_compared_with_what_was_stored_and_a_deleted_one_is_given_nothing()
+    {
+        var stored = (await SyncAsync(Pump()))!;
+        _history.Invocations.Clear();
+
+        await SyncAsync(Pump(serial: "sn-2"));
+
+        _history.Verify(h => h.ExplainAsync(
+            It.Is<PatientDevice?>(d => d!.SerialNumber == "sn-1"), It.Is<PatientDevice>(d => d.SerialNumber == "sn-2"),
+            It.IsAny<CancellationToken>()), Times.Once);
+        await _devices.DeleteAsync(stored.Id, WriteOrigin.Live);
+        _history.Invocations.Clear();
+        await SyncAsync(Pump());
+        _history.Invocations.Should().BeEmpty();
     }
 }

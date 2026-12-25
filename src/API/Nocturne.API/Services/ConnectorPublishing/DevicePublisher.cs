@@ -75,7 +75,8 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
 
     /// <remarks>
     /// A device a person deleted stays deleted. A stored one keeps what the connector has no value for
-    /// (<see cref="WithStoredValues"/>).
+    /// (<see cref="WithStoredValues"/>). A connector can send its devices after the records they explain, so a new or
+    /// changed one is given those (<see cref="IPatientDeviceHistory.ExplainAsync"/>).
     /// </remarks>
     public async Task<bool> PublishPatientDevicesAsync(
         IEnumerable<PatientDevice> devices,
@@ -94,18 +95,21 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
             var skippedDeleted = 0;
             using (PushSystemAudit())
             {
+                List<(PatientDevice? Previous, PatientDevice Current)> written = [];
                 foreach (var device in list)
                 {
                     // Upsert on the connector's deterministic Id so re-syncs update the same row.
                     var existing = await _patientDeviceRepository.GetByIdAsync(device.Id, cancellationToken);
                     if (existing != null)
-                        await _patientDeviceRepository.UpdateAsync(
-                            device.Id, WithStoredValues(device, existing), origin, cancellationToken);
+                        written.Add((existing, await _patientDeviceRepository.UpdateAsync(
+                            device.Id, WithStoredValues(device, existing), origin, cancellationToken)));
                     else if (await _patientDeviceRepository.IsDeletedAsync(device.Id, cancellationToken))
                         skippedDeleted++;
                     else
-                        await _patientDeviceRepository.CreateAsync(device, origin, cancellationToken);
+                        written.Add((null, await _patientDeviceRepository.CreateAsync(device, origin, cancellationToken)));
                 }
+
+                await ExplainAsync(written, cancellationToken);
             }
 
             Logger.LogSkippedDeleted(nameof(PatientDevice), skippedDeleted);
@@ -170,10 +174,11 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
                     await _patientDeviceRepository.UpdateAsync(copy.Id, copy, WriteOrigin.Backfill, cancellationToken);
                 }
 
-                // Once all are stored: a record that two of them could have sent is given to neither.
-                foreach (var (sourceId, previous, copy) in mirrored.Written)
-                    await _patientDeviceHistory.ExplainAsync(
-                        copiedBefore.Contains(sourceId) && !unfinished.Contains(sourceId) ? previous : null, copy, cancellationToken);
+                await ExplainAsync(
+                    mirrored.Written.Select(written => (
+                        copiedBefore.Contains(written.SourceId) && !unfinished.Contains(written.SourceId) ? written.Previous : null,
+                        written.Current)),
+                    cancellationToken);
                 return mirrored.Rows;
             }
         }
@@ -182,6 +187,16 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
             LogPublishFailure(ex, devices, source);
             return null;
         }
+    }
+
+    /// <summary>
+    /// Gives each written device the records it explains. Called once all are stored: a record that two of them could
+    /// have sent is given to neither.
+    /// </summary>
+    private async Task ExplainAsync(IEnumerable<(PatientDevice? Previous, PatientDevice Current)> written, CancellationToken ct)
+    {
+        foreach (var (previous, current) in written)
+            await _patientDeviceHistory.ExplainAsync(previous, current, ct);
     }
 
     /// <summary>The end of a device no longer used, or now, so a device that ended long ago is not one seen today.</summary>
